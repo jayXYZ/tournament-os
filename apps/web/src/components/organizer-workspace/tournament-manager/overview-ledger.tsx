@@ -143,7 +143,10 @@ function LedgerRow({
   return (
     <li className="flex items-center gap-4 py-2.5">
       <span className="w-8 shrink-0 text-right">
-        <ScoreSlipTable row={slip} />
+        <ScoreSlipTable
+          row={slip}
+          timeExtensionMs={row.match.timeExtension?.extensionMs}
+        />
       </span>
       <span className="min-w-0 flex-1 truncate text-sm">
         <ScoreSlipPlayers row={slip} layout="inline" />
@@ -238,7 +241,10 @@ function UnconfirmedRow({
             className="size-1.5 shrink-0 rounded-full bg-round-pairings"
           />
           <span className="text-muted-foreground">Table</span>
-          <ScoreSlipTable row={toScoreSlip(row)} />
+          <ScoreSlipTable
+            row={toScoreSlip(row)}
+            timeExtensionMs={row.match.timeExtension?.extensionMs}
+          />
         </span>
         <span className="ml-auto">
           <Button

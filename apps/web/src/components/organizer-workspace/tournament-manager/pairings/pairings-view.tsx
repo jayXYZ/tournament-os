@@ -45,6 +45,11 @@ export function PairingsView({
   const canEnterResults =
     board?.tournament.lifecycle === 'in_progress' &&
     selectedRound?.roundStatus === 'in_progress'
+  // Match time extensions ride the round timer, which runs only for the
+  // live round once its pairings are public (model/timer.ts).
+  const canExtendTime =
+    selectedRound?.roundStatus === 'in_progress' &&
+    selectedRound.pairingsPublishedAt !== undefined
   // The phase-type draw rule (model/phases.ts requireValidMatchResult):
   // brackets never end in a draw, so result entry refuses one up front.
   const allowDraws = activePhase?.phaseType !== 'single_elimination'
@@ -87,6 +92,7 @@ export function PairingsView({
                 allowDraws={allowDraws}
                 canEditPairings={canEditPairings}
                 canEnterResults={canEnterResults}
+                canExtendTime={canExtendTime}
               />
             </>
           )}
