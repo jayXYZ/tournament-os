@@ -10,10 +10,10 @@ import {
   durationMsToMinutes,
   isValidMatchTimeExtensionMinutes,
 } from '@paper-pairings/shared/timer-utils'
-import { ScoreSlipPlayers } from '@/components/shared/score-slip'
-import type { FormEvent } from 'react'
 import { toScoreSlip } from './pairing-row'
+import type { FormEvent } from 'react'
 import type { PairingRow } from './pairing-row'
+import { ScoreSlipPlayers } from '@/components/shared/score-slip'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
