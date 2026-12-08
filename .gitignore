@@ -49,3 +49,6 @@ next-env.d.ts
 !.claude/skills/
 /packages/backend/AGENTS.md
 /packages/backend/CLAUDE.md
+
+# Local rulebook references (MTR, IPG, CR)
+/docs/references/
