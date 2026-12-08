@@ -389,6 +389,32 @@ test("finished matches refuse a new extension but can drop an existing one", asy
   expect(await storedExtension(t, matchId)).toBeUndefined();
 });
 
+test("a cancelled event refuses new, changed, and removed extensions", async () => {
+  const t = createConvexTest();
+  const { tournamentId, matchId } = await seedLiveMatch(t);
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.tournaments.timer.setMatchTimeExtension, {
+    matchId,
+    minutes: 5,
+  });
+  await organizer.mutation(api.tournaments.lifecycle.cancelTournament, {
+    tournamentId,
+  });
+
+  await expect(
+    organizer.mutation(api.tournaments.timer.setMatchTimeExtension, {
+      matchId,
+      minutes: 7,
+    }),
+  ).rejects.toThrow("Tournament is not in progress");
+  await expect(
+    organizer.mutation(api.tournaments.timer.clearMatchTimeExtension, {
+      matchId,
+    }),
+  ).rejects.toThrow("Tournament is not in progress");
+  expect((await storedExtension(t, matchId))?.extensionMs).toBe(FIVE_MIN);
+});
+
 test("byes and past rounds cannot be extended, nor a past extension removed", async () => {
   const t = createConvexTest();
   // Five players: one gets a bye.

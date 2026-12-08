@@ -14,6 +14,7 @@ import {
   ScoreSlipPlayers,
   ScoreSlipResult,
   ScoreSlipTable,
+  TimeExtensionBadge,
 } from '@/components/shared/score-slip'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
@@ -143,14 +144,15 @@ function LedgerRow({
   return (
     <li className="flex items-center gap-4 py-2.5">
       <span className="w-8 shrink-0 text-right">
-        <ScoreSlipTable
-          row={slip}
-          timeExtensionMs={row.match.timeExtension?.extensionMs}
-        />
+        <ScoreSlipTable row={slip} />
       </span>
       <span className="min-w-0 flex-1 truncate text-sm">
         <ScoreSlipPlayers row={slip} layout="inline" />
       </span>
+      {/* Beside the names, not under the number: the gutter is too narrow. */}
+      {row.match.timeExtension ? (
+        <TimeExtensionBadge extensionMs={row.match.timeExtension.extensionMs} />
+      ) : null}
       <ScoreSlipResult row={slip} className="hidden sm:inline-flex" />
       <Button
         type="button"
@@ -241,11 +243,13 @@ function UnconfirmedRow({
             className="size-1.5 shrink-0 rounded-full bg-round-pairings"
           />
           <span className="text-muted-foreground">Table</span>
-          <ScoreSlipTable
-            row={toScoreSlip(row)}
-            timeExtensionMs={row.match.timeExtension?.extensionMs}
-          />
+          <ScoreSlipTable row={toScoreSlip(row)} />
         </span>
+        {row.match.timeExtension ? (
+          <TimeExtensionBadge
+            extensionMs={row.match.timeExtension.extensionMs}
+          />
+        ) : null}
         <span className="ml-auto">
           <Button
             type="button"

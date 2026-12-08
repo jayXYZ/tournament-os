@@ -26,6 +26,8 @@ export type ScoreSlip = NonNullable<
 
 // `timeExtensionMs` is passed only by organizer surfaces: a match time
 // extension is not part of the public projection.
+// Without one it renders the bare inline number, so callers that align the
+// number in a narrow gutter keep their alignment.
 export function ScoreSlipTable({
   row,
   timeExtensionMs,
@@ -33,14 +35,16 @@ export function ScoreSlipTable({
   row: ScoreSlip
   timeExtensionMs?: number
 }) {
+  const number = (
+    <span className="font-mono text-sm font-medium tabular-nums">
+      {row.tableNumber ?? <span className="text-muted-foreground">Bye</span>}
+    </span>
+  )
+  if (timeExtensionMs === undefined) return number
   return (
     <span className="flex flex-col items-start gap-1">
-      <span className="font-mono text-sm font-medium tabular-nums">
-        {row.tableNumber ?? <span className="text-muted-foreground">Bye</span>}
-      </span>
-      {timeExtensionMs !== undefined ? (
-        <TimeExtensionBadge extensionMs={timeExtensionMs} />
-      ) : null}
+      {number}
+      <TimeExtensionBadge extensionMs={timeExtensionMs} />
     </span>
   )
 }
