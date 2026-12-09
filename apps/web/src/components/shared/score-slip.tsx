@@ -1,8 +1,10 @@
+import { TimerReset } from 'lucide-react'
 import {
   displayPlayerName,
   formatGameScoreline,
   matchResultKindLabel,
 } from '@paper-pairings/core'
+import { formatTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import { Badge } from '@/components/ui/badge'
@@ -22,11 +24,41 @@ export type ScoreSlip = NonNullable<
   FunctionReturnType<typeof api.tournaments.publicResults.getPublicMatches>
 >['matches'][number]
 
-export function ScoreSlipTable({ row }: { row: ScoreSlip }) {
-  return (
+// `timeExtensionMs` is passed only by organizer surfaces: a match time
+// extension is not part of the public projection.
+// Without one it renders the bare inline number, so callers that align the
+// number in a narrow gutter keep their alignment.
+export function ScoreSlipTable({
+  row,
+  timeExtensionMs,
+}: {
+  row: ScoreSlip
+  timeExtensionMs?: number
+}) {
+  const number = (
     <span className="font-mono text-sm font-medium tabular-nums">
       {row.tableNumber ?? <span className="text-muted-foreground">Bye</span>}
     </span>
+  )
+  if (timeExtensionMs === undefined) return number
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {number}
+      <TimeExtensionBadge extensionMs={timeExtensionMs} />
+    </span>
+  )
+}
+
+// The marker on a match staff gave extra time, written on the slip beside the
+// table number the way a judge pencils "+5" on the paper one.
+export function TimeExtensionBadge({ extensionMs }: { extensionMs: number }) {
+  const label = formatTimeExtension(extensionMs)
+  return (
+    <Badge variant="outline" className="whitespace-nowrap tabular-nums">
+      <TimerReset data-icon="inline-start" />
+      <span className="sr-only">Time extension</span>
+      {label}
+    </Badge>
   )
 }
 
