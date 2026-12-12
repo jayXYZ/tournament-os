@@ -2,29 +2,16 @@
 
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
 import {
+  EventPayout,
   PaidEventPayoutCard,
   REFUNDS_NEEDING_ATTENTION_PAGE_SIZE,
 } from './payout-card'
+import type { FunctionReference } from 'convex/server'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RefundsNeedingAttention } from './payout-card'
-
-const workspace = vi.hoisted(() => ({ role: 'owner' }))
-
-vi.mock('@/components/organizer-workspace/organization-context', () => ({
-  useOrganization: () => ({
-    selectedOrganizationId: 'organization-a',
-    selectedOrganization: {
-      organization: {
-        _id: 'organization-a',
-        name: 'Organization A',
-        profileImageUrl: null,
-      },
-      membership: { role: workspace.role },
-    },
-    clearSelectedOrganization: vi.fn(),
-  }),
-}))
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -78,7 +65,6 @@ function buttons(container: HTMLElement, label: string) {
 
 test('each refund list pages on its own, and a processing refund is checkable behind a page of parked ones', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  workspace.role = 'owner'
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -100,7 +86,6 @@ test('each refund list pages on its own, and a processing refund is checkable be
     await act(() =>
       root.render(
         <PaidEventPayoutCard
-          isPaid
           completed={false}
           payout={undefined}
           unresolvedRefunds={list(parked, 'CanLoadMore', loadMoreUnresolved)}
@@ -132,32 +117,6 @@ test('each refund list pages on its own, and a processing refund is checkable be
     await act(() => checks[checks.length - 1].click())
     expect(onCheckRefund).toHaveBeenCalledTimes(1)
     expect(onCheckRefund).toHaveBeenCalledWith(processing[0].refundId)
-
-    // A member without the payments permission sees the rows but cannot
-    // check them.
-    workspace.role = 'organizer'
-    await act(() =>
-      root.render(
-        <PaidEventPayoutCard
-          isPaid
-          completed={false}
-          payout={undefined}
-          unresolvedRefunds={list(parked, 'CanLoadMore', loadMoreUnresolved)}
-          processingRefunds={list(processing, 'Exhausted', loadMoreProcessing)}
-          onRetry={() => Promise.resolve()}
-          onCheckRefund={onCheckRefund}
-          copy={copy}
-        />,
-      ),
-    )
-    expect(
-      buttons(container, 'Check refund status').every(
-        (button) => button.disabled,
-      ),
-    ).toBe(true)
-    expect(container.textContent).toContain(
-      "Only the organization owner can check a refund's status.",
-    )
   } finally {
     await act(() => root.unmount())
     container.remove()
@@ -167,7 +126,6 @@ test('each refund list pages on its own, and a processing refund is checkable be
 
 test('a list whose loaded refunds all settled stays up and loads its next page itself', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  workspace.role = 'owner'
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -182,7 +140,6 @@ test('a list whose loaded refunds all settled stays up and loads its next page i
     return act(() =>
       root.render(
         <PaidEventPayoutCard
-          isPaid
           completed={false}
           payout={undefined}
           unresolvedRefunds={unresolvedRefunds}
@@ -239,12 +196,79 @@ test('a list whose loaded refunds all settled stays up and loads its next page i
     expect(buttons(container, 'Check refund status')).toHaveLength(0)
     expect(container.querySelectorAll('ul')).toHaveLength(0)
     expect(container.textContent).not.toContain('Load more')
-    expect(container.textContent).not.toContain(
-      "Only the organization owner can check a refund's status.",
-    )
   } finally {
     await act(() => root.unmount())
     container.remove()
     vi.unstubAllGlobals()
   }
 })
+
+const payments = vi.hoisted(() => ({
+  canManage: true,
+  read: vi.fn(),
+  action: vi.fn(),
+  page: vi.fn(),
+}))
+vi.mock('convex/react', () => ({
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
+    const name = getFunctionName(query)
+    payments.read(name, args)
+    if (name === 'payments/connect:getOrganizationPaymentSettings')
+      return { canManage: payments.canManage }
+    return {
+      status: 'blocked',
+      absorbedFeeCents: 0,
+      remainingDeductionCents: 0,
+    }
+  },
+  useAction: () => payments.action,
+  usePaginatedQuery: payments.page,
+}))
+
+test.each(['tournament', 'convention'])(
+  'a direct %s link uses the event organization for recovery and stops reading after demotion',
+  async (kind) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const organizationId = 'organization-b' as Id<'organizations'>
+    const event =
+      kind === 'tournament'
+        ? { tournamentId: 'cup' as Id<'tournaments'> }
+        : { conventionId: 'fest' as Id<'conventions'> }
+    const render = () =>
+      act(() =>
+        root.render(
+          <EventPayout
+            event={event}
+            organizationId={organizationId}
+            isPaid
+            completed
+            copy={copy}
+          />,
+        ),
+      )
+    try {
+      payments.canManage = true
+      payments.page.mockReturnValue(list([refund(1, 'pending')], 'Exhausted'))
+      await render()
+      expect(payments.read).toHaveBeenCalledWith(
+        'payments/connect:getOrganizationPaymentSettings',
+        { organizationId },
+      )
+      await act(() => buttons(container, 'Retry payout')[0].click())
+      expect(payments.action).toHaveBeenCalledWith(event)
+      payments.canManage = false
+      payments.page.mockClear()
+      payments.read.mockClear()
+      await render()
+      expect(payments.page).not.toHaveBeenCalled()
+      expect(payments.read).toHaveBeenCalledTimes(1)
+      expect(container.textContent).toBe('')
+    } finally {
+      await act(() => root.unmount())
+      vi.unstubAllGlobals()
+    }
+  },
+)

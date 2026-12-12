@@ -4,52 +4,117 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
+import { stripeOnboardingWorkspace } from './workspace-storage'
+import { StripeOnboardingNotice } from './paid-event/fee-preview'
+import { StaffView } from './staff-view'
 import { OrganizationProfileView } from './organization-profile-view'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import type { FunctionReference } from 'convex/server'
 import type { ReactNode } from 'react'
+import type * as Router from '@tanstack/react-router'
+import { Route as OrganizationRoute } from '@/routes/admin.organization'
+import { Route as StripeRoute } from '@/routes/admin.stripe-return'
 
 const workspace = vi.hoisted(() => ({
   organizationId: 'organization-a',
+  role: 'owner',
+  removed: false,
+  search: '',
+  select: vi.fn(),
+  navigate: vi.fn(),
+  mutate: vi.fn(),
+  refresh: vi.fn(),
+  read: vi.fn(),
   blocker: null as 'convention' | 'tournament' | null,
 }))
 
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({
-    to,
-    params,
-    children,
-  }: {
-    to: string
-    params: Record<string, string>
-    children: ReactNode
-  }) => (
-    <a href={to.replace(/\$(\w+)/, (_, key: string) => params[key])}>
-      {children}
-    </a>
-  ),
-}))
+vi.mock('@tanstack/react-router', async () => {
+  const { defaultParseSearch } = await vi.importActual<typeof Router>(
+    '@tanstack/react-router',
+  )
+  return {
+    createFileRoute:
+      () =>
+      (options: {
+        validateSearch: (search: Record<string, unknown>) => unknown
+      }) => ({
+        options,
+        useSearch: () =>
+          options.validateSearch(defaultParseSearch(workspace.search)),
+        useNavigate: () => workspace.navigate,
+      }),
+    Link: ({
+      to,
+      params,
+      search,
+      children,
+    }: {
+      to: string
+      params: Record<string, string>
+      search?: Record<string, string>
+      children: ReactNode
+    }) => (
+      <a
+        href={
+          to.replace(/\$(\w+)/, (_, key: string) => params[key]) +
+          (search ? '?' + new URLSearchParams(search).toString() : '')
+        }
+      >
+        {children}
+      </a>
+    ),
+  }
+})
 
 vi.mock('./organization-context', () => ({
   useOrganization: () => ({
     selectedOrganizationId: workspace.organizationId,
-    selectedOrganization: {
-      organization: {
-        _id: workspace.organizationId,
-        name: workspace.organizationId,
-        profileImageUrl: null,
-      },
-      membership: { role: 'owner' },
-    },
+    selectOrganization: workspace.select,
+    organizations: workspace.removed
+      ? []
+      : [
+          {
+            organization: { _id: 'organization-b' },
+            membership: { role: workspace.role },
+          },
+        ],
+    selectedOrganization: workspace.removed
+      ? null
+      : {
+          organization: {
+            _id: workspace.organizationId,
+            name: workspace.organizationId,
+            profileImageUrl: null,
+          },
+          membership: { role: workspace.role },
+        },
     clearSelectedOrganization: vi.fn(),
   }),
 }))
 
 vi.mock('convex/react', () => ({
-  useAction: () => vi.fn(),
-  useMutation: () => vi.fn(),
-  useQuery: (query: FunctionReference<'query'>) => {
+  useAction: () => workspace.refresh,
+  usePaginatedQuery: (query: FunctionReference<'query'>) => {
+    workspace.read(getFunctionName(query))
+    if (getFunctionName(query) === 'organizations:listMembers')
+      return { status: 'Exhausted', results: [] }
+    return {
+      status: 'Exhausted',
+      results: ['pending', 'accepted', 'revoked'].map((status) => ({
+        _id: status,
+        email: status + '@example.test',
+        role: 'admin',
+        status,
+      })),
+    }
+  },
+  useMutation: (mutation: FunctionReference<'mutation'>) => (args: unknown) =>
+    workspace.mutate(getFunctionName(mutation), args),
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
     const name = getFunctionName(query)
+    workspace.read(name)
     if (name === 'organizations:getArchiveBlocker') {
       return (
         workspace.blocker && {
@@ -145,3 +210,205 @@ test.each(['convention', 'tournament'] as const)(
     }
   },
 )
+
+test('an Admin can save and revoke, losing access clears open forms and subscriptions', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const render = () =>
+    act(() =>
+      root.render(
+        <>
+          <OrganizationProfileView />
+          <StaffView />
+        </>,
+      ),
+    )
+  const button = (text: string) =>
+    Array.from(container.querySelectorAll('button')).find(
+      (item) => item.textContent === text,
+    )
+  try {
+    workspace.role = 'admin'
+    workspace.organizationId = 'organization-a'
+    workspace.read.mockClear()
+    await render()
+    expect(workspace.read).not.toHaveBeenCalledWith(
+      'organizations:getArchiveBlocker',
+    )
+    expect(button('Archive organization')).toBeUndefined()
+    expect(button('Connect Stripe')).toBeDefined()
+    expect(button('Save changes')?.disabled).toBe(false)
+    await act(() => button('Save changes')!.click())
+    expect(workspace.mutate).toHaveBeenCalledWith(
+      'organizations:updateProfile',
+      { organizationId: 'organization-a', name: 'organization-a' },
+    )
+    expect(button('Send invitation')?.disabled).toBe(false)
+    expect(
+      container.querySelectorAll('[aria-label^="Revoke invitation"]'),
+    ).toHaveLength(1)
+    await act(() => button('Revoke invitation')!.click())
+    expect(workspace.mutate).toHaveBeenCalledWith(
+      'organizations:revokeInvitation',
+      { invitationId: 'pending' },
+    )
+    const email = container.querySelector<HTMLInputElement>('#invite-email')!
+    email.value = 'draft@example.test'
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(
+      container.querySelector<HTMLInputElement>('#invite-email')?.value,
+    ).toBe('')
+    workspace.read.mockClear()
+    workspace.role = 'staff'
+    await render()
+    expect(workspace.read).not.toHaveBeenCalled()
+    expect(button('Save changes')?.disabled).toBe(true)
+    expect(
+      container.querySelector<HTMLInputElement>('#profile-image')?.disabled,
+    ).toBe(true)
+    for (const label of [
+      'Archive organization',
+      'Connect Stripe',
+      'Send invitation',
+      'Revoke invitation',
+    ])
+      expect(button(label)).toBeUndefined()
+    await act(() =>
+      root.render(
+        <StripeOnboardingNotice
+          organizationId={'organization-b' as Id<'organizations'>}
+          canManage={false}
+          hasConnection={false}
+          chargingPhrase="an entry fee"
+        />,
+      ),
+    )
+    expect(container.textContent).toContain('Ask an owner or admin')
+    expect(container.querySelector('a')).toBeNull()
+    workspace.removed = true
+    await render()
+    expect(container.querySelector('form')).toBeNull()
+    expect(container.textContent).toContain('Select an organization')
+  } finally {
+    workspace.role = 'owner'
+    workspace.removed = false
+    await act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('Stripe return refreshes only the initiating workspace while the user can manage it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const ReturnPage = StripeRoute.options.component!
+  const render = () => act(() => root.render(<ReturnPage />))
+  try {
+    workspace.refresh.mockResolvedValue({ payoutsReady: false })
+    workspace.role = 'admin'
+    workspace.organizationId = 'organization-b'
+    const blocked = vi
+      .spyOn(window, 'sessionStorage', 'get')
+      .mockImplementation(() => {
+        throw new Error('storage blocked')
+      })
+    try {
+      stripeOnboardingWorkspace.write('organization-b' as Id<'organizations'>)
+      await render()
+      expect(container.textContent).toContain(
+        'choose Refresh status under Payments',
+      )
+      workspace.search = '?refresh=1'
+      await render()
+      expect(container.textContent).toContain(
+        'choose Continue onboarding under Payments',
+      )
+      expect(workspace.refresh).not.toHaveBeenCalled()
+    } finally {
+      workspace.search = ''
+      blocked.mockRestore()
+    }
+    stripeOnboardingWorkspace.write('organization-a' as Id<'organizations'>)
+    workspace.role = 'staff'
+    await render()
+    expect(workspace.refresh).not.toHaveBeenCalled()
+    expect(container.textContent).toContain(
+      'Select the organization where you started onboarding',
+    )
+    expect(container.textContent).not.toContain('Continue onboarding')
+    workspace.organizationId = 'organization-a'
+    workspace.role = 'admin'
+    await render()
+    expect(workspace.refresh).toHaveBeenCalledExactlyOnceWith({
+      organizationId: 'organization-a',
+    })
+    expect(container.textContent).toContain('Continue onboarding')
+    workspace.role = 'staff'
+    await render()
+    expect(container.textContent).not.toContain('Continue onboarding')
+    expect(workspace.refresh).toHaveBeenCalledTimes(1)
+  } finally {
+    workspace.role = 'owner'
+    stripeOnboardingWorkspace.write(null)
+    await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a payment link opened in a fresh tab selects only the authorized event workspace', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const Page = OrganizationRoute.options.component!
+  const render = () => act(() => root.render(<Page />))
+  try {
+    workspace.organizationId = 'organization-a'
+    await act(() =>
+      root.render(
+        <StripeOnboardingNotice
+          organizationId={'organization-b' as Id<'organizations'>}
+          canManage
+          hasConnection={false}
+          chargingPhrase="an entry fee"
+        />,
+      ),
+    )
+    const href = container.querySelector('a')!.href
+    expect(href).toContain('/admin/organization?paymentsFor=organization-b')
+    workspace.search = new URL(href).search
+    workspace.role = 'staff'
+    workspace.read.mockClear()
+    await render()
+    expect(container.textContent).toContain('unavailable')
+    expect(new URL(container.querySelector('a')!.href).search).toBe('')
+    expect(workspace.select).not.toHaveBeenCalled()
+    workspace.role = 'admin'
+    workspace.removed = true
+    await render()
+    expect(workspace.select).not.toHaveBeenCalled()
+    workspace.removed = false
+    await render()
+    expect(workspace.select).toHaveBeenCalledExactlyOnceWith('organization-b')
+    expect(workspace.navigate).not.toHaveBeenCalled()
+    expect(workspace.read).not.toHaveBeenCalled()
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(workspace.navigate).toHaveBeenCalledWith({
+      search: {},
+      replace: true,
+    })
+    workspace.search = ''
+    await render()
+    expect(container.textContent).toContain('Connect Stripe')
+  } finally {
+    workspace.search = ''
+    workspace.removed = false
+    workspace.role = 'owner'
+    await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})

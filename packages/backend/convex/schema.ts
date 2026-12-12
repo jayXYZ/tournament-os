@@ -20,6 +20,7 @@ import {
   tournamentPhaseBestOfValidator,
   membershipStatusValidator,
   organizationStatusValidator,
+  organizerInviteRoleValidator,
   organizerRoleValidator,
   stripeTransfersCapabilityStatusValidator,
   tournamentFormatValidator,
@@ -132,7 +133,7 @@ export default defineSchema({
   organizationInvitations: defineTable({
     organizationId: v.id("organizations"),
     email: v.string(),
-    role: organizerRoleValidator,
+    role: organizerInviteRoleValidator,
     status: invitationStatusValidator,
     invitedBy: v.id("users"),
     updatedAt: v.number(),
@@ -336,7 +337,7 @@ export default defineSchema({
     sendEpoch: v.optional(v.number()),
     // Send batches interrupted in a row (a crash, a failed capability
     // lookup); a batch that finishes resets it, and too many block the
-    // payout for the owner's retry.
+    // payout for a manual retry.
     sendInterruptions: v.optional(v.number()),
     error: v.optional(v.string()),
     updatedAt: v.number(),

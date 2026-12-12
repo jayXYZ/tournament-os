@@ -141,6 +141,8 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `Refund of ${formatCents(event.amountCents)} to ${displayPlayerName(event.player.playerName)} could not be confirmed — check its status from the payout settings`
     case 'refund_failed':
       return `Refund of ${formatCents(event.amountCents)} to ${displayPlayerName(event.player.playerName)} failed — Stripe returned nothing`
+    case 'payment_activity':
+      return 'Payment activity · Details available to owners and admins'
     case 'payout_sent':
       return `Paid out ${formatCents(event.netCents)} in entry fees to the organization`
     case 'payout_failed':

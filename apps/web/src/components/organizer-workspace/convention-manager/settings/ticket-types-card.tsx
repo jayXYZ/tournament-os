@@ -471,6 +471,8 @@ function TicketTypeDialog({
             draftCents > 0 &&
             !priceLocked ? (
               <StripeOnboardingNotice
+                organizationId={convention.organizationId}
+                canManage={paymentSettings.canManage}
                 hasConnection={Boolean(paymentSettings.connection)}
                 chargingPhrase="for tickets"
               />

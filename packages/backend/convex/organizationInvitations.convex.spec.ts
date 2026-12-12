@@ -38,9 +38,13 @@ async function invitationsOf(
   t: TestConvex<typeof schema>,
   organizationId: Id<"organizations">,
 ) {
-  return await t
+  const { page } = await t
     .withIdentity(organizerIdentity)
-    .query(api.organizations.listInvitations, { organizationId });
+    .query(api.organizations.listInvitations, {
+      organizationId,
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+  return page;
 }
 
 async function expectRefusal(call: Promise<unknown>, message: string) {
@@ -339,7 +343,7 @@ test.each(["owner", "new holder"])(
   "a reassigned address is available as soon as the %s signs in",
   async (first) => {
     const t = createConvexTest();
-    const { organizationId, userId } = await seedOrganizer(t);
+    const { organizationId } = await seedOrganizer(t);
     const owner = t.withIdentity({
       ...organizerIdentity,
       email: "new-owner-address@example.test",
@@ -355,16 +359,17 @@ test.each(["owner", "new holder"])(
       email: organizerIdentity.email,
       role: "staff",
     });
-    const holderId = await holder.mutation(api.users.upsertMe, {});
+    await holder.mutation(api.users.upsertMe, {});
     await owner.mutation(api.users.upsertMe, {});
-    const members = await owner.query(api.organizations.listMembers, {
+    const { page: members } = await owner.query(api.organizations.listMembers, {
       organizationId,
+      paginationOpts: { numItems: 10, cursor: null },
     });
-    expect(members.find((member) => member.userId === userId)).toMatchObject({
+    expect(members.find((member) => member.role === "owner")).toMatchObject({
       email: "new-owner-address@example.test",
       role: "owner",
     });
-    expect(members.find((member) => member.userId === holderId)).toMatchObject({
+    expect(members.find((member) => member.role === "staff")).toMatchObject({
       email: organizerIdentity.email,
       role: "staff",
     });

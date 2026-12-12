@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { requireActiveMembership } from "./access";
+import { requireMembershipPermission } from "./access";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import type { TransfersCapabilityStatus } from "../stripe/client";
 import { canManageOrganizationPayments } from "../validators";
@@ -80,22 +80,15 @@ export type StripeAccountStatusSnapshot = {
   payoutsReady: boolean;
 };
 
-// Managing the Stripe connection controls where event money lands, so it is
-// owner-only (canManageOrganizationPayments) rather than reusing the
-// owner-or-admin profile permission.
 export async function requirePaymentsPermission(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
 ) {
-  const { user, membership, organization } = await requireActiveMembership(
+  return await requireMembershipPermission(
     ctx,
     organizationId,
+    canManageOrganizationPayments,
   );
-  if (!canManageOrganizationPayments(membership.role)) {
-    throw new Error("Unauthorized");
-  }
-
-  return { organization, membership, user };
 }
 
 // The payments gate for an operator action on a money row (a payout retry,
@@ -103,7 +96,7 @@ export async function requirePaymentsPermission(
 // permission on its organization. The one place that resolution lives, so
 // a change to how a money row's owner authorizes payments actions lands in
 // every gated verb at once.
-export async function requireOwnerPaymentsPermission(
+export async function requireEventPaymentsPermission(
   ctx: QueryCtx,
   owner: MoneyRowOwner,
 ) {

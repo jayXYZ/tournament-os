@@ -30,9 +30,7 @@ import {
   ownerOrdersQuery,
   parseMoneyRowOwner,
 } from "../model/paidEventOwner";
-import { requireConventionOrganizerAccess } from "../model/conventions";
-import { requireOwnerPaymentsPermission } from "../model/stripeAccounts";
-import { requireOrganizerAccess } from "../model/tournaments";
+import { requireEventPaymentsPermission } from "../model/stripeAccounts";
 import type {
   AnyEntryRegistration,
   AnyEntryRegistrationId,
@@ -72,7 +70,7 @@ import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 // uncertain attempt, an execution that died before reporting — the row
 // parks in needs_attention, where it blocks the payout and the event's
 // deletion until Stripe's record (the refund.updated webhook, or the
-// owner's checkRefundStatus) says what happened. Nothing creates a refund
+// manual checkRefundStatus) says what happened. Nothing creates a refund
 // outside the row's original bounded execution.
 
 export async function queueRefund(
@@ -746,7 +744,7 @@ async function recordRefundInFlight(
 
 // Applies a refund outcome to a pending (or needs_attention — its Stripe
 // outcome is exactly what is unknown, so any report settles it) refund row
-// and its order. Shared by the executor's result write, the owner's status
+// and its order. Shared by the executor's result write, the manual status
 // check and webhook reconciliation; rows already settled are left alone,
 // with one exception: reconciliation may flip a "failed" row to succeeded
 // (recoverFailed), because a refund.updated success is Stripe's proof the
@@ -860,6 +858,7 @@ type RefundResultWrite =
 export const markRefundResult = internalMutation({
   args: {
     refundId: v.id("paymentRefunds"),
+    manualCheck: v.optional(v.boolean()),
     outcome: v.union(
       v.literal("succeeded"),
       v.literal("failed"),
@@ -885,6 +884,9 @@ export const markRefundResult = internalMutation({
     const refund = await ctx.db.get(args.refundId);
     if (!refund) {
       return null;
+    }
+    if (args.manualCheck) {
+      await requireEventPaymentsPermission(ctx, parseMoneyRowOwner(refund));
     }
     const held = conflictingRefundId(refund, args.stripeRefundId);
     if (held !== null) {
@@ -947,7 +949,7 @@ export const handleRefundEvent = internalMutation({
     // them. A refund that names a row (by id or metadata) but is on another
     // charge or returns a different amount is not that row's refund — a
     // replacement an operator stamped with the wrong row, say — and must
-    // not settle it. The same two checks gate the owner's status check
+    // not settle it. The same two checks gate the manual status check
     // (findRefundForRow lists one charge and the check compares amounts),
     // so neither reconciliation path can settle a row from the wrong money.
     stripeChargeId: v.union(v.string(), v.null()),
@@ -1047,7 +1049,7 @@ async function readRefundForStatusCheck(
   if (!refund) {
     throw new Error("Refund not found");
   }
-  await requireOwnerPaymentsPermission(ctx, parseMoneyRowOwner(refund));
+  await requireEventPaymentsPermission(ctx, parseMoneyRowOwner(refund));
   const order = await ctx.db.get(refund.orderId);
   return {
     status: refund.status,
@@ -1112,7 +1114,7 @@ const refundStatusCheck = v.union(
 );
 export type RefundStatusCheck = Infer<typeof refundStatusCheck>;
 
-// The owner's one recovery verb for a refund whose outcome is unknown:
+// The manual recovery verb for a refund whose outcome is unknown:
 // asks Stripe for the refund stamped with the row (the charge's refunds,
 // matched on the row id in their metadata) and settles the row from that
 // record through the same mutation the executor uses. A pending row may
@@ -1194,6 +1196,7 @@ export const checkRefundStatus = action({
       internal.payments.refunds.markRefundResult,
       {
         refundId: args.refundId,
+        manualCheck: true,
         outcome,
         stripeRefundId: found.stripeRefundId,
         errorMessage:
@@ -1224,12 +1227,11 @@ export const checkRefundStatus = action({
 // model/payments.ts refundsNeedingAttentionPage): the refunds whose outcome
 // is unknown (needs_attention), or the ones Stripe holds a refund for that
 // is still processing (pending, with a Stripe id). Each one blocks the
-// event's payout until Stripe's record settles it — the owner's
+// event's payout until Stripe's record settles it — a manual
 // checkRefundStatus, or the refund.updated webhook. The two lists page
 // separately, so every row of either kind is reachable without settling
-// the rows before it: a mass stall never hides a refund the owner could
-// finish. Any organizer of the event can see them; checking is gated
-// separately on the payments permission.
+// the rows before it: a mass stall never hides a refund a manager could
+// finish. Reading and checking both require payment administration.
 export const listRefundsNeedingAttention = query({
   args: {
     ...moneyRowOwnerArgs,
@@ -1251,11 +1253,7 @@ export const listRefundsNeedingAttention = query({
   ),
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
-    if (owner.kind === "convention") {
-      await requireConventionOrganizerAccess(ctx, owner.conventionId);
-    } else {
-      await requireOrganizerAccess(ctx, owner.tournamentId);
-    }
+    await requireEventPaymentsPermission(ctx, owner);
     return await refundsNeedingAttentionPage(ctx, owner, args.status, {
       ...args.paginationOpts,
       numItems: clampPageSize(

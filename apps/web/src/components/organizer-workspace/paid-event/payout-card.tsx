@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { mutationErrorMessage } from '@paper-pairings/core'
-import { canManageOrganizationPayments } from '@paper-pairings/shared/organizer-utils'
+import { useAction, usePaginatedQuery, useQuery } from 'convex/react'
+import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { UsePaginatedQueryReturnType } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
-import type { api } from '@paper-pairings/backend/convex/_generated/api'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { SectionHeader } from '@/components/shared/section-header'
 import { formatCents } from '@/lib/money'
 import { cn } from '@/lib/utils'
-import { useOrganization } from '@/components/organizer-workspace/organization-context'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -116,14 +116,12 @@ function RefundList({
   list,
   loadMoreLabel,
   loadingLabel,
-  canCheck,
   checkingRefund,
   onCheck,
 }: {
   list: RefundsNeedingAttention
   loadMoreLabel: string
   loadingLabel: string
-  canCheck: boolean
   checkingRefund: RefundNeedingAttention['refundId'] | null
   onCheck: (refundId: RefundNeedingAttention['refundId']) => void
 }) {
@@ -190,7 +188,7 @@ function RefundList({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!canCheck || checkingRefund !== null}
+                disabled={checkingRefund !== null}
                 onClick={() => onCheck(refund.refundId)}
               >
                 {checkingRefund === refund.refundId ? (
@@ -212,6 +210,75 @@ function RefundList({
   )
 }
 
+// Direct event links can belong to a different organization from the
+// sidebar selection. Subscribe to recovery data only for that event's managers.
+type PaymentEvent =
+  | { tournamentId: Id<'tournaments'> }
+  | { conventionId: Id<'conventions'> }
+
+export function EventPayout({
+  organizationId,
+  event,
+  isPaid,
+  completed,
+  copy,
+}: {
+  organizationId: Id<'organizations'>
+  event: PaymentEvent
+  isPaid: boolean
+  completed: boolean
+  copy: PaidEventPayoutCopy
+}) {
+  const settings = useQuery(
+    api.payments.connect.getOrganizationPaymentSettings,
+    isPaid ? { organizationId } : 'skip',
+  )
+  if (!settings?.canManage) return null
+  return <PaymentRecovery event={event} completed={completed} copy={copy} />
+}
+
+function PaymentRecovery({
+  event,
+  completed,
+  copy,
+}: {
+  event: PaymentEvent
+  completed: boolean
+  copy: PaidEventPayoutCopy
+}) {
+  const tournamentPayout = useQuery(
+    api.payments.payouts.getTournamentPayout,
+    completed && 'tournamentId' in event ? event : 'skip',
+  )
+  const conventionPayout = useQuery(
+    api.payments.payouts.getConventionPayout,
+    completed && 'conventionId' in event ? event : 'skip',
+  )
+  const unresolvedRefunds = usePaginatedQuery(
+    api.payments.refunds.listRefundsNeedingAttention,
+    { ...event, status: 'needs_attention' },
+    { initialNumItems: REFUNDS_NEEDING_ATTENTION_PAGE_SIZE },
+  )
+  const processingRefunds = usePaginatedQuery(
+    api.payments.refunds.listRefundsNeedingAttention,
+    { ...event, status: 'pending' },
+    { initialNumItems: REFUNDS_NEEDING_ATTENTION_PAGE_SIZE },
+  )
+  const retryPayout = useAction(api.payments.payouts.retryPayout)
+  const checkRefundStatus = useAction(api.payments.refunds.checkRefundStatus)
+  return (
+    <PaidEventPayoutCard
+      completed={completed}
+      payout={'tournamentId' in event ? tournamentPayout : conventionPayout}
+      unresolvedRefunds={unresolvedRefunds}
+      processingRefunds={processingRefunds}
+      onRetry={() => retryPayout(event)}
+      onCheckRefund={(refundId) => checkRefundStatus({ refundId })}
+      copy={copy}
+    />
+  )
+}
+
 // Payout status for either paid-event kind: fees transfer to the
 // organization's Stripe account when the event completes
 // (payments/payouts.ts); blocked or failed payouts retry from here. Refunds
@@ -223,7 +290,6 @@ function RefundList({
 // check settles what Stripe knows about and never issues a refund itself.
 // The wrappers supply the query results and the two verbs.
 export function PaidEventPayoutCard({
-  isPaid,
   completed,
   payout,
   unresolvedRefunds,
@@ -232,7 +298,6 @@ export function PaidEventPayoutCard({
   onCheckRefund,
   copy,
 }: {
-  isPaid: boolean
   completed: boolean
   // undefined while loading (or while the query is skipped pre-completion).
   payout: PayoutSummary | undefined
@@ -246,19 +311,10 @@ export function PaidEventPayoutCard({
   ) => Promise<RefundStatusCheck>
   copy: PaidEventPayoutCopy
 }) {
-  const { selectedOrganization } = useOrganization()
   const [retrying, setRetrying] = useState(false)
   const [checkingRefund, setCheckingRefund] = useState<
     RefundNeedingAttention['refundId'] | null
   >(null)
-
-  if (!isPaid) {
-    return null
-  }
-
-  const canRetry = selectedOrganization
-    ? canManageOrganizationPayments(selectedOrganization.membership.role)
-    : false
 
   async function handleRetry() {
     setRetrying(true)
@@ -305,7 +361,6 @@ export function PaidEventPayoutCard({
             list={unresolvedRefunds}
             loadMoreLabel="Load more unresolved refunds"
             loadingLabel="Loading more unresolved refunds…"
-            canCheck={canRetry}
             checkingRefund={checkingRefund}
             onCheck={(refundId) => void handleCheckRefund(refundId)}
           />
@@ -313,15 +368,9 @@ export function PaidEventPayoutCard({
             list={processingRefunds}
             loadMoreLabel="Load more processing refunds"
             loadingLabel="Loading more processing refunds…"
-            canCheck={canRetry}
             checkingRefund={checkingRefund}
             onCheck={(refundId) => void handleCheckRefund(refundId)}
           />
-          {!canRetry && (
-            <p className="text-sm text-muted-foreground">
-              Only the organization owner can check a refund's status.
-            </p>
-          )}
         </div>
       ) : null}
       <div className="flex flex-col gap-3">
@@ -385,17 +434,12 @@ export function PaidEventPayoutCard({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!canRetry || retrying}
+                  disabled={retrying}
                   onClick={() => void handleRetry()}
                 >
                   {retrying ? <Spinner data-icon="inline-start" /> : null}
                   Retry payout
                 </Button>
-                {!canRetry && (
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Only the organization owner can retry the payout.
-                  </p>
-                )}
               </div>
             )}
           </>

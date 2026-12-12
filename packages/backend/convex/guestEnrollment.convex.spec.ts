@@ -250,6 +250,19 @@ test("the sign-in's Claim signal: true while a Guest carries the viewer's email,
     { tournamentId, email: ` ${playerIdentity(1).email.toUpperCase()} ` },
   );
   expect(await signal()).toBe(true);
+  const unverified = t.withIdentity({
+    ...playerIdentity(1),
+    emailVerified: false,
+  });
+  expect(await unverified.query(api.users.hasUnclaimedGuest, {})).toBe(false);
+  await unverified.mutation(api.users.upsertMe, {});
+  expect((await unverified.query(api.users.me, {}))?.email).toBeUndefined();
+  expect(
+    await unverified.query(api.tournaments.registrations.getMyRegistration, {
+      tournamentId,
+    }),
+  ).toBeNull();
+  expect(await signal()).toBe(true);
   await player.mutation(api.users.upsertMe, {});
   expect(await signal()).toBe(false);
   expect(
