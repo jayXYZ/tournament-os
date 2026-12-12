@@ -189,6 +189,7 @@ test("best-of-1 rounds award 1–0 byes and bound result entry at one game", asy
     ...resultArgs(second),
     playerOneGameWins: 0,
     playerTwoGameWins: 0,
+    gameDraws: 1,
   });
 });
 

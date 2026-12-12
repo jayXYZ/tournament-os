@@ -3,23 +3,30 @@ import {
   describeResultPreview,
   mutationErrorMessage,
   useReportResult,
+  useControlledScoreEntry,
+  type ScoreDraft,
+  type CurrentMatchAction,
 } from "@paper-pairings/core";
-import type { CurrentMatchAction } from "@paper-pairings/core";
 import {
   MAX_GAME_DRAWS,
-  matchDrawError,
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
-import { useState } from "react";
+import type { Ref } from "react";
+import { useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   Easing,
+  Modal,
+  Platform,
+  ScrollView,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
+import { Button } from "@/components/button";
 import { HoldButton } from "@/components/hold-button";
 import { useNumeralFont } from "@/lib/typography";
 import { palette } from "@/lib/palette";
@@ -33,10 +40,7 @@ export function scoreKey(action: CurrentMatchAction) {
 function emptyScore(key: string) {
   return {
     key,
-    myGameWins: 0,
-    opponentGameWins: 0,
-    gameDraws: 0,
-    drawsRevealed: false,
+    draft: { first: 0, second: 0, draws: null, played: false } as ScoreDraft,
     busy: false,
     errorMessage: "",
   };
@@ -46,19 +50,9 @@ export function useScoreEntry() {
   return useState<ReturnType<typeof emptyScore> | null>(null);
 }
 
-// The player's report surface while their match is live, from the Figma
-// "Match result explorations" page: the two game-win counts are the page,
-// stepped by tapping the upper (+) or lower (−) half of each numeral, drawn
-// games hide behind a one-line prompt, and submitting is a hold, not a tap —
-// a reported result counts the moment it lands (there is no opponent
-// confirmation), so the deliberate gesture stands in for a confirm step.
-//
-// The header is the presenter's card copy verbatim (label, title, subtitle,
-// body), so the live-match card reads the same here as on the web even
-// though the scoreboard replaces the card's report button.
 export function ReportResultScoreboard({
   action,
-  entry,
+  entry: routeEntry,
   visible,
   tournamentId,
   registrationId,
@@ -85,63 +79,67 @@ export function ReportResultScoreboard({
 }) {
   const { matchId, bestOf, allowDraws, opponentName } = action;
   const reportResult = useReportResult({ tournamentId, registrationId });
-  const [saved, setScore] = entry;
+  const [saved, setScore] = routeEntry;
   const key = scoreKey(action);
   const score = saved?.key === key ? saved : emptyScore(key);
+  const { busy, errorMessage } = score;
+  const entry = useControlledScoreEntry(
+    bestOf,
+    allowDraws,
+    score.draft,
+    (change) => {
+      setScore((active) => {
+        const latest = active?.key === key ? active : score;
+        if (latest.busy) return latest;
+        const draft = { ...latest.draft, ...change };
+        if (draft.first > maxGameWinsGiven(bestOf, draft.second)) return latest;
+        return { ...latest, draft, errorMessage: "" };
+      });
+    },
+  );
   const {
-    myGameWins,
-    opponentGameWins,
+    first: myGameWins,
+    second: opponentGameWins,
     gameDraws,
-    drawsRevealed,
-    busy,
-    errorMessage,
-  } = score;
-  function change(
-    fields: Partial<
-      Pick<
-        typeof score,
-        "myGameWins" | "opponentGameWins" | "gameDraws" | "drawsRevealed"
-      >
-    >,
-  ) {
-    setScore((active) => {
-      const latest = active?.key === key ? active : score;
-      if (latest.busy) return latest;
-      const next = { ...latest, ...fields };
-      return next.myGameWins <= maxGameWinsGiven(bestOf, next.opponentGameWins)
-        ? next
-        : latest;
-    });
-  }
+  } = entry.score;
   const numeralFont = useNumeralFont();
-  // Each side's ceiling depends on the other's count, so the steppers can
-  // never build a scoreline the backend's gameWinsEntryError would reject
-  // (2–2 in a best-of-3): once one side reaches a total the structure
-  // allows, the other side's "+" goes dark instead of the hold failing.
   const myMaxGameWins = maxGameWinsGiven(bestOf, opponentGameWins);
   const opponentMaxGameWins = maxGameWinsGiven(bestOf, myGameWins);
-  // Equal counts can't be made unreachable by the caps (0–0 is where entry
-  // starts), so where the phase forbids draws the hold stays disabled until
-  // the scoreline is decisive and the preview line says why.
-  const drawError = matchDrawError(allowDraws, myGameWins, opponentGameWins);
+  const drawSubmit = useRef<View>(null);
+  const drawCount = useRef<View>(null);
+  const awaitingIOSDismissal = useRef(false);
+  const focusAfterClose = useRef<"draws" | "submit" | null>(null);
 
-  // TODO: holding at 0–0 is how a player reports an intentional draw, but
-  // it is also one hold away from an accidental report. When the entry is a
-  // 0–0 draw, prompt before submitting: "Was this an intentional draw?" and
-  // record the draw count that matches the answer. Confirm the MTR's
-  // encodings first: it is unclear which of 0–0–3 and 0–0–1 is the
-  // intentional draw. Older judge guidance gives intentional draws as
-  // 0–0–3 (WER's draw button entered 0–0–1), and an unintentional draw at
-  // time as the games actually played. Mirror the prompt in the web
-  // report dialog.
+  function restoreFocus() {
+    const target = focusAfterClose.current;
+    focusAfterClose.current = null;
+    if (!target) return;
+    requestAnimationFrame(() => {
+      const control =
+        target === "draws" ? drawCount.current : drawSubmit.current;
+      if (control) AccessibilityInfo.sendAccessibilityEvent(control, "focus");
+    });
+  }
+
+  function dismiss() {
+    focusAfterClose.current = "submit";
+    entry.dismiss();
+    // iOS keeps the modal mounted until its native dismissal finishes.
+    if (!awaitingIOSDismissal.current) restoreFocus();
+  }
+
   async function submit() {
-    if (busy) return;
+    if (!visible || busy || entry.error) return;
     const attempt = { ...score, busy: true, errorMessage: "" };
     setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
       onReported();
     } catch (error) {
+      if (myGameWins === opponentGameWins) {
+        focusAfterClose.current = "submit";
+        if (!awaitingIOSDismissal.current) restoreFocus();
+      }
       const message = mutationErrorMessage(
         error,
         "Could not report the result.",
@@ -149,7 +147,7 @@ export function ReportResultScoreboard({
       setScore((active) =>
         active === attempt ? { ...score, errorMessage: message } : active,
       );
-      throw error;
+      if (myGameWins !== opponentGameWins) throw error;
     }
   }
 
@@ -160,7 +158,7 @@ export function ReportResultScoreboard({
   const opponentTone: NumeralTone =
     opponentGameWins < myGameWins ? "trailing" : "leading";
   const preview =
-    drawError ??
+    entry.error ??
     describeResultPreview(
       myGameWins,
       opponentGameWins,
@@ -187,7 +185,7 @@ export function ReportResultScoreboard({
             max={myMaxGameWins}
             tone={myTone}
             disabled={busy}
-            onChange={(myGameWins) => change({ myGameWins })}
+            onChange={entry.setFirst}
           />
           <View style={styles.divider}>
             <Text style={[styles.dash, numeralFont]}>–</Text>
@@ -198,30 +196,39 @@ export function ReportResultScoreboard({
             max={opponentMaxGameWins}
             tone={opponentTone}
             disabled={busy}
-            onChange={(opponentGameWins) => change({ opponentGameWins })}
+            onChange={entry.setSecond}
           />
         </View>
 
-        {drawsRevealed ? (
+        {!entry.intentional && (
           <DrawsStepper
+            ref={drawCount}
             value={gameDraws}
             disabled={busy}
-            onChange={(gameDraws) => change({ gameDraws })}
+            onChange={entry.setDraws}
           />
-        ) : (
+        )}
+        {entry.suggestion && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            {entry.suggestion}
+          </Text>
+        )}
+        {entry.canChooseIntentional && (
           <Pressable
             accessibilityRole="button"
-            accessibilityHint="Shows a counter for drawn games"
             disabled={busy}
-            onPress={() => change({ drawsRevealed: true })}
+            accessibilityState={{ disabled: busy }}
+            onPress={() => {
+              entry.chooseIntentional();
+              focusAfterClose.current = "submit";
+              restoreFocus();
+            }}
             style={({ pressed }) => [
               styles.drawsPrompt,
               pressed && styles.pressedTint,
             ]}
           >
-            <Text style={styles.drawsPromptText}>
-              Did any games end in a draw?
-            </Text>
+            <Text style={styles.drawsPromptText}>Use intentional draw</Text>
           </Pressable>
         )}
       </View>
@@ -229,7 +236,7 @@ export function ReportResultScoreboard({
       <View style={styles.footer}>
         <Text
           accessibilityLiveRegion="polite"
-          style={[styles.preview, drawError !== null && styles.previewMuted]}
+          style={[styles.preview, entry.error !== null && styles.previewMuted]}
         >
           {preview}
         </Text>
@@ -241,15 +248,72 @@ export function ReportResultScoreboard({
             {errorMessage}
           </Text>
         )}
-        {/* Keep the acknowledged report locked until the live view
-            replaces this scoreboard with its result. */}
-        <HoldButton
-          label="Hold to submit result"
-          accessibilityDescription={preview}
-          disabled={!visible || busy || drawError !== null}
-          onConfirm={submit}
-        />
+        {myGameWins === opponentGameWins ? (
+          <Button
+            ref={drawSubmit}
+            label={entry.submitLabel ?? "Submit result"}
+            busy={busy}
+            disabled={!visible || entry.error !== null}
+            onPress={() => entry.request(submit)}
+            onLongPress={() => entry.request(submit)}
+          />
+        ) : (
+          <HoldButton
+            key={entry.scoreline}
+            label="Hold to submit result"
+            accessibilityDescription={preview}
+            disabled={!visible || busy || entry.error !== null}
+            onConfirm={submit}
+          />
+        )}
       </View>
+      <Modal
+        transparent
+        visible={visible && entry.confirmation !== null}
+        onRequestClose={dismiss}
+        onShow={() => {
+          awaitingIOSDismissal.current = Platform.OS === "ios";
+        }}
+        onDismiss={() => {
+          awaitingIOSDismissal.current = false;
+          restoreFocus();
+        }}
+      >
+        {entry.confirmation && (
+          <ScrollView contentContainerStyle={styles.backdrop}>
+            <View
+              style={styles.dialog}
+              accessibilityViewIsModal
+              onAccessibilityEscape={dismiss}
+            >
+              <Text accessibilityRole="header" style={styles.title}>
+                {entry.confirmation.title}
+              </Text>
+              <Text style={styles.body}>{entry.confirmation.description}</Text>
+              <Button
+                label={`Confirm ${entry.scoreline}`}
+                onPress={() => entry.confirm(submit)}
+              />
+              {entry.intentional && (
+                <Button
+                  variant="outline"
+                  label="No, we played"
+                  onPress={() => {
+                    focusAfterClose.current = "draws";
+                    entry.declineIntentional();
+                    if (!awaitingIOSDismissal.current) restoreFocus();
+                  }}
+                />
+              )}
+              <Button
+                variant="outline"
+                label="Back to editing"
+                onPress={dismiss}
+              />
+            </View>
+          </ScrollView>
+        )}
+      </Modal>
     </View>
   );
 }
@@ -437,13 +501,13 @@ function HitArea({
   );
 }
 
-// Drawn games are the uncommon case, so once revealed they get the compact
-// row the web dialog uses rather than a third scoreboard column.
 function DrawsStepper({
+  ref,
   value,
   disabled,
   onChange,
 }: {
+  ref?: Ref<View>;
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;
@@ -459,9 +523,10 @@ function DrawsStepper({
   // One adjustable control to a screen reader, like the score columns.
   return (
     <View
+      ref={ref}
       accessible
       accessibilityRole="adjustable"
-      accessibilityLabel="Drawn games"
+      accessibilityLabel="Games drawn"
       accessibilityValue={{
         min: 0,
         max: MAX_GAME_DRAWS,
@@ -478,7 +543,7 @@ function DrawsStepper({
       style={styles.drawsRow}
     >
       <Text {...hiddenFromReader} style={styles.drawsLabel}>
-        Drawn games
+        Games drawn
       </Text>
       <View style={styles.drawsControls}>
         <StepButton glyph="−" disabled={!canDecrement} onPress={decrement} />
@@ -549,7 +614,19 @@ const DASH_OFFSET =
   DASH_OPTICAL_NUDGE;
 
 const styles = StyleSheet.create({
-  root: { gap: 40 },
+  root: { gap: 24 },
+  backdrop: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: 20,
+    backgroundColor: "rgba(0,0,0,0.65)",
+  },
+  dialog: {
+    gap: 16,
+    padding: 20,
+    backgroundColor: palette.card,
+    borderRadius: 14,
+  },
   stepHeader: { alignItems: "center", gap: 2 },
   label: {
     color: palette.mutedForeground,

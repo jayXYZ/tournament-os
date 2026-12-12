@@ -12,10 +12,7 @@ import { useOrganization } from '../organization-context'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
-import {
-  OutstandingTablesCard,
-  UnconfirmedResultsCard,
-} from './overview-ledger'
+import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
 import { inProgressRound } from './pairings-board'
@@ -142,48 +139,41 @@ function OverviewBody({
       ? round
       : null
 
+  const activity = (
+    <div className="flex flex-col gap-8">
+      <AttendanceOverview tournamentId={tournamentId} publicCode={publicCode} />
+      <RecentActivityCard tournamentId={tournamentId} publicCode={publicCode} />
+    </div>
+  )
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[1.55fr_1fr]">
       {liveRound ? (
-        <OutstandingTablesCard
+        <OverviewLedger
+          key={liveRound._id}
           roundId={liveRound._id}
           roundLabel={describeCurrentRound(board)}
           bestOf={bestOf}
           allowDraws={allowDraws}
           publicCode={publicCode}
-        />
+        >
+          {activity}
+        </OverviewLedger>
       ) : (
-        <div className="flex flex-col gap-8">
-          <StateCard
-            body={description.body}
-            board={board}
-            publicCode={publicCode}
-          />
-          {/* Pre-start, the entrants holding the start are listed with the
-              way to resolve each, beside the blocked action's reason. */}
-          <AwaitingPlayerDetailsCard
-            entrants={board.playersAwaitingDetails}
-            publicCode={publicCode}
-          />
-        </div>
+        <>
+          <div className="flex flex-col gap-8">
+            <StateCard
+              body={description.body}
+              board={board}
+              publicCode={publicCode}
+            />
+            <AwaitingPlayerDetailsCard
+              entrants={board.playersAwaitingDetails}
+              publicCode={publicCode}
+            />
+          </div>
+          {activity}
+        </>
       )}
-      <div className="flex flex-col gap-8">
-        {liveRound ? (
-          <UnconfirmedResultsCard
-            roundId={liveRound._id}
-            bestOf={bestOf}
-            allowDraws={allowDraws}
-          />
-        ) : null}
-        <AttendanceOverview
-          tournamentId={tournamentId}
-          publicCode={publicCode}
-        />
-        <RecentActivityCard
-          tournamentId={tournamentId}
-          publicCode={publicCode}
-        />
-      </div>
     </div>
   )
 }

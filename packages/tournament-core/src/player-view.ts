@@ -180,13 +180,13 @@ export function describeResultPreview(
   gameDraws: number,
   opponentName: string,
 ): string {
-  if (myGameWins > opponentGameWins) {
-    return `You win ${formatGameScoreline(myGameWins, opponentGameWins, gameDraws)}`;
-  }
-  if (myGameWins < opponentGameWins) {
-    return `${opponentName} wins ${formatGameScoreline(opponentGameWins, myGameWins, gameDraws)}`;
-  }
-  return `Draw ${formatGameScoreline(myGameWins, opponentGameWins, gameDraws)}`;
+  const outcome =
+    myGameWins > opponentGameWins
+      ? "You win"
+      : myGameWins < opponentGameWins
+        ? `${opponentName} wins`
+        : "Draw";
+  return `${myGameWins}–${opponentGameWins}–${gameDraws} · ${outcome}`;
 }
 
 // The drop confirmation dialog's description. The concession half reads the

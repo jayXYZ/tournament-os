@@ -1,0 +1,328 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ReportResultDialog } from '../player-controller/report-result-dialog'
+import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
+import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
+import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { BestOf } from '@paper-pairings/shared/match-structure'
+
+const save = vi.hoisted(() => vi.fn())
+const pairings = vi.hoisted(() => vi.fn())
+vi.mock(import('@paper-pairings/core'), async (original) => ({
+  ...(await original()),
+  useReportResult: () => save,
+}))
+vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
+vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const intentional = 'Submit intentional draw (0–0–3)'
+const matchId = 'match' as Id<'tournamentMatches'>
+let root: ReturnType<typeof createRoot>
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  root = createRoot(document.body)
+  save.mockReset()
+})
+afterEach(async () => {
+  await act(() => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+function button(name: string) {
+  const found = Array.from(document.querySelectorAll('button')).find(
+    (node) => (node.getAttribute('aria-label') ?? node.textContent) === name,
+  )
+  if (!found) throw new Error(`Missing ${name} in ${document.body.textContent}`)
+  return found
+}
+
+async function click(name: string) {
+  await act(() => button(name).click())
+}
+
+async function fill(index: number, value: string) {
+  const input = document.querySelectorAll('input')[index]
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )?.set
+  await act(() => {
+    setter?.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+function player(bestOf: BestOf = 3, allowDraws = true, id = matchId) {
+  return (
+    <ReportResultDialog
+      open
+      tournamentId={'event' as Id<'tournaments'>}
+      registrationId={'reg' as Id<'tournamentRegistrations'>}
+      onSubmitted={vi.fn()}
+      matchId={id}
+      bestOf={bestOf}
+      allowDraws={allowDraws}
+      opponentName="Lee"
+      onOpenChange={vi.fn()}
+    />
+  )
+}
+
+function pairing(saved?: [number, number, number], reported = false) {
+  return {
+    match: {
+      _id: matchId,
+      matchStatus: saved ? 'completed' : 'upcoming',
+      currentResultRevisionId: saved?.join('-'),
+      reportedByRegistrationId: reported ? 'Pat' : undefined,
+    },
+    players: ['Pat', 'Lee'].map((playerName, index) => ({
+      playerId: playerName,
+      playerName,
+      gameWins: saved?.[index],
+      gameDraws: saved?.[2],
+    })),
+  } as PairingRow
+}
+
+function staff(saved?: [number, number, number]) {
+  return (
+    <EnterResultDialog
+      open
+      row={pairing(saved)}
+      bestOf={3}
+      allowDraws
+      onOpenChange={vi.fn()}
+    />
+  )
+}
+
+for (const surface of ['staff', 'player']) {
+  const editor = surface === 'staff' ? staff : player
+  const submit = surface === 'staff' ? 'Save result' : 'Submit result'
+  test(`${surface} can dismiss, decline, and return to an intentional draw`, async () => {
+    await act(() => root.render(editor()))
+    await click(intentional)
+    expect(document.body.textContent).toContain(
+      'Did you agree to draw without playing any games?',
+    )
+    await act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    })
+    expect(document.querySelector('[role=alertdialog]')).toBeNull()
+    await click(intentional)
+    await click('No, we played')
+    expect(document.body.textContent).toContain('Games drawn')
+    await click(submit)
+    expect(document.body.textContent).toContain(
+      'Did game one go to time and end in a draw?',
+    )
+    await click('Back to editing')
+    await click('Use intentional draw')
+    await click(intentional)
+    expect(save).not.toHaveBeenCalled()
+    await click('Confirm 0–0–3')
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      surface === 'staff'
+        ? {
+            matchId,
+            playerOneRegistrationId: 'Pat',
+            playerTwoRegistrationId: 'Lee',
+            expectedResultRevisionId: null,
+            playerOneGameWins: 0,
+            playerTwoGameWins: 0,
+            gameDraws: 3,
+          }
+        : { matchId, myGameWins: 0, opponentGameWins: 0, gameDraws: 3 },
+    )
+  })
+
+  test(`${surface} refuses empty scores and only saves 0–0–1 after review`, async () => {
+    await act(() => root.render(editor()))
+    await click(intentional)
+    await click('No, we played')
+    if (surface === 'staff') await fill(2, '0')
+    else await click('Fewer games drawn')
+    expect(button(submit).disabled).toBe(true)
+    if (surface === 'staff') await fill(2, '1')
+    else await click('More games drawn')
+    await click(submit)
+    expect(save).not.toHaveBeenCalled()
+    await click('Confirm 0–0–1')
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ gameDraws: 1 }),
+    )
+  })
+}
+
+test('passing through 1–1 drops the suggestion and preserves manual draws', async () => {
+  await act(() => root.render(player()))
+  await click('More game wins for You')
+  await click('More game wins for Lee')
+  expect(document.body.textContent).toContain('1–1–1')
+  await click('More game wins for You')
+  expect(document.body.textContent).toContain('2–1–0')
+  await click('Fewer game wins for You')
+  await click('More games drawn')
+  await click('More game wins for You')
+  await click('Submit result')
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    matchId,
+    myGameWins: 2,
+    opponentGameWins: 1,
+    gameDraws: 2,
+  })
+})
+
+test('staff can save a split explicitly and keep a correction note', async () => {
+  await act(() => root.render(staff()))
+  await fill(0, '1')
+  await fill(1, '1')
+  expect(document.body.textContent).toContain('1–1–1')
+  await fill(2, '0')
+  await fill(3, '  No third game  ')
+  await click('Save result')
+  expect(document.body.textContent).toContain('split two games')
+  expect(save).not.toHaveBeenCalled()
+  await click('Confirm 1–1–0')
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ gameDraws: 0, note: 'No third game' }),
+  )
+})
+
+test('a newer saved revision replaces an open prompt without inferring intent', async () => {
+  await act(() => root.render(staff([0, 0, 3])))
+  await click('Save result')
+  expect(document.body.textContent).toContain('Confirm the drawn match')
+  expect(document.body.textContent).not.toContain('without playing')
+  await act(() => root.render(staff([1, 1, 0])))
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  expect(document.body.textContent).toContain('1–1–0')
+  expect(button('Save result').disabled).toBe(true)
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(button('Load saved score')),
+  )
+  await click('Load saved score')
+  expect(document.querySelectorAll('input')[2].value).toBe('0')
+  await fill(2, '1')
+  await click('Save result')
+  await click('Confirm 1–1–1')
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedResultRevisionId: '1-1-0',
+      gameDraws: 1,
+    }),
+  )
+})
+
+test('a match change clears review, best-of-five has no suggestion and elimination needs a winner', async () => {
+  await act(() => root.render(player(1)))
+  await click(intentional)
+  await act(() =>
+    root.render(player(1, true, 'next' as Id<'tournamentMatches'>)),
+  )
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  await click('More game wins for Lee')
+  expect(button('More game wins for You').disabled).toBe(true)
+  await act(() => root.render(player(5)))
+  await click('More game wins for Lee')
+  await click('More game wins for You')
+  expect(document.body.textContent).toContain('1–1–0')
+  await act(() => root.render(player(3, false)))
+  expect(document.body.textContent).not.toContain('intentional')
+  expect(button('Submit result').disabled).toBe(true)
+  await click('More game wins for Lee')
+  expect(button('Submit result').disabled).toBe(false)
+  await click('More game wins for You')
+  expect(button('Submit result').disabled).toBe(true)
+  expect(save).not.toHaveBeenCalled()
+})
+
+test('declining does not carry the initial one into an ordinary win', async () => {
+  await act(() => root.render(player()))
+  await click(intentional)
+  await click('No, we played')
+  await click('More game wins for You')
+  expect(document.body.textContent).toContain('1–0–0')
+  await click('More game wins for Lee')
+  await click('Submit result')
+  expect(document.querySelector('[role=alertdialog]')).not.toBeNull()
+  await click('More game wins for You')
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  expect(document.body.textContent).toContain('2–1–0')
+  expect(save).not.toHaveBeenCalled()
+})
+
+test('a player report preserves the staff draft and requires explicit review before correction', async () => {
+  await act(() => root.render(staff()))
+  await fill(0, '2')
+  await fill(1, '1')
+  await fill(3, 'Score slip')
+  await act(() => root.render(staff([2, 0, 0])))
+  expect(document.body.textContent).toContain('The saved score is 2–0–0')
+  expect(document.body.textContent).toContain('2–1–0')
+  expect(button('Save result').disabled).toBe(true)
+  await click('Keep my edits')
+  expect(save).not.toHaveBeenCalled()
+  await click('Save result')
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedResultRevisionId: '2-0-0',
+      playerOneGameWins: 2,
+      playerTwoGameWins: 1,
+      gameDraws: 0,
+      note: 'Score slip',
+    }),
+  )
+})
+
+test.each(['Enter result', 'Edit result'])(
+  'Overview keeps the %s draft when its row leaves the list',
+  async (action) => {
+    async function renderLedger(row: PairingRow) {
+      pairings.mockReturnValue([row])
+      await act(() =>
+        root.render(
+          <OverviewLedger
+            roundId={'round' as Id<'tournamentRounds'>}
+            bestOf={3}
+            allowDraws
+            roundLabel="Round 1"
+            publicCode="ABC123"
+          >
+            <span>Activity</span>
+          </OverviewLedger>,
+        ),
+      )
+    }
+
+    const entering = action === 'Enter result'
+    await renderLedger(entering ? pairing() : pairing([1, 1, 0], true))
+    await click(action)
+    await fill(0, '2')
+    await fill(1, '1')
+    await fill(3, 'Paper slip')
+    await renderLedger(pairing([2, 0, 0], entering))
+    if (entering) expect(document.body.textContent).toContain('Reported by Pat')
+    else
+      expect(document.body.textContent).not.toContain('Player-reported results')
+    expect(document.body.textContent).toContain('The saved score is 2–0–0')
+    expect(button('Save result').disabled).toBe(true)
+    await click('Keep my edits')
+    await click('Save result')
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        expectedResultRevisionId: '2-0-0',
+        playerOneGameWins: 2,
+        playerTwoGameWins: 1,
+        note: 'Paper slip',
+      }),
+    )
+  },
+)

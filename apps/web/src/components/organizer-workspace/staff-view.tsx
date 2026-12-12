@@ -97,8 +97,10 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
       })
       setInviteEmail('')
       setInviteRole('staff')
-      toast.success('Invitation sent.')
-    }, 'Could not send invitation.')
+      toast.success('Invitation pending', {
+        description: 'Ask them to sign in with the invited address.',
+      })
+    }, 'Could not create invitation.')
   }
 
   return (
@@ -164,7 +166,7 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
           <section className="flex flex-col gap-4">
             <SectionHeader
               title="Invite staff"
-              description="Owners and admins can invite staff to this workspace."
+              description="Owners and admins can invite an admin or staff member. Ask them to sign in with the invited address."
             />
             <form onSubmit={handleInvite}>
               <FieldGroup>
@@ -202,7 +204,7 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
                 </Field>
                 <Button type="submit" disabled={busy}>
                   {busy ? <Spinner data-icon="inline-start" /> : null}
-                  Send invitation
+                  Create invitation
                 </Button>
               </FieldGroup>
             </form>
@@ -215,8 +217,13 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
                 <p className="truncate text-sm font-medium">
                   {invitation.email}
                 </p>
-                <p className="mt-1 text-xs capitalize text-muted-foreground">
-                  {invitation.role} · {invitation.status}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  <span className="capitalize">{invitation.role}</span> ·{' '}
+                  {invitation.status === 'pending' ? (
+                    'Invitation pending'
+                  ) : (
+                    <span className="capitalize">{invitation.status}</span>
+                  )}
                 </p>
                 {invitation.status === 'pending' && (
                   <Button
@@ -240,7 +247,7 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
             ))}
             {status === 'Exhausted' && invitations.length === 0 && (
               <p className="text-xs/relaxed text-muted-foreground">
-                No invitations sent.
+                No invitations yet.
               </p>
             )}
             {status === 'LoadingFirstPage' && <Skeleton className="h-16" />}

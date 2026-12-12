@@ -392,10 +392,8 @@ export type LiveRoundSummary = {
   tableCount: number;
   byeCount: number;
   resultsIn: number;
-  // Player-reported results no organizer has confirmed or overridden. They
-  // count toward completion (CONTEXT.md "Reported Result"), so they are a
-  // review item rather than a blocker.
-  unconfirmedCount: number;
+  // Subset of resultsIn still attributed to a player (CONTEXT.md "Reported Result").
+  playerReportedCount: number;
 };
 
 export function liveRoundSummary(
@@ -412,7 +410,7 @@ export function liveRoundSummary(
   let tableCount = 0;
   let byeCount = 0;
   let resultsIn = 0;
-  let unconfirmedCount = 0;
+  let playerReportedCount = 0;
   for (const { match, players } of matchesWithPlayers) {
     if (players.some((player) => player.isBye)) {
       byeCount += 1;
@@ -422,7 +420,7 @@ export function liveRoundSummary(
     if (match.matchStatus === "completed") {
       resultsIn += 1;
       if (match.reportedByRegistrationId !== undefined) {
-        unconfirmedCount += 1;
+        playerReportedCount += 1;
       }
     }
   }
@@ -432,7 +430,7 @@ export function liveRoundSummary(
     tableCount,
     byeCount,
     resultsIn,
-    unconfirmedCount,
+    playerReportedCount,
   };
 }
 

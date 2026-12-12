@@ -114,6 +114,16 @@ function button(label: string) {
 async function tap(label: string) {
   await act(async () => button(label).click());
 }
+const initialDraw = "Submit intentional draw (0–0–3)";
+async function enterWin() {
+  const stepper = document.querySelector('[aria-label="Game wins for You"]');
+  // The last two children are the upper and lower touch targets.
+  const increment = stepper?.lastElementChild?.previousElementSibling;
+  if (!(increment instanceof HTMLElement))
+    throw new Error("Missing win control");
+  await act(async () => increment.click());
+  expect(document.body.textContent).toContain("1–0–0");
+}
 function input(name: string) {
   const field = document.querySelector<HTMLInputElement>(
     'input[aria-label="' + name + '"]',
@@ -151,7 +161,7 @@ afterEach(() => {
 });
 
 test("tab changes preserve scores only for the same match and show released results", async () => {
-  await tap("Did any games end in a draw?");
+  await enterWin();
   await tap("Standings");
   expect(document.body.textContent).toContain("No standings yet");
   const row = {
@@ -188,15 +198,13 @@ test("tab changes preserve scores only for the same match and show released resu
   expect(document.body.textContent).toContain("Unreported");
   expect(document.body.textContent).toContain("Loss · 0–2 · You conceded");
   await tap("Match");
-  expect(document.body.textContent).not.toContain(
-    "Did any games end in a draw?",
-  );
+  expect(document.body.textContent).toContain("1–0–0");
   mocks.current.mockReturnValue({
     ...match,
     match: { ...match.match, _id: "m2" },
   });
   render();
-  expect(document.body.textContent).toContain("Did any games end in a draw?");
+  expect(document.body.textContent).toContain(initialDraw);
 });
 
 test("cancel, changed warning and double activation require a fresh drop decision", async () => {
@@ -386,6 +394,7 @@ test("report errors survive hidden tabs and an accepted report locks until the l
       fail = reject;
     }),
   );
+  await enterWin();
   await tap("Hold to submit result");
   await tap("History");
   await act(async () => fail(new Error("Check the latest result.")));
@@ -424,11 +433,9 @@ async function retryMatch(next: typeof match = match) {
 }
 
 test("match retries keep the entry and lock through a delayed report, then clear on a structure change", async () => {
-  await tap("Did any games end in a draw?");
+  await enterWin();
   await retryMatch();
-  expect(document.body.textContent).not.toContain(
-    "Did any games end in a draw?",
-  );
+  expect(document.body.textContent).toContain("1–0–0");
   let finish!: () => void;
   mocks.report.mockReturnValueOnce(
     new Promise<void>((resolve) => {
@@ -449,8 +456,8 @@ test("match retries keep the entry and lock through a delayed report, then clear
     match: { ...match.match, bestOf: 5 },
   });
   render();
-  expect(document.body.textContent).toContain("Did any games end in a draw?");
-  expect((button("Hold to submit result") as HTMLButtonElement).disabled).toBe(
+  expect(document.body.textContent).toContain(initialDraw);
+  expect(button(initialDraw).getAttribute("aria-disabled") === "true").toBe(
     false,
   );
 });
@@ -486,6 +493,7 @@ test("History cannot start a drop before a delayed report reaches the live match
       finish = resolve;
     }),
   );
+  await enterWin();
   await tap("Hold to submit result");
   await tap("History");
   expect(document.body.textContent).toContain("Waiting for your match result");
@@ -517,7 +525,7 @@ test("an acknowledged drop blocks reporting until the live event catches up", as
   await tap("Confirm drop");
   await tap("Match");
   expect(document.body.textContent).toContain("Dropping from event");
-  expect(document.body.textContent).not.toContain("Hold to submit result");
+  expect(document.body.textContent).not.toContain(initialDraw);
   expect(mocks.report).not.toHaveBeenCalled();
 });
 

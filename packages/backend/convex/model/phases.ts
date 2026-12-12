@@ -1,8 +1,7 @@
 import {
   DEFAULT_BEST_OF,
-  gameWinsEntryError,
   isBestOf,
-  matchDrawError,
+  scoreEntryError,
   type BestOf,
 } from "@paper-pairings/shared/match-structure";
 import {
@@ -612,29 +611,22 @@ export function requireResolvedPhaseTotalRounds(
 
 // The one gate for a reported scoreline: the structure bounds derived from
 // the phase's Match Structure, plus the phase-type draw rule — drawn matches
-// are always valid in Swiss and never valid in single elimination.
+// are allowed only in Swiss and must include at least one game.
 export function requireValidMatchResult(
   phase: Doc<"tournamentPhases">,
   playerOneGameWins: number,
   playerTwoGameWins: number,
   gameDraws = 0,
 ) {
-  const entryError = gameWinsEntryError(
+  const error = scoreEntryError(
     phase.bestOf,
+    phaseAllowsMatchDraws(phase),
     playerOneGameWins,
     playerTwoGameWins,
     gameDraws,
   );
-  if (entryError !== null) {
-    throw userError(entryError);
-  }
-  const drawError = matchDrawError(
-    phaseAllowsMatchDraws(phase),
-    playerOneGameWins,
-    playerTwoGameWins,
-  );
-  if (drawError !== null) {
-    throw userError(drawError);
+  if (error !== null) {
+    throw userError(error);
   }
 }
 
