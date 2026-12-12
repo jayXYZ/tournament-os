@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { validateOrganizationProfileImageDetails } from "@paper-pairings/shared/organization-profile-image";
 import { mutation, query } from "./_generated/server";
@@ -166,6 +166,25 @@ export const inviteMember = mutation({
       throw userError("Enter a valid email address");
     }
 
+    // An invitation grants a membership; it never changes one. An address an
+    // active member of this organization already carries is refused here,
+    // so a re-invite cannot demote an owner or admin, or promote staff. The
+    // check reads only this organization's memberships, keyed by the email
+    // each stores (what listMembers already shows the inviter), never the
+    // users table, so the answer says nothing about whether an account
+    // exists. Acceptance enforces the same rule for whatever slips past
+    // this — a member whose provider email moved to the invited address.
+    const activeMember = await activeMembershipWithEmail(
+      ctx,
+      organization._id,
+      email,
+    );
+    if (activeMember) {
+      throw userError(
+        "That email belongs to an active member of this organization",
+      );
+    }
+
     const now = Date.now();
 
     // The invitation activates on the invitee's next sign-in (see
@@ -315,6 +334,26 @@ export const archiveOrganization = mutation({
     return { organizationId: args.organizationId };
   },
 });
+
+// Memberships stored under one address in one organization: normally one,
+// more only if an account's email moved and a new one took the old address.
+const MEMBERSHIPS_PER_EMAIL_BOUND = 8;
+
+async function activeMembershipWithEmail(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+  email: string,
+) {
+  const memberships = await ctx.db
+    .query("organizationMemberships")
+    .withIndex("by_organizationId_and_email", (q) =>
+      q.eq("organizationId", organizationId).eq("email", email),
+    )
+    .take(MEMBERSHIPS_PER_EMAIL_BOUND);
+  return (
+    memberships.find((membership) => membership.status === "active") ?? null
+  );
+}
 
 async function organizationWithProfileImageUrl(
   ctx: QueryCtx,

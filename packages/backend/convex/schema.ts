@@ -95,6 +95,7 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_organizationId_and_userId", ["organizationId", "userId"])
+    .index("by_organizationId_and_email", ["organizationId", "email"])
     .index("by_organizationId_and_userId_and_status", [
       "organizationId",
       "userId",
