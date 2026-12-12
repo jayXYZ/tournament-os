@@ -844,6 +844,7 @@ export const guardSendBatch = internalMutation({
     payoutId: v.id("eventPayouts"),
     sendEpoch: v.number(),
     executionId: v.id("_scheduled_functions"),
+    preparingRetry: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
@@ -863,6 +864,18 @@ export const guardSendBatch = internalMutation({
         internal.payments.payouts.guardSendBatch,
         args,
       );
+      return null;
+    }
+    if (args.preparingRetry) {
+      // A completed preparation page always advances the epoch. If it
+      // died, require a fresh scan instead of dispatching a partial queue.
+      await ctx.db.patch(payout._id, {
+        status: "blocked",
+        error:
+          "Payout preparation was interrupted. Retry to check all transfers before sending.",
+        sendEpoch: args.sendEpoch + 1,
+        updatedAt: Date.now(),
+      });
       return null;
     }
     await interruptSendBatch(ctx, payout, INTERRUPTED_SEND_ERROR);
@@ -1098,61 +1111,111 @@ export const beginPayoutRetry = internalMutation({
       sendInterruptions: 0,
       updatedAt: now,
     });
-    await prepareRetryBatch(ctx, { payoutId: payout._id, sendEpoch });
+    await prepareRetryBatch(ctx, {
+      payoutId: payout._id,
+      sendEpoch,
+      cursor: null,
+    });
     return null;
   },
 });
 
-// The operator may have confirmed that a parked transfer never happened.
-// Its fee must be available even to a row created earlier, so finish all
-// exclusions before scheduling the first send. Every processed row leaves
-// its old status, letting the next page start at the head of the index.
+// A capability block can leave previously parked rows queued. An operator
+// can then confirm that a disputed transfer never happened. Requeue first,
+// then check the entire queue so even the earliest row can absorb its fee.
 const RETRY_PREPARATION_BATCH = 64;
+
+async function scheduleRetryPage(
+  ctx: MutationCtx,
+  payoutId: Id<"eventPayouts">,
+  sendEpoch: number,
+  cursor: string | null,
+) {
+  await ctx.db.patch(payoutId, { sendEpoch, updatedAt: Date.now() });
+  const executionId = await ctx.scheduler.runAfter(
+    0,
+    internal.payments.payouts.continuePayoutRetry,
+    { payoutId, sendEpoch, cursor },
+  );
+  await ctx.scheduler.runAfter(
+    SEND_GUARD_DELAY_MS,
+    internal.payments.payouts.guardSendBatch,
+    {
+      payoutId,
+      sendEpoch,
+      executionId,
+      preparingRetry: true,
+    },
+  );
+}
 
 async function prepareRetryBatch(
   ctx: MutationCtx,
-  args: { payoutId: Id<"eventPayouts">; sendEpoch: number },
+  args: {
+    payoutId: Id<"eventPayouts">;
+    sendEpoch: number;
+    cursor: string | null;
+  },
 ): Promise<null> {
   const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
   if (!payout) {
     return null;
   }
-  const now = Date.now();
-  for (const status of ["failed", "needs_attention"] as const) {
-    const rows = await ctx.db
-      .query("payoutTransfers")
-      .withIndex("by_payoutId_and_status", (q) =>
-        q.eq("payoutId", payout._id).eq("status", status),
-      )
-      .take(RETRY_PREPARATION_BATCH);
-    for (const row of rows) {
-      if (!row.outcomeUnknown) {
-        const reason = transferIneligibility(await ctx.db.get(row.orderId));
-        if (reason) {
-          await excludeTransferRow(ctx, row, reason);
-          continue;
-        }
+  if (args.cursor === null) {
+    // These rows leave their old index range as they move to queued.
+    // No sender can add new failures until preparation is complete.
+    for (const status of ["failed", "needs_attention"] as const) {
+      const rows = await ctx.db
+        .query("payoutTransfers")
+        .withIndex("by_payoutId_and_status", (q) =>
+          q.eq("payoutId", payout._id).eq("status", status),
+        )
+        .take(RETRY_PREPARATION_BATCH);
+      for (const row of rows) {
+        await ctx.db.patch(row._id, {
+          status: "queued",
+          attemptCount: 0,
+          updatedAt: Date.now(),
+        });
       }
-      await ctx.db.patch(row._id, {
-        status: "queued",
-        attemptCount: 0,
-        updatedAt: now,
-      });
-    }
-    if (rows.length === RETRY_PREPARATION_BATCH) {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.payments.payouts.continuePayoutRetry,
-        args,
-      );
-      return null;
+      if (rows.length === RETRY_PREPARATION_BATCH) {
+        await scheduleRetryPage(ctx, payout._id, args.sendEpoch + 1, null);
+        return null;
+      }
     }
   }
-  await scheduleSendBatch(ctx, payout, 0);
+
+  // Eligible rows stay queued, so advance with a cursor. Preserve all
+  // uncertain outcomes for the sender's replay or lookup decision.
+  const { page, isDone, continueCursor } = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "queued"),
+    )
+    .paginate({ numItems: RETRY_PREPARATION_BATCH, cursor: args.cursor });
+  for (const row of page) {
+    if (row.outcomeUnknown) continue;
+    const reason = transferIneligibility(await ctx.db.get(row.orderId));
+    if (reason) await excludeTransferRow(ctx, row, reason);
+  }
+  if (isDone) {
+    await scheduleSendBatch(ctx, payout, 0);
+  } else {
+    await scheduleRetryPage(
+      ctx,
+      payout._id,
+      args.sendEpoch + 1,
+      continueCursor,
+    );
+  }
   return null;
 }
 
 export const continuePayoutRetry = internalMutation({
-  args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
+  args: {
+    payoutId: v.id("eventPayouts"),
+    sendEpoch: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
   handler: prepareRetryBatch,
 });
