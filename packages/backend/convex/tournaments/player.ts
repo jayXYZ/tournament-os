@@ -9,7 +9,7 @@ import { requirePhase } from "../model/phases";
 import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
-import { latestStandings, standingRowProjection } from "../model/publicResults";
+import { releasedStandings } from "../model/publicResults";
 import { currentMatchForPlayer } from "../model/playerView";
 import {
   isPairingsVisibleToPlayers,
@@ -51,38 +51,20 @@ export const getMyMatchHistory = query({
 export const getLatestStandings = query({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
-    const { registration } = await requireRegisteredPlayer(
+    const { tournament, registration } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    const latest = await latestStandings(ctx, args.tournamentId);
+    const latest = await releasedStandings(ctx, tournament);
     if (!latest) {
       return null;
     }
 
-    // Every player in the event subscribes to this query, so it reads no
-    // registration documents at all: participation status is denormalized onto
-    // the standings row, and the participation module writes each change
-    // through to the latest completed round's rows (see model/participation.ts).
-    // A drop or reinstate between rounds therefore still shows immediately —
-    // it patches the very rows this query reads — while a 500-player field no
-    // longer costs one read and one subscription dependency per non-active
-    // player on every execution.
-    //
-    // The same goes for names: the stamped playerName is the whole answer.
-    // It is name-only by construction (registrationNameStamp), and the
-    // sign-in re-stamp (syncRegistrationNameStamps) rewrites this round's
-    // row whenever the account's name changes, so an absent stamp means the
-    // entry had no name when the row was written — not a cache miss to read
-    // through. Reading through here would hang every player's subscription
-    // on user documents (which upsertUser patches on each sign-in) and
-    // spend reads per row against the transaction's index-range budget. So
-    // the rows are a plain projection of the standings documents — the
-    // public standings' projection (model/publicResults.ts), plus the
-    // viewer's own marker.
-    const rows = latest.standings.map((standing) => ({
-      ...standingRowProjection(standing),
-      isMe: standing.playerId === registration._id,
+    // Keep the entrant's name stamps and self marker, but apply the same
+    // release boundary as public standings, even on the viewer's own row.
+    const rows = latest.rows.map(({ playerId, row }) => ({
+      ...row,
+      isMe: playerId === registration._id,
     }));
 
     return { roundNumber: latest.round.roundNumber, rows };

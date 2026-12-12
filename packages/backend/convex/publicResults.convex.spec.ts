@@ -479,7 +479,7 @@ test("a single-elimination phase shows its bracket rounds and playoff standings"
   ).toBe(true);
 });
 
-test("a held playoff round's cut stays out of the public standings until release", async () => {
+test("a held Top 2 stays out of listings and both standings until release", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {
     name: "Held Cut",
@@ -499,65 +499,351 @@ test("a held playoff round's cut stays out of the public standings until release
       },
     ],
   });
-  const publicCode = await publicCodeOf(t, tournamentId);
   const organizer = t.withIdentity(organizerIdentity);
-  const standings = async () =>
-    await t.query(api.tournaments.publicResults.getPublicStandings, {
-      publicCode,
-    });
-  await start(t, tournamentId);
-  await organizer.mutation(api.tournaments.rounds.publishPairings, {
-    roundId: (await currentRound(t, tournamentId))._id,
+  const entrants = [1, 2, 3, 4].map((n) => t.withIdentity(playerIdentity(n)));
+  const { tournament } = await organizer.query(
+    api.tournaments.lifecycle.getTournamentSetup,
+    { tournamentId },
+  );
+  const { publicCode, startDate, organizationId } = tournament;
+  const conventionId = await organizer.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Convention",
+      startDate,
+      endDate: startDate + 86_400_000,
+      playerCapacity: 100,
+    },
+  );
+  await organizer.mutation(api.conventions.lifecycle.publishConvention, {
+    conventionId,
   });
-  await playOutCurrentRound(t, tournamentId);
+  await organizer.mutation(api.conventions.events.attachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  await organizer.mutation(api.tournaments.lifecycle.updateTournamentDetails, {
+    tournamentId,
+    detailsMarkdown: "Prizes",
+  });
 
-  // The Swiss phase is over and nobody is cut yet.
-  const beforeCut = await standings();
-  expect(
-    beforeCut!.standings!.rows.map((row) => row.registrationStatus),
-  ).toEqual(["active", "active", "active", "active"]);
+  // Compare the complete public responses, even when the caller could use
+  // a more privileged endpoint. Only registration appears on the schedule.
+  async function snapshot(lifecycle: "registration" | "in_progress") {
+    const summary = {
+      _id: tournamentId,
+      name: "Held Cut",
+      publicCode,
+      format: "standard",
+      lifecycle,
+      startDate,
+      playerCapacity: 16,
+      isTestEvent: false,
+    };
+    const listing = {
+      ...summary,
+      conventionId,
+      organizationName: "Test Org",
+      registeredCount: 4,
+    };
+    const read = async (viewer: Pick<Convex, "query">) => ({
+      schedule: await viewer.query(
+        api.tournaments.lifecycle.listUpcomingPublic,
+        { now: startDate },
+      ),
+      children: (
+        await viewer.query(api.conventions.events.listPublicChildEvents, {
+          conventionId,
+          paginationOpts: { cursor: null, numItems: 10 },
+        })
+      ).page,
+      detail: await viewer.query(
+        api.tournaments.lifecycle.getPublicTournament,
+        { publicCode },
+      ),
+      standings: (await viewer.query(
+        api.tournaments.publicResults.getPublicStandings,
+        { publicCode },
+      ))!.standings,
+      matches: await viewer.query(
+        api.tournaments.publicResults.getPublicMatches,
+        { publicCode },
+      ),
+    });
+    const anonymous = await read(t);
+    expect(anonymous.schedule).toEqual(
+      lifecycle === "registration" ? [listing] : [],
+    );
+    expect(anonymous.children).toEqual([listing]);
+    expect(anonymous.detail).toEqual({
+      tournament: {
+        ...summary,
+        visibility: "public",
+        decklistRequired: false,
+        registrationRequiresApproval: false,
+        detailsMarkdown: "Prizes",
+      },
+      organizationName: "Test Org",
+      registeredCount: 4,
+      badgeGate: null,
+      convention: {
+        name: "Convention",
+        publicCode: expect.any(String),
+        myBadgeCompsThisEvent: false,
+      },
+    });
+    expect(await read(organizer)).toEqual(anonymous);
+    for (const [index, entrant] of entrants.entries()) {
+      expect(await read(entrant)).toEqual(anonymous);
+      const { standings } = anonymous;
+      const registered = await entrant.query(
+        api.tournaments.player.getLatestStandings,
+        { tournamentId },
+      );
+      expect(registered).toEqual(
+        standings && {
+          roundNumber: standings.roundNumber,
+          rows: standings.rows.map((row) => ({
+            ...row,
+            isMe: row.name === playerIdentity(index + 1).name,
+          })),
+        },
+      );
+      const mine = await entrant.query(
+        api.tournaments.registrations.listMyTournaments,
+        {},
+      );
+      expect(mine[0].tournament).toEqual(summary);
+      expect(mine[0].registration).toEqual(
+        await entrant.query(api.tournaments.registrations.getMyRegistration, {
+          tournamentId,
+        }),
+      );
+      const keys = allKeys([anonymous, registered, mine]);
+      for (const key of [
+        "seed",
+        "tiebreakRandom",
+        "participationCounts",
+        "eliminatedByRoundId",
+        "eliminatedBeforeRound",
+        "opponentIds",
+      ]) {
+        expect(keys).not.toContain(key);
+      }
+    }
+    return anonymous;
+  }
 
-  // Pairing the playoff applies the cut on the roster, but its pairings are
-  // held, so the public standings are unchanged down to the last field.
+  expect((await snapshot("registration")).standings).toBeNull();
+  await start(t, tournamentId);
+  const { round: swiss } = await playOutCurrentRound(t, tournamentId);
+  const before = await snapshot("in_progress");
+  expect(before.standings?.rows.map((row) => row.registrationStatus)).toEqual([
+    "active",
+    "active",
+    "active",
+    "active",
+  ]);
+
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
-  // (currentRound reads phase one; the playoff is phase two's round.)
   const playoff = (await organizer.query(
     api.tournaments.rounds.getCurrentRound,
-    {
-      tournamentId,
-    },
+    { tournamentId },
   ))!;
   expect(playoff.roundNumber).toBe(2);
   expect(playoff.pairingsPublishedAt).toBeUndefined();
-  const eliminatedOnRoster = await t.run(
-    async (ctx) =>
-      (
-        await ctx.db
-          .query("tournamentRegistrations")
-          .withIndex(
-            "by_tournamentId_and_entryStatus_and_participationStatus",
-            (q) =>
-              q
-                .eq("tournamentId", tournamentId)
-                .eq("entryStatus", "confirmed")
-                .eq("participationStatus", "eliminated"),
-          )
-          .take(8)
-      ).length,
-  );
-  expect(eliminatedOnRoster).toBe(2);
-  expect(await standings()).toEqual(beforeCut);
+  expect(await snapshot("in_progress")).toEqual(before);
+  expect(
+    await t.query(api.tournaments.publicResults.getPublicMatches, {
+      publicCode,
+      roundId: playoff._id,
+    }),
+  ).toEqual(before.matches);
 
-  // Released, the cut shows: the bottom two are eliminated.
+  // Only the organizer board exposes the whole cut. Personal actions still
+  // need the holder's own eligibility and truthful drop warning.
+  const board = async () =>
+    organizer.query(api.tournaments.rounds.getPairingsBoard, { tournamentId });
+  expect(await board()).toMatchObject({
+    tournament: { seed: tournament.seed },
+    field: { confirmed: 4, active: 2, eliminated: 2 },
+  });
+  for (const viewer of [t, entrants[0]]) {
+    await expect(
+      viewer.query(api.tournaments.rounds.getPairingsBoard, { tournamentId }),
+    ).rejects.toThrow();
+  }
+  const cut = await organizer.query(api.tournaments.rounds.listRoundStandings, {
+    roundId: swiss._id,
+  });
+  expect(cut.map((row) => row.registrationStatus)).toEqual([
+    "active",
+    "active",
+    "eliminated",
+    "eliminated",
+  ]);
+  for (const [index, entrant] of entrants.entries()) {
+    const status = cut.find(
+      (row) => row.playerName === playerIdentity(index + 1).name,
+    )!.registrationStatus;
+    const personal = await entrant.query(
+      api.tournaments.player.getMyCurrentMatch,
+      { tournamentId },
+    );
+    expect(personal).toMatchObject(
+      status === "active"
+        ? {
+            kind: "pairings_pending",
+            myRegistrationStatus: "active",
+            dropWouldConcede: true,
+          }
+        : { kind: "no_match", myRegistrationStatus: "eliminated" },
+    );
+    expect(personal).not.toHaveProperty("opponent");
+    expect(
+      (
+        await entrant.query(api.tournaments.registrations.getMyRegistration, {
+          tournamentId,
+        })
+      )?.participationStatus,
+    ).toBe(status);
+  }
+
   await organizer.mutation(api.tournaments.rounds.publishPairings, {
     roundId: playoff._id,
   });
-  const afterRelease = await standings();
+  const published = await snapshot("in_progress");
+  expect(published.matches?.round?.roundId).toBe(playoff._id);
   expect(
-    afterRelease!.standings!.rows.map((row) => row.registrationStatus),
-  ).toEqual(["active", "active", "eliminated", "eliminated"]);
+    published.standings?.rows.map((row) => row.registrationStatus),
+  ).toEqual(cut.map((row) => row.registrationStatus));
+
+  await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  const rewound = await snapshot("in_progress");
+  expect(rewound.matches?.round).toMatchObject({
+    roundId: swiss._id,
+    roundStatus: "in_progress",
+  });
+  expect(rewound.matches?.phases).toHaveLength(1);
+  expect(rewound.standings).toBeNull();
+  expect((await board()).field).toMatchObject({ active: 4, eliminated: 0 });
+});
+
+test("holding a second cut keeps the first cut visible in both standings", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Two cuts",
+    playerCount: 8,
+    autoPublishPairings: false,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: { kind: "top_X_players", playerCount: 4 },
+      },
+      {
+        phaseOrder: 2,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: { kind: "top_X_players", playerCount: 2 },
+      },
+      {
+        phaseOrder: 3,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const publicCode = await publicCodeOf(t, tournamentId);
+  const organizer = t.withIdentity(organizerIdentity);
+  const entrant = t.withIdentity(playerIdentity(1));
+  const read = async () => ({
+    public: await t.query(api.tournaments.publicResults.getPublicStandings, {
+      publicCode,
+    }),
+    registered: await entrant.query(api.tournaments.player.getLatestStandings, {
+      tournamentId,
+    }),
+  });
+  await start(t, tournamentId);
+  await playOutCurrentRound(t, tournamentId);
+  await organizer.mutation(api.tournaments.rounds.generateNextRound, {
+    tournamentId,
+  });
+  await playOutCurrentRound(t, tournamentId);
+  const before = await read();
+  for (const standings of [before.public?.standings, before.registered]) {
+    expect(
+      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
+    ).toHaveLength(4);
+  }
+
+  await organizer.mutation(api.tournaments.rounds.generateNextRound, {
+    tournamentId,
+  });
+  const board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
+    tournamentId,
+  });
+  expect(board.field.eliminated).toBe(6);
+  expect(await read()).toEqual(before);
+
+  // Rewind before publishing. Round two reopens, so round one's standings
+  // again show the first (published) cut and no trace of the second.
+  await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  const rewound = await read();
+  for (const standings of [rewound.public?.standings, rewound.registered]) {
+    expect(standings?.roundNumber).toBe(1);
+    expect(
+      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
+    ).toHaveLength(4);
+  }
+  await playOutCurrentRound(t, tournamentId);
+  const restored = await read();
+  const finalId = await organizer.mutation(
+    api.tournaments.rounds.generateNextRound,
+    { tournamentId },
+  );
+  expect(await read()).toEqual(restored);
+
+  // A finalist drops. That change is public immediately, even though the
+  // new cut and the concession in the held final are still private.
+  const [final] = await organizer.query(
+    api.tournaments.rounds.listRoundPairings,
+    { roundId: finalId },
+  );
+  const finalist = final.players[0];
+  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
+    registrationId: finalist.playerId,
+  });
+  const dropped = await read();
+  for (const standings of [dropped.public?.standings, dropped.registered]) {
+    expect(
+      standings?.rows.find((row) => row.name === finalist.playerName)
+        ?.registrationStatus,
+    ).toBe("dropped");
+    expect(
+      standings?.rows.filter((row) => row.registrationStatus === "eliminated"),
+    ).toHaveLength(4);
+  }
+  await organizer.mutation(api.tournaments.lifecycle.cancelTournament, {
+    tournamentId,
+  });
+  expect(await read()).toEqual(dropped);
+  expect(
+    (
+      await t.query(api.tournaments.publicResults.getPublicMatches, {
+        publicCode,
+      })
+    )?.round?.roundNumber,
+  ).toBe(2);
 });
 
 test("an email address typed as a player's name is withheld from the public", async () => {

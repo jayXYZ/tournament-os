@@ -342,6 +342,11 @@ _Avoid_: ban
 What a player faces in a tournament right now, always exactly one state: the
 tournament not yet started, their meeting seat, a wait for pairings or the
 next round, no match this round, or their live match.
+During a hold, entrants can see their own eligibility in their registration
+and Player View, including whether dropping would concede. They can see
+that a round is pending, but its opponents and tables stay hidden. Their
+standings mark their own row and use the stored names. Even that row
+follows the Public Results release rule for a cut.
 _Avoid_: current match (as a concept name), play surface
 
 **Public Results**:
@@ -355,8 +360,14 @@ nothing to show; a completed or cancelled event keeps what it reached, and
 a cancelled event's record is frozen: no pairings are released and no
 result is entered after the cancel. A held round's cut is held with it:
 until a playoff's pairings are released, the players it cut still read as
-active in the standings. A Rewind is not hidden: reopening a finished round
-shows, and standings fall back to the round before it.
+active in both public and registered standings. The schedule, convention
+listings, My Tournaments and event page show confirmed seats, never the
+live elimination counts. Pairing seeds and random tiebreakers stay out of
+these views and personal registrations. Organizers use the management
+views to review the live field and held pairings. Public results follow
+the same release rule for every viewer, including organizers.
+A Rewind reopens a finished round in public view, and standings fall back
+to the round before it.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 which keeps following the account after the event ends or is cancelled; a

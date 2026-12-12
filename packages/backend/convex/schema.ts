@@ -1044,6 +1044,9 @@ export default defineSchema({
       v.literal("cut"),
     ),
     eliminatedInRoundNumber: v.optional(v.number()),
+    // Frozen at round completion, before the next cut. A held cut changes
+    // participationStatus, but must not hide an earlier elimination.
+    eliminatedBeforeRound: v.boolean(),
     // The player's live participation status, denormalized so the standings
     // query every player in the event subscribes to never reads a registration
     // document (see getLatestStandings). Absent means "active" — the common
