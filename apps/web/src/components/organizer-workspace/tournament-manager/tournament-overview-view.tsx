@@ -9,6 +9,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
 import {
@@ -174,6 +175,10 @@ function OverviewBody({
             allowDraws={allowDraws}
           />
         ) : null}
+        <AttendanceOverview
+          tournamentId={tournamentId}
+          publicCode={publicCode}
+        />
         <RecentActivityCard
           tournamentId={tournamentId}
           publicCode={publicCode}

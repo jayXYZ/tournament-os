@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { attendanceRefusal, attendanceTotals } from "./attendance";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { syncOrganizationPaymentHold } from "./payments";
@@ -467,6 +468,8 @@ function startTournamentVerdict(
     return disallowed(MUST_START_WITH_FIRST_PHASE);
   }
   const registrations = facts.activeRegistrations ?? [];
+  const refusal = attendanceRefusal(tournament, registrations);
+  if (refusal) return disallowed(refusal);
   if (playerMeetingPending(phase)) {
     return disallowed(PLAYER_MEETING_REQUIRED);
   }
@@ -773,6 +776,10 @@ export async function pairFirstRoundOfTournament(
         });
   await ctx.db.patch(tournament._id, {
     lifecycle: "in_progress",
+    checkInLocked: true,
+    attendanceAtStart: tournament.checkInEnabled
+      ? attendanceTotals(registrations)
+      : undefined,
     updatedAt: Date.now(),
   });
   await startPhase(ctx, phase, roundId);
@@ -1349,6 +1356,7 @@ export async function rewindLatestRound(
     await unwindPhaseStart(ctx, phase);
     await ctx.db.patch(tournament._id, {
       lifecycle: "registration",
+      attendanceAtStart: undefined,
       roundTimer: undefined,
       updatedAt: now,
     });
@@ -1441,6 +1449,8 @@ export async function startPlayerMeeting(
       registrations = await activeRegistrations(ctx, tournament._id);
     }
   }
+  const refusal = attendanceRefusal(tournament, registrations);
+  if (refusal) throw userError(refusal);
   if (registrations.length < 2) {
     throw userError(AT_LEAST_TWO_PLAYERS);
   }
@@ -1470,6 +1480,12 @@ export async function startPlayerMeeting(
       playerName: player.playerName,
       tableNumber: Math.floor(index / 2) + 1,
       updatedAt: now,
+    });
+  }
+  if (phase.phaseOrder === 1) {
+    await ctx.db.patch(tournament._id, {
+      checkInLocked: true,
+      updatedAt: Date.now(),
     });
   }
   await openPlayerMeeting(ctx, phase._id);

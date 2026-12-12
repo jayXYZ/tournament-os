@@ -2,6 +2,8 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import {
+  attendanceDecisionValidator,
+  attendanceTotalsValidator,
   auditActorRoleValidator,
   conventionAuditEventValidator,
   conventionLifecycleValidator,
@@ -594,6 +596,13 @@ export default defineSchema({
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
     autoPublishPairings: v.boolean(),
+    checkInEnabled: v.optional(v.boolean()),
+    // A rewind reopens attendance review, but the first meeting or pairing
+    // permanently closes configuration until a test event is reset.
+    checkInLocked: v.optional(v.literal(true)),
+    // Frozen when play starts so later drops and cuts cannot change the
+    // organizer's record of the field that cleared check-in.
+    attendanceAtStart: v.optional(attendanceTotalsValidator),
     // Historical field name: collection only. Missing lists never block play.
     decklistRequired: v.boolean(),
     // Players submit before this optional cutoff and before actual start.
@@ -740,6 +749,8 @@ export default defineSchema({
     // Present only for confirmed entries. Mutations centralize transitions so
     // non-confirmed entries never carry a competitive state.
     participationStatus: v.optional(tournamentParticipationStatusValidator),
+    attendance: v.optional(attendanceDecisionValidator),
+    attendanceRevision: v.optional(v.number()),
     // Present (true) only on a pending application the organizer has yet to
     // decide — the Registrations tab's review queue (CONTEXT.md "Review
     // Queue"). A pending row without it is pending for another reason: an
@@ -840,6 +851,11 @@ export default defineSchema({
       "entryStatus",
       "participationStatus",
     ])
+    .index("by_tournamentId_and_participationStatus_and_attendance_kind", [
+      "tournamentId",
+      "participationStatus",
+      "attendance.kind",
+    ])
     // The Registrations tab's status filter and its pending-review count:
     // one entry status of a tournament in creation order, so a filtered
     // list pages newest-first exactly like the unfiltered one (the index
@@ -886,6 +902,7 @@ export default defineSchema({
         "tournamentId",
         "entryStatus",
         "participationStatus",
+        "attendance.kind",
         "awaitingReview",
         "paymentStatus",
       ],

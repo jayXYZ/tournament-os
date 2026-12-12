@@ -11,6 +11,12 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import {
+  attendanceTotals,
+  canConfigureCheckIn,
+  configureCheckIn,
+  recordAttendance,
+} from "../model/attendance";
 import { currentUserOrNull } from "../model/access";
 import { userError } from "../model/errors";
 import {
@@ -22,6 +28,7 @@ import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
 import { isPaidEvent } from "../model/payments";
 import {
+  activeRegistrations,
   entryReviewActions,
   paginateRegistrationHistory,
   pendingReviewCount,
@@ -56,6 +63,8 @@ import {
 import { enforceRateLimit } from "../rateLimits";
 import {
   paymentOrderStatusValidator,
+  attendanceDecisionValidator,
+  attendanceTotalsValidator,
   registrationFilterValidator,
 } from "../validators";
 import { myRegistration, project, storedDoc } from "../model/views";
@@ -69,6 +78,8 @@ const registrationRow = v.object({
     "tournamentStartDate",
     "entryStatus",
     "participationStatus",
+    "attendance",
+    "attendanceRevision",
     "awaitingReview",
     "eliminatedByRoundId",
     "playerName",
@@ -484,5 +495,61 @@ export const reinstateRegistration = mutation({
       });
     }
     return args.registrationId;
+  },
+});
+
+export const getAttendance = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: attendanceTotalsValidator.extend({
+    checkInEnabled: v.boolean(),
+    canConfigure: v.boolean(),
+    canRecord: v.boolean(),
+    frozenAtStart: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const checkInEnabled = tournament.checkInEnabled ?? false;
+    return {
+      checkInEnabled,
+      canConfigure: canConfigureCheckIn(tournament),
+      canRecord: checkInEnabled && tournament.lifecycle === "registration",
+      frozenAtStart: !!tournament.attendanceAtStart,
+      ...(tournament.attendanceAtStart ??
+        attendanceTotals(await activeRegistrations(ctx, tournament._id))),
+    };
+  },
+});
+
+export const setCheckInEnabled = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    enabled: v.boolean(),
+    confirmDisable: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await configureCheckIn(
+      ctx,
+      access,
+      args.enabled,
+      args.confirmDisable ?? false,
+    );
+    return null;
+  },
+});
+
+export const setAttendance = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    expectedRevision: v.number(),
+    decision: v.union(attendanceDecisionValidator, v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await recordAttendance(ctx, access, args);
+    return null;
   },
 });
