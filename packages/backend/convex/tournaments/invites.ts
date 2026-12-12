@@ -80,7 +80,11 @@ export const resolveJoinCode = query({
       return null;
     }
     const tournament = await ctx.db.get(invite.tournamentId);
-    if (!tournament || tournament.lifecycle === "setup") {
+    if (
+      !tournament ||
+      tournament.lifecycle === "setup" ||
+      tournament.pendingCleanup === "delete"
+    ) {
       return null;
     }
     return { publicCode: tournament.publicCode, inviteCode };

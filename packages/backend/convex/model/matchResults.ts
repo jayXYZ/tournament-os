@@ -19,23 +19,28 @@ import {
   roundMatchesWithPlayers,
 } from "./tournaments";
 
-// Revisions live and die with their match: deleting a match (a rewind
-// un-pairing its round, or tournament deletion) deletes its revisions too.
-// Returns how many documents were deleted for callers with write budgets.
+export function resultRevisionsForMatch(
+  ctx: QueryCtx,
+  matchId: Id<"tournamentMatches">,
+) {
+  return ctx.db
+    .query("matchResultRevisions")
+    .withIndex("by_tournamentMatchId", (q) =>
+      q.eq("tournamentMatchId", matchId),
+    );
+}
+
+// Rewind and manual unpairing reject entered results, so only a single
+// automatic bye or concession can exist. Tournament deletion drains arbitrary
+// correction histories in batches instead (model/deletion.ts).
 export async function deleteResultRevisionsForMatch(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const revisions = await ctx.db
-    .query("matchResultRevisions")
-    .withIndex("by_tournamentMatchId", (q) =>
-      q.eq("tournamentMatchId", matchId),
-    )
-    .take(64);
-  for (const revision of revisions) {
+  const revision = await resultRevisionsForMatch(ctx, matchId).unique();
+  if (revision) {
     await ctx.db.delete(revision._id);
   }
-  return revisions.length;
 }
 
 // Who is writing the result. Everything the entry points do differently hangs

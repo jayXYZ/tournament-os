@@ -582,6 +582,15 @@ export default defineSchema({
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     isTestEvent: v.boolean(),
+    // The original test config identifies a scheduled reset until the new
+    // roster is ready, even if cleanup has already removed that config.
+    // Deletion supersedes a pending reset and cannot itself be reset.
+    pendingCleanup: v.optional(
+      v.union(
+        v.literal("delete"),
+        v.object({ resetConfigId: v.id("tournamentTestConfigs") }),
+      ),
+    ),
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
     autoPublishPairings: v.boolean(),
@@ -1036,8 +1045,8 @@ export default defineSchema({
   // entry or override — the adjudication record behind the denormalized
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
-  // _creationTime is the entry timestamp) and are deleted only when their
-  // match is deleted (a rewind un-pairing the round, or tournament deletion).
+  // _creationTime is the entry timestamp). Removing a match drains its
+  // revisions first, across scheduled batches for long histories.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),

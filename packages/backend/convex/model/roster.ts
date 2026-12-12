@@ -641,7 +641,7 @@ function existingEntryBlocksRegistration(
 export async function heldOrClaimedEntry(
   ctx: MutationCtx,
   args: {
-    tournamentId: Id<"tournaments">;
+    tournament: Doc<"tournaments">;
     user: Doc<"users">;
     claimedBySignIn: Id<"tournamentRegistrations">[];
     now: number;
@@ -650,7 +650,13 @@ export async function heldOrClaimedEntry(
   entry: Doc<"tournamentRegistrations"> | null;
   claimedHere: boolean;
 }> {
-  const held = await registrationForUser(ctx, args.tournamentId, args.user._id);
+  // Registration and checkout can both return a claimed seat before the
+  // normal lifecycle check. Never confirm a seat being removed by cleanup.
+  if (args.tournament.pendingCleanup) {
+    throw userError("Tournament is not open for registration");
+  }
+  const tournamentId = args.tournament._id;
+  const held = await registrationForUser(ctx, tournamentId, args.user._id);
   if (held !== null) {
     // A cancelled row is the one both callers re-enter, and the one place a
     // Guest under the account's email can hold a live entry beside it: the
@@ -662,7 +668,7 @@ export async function heldOrClaimedEntry(
       held.entryStatus === "cancelled" &&
       (await guestHoldsLiveEntryInTournament(ctx, {
         email: args.user.email,
-        tournamentId: args.tournamentId,
+        tournamentId,
       }))
     ) {
       throw userError(
@@ -676,7 +682,7 @@ export async function heldOrClaimedEntry(
   }
   const claimed = await claimGuestEntryInTournament(ctx, {
     user: args.user,
-    tournamentId: args.tournamentId,
+    tournamentId,
     now: args.now,
   });
   return { entry: claimed, claimedHere: claimed !== null };
@@ -705,7 +711,7 @@ export async function registerEntry(
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
   const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
-    tournamentId: tournament._id,
+    tournament,
     user,
     claimedBySignIn,
     now,
