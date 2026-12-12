@@ -25,6 +25,7 @@ export type PairingOptions = {
 };
 
 export type RankedRegistration = {
+  standingRank?: number;
   registration: Doc<"tournamentRegistrations">;
   matchPoints: number;
   opponentMatchWinPct: number;
@@ -329,6 +330,7 @@ export async function rankedRegistrationsForPairing(
 
     ranked.push({
       registration,
+      standingRank: standing?.rank,
       matchPoints: standing?.matchPoints ?? 0,
       opponentMatchWinPct: standing?.opponentMatchWinPct ?? 0,
       gameWinPct: standing?.gameWinPct ?? 0,
@@ -339,7 +341,20 @@ export async function rankedRegistrationsForPairing(
     });
   }
 
-  return ranked.sort(compareStandingRows);
+  return ranked.sort(comparePairingRank);
+}
+
+// Preserve the exact standings order through bye selection and power pairing.
+// Re-sorting by display percentages could turn a small difference into a tie.
+// Players without a previous standing start below the ranked field.
+function comparePairingRank(
+  left: RankedRegistration,
+  right: RankedRegistration,
+) {
+  return (
+    (left.standingRank ?? Infinity) - (right.standingRank ?? Infinity) ||
+    compareStandingRows(left, right)
+  );
 }
 
 export function buildSwissPairings(
@@ -349,7 +364,7 @@ export function buildSwissPairings(
   // Standings order is used for the bye choice (our rule — the MTR is silent
   // on bye assignment; see CONTEXT.md "Bye"), then handed to orderForPairing
   // for the within-bracket shuffle.
-  const standingsSorted = [...rankedRegistrations].sort(compareStandingRows);
+  const standingsSorted = [...rankedRegistrations].sort(comparePairingRank);
   const pairings: Pairing[] = [];
 
   if (standingsSorted.length % 2 === 1) {
@@ -400,7 +415,7 @@ function orderForPairing(
   for (const points of [...brackets.keys()].sort((a, b) => b - a)) {
     const group = brackets.get(points) ?? [];
     if (options.finalRound && options.powerPairFinalRound) {
-      group.sort(compareStandingRows);
+      group.sort(comparePairingRank);
     } else {
       seededShuffle(
         group,

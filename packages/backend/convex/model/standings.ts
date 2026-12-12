@@ -22,7 +22,11 @@ export type MatchResultInput = {
   draws?: number;
 };
 
+type Ratio = { numerator: bigint; denominator: bigint };
+
 export type StandingComparable = {
+  // Transient only. Persist the resulting rank and the display percentages.
+  exact?: { omw: Ratio; gwp: Ratio; ogw: Ratio };
   matchPoints: number;
   opponentMatchWinPct: number;
   gameWinPct: number;
@@ -60,15 +64,25 @@ type RankedPlayerStats = {
   eliminatedInRoundNumber?: number;
 };
 
+function compareRatio(left: Ratio, right: Ratio) {
+  const difference =
+    left.numerator * right.denominator - right.numerator * left.denominator;
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
 export function compareStandingRows(
   left: StandingComparable,
   right: StandingComparable,
 ) {
   return (
     right.matchPoints - left.matchPoints ||
-    right.opponentMatchWinPct - left.opponentMatchWinPct ||
-    right.gameWinPct - left.gameWinPct ||
-    right.opponentGameWinPct - left.opponentGameWinPct ||
+    (left.exact && right.exact
+      ? compareRatio(right.exact.omw, left.exact.omw) ||
+        compareRatio(right.exact.gwp, left.exact.gwp) ||
+        compareRatio(right.exact.ogw, left.exact.ogw)
+      : right.opponentMatchWinPct - left.opponentMatchWinPct ||
+        right.gameWinPct - left.gameWinPct ||
+        right.opponentGameWinPct - left.opponentGameWinPct) ||
     right.tiebreakRandom - left.tiebreakRandom ||
     left.tiebreakId.localeCompare(right.tiebreakId)
   );
@@ -184,9 +198,15 @@ export async function replaceStandingsForRound(
     round,
     matchesWithPlayers,
   );
+  // Compute each exact key once, outside the sorting comparator.
+  const keys = new Map<PlayerStats, StandingComparable>();
+  for (const player of stats.values()) {
+    keys.set(player, comparableFromStats(player, stats));
+  }
   const ranked = await rankedStatsForRound(
     ctx,
     stats,
+    keys,
     phase,
     round,
     matchesWithPlayers,
@@ -196,7 +216,7 @@ export async function replaceStandingsForRound(
   for (let index = 0; index < ranked.length; index += 1) {
     const { playerStats, playoffStatus, eliminatedInRoundNumber } =
       ranked[index];
-    const comparable = comparableFromStats(playerStats, stats);
+    const comparable = keys.get(playerStats)!;
     await ctx.db.insert("roundStandings", {
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
@@ -234,10 +254,13 @@ export async function replaceStandingsForRound(
 async function rankedStatsForRound(
   ctx: QueryCtx,
   stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
+  keys: Map<PlayerStats, StandingComparable>,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   matchesWithPlayers: RoundMatchWithPlayers[],
 ): Promise<RankedPlayerStats[]> {
+  const comparePlayers = (left: PlayerStats, right: PlayerStats) =>
+    compareStandingRows(keys.get(left)!, keys.get(right)!);
   // Every participant is ranked, not just active players: MTR final
   // standings keep dropped players listed with their frozen record, and a
   // player cut at a phase boundary keeps their placement in later rounds
@@ -248,12 +271,10 @@ async function rankedStatsForRound(
   // Cutoffs and bracket seeding live-join participation status and skip
   // players who are no longer active.
   if (phase.phaseType !== "single_elimination") {
-    return [...stats.values()]
-      .sort((left, right) => comparePlayerStats(left, right, stats))
-      .map((playerStats) => ({
-        playerStats,
-        playoffStatus: "not_started",
-      }));
+    return [...stats.values()].sort(comparePlayers).map((playerStats) => ({
+      playerStats,
+      playoffStatus: "not_started",
+    }));
   }
 
   const previousRound = await previousTournamentRound(ctx, round);
@@ -333,7 +354,7 @@ async function rankedStatsForRound(
       playoffAdvancement(left, round.roundNumber);
     return (
       advancementDifference ||
-      comparePlayerStats(left.playerStats, right.playerStats, stats)
+      comparePlayers(left.playerStats, right.playerStats)
     );
   });
 }
@@ -349,17 +370,6 @@ function playoffAdvancement(
     return standing.eliminatedInRoundNumber ?? 0;
   }
   return -1;
-}
-
-function comparePlayerStats(
-  left: PlayerStats,
-  right: PlayerStats,
-  stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
-) {
-  return compareStandingRows(
-    comparableFromStats(left, stats),
-    comparableFromStats(right, stats),
-  );
 }
 
 // Folds the previous round's cumulative standings forward with only the
@@ -547,24 +557,19 @@ export function comparableFromStats(
   playerStats: PlayerStats,
   allStats: Map<Id<"tournamentRegistrations">, PlayerStats>,
 ): StandingComparable {
-  const opponentMatchWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedMatchWinPct(allStats.get(opponentId))),
-    ),
-  );
-  const opponentGameWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedGameWinPct(allStats.get(opponentId))),
-    ),
+  const opponents = playerStats.opponentIds.map((opponentId) =>
+    allStats.get(opponentId),
   );
 
+  const omw = flooredMean(opponents.map(feedMatchWinPct));
+  const gwp = flooredMean([ownGameWinPct(playerStats)]);
+  const ogw = flooredMean(opponents.map(feedGameWinPct));
   return {
+    exact: { omw, gwp, ogw },
     matchPoints: playerStats.matchPoints,
-    opponentMatchWinPct,
-    // MTR Appendix C floors game-win percentage at 0.33 in its definition,
-    // so the floor applies to a player's own tiebreaker, not just opponents'.
-    gameWinPct: Math.max(0.33, ownGameWinPct(playerStats)),
-    opponentGameWinPct,
+    opponentMatchWinPct: fractionToNumber(omw),
+    gameWinPct: fractionToNumber(gwp),
+    opponentGameWinPct: fractionToNumber(ogw),
     tiebreakRandom: playerStats.tiebreakRandom,
     tiebreakId: playerStats.registration._id,
   };
@@ -577,52 +582,117 @@ export function comparableFromStats(
 // into an opponent's OMW%/OGW% excludes them — an opponent-less round says
 // nothing about the strength anyone actually faced. Own match-win percentage
 // has no own variant because it never ranks the player directly.
+//
+// Each percentage stays an exact integer fraction through comparison. Only the
+// displayed percentages are rounded. Averaging per-opponent doubles made OMW%/OGW% depend on the
+// order the opponents were met in: the same opponents' records summed in a
+// different order could land one bit apart, and that bit ranked the players
+// instead of the next tiebreaker (CONTEXT.md "Tiebreakers").
 
-function feedMatchWinPct(stats: PlayerStats | undefined) {
+type Fraction = { numerator: number; denominator: number };
+
+const ZERO: Fraction = { numerator: 0, denominator: 1 };
+// MTR Appendix C's 0.33 floor, exactly — not the nearest double.
+const PERCENTAGE_FLOOR: Fraction = { numerator: 33, denominator: 100 };
+
+function feedMatchWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const matches =
     stats.matchWins + stats.matchLosses + stats.matchDraws - stats.byeCount;
   if (matches <= 0) {
-    return 0;
+    return ZERO;
   }
   // Every bye awarded exactly a match win's points, so subtracting them
   // leaves the points earned in played rounds.
   const matchPoints = stats.matchPoints - MATCH_WIN_POINTS * stats.byeCount;
-  return matchPoints / (3 * matches);
+  return { numerator: matchPoints, denominator: 3 * matches };
 }
 
-function ownGameWinPct(stats: PlayerStats | undefined) {
-  if (!stats) {
-    return 0;
-  }
+function ownGameWinPct(stats: PlayerStats): Fraction {
   const games = stats.gameWins + stats.gameLosses + stats.gameDraws;
   if (games === 0) {
-    return 0;
+    return ZERO;
   }
-  return (3 * stats.gameWins + stats.gameDraws) / (3 * games);
+  return {
+    numerator: 3 * stats.gameWins + stats.gameDraws,
+    denominator: 3 * games,
+  };
 }
 
-function feedGameWinPct(stats: PlayerStats | undefined) {
+function feedGameWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const games =
     stats.gameWins + stats.gameLosses + stats.gameDraws - stats.byeGameWins;
   if (games <= 0) {
-    return 0;
+    return ZERO;
   }
   const gamePoints = 3 * (stats.gameWins - stats.byeGameWins) + stats.gameDraws;
-  return gamePoints / (3 * games);
+  return { numerator: gamePoints, denominator: 3 * games };
 }
 
+// Apply the floor to each percentage before computing the exact mean.
+// Distinct means can round to the same double even within 16 rounds.
 // A player with only byes has no opponents to average; MTR's per-opponent
 // floor makes 0.33 the lowest achievable value, so it is also the default —
 // returning 0 would rank a bye below every real win.
-function averageOrFloor(values: number[]) {
+function flooredMean(values: Fraction[]): Ratio {
   if (values.length === 0) {
-    return 0.33;
+    return {
+      numerator: BigInt(PERCENTAGE_FLOOR.numerator),
+      denominator: BigInt(PERCENTAGE_FLOOR.denominator),
+    };
   }
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  let numerator = 0n;
+  let denominator = 1n;
+  for (const value of values) {
+    const floored =
+      value.numerator * PERCENTAGE_FLOOR.denominator <
+      PERCENTAGE_FLOOR.numerator * value.denominator
+        ? PERCENTAGE_FLOOR
+        : value;
+    const valueNumerator = BigInt(floored.numerator);
+    const valueDenominator = BigInt(floored.denominator);
+    numerator = numerator * valueDenominator + valueNumerator * denominator;
+    denominator *= valueDenominator;
+    const divisor = greatestCommonDivisor(numerator, denominator);
+    numerator /= divisor;
+    denominator /= divisor;
+  }
+  return { numerator, denominator: denominator * BigInt(values.length) };
+}
+
+function greatestCommonDivisor(left: bigint, right: bigint) {
+  let a = left;
+  let b = right;
+  while (b !== 0n) {
+    [a, b] = [b, a % b];
+  }
+  return a === 0n ? 1n : a;
+}
+
+// The double nearest numerator / denominator (ties to even) for a
+// non-negative numerator and positive denominator. The integer quotient is
+// taken to at least 55 significant bits with any nonzero remainder folded
+// into its lowest bit (a sticky bit), so the BigInt-to-Number conversion —
+// itself correctly rounded — rounds exactly as the true quotient would. The
+// power-of-two scaling after it is exact for every percentage, all of which
+// sit in [0, 1].
+function fractionToNumber({ numerator, denominator }: Ratio) {
+  if (numerator === 0n) {
+    return 0;
+  }
+  const shift = Math.max(
+    0,
+    55 - (numerator.toString(2).length - denominator.toString(2).length),
+  );
+  const scaled = numerator << BigInt(shift);
+  let quotient = scaled / denominator;
+  if (quotient * denominator !== scaled) {
+    quotient |= 1n;
+  }
+  return Number(quotient) / 2 ** shift;
 }
