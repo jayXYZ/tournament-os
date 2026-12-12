@@ -8,6 +8,7 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -45,6 +46,17 @@ export function StandingsView({
 
   return (
     <section className="flex flex-col gap-4">
+      <div className="flex items-center justify-end gap-2 empty:hidden">
+        <RoundPrintDialog
+          tournamentId={tournamentId}
+          kind="standings"
+          roundId={
+            navigation.selectedRound?.pairingsPublishedAt !== undefined
+              ? navigation.selectedRound._id
+              : undefined
+          }
+        />
+      </div>
       {board === undefined ? (
         <TableLoadingSkeleton />
       ) : !navigation.selectedRound ? (

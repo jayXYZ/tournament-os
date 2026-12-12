@@ -7,6 +7,7 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
+import { PrintedRounds } from '@/components/organizer-workspace/tournament-manager/printing/printed-rounds'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
 import { TournamentProgressBar } from '@/components/organizer-workspace/tournament-manager/tournament-progress-bar'
@@ -61,7 +62,12 @@ function TournamentManagerLayout() {
               tournament: managed.tournament,
             }}
           >
-            <Outlet />
+            <PrintedRounds
+              key={managed.tournament._id}
+              tournamentId={managed.tournament._id}
+            >
+              <Outlet />
+            </PrintedRounds>
           </ManagedTournamentProvider>
         )}
       </AdminViewsLayout>

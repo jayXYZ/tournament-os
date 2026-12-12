@@ -1,0 +1,96 @@
+.round-sheet {
+  width: 184mm;
+  margin-inline: auto;
+  border-spacing: 0;
+  border-collapse: separate;
+  color: black;
+  background: white;
+  text-align: left;
+  font:
+    11pt/1.35 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.round-sheet :is(th, td) {
+  padding: 1.5mm;
+  text-align: left;
+  border-bottom: 1px solid #777;
+  overflow-wrap: anywhere;
+}
+.round-sheet thead th {
+  border-color: black;
+}
+.round-sheet th[scope='col'],
+.round-sheet[data-format='Standings'] tbody :not(:nth-child(2)):is(td, th) {
+  white-space: nowrap;
+}
+.round-sheet[data-format='Standings'] td:nth-child(2) {
+  width: 100%;
+}
+.round-sheet[data-format='By table'] td:not([colspan]),
+.round-sheet[data-format='By last name'] td {
+  width: 42%;
+}
+.round-sheet .sheet-title {
+  font-size: 16pt;
+}
+.round-sheet .sheet-time {
+  font-size: 10pt;
+  font-weight: normal;
+}
+.round-sheet small {
+  font-size: 9pt;
+  white-space: nowrap;
+}
+.round-sheet :is(thead, tr, .result-slip) {
+  break-inside: avoid;
+}
+.round-sheet[data-format='Result slips'] tbody td {
+  border-bottom: 1px dashed black;
+  padding: 4mm 1.5mm;
+}
+.round-sheet .result-slip > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+  padding: 1.5mm 0;
+}
+.round-sheet .result-slip > div > :last-child {
+  flex-shrink: 0;
+}
+.result-slip strong {
+  font-size: 14pt;
+}
+.result-slip i {
+  display: inline-block;
+  width: 14mm;
+  border-bottom: 1px solid;
+}
+.result-slip i.judge-box {
+  width: 4mm;
+  height: 4mm;
+  border: 1px solid;
+  vertical-align: middle;
+}
+@media screen {
+  [data-round-paper] {
+    display: none;
+  }
+}
+@media print {
+  body:has(> [data-round-paper]:not([hidden])) {
+    background: white;
+  }
+  body:has(> [data-round-paper]:not([hidden])) > :not([data-round-paper]) {
+    display: none !important;
+  }
+  [data-round-paper] > section {
+    padding-top: 12mm;
+    background: white;
+  }
+  [data-round-paper] > section + section {
+    break-before: page;
+    page-break-before: always;
+  }
+}
