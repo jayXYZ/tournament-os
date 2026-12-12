@@ -365,8 +365,16 @@ export function PaidEventPayoutCard({
             {payout.absorbedFeeCents > 0 ? (
               <p className="text-sm text-muted-foreground">
                 {formatCents(payout.totalEntryCents)} in {copy.feesLabel} −{' '}
-                {formatCents(payout.absorbedFeeCents)} absorbed refund fees ={' '}
-                {formatCents(payout.netCents)}
+                {formatCents(
+                  payout.absorbedFeeCents - payout.remainingDeductionCents,
+                )}{' '}
+                in applied refund fees = {formatCents(payout.netCents)}
+              </p>
+            ) : null}
+            {payout.remainingDeductionCents > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {formatCents(payout.remainingDeductionCents)} in refund fees
+                remain unapplied.
               </p>
             ) : null}
             {payout.error ? (

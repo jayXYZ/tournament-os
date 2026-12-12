@@ -330,6 +330,9 @@ export default defineSchema({
     // (a dropped connection, a 5xx, a batch that died mid-call): Stripe may
     // hold a transfer for it, so the row is never sent under a fresh key.
     outcomeUnknown: v.optional(v.boolean()),
+    // Once a lookup is required, a later row absorbing the pending fee
+    // cannot turn a retry back into a transfer creation.
+    reconcileOnly: v.optional(v.boolean()),
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
   })

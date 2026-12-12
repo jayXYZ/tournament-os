@@ -103,7 +103,11 @@ native Checkout return/cancel flow is still planned.
   per-row claim (`claimTransferForDispatch`), the last check before each
   Stripe transfer. Exclusion drops the entry from the totals and returns
   the row's absorbed-fee share to the pending deduction, which the next
-  never-attempted row absorbs. A dispute after a row's claim (in flight) or
+  unpaid row can absorb, including a row Stripe definitively refused.
+  The persisted amount only decreases, so the row ID and amount identify
+  each request. An uncertain transfer retains its amount and key. A
+  dispute or pending deduction blocks its replay until reconciliation.
+  A dispute after a row's claim (in flight) or
   after it is `sent` is post-payout: recorded on the order, with clawback
   left to support. Blocked payouts (refunds
   settling, account not payouts-ready) and failed transfers surface on the
@@ -124,13 +128,14 @@ native Checkout return/cancel flow is still planned.
   recorded by the batch itself. Either way the claimed rows become failed
   attempts with `outcomeUnknown` set and the chain resumes a minute later,
   until `MAX_SEND_INTERRUPTIONS` interruptions in a row block the payout
-  with the last diagnostic, which the owner's retry accepts. Each row keeps
-  one idempotency key (`transfer:<row id>`) and stamps
+  with the last diagnostic, which the owner's retry accepts. The sender uses
+  `transfer:<row id>:<amount in cents>` as the idempotency key and stamps
   `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
   is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six
   hours) of its first request, while Stripe is certain to remember the key.
-  If the order becomes disputed, even inside that window, a retry can
-  only look up the original transfer. Its amount stays fixed until the
+  If the order becomes disputed or a returned fee is pending, a retry can
+  only look up the original transfer, even inside the window. The row stays
+  lookup-only across retries, even if another row absorbs the fee. Its amount stays fixed until the
   outcome is known. After the window every unknown outcome also requires
   a lookup by transfer group and stamp (`findTransferForRow`). A matching
   transfer settles the row as sent. Any other result

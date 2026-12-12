@@ -39,8 +39,8 @@ import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 // continuation. Sending is a chain of bounded action batches, each
 // re-checking the live transfers capability before moving money and each
 // watched by a guard mutation, so a batch that dies is picked up rather
-// than leaving the payout "sending" forever. Every transfer carries one
-// per-row idempotency key for its whole life; a row whose request had an
+// than leaving the payout "sending" forever. The row id and persisted amount
+// identify the idempotency key. A row whose request had an
 // unknown outcome is replayed under that key only inside the window Stripe
 // is sure to remember it, and after that only looked up, never re-created.
 
@@ -634,11 +634,12 @@ export const claimTransferForDispatch = internalMutation({
     }
 
     const now = Date.now();
-    // Once a request may have reached Stripe its parameters are fixed.
-    const deduction =
-      row.firstRequestAt === undefined
-        ? Math.min(payout.remainingDeductionCents, row.amountCents)
-        : 0;
+    // Only an unattempted or definitively refused row can take a returned
+    // fee. Its persisted amount only decreases, so each new amount names
+    // a fresh key. An uncertain transfer keeps its exact parameters.
+    const deduction = row.outcomeUnknown
+      ? 0
+      : Math.min(payout.remainingDeductionCents, row.amountCents);
     const amountCents = row.amountCents - deduction;
     if (deduction > 0) {
       const remainingDeductionCents =
@@ -662,16 +663,23 @@ export const claimTransferForDispatch = internalMutation({
       row.firstRequestAt !== undefined &&
       now - row.firstRequestAt > TRANSFER_REPLAY_WINDOW_MS;
     // A replay could create a new transfer if the first call never arrived.
-    // A disputed charge therefore permits only a lookup, even inside the window.
+    // A disputed charge or a pending deduction requires a lookup even
+    // inside the window, as the original amount may no longer be payable.
     const mode =
-      row.outcomeUnknown && (reason || windowClosed)
+      row.outcomeUnknown &&
+      (row.reconcileOnly ||
+        reason ||
+        windowClosed ||
+        payout.remainingDeductionCents > 0)
         ? ("reconcile" as const)
         : ("send" as const);
     await ctx.db.patch(row._id, {
       status: "sending",
       amountCents,
+      reconcileOnly: mode === "reconcile",
       firstRequestAt:
-        mode === "send" && (row.firstRequestAt === undefined || windowClosed)
+        mode === "send" &&
+        (deduction > 0 || row.firstRequestAt === undefined || windowClosed)
           ? now
           : row.firstRequestAt,
       updatedAt: now,
@@ -955,7 +963,7 @@ export const sendTransfers = internalAction({
             sourceChargeId: row.stripeChargeId,
             transferGroup,
             transferRowId: row.transferRowId,
-            idempotencyKey: `transfer:${row.transferRowId}`,
+            idempotencyKey: `transfer:${row.transferRowId}:${row.amountCents}`,
           }));
         }
       } catch (error) {
@@ -993,6 +1001,7 @@ function payoutSummary(payout: Doc<"eventPayouts">) {
     status: payout.status,
     totalEntryCents: payout.totalEntryCents,
     absorbedFeeCents: payout.absorbedFeeCents,
+    remainingDeductionCents: payout.remainingDeductionCents,
     netCents: payout.netCents,
     error: payout.error ?? null,
     updatedAt: payout.updatedAt,
