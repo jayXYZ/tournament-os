@@ -576,6 +576,49 @@ test("an order-only OMW% difference cannot decide a top-X cut or pairing order",
   expect(rows.get("B")!.opponentMatchWinPct).toBe(0.3725);
 });
 
+test("distinct exact OGW percentages can share the same display double", () => {
+  const games = [
+    49, 51, 52, 53, 55, 57, 58, 59, 61, 62, 64, 65, 67, 69, 71, 73,
+  ];
+  const field = (id: string, wins: number[], random: number): Record[] => [
+    {
+      id,
+      wins: 8,
+      losses: 8,
+      gameWins: 32,
+      gameLosses: 32,
+      random,
+      opponents: games.map((_, i) => id + i),
+    },
+    ...wins.map((gameWins, i) => ({
+      id: id + i,
+      wins: 8,
+      losses: 8,
+      gameWins,
+      gameLosses: games[i] - gameWins,
+    })),
+  ];
+  const stats = statsMap([
+    ...field(
+      "A",
+      [24, 25, 26, 28, 31, 30, 27, 32, 29, 29, 31, 31, 34, 34, 34, 33],
+      1,
+    ),
+    ...field(
+      "B",
+      [24, 26, 26, 25, 24, 27, 30, 26, 31, 32, 33, 34, 32, 34, 37, 40],
+      0,
+    ),
+  ]);
+  const players = ["A", "B"].map((id) => stats.get(id as RegistrationId)!);
+  const [a, b] = players.map((player) => comparableFromStats(player, stats));
+  expect(a.opponentGameWinPct).toBe(b.opponentGameWinPct);
+  expect(oracleRanking(stats).filter((id) => id === "A" || id === "B")).toEqual(
+    ["B", "A"],
+  );
+  expect(implementationRanking(stats, players)).toEqual(["B", "A"]);
+});
+
 // The single rounding is to the nearest double: for a lone fraction it must
 // match the correctly rounded quotient JavaScript division gives.
 test("a single percentage rounds exactly like direct division", () => {

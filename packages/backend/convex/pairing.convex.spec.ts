@@ -202,6 +202,16 @@ const POWER_PAIR_FINAL: PairingOptions = {
   powerPairFinalRound: true,
 };
 
+test("a display tie preserves the exact standings order for byes and power pairing", () => {
+  const field = ["a", "b", "c", "d", "e"].map((id, index) => ({
+    ...ranked(id, { position: 5 - index }),
+    standingRank: index + 1,
+  }));
+  const pairs = buildSwissPairings(field.reverse(), POWER_PAIR_FINAL);
+  expect(pairs.find((pair) => pair.isBye)?.playerOne._id).toBe("e");
+  expect(orderedKeys(pairs)).toEqual(["a|b", "c|d"]);
+});
+
 function pairKey(pairing: Pairing): string {
   return [pairing.playerOne._id, pairing.playerTwo?._id]
     .filter(Boolean)
