@@ -1,13 +1,23 @@
 import {
-  MAX_CARD_NAME_LENGTH,
-  MAX_DECK_NAME_LENGTH,
-} from "@paper-pairings/shared/decklist-limits";
-import { v, type Infer } from "convex/values";
+  boardCardCount,
+  boardsEqual,
+  normalizeBoard,
+  parseDecklist,
+  MAX_RAW_TEXT_LENGTH,
+} from "@paper-pairings/shared/decklist";
+import {
+  checkDecklist,
+  standardVersion,
+} from "@paper-pairings/shared/decklist-legality";
+import type { PaginationOptions } from "convex/server";
+import { requirePageSize } from "./pagination";
+import { MAX_DECK_NAME_LENGTH } from "@paper-pairings/shared/decklist-limits";
+import { ConvexError, v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
-import { decklistCardEntryValidator } from "../validators";
+import { decklistCardEntryValidator, decklistVerdict } from "../validators";
 import { requireParticipant } from "./participants";
 import {
   activeRegistrations,
@@ -25,6 +35,7 @@ const decklistFields = [
   "updatedAt",
   "deckName",
   "rawText",
+  "verdict",
 ] as const;
 const boards = {
   maindeck: v.array(submittedCard),
@@ -48,62 +59,10 @@ function projectedBoards(
 
 export type DecklistCardEntry = Infer<typeof decklistCardEntryValidator>;
 
-// Structural sanity bounds, not format legality: each is far beyond any real
-// deck (even 240-card novelty builds) while keeping a hostile client from
-// writing near-1MB documents. Format rules (60-card minimums, 4-of caps) are
-// a human deck-check concern — see decklistCardEntryValidator. The two
-// name-length caps live in @paper-pairings/shared (re-exported here) so client
-// inputs cap entry at exactly the limit enforced below.
-export const MAX_BOARD_ENTRIES = 500;
-export const MAX_BOARD_CARDS = 5000;
-export { MAX_CARD_NAME_LENGTH, MAX_DECK_NAME_LENGTH };
-export const MAX_RAW_TEXT_LENGTH = 64 * 1024;
-
-// Validates and canonicalizes one board's entries: names are trimmed and
-// must be nonempty, quantities must be positive integers, and entries naming
-// the same card (case-insensitively — client parsers disagree on casing) are
-// merged into the first occurrence so readers can treat entries as unique by
-// name. Order is otherwise preserved as submitted. `label` names the board in
-// error messages shown to the player.
-export function normalizeBoard(
-  label: string,
-  entries: DecklistCardEntry[],
-): DecklistCardEntry[] {
-  if (entries.length > MAX_BOARD_ENTRIES) {
-    throw userError(`${label} has more than ${MAX_BOARD_ENTRIES} entries`);
-  }
-  const byNameKey = new Map<string, DecklistCardEntry>();
-  let totalCards = 0;
-  for (const entry of entries) {
-    const name = entry.name.trim();
-    if (name.length === 0) {
-      throw userError(`${label} contains an entry with an empty card name`);
-    }
-    if (name.length > MAX_CARD_NAME_LENGTH) {
-      throw userError(`${label} contains a card name that is too long`);
-    }
-    if (!Number.isInteger(entry.quantity) || entry.quantity < 1) {
-      throw userError(
-        `${label}: card quantities must be positive whole numbers`,
-      );
-    }
-    totalCards += entry.quantity;
-    const key = name.toLowerCase();
-    const existing = byNameKey.get(key);
-    if (existing) {
-      existing.quantity += entry.quantity;
-    } else {
-      byNameKey.set(key, { name, quantity: entry.quantity });
-    }
-  }
-  if (totalCards > MAX_BOARD_CARDS) {
-    throw userError(`${label} has more than ${MAX_BOARD_CARDS} cards`);
-  }
-  return [...byNameKey.values()];
-}
-
-export function boardCardCount(entries: DecklistCardEntry[]): number {
-  return entries.reduce((total, entry) => total + entry.quantity, 0);
+function canonicalBoard(label: string, entries: DecklistCardEntry[]) {
+  const result = normalizeBoard(label, entries);
+  if (result.error !== undefined) throw userError(result.error);
+  return result.entries;
 }
 
 // The registration's decklist, or null before one is submitted. The
@@ -164,8 +123,21 @@ export async function getDecklist(
   now: number,
 ) {
   const list = await decklistForRegistration(ctx, registration._id);
+  return decklistView(tournament, registration, now, list);
+}
+
+function decklistView(
+  tournament: Tournament,
+  registration: Registration,
+  now: number,
+  list: Doc<"tournamentDecklists"> | null,
+) {
   return {
     registrationId: registration._id,
+    format: tournament.format,
+    enforceDecklistLegality: tournament.enforceDecklistLegality,
+    dataVersion: standardVersion,
+    check: list && checkDecklist(list, tournament, list.verdict.revision, now),
     decklist: list && {
       ...project(submittedDecklist, list),
       ...projectedBoards(list),
@@ -196,12 +168,14 @@ export async function inspectDecklist(
   now: number,
 ) {
   const participant = await requireParticipant(ctx, registration.participantId);
-  const view = await getDecklist(ctx, tournament, registration, now);
+  const list = await decklistForRegistration(ctx, registration._id);
+  const view = decklistView(tournament, registration, now, list);
   const original = view.decklist?.corrected
     ? await originalForRegistration(ctx, registration._id)
     : null;
   return {
     ...view,
+    correctionReason: list?.correctionReason,
     original: original && {
       ...project(originalDecklist, original),
       ...projectedBoards(original),
@@ -224,6 +198,48 @@ export async function missingDecklists(ctx: QueryCtx, tournament: Tournament) {
       registrationId: row._id,
       playerName: registrationOrganizerLabel(row),
     }));
+}
+
+// Recheck the actual revision at read time, including on redeploy. No
+// background writer can lag a policy change or supersede a newer list.
+// Bound reads even with maximum-size UTF-8 boards and original paste text.
+export async function reviewDecklists(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  paginationOpts: PaginationOptions,
+  now: number,
+) {
+  requirePageSize(paginationOpts.numItems, 8);
+  if (!tournament.decklistRequired)
+    return { page: [], isDone: true, continueCursor: "" };
+  const result = await ctx.db
+    .query("tournamentDecklists")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
+    .paginate(paginationOpts);
+  const page = [];
+  for (const list of result.page) {
+    const { status } = checkDecklist(
+      list,
+      tournament,
+      list.verdict.revision,
+      now,
+    );
+    if (status === "legal") continue;
+    const registration = await ctx.db.get(list.registrationId);
+    if (
+      registration &&
+      registration.tournamentId === tournament._id &&
+      activeEntry(registration)
+    ) {
+      page.push({
+        registrationId: registration._id,
+        playerName: registrationOrganizerLabel(registration),
+        status,
+        acceptedStatus: list.verdict.status,
+      });
+    }
+  }
+  return { ...result, page };
 }
 
 function requireRevision(registration: Registration, expectedRevision: number) {
@@ -316,11 +332,11 @@ export async function submitDecklist(
   }
   requireRevision(registration, args.expectedRevision);
 
-  const maindeck = normalizeBoard("Maindeck", args.maindeck);
+  const maindeck = canonicalBoard("Maindeck", args.maindeck);
   if (maindeck.length === 0) {
     throw userError("Maindeck cannot be empty");
   }
-  const sideboard = normalizeBoard("Sideboard", args.sideboard);
+  const sideboard = canonicalBoard("Sideboard", args.sideboard);
   // An all-whitespace deck name reads as "left blank", not as a name.
   const deckName = args.deckName?.trim() || undefined;
   if (deckName !== undefined && deckName.length > MAX_DECK_NAME_LENGTH) {
@@ -330,6 +346,32 @@ export async function submitDecklist(
     throw userError("Decklist text is too long");
   }
 
+  if (args.rawText !== undefined) {
+    const parsed = parseDecklist(args.rawText);
+    if (parsed.errors.length || !boardsEqual(parsed, { maindeck, sideboard }))
+      throw userError(
+        "Pasted text does not match the submitted cards. Preview it again.",
+      );
+  }
+  const check = checkDecklist(
+    { maindeck, sideboard },
+    tournament,
+    args.expectedRevision + 1,
+    Date.now(),
+  );
+  const verdict = project(decklistVerdict, check);
+  if (
+    !correction &&
+    tournament.enforceDecklistLegality &&
+    check.status !== "legal"
+  ) {
+    // No card names or source text in errors, which may be logged by clients.
+    throw new ConvexError({
+      code: "DECKLIST_REFUSED",
+      ...verdict,
+      rules: [...new Set(check.issues.map((issue) => issue.rule))],
+    });
+  }
   const existing = await decklistForRegistration(ctx, registration._id);
   // Preserve the player's statement through successive staff edits. A new
   // player submission supersedes it under the normal replacement policy.
@@ -342,6 +384,7 @@ export async function submitDecklist(
       maindeck,
       sideboard,
       rawText,
+      verdict: originalVerdict,
       updatedAt,
     } = existing;
     await ctx.db.insert("tournamentDecklistOriginals", {
@@ -351,6 +394,7 @@ export async function submitDecklist(
       maindeck,
       sideboard,
       rawText,
+      verdict: originalVerdict,
       updatedAt,
     });
   } else if (existing?.corrected && !correction) {
@@ -358,6 +402,8 @@ export async function submitDecklist(
     if (original) await ctx.db.delete(original._id);
   }
   const decklist = {
+    verdict,
+    correctionReason,
     corrected: correction ? (true as const) : undefined,
     tournamentId: tournament._id,
     registrationId: registration._id,
@@ -392,6 +438,7 @@ export async function submitDecklist(
     actorRole: correction ? "organizer" : "player",
     event: {
       type: "decklist_submitted",
+      verdict,
       correctionReason,
       player: auditPlayerRef(registration),
       maindeckCardCount: boardCardCount(maindeck),
@@ -406,7 +453,12 @@ export async function decklistSettingsPatch(
   ctx: MutationCtx,
   tournament: Tournament,
   user: Doc<"users">,
-  args: { decklistRequired?: boolean; decklistDeadline?: number | null },
+  args: {
+    format?: Tournament["format"];
+    enforceDecklistLegality?: boolean;
+    decklistRequired?: boolean;
+    decklistDeadline?: number | null;
+  },
 ) {
   // Independent of the advertised start time (e.g. a limited event's
   // player meeting). Actual start still closes submissions.
@@ -428,22 +480,57 @@ export async function decklistSettingsPatch(
     : args.decklistDeadline === undefined
       ? tournament.decklistDeadline
       : (args.decklistDeadline ?? undefined);
+  const enforced =
+    args.enforceDecklistLegality ?? tournament.enforceDecklistLegality;
+  const format = args.format ?? tournament.format;
+  // A paused collection still rechecks retained lists. Only look for one
+  // when a format change would otherwise have no decklist audit event.
+  const policyChanged =
+    enforced !== tournament.enforceDecklistLegality ||
+    (format !== tournament.format &&
+      (enabled ||
+        tournament.decklistRequired ||
+        (await ctx.db
+          .query("tournamentDecklists")
+          .withIndex("by_tournamentId", (q) =>
+            q.eq("tournamentId", tournament._id),
+          )
+          .first()) !== null));
+  if (policyChanged) {
+    await logAuditEvent(ctx, {
+      tournamentId: tournament._id,
+      actor: user,
+      actorRole: "organizer",
+      event: {
+        type: "decklist_policy_changed",
+        enforced,
+        format,
+        previous: {
+          enforced: tournament.enforceDecklistLegality,
+          format: tournament.format,
+        },
+      },
+    });
+  }
+  const policy = policyChanged ? { enforceDecklistLegality: enforced } : {};
   if (
     enabled === tournament.decklistRequired &&
     decklistDeadline === tournament.decklistDeadline
   )
-    return {};
+    return policy;
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
     actorRole: "organizer",
     event: {
       type: "decklist_settings_changed",
+      format,
+      enforced,
       wasEnabled: tournament.decklistRequired,
       enabled,
       previous: tournament.decklistDeadline ?? null,
       deadline: decklistDeadline ?? null,
     },
   });
-  return { decklistRequired: enabled, decklistDeadline };
+  return { ...policy, decklistRequired: enabled, decklistDeadline };
 }

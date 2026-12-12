@@ -33,6 +33,7 @@ import {
   tournamentPhaseCutoffValidator,
   playerMeetingStatusValidator,
   decklistCardEntryValidator,
+  decklistVerdict,
   decklistExceptionValidator,
   tournamentAuditEventValidator,
   tournamentRoundStatusValidator,
@@ -43,6 +44,8 @@ import {
 } from "./validators";
 
 const decklistContents = {
+  // Immutable for this revision. Reads also check against the current policy.
+  verdict: decklistVerdict,
   // Player-facing label for the deck (e.g. "Boros Burn"). Absent when the
   // player didn't name it.
   deckName: v.optional(v.string()),
@@ -596,6 +599,7 @@ export default defineSchema({
     autoPublishPairings: v.boolean(),
     // Historical field name: collection only. Missing lists never block play.
     decklistRequired: v.boolean(),
+    enforceDecklistLegality: v.boolean(),
     // Players submit before this optional cutoff and before actual start.
     decklistDeadline: v.optional(v.number()),
     // When enabled, registerSelf files a "pending" application instead of a
@@ -920,6 +924,7 @@ export default defineSchema({
     ...decklistContents,
     // Set on a staff correction and cleared by the next player submission.
     corrected: v.optional(v.literal(true)),
+    correctionReason: v.optional(v.string()),
   })
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId", ["tournamentId"]),

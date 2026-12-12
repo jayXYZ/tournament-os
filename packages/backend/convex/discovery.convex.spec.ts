@@ -33,6 +33,7 @@ async function fixture() {
     format: "standard",
     autoPublishPairings: false,
     decklistRequired: false,
+    enforceDecklistLegality: true,
     registrationRequiresApproval: false,
   } as const;
   const convention = {
@@ -454,6 +455,7 @@ test("player date searches follow a reschedule before the last batch of registra
           format: "standard",
           seed: 1,
           decklistRequired: false,
+          enforceDecklistLegality: true,
           autoPublishPairings: false,
           registrationRequiresApproval: true,
         });
@@ -592,6 +594,7 @@ test("a full page of public children fits the read budget with maximum-size pare
         seed: 1,
         autoPublishPairings: false,
         decklistRequired: false,
+        enforceDecklistLegality: true,
         registrationRequiresApproval: false,
       });
     });

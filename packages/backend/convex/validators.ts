@@ -255,6 +255,7 @@ export const tournamentCreationArgs = {
   playerCapacity: v.number(),
   format: tournamentFormatValidator,
   decklistRequired: v.optional(v.boolean()),
+  enforceDecklistLegality: v.optional(v.boolean()),
   phases: v.array(
     v.object({
       phaseOrder: v.number(),
@@ -308,11 +309,40 @@ export const decklistExceptionValidator = v.union(
   v.literal("paper"),
 );
 
-// One decklist line: how many copies of a named card. Card names are stored
-// as the player submitted them — there is no card database to normalize
-// against (yet), so legality checking is a human deck-check concern. Convex
-// has no numeric refinement validators, so the submission mutation enforces
-// that quantity is a positive integer.
+export const decklistStatus = v.union(
+  v.literal("legal"),
+  v.literal("illegal"),
+  v.literal("unverified"),
+);
+export const decklistVerdict = v.object({
+  revision: v.number(),
+  format: tournamentFormatValidator,
+  enforceDecklistLegality: v.boolean(),
+  dataVersion: v.string(),
+  status: decklistStatus,
+});
+export const decklistCheck = decklistVerdict.extend({
+  issues: v.array(
+    v.object({
+      rule: v.union(
+        v.literal("minimum"),
+        v.literal("sideboard"),
+        v.literal("copies"),
+        v.literal("banned"),
+        v.literal("ineligible"),
+        v.literal("unknown"),
+        v.literal("unsupported"),
+        v.literal("expired"),
+        v.literal("unavailable"),
+      ),
+      card: v.optional(v.string()),
+      main: v.number(),
+      side: v.number(),
+    }),
+  ),
+});
+
+// Keep submitted spelling. Resolve identity separately for legality.
 export const decklistCardEntryValidator = v.object({
   name: v.string(),
   quantity: v.number(),
@@ -597,7 +627,17 @@ export const tournamentAuditEventValidator = v.union(
     previousLabel: v.union(v.string(), v.null()),
   }),
   v.object({
+    type: v.literal("decklist_policy_changed"),
+    previous: v.optional(
+      v.object({ enforced: v.boolean(), format: tournamentFormatValidator }),
+    ),
+    enforced: v.boolean(),
+    format: tournamentFormatValidator,
+  }),
+  v.object({
     type: v.literal("decklist_settings_changed"),
+    format: tournamentFormatValidator,
+    enforced: v.boolean(),
     wasEnabled: v.boolean(),
     enabled: v.boolean(),
     previous: v.union(v.number(), v.null()),
@@ -611,12 +651,10 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("decklist_submitted"),
+    verdict: decklistVerdict,
     correctionReason: v.optional(v.string()),
     player: auditPlayerRefValidator,
-    // Card totals only, not the list itself: enough for a dispute timeline
-    // ("resubmitted as 61+14 at 7:41pm") without copying the decklist into
-    // every log row — the current list is one join away, and what an edit
-    // changed is a deck-check conversation, not a log rendering concern.
+    // Keep the verdict and counts after a resubmission without retaining card names or paste text.
     maindeckCardCount: v.number(),
     sideboardCardCount: v.number(),
     // False for the first submission, true when it replaced an earlier list —

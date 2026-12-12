@@ -3,18 +3,27 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { DecklistReview, MissingDecklists } from './decklist-review'
+import {
+  DecklistReview,
+  FlaggedDecklists,
+  MissingDecklists,
+} from './decklist-review'
 import { TournamentSettingsCard } from './settings/tournament-settings-card'
 import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { mutate, query } = vi.hoisted(() => ({
+const { mutate, query, paginate } = vi.hoisted(() => ({
   mutate: vi.fn(),
   query: vi.fn(),
+  paginate: vi.fn(),
 }))
-vi.mock('convex/react', () => ({ useQuery: query, useMutation: () => mutate }))
+vi.mock('convex/react', () => ({
+  useQuery: query,
+  useMutation: () => mutate,
+  usePaginatedQuery: paginate,
+}))
 vi.mock('./settings/publish-tournament-button', () => ({
   PublishTournamentButton: () => null,
 }))
@@ -25,6 +34,10 @@ vi.mock('@/components/player-controller/decklist/decklist-editor', () => ({
   DecklistEditor: () => null,
 }))
 
+const standardWindow = {
+  from: Date.UTC(2026, 11, 12),
+  expires: Date.UTC(2026, 11, 19),
+}
 const tournament = {
   _id: 't1',
   name: 'Standard',
@@ -33,6 +46,7 @@ const tournament = {
   format: 'standard',
   lifecycle: 'registration',
   decklistRequired: true,
+  enforceDecklistLegality: true,
   decklistDeadline: Date.UTC(2027, 0, 1),
 } as Doc<'tournaments'>
 
@@ -60,7 +74,14 @@ afterEach(() => {
 })
 
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {
-  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        standardWindow={standardWindow}
+        tournament={tournament}
+      />,
+    ),
+  )
   const submit = () =>
     act(() => {
       container
@@ -128,4 +149,152 @@ test('same-name entries keep their identity from missing queue to guest exceptio
     expectedRevision: 0,
     exception: 'guest',
   })
+})
+
+test('unsupported format shows the blocking policy until staff opts out', async () => {
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        standardWindow={standardWindow}
+        tournament={{ ...tournament, format: 'draft' }}
+      />,
+    ),
+  )
+  expect(container.textContent).toContain('Players cannot submit')
+  act(() =>
+    container.querySelector<HTMLButtonElement>('#enforce-legality')!.click(),
+  )
+  expect(container.textContent).toContain('Manual review')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    tournamentId: tournament._id,
+    enforceDecklistLegality: false,
+  })
+})
+
+test('an open review queue refreshes on snapshot replacement and expiry', () => {
+  const from = Date.UTC(2026, 11, 20)
+  vi.useFakeTimers({ now: from })
+  try {
+    paginate.mockReturnValue({
+      results: [],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    })
+    const renderWindow = (start: number) =>
+      act(() =>
+        root.render(
+          <FlaggedDecklists
+            tournamentId={tournament._id}
+            inspect={vi.fn()}
+            standardWindow={{ from: start, expires: start + 120000 }}
+          />,
+        ),
+      )
+    renderWindow(from - 180000)
+    expect(paginate.mock.lastCall?.[1].now).toBe(from - 60000)
+    renderWindow(from)
+    expect(paginate.mock.lastCall?.[1].now).toBe(from)
+    act(() => vi.advanceTimersByTime(60001))
+    expect(paginate.mock.lastCall?.[1].now).toBe(from)
+    act(() => vi.advanceTimersByTime(60000))
+    expect(paginate.mock.lastCall?.[1].now).toBe(from + 120000)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('staff see an advance warning if the submission window outlasts coverage', () => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 13) })
+  try {
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          standardWindow={standardWindow}
+          tournament={tournament}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain('submission window extends past')
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={tournament}
+          standardWindow={{
+            ...standardWindow,
+            expires: tournament.decklistDeadline!,
+          }}
+        />,
+      ),
+    )
+    expect(container.textContent).not.toContain(
+      'submission window extends past',
+    )
+    vi.setSystemTime(tournament.decklistDeadline!)
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(container.textContent).toContain('Players cannot submit')
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={tournament}
+          standardWindow={{
+            from: Date.UTC(2026, 11, 21),
+            expires: Date.UTC(2027, 0, 5),
+          }}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain('Only verified Standard')
+    expect(container.textContent).not.toContain(
+      'submission window extends past',
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('an empty filtered page advances automatically and shows the verdict at save', () => {
+  const loadMore = vi.fn()
+  const render = () =>
+    act(() =>
+      root.render(
+        <FlaggedDecklists
+          tournamentId={tournament._id}
+          inspect={vi.fn()}
+          standardWindow={{ from: 0, expires: 1 }}
+        />,
+      ),
+    )
+  paginate.mockReturnValue({ results: [], status: 'CanLoadMore', loadMore })
+  render()
+  expect(loadMore).toHaveBeenCalledWith(8)
+  expect(container.textContent).toContain('Checking submissions')
+  paginate.mockReturnValue({
+    results: [
+      {
+        playerName: 'Alex',
+        registrationId: 'first',
+        status: 'unverified',
+        acceptedStatus: 'legal',
+      },
+      {
+        playerName: 'Joe',
+        registrationId: 'second',
+        status: 'unverified',
+        acceptedStatus: 'illegal',
+      },
+    ],
+    status: 'Exhausted',
+    loadMore,
+  })
+  render()
+  expect(container.textContent).toContain('needing review (2)')
+  expect(container.querySelector('li')?.textContent).toContain(
+    'Now unverified · At save illegal',
+  )
+  expect(loadMore).toHaveBeenCalledTimes(1)
 })

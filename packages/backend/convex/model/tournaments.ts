@@ -8,6 +8,7 @@ import {
   requireCurrentUser,
 } from "./access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
+import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
   MAX_MATCHES_PER_PLAYER,
@@ -236,6 +237,7 @@ export async function createTournament(
     format: TournamentFormat;
     isTestEvent: boolean;
     decklistRequired: boolean;
+    enforceDecklistLegality?: boolean;
     phases: TournamentPhaseInput[];
     visibility?: Doc<"tournaments">["visibility"];
     seed?: number;
@@ -257,12 +259,25 @@ export async function createTournament(
     isTestEvent: args.isTestEvent,
     autoPublishPairings: false,
     decklistRequired: args.decklistRequired,
+    enforceDecklistLegality: args.enforceDecklistLegality ?? true,
     registrationRequiresApproval: false,
     confirmedRegistrationCount: 0,
     seed: args.seed ?? Math.floor(Math.random() * 0x7fffffff),
     updatedAt: now,
   });
 
+  if (args.enforceDecklistLegality === false) {
+    await logAuditEvent(ctx, {
+      tournamentId,
+      actor: user,
+      actorRole: "organizer",
+      event: {
+        type: "decklist_policy_changed",
+        enforced: false,
+        format: args.format,
+      },
+    });
+  }
   const phaseIds = await writePhases(ctx, tournamentId, args.phases, now);
   return { tournamentId, phaseIds };
 }

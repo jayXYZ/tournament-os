@@ -49,6 +49,7 @@ function tournament(
     isTestEvent: false,
     autoPublishPairings: false,
     decklistRequired: false,
+    enforceDecklistLegality: true,
     registrationRequiresApproval: false,
     confirmedRegistrationCount: 0,
     seed: 1,

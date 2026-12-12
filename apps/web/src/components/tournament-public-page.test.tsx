@@ -195,6 +195,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     isTestEvent: false,
     autoPublishPairings: false,
     decklistRequired: false,
+    enforceDecklistLegality: true,
     registrationRequiresApproval: scenario.approval ?? false,
     entryFeeCents: scenario.paid ? 1500 : undefined,
     confirmedRegistrationCount: 0,

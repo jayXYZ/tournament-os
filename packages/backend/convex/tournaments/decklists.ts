@@ -1,3 +1,7 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -11,6 +15,7 @@ import {
   submitDecklist,
   inspectDecklist,
   missingDecklists,
+  reviewDecklists,
   setDecklistException as recordException,
 } from "../model/decklists";
 import { userError } from "../model/errors";
@@ -26,6 +31,9 @@ import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import {
   decklistCardEntryValidator,
+  decklistCheck,
+  decklistStatus,
+  tournamentFormatValidator,
   decklistExceptionValidator,
 } from "../validators";
 
@@ -36,6 +44,10 @@ const boards = {
   sideboard: v.array(decklistCardEntryValidator),
 };
 const decklistView = v.object({
+  format: tournamentFormatValidator,
+  enforceDecklistLegality: v.boolean(),
+  dataVersion: v.string(),
+  check: v.union(decklistCheck, v.null()),
   registrationId: v.id("tournamentRegistrations"),
   decklist: v.union(submittedDecklist, v.null()),
   submissionOpen: v.boolean(),
@@ -115,6 +127,7 @@ export const getDecklistForRegistration = query({
   returns: decklistView.extend({
     playerName: v.optional(v.string()),
     original: v.union(originalDecklist, v.null()),
+    correctionReason: v.optional(v.string()),
     staffEditable: v.boolean(),
     isGuest: v.boolean(),
   }),
@@ -165,5 +178,31 @@ export const correctDecklist = mutation({
   handler: async (ctx, args) => {
     const access = await staffAccess(ctx, args.registrationId);
     return await submitDecklist(ctx, access, args, { reason: args.reason });
+  },
+});
+
+export const listDecklistsForReview = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    // Display clock only. The mutation checks its own clock.
+    now: v.number(),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      playerName: v.optional(v.string()),
+      status: decklistStatus,
+      acceptedStatus: decklistStatus,
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return await reviewDecklists(
+      ctx,
+      tournament,
+      args.paginationOpts,
+      args.now,
+    );
   },
 });

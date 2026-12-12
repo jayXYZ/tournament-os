@@ -46,6 +46,8 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return event.previousLabel
         ? `Named ${displayPlayerName(event.player.playerName)} for this event (was ${event.previousLabel})`
         : `Named ${displayPlayerName(event.player.playerName)} for this event`
+    case 'decklist_policy_changed':
+      return `Set decklist checks for ${event.format} to ${event.enforced ? 'enforced' : 'manual review'}${event.previous ? ` (previously ${event.previous.format}, ${event.previous.enforced ? 'enforced' : 'manual review'})` : ''}`
     case 'decklist_settings_changed': {
       const cutoff = (enabled: boolean, deadline: number | null) =>
         !enabled
@@ -53,15 +55,18 @@ export function describeAuditEvent(row: AuditEventRow): string {
           : deadline === null
             ? 'start of play'
             : new Date(deadline).toLocaleString()
-      return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}`
+      return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}${event.enabled ? ` (${event.format}, ${event.enforced ? 'enforced' : 'manual review'})` : ''}`
     }
     case 'decklist_exception':
       return `${event.removed ? 'Removed' : 'Recorded'} a ${event.exception} decklist exception for ${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}`
-    case 'decklist_submitted':
-      if (event.correctionReason) {
-        return `Corrected ${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}’s decklist (${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard) — ${event.correctionReason}`
-      }
-      return `${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)} ${event.isUpdate ? 'updated' : 'submitted'} their decklist (${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard)`
+    case 'decklist_submitted': {
+      const player = `${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}`
+      const { verdict } = event
+      const details = `${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard · revision ${verdict.revision} · ${verdict.format} · ${verdict.status} · ${verdict.enforceDecklistLegality ? 'enforcement on' : 'manual review'}`
+      return event.correctionReason
+        ? `Corrected ${player}’s decklist (${details}) — ${event.correctionReason}`
+        : `${player} ${event.isUpdate ? 'updated' : 'submitted'} their decklist (${details})`
+    }
     case 'registration_cancelled':
       return row.actorRole === 'organizer'
         ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration`
