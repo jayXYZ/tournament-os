@@ -7,6 +7,13 @@ operation that changes that state appends its event in the same mutation, so
 an event can never land without its write or the write without its event.
 Failed writes and idempotent no-ops append nothing.
 
+Owners and Admins can read the full journal. Staff see a generic payment
+activity entry for payouts, disputed orders and stalled or failed refunds.
+Registration payments and refunds issued under the event policy remain
+visible for roster management. Staff can still filter roster entries by
+payment status, including disputed payments. The journal withholds the
+details of the dispute. Both views preserve the same timeline.
+
 This is an event history for organizers, not an organization security log:
 
 - **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,

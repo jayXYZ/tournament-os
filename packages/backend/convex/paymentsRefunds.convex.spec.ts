@@ -9,7 +9,11 @@ import {
   MAX_REFUND_ATTEMPTS,
   REFUND_CREATE_WINDOW_MS,
 } from "./payments/refunds";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  organizerIdentity,
+  playerIdentity,
+  seedOrganizer,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
@@ -393,21 +397,78 @@ test("a re-application after a refunded entry reads the refunded order while und
   ).toMatchObject({ status: "refunded", purpose: "registration" });
 });
 
-test("organizer removal always refunds in full and never flags the player", async () => {
+test("Staff can set fees and remove entrants with a policy refund, but only managers can recover it", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
 
+  const owner = t.withIdentity(organizerIdentity);
+  const staff = t.withIdentity(playerIdentity(2));
+  const admin = t.withIdentity(playerIdentity(3));
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "staff",
+    email: playerIdentity(2).email,
+  });
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "admin",
+    email: playerIdentity(3).email,
+  });
+  await staff.mutation(api.users.upsertMe, {});
+  await admin.mutation(api.users.upsertMe, {});
+  const conventionId = await staff.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Side events",
+      startDate: START_DATE,
+      endDate: START_DATE + 86_400_000,
+      playerCapacity: 50,
+    },
+  );
+  const [ticket] = await staff.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId, now: Date.now() },
+  );
+  await staff.mutation(api.conventions.ticketTypes.updateTicketType, {
+    ticketTypeId: ticket._id,
+    name: "Weekend badge",
+    priceCents: 1500,
+  });
+  const badgeRefunds = {
+    conventionId,
+    status: "pending" as const,
+    paginationOpts: { numItems: 10, cursor: null },
+  };
+  await expect(
+    staff.query(api.payments.refunds.listRefundsNeedingAttention, badgeRefunds),
+  ).rejects.toThrow("Unauthorized");
+  expect(
+    (
+      await admin.query(
+        api.payments.refunds.listRefundsNeedingAttention,
+        badgeRefunds,
+      )
+    ).page,
+  ).toEqual([]);
+
+  await staff.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 1500,
+  });
+  await staff.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: 2000,
+  });
   const orderId = await payForEntry(t, tournamentId, "one");
   const registrationId = (await t.run(
     async (ctx) => (await ctx.db.get(orderId))!.registrationId,
   )) as Id<"tournamentRegistrations">;
 
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.rejectRegistration, {
-      registrationId,
-    });
+  await staff.mutation(api.tournaments.registrations.rejectRegistration, {
+    registrationId,
+  });
   const [refund] = await refundsFor(t, orderId);
   expect(refund).toMatchObject({
     kind: "full",
@@ -415,6 +476,37 @@ test("organizer removal always refunds in full and never flags the player", asyn
     amountCents: 2194,
     absorbedFeeCents: 94,
   });
+
+  await parkByHand(t, refund!._id);
+  const list = {
+    tournamentId,
+    status: "needs_attention" as const,
+    paginationOpts: { numItems: 10, cursor: null },
+  };
+  await expect(
+    staff.query(api.payments.refunds.listRefundsNeedingAttention, list),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    staff.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  expect(gatewayState.lookups).toBe(0);
+  expect(
+    (await admin.query(api.payments.refunds.listRefundsNeedingAttention, list))
+      .page,
+  ).toHaveLength(1);
+  gatewayState.existingRefund = {
+    stripeRefundId: "re_found",
+    status: "succeeded",
+    amountCents: 2194,
+    failureReason: null,
+  };
+  expect(
+    await admin.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).toEqual({ result: "settled", status: "succeeded" });
 
   const flag = await t
     .withIdentity(playerOne)
@@ -1159,7 +1251,7 @@ test("a refund whose amount disagrees with the row settles nothing, from a check
   expect((await latestOrder(t, tournamentId)).status).toBe("paid");
 });
 
-test("checking a refund's status is owner-only and never reaches Stripe for anyone else", async () => {
+test("refund checks never reach Stripe for players, unrelated owners or anonymous callers", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
@@ -1190,6 +1282,41 @@ test("checking a refund's status is owner-only and never reaches Stripe for anyo
   }
   expect(gatewayState.lookups).toBe(0);
   expect((await refundsFor(t, orderId))[0]!.status).toBe("needs_attention");
+});
+
+test("a manual refund check cannot write the provider result after access is lost", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const owner = t.withIdentity(organizerIdentity);
+  const { membership } = await owner.query(api.organizations.getById, {
+    organizationId,
+  });
+  const orderId = await payForEntry(t, tournamentId, "one");
+  await t
+    .withIdentity(playerOne)
+    .mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+    });
+  const [refund] = await refundsFor(t, orderId);
+  await parkByHand(t, refund!._id);
+  gatewayState.existingRefund = {
+    stripeRefundId: "re_found",
+    status: "succeeded",
+    amountCents: 2194,
+    failureReason: null,
+  };
+  gatewayState.onFindRefund = () =>
+    t.run((ctx) => ctx.db.patch(membership._id, { status: "inactive" }));
+  await expect(
+    owner.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refund!._id,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  expect(gatewayState.lookups).toBe(1);
+  expect((await refundsFor(t, orderId))[0]).toMatchObject({
+    status: "needs_attention",
+  });
 });
 
 test("a definitive rejection on the first attempt settles the refund failed", async () => {

@@ -10,7 +10,6 @@ import {
   type MutationCtx,
 } from "../_generated/server";
 import { logEventPayoutAudit } from "../model/auditLog";
-import { requireConventionOrganizerAccess } from "../model/conventions";
 import { userError } from "../model/errors";
 import type { MoneyRowOwner } from "../model/paidEventOwner";
 import {
@@ -26,9 +25,8 @@ import {
   orderTransferGroup,
   syncOrganizationPaymentHold,
 } from "../model/payments";
-import { requireOwnerPaymentsPermission } from "../model/stripeAccounts";
+import { requireEventPaymentsPermission } from "../model/stripeAccounts";
 import { conventionHasPaidTicketType } from "../model/ticketTypes";
-import { requireOrganizerAccess } from "../model/tournaments";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
 import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
@@ -65,7 +63,7 @@ const ENUMERATION_BATCH = 64;
 const SEND_BATCH = 16;
 const MAX_TRANSFER_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 60_000;
-// Send batches interrupted in a row before the payout blocks for the owner.
+// Send batches interrupted in a row before the payout blocks for a manual retry.
 const MAX_SEND_INTERRUPTIONS = 5;
 // How long after a batch's scheduled time its guard first looks in on it,
 // and how often it looks again while the batch is still queued or running:
@@ -118,7 +116,7 @@ async function payoutSourceEvent(
   return tournament;
 }
 
-// The blocked-payout reason for the owner's unsettled refunds, or null when
+// The blocked-payout reason for unsettled refunds, or null when
 // every refund has settled (the probe itself is model/payments.ts
 // firstUnsettledRefundStatus, shared with the delete guard). The reason
 // stays generic: the offending rows (player, amount, attempts, last error)
@@ -275,7 +273,7 @@ export const startPayoutSweep = internalMutation({
     // outcome is unknown (needs_attention) blocks too, but with a reason
     // naming it: its order is still "paid" and would be paid out while
     // Stripe may already have returned the player's money, so Stripe's
-    // record (the owner's checkRefundStatus, or the refund.updated webhook)
+    // record (a manual checkRefundStatus, or the refund.updated webhook)
     // has to settle it first. Only a definitively "failed" refund (money
     // never moved) lets the payout proceed with the order included.
     const unsettledRefund = await unsettledOwnerRefund(ctx, owner);
@@ -504,7 +502,7 @@ async function liveSendingPayout(
 // reached Stripe, so each becomes a failed attempt whose outcome is
 // unknown: retried later only under its own idempotency key, never a fresh
 // one. The chain resumes after a delay, or after too many interruptions in
-// a row the payout blocks for the owner's retry with the last diagnostic.
+// a row the payout blocks for a manual retry with the last diagnostic.
 async function interruptSendBatch(
   ctx: MutationCtx,
   payout: Doc<"eventPayouts">,
@@ -770,7 +768,7 @@ export const recordTransferFailure = internalMutation({
 
 // A reconciled row Stripe's record does not settle (no stamped transfer,
 // or one that does not match the row): parked. Nothing automatic sends it
-// again; the owner's retry only looks it up again.
+// again; a manual retry only looks it up again.
 export const recordTransferUnresolved = internalMutation({
   args: { transferRowId: v.id("payoutTransfers"), diagnostic: v.string() },
   handler: async (ctx, args) => {
@@ -1056,7 +1054,7 @@ export const getTournamentPayout = query({
   args: { tournamentId: v.id("tournaments") },
   returns: payoutSummaryValidator,
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
+    await requireEventPaymentsPermission(ctx, { kind: "tournament", ...args });
     const payout = await ctx.db
       .query("eventPayouts")
       .withIndex("by_tournamentId", (q) =>
@@ -1072,7 +1070,7 @@ export const getConventionPayout = query({
   args: { conventionId: v.id("conventions") },
   returns: payoutSummaryValidator,
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    await requireEventPaymentsPermission(ctx, { kind: "convention", ...args });
     const payout = await ctx.db
       .query("eventPayouts")
       .withIndex("by_conventionId", (q) =>
@@ -1083,7 +1081,7 @@ export const getConventionPayout = query({
   },
 });
 
-// Owner-triggered retry for a blocked or failed payout: an early block
+// Owner or Admin retry for a blocked or failed payout: an early block
 // (no transfer rows yet) restarts the sweep from scratch, a send-stage
 // block/failure re-queues the failed and unresolved rows with a fresh
 // attempt budget and resumes sending. A re-queued row whose earlier
@@ -1106,7 +1104,7 @@ export const beginPayoutRetry = internalMutation({
   args: moneyRowOwnerArgs,
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
-    await requireOwnerPaymentsPermission(ctx, owner);
+    await requireEventPaymentsPermission(ctx, owner);
 
     const payout = await ownerPayoutsQuery(ctx, owner).unique();
     if (

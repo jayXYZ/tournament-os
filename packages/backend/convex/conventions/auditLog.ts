@@ -5,6 +5,7 @@ import {
 import { v } from "convex/values";
 
 import { query } from "../_generated/server";
+import { paymentActivityValidator, visibleAuditEvent } from "../model/auditLog";
 import { requireConventionOrganizerAccess } from "../model/conventions";
 import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
 import { project, storedDoc } from "../model/views";
@@ -26,9 +27,16 @@ export const listAuditEvents = query({
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(auditRow),
+  returns: paginationResultValidator(
+    auditRow.omit("event").extend({
+      event: v.union(auditRow.fields.event, paymentActivityValidator),
+    }),
+  ),
   handler: async (ctx, args) => {
-    await requireConventionOrganizerAccess(ctx, args.conventionId);
+    const { membership } = await requireConventionOrganizerAccess(
+      ctx,
+      args.conventionId,
+    );
     const result = await ctx.db
       .query("conventionAuditEvents")
       .withIndex("by_conventionId", (q) =>
@@ -44,7 +52,10 @@ export const listAuditEvents = query({
       });
     return {
       ...result,
-      page: result.page.map((row) => project(auditRow, row)),
+      page: result.page.map((row) => ({
+        ...project(auditRow, row),
+        event: visibleAuditEvent(row.event, membership.role),
+      })),
     };
   },
 });

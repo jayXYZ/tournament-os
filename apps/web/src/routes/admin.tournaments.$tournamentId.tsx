@@ -37,10 +37,12 @@ function TournamentManagerLayout() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TournamentManagerSubnav
-        publicCode={publicCode}
-        tournamentId={managed?.tournament._id}
-      />
+      {managed && (
+        <TournamentManagerSubnav
+          publicCode={publicCode}
+          tournamentId={managed.tournament._id}
+        />
+      )}
 
       {managed && !isOverview ? (
         <TournamentProgressBar

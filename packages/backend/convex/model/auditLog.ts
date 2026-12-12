@@ -1,4 +1,4 @@
-import type { Infer } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -8,13 +8,39 @@ import {
   registrationNameStamp,
   registrationOrganizerLabel,
 } from "./registrations";
-import type {
-  conventionAuditEventValidator,
-  tournamentAuditEventValidator,
+import {
+  canManageOrganizationPayments,
+  type conventionAuditEventValidator,
+  type tournamentAuditEventValidator,
 } from "../validators";
 
 export type TournamentAuditEvent = Infer<typeof tournamentAuditEventValidator>;
 export type ConventionAuditEvent = Infer<typeof conventionAuditEventValidator>;
+
+// Keep one row per event so a page of recovery work cannot strand older
+// activity. Only the response changes. The journal stays intact.
+export const paymentActivityValidator = v.object({
+  type: v.literal("payment_activity"),
+});
+
+export function visibleAuditEvent<
+  Event extends TournamentAuditEvent | ConventionAuditEvent,
+>(
+  event: Event,
+  role: Doc<"organizationMemberships">["role"],
+): Event | Infer<typeof paymentActivityValidator> {
+  if (!canManageOrganizationPayments(role)) {
+    switch (event.type) {
+      case "payout_sent":
+      case "payout_failed":
+      case "refund_stalled":
+      case "refund_failed":
+      case "order_disputed":
+        return { type: "payment_activity" };
+    }
+  }
+  return event;
+}
 
 export type AuditActorRole = "organizer" | "player" | "system";
 

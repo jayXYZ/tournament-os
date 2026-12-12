@@ -1,12 +1,14 @@
 # Archiving an organization
 
-An owner or admin can hide a workspace after closing every tournament and
+Only the Owner can archive a workspace after closing every tournament and
 convention and settling payments. The archive form links to the first
 blocking event, even outside the workspace history list. It shows payment
 work first. A refusal leaves the workspace and registration rules unchanged.
 Archiving preserves memberships, event history and player records. It removes
 management access, including in open tabs. Existing permissions to view
 event pages by direct link and read player records still apply.
+If an invitee signs in while the workspace is archived, the invitation
+expires without granting access to private event history.
 
 - Finish or cancel each event, including private events, test events and
   convention children. Cancel or delete unused drafts. A convention can end
@@ -19,7 +21,7 @@ event pages by direct link and read player records still apply.
   On completed events, wait for payout of any collected entry or badge fees.
   A paid ticket type with no sales does not require a working payout account.
   Open orders, disputes and pending or parked refunds block archive even
-  after a payout. The owner can [check a refund](refund-recovery.md) or retry
+  after a payout. An Owner or Admin can [check a refund](refund-recovery.md) or retry
   a blocked or failed payout from event settings.
 
 ## Recovery and limitations
@@ -32,7 +34,11 @@ stops. Resolve the payment work before retrying deletion or archive.
 A live convention cannot be deleted while cancellation would owe
 remaining fees or a stray charge still needs a refund.
 
-Archive keeps payment history. Hard deletion permanently removes it.
+An Admin can edit the organization profile and manage invitations and payments.
+All three roles can run and delete eligible events. The app has no operation
+to permanently delete an organization.
+
+Archive keeps payment history. Hard deletion of an event permanently removes it.
 Once a deletion batch removes an order, even if other batches remain, a
 late checkout webhook for that order cannot trigger an automatic refund
 or restore the workspace. Escalate such charges to the platform operator.
@@ -41,8 +47,8 @@ Contact the platform operator for disputes or money still owed after a
 refund fails. An unsuccessful refund for a late or stray payment does not
 clear the debt. A matching success webhook or a later full refund of
 the same charge clears the debt. Each stray charge is tracked separately.
-The current integration only records dispute creation. Neither an owner nor
-an operator has an in-app override, so a disputed order can block archive
+The current integration only records dispute creation. No role or operator has
+an in-app override, so a disputed order can block archive
 indefinitely, even after external resolution. A successful refund alone
 does not prove a dispute closed. There is no manual unarchive.
 
@@ -53,5 +59,5 @@ organization index of closed events with outstanding payments. Paid events
 check for a hold in the closing transaction, before scheduled work runs.
 Order updates, refund requests and outcomes, and payout completion recheck
 the event in the same transaction. New payment paths must preserve that
-invariant. Reset pre-production data when adopting this change so old closed
-events do not lack holds.
+invariant. The original payment hold rollout required resetting pre-production
+data. The role changes require no migration.

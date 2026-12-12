@@ -8,21 +8,10 @@ import {
 import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { workspaceSelection } from './workspace-storage'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { OrganizationRow } from './types'
-
-const SELECTED_ORGANIZATION_STORAGE_KEY = 'paper-pairings:selected-organization'
-
-function getStoredOrganizationId() {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  return window.localStorage.getItem(
-    SELECTED_ORGANIZATION_STORAGE_KEY,
-  ) as Id<'organizations'> | null
-}
 
 type OrganizationContextValue = {
   organizations: Array<OrganizationRow> | undefined
@@ -37,15 +26,15 @@ const OrganizationContext = createContext<OrganizationContextValue | null>(null)
 export function OrganizationProvider({ children }: { children: ReactNode }) {
   const organizations = useQuery(api.organizations.listMine)
   const [explicitOrganizationId, setExplicitOrganizationId] =
-    useState<Id<'organizations'> | null>(getStoredOrganizationId)
+    useState<Id<'organizations'> | null>(workspaceSelection.read)
 
   const selectOrganization = useCallback((id: Id<'organizations'>) => {
     setExplicitOrganizationId(id)
-    window.localStorage.setItem(SELECTED_ORGANIZATION_STORAGE_KEY, id)
+    workspaceSelection.write(id)
   }, [])
 
   const clearSelectedOrganization = useCallback(() => {
-    window.localStorage.removeItem(SELECTED_ORGANIZATION_STORAGE_KEY)
+    workspaceSelection.write(null)
     setExplicitOrganizationId(null)
   }, [])
 

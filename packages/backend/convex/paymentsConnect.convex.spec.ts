@@ -25,6 +25,7 @@ const gatewayState = vi.hoisted(() => ({
   }>,
   retrieveStatusCalls: [] as Array<{ stripeAccountId: string }>,
   dashboardLinkCalls: [] as Array<{ stripeAccountId: string }>,
+  onLink: null as (() => Promise<void>) | null,
   nextCapabilityStatus: "pending" as string,
   // When set, each status read parks here until the test releases it with a
   // status — how a test interleaves two syncs' reads and commits.
@@ -55,6 +56,7 @@ vi.mock("./stripe/client", () => ({
       refreshUrl: string;
     }) => {
       gatewayState.createOnboardingLinkCalls.push(args);
+      await gatewayState.onLink?.();
       return { url: "https://connect.stripe.test/onboarding" };
     },
     retrieveTransfersCapabilityStatus: async (args: {
@@ -72,12 +74,14 @@ vi.mock("./stripe/client", () => ({
     },
     createDashboardLoginLink: async (args: { stripeAccountId: string }) => {
       gatewayState.dashboardLinkCalls.push(args);
+      await gatewayState.onLink?.();
       return { url: "https://connect.stripe.test/express-login" };
     },
   }),
 }));
 
 beforeEach(() => {
+  gatewayState.onLink = null;
   gatewayState.createRecipientAccountCalls = [];
   gatewayState.createOnboardingLinkCalls = [];
   gatewayState.retrieveStatusCalls = [];
@@ -373,54 +377,77 @@ test("refresh before connecting is refused", async () => {
   ).rejects.toThrow("Connect a Stripe account first");
 });
 
-test("admins can read payment settings but not manage the connection", async () => {
+test("an Admin connects, refreshes and opens the dashboard, but as Staff sees fee readiness only", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-
-  await t.run(async (ctx) => {
-    const now = Date.now();
-    const adminUserId = await ctx.db.insert("users", {
-      tokenIdentifier: adminIdentity.tokenIdentifier,
-      publicCode: 100,
-      email: adminIdentity.email,
-      name: adminIdentity.name,
-      updatedAt: now,
-    });
-    await ctx.db.insert("organizationMemberships", {
-      organizationId,
-      userId: adminUserId,
-      email: adminIdentity.email,
-      role: "admin",
-      status: "active",
-      updatedAt: now,
-    });
+  const owner = t.withIdentity(organizerIdentity);
+  const member = t.withIdentity(adminIdentity);
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email: adminIdentity.email,
+    role: "admin",
+  });
+  await member.mutation(api.users.upsertMe, {});
+  const { membership } = await member.query(api.organizations.getById, {
+    organizationId,
+  });
+  const connect = api.payments.connect;
+  const org = { organizationId };
+  await member.action(connect.createOnboardingLink, { ...org, country: "us" });
+  gatewayState.nextCapabilityStatus = "active";
+  await member.action(connect.refreshAccountStatus, org);
+  expect(
+    await member.query(connect.getOrganizationPaymentSettings, org),
+  ).toMatchObject({ canManage: true, connection: { payoutsReady: true } });
+  expect(await member.action(connect.createDashboardLink, org)).toEqual({
+    url: "https://connect.stripe.test/express-login",
   });
 
-  const asAdmin = t.withIdentity(adminIdentity);
-  const settings = await asAdmin.query(
-    api.payments.connect.getOrganizationPaymentSettings,
-    { organizationId },
+  // The role changes while the provider is retrieving a new snapshot.
+  gatewayState.deferStatusReads = true;
+  const pending = member.action(connect.refreshAccountStatus, org);
+  await vi.waitFor(() =>
+    expect(gatewayState.parkedStatusReads).toHaveLength(1),
   );
-  expect(settings.canManage).toBe(false);
-  expect(settings.connection).toBeNull();
+  await t.run((ctx) => ctx.db.patch(membership._id, { role: "staff" }));
+  gatewayState.parkedStatusReads[0]("restricted");
+  await expect(pending).rejects.toThrow("Unauthorized");
+  expect(
+    await member.query(connect.getOrganizationPaymentSettings, org),
+  ).toEqual({ canManage: false, connection: { payoutsReady: true } });
+  for (const action of [
+    connect.createOnboardingLink,
+    connect.refreshAccountStatus,
+    connect.createDashboardLink,
+  ]) {
+    await expect(member.action(action, org)).rejects.toThrow("Unauthorized");
+  }
+  expect(gatewayState.createOnboardingLinkCalls).toHaveLength(1);
+  expect(gatewayState.dashboardLinkCalls).toHaveLength(1);
+  expect(gatewayState.retrieveStatusCalls).toHaveLength(2);
+});
 
-  await expect(
-    asAdmin.action(api.payments.connect.createOnboardingLink, {
+test.each(["createDashboardLink", "createOnboardingLink"] as const)(
+  "%s withholds a minted URL after access is revoked",
+  async (action) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const owner = t.withIdentity(organizerIdentity);
+    const { membership } = await owner.query(api.organizations.getById, {
+      organizationId,
+    });
+    await owner.action(api.payments.connect.createOnboardingLink, {
       organizationId,
       country: "us",
-    }),
-  ).rejects.toThrow("Unauthorized");
-  await expect(
-    asAdmin.action(api.payments.connect.refreshAccountStatus, {
-      organizationId,
-    }),
-  ).rejects.toThrow("Unauthorized");
-  await expect(
-    asAdmin.action(api.payments.connect.createDashboardLink, {
-      organizationId,
-    }),
-  ).rejects.toThrow("Unauthorized");
-});
+    });
+    gatewayState.onLink = () =>
+      t.run((ctx) => ctx.db.patch(membership._id, { status: "inactive" }));
+    await expect(
+      owner.action(api.payments.connect[action], { organizationId }),
+    ).rejects.toThrow("Unauthorized");
+    expect(await owner.query(api.organizations.listMine, {})).toEqual([]);
+  },
+);
 
 test("non-members cannot read payment settings", async () => {
   const t = createConvexTest();

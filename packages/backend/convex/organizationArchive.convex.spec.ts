@@ -228,7 +228,7 @@ test("archive checks membership and typed confirmation before revealing blockers
   ]);
 });
 
-test("only profile managers can see the blocker and archive after closing a draft", async () => {
+test("only owners can see the blocker and archive after closing a draft", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
@@ -262,7 +262,10 @@ test("only profile managers can see the blocker and archive after closing a draf
   await expect(
     staff.mutation(api.organizations.archiveOrganization, args),
   ).rejects.toThrow("Unauthorized");
-  const blocker = await admin.query(api.organizations.getArchiveBlocker, {
+  await expect(
+    admin.query(api.organizations.getArchiveBlocker, { organizationId }),
+  ).rejects.toThrow("Unauthorized");
+  const blocker = await owner.query(api.organizations.getArchiveBlocker, {
     organizationId,
   });
   expect(blocker).toMatchObject({ kind: "tournament", name: "Draft Cup" });
@@ -272,13 +275,67 @@ test("only profile managers can see the blocker and archive after closing a draf
     }),
   ).toMatchObject({ tournament: { _id: tournamentId } });
   await expect(
-    admin.mutation(api.organizations.archiveOrganization, args),
+    owner.mutation(api.organizations.archiveOrganization, args),
   ).rejects.toThrow("Draft Cup");
   await admin.mutation(api.tournaments.lifecycle.cancelTournament, {
     tournamentId,
   });
   expect(
-    await admin.query(api.organizations.getArchiveBlocker, { organizationId }),
+    await owner.query(api.organizations.getArchiveBlocker, { organizationId }),
   ).toBeNull();
-  await admin.mutation(api.organizations.archiveOrganization, args);
+  await expect(
+    admin.mutation(api.organizations.archiveOrganization, args),
+  ).rejects.toThrow("Unauthorized");
+  await owner.mutation(api.organizations.archiveOrganization, args);
+});
+
+test("accepting an invitation during archive cannot grant access to private history", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const invitee = t.withIdentity(playerIdentity(1));
+  const { invitationId } = await owner.mutation(
+    api.organizations.inviteMember,
+    { organizationId, email: playerIdentity(1).email, role: "admin" },
+  );
+  const tournamentId = await owner.mutation(
+    api.tournaments.lifecycle.createTournament,
+    {
+      organizationId,
+      name: "Private Cup",
+      startDate: Date.now(),
+      playerCapacity: 8,
+      format: "modern",
+    },
+  );
+  await owner.mutation(api.tournaments.lifecycle.updateTournamentVisibility, {
+    tournamentId,
+    visibility: "private",
+  });
+  await owner.mutation(api.tournaments.lifecycle.cancelTournament, {
+    tournamentId,
+  });
+  const {
+    tournament: { publicCode },
+  } = await owner.query(api.tournaments.lifecycle.getTournamentSetup, {
+    tournamentId,
+  });
+  await owner.mutation(api.organizations.archiveOrganization, {
+    organizationId,
+    confirmationName: "Test Org",
+  });
+  await invitee.mutation(api.users.upsertMe, {});
+  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+    status: "expired",
+  });
+  expect(
+    await invitee.query(api.tournaments.lifecycle.getPublicTournament, {
+      publicCode,
+    }),
+  ).toBeNull();
+  expect(
+    await owner.query(api.tournaments.lifecycle.getPublicTournament, {
+      publicCode,
+    }),
+  ).toBeTruthy();
 });

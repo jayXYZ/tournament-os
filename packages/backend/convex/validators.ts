@@ -10,6 +10,7 @@ import {
 import { tournamentFormats } from "@paper-pairings/shared/tournament-creation-utils";
 
 export {
+  canArchiveOrganization,
   canInviteMembers,
   canManageOrganizationPayments,
   canManageOrganizationProfile,
@@ -408,7 +409,7 @@ export const paymentRefundReasonValidator = v.union(
 // moved), or needs_attention (the executor could not establish the
 // outcome, so whether Stripe created the refund is unknown: automation
 // stops, the row stays visible to the organizer, and only Stripe's record
-// — the owner's status check or the refund.updated webhook — settles it).
+// — the manual status check or the refund.updated webhook — settles it).
 export const paymentRefundStatusValidator = v.union(
   v.literal("pending"),
   v.literal("succeeded"),
@@ -422,7 +423,7 @@ export const paymentRefundStatusValidator = v.union(
 // sweep), sending (Stripe transfers in flight), completed, failed (a
 // transfer exhausted its retries), or blocked (the account is not
 // payouts-ready, refunds are still settling, sending kept being
-// interrupted, or a transfer's outcome could not be confirmed — the owner
+// interrupted, or a transfer's outcome could not be confirmed — an Owner or Admin
 // retries it).
 export const eventPayoutStatusValidator = v.union(
   v.literal("summing"),
