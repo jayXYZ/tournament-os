@@ -28,6 +28,18 @@ overrides:
   "@clerk/clerk-react>react-dom": 19.2.3
   "@clerk/react>react-dom": 19.2.3
   "@clerk/shared>react-dom": 19.2.3
+  # Security floors for transitive dependencies whose upstream ranges already
+  # admit the fixed release but whose lockfile entries predate it. Each
+  # selector matches only the vulnerable range, so it stops applying once
+  # upstream resolves a fixed version on its own; drop the entry then. A
+  # `pnpm update` of these re-resolves unrelated Expo/Babel packages, which is
+  # why they are pinned here instead.
+  #   shell-quote  GHSA-pqg4-j6r4-53mv (via react-native > react-devtools-core)
+  #   cross-spawn  GHSA-ghv9-86vm-4v8m (via expo, @react-native/debugger-shell)
+  #   proxy-addr   GHSA-jqcg-44mw-7w3h (via shadcn > @modelcontextprotocol/sdk > express)
+  "shell-quote@>=1.8.4 <1.11.0": ^1.11.0
+  "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
+  "proxy-addr@>=1.1.0 <2.0.8": ^2.0.8
 # Single declared range per shared dependency; manifests reference these via
 # the catalog: protocol so package versions cannot drift apart again. The
 # react/react-dom/react-native entries are exact and must stay in lockstep

@@ -23,7 +23,7 @@ function DefaultErrorComponent({ error }: ErrorComponentProps) {
     return <p>{refusal}</p>
   }
   return (import.meta as any).env.DEV ? (
-    <pre>{error.stack}</pre>
+    <pre>{error instanceof Error ? error.stack : String(error)}</pre>
   ) : (
     <p>Something went wrong. Please try again.</p>
   )
