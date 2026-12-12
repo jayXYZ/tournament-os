@@ -295,6 +295,15 @@ export default defineSchema({
     // transfer rows are written, so a plain take() would re-read the same
     // page forever.
     enumerationCursor: v.optional(v.string()),
+    // The send stage's current batch (payments/payouts.ts
+    // scheduleSendBatch): every scheduled batch takes the next number, and
+    // a batch carrying any other one stands down, so a superseded batch or
+    // its guard can never run a second send chain beside the live one.
+    sendEpoch: v.optional(v.number()),
+    // Send batches interrupted in a row (a crash, a failed capability
+    // lookup); a batch that finishes resets it, and too many block the
+    // payout for the owner's retry.
+    sendInterruptions: v.optional(v.number()),
     error: v.optional(v.string()),
     updatedAt: v.number(),
   })
@@ -318,9 +327,18 @@ export default defineSchema({
     amountCents: v.number(),
     status: payoutTransferStatusValidator,
     stripeTransferId: v.optional(v.string()),
-    // Sticky once any request may have reached Stripe without a response.
-    outcomeUnknown: v.optional(v.boolean()),
     attemptCount: v.number(),
+    // When the row's idempotency key may first have reached Stripe: the
+    // start of the replay window (payments/payouts.ts
+    // TRANSFER_REPLAY_WINDOW_MS).
+    firstRequestAt: v.optional(v.number()),
+    // Set once any request for the row ended without a definitive answer
+    // (a dropped connection, a 5xx, a batch that died mid-call): Stripe may
+    // hold a transfer for it, so the row is never sent under a fresh key.
+    outcomeUnknown: v.optional(v.boolean()),
+    // Once a lookup is required, a later row absorbing the pending fee
+    // cannot turn a retry back into a transfer creation.
+    reconcileOnly: v.optional(v.boolean()),
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
   })

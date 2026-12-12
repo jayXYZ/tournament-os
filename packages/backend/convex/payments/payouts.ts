@@ -36,18 +36,38 @@ import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 // completes: one transfer per paid order (source_transaction = the order's
 // charge, amount = entry fee) minus a greedy deduction of the
 // organizer-absorbed refund fees. Enumeration is a batched mutation
-// continuation; the send action re-checks the live transfers capability
-// before moving money. A row and its persisted amount identify one request.
-//
-// Only paid orders enter the sweep. Disputes after enumeration are checked
-// by the webhook, before dispatch, and on definitive refusal. Exclusion
-// returns the fee to the next eligible claim. An unknown outcome needs
-// reconciliation. Support handles reversals of confirmed transfers.
+// continuation. Sending is a chain of bounded action batches, each
+// re-checking the live transfers capability before moving money and each
+// watched by a guard mutation, so a batch that dies is picked up rather
+// than leaving the payout "sending" forever. The row id and persisted amount
+// identify the idempotency key. A row whose request had an
+// unknown outcome is replayed under that key only inside the window Stripe
+// is sure to remember it, and after that only looked up, never re-created.
 
 const ENUMERATION_BATCH = 64;
+// Rows one send action handles: one capability lookup plus at most this many
+// Stripe calls, well inside an action's time limit.
 const SEND_BATCH = 16;
 const MAX_TRANSFER_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 60_000;
+// Send batches interrupted in a row before the payout blocks for the owner.
+const MAX_SEND_INTERRUPTIONS = 5;
+// How long after a batch's scheduled time its guard first looks in on it,
+// and how often it looks again while the batch is still queued or running:
+// well past a healthy batch, so the guard almost always finds it finished.
+const SEND_GUARD_DELAY_MS = 2 * 60_000;
+// How long after a row's first request it may still be replayed under its
+// idempotency key when an earlier request's outcome is unknown. Stripe
+// keeps a key for at least 24 hours, so a replay inside the window can only
+// return the transfer an earlier request created; past that a replay could
+// be a fresh request and pay the order twice. Six hours, as for refunds
+// (payments/refunds.ts REFUND_CREATE_WINDOW_MS), leaves the rest of the day
+// for clock skew and in-flight runtime.
+export const TRANSFER_REPLAY_WINDOW_MS = 6 * 60 * 60 * 1000;
+const INTERRUPTED_SEND_ERROR =
+  "Sending was interrupted before every transfer's outcome was recorded";
+const UNRESOLVED_TRANSFER_ERROR =
+  "A transfer's outcome could not be confirmed with Stripe. Contact the platform operator before retrying the payout.";
 // Page size for the batched absorbed-fee summation over succeeded refunds.
 // Batched (not a single .take) because a convention admits up to 10,000
 // badges and every one can leave an absorbed-fee refund row; a capped read
@@ -167,11 +187,9 @@ async function excludeTransferRow(
   });
 }
 
-// Exclude a skipped or definitively refused row immediately, even when
-// other transfers are sending, so the next claim can absorb its fee.
-// A queued row in a sending payout may already be in flight. Its claim
-// and refusal recording recheck the order. Unknown outcomes must be
-// reconciled and sent transfers are left to support.
+// This sender claims one row at a time. Only that row can be in flight.
+// Exclude other unpaid rows immediately so the next claim can absorb
+// their fees. An unknown outcome always requires reconciliation.
 export async function excludeOrderFromPayout(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
@@ -183,6 +201,7 @@ export async function excludeOrderFromPayout(
   if (
     !row ||
     row.status === "sent" ||
+    row.status === "sending" ||
     row.status === "excluded" ||
     row.outcomeUnknown
   ) {
@@ -191,12 +210,6 @@ export async function excludeOrderFromPayout(
   const reason = transferIneligibility(order);
   if (!reason) {
     return;
-  }
-  if (row.status === "queued") {
-    const payout = await ctx.db.get(row.payoutId);
-    if (payout?.status === "sending") {
-      return;
-    }
   }
   await excludeTransferRow(ctx, row, reason);
 }
@@ -409,135 +422,314 @@ export const enumeratePayoutBatch = internalMutation({
       status: isDone ? "sending" : "enumerating",
       updatedAt: now,
     });
-    await ctx.scheduler.runAfter(
-      0,
-      isDone
-        ? internal.payments.payouts.sendTransfers
-        : internal.payments.payouts.enumeratePayoutBatch,
-      { payoutId: payout._id },
-    );
+    if (isDone) {
+      await scheduleSendBatch(ctx, payout, 0);
+    } else {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.payouts.enumeratePayoutBatch,
+        { payoutId: payout._id },
+      );
+    }
     return null;
   },
 });
 
-export const beginSendTransfers = internalMutation({
-  args: { payoutId: v.id("eventPayouts") },
-  handler: async (ctx, args) => {
-    const payout = await ctx.db.get(args.payoutId);
-    if (!payout || payout.status !== "sending") {
-      return null;
+// Schedules the payout's next send batch, and in the same transaction the
+// guard that looks in on it (guardSendBatch) — the one way a batch is ever
+// scheduled, so no batch runs unobserved. Each batch takes the next
+// sendEpoch; a batch, guard or recording carrying an older one stands down,
+// so exactly one send chain is live per payout however retries, guards and
+// late results interleave.
+async function scheduleSendBatch(
+  ctx: MutationCtx,
+  payout: Doc<"eventPayouts">,
+  delayMs: number,
+  patch: Partial<Pick<Doc<"eventPayouts">, "sendInterruptions">> = {},
+) {
+  const sendEpoch = (payout.sendEpoch ?? 0) + 1;
+  await ctx.db.patch(payout._id, {
+    ...patch,
+    sendEpoch,
+    updatedAt: Date.now(),
+  });
+  const executionId = await ctx.scheduler.runAfter(
+    delayMs,
+    internal.payments.payouts.sendTransfers,
+    { payoutId: payout._id, sendEpoch },
+  );
+  await ctx.scheduler.runAfter(
+    delayMs + SEND_GUARD_DELAY_MS,
+    internal.payments.payouts.guardSendBatch,
+    { payoutId: payout._id, sendEpoch, executionId },
+  );
+}
+
+// The payout in its send stage at exactly this batch, or null when the
+// batch has been superseded (a later batch, a retry) or the stage is over.
+async function liveSendingPayout(
+  ctx: MutationCtx,
+  payoutId: Id<"eventPayouts">,
+  sendEpoch: number,
+) {
+  const payout = await ctx.db.get(payoutId);
+  return payout?.status === "sending" && payout.sendEpoch === sendEpoch
+    ? payout
+    : null;
+}
+
+// A send batch that ended without finishing — it died mid-batch (the guard
+// found its execution over) or could not confirm the account (the
+// capability lookup threw). Every row it had claimed may or may not have
+// reached Stripe, so each becomes a failed attempt whose outcome is
+// unknown: retried later only under its own idempotency key, never a fresh
+// one. The chain resumes after a delay, or after too many interruptions in
+// a row the payout blocks for the owner's retry with the last diagnostic.
+async function interruptSendBatch(
+  ctx: MutationCtx,
+  payout: Doc<"eventPayouts">,
+  error: string,
+) {
+  const now = Date.now();
+  const claimed = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "sending"),
+    )
+    .take(SEND_BATCH);
+  for (const row of claimed) {
+    await ctx.db.patch(row._id, {
+      status: "failed",
+      attemptCount: row.attemptCount + 1,
+      outcomeUnknown: true,
+      lastError: error,
+      updatedAt: now,
+    });
+  }
+  const sendInterruptions = (payout.sendInterruptions ?? 0) + 1;
+  if (sendInterruptions >= MAX_SEND_INTERRUPTIONS) {
+    await ctx.db.patch(payout._id, {
+      status: "blocked",
+      error,
+      sendInterruptions,
+      // Retires the batch's guard and any late recording's continuation.
+      sendEpoch: (payout.sendEpoch ?? 0) + 1,
+      updatedAt: now,
+    });
+    return;
+  }
+  await scheduleSendBatch(ctx, payout, RETRY_DELAY_MS, { sendInterruptions });
+}
+
+// Settles the send stage once no row is queued: failed rows with attempts
+// left go round again after a delay; otherwise the payout completes, fails
+// (a transfer exhausted its retries) or blocks (a transfer's outcome could
+// not be confirmed, which only Stripe's record or a person can settle).
+async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
+  const failed = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "failed"),
+    )
+    .take(512);
+  const retriable = failed.filter(
+    (row) => row.attemptCount < MAX_TRANSFER_ATTEMPTS,
+  );
+  const now = Date.now();
+
+  if (retriable.length > 0) {
+    for (const row of retriable) {
+      await ctx.db.patch(row._id, { status: "queued", updatedAt: now });
     }
-    return { stripeAccountId: payout.stripeAccountId };
+    await scheduleSendBatch(ctx, payout, RETRY_DELAY_MS);
+    return;
+  }
+
+  const unresolved = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "needs_attention"),
+    )
+    .first();
+  if (unresolved) {
+    await ctx.db.patch(payout._id, {
+      status: "blocked",
+      error: UNRESOLVED_TRANSFER_ERROR,
+      updatedAt: now,
+    });
+    return;
+  }
+
+  if (failed.length > 0) {
+    await ctx.db.patch(payout._id, {
+      status: "failed",
+      error: failed[0]!.lastError ?? "Transfer failed",
+      updatedAt: now,
+    });
+    await logEventPayoutAudit(ctx, {
+      owner: payout,
+      event: { type: "payout_failed" },
+    });
+    return;
+  }
+
+  await ctx.db.patch(payout._id, {
+    status: "completed",
+    error: undefined,
+    updatedAt: now,
+  });
+  if (payout.netCents > 0) {
+    await logEventPayoutAudit(ctx, {
+      owner: payout,
+      event: { type: "payout_sent", netCents: payout.netCents },
+    });
+  }
+}
+
+export const beginSendBatch = internalMutation({
+  args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
+  handler: async (ctx, args) => {
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    return payout ? { stripeAccountId: payout.stripeAccountId } : null;
   },
 });
 
-export const takeQueuedTransfers = internalMutation({
-  args: { payoutId: v.id("eventPayouts") },
+// Claim one row immediately before its Stripe call. The remaining rows
+// stay queued until their turn, so disputes and interruptions between
+// calls cannot turn an untouched row into an uncertain payment.
+export const claimTransferForDispatch = internalMutation({
+  args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
   handler: async (ctx, args) => {
-    const rows = await ctx.db
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    if (!payout) {
+      return null;
+    }
+    const row = await ctx.db
       .query("payoutTransfers")
       .withIndex("by_payoutId_and_status", (q) =>
         q.eq("payoutId", args.payoutId).eq("status", "queued"),
       )
-      .take(SEND_BATCH);
-    return rows.map((row) => ({
-      transferRowId: row._id,
-      orderId: row.orderId,
-      stripeChargeId: row.stripeChargeId,
-      amountCents: row.amountCents,
-    }));
-  },
-});
-
-// The last transaction before a queued row's transfer is created, and so
-// the eligibility gate: the batch read in takeQueuedTransfers can be a whole
-// batch of Stripe calls stale by the time a row's turn comes. Returns the
-// amount to send, "skip" when the row is no longer queued or was excluded or
-// zeroed here, and "stop" when the payout left "sending" underneath the
-// action.
-//
-// A definitive refusal lets a row absorb a returned fee. The persisted
-// amount only decreases and identifies the new request alongside the row id.
-// An ambiguous result keeps the old amount and key until reconciled.
-export const claimTransferForDispatch = internalMutation({
-  args: { transferRowId: v.id("payoutTransfers") },
-  handler: async (
-    ctx,
-    args,
-  ): Promise<
-    | { kind: "dispatch"; amountCents: number }
-    | { kind: "skip" }
-    | { kind: "stop" }
-  > => {
-    const row = await ctx.db.get(args.transferRowId);
-    if (!row || row.status !== "queued") {
-      return { kind: "skip" };
-    }
-    const payout = await ctx.db.get(row.payoutId);
-    if (!payout || payout.status !== "sending") {
-      return { kind: "stop" };
+      .first();
+    if (!row) {
+      return null;
     }
     const order = await ctx.db.get(row.orderId);
     const reason = transferIneligibility(order);
-    if (row.outcomeUnknown && (reason || payout.remainingDeductionCents > 0)) {
-      // Excluding this row could erase a real transfer. Replaying its key
-      // could create one for a disputed order or an outdated amount.
-      await ctx.db.patch(payout._id, {
-        status: "blocked",
-        error:
-          "An earlier transfer must be reconciled with Stripe before retrying this payout.",
-        updatedAt: Date.now(),
-      });
-      return { kind: "stop" };
-    }
-    if (reason) {
+    if (reason && !row.outcomeUnknown) {
       await excludeTransferRow(ctx, row, reason);
-      return { kind: "skip" };
+      return { mode: "skip" as const };
     }
-    const deduction = Math.min(payout.remainingDeductionCents, row.amountCents);
-    if (deduction === 0) {
-      return { kind: "dispatch", amountCents: row.amountCents };
-    }
+
     const now = Date.now();
+    // Only an unattempted or definitively refused row can take a returned
+    // fee. Its persisted amount only decreases, so each new amount names
+    // a fresh key. An uncertain transfer keeps its exact parameters.
+    const deduction = row.outcomeUnknown
+      ? 0
+      : Math.min(payout.remainingDeductionCents, row.amountCents);
     const amountCents = row.amountCents - deduction;
-    const totals = {
-      totalEntryCents: payout.totalEntryCents,
-      absorbedFeeCents: payout.absorbedFeeCents,
-      remainingDeductionCents: payout.remainingDeductionCents - deduction,
-    };
-    await ctx.db.patch(payout._id, {
-      remainingDeductionCents: totals.remainingDeductionCents,
-      netCents: payoutNetCents(totals),
-      updatedAt: now,
-    });
+    if (deduction > 0) {
+      const remainingDeductionCents =
+        payout.remainingDeductionCents - deduction;
+      await ctx.db.patch(payout._id, {
+        remainingDeductionCents,
+        netCents: payoutNetCents({ ...payout, remainingDeductionCents }),
+        updatedAt: now,
+      });
+    }
+    if (amountCents === 0) {
+      await ctx.db.patch(row._id, {
+        amountCents,
+        status: "skipped",
+        updatedAt: now,
+      });
+      return { mode: "skip" as const };
+    }
+
+    const windowClosed =
+      row.firstRequestAt !== undefined &&
+      now - row.firstRequestAt > TRANSFER_REPLAY_WINDOW_MS;
+    // A replay could create a new transfer if the first call never arrived.
+    // A disputed charge or a pending deduction requires a lookup even
+    // inside the window, as the original amount may no longer be payable.
+    const mode =
+      row.outcomeUnknown &&
+      (row.reconcileOnly ||
+        reason ||
+        windowClosed ||
+        payout.remainingDeductionCents > 0)
+        ? ("reconcile" as const)
+        : ("send" as const);
     await ctx.db.patch(row._id, {
+      status: "sending",
       amountCents,
-      status: amountCents > 0 ? "queued" : "skipped",
+      reconcileOnly: mode === "reconcile",
+      firstRequestAt:
+        mode === "send" &&
+        (deduction > 0 || row.firstRequestAt === undefined || windowClosed)
+          ? now
+          : row.firstRequestAt,
       updatedAt: now,
     });
-    return amountCents > 0
-      ? { kind: "dispatch", amountCents }
-      : { kind: "skip" };
+    return {
+      transferRowId: row._id,
+      orderId: row.orderId,
+      stripeChargeId: row.stripeChargeId,
+      amountCents,
+      mode,
+    };
   },
 });
 
-export const markTransferResult = internalMutation({
+// Stripe holds a transfer for the row: the row is sent, whatever any other
+// path made of it meanwhile — a success is Stripe's record, and recording
+// it is what keeps the row from ever being sent again. Only a row already
+// settled (sent, skipped or excluded) is left alone.
+export const recordTransferSent = internalMutation({
   args: {
     transferRowId: v.id("payoutTransfers"),
-    outcome: v.union(v.literal("sent"), v.literal("failed")),
-    stripeTransferId: v.optional(v.string()),
-    errorMessage: v.optional(v.string()),
-    definitive: v.optional(v.boolean()),
+    stripeTransferId: v.string(),
   },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.transferRowId);
-    if (!row || row.status !== "queued") {
+    if (
+      !row ||
+      row.status === "sent" ||
+      row.status === "skipped" ||
+      row.status === "excluded"
+    ) {
+      return null;
+    }
+    await ctx.db.patch(row._id, {
+      status: "sent",
+      stripeTransferId: args.stripeTransferId,
+      lastError: undefined,
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+// A thrown create or lookup for a claimed row: one failed attempt. A
+// definitive rejection (stripe/errors.ts) proves this request created
+// nothing; anything else leaves the outcome unknown, and the row keeps
+// that mark for good (a later rejection proves nothing about an earlier
+// request).
+export const recordTransferFailure = internalMutation({
+  args: {
+    transferRowId: v.id("payoutTransfers"),
+    errorMessage: v.string(),
+    definitive: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.transferRowId);
+    if (!row || row.status !== "sending") {
       return null;
     }
     // A dispute can commit after the claim but before Stripe refuses
     // the request. Return the fee in this transaction so the next claim
     // sees it. A refusal cannot settle an earlier unknown outcome.
-    if (args.outcome === "failed" && args.definitive && !row.outcomeUnknown) {
+    if (args.definitive && !row.outcomeUnknown) {
       const reason = transferIneligibility(await ctx.db.get(row.orderId));
       if (reason) {
         await excludeTransferRow(ctx, row, reason);
@@ -545,12 +737,9 @@ export const markTransferResult = internalMutation({
       }
     }
     await ctx.db.patch(row._id, {
-      status: args.outcome,
-      outcomeUnknown:
-        args.outcome === "failed" &&
-        (row.outcomeUnknown === true || !args.definitive),
-      stripeTransferId: args.stripeTransferId,
-      attemptCount: row.attemptCount + (args.outcome === "failed" ? 1 : 0),
+      status: "failed",
+      attemptCount: row.attemptCount + 1,
+      outcomeUnknown: row.outcomeUnknown === true || !args.definitive,
       lastError: args.errorMessage,
       updatedAt: Date.now(),
     });
@@ -558,87 +747,154 @@ export const markTransferResult = internalMutation({
   },
 });
 
-export const finalizePayout = internalMutation({
-  args: { payoutId: v.id("eventPayouts") },
+// A reconciled row Stripe's record does not settle (no stamped transfer,
+// or one that does not match the row): parked. Nothing automatic sends it
+// again; the owner's retry only looks it up again.
+export const recordTransferUnresolved = internalMutation({
+  args: { transferRowId: v.id("payoutTransfers"), diagnostic: v.string() },
   handler: async (ctx, args) => {
-    const payout = await ctx.db.get(args.payoutId);
-    if (!payout || payout.status !== "sending") {
+    const row = await ctx.db.get(args.transferRowId);
+    if (!row || row.status !== "sending") {
       return null;
     }
-
-    const failed = await ctx.db
-      .query("payoutTransfers")
-      .withIndex("by_payoutId_and_status", (q) =>
-        q.eq("payoutId", args.payoutId).eq("status", "failed"),
-      )
-      .take(512);
-    const retriable = failed.filter(
-      (row) => row.attemptCount < MAX_TRANSFER_ATTEMPTS,
-    );
-    const now = Date.now();
-
-    if (retriable.length > 0) {
-      for (const row of retriable) {
-        await ctx.db.patch(row._id, { status: "queued", updatedAt: now });
-      }
-      await ctx.scheduler.runAfter(
-        RETRY_DELAY_MS,
-        internal.payments.payouts.sendTransfers,
-        { payoutId: args.payoutId },
-      );
-      return null;
-    }
-
-    if (failed.length > 0) {
-      await ctx.db.patch(args.payoutId, {
-        status: "failed",
-        error: failed[0]!.lastError ?? "Transfer failed",
-        updatedAt: now,
-      });
-      await logEventPayoutAudit(ctx, {
-        owner: payout,
-        event: { type: "payout_failed" },
-      });
-      return null;
-    }
-
-    await ctx.db.patch(args.payoutId, {
-      status: "completed",
-      error: undefined,
-      updatedAt: now,
-    });
-    if (payout.netCents > 0) {
-      await logEventPayoutAudit(ctx, {
-        owner: payout,
-        event: { type: "payout_sent", netCents: payout.netCents },
-      });
-    }
-    return null;
-  },
-});
-
-export const markPayoutBlocked = internalMutation({
-  args: { payoutId: v.id("eventPayouts"), error: v.string() },
-  handler: async (ctx, args) => {
-    const payout = await ctx.db.get(args.payoutId);
-    if (!payout || payout.status !== "sending") {
-      return null;
-    }
-    await ctx.db.patch(args.payoutId, {
-      status: "blocked",
-      error: args.error,
+    await ctx.db.patch(row._id, {
+      status: "needs_attention",
+      lastError: args.diagnostic,
       updatedAt: Date.now(),
     });
     return null;
   },
 });
 
+// The batch finished every row it claimed: schedule the next one, or
+// settle the stage when nothing is queued.
+export const finishSendBatch = internalMutation({
+  args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
+  handler: async (ctx, args) => {
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    if (!payout) {
+      return null;
+    }
+    if (payout.sendInterruptions) {
+      await ctx.db.patch(payout._id, { sendInterruptions: 0 });
+    }
+    const moreQueued = await ctx.db
+      .query("payoutTransfers")
+      .withIndex("by_payoutId_and_status", (q) =>
+        q.eq("payoutId", payout._id).eq("status", "queued"),
+      )
+      .first();
+    if (moreQueued) {
+      await scheduleSendBatch(ctx, payout, 0);
+    } else {
+      await finishSendStage(ctx, payout);
+    }
+    return null;
+  },
+});
+
+// The batch could not run (its capability lookup threw): an interruption,
+// retried after a delay with nothing sent.
+export const recordSendBatchInterrupted = internalMutation({
+  args: {
+    payoutId: v.id("eventPayouts"),
+    sendEpoch: v.number(),
+    error: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    if (payout) {
+      await interruptSendBatch(ctx, payout, args.error);
+    }
+    return null;
+  },
+});
+
+export const markPayoutBlocked = internalMutation({
+  args: {
+    payoutId: v.id("eventPayouts"),
+    sendEpoch: v.number(),
+    error: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    if (!payout) {
+      return null;
+    }
+    await ctx.db.patch(args.payoutId, {
+      status: "blocked",
+      error: args.error,
+      sendEpoch: args.sendEpoch + 1,
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+// The guard scheduled beside every send batch (scheduleSendBatch): closes
+// the gap the batch's own recordings cannot — a batch that died (a crash,
+// the action time limit) leaves the payout "sending" with nothing
+// scheduled to move it. It stands down once the payout has moved past the
+// batch (a later epoch, or the stage is over). While the batch is still
+// queued or running it looks again later; once the scheduler shows it
+// ended (or no longer holds its record), the batch counts as interrupted.
+// The guard never sends a transfer itself.
+export const guardSendBatch = internalMutation({
+  args: {
+    payoutId: v.id("eventPayouts"),
+    sendEpoch: v.number(),
+    executionId: v.id("_scheduled_functions"),
+    preparingRetry: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+    if (!payout) {
+      return null;
+    }
+    const execution = await ctx.db.system.get(
+      "_scheduled_functions",
+      args.executionId,
+    );
+    if (
+      execution?.state.kind === "pending" ||
+      execution?.state.kind === "inProgress"
+    ) {
+      await ctx.scheduler.runAfter(
+        SEND_GUARD_DELAY_MS,
+        internal.payments.payouts.guardSendBatch,
+        args,
+      );
+      return null;
+    }
+    if (args.preparingRetry) {
+      // A completed preparation page always advances the epoch. If it
+      // died, require a fresh scan instead of dispatching a partial queue.
+      await ctx.db.patch(payout._id, {
+        status: "blocked",
+        error:
+          "Payout preparation was interrupted. Retry to check all transfers before sending.",
+        sendEpoch: args.sendEpoch + 1,
+        updatedAt: Date.now(),
+      });
+      return null;
+    }
+    await interruptSendBatch(ctx, payout, INTERRUPTED_SEND_ERROR);
+    return null;
+  },
+});
+
+// One bounded send batch: re-checks the live capability, claims up to
+// SEND_BATCH rows, and makes one Stripe call per row — a create under the
+// row's idempotency key, or (after a dispute or the replay window)
+// a lookup of the transfer stamped with it. Each row's result is
+// recorded on its own; finishSendBatch then hands off to the next batch.
+// A batch that dies anywhere in between is picked up by its guard.
 export const sendTransfers = internalAction({
-  args: { payoutId: v.id("eventPayouts") },
+  args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
   handler: async (ctx, args) => {
     const begin: { stripeAccountId: string } | null = await ctx.runMutation(
-      internal.payments.payouts.beginSendTransfers,
-      { payoutId: args.payoutId },
+      internal.payments.payouts.beginSendBatch,
+      args,
     );
     if (!begin) {
       return null;
@@ -646,72 +902,110 @@ export const sendTransfers = internalAction({
 
     const gateway = getStripeGateway(requireStripeSecretKey());
     // Money movement never trusts the snapshot: the live capability decides.
-    const capability = await gateway.retrieveTransfersCapabilityStatus({
-      stripeAccountId: begin.stripeAccountId,
-    });
+    let capability: string;
+    try {
+      capability = await gateway.retrieveTransfersCapabilityStatus({
+        stripeAccountId: begin.stripeAccountId,
+      });
+    } catch (error) {
+      await (ctx.runMutation(
+        internal.payments.payouts.recordSendBatchInterrupted,
+        {
+          ...args,
+          error: `Could not confirm the organization's Stripe account can receive payouts: ${errorMessageOf(error)}`,
+        },
+      ) satisfies Promise<null>);
+      return null;
+    }
     if (capability !== "active") {
       await (ctx.runMutation(internal.payments.payouts.markPayoutBlocked, {
-        payoutId: args.payoutId,
+        ...args,
         error:
           "The organization's Stripe account is not ready to receive payouts",
       }) satisfies Promise<null>);
       return null;
     }
 
-    sending: for (;;) {
-      const batch: Array<{
-        transferRowId: Id<"payoutTransfers">;
-        orderId: Id<"paymentOrders">;
-        stripeChargeId: string;
-        amountCents: number;
-      }> = await ctx.runMutation(
-        internal.payments.payouts.takeQueuedTransfers,
-        { payoutId: args.payoutId },
+    for (let index = 0; index < SEND_BATCH; index++) {
+      const row:
+        | {
+            transferRowId: Id<"payoutTransfers">;
+            orderId: Id<"paymentOrders">;
+            stripeChargeId: string;
+            amountCents: number;
+            mode: "send" | "reconcile";
+          }
+        | { mode: "skip" }
+        | null = await ctx.runMutation(
+        internal.payments.payouts.claimTransferForDispatch,
+        args,
       );
-      if (batch.length === 0) {
+      if (!row) {
         break;
       }
-      for (const row of batch) {
-        const claim:
-          | { kind: "dispatch"; amountCents: number }
-          | { kind: "skip" }
-          | { kind: "stop" } = await ctx.runMutation(
-          internal.payments.payouts.claimTransferForDispatch,
-          { transferRowId: row.transferRowId },
-        );
-        if (claim.kind === "stop") {
-          break sending;
-        }
-        if (claim.kind === "skip") {
-          continue;
-        }
-        try {
-          const { stripeTransferId } = await gateway.createTransfer({
-            destinationAccountId: begin.stripeAccountId,
-            amountCents: claim.amountCents,
-            sourceChargeId: row.stripeChargeId,
-            transferGroup: orderTransferGroup(row.orderId),
-            idempotencyKey: `transfer:${row.transferRowId}:${claim.amountCents}`,
-          });
-          await (ctx.runMutation(internal.payments.payouts.markTransferResult, {
-            transferRowId: row.transferRowId,
-            outcome: "sent",
-            stripeTransferId,
-          }) satisfies Promise<null>);
-        } catch (error) {
-          await (ctx.runMutation(internal.payments.payouts.markTransferResult, {
-            transferRowId: row.transferRowId,
-            outcome: "failed",
-            definitive: isDefinitiveStripeFailure(error),
-            errorMessage: errorMessageOf(error),
-          }) satisfies Promise<null>);
-        }
+      if (row.mode === "skip") {
+        continue;
       }
+      const transferGroup = orderTransferGroup(row.orderId);
+      let stripeTransferId: string;
+      try {
+        if (row.mode === "reconcile") {
+          const found = await gateway.findTransferForRow({
+            transferGroup,
+            transferRowId: row.transferRowId,
+          });
+          if (
+            !found ||
+            found.amountCents !== row.amountCents ||
+            found.destinationAccountId !== begin.stripeAccountId
+          ) {
+            await (ctx.runMutation(
+              internal.payments.payouts.recordTransferUnresolved,
+              {
+                transferRowId: row.transferRowId,
+                diagnostic: found
+                  ? "Stripe holds a transfer stamped with this row that does not match it"
+                  : "An earlier request's outcome is unknown and Stripe holds no transfer stamped with this row",
+              },
+            ) satisfies Promise<null>);
+            continue;
+          }
+          stripeTransferId = found.stripeTransferId;
+        } else {
+          ({ stripeTransferId } = await gateway.createTransfer({
+            destinationAccountId: begin.stripeAccountId,
+            amountCents: row.amountCents,
+            sourceChargeId: row.stripeChargeId,
+            transferGroup,
+            transferRowId: row.transferRowId,
+            idempotencyKey: `transfer:${row.transferRowId}:${row.amountCents}`,
+          }));
+        }
+      } catch (error) {
+        await (ctx.runMutation(
+          internal.payments.payouts.recordTransferFailure,
+          {
+            transferRowId: row.transferRowId,
+            errorMessage: errorMessageOf(error),
+            definitive: isDefinitiveStripeFailure(error),
+          },
+        ) satisfies Promise<null>);
+        continue;
+      }
+      // Outside the try: a recording that fails here must not read as a
+      // failed transfer. The batch dies instead, and its guard treats the
+      // row's outcome as unknown — a replay under the same key returns this
+      // very transfer.
+      await (ctx.runMutation(internal.payments.payouts.recordTransferSent, {
+        transferRowId: row.transferRowId,
+        stripeTransferId,
+      }) satisfies Promise<null>);
     }
 
-    await (ctx.runMutation(internal.payments.payouts.finalizePayout, {
-      payoutId: args.payoutId,
-    }) satisfies Promise<null>);
+    await (ctx.runMutation(
+      internal.payments.payouts.finishSendBatch,
+      args,
+    ) satisfies Promise<null>);
     return null;
   },
 });
@@ -761,7 +1055,10 @@ export const getConventionPayout = query({
 
 // Owner-triggered retry for a blocked or failed payout: an early block
 // (no transfer rows yet) restarts the sweep from scratch, a send-stage
-// block/failure re-queues the failed rows and resumes sending. Takes
+// block/failure re-queues the failed and unresolved rows with a fresh
+// attempt budget and resumes sending. A re-queued row whose earlier
+// outcome is unknown is still only replayed under its own key inside the
+// replay window, and only looked up after it (claimTransferForDispatch). Takes
 // exactly one of the owner pair.
 export const retryPayout = action({
   args: moneyRowOwnerArgs,
@@ -805,27 +1102,120 @@ export const beginPayoutRetry = internalMutation({
       return null;
     }
 
-    const failed = await ctx.db
-      .query("payoutTransfers")
-      .withIndex("by_payoutId_and_status", (q) =>
-        q.eq("payoutId", payout._id).eq("status", "failed"),
-      )
-      .take(512);
-    for (const row of failed) {
-      await ctx.db.patch(row._id, {
-        status: "queued",
-        attemptCount: 0,
-        updatedAt: now,
-      });
-    }
+    // Retire the previous sender and its guard before preparing any rows.
+    const sendEpoch = (payout.sendEpoch ?? 0) + 1;
     await ctx.db.patch(payout._id, {
       status: "sending",
       error: undefined,
+      sendEpoch,
+      sendInterruptions: 0,
       updatedAt: now,
     });
-    await ctx.scheduler.runAfter(0, internal.payments.payouts.sendTransfers, {
+    await prepareRetryBatch(ctx, {
       payoutId: payout._id,
+      sendEpoch,
+      cursor: null,
     });
     return null;
   },
+});
+
+// A capability block can leave previously parked rows queued. An operator
+// can then confirm that a disputed transfer never happened. Requeue first,
+// then check the entire queue so even the earliest row can absorb its fee.
+const RETRY_PREPARATION_BATCH = 64;
+
+async function scheduleRetryPage(
+  ctx: MutationCtx,
+  payoutId: Id<"eventPayouts">,
+  sendEpoch: number,
+  cursor: string | null,
+) {
+  await ctx.db.patch(payoutId, { sendEpoch, updatedAt: Date.now() });
+  const executionId = await ctx.scheduler.runAfter(
+    0,
+    internal.payments.payouts.continuePayoutRetry,
+    { payoutId, sendEpoch, cursor },
+  );
+  await ctx.scheduler.runAfter(
+    SEND_GUARD_DELAY_MS,
+    internal.payments.payouts.guardSendBatch,
+    {
+      payoutId,
+      sendEpoch,
+      executionId,
+      preparingRetry: true,
+    },
+  );
+}
+
+async function prepareRetryBatch(
+  ctx: MutationCtx,
+  args: {
+    payoutId: Id<"eventPayouts">;
+    sendEpoch: number;
+    cursor: string | null;
+  },
+): Promise<null> {
+  const payout = await liveSendingPayout(ctx, args.payoutId, args.sendEpoch);
+  if (!payout) {
+    return null;
+  }
+  if (args.cursor === null) {
+    // These rows leave their old index range as they move to queued.
+    // No sender can add new failures until preparation is complete.
+    for (const status of ["failed", "needs_attention"] as const) {
+      const rows = await ctx.db
+        .query("payoutTransfers")
+        .withIndex("by_payoutId_and_status", (q) =>
+          q.eq("payoutId", payout._id).eq("status", status),
+        )
+        .take(RETRY_PREPARATION_BATCH);
+      for (const row of rows) {
+        await ctx.db.patch(row._id, {
+          status: "queued",
+          attemptCount: 0,
+          updatedAt: Date.now(),
+        });
+      }
+      if (rows.length === RETRY_PREPARATION_BATCH) {
+        await scheduleRetryPage(ctx, payout._id, args.sendEpoch + 1, null);
+        return null;
+      }
+    }
+  }
+
+  // Eligible rows stay queued, so advance with a cursor. Preserve all
+  // uncertain outcomes for the sender's replay or lookup decision.
+  const { page, isDone, continueCursor } = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "queued"),
+    )
+    .paginate({ numItems: RETRY_PREPARATION_BATCH, cursor: args.cursor });
+  for (const row of page) {
+    if (row.outcomeUnknown) continue;
+    const reason = transferIneligibility(await ctx.db.get(row.orderId));
+    if (reason) await excludeTransferRow(ctx, row, reason);
+  }
+  if (isDone) {
+    await scheduleSendBatch(ctx, payout, 0);
+  } else {
+    await scheduleRetryPage(
+      ctx,
+      payout._id,
+      args.sendEpoch + 1,
+      continueCursor,
+    );
+  }
+  return null;
+}
+
+export const continuePayoutRetry = internalMutation({
+  args: {
+    payoutId: v.id("eventPayouts"),
+    sendEpoch: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: prepareRetryBatch,
 });

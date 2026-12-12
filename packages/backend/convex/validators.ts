@@ -398,7 +398,9 @@ export const paymentRefundStatusValidator = v.union(
 // refunds), enumerating (transfer rows still being written by the batched
 // sweep), sending (Stripe transfers in flight), completed, failed (a
 // transfer exhausted its retries), or blocked (the account is not
-// payouts-ready or refunds are still settling — retriable).
+// payouts-ready, refunds are still settling, sending kept being
+// interrupted, or a transfer's outcome could not be confirmed — the owner
+// retries it).
 export const eventPayoutStatusValidator = v.union(
   v.literal("summing"),
   v.literal("enumerating"),
@@ -408,15 +410,17 @@ export const eventPayoutStatusValidator = v.union(
   v.literal("blocked"),
 );
 
-// One order's transfer within a payout. "skipped" is a row whose amount the
-// greedy absorbed-fee deduction reduced to zero. "excluded" is a row whose
-// order stopped being payable (a dispute) after enumeration wrote it and
-// before any money moved; it no longer counts toward the payout's totals.
+// A skipped transfer was reduced to zero by fees. An excluded transfer
+// stopped being payable before dispatch and leaves the payout totals.
+// A sending row may be in flight. A needs_attention row requires
+// reconciliation before the payout can complete.
 export const payoutTransferStatusValidator = v.union(
   v.literal("queued"),
+  v.literal("sending"),
   v.literal("sent"),
   v.literal("skipped"),
   v.literal("failed"),
+  v.literal("needs_attention"),
   v.literal("excluded"),
 );
 

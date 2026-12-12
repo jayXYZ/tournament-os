@@ -111,12 +111,53 @@ native Checkout return/cancel flow is still planned.
   dispute or pending deduction blocks its replay until reconciliation.
   If Stripe confirms the transfer, any dispute during or after
   dispatch stays on the order and support handles clawback. Blocked
-  payouts and failed transfers surface on the
-  event's settings page with an owner-only retry. The unsettled-refund
+  payouts and failed transfers surface on the event's settings page
+  with an owner-only retry. See **Payout sending and recovery** below.
+  The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
   `model/payments.ts` `firstUnsettledRefundStatus`: a `pending` refund
   blocks with "still settling", a `needs_attention` one with a reason
   pointing at the status check.
+- **Payout sending and recovery** (`payments/payouts.ts`) — the send
+  stage is a chain of bounded actions (`sendTransfers`, one capability
+  lookup plus at most `SEND_BATCH` Stripe calls each). Every batch carries
+  the payout's `sendEpoch` and is scheduled together with a guard
+  (`guardSendBatch`); a batch, guard or retry holding an older epoch
+  stands down, so only one chain ever sends. A batch that dies (a crash,
+  the action time limit, a failed recording after Stripe accepted the
+  transfer) is caught by its guard; a capability lookup that throws is
+  recorded by the batch itself. Either way the claimed rows become failed
+  attempts with `outcomeUnknown` set and the chain resumes a minute later,
+  until `MAX_SEND_INTERRUPTIONS` interruptions in a row block the payout
+  with the last diagnostic, which the owner's retry accepts. The sender uses
+  `transfer:<row id>:<amount in cents>` as the idempotency key and stamps
+  `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
+  is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six
+  hours) of its first request, while Stripe is certain to remember the key.
+  If the order becomes disputed or a returned fee is pending, a retry can
+  only look up the original transfer, even inside the window. The row stays
+  lookup-only across retries, even if another row absorbs the fee. Its amount stays fixed until the
+  outcome is known. After the window every unknown outcome also requires
+  a lookup by transfer group and stamp (`findTransferForRow`). A matching
+  transfer settles the row as sent. Any other result
+  parks it in `needs_attention` and blocks the payout. An owner retry looks
+  a parked row up again; nothing re-creates it. A row whose every request
+  was definitively refused (`stripe/errors.ts`) created nothing and may
+  still be sent after the window. To clear a parked row the operator
+  confirms in Stripe (transfers in the order's `order:<orderId>` group) that
+  no transfer exists for it. Only then do they set the row's
+  `outcomeUnknown` to false in the Convex dashboard and retry the payout.
+  Confirm absence and clear the flag only while the payout is blocked
+  or failed. A prior retry may already have requeued that transfer before
+  losing account capability. The owner retry requeues failed and parked
+  rows, then checks the entire queue in pages of 64. It excludes disputed
+  orders whose transfers are confirmed absent and returns their deductions
+  before any row can send. Uncertain outcomes keep their amounts and
+  reconciliation rules. An interrupted preparation page blocks the payout
+  for a fresh retry.
+  A transfer that exists without the stamp gets
+  `metadata[payoutTransferId]=<row id>` instead, and the retry settles from
+  it.
 - **Refund execution and recovery** — the full contract and the operator
   runbook are in [refund-recovery.md](./refund-recovery.md). In short: a
   queued refund gets one bounded execution (`payments/refunds.ts`
