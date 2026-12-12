@@ -148,7 +148,6 @@ function payoutNetCents(
 async function excludeTransferRow(
   ctx: MutationCtx,
   row: Doc<"payoutTransfers">,
-  order: Doc<"paymentOrders"> | null,
   reason: string,
 ) {
   const payout = await ctx.db.get(row.payoutId);
@@ -156,23 +155,20 @@ async function excludeTransferRow(
     return;
   }
   const now = Date.now();
-  // A "skipped" row without a charge id never counted toward the totals; a
-  // row whose order is gone has no entry fee left to take out of them.
-  if (order && row.stripeChargeId !== "") {
-    const entryCents = order.amountBreakdown.entryFeeCents;
-    const totals = {
-      totalEntryCents: payout.totalEntryCents - entryCents,
-      absorbedFeeCents: payout.absorbedFeeCents,
-      remainingDeductionCents:
-        payout.remainingDeductionCents + (entryCents - row.amountCents),
-    };
-    await ctx.db.patch(payout._id, {
-      totalEntryCents: totals.totalEntryCents,
-      remainingDeductionCents: totals.remainingDeductionCents,
-      netCents: payoutNetCents(totals),
-      updatedAt: now,
-    });
-  }
+  // Reverse the contribution captured at enumeration, even if the
+  // original order has disappeared. A missing charge counted for zero.
+  const totals = {
+    totalEntryCents: payout.totalEntryCents - row.entryFeeCents,
+    absorbedFeeCents: payout.absorbedFeeCents,
+    remainingDeductionCents:
+      payout.remainingDeductionCents + (row.entryFeeCents - row.amountCents),
+  };
+  await ctx.db.patch(payout._id, {
+    totalEntryCents: totals.totalEntryCents,
+    remainingDeductionCents: totals.remainingDeductionCents,
+    netCents: payoutNetCents(totals),
+    updatedAt: now,
+  });
   await ctx.db.patch(row._id, {
     status: "excluded",
     amountCents: 0,
@@ -215,7 +211,7 @@ export async function excludeOrderFromPayout(
       return;
     }
   }
-  await excludeTransferRow(ctx, row, order, reason);
+  await excludeTransferRow(ctx, row, reason);
 }
 
 export const startPayoutSweep = internalMutation({
@@ -387,6 +383,7 @@ export const enumeratePayoutBatch = internalMutation({
           ...moneyRowOwnerColumns(owner),
           orderId: order._id,
           stripeChargeId: "",
+          entryFeeCents: 0,
           amountCents: 0,
           status: "skipped",
           attemptCount: 0,
@@ -405,6 +402,7 @@ export const enumeratePayoutBatch = internalMutation({
         ...moneyRowOwnerColumns(owner),
         orderId: order._id,
         stripeChargeId: order.stripeChargeId,
+        entryFeeCents: entryCents,
         amountCents,
         status: amountCents > 0 ? "queued" : "skipped",
         attemptCount: 0,
@@ -506,7 +504,7 @@ export const claimTransferForDispatch = internalMutation({
       return { kind: "stop" };
     }
     if (reason) {
-      await excludeTransferRow(ctx, row, order, reason);
+      await excludeTransferRow(ctx, row, reason);
       return { kind: "skip" };
     }
     const deduction = Math.min(payout.remainingDeductionCents, row.amountCents);

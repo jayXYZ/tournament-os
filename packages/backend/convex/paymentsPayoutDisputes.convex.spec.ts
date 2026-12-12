@@ -312,6 +312,37 @@ test("a charge disputed while its payout is blocked at the send stage is never t
   });
 });
 
+test("a missing order cannot leave a phantom payment in the payout totals", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  await blockAtSendStage(t, tournamentId);
+  // Simulate a dangling reference on the transfer without deleting an
+  // order or breaking its registration's payment status mirror.
+  const other = createConvexTest();
+  const owner = await seedOrganizer(other);
+  const event = await seedPaidTournament(other, owner.organizationId);
+  await payAsPlayer(other, event, 1);
+  const missingId = await payAsPlayer(other, event, 2);
+  const row = await transferRow(t, orderId);
+  await t.run(async (ctx) => {
+    expect(await ctx.db.get(missingId)).toBeNull();
+    await ctx.db.patch(row._id, { orderId: missingId });
+  });
+  await retryAsOwner(t, tournamentId);
+  expect(gatewayState.transfers).toEqual([]);
+  expect(await transferRow(t, missingId)).toMatchObject({
+    status: "excluded",
+    amountCents: 0,
+  });
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    totalEntryCents: 0,
+    netCents: 0,
+  });
+});
+
 test("a dispute landing while the send action is mid-batch excludes the row at its claim", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
