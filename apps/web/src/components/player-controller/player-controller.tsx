@@ -27,6 +27,8 @@ import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
+import { decklistWindow } from '@/components/shared/decklist-window'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Badge } from '@/components/ui/badge'
@@ -107,6 +109,9 @@ function ControllerReady({
   // and it is skipped entirely while the event does not collect decklists.
   const myDecklist = useMyDecklist(
     event.tournament.decklistRequired ? typedTournamentId : null,
+    useClientClock({
+      enabled: event.tournament.decklistDeadline !== undefined,
+    }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')
   // Tabs the player has opened at least once. Below `lg` a panel mounts only
@@ -232,7 +237,11 @@ function ControllerReady({
         <div className="grid gap-4 pt-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6 lg:pt-8">
           <div className="contents lg:grid lg:gap-6">
             {showDecklistCallout ? (
-              <DecklistCallout publicCode={publicCode} className="lg:hidden" />
+              <DecklistCallout
+                deadline={myDecklist.deadline}
+                publicCode={publicCode}
+                className="lg:hidden"
+              />
             ) : null}
             {panelMounted('match') ? (
               <section
@@ -319,16 +328,18 @@ function LiveTimerPill() {
   return snapshot ? <RoundTimerPill snapshot={snapshot} /> : null
 }
 
-// One-tap path to the decklist page while a required list is still missing
+// One-tap path to the decklist page while a list is still missing
 // and submission is open; disappears on its own once the list is in (or the
 // window closes), so it never nags mid-event. Phone-only: the desktop grid
 // always shows the decklist card with its submit button, so a second prompt
 // would be noise.
 function DecklistCallout({
+  deadline,
   publicCode,
   className,
 }: {
   publicCode: string
+  deadline?: number
   className?: string
 }) {
   return (
@@ -344,7 +355,7 @@ function DecklistCallout({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">Submit your decklist</span>
         <span className="block text-xs text-muted-foreground">
-          This event requires one before it starts.
+          {decklistWindow(deadline)}
         </span>
       </span>
       <ChevronRight

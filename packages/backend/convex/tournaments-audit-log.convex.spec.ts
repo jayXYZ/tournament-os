@@ -676,6 +676,7 @@ describe("refused writes append nothing", () => {
     await expect(
       player.mutation(api.tournaments.decklists.submitMyDecklist, {
         tournamentId,
+        expectedRevision: 0,
         maindeck: [{ name: "Island", quantity: 60 }],
         sideboard: [],
       }),

@@ -169,11 +169,21 @@ export async function deleteTournamentOperationalDataBatch(
     pass.budget -= 1;
   }
 
+  // Keep the read budget bounded even for full boards with long UTF-8 names
+  // and raw paste text. A full page continues in a new transaction.
+  const originals = await ctx.db
+    .query("tournamentDecklistOriginals")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(8);
+  if (!(await drainPage(ctx, pass, originals, 8)) || originals.length === 8) {
+    return false;
+  }
+
   const decklists = await ctx.db
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
-    .take(512);
-  if (!(await drainPage(ctx, pass, decklists, 512))) {
+    .take(8);
+  if (!(await drainPage(ctx, pass, decklists, 8)) || decklists.length === 8) {
     return false;
   }
 

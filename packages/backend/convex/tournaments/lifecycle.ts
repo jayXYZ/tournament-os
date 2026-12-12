@@ -11,6 +11,7 @@ import {
   childEventBadgeGate,
   conventionVisibleTo,
 } from "../model/conventions";
+import { decklistSettingsPatch } from "../model/decklists";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
@@ -284,14 +285,19 @@ export const updateTournamentSetup = mutation({
     playerCapacity: v.optional(v.number()),
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
+    decklistDeadline: v.optional(v.union(v.number(), v.null())),
     registrationRequiresApproval: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
     // deadline pairs with the fee: null clears it, a timestamp sets it.
     entryFeeCents: v.optional(v.number()),
     refundDeadline: v.optional(v.union(v.number(), v.null())),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      args.tournamentId,
+    );
     requirePreStartEditable(tournament);
 
     const now = Date.now();
@@ -341,9 +347,10 @@ export const updateTournamentSetup = mutation({
     if (args.format !== undefined) {
       patch.format = args.format;
     }
-    if (args.decklistRequired !== undefined) {
-      patch.decklistRequired = args.decklistRequired;
-    }
+    Object.assign(
+      patch,
+      await decklistSettingsPatch(ctx, tournament, user, args),
+    );
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
       // each pending/waitlisted row still awaits an organizer decision, so

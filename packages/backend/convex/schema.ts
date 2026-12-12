@@ -33,6 +33,7 @@ import {
   tournamentPhaseCutoffValidator,
   playerMeetingStatusValidator,
   decklistCardEntryValidator,
+  decklistExceptionValidator,
   tournamentAuditEventValidator,
   tournamentRoundStatusValidator,
   tournamentRoundTimerValidator,
@@ -40,6 +41,23 @@ import {
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
 } from "./validators";
+
+const decklistContents = {
+  // Player-facing label for the deck (e.g. "Boros Burn"). Absent when the
+  // player didn't name it.
+  deckName: v.optional(v.string()),
+  maindeck: v.array(decklistCardEntryValidator),
+  // Constructed sideboards are 0–15 cards; for limited (sealed/draft) this
+  // holds the rest of the pool. Size rules are per-format submission-time
+  // validation, not schema shape.
+  sideboard: v.array(decklistCardEntryValidator),
+  // The submission exactly as the player typed or pasted it (ordering,
+  // set codes, comments), so the editor round-trips their input and
+  // disputes can reference the original text. Absent when the list was
+  // built structurally rather than from text.
+  rawText: v.optional(v.string()),
+  updatedAt: v.number(),
+};
 
 export default defineSchema({
   users: defineTable({
@@ -531,12 +549,10 @@ export default defineSchema({
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
     autoPublishPairings: v.boolean(),
-    // Whether this event collects decklists: submission is open to players
-    // while registration is, and the decklist surfaces (player editor,
-    // organizer deck-check) exist at all. Toggleable pre-start via
-    // updateTournamentSetup — turning it off keeps already-submitted lists
-    // stored but freezes them.
+    // Historical field name: collection only. Missing lists never block play.
     decklistRequired: v.boolean(),
+    // Players submit before this optional cutoff and before actual start.
+    decklistDeadline: v.optional(v.number()),
     // When enabled, registerSelf files a "pending" application instead of a
     // confirmed seat, and an organizer decides it through the entry-review
     // verbs (approve/reject/waitlist — see model/roster.ts). Toggleable
@@ -703,13 +719,17 @@ export default defineSchema({
     // only, so this must never be copied onto a row other players read.
     organizerLabel: v.optional(v.string()),
     // Denormalized from the player's decklist at submission time (see
-    // submitMyDecklist, the only writer of both) so the organizer roster
+    // submitDecklist, the shared writer) so the organizer roster
     // shows who has submitted — and which deck — without a per-row decklist
     // join. decklistId is present iff the registration has a submitted list;
     // deckName mirrors the list's optional name, so "has a decklist" must
     // key off decklistId — an unnamed list has no deckName here either.
     decklistId: v.optional(v.id("tournamentDecklists")),
     deckName: v.optional(v.string()),
+    // A recorded exception stands in for a missing list until staff undo it.
+    decklistException: v.optional(decklistExceptionValidator),
+    // Shared by submissions, corrections and exceptions. Zero before any write.
+    decklistRevision: v.optional(v.number()),
     // The newest order's status on a paid event, mirrored from paymentOrders
     // by syncRegistrationPaymentStatus (model/payments.ts) — every order
     // write runs through it, so this never lags the orders table. Absent
@@ -815,9 +835,8 @@ export default defineSchema({
   // would only add per-card reads and multi-document writes.
   //
   // Deliberately no lock/status field: whether a list is still editable
-  // derives from the tournament lifecycle (editable during "registration",
-  // frozen once play starts), so storing it would just be a second copy that
-  // could disagree.
+  // derives from lifecycle, deadline and registration. A stored lock flag
+  // would just be a second copy that could disagree.
   tournamentDecklists: defineTable({
     tournamentId: v.id("tournaments"),
     // The owning registration. Uniqueness (one list per registration) is
@@ -829,20 +848,19 @@ export default defineSchema({
     // from a roster row that already carries the live registration.playerName,
     // and a snapshot taken at submission time would go stale across the
     // cancel → rename → re-register path that keeps this row alive.
-    // Player-facing label for the deck (e.g. "Boros Burn"). Absent when the
-    // player didn't name it.
-    deckName: v.optional(v.string()),
-    maindeck: v.array(decklistCardEntryValidator),
-    // Constructed sideboards are 0–15 cards; for limited (sealed/draft) this
-    // holds the rest of the pool. Size rules are per-format submission-time
-    // validation, not schema shape.
-    sideboard: v.array(decklistCardEntryValidator),
-    // The submission exactly as the player typed or pasted it (ordering,
-    // set codes, comments), so the editor round-trips their input and
-    // disputes can reference the original text. Absent when the list was
-    // built structurally rather than from text.
-    rawText: v.optional(v.string()),
-    updatedAt: v.number(),
+    ...decklistContents,
+    // Set on a staff correction and cleared by the next player submission.
+    corrected: v.optional(v.literal(true)),
+  })
+    .index("by_registrationId", ["registrationId"])
+    .index("by_tournamentId", ["tournamentId"]),
+
+  // One player original per corrected registration. Keep this outside both
+  // the bounded-size current document and the paginated activity feed.
+  tournamentDecklistOriginals: defineTable({
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    ...decklistContents,
   })
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId", ["tournamentId"]),

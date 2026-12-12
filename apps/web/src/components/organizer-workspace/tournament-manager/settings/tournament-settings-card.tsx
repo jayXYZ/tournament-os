@@ -54,9 +54,15 @@ export function TournamentSettingsCard({
     startDateTime: toDatetimeLocalValue(tournament.startDate),
   })
   const [format, setFormat] = useState<TournamentFormat>(tournament.format)
-  const [decklistRequired, setDecklistRequired] = useState(
-    tournament.decklistRequired,
-  )
+  // Leave untouched collection settings out of unrelated saves, so another
+  // organizer's deadline change survives an open settings form.
+  const [collect, setCollect] = useState<boolean>()
+  const decklistRequired = collect ?? tournament.decklistRequired
+  const [deadline, setDeadline] = useState<string>()
+  const savedDeadline =
+    tournament.decklistDeadline === undefined
+      ? ''
+      : toDatetimeLocalValue(tournament.decklistDeadline)
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
     useState(tournament.registrationRequiresApproval)
   const { busy, run } = useBusyAction()
@@ -88,9 +94,17 @@ export function TournamentSettingsCard({
         startDate,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
-        decklistRequired,
+        decklistRequired: collect,
+        decklistDeadline:
+          !decklistRequired || deadline === undefined
+            ? undefined
+            : deadline
+              ? new Date(deadline).getTime()
+              : null,
         registrationRequiresApproval,
       })
+      setCollect(undefined)
+      setDeadline(undefined)
       toast.success('Tournament settings saved.')
     }, 'Could not save tournament settings.')
   }
@@ -153,22 +167,42 @@ export function TournamentSettingsCard({
             <Field orientation="horizontal" data-disabled={disabled}>
               <FieldContent>
                 <FieldLabel htmlFor="settings-decklist-required">
-                  Require decklists
+                  Collect decklists
                 </FieldLabel>
                 <FieldDescription>
-                  Players submit a decklist while registration is open;
-                  submissions freeze when the tournament starts. Turning this
-                  off keeps any submitted lists but closes submission.
+                  Missing lists never block play. Turning collection off freezes
+                  existing lists and clears the deadline.
                 </FieldDescription>
               </FieldContent>
               <Switch
                 id="settings-decklist-required"
                 checked={decklistRequired}
                 disabled={disabled}
-                onCheckedChange={setDecklistRequired}
-                aria-label="Require decklists"
+                onCheckedChange={setCollect}
+                aria-label="Collect decklists"
               />
             </Field>
+
+            {decklistRequired ? (
+              <Field>
+                <FieldLabel htmlFor="settings-decklist-deadline">
+                  Decklist deadline (optional)
+                </FieldLabel>
+                <Input
+                  id="settings-decklist-deadline"
+                  type="datetime-local"
+                  disabled={disabled}
+                  value={deadline ?? savedDeadline}
+                  onChange={(event) => setDeadline(event.target.value)}
+                />
+                <FieldDescription>
+                  Use your local time. Player submissions close at this time or
+                  when play starts, whichever comes first. Leave blank to close
+                  at the start of play. Rewinding round one reopens submissions
+                  unless the deadline has passed.
+                </FieldDescription>
+              </Field>
+            ) : null}
 
             <Field orientation="horizontal" data-disabled={disabled}>
               <FieldContent>

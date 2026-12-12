@@ -12,6 +12,11 @@ import type { FunctionReturnType } from 'convex/server'
 import type { MyCurrentMatch } from '@paper-pairings/core'
 
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import {
+  decklistExceptionText,
+  decklistTag,
+  decklistWindow,
+} from '@/components/shared/decklist-window'
 import { boardCount } from '@/components/player-controller/decklist/decklist-draft'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { ResultBadge } from '@/components/shared/result-badge'
@@ -101,20 +106,30 @@ function DecklistCard({
   }
 
   const { decklist, submissionOpen } = data
-  const description = decklist
-    ? [
-        decklist.deckName,
-        `${boardCount(decklist.maindeck)} main · ${boardCount(decklist.sideboard)} side`,
-      ]
-        .filter(Boolean)
-        .join(' — ')
-    : submissionOpen
-      ? 'This event requires a decklist. Submit yours before the tournament starts.'
-      : 'Submission is closed and no decklist is on file. Talk to the organizer if you still need to register one.'
+  const description = data.exception
+    ? decklistExceptionText(data.exception)
+    : decklist
+      ? [
+          decklist.corrected ? 'Staff corrected this list' : undefined,
+          decklist.deckName,
+          `${boardCount(decklist.maindeck)} main · ${boardCount(decklist.sideboard)} side`,
+        ]
+          .filter(Boolean)
+          .join(' — ')
+      : submissionOpen
+        ? 'This event collects decklists.'
+        : 'Submission is closed. No decklist is on file.'
 
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeader title="Decklist" description={description} />
+      <SectionHeader
+        title={`Decklist · ${decklistTag(data.registrationId)}`}
+        description={
+          submissionOpen
+            ? `${description} ${decklistWindow(data.deadline)}`
+            : description
+        }
+      />
       {decklist || submissionOpen ? (
         <div>
           <Button

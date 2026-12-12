@@ -303,6 +303,11 @@ export const tournamentMatchStatusValidator = v.union(
   v.literal("cancelled"),
 );
 
+export const decklistExceptionValidator = v.union(
+  v.literal("guest"),
+  v.literal("paper"),
+);
+
 // One decklist line: how many copies of a named card. Card names are stored
 // as the player submitted them — there is no card database to normalize
 // against (yet), so legality checking is a human deck-check concern. Convex
@@ -592,7 +597,21 @@ export const tournamentAuditEventValidator = v.union(
     previousLabel: v.union(v.string(), v.null()),
   }),
   v.object({
+    type: v.literal("decklist_settings_changed"),
+    wasEnabled: v.boolean(),
+    enabled: v.boolean(),
+    previous: v.union(v.number(), v.null()),
+    deadline: v.union(v.number(), v.null()),
+  }),
+  v.object({
+    type: v.literal("decklist_exception"),
+    player: auditPlayerRefValidator,
+    exception: decklistExceptionValidator,
+    removed: v.boolean(),
+  }),
+  v.object({
     type: v.literal("decklist_submitted"),
+    correctionReason: v.optional(v.string()),
     player: auditPlayerRefValidator,
     // Card totals only, not the list itself: enough for a dispute timeline
     // ("resubmitted as 61+14 at 7:41pm") without copying the decklist into
