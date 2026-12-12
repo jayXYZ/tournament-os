@@ -222,7 +222,15 @@ export async function ensureCurrentUser(
 }
 
 // Invitations are keyed by email. When a user signs in (or refreshes their
-// profile) we activate any memberships they were invited to.
+// profile) we activate any memberships they were invited to. An invitation
+// grants a membership and never changes an active one: inviteMember refuses
+// an address an active member carries, but an invitation can still reach an
+// active member — one issued to an address their provider email later moved
+// to. Applying it would rewrite their role, demoting an owner (even the last
+// one) or admin to the invited role, or promoting staff. Such an invitation
+// is closed as expired with the membership untouched; changing an active
+// member's role is not an invitation's job. An inactive or pending
+// membership is reactivated with the invited role, as a fresh one is.
 async function acceptPendingInvitations(
   ctx: MutationCtx,
   args: {
@@ -252,6 +260,14 @@ async function acceptPendingInvitations(
           .eq("userId", args.userId),
       )
       .unique();
+
+    if (existing?.status === "active") {
+      await ctx.db.patch(invitation._id, {
+        status: "expired",
+        updatedAt: args.now,
+      });
+      continue;
+    }
 
     if (existing) {
       await ctx.db.patch(existing._id, {

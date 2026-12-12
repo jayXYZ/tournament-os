@@ -100,7 +100,7 @@ export function StaffView() {
                 className="grid gap-2 px-3 py-3 sm:grid-cols-[1fr_auto_auto]"
               >
                 <span className="text-sm font-medium">
-                  {member.email ?? 'Pending user'}
+                  {member.email ?? 'No email on file'}
                 </span>
                 <span className="text-xs capitalize text-muted-foreground">
                   {member.role}

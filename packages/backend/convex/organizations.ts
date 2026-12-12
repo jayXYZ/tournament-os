@@ -6,6 +6,7 @@ import { validateOrganizationProfileImageDetails } from "@paper-pairings/shared/
 import { mutation, query } from "./_generated/server";
 import {
   currentUserOrNull,
+  getActiveMembership,
   requireActiveMembership,
   requireActiveOrganization,
   requireInvitePermission,
@@ -13,7 +14,7 @@ import {
 } from "./model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { userError } from "./model/errors";
-import { ensureCurrentUser } from "./model/users";
+import { ensureCurrentUser, userByEmail } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
   normalizeEmail,
@@ -90,15 +91,25 @@ export const listMembers = query({
       )
       .take(512);
 
-    return memberships.map((membership) => ({
-      _id: membership._id,
-      _creationTime: membership._creationTime,
-      organizationId: membership.organizationId,
-      userId: membership.userId,
-      email: membership.email,
-      role: membership.role,
-      status: membership.status,
-    }));
+    // Active members can change their address after joining. Display the same
+    // current address that inviteMember checks, without following former
+    // members to new contact details.
+    return await mapAsyncInBatches(
+      memberships,
+      DATABASE_IO_BATCH_SIZE,
+      async (membership) => ({
+        _id: membership._id,
+        _creationTime: membership._creationTime,
+        organizationId: membership.organizationId,
+        userId: membership.userId,
+        email:
+          membership.status === "active"
+            ? (await ctx.db.get(membership.userId))?.email
+            : membership.email,
+        role: membership.role,
+        status: membership.status,
+      }),
+    );
   },
 });
 
@@ -166,20 +177,33 @@ export const inviteMember = mutation({
       throw userError("Enter a valid email address");
     }
 
+    // Sign-in updates the account's email and releases stale addresses.
+    // A membership's original email can now belong to someone else. Only
+    // active membership here changes the response to the inviter.
+    const holder = await userByEmail(ctx, email);
+    if (
+      holder &&
+      (await getActiveMembership(ctx, organization._id, holder._id))
+    ) {
+      throw userError(
+        "That email belongs to an active member of this organization",
+      );
+    }
+
     const now = Date.now();
 
     // The invitation activates on the invitee's next sign-in (see
     // acceptPendingInvitations in model/users.ts). Re-inviting the same email
     // refreshes the role on the pending invitation instead of duplicating it.
-    const existing = await ctx.db
+    const pending = await ctx.db
       .query("organizationInvitations")
-      .withIndex("by_organizationId_and_email", (q) =>
-        q.eq("organizationId", organization._id).eq("email", email),
+      .withIndex("by_organizationId_and_email_and_status", (q) =>
+        q
+          .eq("organizationId", organization._id)
+          .eq("email", email)
+          .eq("status", "pending"),
       )
-      .take(64);
-    const pending = existing.find(
-      (invitation) => invitation.status === "pending",
-    );
+      .unique();
 
     if (pending) {
       await ctx.db.patch(pending._id, {
