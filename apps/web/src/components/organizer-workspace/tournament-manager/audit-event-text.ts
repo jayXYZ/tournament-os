@@ -6,6 +6,7 @@ import {
 
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
+import { decklistTag } from '@/components/shared/decklist-window'
 import { formatCents } from '@/lib/money'
 
 export type AuditEventRow = FunctionReturnType<
@@ -45,8 +46,22 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return event.previousLabel
         ? `Named ${displayPlayerName(event.player.playerName)} for this event (was ${event.previousLabel})`
         : `Named ${displayPlayerName(event.player.playerName)} for this event`
+    case 'decklist_settings_changed': {
+      const cutoff = (enabled: boolean, deadline: number | null) =>
+        !enabled
+          ? 'collection off'
+          : deadline === null
+            ? 'start of play'
+            : new Date(deadline).toLocaleString()
+      return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}`
+    }
+    case 'decklist_exception':
+      return `${event.removed ? 'Removed' : 'Recorded'} a ${event.exception} decklist exception for ${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}`
     case 'decklist_submitted':
-      return `${displayPlayerName(event.player.playerName)} ${event.isUpdate ? 'updated' : 'submitted'} their decklist (${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard)`
+      if (event.correctionReason) {
+        return `Corrected ${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}’s decklist (${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard) — ${event.correctionReason}`
+      }
+      return `${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)} ${event.isUpdate ? 'updated' : 'submitted'} their decklist (${event.maindeckCardCount} main / ${event.sideboardCardCount} sideboard)`
     case 'registration_cancelled':
       return row.actorRole === 'organizer'
         ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration`

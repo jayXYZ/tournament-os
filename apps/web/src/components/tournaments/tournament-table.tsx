@@ -50,6 +50,7 @@ import { cn } from '@/lib/utils'
 
 export type TournamentTableVariant = 'public' | 'registered' | 'manage'
 
+// The display fields shared by public, registered and organizer listings.
 export type TournamentTableTournament = Pick<
   Doc<'tournaments'>,
   | '_id'

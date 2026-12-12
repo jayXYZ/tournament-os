@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => mocks);
+vi.mock("./use-stable-query", () => ({ useStableQuery: mocks.useQuery }));
 
 import {
   useAuthedQueryArgs,
@@ -271,7 +272,7 @@ describe("identity query hooks", () => {
 
   it("useMyDecklist skips without a tournament id even when ready", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
-    useMyDecklist(null);
+    useMyDecklist(null, 123);
     expect(lastQueryCall()).toEqual({
       name: "tournaments/decklists:getMyDecklist",
       args: "skip",
@@ -280,10 +281,10 @@ describe("identity query hooks", () => {
 
   it("useMyDecklist subscribes once ready with a tournament id", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
-    useMyDecklist(tournamentId);
+    useMyDecklist(tournamentId, 123);
     expect(lastQueryCall()).toEqual({
       name: "tournaments/decklists:getMyDecklist",
-      args: { tournamentId },
+      args: { tournamentId, now: 123 },
     });
   });
 

@@ -15,7 +15,7 @@ import { currentUserOrNull } from "./access";
 import { requirePageSize } from "./pagination";
 import { participantForUser } from "./participants";
 import { hasCapacityAvailable } from "./registrations";
-import { MAX_LISTING_NAME_LENGTH } from "./tournaments";
+import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
 import { isTicketTypeOnSale } from "./ticketTypes";
 
 const search = v.object({
@@ -76,7 +76,14 @@ export const playerPage = paginationResultValidator(
   }),
 );
 
-function summary(event: Doc<"tournaments"> | Doc<"conventions">) {
+function tournamentRowSummary(event: Doc<"tournaments">) {
+  return {
+    ...tournamentSummary(event),
+    registeredCount: event.confirmedRegistrationCount,
+  };
+}
+
+function conventionSummary(event: Doc<"conventions">) {
   const {
     name,
     publicCode,
@@ -86,30 +93,15 @@ function summary(event: Doc<"tournaments"> | Doc<"conventions">) {
     confirmedRegistrationCount,
   } = event;
   return {
+    _id: event._id,
+    lifecycle: event.lifecycle,
+    endDate: event.endDate,
     name,
     publicCode,
     startDate,
     playerCapacity,
     isTestEvent,
     registeredCount: confirmedRegistrationCount,
-  };
-}
-
-function tournamentSummary(event: Doc<"tournaments">) {
-  return {
-    ...summary(event),
-    _id: event._id,
-    lifecycle: event.lifecycle,
-    format: event.format,
-  };
-}
-
-function conventionSummary(event: Doc<"conventions">) {
-  return {
-    ...summary(event),
-    _id: event._id,
-    lifecycle: event.lifecycle,
-    endDate: event.endDate,
   };
 }
 
@@ -209,7 +201,7 @@ export async function publicTournaments(
           ? await ctx.db.get(event.conventionId)
           : null;
         return {
-          ...tournamentSummary(event),
+          ...tournamentRowSummary(event),
           conventionId:
             parent?.visibility === "public" &&
             parent.lifecycle === "registration"
@@ -314,7 +306,7 @@ export async function organizationTournaments(
     page: result.page
       .filter((event) => matchesTournament(event, args))
       .map((event) => ({
-        ...tournamentSummary(event),
+        ...tournamentRowSummary(event),
         conventionId: event.conventionId,
       })),
   };
@@ -395,7 +387,7 @@ export async function playerTournaments(
       }
       return {
         registration: { _id, entryStatus, participationStatus },
-        tournament: tournamentSummary(event),
+        tournament: tournamentRowSummary(event),
         organizationName: await organizationName(ctx, event.organizationId),
       };
     }),

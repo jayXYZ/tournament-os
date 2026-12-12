@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
+import { syncOrganizationPaymentHold } from "./payments";
 import { deleteResultRevisionsForMatch } from "./matchResults";
 import {
   type CutoffPartition,
@@ -1146,6 +1147,10 @@ async function executeCompleteTournament(
   // long closed and every charge has settled, so the entry fees sweep to the
   // organization (payments/payouts.ts).
   if ((tournament.entryFeeCents ?? 0) > 0) {
+    await syncOrganizationPaymentHold(ctx, {
+      kind: "tournament",
+      tournamentId: tournament._id,
+    });
     await ctx.scheduler.runAfter(
       0,
       internal.payments.payouts.startPayoutSweep,
@@ -1185,6 +1190,10 @@ export async function cancelTournament(
     event: { type: "tournament_cancelled" },
   });
   if ((tournament.entryFeeCents ?? 0) > 0) {
+    await syncOrganizationPaymentHold(ctx, {
+      kind: "tournament",
+      tournamentId: tournament._id,
+    });
     await ctx.scheduler.runAfter(
       0,
       internal.payments.refunds.closeOpenOrdersSweep,

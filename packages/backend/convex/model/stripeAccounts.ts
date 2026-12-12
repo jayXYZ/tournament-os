@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { requireActiveMembership, requireActiveOrganization } from "./access";
+import { requireActiveMembership } from "./access";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import type { TransfersCapabilityStatus } from "../stripe/client";
 import { canManageOrganizationPayments } from "../validators";
@@ -87,7 +87,7 @@ export async function requirePaymentsPermission(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
 ) {
-  const { user, membership } = await requireActiveMembership(
+  const { user, membership, organization } = await requireActiveMembership(
     ctx,
     organizationId,
   );
@@ -95,7 +95,6 @@ export async function requirePaymentsPermission(
     throw new Error("Unauthorized");
   }
 
-  const organization = await requireActiveOrganization(ctx, organizationId);
   return { organization, membership, user };
 }
 

@@ -24,6 +24,7 @@ import {
 import {
   firstUnsettledRefundStatus,
   orderTransferGroup,
+  syncOrganizationPaymentHold,
 } from "../model/payments";
 import { requireOwnerPaymentsPermission } from "../model/stripeAccounts";
 import { conventionHasPaidTicketType } from "../model/ticketTypes";
@@ -185,6 +186,11 @@ async function excludeTransferRow(
     lastError: reason,
     updatedAt: now,
   });
+  // An exclusion can remove the last payable order before the send stage
+  // completes. Recheck all obligations before releasing the hold.
+  if (totals.totalEntryCents === 0) {
+    await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(payout));
+  }
 }
 
 // This sender claims one row at a time. Only that row can be in flight.
@@ -578,6 +584,7 @@ async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
     error: undefined,
     updatedAt: now,
   });
+  await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(payout));
   if (payout.netCents > 0) {
     await logEventPayoutAudit(ctx, {
       owner: payout,
@@ -766,8 +773,23 @@ export const recordTransferUnresolved = internalMutation({
   },
 });
 
-// The batch finished every row it claimed: schedule the next one, or
-// settle the stage when nothing is queued.
+// Called between batches, when no row is in flight. Retry preparation
+// requeues uncertain transfers, but may leave only sent, skipped or
+// excluded rows. An empty queue needs no account capability check.
+async function advanceSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
+  const moreQueued = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_payoutId_and_status", (q) =>
+      q.eq("payoutId", payout._id).eq("status", "queued"),
+    )
+    .first();
+  if (moreQueued) {
+    await scheduleSendBatch(ctx, payout, 0);
+  } else {
+    await finishSendStage(ctx, payout);
+  }
+}
+
 export const finishSendBatch = internalMutation({
   args: { payoutId: v.id("eventPayouts"), sendEpoch: v.number() },
   handler: async (ctx, args) => {
@@ -778,17 +800,7 @@ export const finishSendBatch = internalMutation({
     if (payout.sendInterruptions) {
       await ctx.db.patch(payout._id, { sendInterruptions: 0 });
     }
-    const moreQueued = await ctx.db
-      .query("payoutTransfers")
-      .withIndex("by_payoutId_and_status", (q) =>
-        q.eq("payoutId", payout._id).eq("status", "queued"),
-      )
-      .first();
-    if (moreQueued) {
-      await scheduleSendBatch(ctx, payout, 0);
-    } else {
-      await finishSendStage(ctx, payout);
-    }
+    await advanceSendStage(ctx, payout);
     return null;
   },
 });
@@ -1199,7 +1211,8 @@ async function prepareRetryBatch(
     if (reason) await excludeTransferRow(ctx, row, reason);
   }
   if (isDone) {
-    await scheduleSendBatch(ctx, payout, 0);
+    // Exclusions on this page may have changed the final audit amount.
+    await advanceSendStage(ctx, (await ctx.db.get(payout._id))!);
   } else {
     await scheduleRetryPage(
       ctx,

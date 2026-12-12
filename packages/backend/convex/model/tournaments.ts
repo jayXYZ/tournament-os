@@ -187,6 +187,47 @@ export function roundHasRecordedResult(
   );
 }
 
+// Common display fields only. Never spread a tournament document into a
+// player response: its seed drives ranking and its counters include held cuts.
+export function tournamentSummary(tournament: Doc<"tournaments">) {
+  return {
+    _id: tournament._id,
+    name: tournament.name,
+    publicCode: tournament.publicCode,
+    format: tournament.format,
+    lifecycle: tournament.lifecycle,
+    startDate: tournament.startDate,
+    playerCapacity: tournament.playerCapacity,
+    isTestEvent: tournament.isTestEvent,
+  };
+}
+
+export function publicTournamentListing(
+  tournament: Doc<"tournaments">,
+  organizationName: string | null,
+) {
+  return {
+    ...tournamentSummary(tournament),
+    conventionId: tournament.conventionId,
+    organizationName,
+    registeredCount: tournament.confirmedRegistrationCount,
+  };
+}
+
+export function publicTournamentDetail(tournament: Doc<"tournaments">) {
+  return {
+    ...tournamentSummary(tournament),
+    visibility: tournament.visibility,
+    registrationRequiresApproval: tournament.registrationRequiresApproval,
+    decklistRequired: tournament.decklistRequired,
+    decklistDeadline: tournament.decklistDeadline,
+    entryFeeCents: tournament.entryFeeCents,
+    refundDeadline: tournament.refundDeadline,
+    detailsMarkdown: tournament.detailsMarkdown,
+    // A timer can only start for published pairings (model/timer.ts).
+    roundTimer: tournament.roundTimer,
+  };
+}
 export async function createTournament(
   ctx: MutationCtx,
   args: {

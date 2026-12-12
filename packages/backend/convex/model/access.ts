@@ -48,10 +48,13 @@ export async function requireActiveMembership(
     throw new Error("Unauthorized");
   }
 
-  return { user, membership };
+  // Memberships take effect again if a late charge restores the workspace.
+  // Until then, stale organizer clients must not create, publish or reset events there.
+  const organization = await requireActiveOrganization(ctx, organizationId);
+  return { user, membership, organization };
 }
 
-export async function requireActiveOrganization(
+async function requireActiveOrganization(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
 ) {
@@ -67,7 +70,7 @@ async function requireMembershipPermission(
   organizationId: Id<"organizations">,
   hasPermission: (role: Doc<"organizationMemberships">["role"]) => boolean,
 ) {
-  const { user, membership } = await requireActiveMembership(
+  const { user, membership, organization } = await requireActiveMembership(
     ctx,
     organizationId,
   );
@@ -75,7 +78,6 @@ async function requireMembershipPermission(
     throw new Error("Unauthorized");
   }
 
-  const organization = await requireActiveOrganization(ctx, organizationId);
   return { organization, membership, user };
 }
 
@@ -99,4 +101,66 @@ export async function requireInvitePermission(
     organizationId,
     canInviteMembers,
   );
+}
+
+// Only completed and cancelled events are history. Pending applications
+// and waitlists are actionable only during registration. Pending payments
+// can outlive registration. Show them first, even outside the history list.
+export async function organizationArchiveBlocker(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  const hold = await ctx.db
+    .query("organizationPaymentHolds")
+    .withIndex("by_organizationId", (q) =>
+      q.eq("organizationId", organizationId),
+    )
+    .first();
+  if (hold) {
+    const event = await ctx.db.get(hold.eventId);
+    if (!event) {
+      throw new Error("Payment hold has no event");
+    }
+    return {
+      kind: ctx.db.normalizeId("tournaments", event._id)
+        ? ("tournament" as const)
+        : ("convention" as const),
+      publicCode: event.publicCode,
+      name: event.name,
+      message: `Payments for “${event.name}” must settle before archiving. Check refunds and payouts in event settings or contact support about disputes.`,
+    };
+  }
+  for (const lifecycle of ["registration", "in_progress", "setup"] as const) {
+    const tournament = await ctx.db
+      .query("tournaments")
+      .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
+        q.eq("organizationId", organizationId).eq("lifecycle", lifecycle),
+      )
+      .first();
+    if (tournament) {
+      return {
+        kind: "tournament" as const,
+        publicCode: tournament.publicCode,
+        name: tournament.name,
+        message: `Finish or cancel the tournament “${tournament.name}” before archiving this organization.`,
+      };
+    }
+  }
+  for (const lifecycle of ["registration", "setup"] as const) {
+    const convention = await ctx.db
+      .query("conventions")
+      .withIndex("by_organizationId_and_lifecycle", (q) =>
+        q.eq("organizationId", organizationId).eq("lifecycle", lifecycle),
+      )
+      .first();
+    if (convention) {
+      return {
+        kind: "convention" as const,
+        publicCode: convention.publicCode,
+        name: convention.name,
+        message: `Finish or cancel the convention “${convention.name}” before archiving this organization.`,
+      };
+    }
+  }
+  return null;
 }

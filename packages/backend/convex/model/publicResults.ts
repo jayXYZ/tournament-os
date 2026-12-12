@@ -1,11 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { latestCompletedRound } from "./phases";
+import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
-import {
-  MAX_TOURNAMENT_PLAYERS,
-  eliminatedRegistrations,
-} from "./registrations";
+import { standingsInRankOrder } from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
@@ -35,8 +32,10 @@ import {
 // passes.
 const EMAIL_SHAPED = /.@./s;
 
-export function publicPlayerName(stamp: string | undefined): string | null {
-  return stamp === undefined || EMAIL_SHAPED.test(stamp) ? null : stamp;
+export function publicPlayerName(
+  stamp: string | null | undefined,
+): string | null {
+  return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
 }
 
 // The tournament behind a public code, when the caller may open its event
@@ -70,7 +69,10 @@ function playHasStarted(tournament: Doc<"tournaments">) {
 // One standings row as anyone may see it. Shared with the player standings
 // (getLatestStandings), which adds only its own "is this me" marker, so the
 // public and player tables carry the same columns and tiebreak values.
-export function standingRowProjection(standing: Doc<"roundStandings">) {
+function standingRowProjection(
+  standing: Doc<"roundStandings">,
+  heldCut: boolean,
+) {
   return {
     rank: standing.rank,
     name: standing.playerName ?? null,
@@ -83,106 +85,61 @@ export function standingRowProjection(standing: Doc<"roundStandings">) {
     opponentGameWinPct: standing.opponentGameWinPct,
     playoffStatus: standing.playoffStatus,
     eliminatedInRoundNumber: standing.eliminatedInRoundNumber ?? null,
-    registrationStatus: standing.participationStatus ?? "active",
+    // Bracket losses already belong to the released round. Only hide the
+    // eliminations caused by pairing the next, still unpublished phase.
+    registrationStatus:
+      heldCut &&
+      standing.participationStatus === "eliminated" &&
+      !standing.eliminatedBeforeRound &&
+      standing.playoffStatus !== "eliminated"
+        ? ("active" as const)
+        : (standing.participationStatus ?? "active"),
   };
 }
 
-// The standings of the tournament's latest completed round, in rank order —
-// the round both the player standings and final placements treat as current
-// (latestCompletedRound). Null before any round completes.
-export async function latestStandings(
-  ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
-) {
-  const round = await latestCompletedRound(ctx, tournamentId);
-  if (!round) {
-    return null;
-  }
-  const standings = await ctx.db
-    .query("roundStandings")
-    .withIndex("by_tournamentRoundId_and_rank", (q) =>
-      q.eq("tournamentRoundId", round._id),
-    )
-    .take(MAX_TOURNAMENT_PLAYERS);
-  return { round, standings };
-}
-
-// The players a cut eliminated for a next phase whose first round is paired
-// but still held for the organizer. Pairing that round applies the cut
-// (eliminateNonQualifiers), which flips the non-qualifiers' status on the
-// very standings rows the public reads, so their status would announce the
-// held round and who made it. Empty when no later phase holds a round.
-//
-// The cut stamps the round it was drawn from, which is the latest completed
-// round, so one range over the eliminated roster finds exactly its batch:
-// players cut at an earlier boundary carry an earlier round's stamp and stay
-// eliminated in public, as they already were.
-async function playersCutForHeldRound(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-  latestRound: Doc<"tournamentRounds">,
-): Promise<ReadonlySet<Id<"tournamentRegistrations">>> {
-  const boards = await loadPhaseBoards(ctx, tournament._id);
-  const laterPhaseHoldsRound = boards.some(
-    ({ phase, rounds }) =>
-      phase._id !== latestRound.tournamentPhaseId &&
-      rounds.some(
-        (round) =>
-          round.roundNumber > latestRound.roundNumber &&
-          !isPairingsVisibleToPlayers(round),
-      ),
-  );
-  if (!laterPhaseHoldsRound) {
-    return new Set();
-  }
-  const eliminated = await eliminatedRegistrations(ctx, tournament._id);
-  return new Set(
-    eliminated
-      .filter(
-        (registration) => registration.eliminatedByRoundId === latestRound._id,
-      )
-      .map((registration) => registration._id),
-  );
-}
-
-// The public standings: the latest completed round's rows, projected. A
-// completed round is always released (completeRound publishes a held round as
-// part of the record), and the check below keeps that true here even if the
-// lifecycle ever changes, so standings never reveal results from a round the
-// players have not been shown. A held round's cut is kept back the same way:
-// until its pairings are released, the players it cut still read as active.
-export async function publicStandings(
+// Both standings use the latest completed round, only if released. Every
+// entrant subscribes, so use the standings stamps and the phase walk alone.
+// There is no roster scan, even during a hold.
+export async function releasedStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
   if (!playHasStarted(tournament)) {
     return null;
   }
-  const latest = await latestStandings(ctx, tournament._id);
+  const latest = await latestCompletedRoundContext(ctx, tournament._id);
   if (!latest || !isPairingsVisibleToPlayers(latest.round)) {
     return null;
   }
-  const heldCut = await playersCutForHeldRound(ctx, tournament, latest.round);
+  const { round, nextPhaseOpener } = latest;
+  const heldCut =
+    nextPhaseOpener !== null && !isPairingsVisibleToPlayers(nextPhaseOpener);
+  const standings = await standingsInRankOrder(ctx, round._id);
+  return {
+    round,
+    rows: standings.map((standing) => ({
+      playerId: standing.playerId,
+      row: standingRowProjection(standing, heldCut),
+    })),
+  };
+}
+
+export async function publicStandings(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  const latest = await releasedStandings(ctx, tournament);
+  if (!latest) {
+    return null;
+  }
   return {
     roundNumber: latest.round.roundNumber,
     roundName: latest.round.roundName,
-    rows: latest.standings.map((standing) => {
-      const row = standingRowProjection(standing);
-      return {
-        ...row,
-        // Withheld here, at the public seam, and not in the shared row: the
-        // player standings keep the stored name, which every entrant in the
-        // event could already read.
-        name: publicPlayerName(standing.playerName),
-        // A bracket loss in this round is already public (playoffStatus
-        // says so), so only the cut's own eliminations are held back.
-        registrationStatus:
-          heldCut.has(standing.playerId) &&
-          standing.playoffStatus !== "eliminated"
-            ? ("active" as const)
-            : row.registrationStatus,
-      };
-    }),
+    rows: latest.rows.map(({ row }) => ({
+      ...row,
+      // Entrants retain the stored name. Public results withhold addresses.
+      name: publicPlayerName(row.name),
+    })),
   };
 }
 

@@ -8,6 +8,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import type { decklistCardEntryValidator } from "../validators";
+import { requireParticipant } from "./participants";
+import {
+  activeRegistrations,
+  registrationOrganizerLabel,
+} from "./registrations";
 import { userError } from "./errors";
 
 export type DecklistCardEntry = Infer<typeof decklistCardEntryValidator>;
@@ -71,7 +76,7 @@ export function boardCardCount(entries: DecklistCardEntry[]): number {
 }
 
 // The registration's decklist, or null before one is submitted. The
-// by_registrationId upsert in submitMyDecklist is the only writer, so
+// by_registrationId upsert in submitDecklist is the only writer, so
 // .unique() doubles as the one-list-per-registration invariant check.
 export async function decklistForRegistration(
   ctx: QueryCtx,
@@ -85,74 +90,192 @@ export async function decklistForRegistration(
     .unique();
 }
 
-// The decklist surface for one registration: the stored list (null before a
-// submission) and the server's verdict on whether submitMyDecklist would
-// accept a (re)submission right now. Shared by the player and organizer
-// getters — getMyDecklist and getDecklistForRegistration — which differ only
-// in how they authorize their way to the registration.
-export async function getDecklist(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-  registration: Doc<"tournamentRegistrations">,
-) {
-  return {
-    decklist: await decklistForRegistration(ctx, registration._id),
-    submissionOpen: decklistSubmissionOpen(tournament, registration),
-  };
-}
+type Registration = Doc<"tournamentRegistrations">;
+type Tournament = Doc<"tournaments">;
 
-// Whether this registration may submit (or replace) its decklist right now.
-// Open exactly while the tournament is in the "registration" lifecycle: round
-// 1 is paired in the same transaction that moves the tournament to
-// "in_progress" (see startTournament), and pre-start deck building for
-// limited formats — the player-meeting window — happens while the lifecycle
-// is still "registration", so one rule covers constructed and sealed/draft
-// alike. Enforced by submitMyDecklist and reported to the client by
-// getMyDecklist (the registrationDropEffect pattern), so the editor's
-// enabled state never re-derives the rule.
-export function decklistSubmissionOpen(
-  tournament: Doc<"tournaments">,
-  registration: Doc<"tournamentRegistrations">,
-): boolean {
+function activeEntry(registration: Registration) {
   return (
-    tournament.decklistRequired &&
-    tournament.lifecycle === "registration" &&
     registration.entryStatus === "confirmed" &&
     registration.participationStatus === "active"
   );
 }
 
-// Creates or wholly replaces the player's decklist for the tournament, with
-// the roster's denormalized copy and the decklist_submitted audit event in
-// the same write — first submissions and resubmissions alike, told apart by
-// isUpdate. The submitMyDecklist endpoint resolves the caller and their
-// registration and hands them over.
+// Round-one rewind restores registration but never moves an absolute cutoff.
+// Queries take a clock for display only. Writes always use transaction time.
+function submissionOpen(
+  tournament: Tournament,
+  registration: Registration,
+  now: number,
+) {
+  return (
+    tournament.decklistRequired &&
+    tournament.lifecycle === "registration" &&
+    (tournament.decklistDeadline === undefined ||
+      now < tournament.decklistDeadline) &&
+    activeEntry(registration) &&
+    !registration.decklistException
+  );
+}
+
+function staffEditable(tournament: Tournament, registration: Registration) {
+  return (
+    tournament.decklistRequired &&
+    activeEntry(registration) &&
+    (tournament.lifecycle === "registration" ||
+      tournament.lifecycle === "in_progress")
+  );
+}
+
+export async function getDecklist(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  registration: Registration,
+  now: number,
+) {
+  return {
+    registrationId: registration._id,
+    decklist: await decklistForRegistration(ctx, registration._id),
+    revision: registration.decklistRevision ?? 0,
+    exception: registration.decklistException,
+    deadline: tournament.decklistDeadline,
+    submissionOpen: submissionOpen(tournament, registration, now),
+  };
+}
+
+function originalForRegistration(
+  ctx: QueryCtx,
+  registrationId: Registration["_id"],
+) {
+  return ctx.db
+    .query("tournamentDecklistOriginals")
+    .withIndex("by_registrationId", (q) =>
+      q.eq("registrationId", registrationId),
+    )
+    .unique();
+}
+
+export async function inspectDecklist(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  registration: Registration,
+  now: number,
+) {
+  const participant = await requireParticipant(ctx, registration.participantId);
+  const view = await getDecklist(ctx, tournament, registration, now);
+  return {
+    ...view,
+    original: view.decklist?.corrected
+      ? await originalForRegistration(ctx, registration._id)
+      : null,
+    submissionOpen: view.submissionOpen && participant.userId !== undefined,
+    staffEditable: staffEditable(tournament, registration),
+    isGuest: participant.userId === undefined,
+    playerName: registrationOrganizerLabel(registration),
+  };
+}
+
+// The active field is capacity-bounded. Read its roster stamps so the queue
+// spans every registration page without loading any card data.
+export async function missingDecklists(ctx: QueryCtx, tournament: Tournament) {
+  if (!tournament.decklistRequired) return [];
+  const field = await activeRegistrations(ctx, tournament._id);
+  return field
+    .filter((row) => !row.decklistId && !row.decklistException)
+    .map((row) => ({
+      registrationId: row._id,
+      playerName: registrationOrganizerLabel(row),
+    }));
+}
+
+function requireRevision(registration: Registration, expectedRevision: number) {
+  if ((registration.decklistRevision ?? 0) !== expectedRevision) {
+    throw userError(
+      "Decklist changed. Reopen it to review the latest version.",
+    );
+  }
+}
+
+type EntryAccess = {
+  tournament: Tournament;
+  registration: Registration;
+  user: Doc<"users">;
+};
+
+export async function setDecklistException(
+  ctx: MutationCtx,
+  { tournament, registration, user }: EntryAccess,
+  args: {
+    exception: NonNullable<Registration["decklistException"]> | null;
+    expectedRevision: number;
+  },
+) {
+  if (!staffEditable(tournament, registration) || registration.decklistId) {
+    throw userError(
+      "Only active entries without a list can have a decklist exception",
+    );
+  }
+  requireRevision(registration, args.expectedRevision);
+  const previous = registration.decklistException;
+  const exception = args.exception ?? previous;
+  if (!exception) throw userError("No decklist exception to remove");
+  if (previous && args.exception) {
+    throw userError("Remove the existing exception before recording another");
+  }
+  if (
+    args.exception === "guest" &&
+    (await requireParticipant(ctx, registration.participantId)).userId
+  ) {
+    throw userError("Only a guest can receive a guest exception");
+  }
+  await ctx.db.patch(registration._id, {
+    decklistException: args.exception ?? undefined,
+    decklistRevision: args.expectedRevision + 1,
+    updatedAt: Date.now(),
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "decklist_exception",
+      player: auditPlayerRef(registration),
+      exception,
+      removed: args.exception === null,
+    },
+  });
+}
+
+// Staff may correct a submitted list during play. They cannot create one
+// after the cutoff or silently replace a newer player submission.
 export async function submitDecklist(
   ctx: MutationCtx,
-  {
-    tournament,
-    registration,
-    user,
-  }: {
-    tournament: Doc<"tournaments">;
-    registration: Doc<"tournamentRegistrations">;
-    user: Doc<"users">;
-  },
+  { tournament, registration, user }: EntryAccess,
   args: {
+    expectedRevision: number;
     deckName?: string;
     maindeck: DecklistCardEntry[];
     sideboard: DecklistCardEntry[];
     rawText?: string;
   },
+  correction?: { reason: string },
 ): Promise<Id<"tournamentDecklists">> {
-  // Checked separately from the open/closed gate below so an event that
-  // never collects decklists doesn't report itself as merely "closed".
   if (!tournament.decklistRequired) {
     throw userError("This tournament does not collect decklists");
   }
-  if (!decklistSubmissionOpen(tournament, registration)) {
+  const correctionReason = correction?.reason.trim();
+  if (correction) {
+    if (!staffEditable(tournament, registration) || !registration.decklistId) {
+      throw userError(
+        "Only submitted lists for active players can be corrected",
+      );
+    }
+    if (!correctionReason || correctionReason.length > 250) {
+      throw userError("Enter a correction reason of up to 250 characters");
+    }
+  } else if (!submissionOpen(tournament, registration, Date.now())) {
     throw userError("Decklist submission is closed for this tournament");
   }
+  requireRevision(registration, args.expectedRevision);
 
   const maindeck = normalizeBoard("Maindeck", args.maindeck);
   if (maindeck.length === 0) {
@@ -169,7 +292,34 @@ export async function submitDecklist(
   }
 
   const existing = await decklistForRegistration(ctx, registration._id);
+  // Preserve the player's statement through successive staff edits. A new
+  // player submission supersedes it under the normal replacement policy.
+  if (correction && !existing) throw userError("No submitted list to correct");
+  if (existing && correction && !existing.corrected) {
+    const {
+      tournamentId,
+      registrationId,
+      deckName,
+      maindeck,
+      sideboard,
+      rawText,
+      updatedAt,
+    } = existing;
+    await ctx.db.insert("tournamentDecklistOriginals", {
+      tournamentId,
+      registrationId,
+      deckName,
+      maindeck,
+      sideboard,
+      rawText,
+      updatedAt,
+    });
+  } else if (existing?.corrected && !correction) {
+    const original = await originalForRegistration(ctx, registration._id);
+    if (original) await ctx.db.delete(original._id);
+  }
   const decklist = {
+    corrected: correction ? (true as const) : undefined,
     tournamentId: tournament._id,
     registrationId: registration._id,
     deckName,
@@ -193,15 +343,17 @@ export async function submitDecklist(
   // resubmission that dropped the name clears the copy too.
   await ctx.db.patch(registration._id, {
     decklistId,
+    decklistRevision: args.expectedRevision + 1,
     deckName,
     updatedAt: decklist.updatedAt,
   });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
-    actorRole: "player",
+    actorRole: correction ? "organizer" : "player",
     event: {
       type: "decklist_submitted",
+      correctionReason,
       player: auditPlayerRef(registration),
       maindeckCardCount: boardCardCount(maindeck),
       sideboardCardCount: boardCardCount(sideboard),
@@ -209,4 +361,50 @@ export async function submitDecklist(
     },
   });
   return decklistId;
+}
+
+export async function decklistSettingsPatch(
+  ctx: MutationCtx,
+  tournament: Tournament,
+  user: Doc<"users">,
+  args: { decklistRequired?: boolean; decklistDeadline?: number | null },
+) {
+  // Independent of the advertised start time (e.g. a limited event's
+  // player meeting). Actual start still closes submissions.
+  if (args.decklistDeadline !== undefined && args.decklistDeadline !== null) {
+    if (!(args.decklistRequired ?? tournament.decklistRequired)) {
+      throw userError("Enable decklist collection before setting a deadline");
+    }
+    const deadline = args.decklistDeadline;
+    if (
+      !Number.isFinite(new Date(deadline).getTime()) ||
+      deadline % 60_000 !== 0
+    ) {
+      throw userError("Enter a valid decklist deadline to the minute");
+    }
+  }
+  const enabled = args.decklistRequired ?? tournament.decklistRequired;
+  const decklistDeadline = !enabled
+    ? undefined
+    : args.decklistDeadline === undefined
+      ? tournament.decklistDeadline
+      : (args.decklistDeadline ?? undefined);
+  if (
+    enabled === tournament.decklistRequired &&
+    decklistDeadline === tournament.decklistDeadline
+  )
+    return {};
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "decklist_settings_changed",
+      wasEnabled: tournament.decklistRequired,
+      enabled,
+      previous: tournament.decklistDeadline ?? null,
+      deadline: decklistDeadline ?? null,
+    },
+  });
+  return { decklistRequired: enabled, decklistDeadline };
 }

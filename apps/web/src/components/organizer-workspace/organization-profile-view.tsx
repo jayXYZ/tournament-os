@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useMutation } from 'convex/react'
+import { Link } from '@tanstack/react-router'
+import { useMutation, useQuery } from 'convex/react'
 import { Archive, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -43,6 +44,10 @@ export function OrganizationProfileView() {
     : false
   const organizationId = organization?._id ?? null
 
+  const archiveBlocker = useQuery(
+    api.organizations.getArchiveBlocker,
+    mayManageProfile && organizationId ? { organizationId } : 'skip',
+  )
   const profileAction = useBusyAction()
   const imageAction = useBusyAction()
   const archiveAction = useBusyAction()
@@ -226,8 +231,30 @@ export function OrganizationProfileView() {
           <section className="flex flex-col gap-4">
             <SectionHeader
               title="Archive organization"
-              description="Archive hides this workspace without deleting historical data."
+              description="Finish or cancel all tournaments and conventions, including drafts, and settle payments first. Archive hides the workspace and keeps its history. A late payment or dispute can reopen it."
             />
+            {archiveBlocker ? (
+              <p className="text-sm">
+                {archiveBlocker.message}{' '}
+                {archiveBlocker.kind === 'tournament' ? (
+                  <Link
+                    className="underline"
+                    to="/admin/tournaments/$tournamentId/settings"
+                    params={{ tournamentId: archiveBlocker.publicCode }}
+                  >
+                    Open {archiveBlocker.name} settings
+                  </Link>
+                ) : (
+                  <Link
+                    className="underline"
+                    to="/admin/conventions/$conventionId/settings"
+                    params={{ conventionId: archiveBlocker.publicCode }}
+                  >
+                    Open {archiveBlocker.name} settings
+                  </Link>
+                )}
+              </p>
+            ) : null}
             <form onSubmit={handleArchiveOrganization}>
               <FieldGroup>
                 <Field>

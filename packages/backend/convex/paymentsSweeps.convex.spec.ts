@@ -288,6 +288,14 @@ test("cancelling a paid tournament refunds everyone, including a repeat-dropper'
   await t
     .withIdentity(organizerIdentity)
     .mutation(api.tournaments.lifecycle.cancelTournament, { tournamentId });
+  const archive = () =>
+    t
+      .withIdentity(organizerIdentity)
+      .mutation(api.organizations.archiveOrganization, {
+        organizationId,
+        confirmationName: "Test Org",
+      });
+  await expect(archive()).rejects.toThrow("Payments for “Sweep Cup”");
   await drainScheduler(t);
 
   // The open checkout closed and its session expired, and the direct row it
@@ -314,6 +322,7 @@ test("cancelling a paid tournament refunds everyone, including a repeat-dropper'
     status: "succeeded",
   });
   expect((await orderById(t, repeatOrderId)).status).toBe("refunded");
+  await archive();
 });
 
 test("the cancel sweep counts refunds already in flight instead of double-refunding", async () => {

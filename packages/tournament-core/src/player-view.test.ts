@@ -104,6 +104,21 @@ test("between rounds copy sends the final round to standings", () => {
   });
 });
 
+test("a player who missed the cut can see why they have no match", () => {
+  expect(
+    describeCurrentMatch(
+      currentMatch({
+        kind: "no_match",
+        myRegistrationStatus: "eliminated",
+        round,
+      }),
+    ),
+  ).toMatchObject({
+    kind: "status",
+    body: "You have been eliminated. Standings show cuts only after pairings are published.",
+  });
+});
+
 test("a dropped player sees dropped copy, never a promise of pairings", () => {
   expect(
     describeCurrentMatch(
