@@ -3,11 +3,19 @@ import type { ReactNode, Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CurrentMatchAction } from "@paper-pairings/core";
-import { ReportResultScoreboard } from "./report-result-scoreboard";
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
+import {
+  ReportResultScoreboard,
+  useScoreEntry,
+  scoreKey,
+} from "./report-result-scoreboard";
 
 const report = vi.hoisted(() => vi.fn());
 const focus = vi.hoisted(() => vi.fn());
-vi.mock("convex/react", () => ({ useMutation: () => report }));
+vi.mock("@paper-pairings/core", async (original) => ({
+  ...(await original<typeof import("@paper-pairings/core")>()),
+  useReportResult: () => report,
+}));
 vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));
 
 // Map native gestures to DOM events. The real scoreboard, Button and shared
@@ -111,27 +119,39 @@ const action: CurrentMatchAction = {
   opponentName: "Lee",
 };
 const onReported = vi.fn();
-const onError = vi.fn();
+
 const intentional = "Submit intentional draw (0–0–3)";
 let root: ReturnType<typeof createRoot>;
 
-async function render(hidden = false, match = action) {
-  await act(() =>
-    root.render(
-      <div hidden={hidden}>
-        <ReportResultScoreboard
-          key={match.matchId}
-          action={match}
-          label="Round 1"
-          title="Table 1"
-          subtitle="vs Lee"
-          body={null}
-          onReported={onReported}
-          onError={onError}
-        />
-      </div>,
-    ),
+function Screen({
+  hidden,
+  match,
+}: {
+  hidden: boolean;
+  match: CurrentMatchAction;
+}) {
+  const entry = useScoreEntry();
+  return (
+    <div hidden={hidden}>
+      <ReportResultScoreboard
+        key={scoreKey(match)}
+        visible={!hidden}
+        entry={entry}
+        tournamentId={"event" as Id<"tournaments">}
+        registrationId={"reg" as Id<"tournamentRegistrations">}
+        action={match}
+        label="Round 1"
+        title="Table 1"
+        subtitle="vs Lee"
+        body={null}
+        onReported={onReported}
+      />
+    </div>
   );
+}
+
+async function render(hidden = false, match = action) {
+  await act(() => root.render(<Screen hidden={hidden} match={match} />));
 }
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -212,7 +232,7 @@ test("a mounted hidden scoreboard preserves played counts and retries require fr
   focus.mockClear();
   report.mockRejectedValueOnce(new Error("offline"));
   await press("Confirm 0–0–2");
-  expect(onError).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain("offline");
   await vi.waitFor(() =>
     expect(focus).toHaveBeenCalledWith(expect.any(HTMLButtonElement), "focus"),
   );

@@ -334,50 +334,65 @@ test("payout transfers entry fees minus the absorbed refund fees, greedily deduc
   expect(auditTypes).toContainEqual({ type: "payout_sent", netCents: 3906 });
 });
 
-test("payout blocks while refunds are pending and the owner can retry once they settle", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  const tournamentId = await seedPaidTournament(t, organizationId);
+test.each(["owner", "admin"] as const)(
+  "payout blocks while refunds are pending and the %s can retry once they settle",
+  async (role) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
 
-  const orderId = await payAsPlayer(t, tournamentId, 1);
-  await payAsPlayer(t, tournamentId, 2);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
+    const orderId = await payAsPlayer(t, tournamentId, 1);
+    await payAsPlayer(t, tournamentId, 2);
+    await t
+      .withIdentity(playerIdentity(1))
+      .mutation(api.tournaments.registrations.cancelMyRegistration, {
+        tournamentId,
+      });
+    // Deliberately do NOT drain the scheduler: the refund stays pending.
+    await markCompleted(t, tournamentId);
+    await t.mutation(internal.payments.payouts.startPayoutSweep, {
       tournamentId,
     });
-  // Deliberately do NOT drain the scheduler: the refund stays pending.
-  await markCompleted(t, tournamentId);
-  await t.mutation(internal.payments.payouts.startPayoutSweep, {
-    tournamentId,
-  });
-  expect(await payoutDoc(t, tournamentId)).toMatchObject({
-    status: "blocked",
-    error: "Refunds are still settling",
-  });
+    expect(await payoutDoc(t, tournamentId)).toMatchObject({
+      status: "blocked",
+      error: "Refunds are still settling",
+    });
 
-  // Settle the refund, then retry as the owner.
-  const refund = await t.run(async (ctx) =>
-    (
-      await ctx.db
-        .query("paymentRefunds")
-        .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
-        .take(2)
-    ).at(0),
-  );
-  await t.action(internal.payments.refunds.executeRefund, {
-    refundId: refund!._id,
-  });
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
-  await drainScheduler(t);
+    const owner = t.withIdentity(organizerIdentity);
+    const admin = t.withIdentity(playerIdentity(3));
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId,
+      role: "admin",
+      email: playerIdentity(3).email,
+    });
+    await admin.mutation(api.users.upsertMe, {});
+    const manager = role === "owner" ? owner : admin;
+    expect(
+      await manager.query(api.payments.payouts.getTournamentPayout, {
+        tournamentId,
+      }),
+    ).toMatchObject({ status: "blocked" });
 
-  expect(await payoutDoc(t, tournamentId)).toMatchObject({
-    status: "completed",
-    netCents: 2000 - 94,
-  });
-});
+    const refund = await t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query("paymentRefunds")
+          .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
+          .take(2)
+      ).at(0),
+    );
+    await t.action(internal.payments.refunds.executeRefund, {
+      refundId: refund!._id,
+    });
+    await manager.action(api.payments.payouts.retryPayout, { tournamentId });
+    await drainScheduler(t);
+
+    expect(await payoutDoc(t, tournamentId)).toMatchObject({
+      status: "completed",
+      netCents: 2000 - 94,
+    });
+  },
+);
 
 test("a refund that exhausted its retries blocks the payout with a specific reason until Stripe's record settles it", async () => {
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});

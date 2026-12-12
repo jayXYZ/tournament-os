@@ -11,6 +11,10 @@ import type { BestOf } from '@paper-pairings/shared/match-structure'
 
 const save = vi.hoisted(() => vi.fn())
 const pairings = vi.hoisted(() => vi.fn())
+vi.mock(import('@paper-pairings/core'), async (original) => ({
+  ...(await original()),
+  useReportResult: () => save,
+}))
 vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
 vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -56,6 +60,9 @@ function player(bestOf: BestOf = 3, allowDraws = true, id = matchId) {
   return (
     <ReportResultDialog
       open
+      tournamentId={'event' as Id<'tournaments'>}
+      registrationId={'reg' as Id<'tournamentRegistrations'>}
+      onSubmitted={vi.fn()}
       matchId={id}
       bestOf={bestOf}
       allowDraws={allowDraws}

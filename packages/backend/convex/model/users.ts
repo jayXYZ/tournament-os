@@ -204,7 +204,9 @@ export async function signInCurrentUser(
   const identity = await requireIdentity(ctx);
   const { userId, claimedRegistrationIds } = await upsertUser(ctx, {
     tokenIdentifier: identity.tokenIdentifier,
-    email: identity.email,
+    // Never activate an invitation or claim a guest for an address the
+    // provider explicitly marks unverified.
+    email: identity.emailVerified === false ? undefined : identity.email,
     name: identity.name,
     avatarUrl: identity.pictureUrl,
   });
@@ -261,7 +263,10 @@ async function acceptPendingInvitations(
       )
       .unique();
 
-    if (existing?.status === "active") {
+    // An archived workspace preserves existing access to private history.
+    // Do not give a new invitee that access while managers cannot revoke it.
+    const organization = await ctx.db.get(invitation.organizationId);
+    if (organization?.status !== "active" || existing?.status === "active") {
       await ctx.db.patch(invitation._id, {
         status: "expired",
         updatedAt: args.now,

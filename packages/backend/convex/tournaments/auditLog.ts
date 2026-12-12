@@ -5,6 +5,7 @@ import {
 import { v } from "convex/values";
 
 import { query } from "../_generated/server";
+import { paymentActivityValidator, visibleAuditEvent } from "../model/auditLog";
 import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
 import { requireOrganizerAccess } from "../model/tournaments";
 import { project, storedDoc } from "../model/views";
@@ -29,9 +30,13 @@ export const listAuditEvents = query({
     tournamentId: v.id("tournaments"),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(auditRow),
+  returns: paginationResultValidator(
+    auditRow.omit("event").extend({
+      event: v.union(auditRow.fields.event, paymentActivityValidator),
+    }),
+  ),
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
+    const { membership } = await requireOrganizerAccess(ctx, args.tournamentId);
     // No maximumRowsRead: this walk is a plain index-equality prefix with no
     // post-index filter, so every row read is a row returned. A cap here
     // would buy no headroom — it would just equal numItems and trip on every
@@ -53,7 +58,10 @@ export const listAuditEvents = query({
       });
     return {
       ...result,
-      page: result.page.map((row) => project(auditRow, row)),
+      page: result.page.map((row) => ({
+        ...project(auditRow, row),
+        event: visibleAuditEvent(row.event, membership.role),
+      })),
     };
   },
 });

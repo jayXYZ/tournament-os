@@ -251,7 +251,10 @@ function ControllerReady({
                   'lg:gap-6',
                 )}
               >
-                <CurrentMatchCard currentMatch={currentMatch} />
+                <CurrentMatchCard
+                  tournamentId={typedTournamentId}
+                  currentMatch={currentMatch}
+                />
               </section>
             ) : null}
             {panelMounted('more') ? (

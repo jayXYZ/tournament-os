@@ -10,6 +10,7 @@ import {
 import { tournamentFormats } from "@paper-pairings/shared/tournament-creation-utils";
 
 export {
+  canArchiveOrganization,
   canInviteMembers,
   canManageOrganizationPayments,
   canManageOrganizationProfile,
@@ -168,10 +169,27 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("disqualified"),
 );
 
+export const attendanceTotalsValidator = v.object({
+  checkedIn: v.number(),
+  included: v.number(),
+  awaiting: v.number(),
+});
+
+const attendanceKindValidator = v.union(
+  v.literal("checked_in"),
+  v.literal("override"),
+);
+
+export const attendanceDecisionValidator = v.union(
+  v.object({ kind: v.literal("checked_in") }),
+  v.object({ kind: v.literal("override"), reason: v.string() }),
+);
+
 // One slice an organizer can narrow the Registrations tab to: an entry
 // status of the tournament's history, a participation status of its
 // confirmed entries (the effective status the roster shows for them —
-// @paper-pairings/shared effectiveRegistrationStatus), or the review queue.
+// @paper-pairings/shared effectiveRegistrationStatus), the review queue,
+// or active entrants without an attendance decision.
 // "pending" has no filter of its own: "awaiting_review" lists only the
 // applications the organizer has yet to decide (CONTEXT.md "Review Queue"),
 // while a pending row awaiting its payment (an approved or directly filed
@@ -181,6 +199,7 @@ export const tournamentParticipationStatusValidator = v.union(
 // post-scans. listRegistrationPage and searchRegistrations share this so a
 // filter and a search term always narrow the same rows.
 export const registrationFilterValidator = v.union(
+  v.literal("awaiting_check_in"),
   v.literal("awaiting_review"),
   v.literal("waitlisted"),
   v.literal("confirmed"),
@@ -390,7 +409,7 @@ export const paymentRefundReasonValidator = v.union(
 // moved), or needs_attention (the executor could not establish the
 // outcome, so whether Stripe created the refund is unknown: automation
 // stops, the row stays visible to the organizer, and only Stripe's record
-// — the owner's status check or the refund.updated webhook — settles it).
+// — the manual status check or the refund.updated webhook — settles it).
 export const paymentRefundStatusValidator = v.union(
   v.literal("pending"),
   v.literal("succeeded"),
@@ -404,7 +423,7 @@ export const paymentRefundStatusValidator = v.union(
 // sweep), sending (Stripe transfers in flight), completed, failed (a
 // transfer exhausted its retries), or blocked (the account is not
 // payouts-ready, refunds are still settling, sending kept being
-// interrupted, or a transfer's outcome could not be confirmed — the owner
+// interrupted, or a transfer's outcome could not be confirmed — an Owner or Admin
 // retries it).
 export const eventPayoutStatusValidator = v.union(
   v.literal("summing"),
@@ -604,6 +623,16 @@ export const tournamentAuditEventValidator = v.union(
     deadline: v.union(v.number(), v.null()),
   }),
   v.object({
+    type: v.literal("check_in_setting_changed"),
+    enabled: v.boolean(),
+  }),
+  v.object({
+    type: v.literal("attendance_changed"),
+    player: auditPlayerRefValidator,
+    previous: v.union(attendanceDecisionValidator, v.null()),
+    decision: v.union(attendanceDecisionValidator, v.null()),
+  }),
+  v.object({
     type: v.literal("decklist_exception"),
     player: auditPlayerRefValidator,
     exception: decklistExceptionValidator,
@@ -625,6 +654,7 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("registration_cancelled"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
   }),
   v.object({
@@ -648,6 +678,7 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("registration_rejected"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
     // What the rejection did: declined an application ("pending"/
     // "waitlisted"), removed a confirmed player and released their seat
@@ -667,6 +698,7 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("player_dropped"),
+    voidedAttendance: v.optional(attendanceKindValidator),
     player: auditPlayerRefValidator,
   }),
   v.object({

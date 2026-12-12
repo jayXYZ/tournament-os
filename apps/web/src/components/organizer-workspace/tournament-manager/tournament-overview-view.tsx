@@ -9,6 +9,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
 import { OverviewLedger } from './overview-ledger'
@@ -139,7 +140,10 @@ function OverviewBody({
       : null
 
   const activity = (
-    <RecentActivityCard tournamentId={tournamentId} publicCode={publicCode} />
+    <div className="flex flex-col gap-8">
+      <AttendanceOverview tournamentId={tournamentId} publicCode={publicCode} />
+      <RecentActivityCard tournamentId={tournamentId} publicCode={publicCode} />
+    </div>
   )
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[1.55fr_1fr]">

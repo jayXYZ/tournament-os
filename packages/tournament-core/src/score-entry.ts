@@ -10,6 +10,13 @@ export type GameScore = {
   gameDraws: number;
 };
 
+export type ScoreDraft = {
+  first: number;
+  second: number;
+  draws: number | null;
+  played: boolean;
+};
+
 // Each editor is keyed by match and structure. Only explicit counts
 // (including a saved zero) persist across win changes. Deriving suggestions
 // here keeps them out of the scoring rules.
@@ -18,10 +25,25 @@ export function useScoreEntry(
   allowDraws: boolean,
   saved?: GameScore,
 ) {
-  const [first, setFirst] = useState(saved?.first ?? 0);
-  const [second, setSecond] = useState(saved?.second ?? 0);
-  const [draws, setDraws] = useState<number | null>(saved?.gameDraws ?? null);
-  const [played, setPlayed] = useState(false);
+  const [draft, setDraft] = useState<ScoreDraft>({
+    first: saved?.first ?? 0,
+    second: saved?.second ?? 0,
+    draws: saved?.gameDraws ?? null,
+    played: false,
+  });
+  return useControlledScoreEntry(bestOf, allowDraws, draft, (change) =>
+    setDraft((current) => ({ ...current, ...change })),
+  );
+}
+
+// Native keeps the unfinished counts above the query retry boundary.
+// Confirmation belongs to the mounted editor and never survives a retry.
+export function useControlledScoreEntry(
+  bestOf: BestOf,
+  allowDraws: boolean,
+  { first, second, draws, played }: ScoreDraft,
+  update: (change: Partial<ScoreDraft>) => void,
+) {
   const [confirming, setConfirming] = useState(false);
   const winless = allowDraws && first === 0 && second === 0;
   const intentional = winless && !played && draws === null;
@@ -35,10 +57,10 @@ export function useScoreEntry(
       ? drawPrompt(score, intentional, split)
       : null;
 
-  function edit(setValue: (value: number) => void) {
+  function edit(field: "first" | "second" | "draws") {
     return (value: number) => {
       setConfirming(false);
-      setValue(value);
+      update({ [field]: value });
     };
   }
 
@@ -53,17 +75,16 @@ export function useScoreEntry(
         ? "Did a game end in a draw? We’ve suggested one. Choose zero if game three never started."
         : null,
     submitLabel: intentional ? "Submit intentional draw (0–0–3)" : null,
-    setFirst: edit(setFirst),
-    setSecond: edit(setSecond),
-    setDraws: edit(setDraws),
+    setFirst: edit("first"),
+    setSecond: edit("second"),
+    setDraws: edit("draws"),
     declineIntentional() {
       setConfirming(false);
-      setPlayed(true);
+      update({ played: true });
     },
     chooseIntentional() {
-      setPlayed(false);
       setConfirming(false);
-      setDraws(null);
+      update({ played: false, draws: null });
     },
     confirmation: confirming ? prompt : null,
     dismiss() {

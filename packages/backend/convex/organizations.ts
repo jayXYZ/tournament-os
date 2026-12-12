@@ -1,3 +1,7 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc } from "./_generated/dataModel";
@@ -9,11 +13,13 @@ import {
   getActiveMembership,
   requireActiveMembership,
   organizationArchiveBlocker,
+  requireArchivePermission,
   requireInvitePermission,
   requireProfilePermission,
 } from "./model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { userError } from "./model/errors";
+import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "./model/pagination";
 import { cleanListingName } from "./model/tournaments";
 import { ensureCurrentUser, userByEmail } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
@@ -109,38 +115,31 @@ export const getById = query({
 });
 
 export const listMembers = query({
-  args: { organizationId: v.id("organizations") },
-  returns: v.array(
-    membershipView.pick(
-      "_id",
-      "_creationTime",
-      "organizationId",
-      "userId",
-      "email",
-      "role",
-      "status",
-    ),
+  args: {
+    organizationId: v.id("organizations"),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(
+    membershipView.pick("_id", "email", "role", "status"),
   ),
   handler: async (ctx, args) => {
-    await requireActiveMembership(ctx, args.organizationId);
+    await requireInvitePermission(ctx, args.organizationId);
+    requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
     const memberships = await ctx.db
       .query("organizationMemberships")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", args.organizationId),
       )
-      .take(512);
+      .paginate(args.paginationOpts);
 
     // Active members can change their address after joining. Display the same
     // current address that inviteMember checks, without following former
     // members to new contact details.
-    return await mapAsyncInBatches(
-      memberships,
+    const page = await mapAsyncInBatches(
+      memberships.page,
       DATABASE_IO_BATCH_SIZE,
       async (membership) => ({
         _id: membership._id,
-        _creationTime: membership._creationTime,
-        organizationId: membership.organizationId,
-        userId: membership.userId,
         email:
           membership.status === "active"
             ? (await ctx.db.get(membership.userId))?.email
@@ -149,32 +148,39 @@ export const listMembers = query({
         status: membership.status,
       }),
     );
+    return { ...memberships, page };
   },
 });
 
 const invitationView = storedDoc("organizationInvitations").pick(
   "_id",
-  "_creationTime",
-  "organizationId",
   "email",
   "role",
   "status",
-  "invitedBy",
-  "updatedAt",
 );
 
 export const listInvitations = query({
-  args: { organizationId: v.id("organizations") },
-  returns: v.array(invitationView),
+  args: {
+    organizationId: v.id("organizations"),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(invitationView),
   handler: async (ctx, args) => {
-    await requireActiveMembership(ctx, args.organizationId);
+    await requireInvitePermission(ctx, args.organizationId);
+    requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
     const invitations = await ctx.db
       .query("organizationInvitations")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", args.organizationId),
       )
-      .take(512);
-    return invitations.map((invitation) => project(invitationView, invitation));
+      .order("desc")
+      .paginate(args.paginationOpts);
+    return {
+      ...invitations,
+      page: invitations.page.map((invitation) =>
+        project(invitationView, invitation),
+      ),
+    };
   },
 });
 
@@ -383,7 +389,7 @@ export const getArchiveBlocker = query({
     }),
   ),
   handler: async (ctx, args) => {
-    await requireProfilePermission(ctx, args.organizationId);
+    await requireArchivePermission(ctx, args.organizationId);
     return await organizationArchiveBlocker(ctx, args.organizationId);
   },
 });
@@ -395,7 +401,7 @@ export const archiveOrganization = mutation({
   },
   returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
-    const { organization } = await requireProfilePermission(
+    const { organization } = await requireArchivePermission(
       ctx,
       args.organizationId,
     );

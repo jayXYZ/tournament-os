@@ -3,6 +3,7 @@ import { describeCurrentMatch } from '@paper-pairings/core'
 import { Hourglass, Swords } from 'lucide-react'
 
 import { ReportResultDialog } from './report-result-dialog'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type {
   CurrentMatchDescription,
   MyCurrentMatch,
@@ -30,7 +31,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 // file owns only the web styling and the report dialog wiring.
 export function CurrentMatchCard({
   currentMatch,
+  tournamentId,
 }: {
+  tournamentId: Id<'tournaments'>
   currentMatch: MyCurrentMatch | undefined
 }) {
   const description = describeCurrentMatch(currentMatch)
@@ -49,15 +52,27 @@ export function CurrentMatchCard({
     )
   }
 
-  return <DescriptionCard description={description} />
+  return currentMatch ? (
+    <DescriptionCard
+      key={description.action?.matchId}
+      tournamentId={tournamentId}
+      registrationId={currentMatch.myRegistrationId}
+      description={description}
+    />
+  ) : null
 }
 
 function DescriptionCard({
   description,
+  tournamentId,
+  registrationId,
 }: {
+  tournamentId: Id<'tournaments'>
+  registrationId: Id<'tournamentRegistrations'>
   description: Extract<CurrentMatchDescription, { kind: 'card' }>
 }) {
   const [reporting, setReporting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const { action } = description
 
   return (
@@ -92,17 +107,25 @@ function DescriptionCard({
         ) : null}
         {action ? (
           <>
-            <Button type="button" size="lg" onClick={() => setReporting(true)}>
-              Report result
+            <Button
+              type="button"
+              size="lg"
+              disabled={submitted}
+              onClick={() => setReporting(true)}
+            >
+              {submitted ? 'Result submitted' : 'Report result'}
             </Button>
             {reporting ? (
               <ReportResultDialog
+                tournamentId={tournamentId}
+                registrationId={registrationId}
                 matchId={action.matchId}
                 bestOf={action.bestOf}
                 allowDraws={action.allowDraws}
                 opponentName={action.opponentName}
                 open={reporting}
                 onOpenChange={setReporting}
+                onSubmitted={() => setSubmitted(true)}
               />
             ) : null}
           </>

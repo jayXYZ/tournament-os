@@ -37,7 +37,9 @@ export function ConventionAdminView() {
     <section className="flex flex-col gap-4">
       <WorkspacePageHeader
         title="Conventions"
-        actions={<CreateConventionDialog />}
+        actions={
+          <CreateConventionDialog key={selectedOrganization.organization._id} />
+        }
       />
 
       <ConventionTable variant="manage" items={items} />

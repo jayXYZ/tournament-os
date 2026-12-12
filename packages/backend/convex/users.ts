@@ -83,6 +83,7 @@ export const hasUnclaimedGuest = query({
   returns: v.boolean(),
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
+    if (identity?.emailVerified === false) return false;
     const email = presentText(identity?.email);
     if (email === undefined) {
       return false;

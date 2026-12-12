@@ -30,12 +30,19 @@ const managedReads = new Set([
   "./tournaments/auditLog.ts:listAuditEvents",
   "./tournaments/lifecycle.ts:getManagedTournament",
   "./tournaments/lifecycle.ts:getTournamentSetup",
+  "./tournaments/registrations.ts:getAttendance",
   "./tournaments/registrations.ts:listRegistrationPage",
   "./tournaments/registrations.ts:searchRegistrations",
   "./tournaments/rounds.ts:getPairingsBoard",
   "./tournaments/rounds.ts:listRoundStandings",
 ]);
 const privateFields = new Set([
+  "attendance",
+  "attendanceRevision",
+  "attendanceAtStart",
+  "awaitingCheckIn",
+  "checkInEnabled",
+  "checkInLocked",
   "organizationId",
   "actorUserId",
   "displayName",
@@ -325,9 +332,11 @@ test("public profiles redact an email used as a guest name just like public matc
     api.tournaments.player.getMyMatchHistory,
     { tournamentId },
   );
+  const { resultKind, ...publicFields } = participantRow;
+  expect(resultKind).toBe("played");
   const futureRow = { ...participantRow, privateNotes: "player only" };
   expect(views.project(views.publicHistoryRow, futureRow)).toEqual(
-    participantRow,
+    publicFields,
   );
   const publicLog = await t.query(api.users.getPublicPlayerTournamentLog, {
     publicCode: String(me!.publicCode),

@@ -105,7 +105,8 @@ export function PairingsSettingsMenu({
               ? 'These pairings will be permanently removed and registration will reopen.'
               : `These pairings will be permanently removed so you can correct round ${board?.rewind.reopenedRoundNumber} and recalculate its standings.`}{' '}
             The round timer will stop. Tell players that updated pairings are
-            coming before generating them again.
+            coming before generating them again. Replace printed copies for any
+            affected rounds.
           </>
         }
         cancelLabel="Keep pairings"

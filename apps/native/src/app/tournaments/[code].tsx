@@ -1,6 +1,9 @@
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
+import { useAuth } from "@clerk/expo";
 import {
   describeCurrentMatch,
   myMatchTimeExtension,
+  reportAction,
   useMyCurrentMatch,
   usePlayerTournamentAccess,
 } from "@paper-pairings/core";
@@ -9,9 +12,12 @@ import type {
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
+  Pressable,
+  useWindowDimensions,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,21 +27,31 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
-import { ReportResultScoreboard } from "@/components/report-result-scoreboard";
+import {
+  ReportResultScoreboard,
+  scoreKey,
+  useScoreEntry,
+} from "@/components/report-result-scoreboard";
 import { RoundTimerPill } from "@/components/round-timer-pill";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
+import { RetryBoundary, ui } from "@/components/player/controls";
+import { Standings, History, useDropReview } from "@/components/player/results";
+import { Deck } from "@/components/player/deck";
 
-// The match page: the viewer's current match — the report scoreboard while
-// it is live, the result card once it lands. The Figma "Player / App bar"
-// (event name + round timer) and the tab bar are still to come as custom
-// chrome; until then the native stack header carries only the event name
-// (see components/round-timer-pill.tsx for why the timer is not in it), the
-// round timer heads the page content, and standings stay off this page.
 export default function TournamentScreen() {
+  const { userId } = useAuth();
+  return (
+    <RetryBoundary key={userId}>
+      <EventScreen />
+    </RetryBoundary>
+  );
+}
+
+function EventScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   // The shared access ladder needs the app's own auth signal; Convex
   // readiness alone cannot distinguish "signed out" from "token still
@@ -52,9 +68,7 @@ export default function TournamentScreen() {
       ? undefined
       : access.event.tournament.name;
   useEffect(() => {
-    if (tournamentName) {
-      navigation.setOptions({ title: tournamentName });
-    }
+    navigation.setOptions({ title: tournamentName ?? "Tournament" });
   }, [navigation, tournamentName]);
 
   if (access.state === "loading") {
@@ -112,36 +126,188 @@ export default function TournamentScreen() {
     );
   }
 
-  return <TournamentContent event={access.event} />;
+  return (
+    <TournamentContent
+      key={access.registration._id}
+      hasDeckRecord={!!access.registration.decklistRevision}
+      registrationId={access.registration._id}
+      event={access.event}
+    />
+  );
 }
 
 // Mounted only in the `ready` access state, so the player subscriptions
 // exist only while the viewer holds a confirmed registration — the player
 // queries reject anything less (the server's requireRegisteredPlayer).
-function TournamentContent({ event }: { event: PlayerTournamentEvent }) {
-  const current = useMyCurrentMatch(event.tournament._id);
-  const { toast, show, dismiss } = useToast();
+type Tab = "Match" | "Standings" | "History" | "Deck";
+
+function TournamentContent({
+  hasDeckRecord,
+  event,
+  registrationId,
+}: {
+  hasDeckRecord: boolean;
+  event: PlayerTournamentEvent;
+  registrationId: Id<"tournamentRegistrations">;
+}) {
+  const tournamentId = event.tournament._id;
+  // Query retries and tab changes may unmount the action surfaces. Keep
+  // drafts and in-flight decisions until this registration is replaced.
+  const entry = useScoreEntry();
+  const dropReview = useDropReview();
+  const [tab, setTab] = useState<Tab>("Match");
+  const [visitedDeck, setVisitedDeck] = useState(false);
+  const { fontScale, width } = useWindowDimensions();
+  const collects = event.tournament.decklistRequired;
+  const tabs: Tab[] = ["Match", "Standings", "History"];
+  if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* The player's own clock: the round timer, shifted by their
-            match's time extension when staff granted one. Renders nothing
-            while no timer is set, or until the match view has loaded — the
-            round's own clock would otherwise show for a moment to a player
-            whose match is extended. */}
-        <RoundTimerPill
-          timer={current === undefined ? null : event.tournament.roundTimer}
-          extension={myMatchTimeExtension(current)}
-        />
-        <CurrentMatch
-          current={current}
-          onReported={() => show("Result reported.")}
-          onReportError={(message) => show(message, "destructive")}
-        />
-      </ScrollView>
-      <Toast toast={toast} onDismiss={dismiss} />
+    <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
+      <View
+        accessibilityRole="tablist"
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          paddingHorizontal: 8,
+          gap: 4,
+        }}
+      >
+        {tabs.map((name) => (
+          <Pressable
+            key={name}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === name }}
+            onPress={() => {
+              Keyboard.dismiss();
+              if (name === "Deck") setVisitedDeck(true);
+              setTab(name);
+            }}
+            style={[
+              ui.button,
+              {
+                paddingHorizontal: 3,
+                flexGrow: 1,
+                flexBasis: width / fontScale < 375 ? "45%" : 0,
+              },
+              tab === name && ui.selected,
+            ]}
+          >
+            <Text style={[ui.buttonText, tab === name && ui.selectedText]}>
+              {name}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <View
+        style={tab === "Match" || tab === "History" ? ui.fill : styles.hidden}
+      >
+        <RetryBoundary>
+          <Play
+            entry={entry}
+            dropReview={dropReview}
+            event={event}
+            registrationId={registrationId}
+            tab={tab}
+          />
+        </RetryBoundary>
+      </View>
+      {tab === "Standings" && (
+        <RetryBoundary>
+          <Standings tournamentId={tournamentId} />
+        </RetryBoundary>
+      )}
+      {visitedDeck && (
+        <View style={tab === "Deck" ? ui.fill : styles.hidden}>
+          <Deck
+            tournamentId={tournamentId}
+            registrationId={registrationId}
+            collects={collects}
+          />
+        </View>
+      )}
     </SafeAreaView>
+  );
+}
+
+function Play({
+  entry,
+  dropReview,
+  event,
+  registrationId,
+  tab,
+}: {
+  event: PlayerTournamentEvent;
+  registrationId: Id<"tournamentRegistrations">;
+  tab: Tab;
+  entry: ReturnType<typeof useScoreEntry>;
+  dropReview: ReturnType<typeof useDropReview>;
+}) {
+  const tournamentId = event.tournament._id;
+  const current = useMyCurrentMatch(tournamentId);
+  const { toast, show, dismiss } = useToast();
+  const [score, setScore] = entry;
+  const [review, setReview] = dropReview;
+  useEffect(() => {
+    if (!current) return;
+    const action = reportAction(current);
+    if (score && (!action || score.key !== scoreKey(action))) {
+      setScore(null);
+    }
+    if (
+      review &&
+      review.status !== "refused" &&
+      review.token !== current.dropToken
+    ) {
+      setReview(
+        current.myRegistrationStatus === "dropped"
+          ? null
+          : {
+              status: "refused",
+              message:
+                "Your event changed. Review your current status before dropping.",
+            },
+      );
+    }
+  }, [current, score, setScore, review, setReview]);
+  if (current && current.myRegistrationId !== registrationId) return null;
+  return (
+    <>
+      <View style={tab === "Match" ? ui.fill : styles.hidden}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <RoundTimerPill
+            timer={current === undefined ? null : event.tournament.roundTimer}
+            extension={myMatchTimeExtension(current)}
+          />
+          {current?.myRegistrationStatus === "dropped" && (
+            <Text style={ui.muted}>You dropped from this event.</Text>
+          )}
+          {review?.status === "pending" || review?.status === "submitted" ? (
+            <Text accessibilityLiveRegion="polite" style={ui.muted}>
+              Dropping from event…
+            </Text>
+          ) : (
+            <CurrentMatch
+              entry={entry}
+              visible={tab === "Match"}
+              current={current}
+              tournamentId={tournamentId}
+              registrationId={registrationId}
+              onReported={() => show("Result reported.")}
+            />
+          )}
+        </ScrollView>
+        <Toast toast={toast} onDismiss={dismiss} />
+      </View>
+      {tab === "History" && (
+        <History
+          reporting={!!score?.busy}
+          dropReview={dropReview}
+          tournamentId={tournamentId}
+          current={current}
+        />
+      )}
+    </>
   );
 }
 
@@ -153,13 +319,19 @@ function TournamentContent({ event }: { event: PlayerTournamentEvent }) {
 // the result lands the query flips to completed and the card returns with
 // the scoreline and its provenance badge.
 function CurrentMatch({
+  entry,
+  visible,
   current,
+  tournamentId,
+  registrationId,
   onReported,
-  onReportError,
 }: {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+  entry: ReturnType<typeof useScoreEntry>;
+  visible: boolean;
   current: ReturnType<typeof useMyCurrentMatch>;
   onReported: () => void;
-  onReportError: (message: string) => void;
 }) {
   const description = describeCurrentMatch(current);
 
@@ -176,14 +348,17 @@ function CurrentMatch({
       // scoreboard: stepper counts entered for one match must never be
       // submitted against another, or past a new best-of ceiling.
       <ReportResultScoreboard
-        key={`${action.matchId}:${action.bestOf}`}
+        key={scoreKey(action)}
+        entry={entry}
+        visible={visible}
         action={action}
+        tournamentId={tournamentId}
+        registrationId={registrationId}
         label={description.label}
         title={description.title}
         subtitle={description.subtitle}
         body={description.body}
         onReported={onReported}
-        onError={onReportError}
       />
     );
   }
@@ -233,6 +408,7 @@ function DescriptionCard({
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
   content: { padding: 20, gap: 12 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center" },
@@ -265,6 +441,7 @@ const styles = StyleSheet.create({
   cardSubtitle: { color: palette.mutedForeground, fontSize: 16 },
   resultRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,

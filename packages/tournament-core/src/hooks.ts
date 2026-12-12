@@ -160,14 +160,6 @@ export function useMyBadgeRefundFlag(conventionId: Id<"conventions"> | null) {
   );
 }
 
-export function useReportResult() {
-  return useMutation(api.tournaments.player.reportMyMatchResult);
-}
-
-export function useDropSelf() {
-  return useMutation(api.tournaments.player.dropSelf);
-}
-
 export function useRegisterSelf() {
   return useMutation(api.tournaments.registrations.registerSelf);
 }

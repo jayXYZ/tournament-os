@@ -1,10 +1,12 @@
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   describeResultPreview,
   mutationErrorMessage,
   useReportResult,
-  useScoreEntry,
+  useControlledScoreEntry,
+  type ScoreDraft,
+  type CurrentMatchAction,
 } from "@paper-pairings/core";
-import type { CurrentMatchAction } from "@paper-pairings/core";
 import {
   MAX_GAME_DRAWS,
   maxGameWinsGiven,
@@ -29,18 +31,42 @@ import { HoldButton } from "@/components/hold-button";
 import { useNumeralFont } from "@/lib/typography";
 import { palette } from "@/lib/palette";
 
-// The score stays local to this match. Draws are reviewed in a controlled
-// dialog so a new pairing can dismiss it along with the old draft.
+// The route owns this state above the match subscription's retry boundary.
+// Only an authoritative change of match or structure invalidates an entry.
+export function scoreKey(action: CurrentMatchAction) {
+  return `${action.matchId}:${action.bestOf}:${action.allowDraws}`;
+}
+
+function emptyScore(key: string) {
+  return {
+    key,
+    draft: { first: 0, second: 0, draws: null, played: false } as ScoreDraft,
+    busy: false,
+    errorMessage: "",
+  };
+}
+
+export function useScoreEntry() {
+  return useState<ReturnType<typeof emptyScore> | null>(null);
+}
+
 export function ReportResultScoreboard({
   action,
+  entry: routeEntry,
+  visible,
+  tournamentId,
+  registrationId,
   label,
   title,
   subtitle,
   body,
   onReported,
-  onError,
 }: {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+  visible: boolean;
   action: CurrentMatchAction;
+  entry: ReturnType<typeof useScoreEntry>;
   /** The presenter's card eyebrow, e.g. "Round 2" or "Round 2 · Final round". */
   label: string;
   /** The presenter's card title, e.g. "Table 4". */
@@ -50,11 +76,27 @@ export function ReportResultScoreboard({
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
   onReported: () => void;
-  onError: (message: string) => void;
 }) {
   const { matchId, bestOf, allowDraws, opponentName } = action;
-  const reportResult = useReportResult();
-  const entry = useScoreEntry(bestOf, allowDraws);
+  const reportResult = useReportResult({ tournamentId, registrationId });
+  const [saved, setScore] = routeEntry;
+  const key = scoreKey(action);
+  const score = saved?.key === key ? saved : emptyScore(key);
+  const { busy, errorMessage } = score;
+  const entry = useControlledScoreEntry(
+    bestOf,
+    allowDraws,
+    score.draft,
+    (change) => {
+      setScore((active) => {
+        const latest = active?.key === key ? active : score;
+        if (latest.busy) return latest;
+        const draft = { ...latest.draft, ...change };
+        if (draft.first > maxGameWinsGiven(bestOf, draft.second)) return latest;
+        return { ...latest, draft, errorMessage: "" };
+      });
+    },
+  );
   const {
     first: myGameWins,
     second: opponentGameWins,
@@ -67,7 +109,6 @@ export function ReportResultScoreboard({
   const drawCount = useRef<View>(null);
   const awaitingIOSDismissal = useRef(false);
   const focusAfterClose = useRef<"draws" | "submit" | null>(null);
-  const [busy, setBusy] = useState(false);
 
   function restoreFocus() {
     const target = focusAfterClose.current;
@@ -88,8 +129,9 @@ export function ReportResultScoreboard({
   }
 
   async function submit() {
-    if (busy || entry.error) return;
-    setBusy(true);
+    if (!visible || busy || entry.error) return;
+    const attempt = { ...score, busy: true, errorMessage: "" };
+    setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
       onReported();
@@ -98,9 +140,14 @@ export function ReportResultScoreboard({
         focusAfterClose.current = "submit";
         if (!awaitingIOSDismissal.current) restoreFocus();
       }
-      onError(mutationErrorMessage(error, "Could not report the result."));
-    } finally {
-      setBusy(false);
+      const message = mutationErrorMessage(
+        error,
+        "Could not report the result.",
+      );
+      setScore((active) =>
+        active === attempt ? { ...score, errorMessage: message } : active,
+      );
+      if (myGameWins !== opponentGameWins) throw error;
     }
   }
 
@@ -193,12 +240,20 @@ export function ReportResultScoreboard({
         >
           {preview}
         </Text>
+        {!!errorMessage && (
+          <Text
+            accessibilityRole="alert"
+            style={{ color: palette.destructive }}
+          >
+            {errorMessage}
+          </Text>
+        )}
         {myGameWins === opponentGameWins ? (
           <Button
             ref={drawSubmit}
             label={entry.submitLabel ?? "Submit result"}
             busy={busy}
-            disabled={entry.error !== null}
+            disabled={!visible || entry.error !== null}
             onPress={() => entry.request(submit)}
             onLongPress={() => entry.request(submit)}
           />
@@ -207,14 +262,14 @@ export function ReportResultScoreboard({
             key={entry.scoreline}
             label="Hold to submit result"
             accessibilityDescription={preview}
-            disabled={busy || entry.error !== null}
+            disabled={!visible || busy || entry.error !== null}
             onConfirm={submit}
           />
         )}
       </View>
       <Modal
         transparent
-        visible={entry.confirmation !== null}
+        visible={visible && entry.confirmation !== null}
         onRequestClose={dismiss}
         onShow={() => {
           awaitingIOSDismissal.current = Platform.OS === "ios";

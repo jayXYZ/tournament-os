@@ -8,9 +8,16 @@ tests that pin it are `paymentsRefunds.convex.spec.ts`.
 The recovery implementation is merged through PR #40. This document describes
 its code contract and operator procedure; it is not a record of a deployment
 drill. The 2026-10-04 payment sandbox exercise predates this recovery work.
-Verify parked and processing refunds, webhook reconciliation, and owner
+Verify parked and processing refunds, webhook reconciliation, and manual
 status checks against the release candidate, then record the target and
 result in [delivery status](delivery-status.md).
+
+## Who can recover a payment
+
+The event organization’s Owner or an Admin can review unresolved refunds,
+check their status and retry a blocked or failed payout from event settings.
+Staff can trigger automatic refunds by removing an entrant or cancelling an
+event. They should contact an Owner or Admin for manual recovery.
 
 ## The contract
 
@@ -63,7 +70,7 @@ Its lifecycle is `pending` → `succeeded` | `failed` | `needs_attention`.
     may arrive in any order: a `refund.created` for a refund still
     processing that lands after the update that settled the row writes
     nothing, and a redelivered event is a no-op by event id;
-  - the owner's **Check refund status** button on the payout card
+  - the **Check refund status** button on the payout card
     (`checkRefundStatus`), which lists the charge's refunds and takes the
     one stamped with the row id. Checks are metered per caller
     (`checkRefundStatus` in [rate-limiting.md](./rate-limiting.md)); a
@@ -94,7 +101,7 @@ Its lifecycle is `pending` → `succeeded` | `failed` | `needs_attention`.
 - **Every unsettled row is reachable from the card.** The payout card keeps
   two lists, the parked rows and the processing rows, and pages each on its
   own (`listRefundsNeedingAttention`, one status per page request), so a
-  mass stall never hides a later row behind rows the owner cannot settle:
+  mass stall never hides a later row behind rows that cannot yet settle:
   a processing refund queued after a hundred parked ones is on the first
   page of its own list. Pending rows the executor has not sent yet are on
   neither list; they are the executor's and its guard's.
@@ -179,7 +186,7 @@ paid, and `failed` would pay the order out on top of it.
    out; the player's claim is a support matter outside this system).
 
 Refunds Stripe reports as `processing` need no operator action; they settle
-by webhook, and they stay on the payout card so the owner can check them at
+by webhook, and they stay on the payout card so an Owner or Admin can check them at
 any time.
 
 ## Webhook subscription

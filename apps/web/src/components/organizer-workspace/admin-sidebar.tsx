@@ -8,7 +8,9 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
+import { canInviteMembers } from '@paper-pairings/shared/organizer-utils'
 import { AdminBreadcrumb, viewFromPathname } from './admin-breadcrumb'
+import { useOrganization } from './organization-context'
 import { OrganizationSwitcher } from './organization-switcher'
 import { useAppAuth } from '@/lib/use-app-auth'
 
@@ -63,6 +65,10 @@ const views = [
  */
 export function AdminSidebar() {
   const view = viewFromPathname(useLocation().pathname)
+  const { selectedOrganization } = useOrganization()
+  const mayInvite =
+    selectedOrganization &&
+    canInviteMembers(selectedOrganization.membership.role)
 
   return (
     <Sidebar collapsible="icon">
@@ -88,20 +94,22 @@ export function AdminSidebar() {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {views.map((item) => (
-                <SidebarMenuItem key={item.view}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={view === item.view}
-                    tooltip={item.label}
-                  >
-                    <Link to={item.to}>
-                      <item.icon />
-                      <span>{item.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {views
+                .filter((item) => item.view !== 'staff' || mayInvite)
+                .map((item) => (
+                  <SidebarMenuItem key={item.view}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={view === item.view}
+                      tooltip={item.label}
+                    >
+                      <Link to={item.to}>
+                        <item.icon />
+                        <span>{item.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

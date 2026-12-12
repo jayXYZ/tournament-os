@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   describeDropConfirmation,
@@ -212,6 +213,8 @@ function DropCard({
   currentMatch: MyCurrentMatch | undefined
 }) {
   const dropSelf = useDropSelf()
+  const [reviewToken, setReviewToken] = useState<string>()
+  const [submittedToken, setSubmittedToken] = useState<string>()
 
   if (currentMatch?.myRegistrationStatus === 'dropped') {
     return (
@@ -235,7 +238,8 @@ function DropCard({
     )
   }
 
-  if (currentMatch?.myRegistrationStatus !== 'active') {
+  const expectedDropToken = currentMatch?.dropToken
+  if (!expectedDropToken) {
     return null
   }
 
@@ -245,10 +249,23 @@ function DropCard({
         title="Drop from tournament"
         description="Dropping removes you from future rounds immediately. Your finished matches still count for opponents' tiebreakers."
       />
+      {reviewToken && reviewToken !== expectedDropToken && (
+        <p role="alert" className="text-sm text-muted-foreground">
+          Your event changed. Review your current status before dropping.
+        </p>
+      )}
       <div>
         <ConfirmActionDialog
+          key={expectedDropToken}
+          onOpenChange={(open) =>
+            setReviewToken(open ? expectedDropToken : undefined)
+          }
           trigger={
-            <Button type="button" variant="destructive">
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={submittedToken === expectedDropToken}
+            >
               Drop from tournament
             </Button>
           }
@@ -259,7 +276,8 @@ function DropCard({
           actionLabel="Drop"
           failureMessage="Could not drop from the tournament."
           onConfirm={async () => {
-            await dropSelf({ tournamentId })
+            await dropSelf({ tournamentId, expectedDropToken })
+            setSubmittedToken(expectedDropToken)
             toast.success('You have dropped from the tournament.')
           }}
         />

@@ -1,0 +1,244 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, test, vi } from 'vitest'
+import { getFunctionName } from 'convex/server'
+import { RegistrationsView } from './registrations-view'
+import { AttendanceControl, AttendanceSummary } from './attendance'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+
+const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+const loadMore = vi.hoisted(() => vi.fn())
+vi.mock('convex/react', () => ({
+  useMutation: () => mutate,
+  usePaginatedQuery: () => ({ status: 'CanLoadMore', results: [], loadMore }),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
+    getFunctionName(ref).endsWith('getAttendance')
+      ? {
+          frozenAtStart: false,
+          checkInEnabled: true,
+          canRecord: true,
+          canConfigure: true,
+          checkedIn: 100,
+          included: 0,
+          awaiting: 2,
+        }
+      : undefined,
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+const tournamentId = 'event' as Id<'tournaments'>
+const registration = {
+  _id: 'abcd1234seat',
+  tournamentId,
+  attendanceRevision: 4,
+} as Doc<'tournamentRegistrations'>
+let root: ReturnType<typeof createRoot>
+async function mount(element: React.ReactElement) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  await act(() => root.render(element))
+}
+afterEach(async () => {
+  await act(() => root.unmount())
+  document.body.innerHTML = ''
+  document.documentElement.classList.remove('dark')
+  mutate.mockClear()
+  vi.unstubAllGlobals()
+})
+
+function button(label: string, scope: HTMLElement = document.body) {
+  const found = Array.from(scope.querySelectorAll('button')).find(
+    (item) => item.textContent.trim() === label,
+  )
+  if (!found) throw new Error(label)
+  return found
+}
+
+test.each(['light', 'dark'])(
+  'confirm one tagged guest and require an override reason in %s mode',
+  async (theme) => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    await mount(
+      <AttendanceControl registration={registration} name="Sam" editable />,
+    )
+    const trigger = button('Check in')
+    expect(trigger.getAttribute('aria-label')).toContain('Sam #abcd1234')
+    trigger.focus()
+    await act(() => trigger.click())
+    const dialog = document.querySelector<HTMLElement>('[role=dialog]')!
+    expect(dialog.textContent).toContain('Sam #abcd1234')
+    const input = dialog.querySelector('input')!
+    expect(document.activeElement).toBe(button('Check in', dialog))
+    const include = button('Include without check-in', dialog)
+    expect(include.disabled).toBe(true)
+    await act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, '  Traffic  ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(() => include.click())
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({
+      tournamentId,
+      registrationId: registration._id,
+      expectedRevision: 4,
+      decision: { kind: 'override', reason: 'Traffic' },
+    })
+  },
+)
+
+test('Escape cancels the dialog, and undo submits the observed revision', async () => {
+  await mount(
+    <AttendanceControl
+      registration={{ ...registration, attendance: { kind: 'checked_in' } }}
+      name="Sam"
+      editable
+    />,
+  )
+  const trigger = button('Undo check-in')
+  await act(() => trigger.click())
+  await act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+  })
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(mutate).not.toHaveBeenCalled()
+  await act(() => trigger.click())
+  await act(() =>
+    button(
+      'Undo check-in',
+      document.querySelector<HTMLElement>('[role=dialog]')!,
+    ).click(),
+  )
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({
+    tournamentId,
+    registrationId: registration._id,
+    expectedRevision: 4,
+    decision: null,
+  })
+})
+
+test('announces all three totals and confirms disabling saved decisions', async () => {
+  await mount(
+    <AttendanceSummary
+      tournamentId={tournamentId}
+      summary={{
+        frozenAtStart: false,
+        checkInEnabled: true,
+        canConfigure: true,
+        canRecord: true,
+        checkedIn: 16,
+        included: 1,
+        awaiting: 0,
+      }}
+    />,
+  )
+  const totals = document.querySelector('[role=status]')!.textContent
+  expect(totals).toContain('16 checked in')
+  expect(totals).toContain('1 included by override')
+  expect(totals).toContain('0 awaiting check-in')
+  await act(() => button('Turn off check-in').click())
+  expect(mutate).not.toHaveBeenCalled()
+  await act(() =>
+    button(
+      'Turn off check-in',
+      document.querySelector<HTMLElement>('[role=alertdialog]')!,
+    ).click(),
+  )
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({
+    tournamentId,
+    enabled: false,
+    confirmDisable: true,
+  })
+})
+
+test('an empty live page advances, and the count clears an unrelated search', async () => {
+  const setFilter = vi.fn()
+  await mount(
+    <RegistrationsView
+      tournamentId={tournamentId}
+      filter="awaiting_check_in"
+      setFilter={setFilter}
+    />,
+  )
+  expect(loadMore).toHaveBeenCalledExactlyOnceWith(100)
+  expect(document.body.textContent).toContain('Loading registrations')
+  expect(document.body.textContent).not.toContain(
+    'No players awaiting check-in',
+  )
+  const search = document.querySelector<HTMLInputElement>('input[type=search]')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(search, 'Sam')
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(search.value).toBe('Sam')
+  await act(() => button('2 awaiting check-in').click())
+  expect(setFilter).toHaveBeenCalledWith('awaiting_check_in')
+  expect(search.value).toBe('')
+})
+
+test('a reactive decision change returns focus to the same registration', async () => {
+  await mount(
+    <AttendanceControl
+      key={4}
+      registration={registration}
+      name="Sam"
+      editable
+    />,
+  )
+  await act(() => button('Check in').click())
+  await act(() =>
+    root.render(
+      <AttendanceControl
+        key={5}
+        registration={{
+          ...registration,
+          attendanceRevision: 5,
+          attendance: { kind: 'checked_in' },
+        }}
+        name="Sam"
+        editable
+      />,
+    ),
+  )
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(button('Undo check-in')),
+  )
+})
+
+test('off-mode shows the setting without suggesting outstanding work', async () => {
+  const summary = {
+    frozenAtStart: false,
+    checkInEnabled: false,
+    canRecord: false,
+    canConfigure: true,
+    checkedIn: 0,
+    included: 0,
+    awaiting: 17,
+  }
+  await mount(
+    <AttendanceSummary tournamentId={tournamentId} summary={summary} />,
+  )
+  expect(button('Enable check-in')).toBeDefined()
+  expect(document.body.textContent).not.toContain('awaiting check-in')
+  await act(() =>
+    root.render(
+      <AttendanceSummary
+        tournamentId={tournamentId}
+        summary={{ ...summary, canConfigure: false }}
+      />,
+    ),
+  )
+  expect(document.body.textContent).toBe('')
+})

@@ -16,6 +16,7 @@ import {
   rawSeed,
   seedOrganizer,
   seedTournamentWithPlayers,
+  reviewAndDrop,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -148,9 +149,7 @@ test("registration changes and drops are audited with the acting side", async ()
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await t
-    .withIdentity(playerIdentity(2))
-    .mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(t.withIdentity(playerIdentity(2)), tournamentId);
 
   const events = await auditEvents(t, tournamentId);
   expect(

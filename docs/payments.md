@@ -35,6 +35,18 @@ configuration, not completed dashboard work. Native free/approval joining
 with a web payment handoff exists only on `feat/qr-codes`; an integrated
 native Checkout return/cancel flow is still planned.
 
+## Organization permissions
+
+Owners and Admins can connect and manage Stripe, open the dashboard,
+review payouts and refunds, check refund status and retry settlement.
+These permissions follow the organization that owns each event, even
+when a different workspace is selected in the sidebar.
+
+Staff can see whether fees are available and set entry and ticket prices.
+All three roles can remove entrants and cancel events. The same automatic
+refund policy applies to every role. Only the Owner can archive the
+organization, after all events close and payments settle.
+
 ## Architecture
 
 - **Connected accounts** — each organization onboards a Stripe **Accounts v2**
@@ -45,7 +57,7 @@ native Checkout return/cancel flow is still planned.
   deliberately unsupported. Capability status is snapshotted on the
   onboarding return route, on manual refresh, and whenever Stripe pushes a
   connected-account event (see Webhooks); money movement never trusts the
-  snapshot — the payout re-checks the live capability first. Organizers
+  snapshot — the payout re-checks the live capability first. Owners and Admins
   reach their Express Dashboard (balance, upcoming payouts, bank account)
   through single-use login links minted in-app (`createDashboardLink`),
   the access path Stripe prescribes for `dashboard: "express"`.
@@ -112,7 +124,7 @@ native Checkout return/cancel flow is still planned.
   If Stripe confirms the transfer, any dispute during or after
   dispatch stays on the order and support handles clawback. Blocked
   payouts and failed transfers surface on the event's settings page
-  with an owner-only retry. See **Payout sending and recovery** below.
+  with a retry for Owners and Admins. See **Payout sending and recovery** below.
   The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
   `model/payments.ts` `firstUnsettledRefundStatus`: a `pending` refund
@@ -129,7 +141,7 @@ native Checkout return/cancel flow is still planned.
   recorded by the batch itself. Either way the claimed rows become failed
   attempts with `outcomeUnknown` set and the chain resumes a minute later,
   until `MAX_SEND_INTERRUPTIONS` interruptions in a row block the payout
-  with the last diagnostic, which the owner's retry accepts. The sender uses
+  with the last diagnostic, which a manual retry accepts. The sender uses
   `transfer:<row id>:<amount in cents>` as the idempotency key and stamps
   `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
   is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six
@@ -140,7 +152,7 @@ native Checkout return/cancel flow is still planned.
   outcome is known. After the window every unknown outcome also requires
   a lookup by transfer group and stamp (`findTransferForRow`). A matching
   transfer settles the row as sent. Any other result
-  parks it in `needs_attention` and blocks the payout. An owner retry looks
+  parks it in `needs_attention` and blocks the payout. A manual retry looks
   a parked row up again; nothing re-creates it. A row whose every request
   was definitively refused (`stripe/errors.ts`) created nothing and may
   still be sent after the window. To clear a parked row the operator
@@ -149,7 +161,7 @@ native Checkout return/cancel flow is still planned.
   `outcomeUnknown` to false in the Convex dashboard and retry the payout.
   Confirm absence and clear the flag only while the payout is blocked
   or failed. A prior retry may already have requeued that transfer before
-  losing account capability. The owner retry requeues failed and parked
+  losing account capability. A manual retry requeues failed and parked
   rows, then checks the entire queue in pages of 64. It excludes disputed
   orders whose transfers are confirmed absent and returns their deductions
   before any row can send. Uncertain outcomes keep their amounts and
@@ -171,7 +183,7 @@ native Checkout return/cancel flow is still planned.
   row in `needs_attention` with its diagnostic and a `refund_stalled` audit
   line. A parked row blocks the payout and the event's deletion and is
   settled only from Stripe's record: the refund webhooks (`refund.created`,
-  `refund.updated`, `refund.failed`), or the owner's **Check refund status**
+  `refund.updated`, `refund.failed`), or the **Check refund status**
   (`checkRefundStatus`, which looks up the refund stamped with the row on
   the charge and applies its status through the executor's own result
   write; metered per caller, see

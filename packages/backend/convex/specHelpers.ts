@@ -405,3 +405,17 @@ export async function currentRound(
     return round;
   });
 }
+
+export async function reviewAndDrop(
+  player: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  tournamentId: Id<"tournaments">,
+) {
+  const review = await player.query(api.tournaments.player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  if (!review.dropToken) throw new Error("Self-drop unavailable");
+  return player.mutation(api.tournaments.player.dropSelf, {
+    tournamentId,
+    expectedDropToken: review.dropToken,
+  });
+}

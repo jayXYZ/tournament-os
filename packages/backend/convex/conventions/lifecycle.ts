@@ -8,7 +8,7 @@ import {
   query,
   type QueryCtx,
 } from "../_generated/server";
-import { requireActiveMembership } from "../model/access";
+import { canOpenWorkspace, requireActiveMembership } from "../model/access";
 import { logConventionAuditEvent } from "../model/auditLog";
 import {
   conventionSearch,
@@ -143,21 +143,16 @@ export const getPublicConvention = query({
   },
 });
 
-// Resolves a public code to the convention an organizer manages; null for
-// malformed or unknown codes, throws without organizer access.
+// Unknown and inaccessible codes both close the managed route.
 export const getManagedConvention = query({
   args: { publicCode: v.string() },
   returns: v.union(v.null(), v.object({ convention: managedConvention })),
   handler: async (ctx, args) => {
     const found = await conventionByPublicCode(ctx, args.publicCode);
-    if (!found) {
+    if (!found || !(await canOpenWorkspace(ctx, found.organizationId))) {
       return null;
     }
-    const { convention } = await requireConventionOrganizerAccess(
-      ctx,
-      found._id,
-    );
-    return { convention: project(managedConvention, convention) };
+    return { convention: project(managedConvention, found) };
   },
 });
 

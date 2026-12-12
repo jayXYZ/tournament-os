@@ -73,7 +73,9 @@ export function TournamentAdminView({
     <section className="flex flex-col gap-4">
       <WorkspacePageHeader
         title="Tournaments"
-        actions={<CreateTournamentDialog />}
+        actions={
+          <CreateTournamentDialog key={selectedOrganization.organization._id} />
+        }
       />
       <TournamentTable
         variant="manage"

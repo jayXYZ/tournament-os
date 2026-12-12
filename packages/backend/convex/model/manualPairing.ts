@@ -63,6 +63,17 @@ export async function requireEditablePairings(
   return phase;
 }
 
+// Let the organizer board flag superseded paper without subscribing to
+// every match of every round previously printed in this workspace.
+async function markPairingsEdited(
+  ctx: MutationCtx,
+  round: Doc<"tournamentRounds">,
+) {
+  await ctx.db.patch(round._id, {
+    pairingRevision: (round.pairingRevision ?? 0) + 1,
+  });
+}
+
 // Deletes one pairing — match, pairing rows, and result revisions — freeing
 // its players for manual re-pairing. Automatic results are deleted with it
 // (same rule as Rewind, model/tournaments.ts roundHasRecordedResult): a
@@ -95,6 +106,7 @@ export async function breakPairing(
   await deleteResultRevisionsForMatch(ctx, match._id);
   await ctx.db.delete(match._id);
 
+  await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -153,6 +165,7 @@ export async function pairPlayersManually(
     tableNumber,
     now: Date.now(),
   });
+  await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -198,6 +211,7 @@ export async function assignByeManually(
     registration,
     now: Date.now(),
   });
+  await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,

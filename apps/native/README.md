@@ -74,15 +74,15 @@ src/
                          #   <UserButton> + the player's active tournaments when in
     tournaments/[code].tsx # The event page, keyed by the tournament's public
                            #   code (shared core hooks): the join panel until
-                           #   the viewer holds a seat, then the report
-                           #   scoreboard while their match is reportable and
-                           #   the result card after
+                           #   the viewer holds a seat, then Match, Standings, History
+                           #   and Deck (for events collecting lists)
     join/[code].tsx        # /join/<code> from a scanned QR, shared link, or
                            #   typed code: resolves either code kind and shows
                            #   the join panel
     dev/[action].tsx       # __DEV__-only session links for test runs
                            #   (see "Headless sign-in for test runs")
   components/
+    player/              # Standings, history, drop confirmation and deck editing
     report-result-scoreboard.tsx # Game-win counts stepped by tapping the
                                  #   upper/lower half of each numeral, draws
                                  #   with confirmation, hold to submit wins
@@ -195,11 +195,44 @@ covered; they need an emulator or physical devices. Results are recorded in
 
 ## Delivery and next steps
 
-Result reporting is implemented in the match scoreboard and merged through
-PR #31. There is no opponent confirmation step. Dropping has a shared hook
-(`useDropSelf`) but still needs a native control. The custom app/tab bars,
-standings, match history, and decklists remain open in
-[roadmap section 8](../../TODO.md#8-event-day-outputs-and-client-parity).
+The event opens on Match. Standings shows the last released completed
+round. History includes unreported matches and the drop action. Deck appears
+for events collecting lists. Drafts live in memory for this registration
+until the screen closes or access changes.
+
+### Registered player rehearsal
+
+Run `pnpm --filter @paper-pairings/native test` for isolated route tests
+with mocked providers and React Native Web primitives. On an isolated dev
+setup meeting the Maestro prerequisites above, run
+`pnpm --filter @paper-pairings/native e2e:ios 02-approval.yaml 22-deck.yaml 23-held-drop.yaml`.
+The last two flows use fresh events to avoid changing the join fixtures.
+
+For each platform, repeat at large text and with VoiceOver or TalkBack.
+Check focus after adding/removing a card, modal dismissal and tab changes,
+quantity labels, keyboard dismissal by dragging or switching tabs, rotation,
+and safe-area clearance for the last action. Also rehearse the following
+with an organizer and the same account on web.
+
+1. Approve the pending application, seat a meeting, then publish a round
+   with an extension. Enter a partial score and switch tabs. Verify the same
+   counts and adjusted clock on return. Rewind and re-pair. Check for a fresh
+   score, then report a draw, correct it and compare both result views.
+2. Hold a cut and compare standings and history before and after release.
+   Check a bye and final results. On fresh entries, drop between rounds,
+   after reporting and mid-match. Replace a held pairing under an open
+   dialog, then double-tap a fresh confirmation. Check one audit transition.
+3. Disconnect after sending a list. Reconnect and compare the saved boards.
+   Correct the list on web, change the deadline and swap accounts mid-edit.
+   Check the draft survives refusals but never reaches another registration.
+   With F4 integrated, repeat with enforcement on, invalid cards, a settings
+   change and unavailable card data. With F6 integrated, repeat the partial
+   score and navigation cases including its no-game choice.
+
+| Platform | F5 device result                            | Accessibility, keyboard, focus and safe areas |
+| -------- | ------------------------------------------- | --------------------------------------------- |
+| iOS      | Unexercised. Simulator discovery timed out. | Unverified                                    |
+| Android  | Unexercised. SDK unavailable.               | Unverified                                    |
 
 Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)

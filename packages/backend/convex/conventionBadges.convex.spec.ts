@@ -333,6 +333,10 @@ test("the badge gate blocks self-registration for a gated child event and lifts 
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     },
   );
+  await organizer.mutation(api.tournaments.registrations.setCheckInEnabled, {
+    tournamentId,
+    enabled: true,
+  });
   await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
   });
@@ -357,6 +361,16 @@ test("the badge gate blocks self-registration for a gated child event and lifts 
     { tournamentId },
   );
   expect(registration?.entryStatus).toBe("confirmed");
+  // Admission with a badge never establishes arrival at the child event.
+  expect(
+    await organizer.query(api.tournaments.registrations.getAttendance, {
+      tournamentId,
+    }),
+  ).toMatchObject({
+    checkedIn: 0,
+    included: 0,
+    awaiting: 1,
+  });
 });
 
 test("the badge gate is an admission gate only: cancelling the badge keeps child registrations, and ungated children never check", async () => {

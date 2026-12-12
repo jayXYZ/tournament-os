@@ -521,9 +521,7 @@ export async function requireEventPaymentsSettled(
 
   if ((await firstUnsettledRefundStatus(ctx, owner)) === "needs_attention") {
     throw userError(
-      `This ${ref.kind} has a refund that needs attention — check its ` +
-        "status from the payout section of the settings page (or resolve " +
-        "it with the platform operator) before deleting",
+      `This ${ref.kind} has a refund that needs attention. An owner or admin can check its status in payout settings or contact the platform operator before deleting.`,
     );
   }
   if (
@@ -531,7 +529,7 @@ export async function requireEventPaymentsSettled(
     ref.event.lifecycle === "cancelled"
   ) {
     throw userError(
-      `Check refunds and payouts in this ${ref.kind}'s settings and let payments settle before deleting.`,
+      `Please let payments settle before deleting this ${ref.kind}. An owner or admin can review refunds and payouts in event settings.`,
     );
   }
   throw userError(

@@ -71,6 +71,8 @@ function describeEvent(row: ConventionAuditRow): string {
       return `A ${formatCents(event.amountCents)} refund to ${player} could not be confirmed and needs attention`
     case 'refund_failed':
       return `A ${formatCents(event.amountCents)} refund to ${player} failed`
+    case 'payment_activity':
+      return 'Payment activity · Details available to owners and admins'
     case 'payout_sent':
       return `Badge fees paid out: ${formatCents(event.netCents)}`
     case 'payout_failed':

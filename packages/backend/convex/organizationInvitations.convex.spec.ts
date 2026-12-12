@@ -38,9 +38,13 @@ async function invitationsOf(
   t: TestConvex<typeof schema>,
   organizationId: Id<"organizations">,
 ) {
-  return await t
+  const { page } = await t
     .withIdentity(organizerIdentity)
-    .query(api.organizations.listInvitations, { organizationId });
+    .query(api.organizations.listInvitations, {
+      organizationId,
+      paginationOpts: { numItems: 100, cursor: null },
+    });
+  return page;
 }
 
 async function expectRefusal(call: Promise<unknown>, message: string) {
@@ -339,7 +343,7 @@ test.each(["owner", "new holder"])(
   "a reassigned address is available as soon as the %s signs in",
   async (first) => {
     const t = createConvexTest();
-    const { organizationId, userId } = await seedOrganizer(t);
+    const { organizationId } = await seedOrganizer(t);
     const owner = t.withIdentity({
       ...organizerIdentity,
       email: "new-owner-address@example.test",
@@ -355,16 +359,17 @@ test.each(["owner", "new holder"])(
       email: organizerIdentity.email,
       role: "staff",
     });
-    const holderId = await holder.mutation(api.users.upsertMe, {});
+    await holder.mutation(api.users.upsertMe, {});
     await owner.mutation(api.users.upsertMe, {});
-    const members = await owner.query(api.organizations.listMembers, {
+    const { page: members } = await owner.query(api.organizations.listMembers, {
       organizationId,
+      paginationOpts: { numItems: 10, cursor: null },
     });
-    expect(members.find((member) => member.userId === userId)).toMatchObject({
+    expect(members.find((member) => member.role === "owner")).toMatchObject({
       email: "new-owner-address@example.test",
       role: "owner",
     });
-    expect(members.find((member) => member.userId === holderId)).toMatchObject({
+    expect(members.find((member) => member.role === "staff")).toMatchObject({
       email: organizerIdentity.email,
       role: "staff",
     });
@@ -385,7 +390,7 @@ test("pending staff invitations require the invited sign-in, and revocation prev
   const owner = t.withIdentity(organizerIdentity);
   const admin = t.withIdentity(playerIdentity(1));
   const staff = t.withIdentity(playerIdentity(2));
-  await owner.mutation(api.organizations.inviteMember, {
+  const first = await owner.mutation(api.organizations.inviteMember, {
     organizationId,
     role: "admin",
     email: playerIdentity(1).email,
@@ -403,18 +408,21 @@ test("pending staff invitations require the invited sign-in, and revocation prev
     .mutation(api.users.upsertMe, {});
   expect(await membershipOf(t, organizationId, otherId)).toBeNull();
   expect(await invitationsOf(t, organizationId)).toMatchObject([
-    { status: "accepted" },
-    { status: "pending" },
+    { _id: pending.invitationId, status: "pending" },
+    { _id: first.invitationId, status: "accepted" },
   ]);
   await admin.mutation(api.organizations.revokeInvitation, pending);
   const staffId = await staff.mutation(api.users.upsertMe, {});
   expect(await membershipOf(t, organizationId, staffId)).toBeNull();
-  await admin.mutation(api.organizations.inviteMember, invite);
+  const replacement = await admin.mutation(
+    api.organizations.inviteMember,
+    invite,
+  );
   await staff.mutation(api.users.upsertMe, {});
   expect(await invitationsOf(t, organizationId)).toMatchObject([
-    { status: "accepted" },
-    { status: "revoked" },
-    { status: "accepted" },
+    { _id: replacement.invitationId, status: "accepted" },
+    { _id: pending.invitationId, status: "revoked" },
+    { _id: first.invitationId, status: "accepted" },
   ]);
   expect(await membershipOf(t, organizationId, staffId)).toMatchObject({
     role: "staff",

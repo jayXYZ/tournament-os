@@ -157,6 +157,8 @@ export function PaidEventFeeCard({
 
             {paymentSettings !== undefined && !payoutsReady && !locked ? (
               <StripeOnboardingNotice
+                organizationId={paidEvent.organizationId}
+                canManage={paymentSettings.canManage}
                 hasConnection={Boolean(paymentSettings.connection)}
                 chargingPhrase={copy.feePhrase}
               />
