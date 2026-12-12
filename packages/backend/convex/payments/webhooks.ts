@@ -264,9 +264,9 @@ async function closeUnpaidSession(
 // payout enumeration never transfers a disputed charge, and a transfer row
 // the payout already wrote for it is excluded before it can be sent
 // (excludeOrderFromPayout here, or the send action's per-row claim when a
-// send may be dispatching it). A transfer already sent or in flight is the
-// boundary: everything further (evidence, reversal, post-payout clawback) is
-// a support workflow.
+// send may be dispatching it). The sender rechecks the order if an
+// in-flight request is refused. Uncertain outcomes require reconciliation.
+// Support handles evidence and reversal of confirmed transfers.
 export const handleDisputeCreated = internalMutation({
   args: {
     stripeEventId: v.string(),

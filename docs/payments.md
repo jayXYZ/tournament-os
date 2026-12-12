@@ -99,20 +99,21 @@ native Checkout return/cancel flow is still planned.
   to derive completion from); the two settle independently even when the
   tournament is a child of the convention. An order disputed after the
   sweep wrote its transfer row is excluded before money moves: by the
-  dispute webhook when no send is running, otherwise by the send action's
-  per-row claim (`claimTransferForDispatch`), the last check before each
-  Stripe transfer. Exclusion drops the entry from the totals and returns
-  the row's absorbed-fee share to the pending deduction, which the next
-  unpaid row can absorb, including a row Stripe definitively refused.
+  dispute webhook when safe, otherwise by the per-row claim
+  (`claimTransferForDispatch`) immediately before the Stripe call.
+  A definitive refusal also checks for a mid-call dispute. Whichever
+  arrives last, the refusal or the dispute, returns the fee immediately
+  if no earlier attempt has an uncertain outcome. Exclusion drops the
+  entry from the totals. The next eligible row can absorb the returned
+  fee, including a row Stripe definitively refused.
   The persisted amount only decreases, so the row ID and amount identify
   each request. An uncertain transfer retains its amount and key. A
   dispute or pending deduction blocks its replay until reconciliation.
-  A dispute after a row's claim (in flight) or
-  after it is `sent` is post-payout: recorded on the order, with clawback
-  left to support. Blocked payouts (refunds
-  settling, account not payouts-ready) and failed transfers surface on the
-  event's settings page with an owner-only retry. Sending is described under
-  **Payout sending and recovery** below. The unsettled-refund
+  If Stripe confirms the transfer, any dispute during or after
+  dispatch stays on the order and support handles clawback. Blocked
+  payouts and failed transfers surface on the event's settings page
+  with an owner-only retry. See **Payout sending and recovery** below.
+  The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
   `model/payments.ts` `firstUnsettledRefundStatus`: a `pending` refund
   blocks with "still settling", a `needs_attention` one with a reason

@@ -187,15 +187,9 @@ async function excludeTransferRow(
   });
 }
 
-// An unknown outcome must be reconciled even after a dispute. Never zero
-// its amount or remove it from the payout before checking Stripe. A "sent"
-// row already moved the money (post-payout dispute, support workflow). A
-// "skipped" row never dispatches, so it is excluded at once. A queued or
-// failed row is excluded at once only while its payout is not "sending": a
-// sending payout's action may have claimed this very row already, so the
-// row is left to claimTransferForDispatch, which re-checks the order before
-// the transfer is created. No row yet means enumeration has not reached the
-// order, and it only enumerates paid orders.
+// This sender claims one row at a time. Only that row can be in flight.
+// Exclude other unpaid rows immediately so the next claim can absorb
+// their fees. An unknown outcome always requires reconciliation.
 export async function excludeOrderFromPayout(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
@@ -207,6 +201,7 @@ export async function excludeOrderFromPayout(
   if (
     !row ||
     row.status === "sent" ||
+    row.status === "sending" ||
     row.status === "excluded" ||
     row.outcomeUnknown
   ) {
@@ -215,12 +210,6 @@ export async function excludeOrderFromPayout(
   const reason = transferIneligibility(order);
   if (!reason) {
     return;
-  }
-  if (row.status !== "skipped") {
-    const payout = await ctx.db.get(row.payoutId);
-    if (payout?.status === "sending") {
-      return;
-    }
   }
   await excludeTransferRow(ctx, row, reason);
 }
@@ -736,6 +725,16 @@ export const recordTransferFailure = internalMutation({
     const row = await ctx.db.get(args.transferRowId);
     if (!row || row.status !== "sending") {
       return null;
+    }
+    // A dispute can commit after the claim but before Stripe refuses
+    // the request. Return the fee in this transaction so the next claim
+    // sees it. A refusal cannot settle an earlier unknown outcome.
+    if (args.definitive && !row.outcomeUnknown) {
+      const reason = transferIneligibility(await ctx.db.get(row.orderId));
+      if (reason) {
+        await excludeTransferRow(ctx, row, reason);
+        return null;
+      }
     }
     await ctx.db.patch(row._id, {
       status: "failed",
