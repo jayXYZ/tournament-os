@@ -115,7 +115,7 @@ export function ScoreSlipPlayers({
 
 // The result box. Empty and dashed until a result exists; then the scoreline
 // with its provenance, because the scoreline alone cannot say whether a
-// result was played, awarded, or reported by a player and not yet confirmed.
+// result was played, awarded, or reported by a player.
 // `pendingLabel` names the empty box: "Awaiting" while the round is live,
 // something else where no result will come (a cancelled event).
 export function ScoreSlipResult({

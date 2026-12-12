@@ -370,12 +370,10 @@ test("a drop with nothing to concede gets the plain confirmation", () => {
 });
 
 test("the result preview names the winner from the reporter's seat", () => {
-  expect(describeResultPreview(2, 1, 0, "Alice")).toBe("You win 2–1");
-  // The opponent's line is their scoreline, not the reporter's mirrored one.
-  expect(describeResultPreview(1, 2, 0, "Alice")).toBe("Alice wins 2–1");
-  expect(describeResultPreview(0, 0, 0, "Alice")).toBe("Draw 0–0");
-  // Drawn games only appear once there are any.
-  expect(describeResultPreview(1, 1, 1, "Alice")).toBe("Draw 1–1–1");
+  expect(describeResultPreview(2, 1, 0, "Alice")).toBe("2–1–0 · You win");
+  expect(describeResultPreview(1, 2, 0, "Alice")).toBe("1–2–0 · Alice wins");
+  expect(describeResultPreview(1, 1, 0, "Alice")).toBe("1–1–0 · Draw");
+  expect(describeResultPreview(1, 1, 1, "Alice")).toBe("1–1–1 · Draw");
 });
 
 test("myMatchTimeExtension reads the extension off a match view only", () => {

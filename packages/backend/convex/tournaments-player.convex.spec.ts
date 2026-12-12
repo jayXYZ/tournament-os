@@ -1388,3 +1388,187 @@ async function seedStartedTournament(
     });
   return seeded;
 }
+
+test("neither reporting path accepts an empty result, even with omitted draws", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const player = t.withIdentity(playerIdentity(1));
+  const organizer = t.withIdentity(organizerIdentity);
+  for (const draws of [{}, { gameDraws: 0 }]) {
+    await expect(
+      player.mutation(api.tournaments.player.reportMyMatchResult, {
+        matchId: match._id,
+        myGameWins: 0,
+        opponentGameWins: 0,
+        ...draws,
+      }),
+    ).rejects.toThrow("Record at least one");
+    await expect(
+      organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+        matchId: match._id,
+        playerOneRegistrationId: registrationIds[0],
+        playerTwoRegistrationId: registrationIds[1],
+        playerOneGameWins: 0,
+        playerTwoGameWins: 0,
+        ...draws,
+      }),
+    ).rejects.toThrow("Record at least one");
+  }
+  expect(
+    await player.query(api.tournaments.player.getMyMatchHistory, {
+      tournamentId,
+    }),
+  ).toMatchObject([{ result: "pending", myGameDraws: null }]);
+});
+
+test.each([
+  [3, 9 / 15],
+  [1, 7 / 9],
+])(
+  "after a 2–0 win, 0–0–%i contributes one match point and the actual drawn games",
+  async (gameDraws, percentage) => {
+    const t = createConvexTest();
+    const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+    const player = t.withIdentity(playerIdentity(1));
+    const organizer = t.withIdentity(organizerIdentity);
+    const first = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId: first._id,
+      myGameWins: 2,
+      opponentGameWins: 0,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    await organizer.mutation(api.tournaments.rounds.generateNextRound, {
+      tournamentId,
+    });
+    const second = await matchForPlayer(t, tournamentId, 2, registrationIds[0]);
+    await player.mutation(api.tournaments.player.reportMyMatchResult, {
+      matchId: second._id,
+      myGameWins: 0,
+      opponentGameWins: 0,
+      gameDraws,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    const standings = await player.query(
+      api.tournaments.player.getLatestStandings,
+      { tournamentId },
+    );
+    expect(standings?.rows.find((row) => row.isMe)).toMatchObject({
+      matchPoints: 4,
+      matchDraws: 1,
+      gameWinPct: expect.closeTo(percentage, 8),
+    });
+    const history = await player.query(
+      api.tournaments.player.getMyMatchHistory,
+      { tournamentId },
+    );
+    expect(history[1]).toMatchObject({
+      result: "draw",
+      myGameDraws: gameDraws,
+    });
+  },
+);
+
+test("simultaneous reports commit once and a stale editor cannot override the winner", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const organizer = t.withIdentity(organizerIdentity);
+  const report = (number: number) =>
+    t
+      .withIdentity(playerIdentity(number))
+      .mutation(api.tournaments.player.reportMyMatchResult, {
+        matchId: match._id,
+        myGameWins: 1,
+        opponentGameWins: 1,
+        gameDraws: 0,
+      });
+  const reports = await Promise.allSettled([report(1), report(2)]);
+  expect(
+    reports.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  await expect(report(1)).rejects.toThrow("Match already has a result");
+  const current = await t.run((ctx) => ctx.db.get(match._id));
+  expect(current?.currentResultRevisionId).toBeDefined();
+  const correction = {
+    matchId: match._id,
+    playerOneRegistrationId: registrationIds[0],
+    playerTwoRegistrationId: registrationIds[1],
+    playerOneGameWins: 1,
+    playerTwoGameWins: 1,
+    gameDraws: 1,
+  };
+  await expect(
+    organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+      ...correction,
+      expectedResultRevisionId: null,
+    }),
+  ).rejects.toThrow("The result changed");
+  await organizer.mutation(api.tournaments.rounds.recordMatchResult, {
+    ...correction,
+    expectedResultRevisionId: current?.currentResultRevisionId,
+  });
+  const log = await organizer.query(api.tournaments.auditLog.listAuditEvents, {
+    tournamentId,
+    paginationOpts: { numItems: 20, cursor: null },
+  });
+  expect(
+    log.page.filter(({ event }) => event.type === "match_result_reported"),
+  ).toHaveLength(1);
+  expect(log.page[0].event).toMatchObject({
+    type: "match_result_recorded",
+    previousResult: [{ gameDraws: 0 }, { gameDraws: 0 }],
+    result: [{ gameDraws: 1 }, { gameDraws: 1 }],
+  });
+});
+
+test("only organization members can enter or correct another table's result", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 2);
+  const { organizationId } = await t.run(async (ctx) => {
+    const event = await ctx.db.get(tournamentId);
+    if (!event) throw new Error("Missing tournament");
+    return event;
+  });
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const owner = t.withIdentity(organizerIdentity);
+  const args = {
+    matchId: match._id,
+    playerOneRegistrationId: registrationIds[0],
+    playerTwoRegistrationId: registrationIds[1],
+    playerOneGameWins: 0,
+    playerTwoGameWins: 0,
+    gameDraws: 2,
+  };
+  await expect(
+    t
+      .withIdentity(playerIdentity(1))
+      .mutation(api.tournaments.rounds.recordMatchResult, args),
+  ).rejects.toThrow();
+  for (const [role, number] of [
+    ["staff", 3],
+    ["admin", 4],
+  ] as const) {
+    const identity = playerIdentity(number);
+    const member = t.withIdentity(identity);
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId,
+      role,
+      email: identity.email,
+    });
+    await member.mutation(api.users.upsertMe, {});
+    const saved = await t.run((ctx) => ctx.db.get(match._id));
+    expect(
+      await member.mutation(api.tournaments.rounds.recordMatchResult, {
+        ...args,
+        gameDraws: role === "staff" ? 2 : 3,
+        expectedResultRevisionId: saved?.currentResultRevisionId ?? null,
+      }),
+    ).toBe(match._id);
+  }
+  await playOutCurrentRound(t, tournamentId);
+  await expect(
+    owner.mutation(api.tournaments.rounds.recordMatchResult, args),
+  ).rejects.toThrow("active round");
+});

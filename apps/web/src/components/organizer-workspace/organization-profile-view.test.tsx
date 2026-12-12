@@ -245,7 +245,7 @@ test('an Admin can save and revoke, losing access clears open forms and subscrip
       'organizations:updateProfile',
       { organizationId: 'organization-a', name: 'organization-a' },
     )
-    expect(button('Send invitation')?.disabled).toBe(false)
+    expect(button('Create invitation')?.disabled).toBe(false)
     expect(
       container.querySelectorAll('[aria-label^="Revoke invitation"]'),
     ).toHaveLength(1)
@@ -272,7 +272,7 @@ test('an Admin can save and revoke, losing access clears open forms and subscrip
     for (const label of [
       'Archive organization',
       'Connect Stripe',
-      'Send invitation',
+      'Create invitation',
       'Revoke invitation',
     ])
       expect(button(label)).toBeUndefined()

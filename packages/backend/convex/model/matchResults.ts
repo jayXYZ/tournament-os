@@ -200,7 +200,7 @@ export async function applyMatchResult(
       ? { note: policy.note }
       : {}),
     // Only a player self-report carries a reporter; an organizer result
-    // clears it, superseding any report awaiting confirmation.
+    // clears it, superseding the player report.
     reportedByRegistrationId:
       policy.kind === "player" ? policy.reporterRegistrationId : undefined,
   });

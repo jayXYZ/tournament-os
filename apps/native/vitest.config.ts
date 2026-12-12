@@ -8,5 +8,8 @@ export default defineConfig({
       "react-native": "react-native-web",
     },
   },
-  test: { environment: "jsdom", include: ["tests/**/*.test.tsx"] },
+  test: {
+    environment: "jsdom",
+    include: ["src/**/*.test.tsx", "tests/**/*.test.tsx"],
+  },
 });

@@ -102,5 +102,11 @@ export {
   savePlayerDecklist,
   type DecklistSubmission,
 } from "./decklist-submission";
+export {
+  useScoreEntry,
+  useControlledScoreEntry,
+  type ScoreDraft,
+  type GameScore,
+} from "./score-entry";
 export { beginDeckEntry, addCard, editCard, reviewBoard } from "./deck-entry";
 export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";

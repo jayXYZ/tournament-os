@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { Ref } from "react";
+import type { StyleProp, View, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
 
@@ -7,15 +8,19 @@ import { palette } from "@/lib/palette";
 // filled primary call to action and the quieter outline. `busy` shows a
 // spinner and blocks presses while the action it started is in flight.
 export function Button({
+  ref,
   label,
   onPress,
+  onLongPress,
   variant = "primary",
   busy = false,
   disabled = false,
   style,
 }: {
+  ref?: Ref<View>;
   label: string;
   onPress: () => void;
+  onLongPress?: () => void;
   variant?: "primary" | "outline";
   busy?: boolean;
   disabled?: boolean;
@@ -25,10 +30,12 @@ export function Button({
   const inactive = busy || disabled;
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive, busy }}
       disabled={inactive}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [
         styles.button,
         outline && styles.outline,
@@ -69,6 +76,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
   label: {
+    flexShrink: 1,
+    textAlign: "center",
     color: palette.primaryForeground,
     fontSize: 16,
     fontWeight: "600",

@@ -137,6 +137,7 @@ export function PairingsTable({
     <DataTable
       columns={columns}
       data={pairings}
+      getRowId={(row) => row.match._id}
       className="min-w-[640px]"
       noResultsLabel="No matches match your search."
       toolbar={(table) => (

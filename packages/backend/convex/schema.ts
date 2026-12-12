@@ -1041,7 +1041,7 @@ export default defineSchema({
     bracketSeat: v.optional(v.number()),
     matchStatus: tournamentMatchStatusValidator,
     // Set when a player self-reports the result; absent once an organizer
-    // records or overrides it. "completed" + this field = unconfirmed report.
+    // records or overrides it. Used for attribution on Overview.
     reportedByRegistrationId: v.optional(v.id("tournamentRegistrations")),
     // The revision that is the match's current result; absent while the
     // match has none. Older revisions for the match are superseded history.

@@ -49,10 +49,10 @@ test("the board carries live round result progress and field counts", async () =
     tableCount: 2,
     byeCount: 1,
     resultsIn: 0,
-    unconfirmedCount: 0,
+    playerReportedCount: 0,
   });
 
-  // A player's own report counts toward completion but stays unconfirmed.
+  // A player's own report counts toward completion immediately.
   const playerOneMatch = await matchForPlayer(
     t,
     tournamentId,
@@ -72,13 +72,12 @@ test("the board carries live round result progress and field counts", async () =
   expect(board.liveRound).toMatchObject({
     tableCount: 2,
     resultsIn: 1,
-    unconfirmedCount: 1,
+    playerReportedCount: 1,
   });
-  // The unconfirmed report still counts: one table remains, so the round
-  // cannot complete yet (the timer being the next offered step).
+  // One table remains, so the round cannot complete yet.
   expect(board.nextStep).toMatchObject({ kind: "startTimer", ready: true });
 
-  // The organizer overriding it clears the unconfirmed flag.
+  // The organizer overriding it clears the player attribution.
   const opponent = await opponentNumber(
     t,
     playerOneMatch._id,
@@ -95,7 +94,10 @@ test("the board carries live round result progress and field counts", async () =
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });
-  expect(board.liveRound).toMatchObject({ resultsIn: 1, unconfirmedCount: 0 });
+  expect(board.liveRound).toMatchObject({
+    resultsIn: 1,
+    playerReportedCount: 0,
+  });
 
   // A drop moves one player out of the active count.
   await organizer.mutation(api.tournaments.registrations.dropRegistration, {
