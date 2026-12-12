@@ -115,7 +115,7 @@ export const reportMyMatchResult = mutation({
 });
 
 export const dropSelf = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), expectedDropToken: v.string() },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
@@ -134,6 +134,7 @@ export const dropSelf = mutation({
       registration,
       actor: user,
       actorRole: "player",
+      expectedDropToken: args.expectedDropToken,
     });
     return registration._id;
   },

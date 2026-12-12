@@ -8,14 +8,12 @@ import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 import { parseRoundSelectionSearch } from '@/components/tournaments'
 
 // The Registrations tab's notification: applications awaiting a decision.
-// The subnav renders before the layout has resolved the public code to an
-// id, so the count is skipped (and the pill absent) until the id arrives.
 function usePendingReviewNotification(
-  tournamentId: Id<'tournaments'> | undefined,
+  tournamentId: Id<'tournaments'>,
 ): WorkspaceSubnavItem['notification'] {
   const pending = useQuery(
     api.tournaments.registrations.getPendingReviewCount,
-    tournamentId === undefined ? 'skip' : { tournamentId },
+    { tournamentId },
   )
   if (pending === undefined || pending.count === 0) {
     return undefined
@@ -32,7 +30,7 @@ export function TournamentManagerSubnav({
   tournamentId,
 }: {
   publicCode: string
-  tournamentId: Id<'tournaments'> | undefined
+  tournamentId: Id<'tournaments'>
 }) {
   const pathname = useLocation().pathname
   const search = parseRoundSelectionSearch(useSearch({ strict: false }))

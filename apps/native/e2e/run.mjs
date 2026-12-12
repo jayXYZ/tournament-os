@@ -393,6 +393,7 @@ async function seed(player) {
   // Applies setup, visibility, and publication to a created tournament.
   async function configure(tournamentId, options) {
     const setup = {};
+    if (options.decks) setup.decklistRequired = true;
     if (options.approval) setup.registrationRequiresApproval = true;
     if (options.feeCents) setup.entryFeeCents = options.feeCents;
     if (Object.keys(setup).length > 0) {
@@ -443,6 +444,20 @@ async function seed(player) {
   const ids = {};
   const invites = {};
   await inParallel([
+    async () => (ids.deck = await event("E2E Deck Event", { decks: true })),
+    async () => {
+      const tournamentId = await event("E2E Held Round");
+      ids.held = tournamentId;
+      await asOrganizer("tournaments/lifecycle:updatePairingsAutoPublish", {
+        tournamentId,
+        autoPublishPairings: false,
+      });
+      await asPlayer("tournaments/registrations:registerSelf", {
+        tournamentId,
+      });
+      await fill(tournamentId, 3);
+      await asOrganizer("tournaments/rounds:startTournament", { tournamentId });
+    },
     async () => (ids.free = await event("E2E Free Event")),
     async () =>
       (ids.approval = await event("E2E Approval Event", { approval: true })),
@@ -614,6 +629,8 @@ async function seed(player) {
   }
 
   return {
+    CODE_DECK: codes.deck,
+    CODE_HELD: codes.held,
     CODE_FREE: codes.free,
     CODE_FREE_TYPED: codes.free.toLowerCase(),
     CODE_APPROVAL: codes.approval,

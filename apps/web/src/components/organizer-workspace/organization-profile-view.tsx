@@ -5,9 +5,14 @@ import { Archive, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { validateOrganizationProfileImageDetails } from '@paper-pairings/shared/organization-profile-image'
-import { canManageOrganizationProfile } from '@paper-pairings/shared/organizer-utils'
+import {
+  canArchiveOrganization,
+  canManageOrganizationPayments,
+  canManageOrganizationProfile,
+} from '@paper-pairings/shared/organizer-utils'
 import { useOrganization } from './organization-context'
 import { OrganizationPaymentsCard } from './organization-payments-card'
+import type { OrganizationRow } from './types'
 import type { FormEvent } from 'react'
 
 import type { OrganizationProfileImageDetails } from '@paper-pairings/shared/organization-profile-image'
@@ -28,7 +33,28 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function OrganizationProfileView() {
-  const { selectedOrganization, clearSelectedOrganization } = useOrganization()
+  const { selectedOrganization, organizations } = useOrganization()
+  if (!selectedOrganization) {
+    return organizations === undefined ? (
+      <Skeleton className="h-72" />
+    ) : (
+      <p>Select an organization in the sidebar to view its profile.</p>
+    )
+  }
+  return (
+    <Profile
+      workspace={selectedOrganization}
+      key={
+        selectedOrganization.organization._id +
+        ':' +
+        selectedOrganization.membership.role
+      }
+    />
+  )
+}
+
+function Profile({ workspace }: { workspace: OrganizationRow }) {
+  const { clearSelectedOrganization } = useOrganization()
 
   const generateProfileImageUploadUrl = useMutation(
     api.organizations.generateProfileImageUploadUrl,
@@ -37,35 +63,24 @@ export function OrganizationProfileView() {
   const updateProfile = useMutation(api.organizations.updateProfile)
   const archiveOrganization = useMutation(api.organizations.archiveOrganization)
 
-  const organization = selectedOrganization?.organization ?? null
-  const membershipRole = selectedOrganization?.membership.role ?? null
-  const mayManageProfile = membershipRole
-    ? canManageOrganizationProfile(membershipRole)
-    : false
-  const organizationId = organization?._id ?? null
+  const { organization, membership } = workspace
+  const mayManageProfile = canManageOrganizationProfile(membership.role)
+  const mayArchive = canArchiveOrganization(membership.role)
+  const organizationId = organization._id
 
   const archiveBlocker = useQuery(
     api.organizations.getArchiveBlocker,
-    mayManageProfile && organizationId ? { organizationId } : 'skip',
+    mayArchive ? { organizationId } : 'skip',
   )
   const profileAction = useBusyAction()
   const imageAction = useBusyAction()
   const archiveAction = useBusyAction()
-  const [profileName, setProfileName] = useState(organization?.name ?? '')
+  const [profileName, setProfileName] = useState(organization.name)
   const [archiveConfirmationName, setArchiveConfirmationName] = useState('')
-
-  // Reset the draft when the selected organization changes, using React's
-  // "adjust state during render" pattern instead of an effect.
-  const [draftOrganizationId, setDraftOrganizationId] = useState(organizationId)
-  if (organizationId !== draftOrganizationId) {
-    setDraftOrganizationId(organizationId)
-    setProfileName(organization?.name ?? '')
-    setArchiveConfirmationName('')
-  }
 
   async function handleUpdateProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!organizationId) {
+    if (!mayManageProfile) {
       return
     }
 
@@ -76,7 +91,7 @@ export function OrganizationProfileView() {
   }
 
   async function handleUpdateProfileImage(file: File) {
-    if (!organizationId) {
+    if (!mayManageProfile) {
       return
     }
 
@@ -114,7 +129,7 @@ export function OrganizationProfileView() {
 
   async function handleArchiveOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!organizationId) {
+    if (!mayArchive) {
       return
     }
 
@@ -127,10 +142,6 @@ export function OrganizationProfileView() {
       setArchiveConfirmationName('')
       toast.success('Organization archived.')
     }, 'Could not archive organization.')
-  }
-
-  if (!organization) {
-    return <Skeleton className="h-72" />
   }
 
   return (
@@ -176,7 +187,9 @@ export function OrganizationProfileView() {
             </form>
           </section>
 
-          <OrganizationPaymentsCard key={organizationId} />
+          {canManageOrganizationPayments(membership.role) && (
+            <OrganizationPaymentsCard />
+          )}
         </SectionStack>
 
         <SectionStack as="aside">
@@ -228,63 +241,65 @@ export function OrganizationProfileView() {
             </FieldGroup>
           </section>
 
-          <section className="flex flex-col gap-4">
-            <SectionHeader
-              title="Archive organization"
-              description="Finish or cancel all tournaments and conventions, including drafts, and settle payments first. Archive hides the workspace and keeps its history. A late payment or dispute can reopen it."
-            />
-            {archiveBlocker ? (
-              <p className="text-sm">
-                {archiveBlocker.message}{' '}
-                {archiveBlocker.kind === 'tournament' ? (
-                  <Link
-                    className="underline"
-                    to="/admin/tournaments/$tournamentId/settings"
-                    params={{ tournamentId: archiveBlocker.publicCode }}
-                  >
-                    Open {archiveBlocker.name} settings
-                  </Link>
-                ) : (
-                  <Link
-                    className="underline"
-                    to="/admin/conventions/$conventionId/settings"
-                    params={{ conventionId: archiveBlocker.publicCode }}
-                  >
-                    Open {archiveBlocker.name} settings
-                  </Link>
-                )}
-              </p>
-            ) : null}
-            <form onSubmit={handleArchiveOrganization}>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="archive-confirmation">
-                    Type {organization.name}
-                  </FieldLabel>
-                  <Input
-                    id="archive-confirmation"
-                    value={archiveConfirmationName}
-                    onChange={(event) =>
-                      setArchiveConfirmationName(event.target.value)
-                    }
-                    disabled={!mayManageProfile || archiveAction.busy}
-                  />
-                </Field>
-                <Button
-                  type="submit"
-                  variant="destructive"
-                  disabled={!mayManageProfile || archiveAction.busy}
-                >
-                  {archiveAction.busy ? (
-                    <Spinner data-icon="inline-start" />
+          {mayArchive && (
+            <section className="flex flex-col gap-4">
+              <SectionHeader
+                title="Archive organization"
+                description="Finish or cancel all tournaments and conventions, including drafts, and settle payments first. Archive hides the workspace and keeps its history. A late payment or dispute can reopen it."
+              />
+              {archiveBlocker ? (
+                <p className="text-sm">
+                  {archiveBlocker.message}{' '}
+                  {archiveBlocker.kind === 'tournament' ? (
+                    <Link
+                      className="underline"
+                      to="/admin/tournaments/$tournamentId/settings"
+                      params={{ tournamentId: archiveBlocker.publicCode }}
+                    >
+                      Open {archiveBlocker.name} settings
+                    </Link>
                   ) : (
-                    <Archive data-icon="inline-start" />
+                    <Link
+                      className="underline"
+                      to="/admin/conventions/$conventionId/settings"
+                      params={{ conventionId: archiveBlocker.publicCode }}
+                    >
+                      Open {archiveBlocker.name} settings
+                    </Link>
                   )}
-                  Archive organization
-                </Button>
-              </FieldGroup>
-            </form>
-          </section>
+                </p>
+              ) : null}
+              <form onSubmit={handleArchiveOrganization}>
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="archive-confirmation">
+                      Type {organization.name}
+                    </FieldLabel>
+                    <Input
+                      id="archive-confirmation"
+                      value={archiveConfirmationName}
+                      onChange={(event) =>
+                        setArchiveConfirmationName(event.target.value)
+                      }
+                      disabled={archiveAction.busy}
+                    />
+                  </Field>
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    disabled={archiveAction.busy}
+                  >
+                    {archiveAction.busy ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <Archive data-icon="inline-start" />
+                    )}
+                    Archive organization
+                  </Button>
+                </FieldGroup>
+              </form>
+            </section>
+          )}
         </SectionStack>
       </div>
     </section>

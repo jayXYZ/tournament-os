@@ -393,3 +393,25 @@ test("myMatchTimeExtension reads the extension off a match view only", () => {
   ).toBeNull();
   expect(myMatchTimeExtension(undefined)).toBeNull();
 });
+
+test.each(["completed", "cancelled"] as const)(
+  "a %s event retains released results and stops offering play",
+  (lifecycle) => {
+    const tournament = { ...base.tournament, lifecycle };
+    expect(
+      describeCurrentMatch({ ...activeMatch({}), tournament }),
+    ).toMatchObject({ kind: "card", scoreline: "You win 2–1", action: null });
+    const unfinished = {
+      ...activeMatch({ match: { matchStatus: "upcoming" } }),
+      tournament,
+    };
+    expect(reportAction(unfinished)).toBeNull();
+    expect(describeCurrentMatch(unfinished)).toMatchObject({
+      kind: "status",
+      title:
+        lifecycle === "completed"
+          ? "Tournament complete"
+          : "Tournament cancelled",
+    });
+  },
+);

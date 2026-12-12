@@ -7,9 +7,16 @@ operation that changes that state appends its event in the same mutation, so
 an event can never land without its write or the write without its event.
 Failed writes and idempotent no-ops append nothing.
 
+Owners and Admins can read the full journal. Staff see a generic payment
+activity entry for payouts, disputed orders and stalled or failed refunds.
+Registration payments and refunds issued under the event policy remain
+visible for roster management. Staff can still filter roster entries by
+payment status, including disputed payments. The journal withholds the
+details of the dispute. Both views preserve the same timeline.
+
 This is an event history for organizers, not an organization security log:
 
-- **Configuration is silent except for decklist collection changes.** Setup, details, phases, visibility,
+- **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,
   auto-publish, ticket types, and invite-link administration change how an
   event is set up, not what happened in it. Invite links are also secrets the
   journal must never copy.
@@ -48,6 +55,7 @@ stamp the organizer label at append time.
 | rounds        | publishPairings                                                                                                                     | model/progression: `pairings_published` with actor and round number, once; publishing already-public pairings appends nothing.                                                                                                                      |
 | rounds        | breakPairing, pairPlayers, assignBye                                                                                                | model/manualPairing: `pairing_broken`, `pairing_created`.                                                                                                                                                                                           |
 | rounds        | recordMatchResult                                                                                                                   | model/matchResults: `match_result_recorded` with the result it replaced.                                                                                                                                                                            |
+| registrations | setCheckInEnabled, setAttendance                                                                                                    | model/attendance records `check_in_setting_changed` and `attendance_changed` with the entrant, previous decision, new decision and override reasons. Cancellation, rejection and drop events identify any cleared check-in or override.             |
 | registrations | registerSelf                                                                                                                        | model/roster `registerEntry`: `player_registered` (with `compedByBadge`) or, under approval, `registration_requested`.                                                                                                                              |
 | registrations | cancelMyRegistration, dropRegistration, reinstateRegistration                                                                       | model/roster: `registration_cancelled`, `player_dropped` (+ `match_conceded` from model/matchResults mid-round), `player_reinstated` (or `payment_requested` when a paid restore needs a new payment).                                              |
 | registrations | approveRegistration, rejectRegistration, waitlistRegistration                                                                       | model/roster review verbs: `registration_approved` (or `payment_requested` on a paid event), `registration_rejected`, `registration_waitlisted`.                                                                                                    |

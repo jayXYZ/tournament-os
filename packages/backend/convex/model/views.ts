@@ -9,6 +9,7 @@ import schema from "../schema";
 import {
   tournamentRoundTimerValidator,
   matchOutcomeValidator,
+  matchResultKindValidator,
   tournamentParticipationStatusValidator,
 } from "../validators";
 
@@ -165,6 +166,7 @@ export const myRegistration = storedDoc("tournamentRegistrations").pick(
   "awaitingReview",
   "playerName",
   "entryFeeExempt",
+  "decklistRevision",
 );
 
 export const matchHistory = v.array(
@@ -177,6 +179,7 @@ export const matchHistory = v.array(
     myGameLosses: v.union(v.number(), v.null()),
     myGameDraws: v.union(v.number(), v.null()),
     result: v.union(v.literal("pending"), matchOutcomeValidator),
+    resultKind: v.union(matchResultKindValidator, v.null()),
   }),
 );
 
@@ -237,5 +240,6 @@ export const managedRound = storedDoc("tournamentRounds").pick(
   "roundName",
   "roundStatus",
   "pairingsPublishedAt",
+  "pairingRevision",
   "updatedAt",
 );

@@ -596,7 +596,7 @@ test("hard deletion refuses while payments are unsettled and proceeds after the 
       tournamentId,
     }),
   ).rejects.toThrow(
-    "This tournament has a refund that needs attention — check its status from the payout section of the settings page",
+    "This tournament has a refund that needs attention. An owner or admin can check its status in payout settings",
   );
   await t.run(async (ctx) => {
     await ctx.db.patch(refund!._id, { status: "succeeded" });

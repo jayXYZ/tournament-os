@@ -22,6 +22,10 @@ type ResultLine = Extract<
 // recent-activity list so the same event never reads two ways.
 export function describeAuditEvent(row: AuditEventRow): string {
   const { event } = row
+  const invalidated =
+    'voidedAttendance' in event && event.voidedAttendance
+      ? ` · ${event.voidedAttendance === 'override' ? 'Override' : 'Check-in'} cleared`
+      : ''
   switch (event.type) {
     case 'match_result_recorded':
       return `Recorded ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
@@ -57,6 +61,18 @@ export function describeAuditEvent(row: AuditEventRow): string {
             : new Date(deadline).toLocaleString()
       return `Changed the decklist cutoff from ${cutoff(event.wasEnabled, event.previous)} to ${cutoff(event.enabled, event.deadline)}${event.enabled ? ` (${event.format}, ${event.enforced ? 'enforced' : 'manual review'})` : ''}`
     }
+    case 'check_in_setting_changed':
+      return event.enabled
+        ? 'Enabled player check-in'
+        : 'Turned off player check-in'
+    case 'attendance_changed': {
+      const player = `${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}`
+      if (!event.decision)
+        return `Undid ${event.previous?.kind === 'override' ? 'override' : 'check-in'} for ${player}`
+      if (event.decision.kind === 'checked_in')
+        return `Checked in ${player}${event.previous ? ' (replaced override)' : ''}`
+      return `${event.previous?.kind === 'override' ? 'Updated override for' : 'Included without check-in'} ${player} — ${event.decision.reason}`
+    }
     case 'decklist_exception':
       return `${event.removed ? 'Removed' : 'Recorded'} a ${event.exception} decklist exception for ${displayPlayerName(event.player.playerName)} ${decklistTag(event.player.registrationId)}`
     case 'decklist_submitted': {
@@ -69,8 +85,8 @@ export function describeAuditEvent(row: AuditEventRow): string {
     }
     case 'registration_cancelled':
       return row.actorRole === 'organizer'
-        ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration`
-        : `${displayPlayerName(event.player.playerName)} cancelled their registration`
+        ? `Cancelled ${displayPlayerName(event.player.playerName)}'s registration${invalidated}`
+        : `${displayPlayerName(event.player.playerName)} cancelled their registration${invalidated}`
     case 'registration_approved':
       // previousEntryStatus says which decision the approval was — see the
       // audit event validator.
@@ -84,7 +100,7 @@ export function describeAuditEvent(row: AuditEventRow): string {
       )
     case 'registration_rejected':
       return event.previousEntryStatus === 'confirmed'
-        ? `Removed ${displayPlayerName(event.player.playerName)} from the event and barred re-entry`
+        ? `Removed ${displayPlayerName(event.player.playerName)} from the event and barred re-entry${invalidated}`
         : event.previousEntryStatus === 'cancelled'
           ? `Barred ${displayPlayerName(event.player.playerName)} from re-entering the event`
           : `Declined ${displayPlayerName(event.player.playerName)}'s registration`
@@ -92,8 +108,8 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `Moved ${displayPlayerName(event.player.playerName)}'s registration to the waitlist`
     case 'player_dropped':
       return row.actorRole === 'organizer'
-        ? `Dropped ${displayPlayerName(event.player.playerName)} from the event`
-        : `${displayPlayerName(event.player.playerName)} dropped from the event`
+        ? `Dropped ${displayPlayerName(event.player.playerName)} from the event${invalidated}`
+        : `${displayPlayerName(event.player.playerName)} dropped from the event${invalidated}`
     case 'player_reinstated':
       return `Reinstated ${displayPlayerName(event.player.playerName)}${compedSuffix(event)}`
     case 'tournament_published':
@@ -146,6 +162,8 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `Refund of ${formatCents(event.amountCents)} to ${displayPlayerName(event.player.playerName)} could not be confirmed — check its status from the payout settings`
     case 'refund_failed':
       return `Refund of ${formatCents(event.amountCents)} to ${displayPlayerName(event.player.playerName)} failed — Stripe returned nothing`
+    case 'payment_activity':
+      return 'Payment activity · Details available to owners and admins'
     case 'payout_sent':
       return `Paid out ${formatCents(event.netCents)} in entry fees to the organization`
     case 'payout_failed':

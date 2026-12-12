@@ -7,7 +7,11 @@ import { v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
-import { currentUserOrNull, requireActiveMembership } from "../model/access";
+import {
+  currentUserOrNull,
+  canOpenWorkspace,
+  requireActiveMembership,
+} from "../model/access";
 import {
   tournamentSearch,
   publicWindow,
@@ -196,22 +200,16 @@ export const getPublicTournament = query({
   },
 });
 
-// Resolves a public code to the tournament an organizer manages. The admin URLs
-// carry the public code (not the Convex id) so organizers and players see the
-// same identifier; this maps it back to the document for access-checked reads.
-// Returns null for malformed or unknown codes; throws if the caller lacks
-// organizer access, matching getTournamentSetup.
+// Unknown and inaccessible codes both close the managed route.
 export const getManagedTournament = query({
   args: { publicCode: v.string() },
   returns: v.union(v.null(), v.object({ tournament: managedTournament })),
   handler: async (ctx, args) => {
     const found = await tournamentByPublicCode(ctx, args.publicCode);
-    if (!found) {
+    if (!found || !(await canOpenWorkspace(ctx, found.organizationId))) {
       return null;
     }
-
-    const { tournament } = await requireOrganizerAccess(ctx, found._id);
-    return { tournament: project(managedTournament, tournament) };
+    return { tournament: project(managedTournament, found) };
   },
 });
 

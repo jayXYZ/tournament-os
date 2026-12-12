@@ -511,6 +511,7 @@ function isParticipationFilter(
     case "eliminated":
     case "disqualified":
       return true;
+    case "awaiting_check_in":
     case "awaiting_review":
     case "waitlisted":
     case "confirmed":
@@ -533,7 +534,10 @@ function registrationFilterRange(
     ["tournamentId", "entryStatus", "awaitingReview", "_creationTime"]
   >,
   tournamentId: Id<"tournaments">,
-  filter: Exclude<RegistrationFilter, ParticipationFilter>,
+  filter: Exclude<
+    RegistrationFilter,
+    ParticipationFilter | "awaiting_check_in"
+  >,
 ) {
   const scoped = q.eq("tournamentId", tournamentId);
   return filter === "awaiting_review"
@@ -631,6 +635,19 @@ function registrationHistoryWalk(
       )
       .order("desc");
   }
+  if (filter === "awaiting_check_in") {
+    return ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_tournamentId_and_participationStatus_and_attendance_kind",
+        (q) =>
+          q
+            .eq("tournamentId", tournamentId)
+            .eq("participationStatus", "active")
+            .eq("attendance.kind", undefined),
+      )
+      .order("desc");
+  }
   if (isParticipationFilter(filter)) {
     return ctx.db
       .query("tournamentRegistrations")
@@ -706,6 +723,26 @@ export async function searchRegistrationHistory(
   filter: RegistrationFilter | undefined,
   payment?: ReadonlyArray<PaymentOrderStatus>,
 ) {
+  // The roster's short registration tag also distinguishes duplicate names.
+  // Only confirmed seats have tags. This walk is bounded by event capacity.
+  const tag = search.trim().match(/^#\s*([a-z0-9]{8})$/i)?.[1];
+  if (tag) {
+    const field = await participantRegistrations(ctx, tournamentId);
+    return field
+      .filter(
+        (row) =>
+          row._id.slice(0, 8).toLowerCase() === tag.toLowerCase() &&
+          (!filter ||
+            filter === "confirmed" ||
+            filter === row.participationStatus ||
+            (filter === "awaiting_check_in" &&
+              row.participationStatus === "active" &&
+              !row.attendance)) &&
+          (!payment?.length ||
+            (row.paymentStatus && payment.includes(row.paymentStatus))),
+      )
+      .slice(0, ORGANIZER_LIST_PAGE_SIZE);
+  }
   const matches = (paymentStatus: PaymentOrderStatus | undefined) =>
     ctx.db
       .query("tournamentRegistrations")
@@ -719,6 +756,12 @@ export async function searchRegistrationHistory(
             : scoped.eq("paymentStatus", paymentStatus);
         if (filter === undefined) {
           return byPayment;
+        }
+        if (filter === "awaiting_check_in") {
+          return byPayment
+            .eq("entryStatus", "confirmed")
+            .eq("participationStatus", "active")
+            .eq("attendance.kind", undefined);
         }
         if (isParticipationFilter(filter)) {
           return byPayment

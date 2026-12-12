@@ -4,6 +4,9 @@ import { useAction } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { canManageOrganizationPayments } from '@paper-pairings/shared/organizer-utils'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { stripeOnboardingWorkspace } from '@/components/organizer-workspace/workspace-storage'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
 import { useOrganization } from '@/components/organizer-workspace/organization-context'
 import { Button } from '@/components/ui/button'
@@ -18,7 +21,7 @@ export const Route = createFileRoute('/admin/stripe-return')({
   // Lenient by design: a mangled or missing param degrades to the plain
   // return flow instead of an error boundary.
   validateSearch: (search: Record<string, unknown>): { refresh?: string } => ({
-    refresh: typeof search.refresh === 'string' ? search.refresh : undefined,
+    refresh: search.refresh === 1 || search.refresh === '1' ? '1' : undefined,
   }),
   component: RouteComponent,
 })
@@ -31,8 +34,53 @@ type SyncState =
 
 function RouteComponent() {
   const { refresh } = Route.useSearch()
-  const { selectedOrganizationId, organizations } = useOrganization()
+  const { selectedOrganization, organizations } = useOrganization()
+  if (organizations === undefined)
+    return (
+      <AdminViewsLayout>
+        <Spinner />
+      </AdminViewsLayout>
+    )
+  const startedIn = stripeOnboardingWorkspace.read()
+  const manualStep =
+    refresh === undefined ? 'Refresh status' : 'Continue onboarding'
+  if (
+    !selectedOrganization ||
+    !canManageOrganizationPayments(selectedOrganization.membership.role) ||
+    selectedOrganization.organization._id !== startedIn
+  ) {
+    return (
+      <AdminViewsLayout>
+        <p>
+          {startedIn === null
+            ? `We couldn’t match this return to a workspace. In the organization where you started setup, choose ${manualStep} under Payments.`
+            : selectedOrganization?.organization._id !== startedIn
+              ? 'Select the organization where you started onboarding to refresh Stripe status or continue setup.'
+              : 'Only owners and admins can manage payments for this organization.'}
+        </p>
+        <Link to="/admin/organization" className="underline">
+          Back to organization
+        </Link>
+      </AdminViewsLayout>
+    )
+  }
+  const organizationId = selectedOrganization.organization._id
+  return (
+    <StripeReturn
+      key={organizationId}
+      organizationId={organizationId}
+      expiredLink={refresh !== undefined}
+    />
+  )
+}
 
+function StripeReturn({
+  organizationId,
+  expiredLink,
+}: {
+  organizationId: Id<'organizations'>
+  expiredLink: boolean
+}) {
   const refreshAccountStatus = useAction(
     api.payments.connect.refreshAccountStatus,
   )
@@ -47,18 +95,15 @@ function RouteComponent() {
   // known; a strict-mode double mount must not double-hit Stripe.
   const syncedOrganizationId = useRef<string | null>(null)
   useEffect(() => {
-    if (
-      !selectedOrganizationId ||
-      syncedOrganizationId.current === selectedOrganizationId
-    ) {
+    if (syncedOrganizationId.current === organizationId) {
       return
     }
-    syncedOrganizationId.current = selectedOrganizationId
+    syncedOrganizationId.current = organizationId
 
     void (async () => {
       try {
         const { payoutsReady } = await refreshAccountStatus({
-          organizationId: selectedOrganizationId,
+          organizationId,
         })
         setSync({ kind: payoutsReady ? 'ready' : 'incomplete' })
       } catch (error) {
@@ -71,17 +116,13 @@ function RouteComponent() {
         })
       }
     })()
-  }, [selectedOrganizationId, refreshAccountStatus])
+  }, [organizationId, refreshAccountStatus])
 
   async function handleResumeOnboarding() {
-    if (!selectedOrganizationId) {
-      return
-    }
-
     setResuming(true)
     try {
       const { url } = await createOnboardingLink({
-        organizationId: selectedOrganizationId,
+        organizationId,
       })
       window.location.assign(url)
     } catch (error) {
@@ -91,8 +132,6 @@ function RouteComponent() {
       setResuming(false)
     }
   }
-
-  const expiredLink = refresh !== undefined
 
   return (
     <AdminViewsLayout>
@@ -108,12 +147,7 @@ function RouteComponent() {
           </p>
         </div>
         <div className="flex flex-col gap-4">
-          {organizations !== undefined && !selectedOrganizationId ? (
-            <p className="text-sm text-muted-foreground">
-              No organization is selected. Pick one from the admin workspace,
-              then manage payments from its organization page.
-            </p>
-          ) : sync.kind === 'checking' ? (
+          {sync.kind === 'checking' ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Spinner data-icon="inline-start" />
               Checking your Stripe account status
@@ -135,7 +169,7 @@ function RouteComponent() {
             {(sync.kind === 'incomplete' || expiredLink) && (
               <Button
                 onClick={() => void handleResumeOnboarding()}
-                disabled={resuming || !selectedOrganizationId}
+                disabled={resuming}
               >
                 {resuming ? <Spinner data-icon="inline-start" /> : null}
                 Continue onboarding

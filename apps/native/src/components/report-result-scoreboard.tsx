@@ -1,3 +1,4 @@
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   describeResultPreview,
   mutationErrorMessage,
@@ -23,6 +24,28 @@ import { HoldButton } from "@/components/hold-button";
 import { useNumeralFont } from "@/lib/typography";
 import { palette } from "@/lib/palette";
 
+// The route owns this state above the match subscription's retry boundary.
+// Only an authoritative change of match or structure invalidates an entry.
+export function scoreKey(action: CurrentMatchAction) {
+  return `${action.matchId}:${action.bestOf}:${action.allowDraws}`;
+}
+
+function emptyScore(key: string) {
+  return {
+    key,
+    myGameWins: 0,
+    opponentGameWins: 0,
+    gameDraws: 0,
+    drawsRevealed: false,
+    busy: false,
+    errorMessage: "",
+  };
+}
+
+export function useScoreEntry() {
+  return useState<ReturnType<typeof emptyScore> | null>(null);
+}
+
 // The player's report surface while their match is live, from the Figma
 // "Match result explorations" page: the two game-win counts are the page,
 // stepped by tapping the upper (+) or lower (−) half of each numeral, drawn
@@ -35,14 +58,21 @@ import { palette } from "@/lib/palette";
 // though the scoreboard replaces the card's report button.
 export function ReportResultScoreboard({
   action,
+  entry,
+  visible,
+  tournamentId,
+  registrationId,
   label,
   title,
   subtitle,
   body,
   onReported,
-  onError,
 }: {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+  visible: boolean;
   action: CurrentMatchAction;
+  entry: ReturnType<typeof useScoreEntry>;
   /** The presenter's card eyebrow, e.g. "Round 2" or "Round 2 · Final round". */
   label: string;
   /** The presenter's card title, e.g. "Table 4". */
@@ -52,12 +82,37 @@ export function ReportResultScoreboard({
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
   onReported: () => void;
-  onError: (message: string) => void;
 }) {
   const { matchId, bestOf, allowDraws, opponentName } = action;
-  const reportResult = useReportResult();
-  const [myGameWins, setMyGameWins] = useState(0);
-  const [opponentGameWins, setOpponentGameWins] = useState(0);
+  const reportResult = useReportResult({ tournamentId, registrationId });
+  const [saved, setScore] = entry;
+  const key = scoreKey(action);
+  const score = saved?.key === key ? saved : emptyScore(key);
+  const {
+    myGameWins,
+    opponentGameWins,
+    gameDraws,
+    drawsRevealed,
+    busy,
+    errorMessage,
+  } = score;
+  function change(
+    fields: Partial<
+      Pick<
+        typeof score,
+        "myGameWins" | "opponentGameWins" | "gameDraws" | "drawsRevealed"
+      >
+    >,
+  ) {
+    setScore((active) => {
+      const latest = active?.key === key ? active : score;
+      if (latest.busy) return latest;
+      const next = { ...latest, ...fields };
+      return next.myGameWins <= maxGameWinsGiven(bestOf, next.opponentGameWins)
+        ? next
+        : latest;
+    });
+  }
   const numeralFont = useNumeralFont();
   // Each side's ceiling depends on the other's count, so the steppers can
   // never build a scoreline the backend's gameWinsEntryError would reject
@@ -69,14 +124,7 @@ export function ReportResultScoreboard({
   // starts), so where the phase forbids draws the hold stays disabled until
   // the scoreline is decisive and the preview line says why.
   const drawError = matchDrawError(allowDraws, myGameWins, opponentGameWins);
-  const [gameDraws, setGameDraws] = useState(0);
-  const [drawsRevealed, setDrawsRevealed] = useState(false);
-  const [busy, setBusy] = useState(false);
 
-  // Rejections rethrow so the hold button rewinds for another try; the
-  // message goes to the screen's toast first (rate-limited rejections get
-  // the retry-later treatment from mutationErrorMessage).
-  //
   // TODO: holding at 0–0 is how a player reports an intentional draw, but
   // it is also one hold away from an accidental report. When the entry is a
   // 0–0 draw, prompt before submitting: "Was this an intentional draw?" and
@@ -87,15 +135,21 @@ export function ReportResultScoreboard({
   // time as the games actually played. Mirror the prompt in the web
   // report dialog.
   async function submit() {
-    setBusy(true);
+    if (busy) return;
+    const attempt = { ...score, busy: true, errorMessage: "" };
+    setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
       onReported();
     } catch (error) {
-      onError(mutationErrorMessage(error, "Could not report the result."));
+      const message = mutationErrorMessage(
+        error,
+        "Could not report the result.",
+      );
+      setScore((active) =>
+        active === attempt ? { ...score, errorMessage: message } : active,
+      );
       throw error;
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -133,7 +187,7 @@ export function ReportResultScoreboard({
             max={myMaxGameWins}
             tone={myTone}
             disabled={busy}
-            onChange={setMyGameWins}
+            onChange={(myGameWins) => change({ myGameWins })}
           />
           <View style={styles.divider}>
             <Text style={[styles.dash, numeralFont]}>–</Text>
@@ -144,7 +198,7 @@ export function ReportResultScoreboard({
             max={opponentMaxGameWins}
             tone={opponentTone}
             disabled={busy}
-            onChange={setOpponentGameWins}
+            onChange={(opponentGameWins) => change({ opponentGameWins })}
           />
         </View>
 
@@ -152,13 +206,14 @@ export function ReportResultScoreboard({
           <DrawsStepper
             value={gameDraws}
             disabled={busy}
-            onChange={setGameDraws}
+            onChange={(gameDraws) => change({ gameDraws })}
           />
         ) : (
           <Pressable
             accessibilityRole="button"
             accessibilityHint="Shows a counter for drawn games"
-            onPress={() => setDrawsRevealed(true)}
+            disabled={busy}
+            onPress={() => change({ drawsRevealed: true })}
             style={({ pressed }) => [
               styles.drawsPrompt,
               pressed && styles.pressedTint,
@@ -178,15 +233,20 @@ export function ReportResultScoreboard({
         >
           {preview}
         </Text>
-        {/* No successLabel: the mutation resolves only once the current-match
-            query reflects the report, so this card has already unmounted by
-            then and the screen's toast is the confirmation. The preview is
-            also what a screen reader hears when its first activation arms
-            the button, so the readback matches what a sighted player sees. */}
+        {!!errorMessage && (
+          <Text
+            accessibilityRole="alert"
+            style={{ color: palette.destructive }}
+          >
+            {errorMessage}
+          </Text>
+        )}
+        {/* Keep the acknowledged report locked until the live view
+            replaces this scoreboard with its result. */}
         <HoldButton
           label="Hold to submit result"
           accessibilityDescription={preview}
-          disabled={busy || drawError !== null}
+          disabled={!visible || busy || drawError !== null}
           onConfirm={submit}
         />
       </View>

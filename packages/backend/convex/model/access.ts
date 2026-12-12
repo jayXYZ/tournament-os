@@ -1,7 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { requireIdentity } from "../auth";
-import { canInviteMembers, canManageOrganizationProfile } from "../validators";
+import {
+  canArchiveOrganization,
+  canInviteMembers,
+  canManageOrganizationProfile,
+} from "../validators";
 import { userByTokenIdentifier } from "./users";
 
 export async function currentUserOrNull(ctx: QueryCtx) {
@@ -65,7 +69,19 @@ async function requireActiveOrganization(
   return organization;
 }
 
-async function requireMembershipPermission(
+// Managed routes must unmount their child subscriptions on loss of access.
+// An inaccessible code resolves just like an unknown one.
+export async function canOpenWorkspace(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  const user = await currentUserOrNull(ctx);
+  if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
+    return false;
+  return (await ctx.db.get(organizationId))?.status === "active";
+}
+
+export async function requireMembershipPermission(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
   hasPermission: (role: Doc<"organizationMemberships">["role"]) => boolean,
@@ -79,6 +95,17 @@ async function requireMembershipPermission(
   }
 
   return { organization, membership, user };
+}
+
+export async function requireArchivePermission(
+  ctx: QueryCtx,
+  organizationId: Id<"organizations">,
+) {
+  return await requireMembershipPermission(
+    ctx,
+    organizationId,
+    canArchiveOrganization,
+  );
 }
 
 export async function requireProfilePermission(

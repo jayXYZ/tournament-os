@@ -1,0 +1,581 @@
+// Exercise the actual route and editor with DOM-backed native primitives.
+// This checks state, labels and actions. Device geometry and gestures still
+// need the Maestro runs.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import {
+  standardVersion,
+  standardExpiry,
+} from "@paper-pairings/shared/decklist-legality";
+import { ConvexError } from "convex/values";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import TournamentScreen from "@/app/tournaments/[code]";
+
+const mocks = vi.hoisted(() => ({
+  access: vi.fn(),
+  auth: vi.fn(),
+  current: vi.fn(),
+  saved: vi.fn(),
+  standings: vi.fn(),
+  history: vi.fn(),
+  submit: vi.fn(),
+  drop: vi.fn(),
+  report: vi.fn(),
+  clock: vi.fn(),
+}));
+vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
+vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ code: "ABC123" }),
+  useNavigation: () => ({ setOptions: vi.fn() }),
+}));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaView: (await import("react-native")).View,
+}));
+vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: vi.fn() }));
+vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
+vi.mock("@/components/join-event-view", () => ({
+  JoinEventView: () => <div>Join</div>,
+}));
+vi.mock("@/components/sign-in-button", () => ({ SignInButton: () => null }));
+vi.mock("@/components/unverified-viewer-shell", () => ({
+  UnverifiedViewerShell: () => null,
+}));
+vi.mock("@/components/round-timer-pill", () => ({
+  RoundTimerPill: () => null,
+}));
+vi.mock("@/components/toast", () => ({
+  Toast: () => null,
+  useToast: () => ({ show: vi.fn() }),
+}));
+vi.mock("@/lib/typography", () => ({ useNumeralFont: () => null }));
+vi.mock("@/components/hold-button", () => ({
+  HoldButton: ({
+    disabled,
+    onConfirm,
+    label,
+  }: {
+    disabled: boolean;
+    onConfirm: () => Promise<void>;
+    label: string;
+  }) => (
+    <button
+      role="button"
+      disabled={disabled}
+      onClick={() => void onConfirm().catch(() => undefined)}
+    >
+      {label}
+    </button>
+  ),
+}));
+vi.mock("@paper-pairings/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  usePlayerTournamentAccess: mocks.access,
+  useMyCurrentMatch: mocks.current,
+  useMyDecklist: mocks.saved,
+  useLatestStandings: mocks.standings,
+  useMyMatchHistory: mocks.history,
+  useDropSelf: () => mocks.drop,
+  useReportResult: () => mocks.report,
+  useSubmitMyDecklist: () => mocks.submit,
+}));
+
+let root: Root;
+const access = {
+  state: "ready",
+  registration: { _id: "reg" },
+  event: { tournament: { _id: "event", decklistRequired: true } },
+};
+const match = {
+  kind: "match",
+  tournament: { lifecycle: "in_progress" },
+  myRegistrationId: "reg",
+  myRegistrationStatus: "active",
+  match: { _id: "m1", bestOf: 3, allowDraws: true, matchStatus: "upcoming" },
+  me: { isBye: false },
+  round: { roundName: "Round 1" },
+  dropToken: "first",
+  dropWouldConcede: true,
+};
+const saved = {
+  format: "standard",
+  dataVersion: standardVersion,
+  enforceDecklistLegality: true,
+  check: null,
+  registrationId: "reg",
+  decklist: null,
+  revision: 0,
+  submissionOpen: true,
+  deadline: 1000,
+};
+
+function render() {
+  act(() => root.render(<TournamentScreen />));
+}
+function button(label: string) {
+  const el = Array.from(
+    document.querySelectorAll<HTMLElement>("[role=button],[role=tab]"),
+  ).find((el) => el.textContent === label);
+  if (!el)
+    throw new Error("Missing " + label + " in " + document.body.textContent);
+  return el;
+}
+async function tap(label: string) {
+  await act(async () => button(label).click());
+}
+function input(name: string) {
+  const field = document.querySelector<HTMLInputElement>(
+    'input[aria-label="' + name + '"]',
+  );
+  if (!field) throw new Error("Missing input " + name);
+  return field;
+}
+function type(name: string, value: string) {
+  const field = input(name);
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  mocks.auth.mockReturnValue({ userId: "a" });
+  mocks.access.mockReturnValue(access);
+  mocks.current.mockReturnValue(match);
+  mocks.saved.mockReturnValue(saved);
+  mocks.clock.mockReturnValue(500);
+  mocks.standings.mockReturnValue(null);
+  mocks.history.mockReturnValue([]);
+  render();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+test("tab changes preserve scores only for the same match and show released results", async () => {
+  await tap("Did any games end in a draw?");
+  await tap("Standings");
+  expect(document.body.textContent).toContain("No standings yet");
+  const row = {
+    matchPoints: 3,
+    matchWins: 1,
+    matchLosses: 0,
+    matchDraws: 0,
+    opponentMatchWinPct: 0.5,
+    gameWinPct: 1,
+    opponentGameWinPct: 0.75,
+  };
+  mocks.standings.mockReturnValue({
+    roundNumber: 1,
+    rows: [
+      { ...row, rank: 1, name: "Alice" },
+      { ...row, rank: 2, name: "Bob", isMe: true },
+    ],
+  });
+  render();
+  await tap("Find my row");
+  expect(document.body.textContent).toContain("After round 1");
+  expect(document.body.textContent).toContain("#2 · Bob (you)");
+  expect(document.body.textContent).not.toContain("Alice");
+  mocks.history.mockReturnValue([
+    { roundNumber: 1, result: "pending" },
+    {
+      roundNumber: 2,
+      result: "loss",
+      resultKind: "concession",
+      myGameLosses: 2,
+    },
+  ]);
+  await tap("History");
+  expect(document.body.textContent).toContain("Unreported");
+  expect(document.body.textContent).toContain("Loss · 0–2 · You conceded");
+  await tap("Match");
+  expect(document.body.textContent).not.toContain(
+    "Did any games end in a draw?",
+  );
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, _id: "m2" },
+  });
+  render();
+  expect(document.body.textContent).toContain("Did any games end in a draw?");
+});
+
+test("cancel, changed warning and double activation require a fresh drop decision", async () => {
+  await tap("History");
+  await tap("Drop from event");
+  expect(document.body.textContent).toContain("report the real result first");
+  await tap("Stay in");
+  await tap("Drop from event");
+  mocks.current.mockReturnValue({
+    ...match,
+    kind: "pairings_pending",
+    dropToken: "held",
+  });
+  render();
+  expect(document.body.textContent).not.toContain("Confirm drop");
+  expect(mocks.drop).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Your event changed.");
+  await tap("Drop from event");
+  expect(document.body.textContent).toContain("dropping now concedes it");
+  expect(document.body.textContent).not.toContain(
+    "report the real result first",
+  );
+  await tap("Confirm drop");
+  await tap("Match");
+  await tap("History");
+  await retryMatch({ ...match, kind: "pairings_pending", dropToken: "held" });
+  await tap("Dropping…");
+  expect(mocks.drop).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: "event",
+    expectedDropToken: "held",
+  });
+});
+
+async function build() {
+  await tap("Deck");
+  await tap("Build decklist");
+  await tap("Add maindeck card");
+  type("Maindeck card 1 name", "Forest");
+  type("Maindeck card 1 quantity", "60");
+  await tap("Add sideboard card");
+  type("Sideboard card 1 name", "Island");
+}
+
+test("legality refusals preserve the draft across policy and data changes", async () => {
+  mocks.clock.mockReturnValue(standardExpiry - 60000);
+  const current = { ...saved, deadline: standardExpiry + 60000 };
+  mocks.saved.mockReturnValue(current);
+  await build();
+  type("Sideboard card 1 name", "Badgermole Cub");
+  expect(document.body.textContent).toContain("is banned in Standard");
+  mocks.submit.mockRejectedValueOnce(
+    new ConvexError({
+      code: "DECKLIST_REFUSED",
+      status: "illegal",
+      rules: ["banned"],
+    }),
+  );
+  await tap("Submit decklist");
+  expect(document.body.textContent).toContain("Submission blocked");
+  mocks.clock.mockReturnValue(standardExpiry);
+  mocks.saved.mockReturnValue({ ...current, enforceDecklistLegality: false });
+  render();
+  expect(document.body.textContent).toContain("Card data has expired");
+  expect(document.body.textContent).toContain(
+    "submit this list for staff review",
+  );
+  expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+  await tap("Submit decklist");
+  expect(mocks.submit).toHaveBeenCalledTimes(2);
+  expect(mocks.submit.mock.calls[1]).toEqual(mocks.submit.mock.calls[0]);
+  expect(document.body.textContent).toContain("Saving…");
+});
+
+test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {
+  await build();
+  await tap("History");
+  await tap("Deck");
+  mocks.submit.mockRejectedValueOnce(new ConvexError("Card data unavailable"));
+  await tap("Submit decklist");
+  expect(document.body.textContent).toContain("Card data unavailable");
+  expect(mocks.submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      expectedRevision: 0,
+      maindeck: [{ name: "Forest", quantity: 60 }],
+      sideboard: [{ name: "Island", quantity: 1 }],
+    }),
+  );
+  const next = {
+    ...saved,
+    revision: 1,
+    decklist: {
+      maindeck: [{ name: "Swamp", quantity: 60 }],
+      sideboard: [],
+      corrected: true,
+    },
+  };
+  mocks.saved.mockReturnValue(next);
+  render();
+  await tap("Review saved version");
+  expect(document.body.textContent).toContain("Swamp");
+  mocks.saved.mockReturnValue({ ...next, revision: 2 });
+  render();
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  await tap("Resubmit decklist");
+  expect(mocks.submit).toHaveBeenCalledTimes(1);
+  await tap("Review latest version");
+  await tap("Keep my draft to replace this version");
+  await tap("Resubmit decklist");
+  expect(mocks.submit).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedRevision: 2 }),
+  );
+  expect(document.body.textContent).toContain("Saving…");
+  mocks.saved.mockReturnValue({ ...next, revision: 3 });
+  render();
+  expect(document.body.textContent).toContain("Saved decklist");
+});
+
+test.each(["switch", "sign-out", "seat loss"])(
+  "deadline freezes draft and %s clears it",
+  async (reason) => {
+    await build();
+    mocks.clock.mockReturnValue(1000);
+    render();
+    expect(input("Sideboard card 1 name").value).toBe("Island");
+    expect(input("Sideboard card 1 name").readOnly).toBe(true);
+    await tap("Submit decklist");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    if (reason === "switch") mocks.auth.mockReturnValue({ userId: "b" });
+    else
+      mocks.access.mockReturnValue({
+        ...access,
+        state: reason === "sign-out" ? "signedOut" : "notRegistered",
+      });
+    render();
+    mocks.access.mockReturnValue(access);
+    render();
+    await tap("Deck");
+    expect(document.body.textContent).toContain("No decklist submitted yet.");
+    expect(document.querySelector("input[value=Forest]")).toBeNull();
+  },
+);
+
+test("read-only states keep saved boards and exceptions visible", async () => {
+  mocks.saved.mockReturnValue({
+    ...saved,
+    submissionOpen: false,
+    exception: "paper",
+  });
+  await tap("Deck");
+  expect(document.body.textContent).toContain("Paper decklist on file");
+  expect(document.body.textContent).not.toContain("Build decklist");
+  mocks.saved.mockReturnValue({
+    ...saved,
+    submissionOpen: false,
+    decklist: { maindeck: [{ name: "Island", quantity: 60 }], sideboard: [] },
+  });
+  render();
+  expect(document.body.textContent).toContain("60 × Island");
+  expect(document.body.textContent).not.toContain("Edit decklist");
+});
+
+test("the deck query can fail and retry without discarding the draft", async () => {
+  await build();
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.saved.mockImplementation(() => {
+      throw new ConvexError("Try again later");
+    });
+    render();
+    expect(document.body.textContent).toContain("Try again later");
+    mocks.saved.mockReturnValue(saved);
+    await tap("Retry");
+    expect(input("Maindeck card 1 name").value).toBe("Forest");
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a pending deck save stays locked across query failure and retry", async () => {
+  await build();
+  let finish!: () => void;
+  mocks.submit.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await tap("Submit decklist");
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.saved.mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    render();
+    mocks.saved.mockReturnValue(saved);
+    await tap("Retry");
+    expect(input("Maindeck card 1 name").readOnly).toBe(true);
+    await tap("Saving…");
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(input("Maindeck card 1 name").readOnly).toBe(true);
+    mocks.saved.mockReturnValue({
+      ...saved,
+      revision: 1,
+      decklist: { maindeck: [{ name: "Forest", quantity: 60 }], sideboard: [] },
+    });
+    render();
+    expect(document.body.textContent).toContain("Saved decklist");
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("report errors survive hidden tabs and an accepted report locks until the live result", async () => {
+  let fail!: (cause: Error) => void;
+  mocks.report.mockReturnValueOnce(
+    new Promise<void>((_, reject) => {
+      fail = reject;
+    }),
+  );
+  await tap("Hold to submit result");
+  await tap("History");
+  await act(async () => fail(new Error("Check the latest result.")));
+  expect(document.body.textContent).toContain("Drop from event");
+  await tap("Match");
+  expect(document.body.textContent).toContain("Check the latest result.");
+  await tap("Hold to submit result");
+  expect(document.body.textContent).not.toContain("Check the latest result.");
+  expect((button("Hold to submit result") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  await tap("Hold to submit result");
+  expect(mocks.report).toHaveBeenCalledTimes(2);
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, matchStatus: "completed" },
+    me: { gameWins: 2, gameLosses: 0, outcome: "win" },
+  });
+  render();
+  expect(document.body.textContent).toContain("You win 2–0");
+});
+
+async function retryMatch(next: typeof match = match) {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.current.mockImplementation(() => {
+      throw new ConvexError("Refresh match");
+    });
+    render();
+    expect(document.body.textContent).toContain("Refresh match");
+    mocks.current.mockReturnValue(next);
+    await tap("Retry");
+  } finally {
+    quiet.mockRestore();
+  }
+}
+
+test("match retries keep the entry and lock through a delayed report, then clear on a structure change", async () => {
+  await tap("Did any games end in a draw?");
+  await retryMatch();
+  expect(document.body.textContent).not.toContain(
+    "Did any games end in a draw?",
+  );
+  let finish!: () => void;
+  mocks.report.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await tap("Hold to submit result");
+  await retryMatch();
+  await tap("Hold to submit result");
+  expect(mocks.report).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  await retryMatch();
+  expect((button("Hold to submit result") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, bestOf: 5 },
+  });
+  render();
+  expect(document.body.textContent).toContain("Did any games end in a draw?");
+  expect((button("Hold to submit result") as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+});
+
+test("past deck submissions stay readable after collection stops before the first visit", async () => {
+  const event = {
+    tournament: { ...access.event.tournament, decklistRequired: false },
+  };
+  mocks.access.mockReturnValue({ ...access, event });
+  render();
+  expect(document.body.textContent).not.toContain("Deck");
+  mocks.access.mockReturnValue({
+    ...access,
+    event,
+    registration: { ...access.registration, decklistRevision: 1 },
+  });
+  mocks.saved.mockReturnValue({
+    ...saved,
+    submissionOpen: false,
+    revision: 1,
+    decklist: { maindeck: [{ name: "Island", quantity: 60 }], sideboard: [] },
+  });
+  render();
+  await tap("Deck");
+  expect(document.body.textContent).toContain("60 × Island");
+  expect(document.body.textContent).not.toContain("Edit decklist");
+});
+
+test("History cannot start a drop before a delayed report reaches the live match", async () => {
+  let finish!: () => void;
+  mocks.report.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await tap("Hold to submit result");
+  await tap("History");
+  expect(document.body.textContent).toContain("Waiting for your match result");
+  expect(document.body.textContent).not.toContain("Drop from event");
+  await act(async () => finish());
+  await retryMatch();
+  expect(document.body.textContent).not.toContain("Drop from event");
+  expect(mocks.drop).not.toHaveBeenCalled();
+  mocks.current.mockReturnValue({
+    ...match,
+    dropToken: "reported",
+    dropWouldConcede: false,
+    match: { ...match.match, matchStatus: "completed" },
+    me: { gameWins: 2, gameLosses: 0, outcome: "win" },
+  });
+  render();
+  await tap("Drop from event");
+  expect(document.body.textContent).not.toContain("dropping now concedes it");
+  await tap("Confirm drop");
+  expect(mocks.drop).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: "event",
+    expectedDropToken: "reported",
+  });
+});
+
+test("an acknowledged drop blocks reporting until the live event catches up", async () => {
+  await tap("History");
+  await tap("Drop from event");
+  await tap("Confirm drop");
+  await tap("Match");
+  expect(document.body.textContent).toContain("Dropping from event");
+  expect(document.body.textContent).not.toContain("Hold to submit result");
+  expect(mocks.report).not.toHaveBeenCalled();
+});
+
+test("a same-frame duplicate refusal cannot unlock the first pending save", async () => {
+  await build();
+  let finish!: () => void;
+  mocks.submit
+    .mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error("Already submitting."));
+  const save = button("Submit decklist");
+  await act(async () => {
+    save.click();
+    save.click();
+  });
+  expect(document.body.textContent).not.toContain("Already submitting.");
+  expect(input("Sideboard card 1 name").readOnly).toBe(true);
+  await act(async () => finish());
+  expect(document.body.textContent).toContain("Saving…");
+});

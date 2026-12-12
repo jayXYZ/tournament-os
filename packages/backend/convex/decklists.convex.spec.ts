@@ -366,6 +366,29 @@ test("events that don't collect decklists refuse submissions until the flag turn
   expect(result?.decklist?.maindeck).toEqual([
     { name: "Island", quantity: 60 },
   ]);
+
+  // Players can still find a submitted list if collection is turned off.
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      decklistRequired: false,
+    });
+  const mine = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
+  expect(mine?.decklistRevision).toBe(result?.revision);
+  expect(mine).not.toHaveProperty("decklistId");
+  expect(
+    await player.query(api.tournaments.decklists.getMyDecklist, {
+      tournamentId,
+      now: Date.now(),
+    }),
+  ).toMatchObject({
+    submissionOpen: false,
+    decklist: result?.decklist,
+  });
 });
 
 test("a list surviving cancel → rename → re-register carries no stale name copy", async () => {

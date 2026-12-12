@@ -1,0 +1,25 @@
+appId: com.paperpairings.app
+name: Cancel then confirm drop during held pairings
+---
+- runFlow: subflows/signed-in.yaml
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://tournaments/${CODE_HELD}
+- extendedWaitUntil:
+    visible: "Round 1 pairings pending"
+    timeout: 30000
+- tapOn: "History"
+- assertVisible: "No released matches yet.*"
+- assertNotVisible: "E2E Guest.*"
+- tapOn: "Drop from event"
+- assertVisible: ".*dropping now concedes it.*"
+- tapOn: "Stay in"
+- tapOn: "Drop from event"
+- tapOn: "Confirm drop"
+- extendedWaitUntil:
+    visible: "You dropped from this event.*"
+    timeout: 30000
+- assertNotVisible: "Drop from event"
+- tapOn: "Standings"
+- assertVisible: "No standings yet.*"

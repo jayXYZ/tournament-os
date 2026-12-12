@@ -74,6 +74,7 @@ export function ManageMatchMenu({
         isBye
           ? 'Bye removed — the player is waiting to be paired.'
           : 'Pairing broken — both players are waiting to be paired.',
+        { description: 'Replace any printed sheets and slips for this round.' },
       )
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not break the pairing.'))

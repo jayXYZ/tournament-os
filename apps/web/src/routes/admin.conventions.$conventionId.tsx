@@ -20,7 +20,7 @@ function ConventionManagerLayout() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ConventionManagerSubnav publicCode={publicCode} />
+      {managed && <ConventionManagerSubnav publicCode={publicCode} />}
 
       <AdminViewsLayout>
         {managed === undefined ? (

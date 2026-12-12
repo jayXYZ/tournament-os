@@ -3,7 +3,9 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
+import { readRoundPrint, roundPrint } from "../model/roundPrint";
 import {
   assignByeManually,
   breakPairing as breakPairingTransition,
@@ -381,6 +383,7 @@ export const getPairingsBoard = query({
       confirmed: v.number(),
       active: v.number(),
     }),
+    awaitingCheckIn: v.optional(v.number()),
     playersAwaitingDetails: v.array(
       v.object({
         registrationId: v.id("tournamentRegistrations"),
@@ -437,6 +440,10 @@ export const getPairingsBoard = query({
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,
+      awaitingCheckIn:
+        tournament.checkInEnabled && tournament.lifecycle === "registration"
+          ? attendanceTotals(facts.activeRegistrations ?? []).awaiting
+          : undefined,
       playersAwaitingDetails,
     };
   },
@@ -507,5 +514,22 @@ export const listRoundStandings = query({
       registrationStatus:
         nonActiveStatuses.get(standing.playerId) ?? ("active" as const),
     }));
+  },
+});
+
+// A fresh request key forces ConvexReactClient.query to cross the network
+// for print approval even while a live preview is subscribed to this round.
+export const getRoundPrint = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    kind: v.union(v.literal("pairings"), v.literal("standings")),
+    requestKey: v.string(),
+  },
+  returns: roundPrint,
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (args.requestKey.length > 64) return null;
+    return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
   },
 });

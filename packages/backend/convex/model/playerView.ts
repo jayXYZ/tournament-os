@@ -36,6 +36,7 @@ const player = v.object({
   }),
   myRegistrationStatus: v.optional(tournamentParticipationStatusValidator),
   myRegistrationId: v.id("tournamentRegistrations"),
+  dropToken: v.optional(v.string()),
 });
 const inRound = player.extend({
   round: v.object({
@@ -120,6 +121,36 @@ export async function currentMatchForPlayer(
     myRegistrationId: registration._id,
   };
 
+  // A compare-and-set precondition, never an authorization credential.
+  // Bind the review to this seat and pairing (even after a rewind that
+  // reuses the round number). A digest keeps held ids out of the response.
+  async function dropReview(
+    state: string,
+    round?: Doc<"tournamentRounds">,
+    match?: Doc<"tournamentMatches">,
+    wouldConcede = false,
+  ) {
+    if (
+      tournament.lifecycle !== "in_progress" ||
+      registration.entryStatus !== "confirmed" ||
+      registration.participationStatus !== "active"
+    )
+      return {};
+    const bytes = new TextEncoder().encode(
+      JSON.stringify([
+        registration._id,
+        registration.updatedAt,
+        state,
+        round?._id,
+        match?._id,
+        match?.currentResultRevisionId,
+        wouldConcede,
+      ]),
+    );
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return { dropToken: btoa(String.fromCharCode(...new Uint8Array(digest))) };
+  }
+
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = selectCurrentPhase(phases);
 
@@ -173,6 +204,7 @@ export async function currentMatchForPlayer(
       return {
         kind: "player_meeting" as const,
         ...base,
+        ...(await dropReview(meetingPhase._id)),
         meeting: {
           phaseName:
             meetingPhase.phaseName ?? `Phase ${meetingPhase.phaseOrder}`,
@@ -189,7 +221,11 @@ export async function currentMatchForPlayer(
     tournament.lifecycle === "registration" ||
     !phase?.phaseCurrentRound
   ) {
-    return { kind: "not_started" as const, ...base };
+    return {
+      kind: "not_started" as const,
+      ...base,
+      ...(await dropReview("waiting")),
+    };
   }
 
   const round = await requireRound(ctx, phase.phaseCurrentRound);
@@ -218,30 +254,38 @@ export async function currentMatchForPlayer(
     if (registration.participationStatus !== "active" && !pending) {
       return { kind: "no_match" as const, ...base, round: roundSummary };
     }
+    const dropWouldConcede = pending
+      ? dropConcedesMatch(
+          round,
+          pending.match,
+          (await matchPlayers(ctx, pending.match._id)).length,
+        )
+      : false;
     return {
       kind: "pairings_pending" as const,
       ...base,
       round: roundSummary,
-      // The engine concedes an unfinished current-round match on a drop even
-      // while its pairings are unpublished — a state where this view shows
-      // no match at all — so the fact must cross the seam explicitly for the
-      // drop dialog to warn.
-      dropWouldConcede: pending
-        ? dropConcedesMatch(
-            round,
-            pending.match,
-            (await matchPlayers(ctx, pending.match._id)).length,
-          )
-        : false,
+      dropWouldConcede,
+      ...(await dropReview("held", round, pending?.match, dropWouldConcede)),
     };
   }
   if (round.roundStatus === "completed") {
-    return { kind: "between_rounds" as const, ...base, round: roundSummary };
+    return {
+      kind: "between_rounds" as const,
+      ...base,
+      round: roundSummary,
+      ...(await dropReview("between", round)),
+    };
   }
 
   const found = await playerMatchInRound(ctx, registration._id, round._id);
   if (!found) {
-    return { kind: "no_match" as const, ...base, round: roundSummary };
+    return {
+      kind: "no_match" as const,
+      ...base,
+      round: roundSummary,
+      ...(await dropReview("unpaired", round)),
+    };
   }
 
   const { match, myRow } = found;
@@ -265,13 +309,15 @@ export async function currentMatchForPlayer(
   // storedOutcomeForPlayer in model/matchResults.ts).
   const outcome = await storedOutcomeForPlayer(ctx, match, registration._id);
 
+  const dropWouldConcede = dropConcedesMatch(round, match, players.length);
   return {
     kind: "match" as const,
     ...base,
     round: roundSummary,
     // Server truth for the drop dialog: same predicate the drop mutations
     // apply, so the warning cannot drift from what a drop will do.
-    dropWouldConcede: dropConcedesMatch(round, match, players.length),
+    dropWouldConcede,
+    ...(await dropReview("released", round, match, dropWouldConcede)),
     match: {
       _id: match._id,
       tableNumber: match.tableNumber ?? null,

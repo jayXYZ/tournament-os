@@ -403,7 +403,12 @@ test.each([pasted, banned])(
     const draft = { ...cards, tournamentId, expectedRevision: 0 };
     const original = structuredClone(draft);
     const actions = async () =>
-      nativeDecklistActions(player, draft, (await view())!, Date.now());
+      nativeDecklistActions(
+        (args) => player.mutation(lists.submitMyDecklist, args),
+        draft,
+        (await view())!,
+        Date.now(),
+      );
     const before = await actions();
     expect(before.preview.status).toBe("illegal");
     expect(await before.submit()).toMatchObject({
