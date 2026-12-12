@@ -97,7 +97,15 @@ native Checkout return/cancel flow is still planned.
   event: a tournament's fires from `completeTournament`, a convention's from
   the organizer's explicit `completeConvention` (a convention has no rounds
   to derive completion from); the two settle independently even when the
-  tournament is a child of the convention. Blocked payouts (refunds
+  tournament is a child of the convention. An order disputed after the
+  sweep wrote its transfer row is excluded before money moves: by the
+  dispute webhook when no send is running, otherwise by the send action's
+  per-row claim (`claimTransferForDispatch`), the last check before each
+  Stripe transfer. Exclusion drops the entry from the totals and returns
+  the row's absorbed-fee share to the pending deduction, which the next
+  never-attempted row absorbs. A dispute after a row's claim (in flight) or
+  after it is `sent` is post-payout: recorded on the order, with clawback
+  left to support. Blocked payouts (refunds
   settling, account not payouts-ready) and failed transfers surface on the
   event's settings page with an owner-only retry. The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
@@ -137,7 +145,7 @@ native Checkout return/cancel flow is still planned.
     reconciliation; the endpoint must subscribe to all three, because a
     refund that succeeds on creation gets only `refund.created`), and
     `charge.dispute.created` (v1 policy: mark the order disputed and exclude
-    it from the payout).
+    it from the payout, including a transfer row already queued for it).
   - Thin events (v2): `POST <deployment>.convex.site/stripe/account-events`,
     a separate event destination with its own signing secret
     (`STRIPE_ACCOUNT_WEBHOOK_SECRET`). Subscribed to

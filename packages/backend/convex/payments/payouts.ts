@@ -39,6 +39,20 @@ import { errorMessageOf } from "../stripe/errors";
 // continuation; the send action re-checks the live transfers capability
 // before moving money and every transfer carries a per-row idempotency key,
 // so retries never double-pay.
+//
+// Eligibility is decided twice. Enumeration writes rows only for orders that
+// are "paid" at that moment; an order can still leave "paid" afterwards (a
+// charge.dispute.created webhook), so each row is re-checked against its
+// order once more in claimTransferForDispatch, the last transaction before
+// the send action calls Stripe. A row whose order is no longer paid is
+// "excluded" there, or earlier by the dispute webhook itself whenever no send
+// can be dispatching it (excludeOrderFromPayout). Excluding a row takes its
+// entry fee out of totalEntryCents and hands its share of the absorbed-fee
+// deduction back to remainingDeductionCents, which later claims of
+// never-attempted rows draw from again. The boundary: once a row passes its
+// claim, its transfer is in flight, and a dispute landing after that (or
+// after the row is "sent") is a post-payout dispute; v1 records it on the
+// order and leaves clawback (a transfer reversal) to support.
 
 const ENUMERATION_BATCH = 64;
 const SEND_BATCH = 16;
@@ -94,6 +108,109 @@ async function unsettledOwnerRefund(
     return "A refund's outcome could not be confirmed. Check its status below (or resolve it with the platform operator), then retry the payout.";
   }
   return unsettled === "pending" ? "Refunds are still settling" : null;
+}
+
+// Why the row's order can no longer be paid out, or null while it still can.
+// Only a "paid" order is payable: a dispute (or any other exit from "paid")
+// after enumeration makes its transfer row stale.
+function transferIneligibility(order: Doc<"paymentOrders"> | null) {
+  if (!order) {
+    return "The order no longer exists";
+  }
+  if (order.status === "paid") {
+    return null;
+  }
+  return order.status === "disputed"
+    ? "The charge was disputed before its transfer was sent"
+    : `The order is ${order.status}, no longer paid`;
+}
+
+// The payout's net, kept as an invariant: entry fees counted minus the part
+// of the absorbed-fee deduction actually applied to rows.
+function payoutNetCents(
+  payout: Pick<
+    Doc<"eventPayouts">,
+    "totalEntryCents" | "absorbedFeeCents" | "remainingDeductionCents"
+  >,
+) {
+  return (
+    payout.totalEntryCents -
+    (payout.absorbedFeeCents - payout.remainingDeductionCents)
+  );
+}
+
+// Takes a row whose order stopped being payable out of its payout. Only a
+// row no money has moved for, and that no send is dispatching, may be passed
+// here: the callers guarantee the latter (see excludeOrderFromPayout and
+// claimTransferForDispatch). The row's entry fee leaves the totals and the
+// deduction it absorbed (entry fee minus amount) goes back to
+// remainingDeductionCents for later claims to apply.
+async function excludeTransferRow(
+  ctx: MutationCtx,
+  row: Doc<"payoutTransfers">,
+  order: Doc<"paymentOrders"> | null,
+  reason: string,
+) {
+  const payout = await ctx.db.get(row.payoutId);
+  if (!payout) {
+    return;
+  }
+  const now = Date.now();
+  // A "skipped" row without a charge id never counted toward the totals; a
+  // row whose order is gone has no entry fee left to take out of them.
+  if (order && row.stripeChargeId !== "") {
+    const entryCents = order.amountBreakdown.entryFeeCents;
+    const totals = {
+      totalEntryCents: payout.totalEntryCents - entryCents,
+      absorbedFeeCents: payout.absorbedFeeCents,
+      remainingDeductionCents:
+        payout.remainingDeductionCents + (entryCents - row.amountCents),
+    };
+    await ctx.db.patch(payout._id, {
+      totalEntryCents: totals.totalEntryCents,
+      remainingDeductionCents: totals.remainingDeductionCents,
+      netCents: payoutNetCents(totals),
+      updatedAt: now,
+    });
+  }
+  await ctx.db.patch(row._id, {
+    status: "excluded",
+    amountCents: 0,
+    lastError: reason,
+    updatedAt: now,
+  });
+}
+
+// Called by the dispute webhook after it marks the order disputed. A "sent"
+// row already moved the money (post-payout dispute, support workflow). A
+// "skipped" row never dispatches, so it is excluded at once. A queued or
+// failed row is excluded at once only while its payout is not "sending": a
+// sending payout's action may have claimed this very row already, so the
+// row is left to claimTransferForDispatch, which re-checks the order before
+// the transfer is created. No row yet means enumeration has not reached the
+// order, and it only enumerates paid orders.
+export async function excludeOrderFromPayout(
+  ctx: MutationCtx,
+  order: Doc<"paymentOrders">,
+) {
+  const row = await ctx.db
+    .query("payoutTransfers")
+    .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+    .unique();
+  if (!row || row.status === "sent" || row.status === "excluded") {
+    return;
+  }
+  const reason = transferIneligibility(order);
+  if (!reason) {
+    return;
+  }
+  if (row.status !== "skipped") {
+    const payout = await ctx.db.get(row.payoutId);
+    if (payout?.status === "sending") {
+      return;
+    }
+  }
+  await excludeTransferRow(ctx, row, order, reason);
 }
 
 export const startPayoutSweep = internalMutation({
@@ -293,8 +410,11 @@ export const enumeratePayoutBatch = internalMutation({
     await ctx.db.patch(payout._id, {
       remainingDeductionCents,
       totalEntryCents,
-      netCents:
-        totalEntryCents - (payout.absorbedFeeCents - remainingDeductionCents),
+      netCents: payoutNetCents({
+        totalEntryCents,
+        absorbedFeeCents: payout.absorbedFeeCents,
+        remainingDeductionCents,
+      }),
       enumerationCursor: continueCursor,
       status: isDone ? "sending" : "enumerating",
       updatedAt: now,
@@ -336,6 +456,74 @@ export const takeQueuedTransfers = internalMutation({
       stripeChargeId: row.stripeChargeId,
       amountCents: row.amountCents,
     }));
+  },
+});
+
+// The last transaction before a queued row's transfer is created, and so
+// the eligibility gate: the batch read in takeQueuedTransfers can be a whole
+// batch of Stripe calls stale by the time a row's turn comes. Returns the
+// amount to send, "skip" when the row is no longer queued or was excluded or
+// zeroed here, and "stop" when the payout left "sending" underneath the
+// action.
+//
+// A row that has never been attempted (no recorded failure, attempt count
+// zero) also takes on any deduction an excluded row handed back, so the
+// organizer-absorbed fees are still recovered from the rows that remain. A
+// row with a recorded attempt keeps its amount: its idempotency key may
+// already name a transfer at Stripe with that amount.
+export const claimTransferForDispatch = internalMutation({
+  args: { transferRowId: v.id("payoutTransfers") },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { kind: "dispatch"; amountCents: number }
+    | { kind: "skip" }
+    | { kind: "stop" }
+  > => {
+    const row = await ctx.db.get(args.transferRowId);
+    if (!row || row.status !== "queued") {
+      return { kind: "skip" };
+    }
+    const payout = await ctx.db.get(row.payoutId);
+    if (!payout || payout.status !== "sending") {
+      return { kind: "stop" };
+    }
+    const order = await ctx.db.get(row.orderId);
+    const reason = transferIneligibility(order);
+    if (reason) {
+      await excludeTransferRow(ctx, row, order, reason);
+      return { kind: "skip" };
+    }
+
+    const neverAttempted =
+      row.attemptCount === 0 && row.lastError === undefined;
+    const deduction = neverAttempted
+      ? Math.min(payout.remainingDeductionCents, row.amountCents)
+      : 0;
+    if (deduction === 0) {
+      return { kind: "dispatch", amountCents: row.amountCents };
+    }
+    const now = Date.now();
+    const amountCents = row.amountCents - deduction;
+    const totals = {
+      totalEntryCents: payout.totalEntryCents,
+      absorbedFeeCents: payout.absorbedFeeCents,
+      remainingDeductionCents: payout.remainingDeductionCents - deduction,
+    };
+    await ctx.db.patch(payout._id, {
+      remainingDeductionCents: totals.remainingDeductionCents,
+      netCents: payoutNetCents(totals),
+      updatedAt: now,
+    });
+    await ctx.db.patch(row._id, {
+      amountCents,
+      status: amountCents > 0 ? "queued" : "skipped",
+      updatedAt: now,
+    });
+    return amountCents > 0
+      ? { kind: "dispatch", amountCents }
+      : { kind: "skip" };
   },
 });
 
@@ -462,7 +650,7 @@ export const sendTransfers = internalAction({
       return null;
     }
 
-    for (;;) {
+    sending: for (;;) {
       const batch: Array<{
         transferRowId: Id<"payoutTransfers">;
         orderId: Id<"paymentOrders">;
@@ -476,10 +664,23 @@ export const sendTransfers = internalAction({
         break;
       }
       for (const row of batch) {
+        const claim:
+          | { kind: "dispatch"; amountCents: number }
+          | { kind: "skip" }
+          | { kind: "stop" } = await ctx.runMutation(
+          internal.payments.payouts.claimTransferForDispatch,
+          { transferRowId: row.transferRowId },
+        );
+        if (claim.kind === "stop") {
+          break sending;
+        }
+        if (claim.kind === "skip") {
+          continue;
+        }
         try {
           const { stripeTransferId } = await gateway.createTransfer({
             destinationAccountId: begin.stripeAccountId,
-            amountCents: row.amountCents,
+            amountCents: claim.amountCents,
             sourceChargeId: row.stripeChargeId,
             transferGroup: orderTransferGroup(row.orderId),
             idempotencyKey: `transfer:${row.transferRowId}`,

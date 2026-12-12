@@ -409,12 +409,15 @@ export const eventPayoutStatusValidator = v.union(
 );
 
 // One order's transfer within a payout. "skipped" is a row whose amount the
-// greedy absorbed-fee deduction reduced to zero.
+// greedy absorbed-fee deduction reduced to zero. "excluded" is a row whose
+// order stopped being payable (a dispute) after enumeration wrote it and
+// before any money moved; it no longer counts toward the payout's totals.
 export const payoutTransferStatusValidator = v.union(
   v.literal("queued"),
   v.literal("sent"),
   v.literal("skipped"),
   v.literal("failed"),
+  v.literal("excluded"),
 );
 
 // A player referenced by an audit event. The name is denormalized at write
