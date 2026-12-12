@@ -1,6 +1,10 @@
 export {
-  useCancelMyRegistration,
   useDropSelf,
+  useReportResult,
+  useSubmitMyDecklist,
+} from "./player-writes";
+export {
+  useCancelMyRegistration,
   useFeePreview,
   useLatestStandings,
   useMyBadge,
@@ -14,7 +18,6 @@ export {
   useMyTournaments,
   useEventPages,
   useRegisterSelf,
-  useReportResult,
 } from "./hooks";
 export {
   TOKEN_VALIDATION_GRACE_MS,
@@ -95,3 +98,5 @@ export type {
   RoundTimer,
   StandingRow,
 } from "./types";
+export { beginDeckEntry, addCard, editCard, reviewBoard } from "./deck-entry";
+export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";

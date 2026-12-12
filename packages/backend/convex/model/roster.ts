@@ -28,6 +28,7 @@ import {
   participantForUser,
   requireParticipant,
 } from "./participants";
+import { currentMatchForPlayer } from "./playerView";
 import { setRegistrationState } from "./participation";
 import {
   ensurePostApprovalOrder,
@@ -105,8 +106,13 @@ export type RosterTransitionArgs = {
 // to eliminated, never to active play.
 export async function dropPlayer(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  args: RosterTransitionArgs &
+    (
+      | { actorRole: "player"; expectedDropToken: string }
+      | { actorRole: "organizer" }
+    ),
 ) {
+  const { tournament, registration, actor, actorRole } = args;
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
@@ -116,6 +122,12 @@ export async function dropPlayer(
       registration.participationStatus !== "active"
     ) {
       throw userError("Active registration not found");
+    }
+    const review = await currentMatchForPlayer(ctx, tournament, registration);
+    if (review.dropToken !== args.expectedDropToken) {
+      throw userError(
+        "Your event changed. Review your current status before dropping.",
+      );
     }
   } else if (
     registrationDropEffect(tournament.lifecycle, registration) !== "drop"

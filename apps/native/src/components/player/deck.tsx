@@ -1,0 +1,408 @@
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
+import {
+  addCard,
+  beginDeckEntry,
+  editCard,
+  mutationErrorMessage,
+  reviewBoard,
+  useMyDecklist,
+  useSubmitMyDecklist,
+  type Board,
+  type DeckEntry,
+  type PlayerDeck,
+} from "@paper-pairings/core";
+import {
+  MAX_CARD_NAME_LENGTH,
+  MAX_DECK_NAME_LENGTH,
+} from "@paper-pairings/shared/decklist-limits";
+import { useState } from "react";
+import { Keyboard, ScrollView, Text, TextInput, View } from "react-native";
+
+import { useClientClock } from "@/lib/client-clock";
+import { palette } from "@/lib/palette";
+import { Action, RetryBoundary, ui } from "./controls";
+
+type Seat = {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+};
+type Editor = {
+  draft: DeckEntry;
+  reviewing?: number;
+  saving?: "pending" | "submitted";
+  error?: string;
+};
+type Update = (editor: Editor | null) => void;
+const boards = ["maindeck", "sideboard"] as const;
+const labels = { maindeck: "Maindeck", sideboard: "Sideboard" };
+
+export function Deck(props: Seat & { collects: boolean }) {
+  // A failing query can remount the content on retry. The draft belongs
+  // to the registration above that boundary and survives the retry.
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const submit = useSubmitMyDecklist(props.registrationId);
+  async function save(draft: DeckEntry) {
+    const main = reviewBoard(draft.maindeck);
+    const side = reviewBoard(draft.sideboard);
+    if (!main?.total || !side || editor?.saving) return;
+    Keyboard.dismiss();
+    const attempt: Editor = { draft, saving: "pending" };
+    setEditor((active) => (active?.saving ? active : attempt));
+    try {
+      await submit({
+        tournamentId: props.tournamentId,
+        expectedRevision: draft.expectedRevision,
+        deckName: draft.deckName.trim() || undefined,
+        maindeck: main.cards,
+        sideboard: side.cards,
+      });
+      setEditor((current) =>
+        current === attempt ? { draft, saving: "submitted" } : current,
+      );
+    } catch (cause) {
+      const error = mutationErrorMessage(
+        cause,
+        "Could not save your decklist. Check the saved version before trying again.",
+      );
+      setEditor((current) =>
+        current === attempt ? { draft, error } : current,
+      );
+    }
+  }
+  return (
+    <RetryBoundary>
+      <DeckContent {...props} editor={editor} update={setEditor} save={save} />
+    </RetryBoundary>
+  );
+}
+
+function DeckContent({
+  tournamentId,
+  registrationId,
+  collects,
+  save,
+  editor,
+  update,
+}: Seat & {
+  collects: boolean;
+  editor: Editor | null;
+  update: Update;
+  save: (draft: DeckEntry) => void;
+}) {
+  const now = useClientClock();
+  const saved = useMyDecklist(tournamentId, now);
+  if (saved === undefined)
+    return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
+  if (!saved || saved.registrationId !== registrationId) {
+    return (
+      <Text style={[ui.content, ui.error]}>
+        Decklist access is unavailable.
+      </Text>
+    );
+  }
+  const open =
+    collects &&
+    saved.submissionOpen &&
+    (saved.deadline === undefined || now < saved.deadline);
+  const editing =
+    editor &&
+    !(
+      editor.saving === "submitted" &&
+      saved.revision !== editor.draft.expectedRevision
+    );
+  return (
+    <ScrollView
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={ui.content}
+    >
+      <Text accessibilityRole="header" style={ui.title}>
+        {editing
+          ? "Your draft"
+          : saved.decklist
+            ? "Saved decklist"
+            : "Decklist"}
+      </Text>
+      <Text style={ui.text}>
+        {!collects
+          ? "This event no longer collects decklists."
+          : open
+            ? "Submissions open"
+            : "Submissions closed"}
+      </Text>
+      {collects && (
+        <Text style={ui.muted}>
+          {saved.deadline === undefined
+            ? "Deadline is the start of play."
+            : "Deadline · " + new Date(saved.deadline).toLocaleString()}
+        </Text>
+      )}
+      {saved.exception && (
+        <Text style={ui.text}>
+          {saved.exception === "paper"
+            ? "Paper decklist on file"
+            : "Guest exception"}{" "}
+          · No submission needed
+        </Text>
+      )}
+      {editing ? (
+        <EditDeck {...{ saved, editor, update, open, save }} />
+      ) : (
+        <>
+          <SavedDeck saved={saved} />
+          {open && (
+            <Action
+              primary
+              label={saved.decklist ? "Edit decklist" : "Build decklist"}
+              onPress={() => update({ draft: beginDeckEntry(saved) })}
+            />
+          )}
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+function SavedDeck({ saved }: { saved: PlayerDeck }) {
+  const list = saved.decklist;
+  if (!list) return <Text style={ui.muted}>No decklist submitted yet.</Text>;
+  return (
+    <>
+      {list.corrected && (
+        <Text style={ui.text}>Staff corrected this list.</Text>
+      )}
+      {list.deckName && <Text style={ui.title}>{list.deckName}</Text>}
+      {boards.map((board) => (
+        <View key={board} style={ui.card}>
+          <Text accessibilityRole="header" style={ui.text}>
+            {labels[board]} ·{" "}
+            {list[board].reduce((count, card) => count + card.quantity, 0)}
+          </Text>
+          {list[board].map((card) => (
+            <Text key={card.name} style={ui.muted}>
+              {card.quantity} × {card.name}
+            </Text>
+          ))}
+        </View>
+      ))}
+    </>
+  );
+}
+
+function EditDeck({
+  saved,
+  editor,
+  update,
+  open,
+  save,
+}: {
+  save: (draft: DeckEntry) => void;
+  saved: PlayerDeck;
+  editor: Editor;
+  update: Update;
+  open: boolean;
+}) {
+  const { draft, error } = editor;
+  const [discarding, setDiscarding] = useState(false);
+  const busy = !!editor.saving;
+  const changed = draft.expectedRevision !== saved.revision;
+  const main = reviewBoard(draft.maindeck);
+  const side = reviewBoard(draft.sideboard);
+  const issue =
+    !main || !side
+      ? "Enter a card name and a positive whole quantity for every row."
+      : !main.total
+        ? "Add at least one maindeck card."
+        : null;
+
+  if (editor.reviewing === saved.revision)
+    return (
+      <>
+        <Text accessibilityRole="header" style={ui.title}>
+          Current saved version
+        </Text>
+        <SavedDeck saved={saved} />
+        <Action
+          primary
+          label="Return to draft"
+          onPress={() => update({ draft, error })}
+        />
+        {changed && open && (
+          <Action
+            label="Keep my draft to replace this version"
+            onPress={() => {
+              update({ draft: { ...draft, expectedRevision: saved.revision } });
+            }}
+          />
+        )}
+        {discarding ? (
+          <>
+            <Text style={ui.text}>Discard all unsaved changes?</Text>
+            <Action
+              label="Keep editing"
+              onPress={() => {
+                setDiscarding(false);
+                update({ draft, error });
+              }}
+            />
+            <Action
+              danger
+              label="Confirm discard"
+              onPress={() => update(null)}
+            />
+          </>
+        ) : (
+          <Action
+            danger
+            label="Discard draft"
+            onPress={() => setDiscarding(true)}
+          />
+        )}
+      </>
+    );
+
+  function change(next: DeckEntry) {
+    update({ draft: next });
+  }
+  return (
+    <>
+      <Text style={ui.muted}>
+        This draft stays here while you switch tabs. Leaving the event clears
+        it.
+      </Text>
+      {changed && (
+        <Text accessibilityRole="alert" style={ui.text}>
+          The saved version changed. Review it before replacing it.
+        </Text>
+      )}
+      <Action
+        disabled={busy}
+        label="Review saved version"
+        onPress={() => {
+          Keyboard.dismiss();
+          setDiscarding(false);
+          update({ draft, error, reviewing: saved.revision });
+        }}
+      />
+      <Text style={ui.text}>Deck name (optional)</Text>
+      <TextInput
+        accessibilityLabel="Deck name"
+        maxLength={MAX_DECK_NAME_LENGTH}
+        style={ui.input}
+        editable={open && !busy}
+        value={draft.deckName}
+        onChangeText={(deckName) => change({ ...draft, deckName })}
+      />
+      {boards.map((board) => (
+        <BoardEditor
+          key={board}
+          board={board}
+          draft={draft}
+          change={change}
+          editable={open && !busy}
+        />
+      ))}
+      <View style={ui.card}>
+        <Text style={ui.text}>
+          Maindeck {main?.total ?? "—"} · Sideboard {side?.total ?? "—"}
+        </Text>
+        {issue && <Text style={ui.muted}>{issue}</Text>}
+        {!!error && (
+          <Text accessibilityRole="alert" style={ui.error}>
+            {error}
+          </Text>
+        )}
+        {changed && (
+          <Action
+            disabled={busy}
+            label="Review latest version"
+            onPress={() => {
+              setDiscarding(false);
+              update({ draft, error, reviewing: saved.revision });
+            }}
+          />
+        )}
+        <Action
+          primary
+          disabled={!open || busy || changed || !!issue}
+          label={
+            busy
+              ? "Saving…"
+              : saved.decklist
+                ? "Resubmit decklist"
+                : "Submit decklist"
+          }
+          onPress={() => save(draft)}
+        />
+      </View>
+    </>
+  );
+}
+
+function BoardEditor({
+  board,
+  draft,
+  change,
+  editable,
+}: {
+  board: Board;
+  draft: DeckEntry;
+  change: (draft: DeckEntry) => void;
+  editable: boolean;
+}) {
+  const label = labels[board];
+  return (
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.title}>
+        {label}
+      </Text>
+      {draft[board].map((row, index) => {
+        const prefix = label + " card " + (index + 1);
+        return (
+          <View key={row.id} style={ui.stack}>
+            <TextInput
+              accessibilityLabel={prefix + " name"}
+              editable={editable}
+              style={ui.input}
+              maxLength={MAX_CARD_NAME_LENGTH}
+              autoCorrect={false}
+              placeholder="Card name"
+              placeholderTextColor={palette.mutedForeground}
+              value={row.name}
+              onChangeText={(name) =>
+                change(editCard(draft, board, row, { name }))
+              }
+            />
+            <View style={ui.row}>
+              <Text style={ui.muted}>Copies</Text>
+              <TextInput
+                accessibilityLabel={prefix + " quantity"}
+                editable={editable}
+                keyboardType="number-pad"
+                selectTextOnFocus
+                style={[ui.input, { minWidth: 64 }]}
+                value={row.quantity}
+                onChangeText={(quantity) =>
+                  change(editCard(draft, board, row, { quantity }))
+                }
+              />
+              <Action
+                label="Remove"
+                disabled={!editable}
+                accessibilityLabel={"Remove " + prefix}
+                onPress={() => change(editCard(draft, board, row, null))}
+              />
+            </View>
+          </View>
+        );
+      })}
+      {editable && (
+        <Action
+          label={"Add " + label.toLowerCase() + " card"}
+          onPress={() => change(addCard(draft, board))}
+        />
+      )}
+    </View>
+  );
+}

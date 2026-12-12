@@ -325,9 +325,11 @@ test("public profiles redact an email used as a guest name just like public matc
     api.tournaments.player.getMyMatchHistory,
     { tournamentId },
   );
+  const { resultKind, ...publicFields } = participantRow;
+  expect(resultKind).toBe("played");
   const futureRow = { ...participantRow, privateNotes: "player only" };
   expect(views.project(views.publicHistoryRow, futureRow)).toEqual(
-    participantRow,
+    publicFields,
   );
   const publicLog = await t.query(api.users.getPublicPlayerTournamentLog, {
     publicCode: String(me!.publicCode),

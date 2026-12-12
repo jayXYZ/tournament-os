@@ -1,0 +1,158 @@
+import { ConvexHttpClient } from "convex/browser";
+import { useConvex } from "convex/react";
+import type { FunctionArgs } from "convex/server";
+import { ConvexError } from "convex/values";
+import { useEffect, useRef } from "react";
+
+import { api } from "@paper-pairings/backend/convex/_generated/api";
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
+
+import { usePlayerToken } from "./convex-clerk-auth";
+import { reportAction } from "./player-view";
+
+type Seat = {
+  tournamentId: Id<"tournaments">;
+  registrationId: Id<"tournamentRegistrations">;
+};
+
+const player = api.tournaments.player;
+const decks = api.tournaments.decklists;
+
+// Realtime mutations can queue while disconnected and replay on reconnect.
+// These decisions are only valid now. Use one authenticated HTTP client per
+// attempt and a fresh server read (including on retry after a lost response).
+// The mutation still checks the precondition in its own transaction.
+function usePlayerWrite() {
+  const convex = useConvex();
+  const token = usePlayerToken();
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  return async (
+    prepare: (client: ConvexHttpClient) => Promise<() => Promise<unknown>>,
+  ) => {
+    if (busy.current) throw new Error("Already submitting.");
+    busy.current = true;
+    const controller = new AbortController();
+    // Clerk token retrieval has no abort signal. Race every stage against
+    // one deadline so a late token can never resume a timed-out attempt.
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        reject(
+          new Error(
+            "Request timed out. Check the latest event before retrying.",
+          ),
+        );
+        controller.abort();
+      }, 20_000);
+    });
+    try {
+      if (!convex.connectionState().isWebSocketConnected) {
+        throw new Error(
+          "Reconnect and review the latest event before trying again.",
+        );
+      }
+      const auth = await Promise.race([token().catch(() => null), expired]);
+      if (!auth) throw new Error("Sign in again before submitting.");
+      const client = new ConvexHttpClient(convex.url, {
+        auth,
+        logger: false,
+        fetch: (url, options) =>
+          fetch(url, { ...options, signal: controller.signal }),
+      });
+      const send = await Promise.race([
+        prepare(client).catch((error: unknown) => {
+          if (error instanceof ConvexError) throw error;
+          throw new Error(
+            "Could not refresh the event. Check your connection and try again.",
+          );
+        }),
+        expired,
+      ]);
+      if (
+        !mounted.current ||
+        controller.signal.aborted ||
+        !convex.connectionState().isWebSocketConnected
+      ) {
+        throw new Error(
+          "Event disconnected. Review the latest state and try again.",
+        );
+      }
+      try {
+        await Promise.race([send(), expired]);
+      } catch (error) {
+        if (error instanceof ConvexError) throw error;
+        throw new Error(
+          "Could not confirm the change. Check the latest event before retrying.",
+        );
+      }
+    } finally {
+      clearTimeout(timeout);
+      busy.current = false;
+    }
+  };
+}
+
+export function useReportResult({ tournamentId, registrationId }: Seat) {
+  const write = usePlayerWrite();
+  return (args: FunctionArgs<typeof player.reportMyMatchResult>) =>
+    write(async (client) => {
+      const view = await client.query(player.getMyCurrentMatch, {
+        tournamentId,
+      });
+      if (
+        view.myRegistrationId !== registrationId ||
+        reportAction(view)?.matchId !== args.matchId
+      ) {
+        throw new ConvexError("Your match changed. Check the latest result.");
+      }
+      return () =>
+        client.mutation(player.reportMyMatchResult, args, { skipQueue: true });
+    });
+}
+
+export function useDropSelf() {
+  const write = usePlayerWrite();
+  return (args: FunctionArgs<typeof player.dropSelf>) =>
+    write(async (client) => {
+      const view = await client.query(player.getMyCurrentMatch, {
+        tournamentId: args.tournamentId,
+      });
+      if (view.dropToken !== args.expectedDropToken) {
+        throw new ConvexError(
+          "Your event changed. Review your current status before dropping.",
+        );
+      }
+      return () => client.mutation(player.dropSelf, args, { skipQueue: true });
+    });
+}
+
+export function useSubmitMyDecklist(registrationId: Seat["registrationId"]) {
+  const write = usePlayerWrite();
+  return (args: FunctionArgs<typeof decks.submitMyDecklist>) =>
+    write(async (client) => {
+      const saved = await client.query(decks.getMyDecklist, {
+        tournamentId: args.tournamentId,
+        now: Date.now(),
+      });
+      if (
+        saved?.registrationId !== registrationId ||
+        saved.revision !== args.expectedRevision
+      ) {
+        throw new ConvexError(
+          "Decklist changed. Review the latest saved version.",
+        );
+      }
+      if (!saved.submissionOpen)
+        throw new ConvexError("Decklist submission is closed.");
+      return () =>
+        client.mutation(decks.submitMyDecklist, args, { skipQueue: true });
+    });
+}

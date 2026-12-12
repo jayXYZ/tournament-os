@@ -4,6 +4,7 @@ import {
   createContext,
   createElement,
   useCallback,
+  useEffect,
   useContext,
   useMemo,
   useState,
@@ -13,6 +14,7 @@ import {
 // convex/react-clerk's ConvexProviderWithClerk accepts, so the web and Expo
 // Clerk SDKs' useAuth both fit.
 export type ClerkUseAuth = () => {
+  userId?: string | null;
   isLoaded: boolean;
   isSignedIn: boolean | undefined;
   getToken: (options: {
@@ -25,6 +27,24 @@ export type ClerkUseAuth = () => {
 };
 
 type ConvexAuthClient = ComponentProps<typeof ConvexProviderWithAuth>["client"];
+
+const TokenContext = createContext<(() => Promise<string | null>) | null>(null);
+
+export function usePlayerToken() {
+  const getToken = useContext(TokenContext);
+  if (!getToken)
+    throw new Error("Player writes require ConvexClerkAuthProvider");
+  return getToken;
+}
+
+function convexToken(
+  { getToken, sessionClaims }: ReturnType<ClerkUseAuth>,
+  skipCache: boolean,
+) {
+  return sessionClaims?.aud === "convex"
+    ? getToken({ skipCache })
+    : getToken({ template: "convex", skipCache });
+}
 
 const RestartConvexAuthContext = createContext<(() => void) | null>(null);
 
@@ -56,6 +76,17 @@ export function ConvexClerkAuthProvider({
   client: ConvexAuthClient;
   useAuth: ClerkUseAuth;
 }) {
+  const auth = useAuth();
+  const playerToken = useCallback(
+    () => convexToken(auth, false),
+    [
+      auth.getToken,
+      auth.userId,
+      auth.orgId,
+      auth.orgRole,
+      auth.sessionClaims?.aud,
+    ],
+  );
   const [attempt, setAttempt] = useState(0);
   const restart = useCallback(() => setAttempt((n) => n + 1), []);
   const useAuthForConvex = useMemo(
@@ -68,7 +99,7 @@ export function ConvexClerkAuthProvider({
     createElement(
       ConvexProviderWithAuth,
       { client, useAuth: useAuthForConvex },
-      children,
+      createElement(TokenContext.Provider, { value: playerToken }, children),
     ),
   );
 }
@@ -93,17 +124,18 @@ export function useRestartConvexAuth(): () => void {
 // signal as a refused token, hence the gate's `unverified` wording.
 function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
   return function useAuthForConvex() {
-    const { isLoaded, isSignedIn, getToken, orgId, orgRole, sessionClaims } =
-      useAuth();
+    const auth = useAuth();
+    const { isLoaded, isSignedIn, userId, orgId, orgRole } = auth;
+    // A direct account switch can leave isSignedIn true. Invalidate the
+    // previous Convex verdict synchronously while the new handshake starts.
+    const [previousUser, setPreviousUser] = useState(userId);
+    useEffect(() => setPreviousUser(userId), [userId]);
+    const loading =
+      !isLoaded || (isSignedIn && !!previousUser && previousUser !== userId);
     const fetchAccessToken = useCallback(
       async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
         try {
-          return sessionClaims?.aud === "convex"
-            ? await getToken({ skipCache: forceRefreshToken })
-            : await getToken({
-                template: "convex",
-                skipCache: forceRefreshToken,
-              });
+          return await convexToken(auth, forceRefreshToken);
         } catch {
           return null;
         }
@@ -112,15 +144,15 @@ function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
       // handle. getToken is deliberately left out, as in convex/react-clerk:
       // Clerk Expo's useAuth is not memoized, and getToken reads the live
       // session at call time, so a stale closure is harmless.
-      [orgId, orgRole, attempt],
+      [userId, orgId, orgRole, attempt],
     );
     return useMemo(
       () => ({
-        isLoading: !isLoaded,
-        isAuthenticated: isSignedIn ?? false,
+        isLoading: !!loading,
+        isAuthenticated: !loading && !!isSignedIn,
         fetchAccessToken,
       }),
-      [isLoaded, isSignedIn, fetchAccessToken],
+      [loading, isSignedIn, fetchAccessToken],
     );
   };
 }

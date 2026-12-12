@@ -461,6 +461,7 @@ export async function matchLogForRegistration(
         myGameWins: playerRow.gameWins ?? null,
         myGameLosses: playerRow.gameLosses ?? null,
         myGameDraws: playerRow.gameDraws ?? null,
+        resultKind: match.currentResultKind ?? null,
         result: await matchResultForRow(ctx, match, playerRow.playerId),
       };
     },

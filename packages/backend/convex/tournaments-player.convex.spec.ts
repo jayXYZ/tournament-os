@@ -23,6 +23,7 @@ import {
   playerIdentity,
   rejection,
   seedTournamentWithPlayers,
+  reviewAndDrop,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -785,7 +786,10 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
   const playerFour = t.withIdentity(playerIdentity(4));
 
   await expect(
-    playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId }),
+    playerFour.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: "invalid",
+    }),
   ).rejects.toThrow("Tournament is not in progress");
 
   await t
@@ -813,9 +817,12 @@ test("dropSelf removes the player from future rounds but keeps read access", asy
       myGameWins: 2,
       opponentGameWins: 0,
     });
-  await playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(playerFour, tournamentId);
   await expect(
-    playerFour.mutation(api.tournaments.player.dropSelf, { tournamentId }),
+    playerFour.mutation(api.tournaments.player.dropSelf, {
+      tournamentId,
+      expectedDropToken: "invalid",
+    }),
   ).rejects.toThrow("Active registration not found");
 
   // Report the other table so the round can complete.
