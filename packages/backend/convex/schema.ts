@@ -112,7 +112,11 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_email_and_status", ["email", "status"])
-    .index("by_organizationId_and_email", ["organizationId", "email"]),
+    .index("by_organizationId_and_email_and_status", [
+      "organizationId",
+      "email",
+      "status",
+    ]),
 
   // One row per organization that has started Stripe Connect onboarding: the
   // connected account identity plus a capability snapshot from the last

@@ -195,15 +195,15 @@ export const inviteMember = mutation({
     // The invitation activates on the invitee's next sign-in (see
     // acceptPendingInvitations in model/users.ts). Re-inviting the same email
     // refreshes the role on the pending invitation instead of duplicating it.
-    const existing = await ctx.db
+    const pending = await ctx.db
       .query("organizationInvitations")
-      .withIndex("by_organizationId_and_email", (q) =>
-        q.eq("organizationId", organization._id).eq("email", email),
+      .withIndex("by_organizationId_and_email_and_status", (q) =>
+        q
+          .eq("organizationId", organization._id)
+          .eq("email", email)
+          .eq("status", "pending"),
       )
-      .take(64);
-    const pending = existing.find(
-      (invitation) => invitation.status === "pending",
-    );
+      .unique();
 
     if (pending) {
       await ctx.db.patch(pending._id, {

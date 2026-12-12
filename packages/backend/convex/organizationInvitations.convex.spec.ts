@@ -221,6 +221,43 @@ test("new invitations still activate with the latest role they were refreshed to
   expect(invitations.every((row) => row.status === "accepted")).toBe(true);
 });
 
+test("revoked history cannot hide a pending admin invitation when it is refreshed as staff", async () => {
+  const t = createConvexTest();
+  const { organizationId, userId } = await seedOrganizer(t);
+  const email = playerIdentity(1).email;
+  await t.run(async (ctx) => {
+    for (let i = 0; i < 64; i++) {
+      await ctx.db.insert("organizationInvitations", {
+        organizationId,
+        email,
+        role: "staff",
+        status: "revoked",
+        invitedBy: userId,
+        updatedAt: Date.now(),
+      });
+    }
+  });
+  const owner = t.withIdentity(organizerIdentity);
+  const original = await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email,
+    role: "admin",
+  });
+  const refreshed = await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email: email.toUpperCase(),
+    role: "staff",
+  });
+  const member = await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.users.upsertMe, {});
+  expect(await membershipOf(t, organizationId, member)).toMatchObject({
+    role: "staff",
+    status: "active",
+  });
+  expect(refreshed.invitationId).toBe(original.invitationId);
+});
+
 test("an invitation reactivates an inactive membership with the invited role", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
