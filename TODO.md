@@ -653,9 +653,9 @@ separate concerns. Model them explicitly before adding more boolean settings.
 - [ ] Finish decklist submission and publishing
   - [x] Store one structured decklist per confirmed registration
   - [x] Provide player decklist create/edit/read flows
-  - [ ] Add an organizer deck-check view — the backend query
-        (`getDecklistForRegistration`) exists but no client surface
-        consumes it
+  - [x] Add an organizer deck-check view — the player dialog (opened from
+        any player name in the tournament manager) shows the deck name and
+        expands the full list from `getDecklistForRegistration`
   - [x] Lock submission when registration closes and retain submitted lists
   - [x] Validate structural bounds and normalize duplicate card rows server-side
   - [x] Audit initial submissions and resubmissions

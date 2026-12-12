@@ -3,33 +3,26 @@ import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import {
   ClipboardList,
   FlaskConical,
-  Hourglass,
   MoreHorizontal,
   Settings2,
-  UserCheck,
-  UserMinus,
-  UserX,
 } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
-import {
-  MALFORMED_REGISTRATION_STATUS,
-  effectiveRegistrationStatus,
-} from '@paper-pairings/shared/registration-status'
+import { effectiveRegistrationStatus } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
-import {
-  AddGuestDialog,
-  ContinueAsGuestDialog,
-  ContinueAsGuestIcon,
-  EnrollPlayerDialog,
-} from './enrollment-dialogs'
+import { AddGuestDialog, EnrollPlayerDialog } from './enrollment-dialogs'
+import { PlayerNameButton } from './player/player-dialog'
+import { useRegistrationActions } from './player/registration-actions'
+import { registrationStatusTone } from './player/registration-status'
 import type { ColumnDef } from '@tanstack/react-table'
 import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
+import type { RegistrationRow } from './player/registration-actions'
+import type { RegistrationStatus } from './player/registration-status'
 import type { StatusTone } from '@/components/shared/status-dot'
 import type {
   DataTableFilterDef,
@@ -41,7 +34,6 @@ import {
   paymentStatusPresentation,
   paymentStatusesForLabels,
 } from '@/components/organizer-workspace/paid-event/roster-badges'
-import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { SectionHeader } from '@/components/shared/section-header'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
@@ -65,61 +57,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
 
-type RegistrationRow = {
-  registration: Doc<'tournamentRegistrations'>
-  // The organizer label: the player's name, or the entry's email while it
-  // has none (an entry enrolled by email, or a nameless account).
-  playerName: string | undefined
-  // Whether the entry still awaits a usable name (CONTEXT.md "Awaiting
-  // Player Details") — server-computed from the same rule that holds the
-  // start, so the marker and the board's refusal always agree.
-  awaitingPlayerDetails: boolean
-  // Whether "Continue as guest" would name this row right now (null when
-  // unavailable), from the same projection the verb enforces.
-  nameEffect: 'name' | null
-  // Server-computed effect of dropRegistration on this row, null when the
-  // action is unavailable; the client never re-derives the lifecycle rules.
-  dropEffect: 'cancel' | 'drop' | null
-  // Whether that drop would concede the row's unfinished match in the open
-  // round — the same predicate the drop applies, never re-derived here.
-  dropWouldConcede: boolean
-  // The entry-review actions available on this row (null when unavailable),
-  // from the same projections the verbs enforce, so the menu offers exactly
-  // what the server would accept. approveEffect is named by the state the
-  // approval would lift the row out of — the same fact the server's
-  // previousEntryStatus audit field records.
-  approveEffect: 'pending' | 'waitlisted' | 'rejected' | null
-  rejectEffect: 'decline' | 'remove' | 'bar' | null
-  waitlistEffect: 'waitlist' | null
-  // The newest order's status on paid events; null on free events or when
-  // the player has no order.
-  paymentStatus: Doc<'paymentOrders'>['status'] | null
-}
-
-type RegistrationStatus =
-  | Doc<'tournamentRegistrations'>['entryStatus']
-  | NonNullable<Doc<'tournamentRegistrations'>['participationStatus']>
-  | typeof MALFORMED_REGISTRATION_STATUS
-
 const REGISTRATION_PAGE_SIZE = 100
-
-// Status is a dot and a word (StatusDot): green for a seat in good standing,
-// amber for a row waiting on the organizer, red for one the organizer or the
-// rules removed, grey for the rest.
-const statusTone: Record<RegistrationStatus, StatusTone> = {
-  active: 'live',
-  pending: 'warning',
-  waitlisted: 'warning',
-  confirmed: 'live',
-  cancelled: 'muted',
-  rejected: 'danger',
-  eliminated: 'muted',
-  dropped: 'danger',
-  disqualified: 'danger',
-  // Malformed data only (see effectiveRegistrationStatus); flagged distinctly
-  // rather than folded into "confirmed" so it can't misread as good standing.
-  [MALFORMED_REGISTRATION_STATUS]: 'warning',
-}
 
 // The status chip's value: one server-side filter (RegistrationFilter), or
 // none for the whole history. Filtering is server-side (both roster queries
@@ -147,7 +85,9 @@ const statusFilterLabel: Record<RegistrationFilter, string> = {
 // The dot each chip option carries: the review queue reads as the pending
 // rows it lists; every other filter is the status its rows show.
 function statusFilterTone(filter: RegistrationFilter): StatusTone {
-  return statusTone[filter === 'awaiting_review' ? 'pending' : filter]
+  const status: RegistrationStatus =
+    filter === 'awaiting_review' ? 'pending' : filter
+  return registrationStatusTone[status]
 }
 
 const statusFilterOptions: Array<DataTableFilterOption> = (
@@ -481,9 +421,11 @@ function getRegistrationColumns({
       meta: { className: 'w-full' },
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="font-medium text-foreground">
-            {displayPlayerName(row.original.playerName)}
-          </p>
+          <PlayerNameButton
+            registrationId={row.original.registration._id}
+            name={displayPlayerName(row.original.playerName)}
+            className="text-foreground"
+          />
           {/* An entry with no usable name yet: labelled above by its email
               (organizer-only), and holding the start until it is named,
               resolved by the player, or removed. */}
@@ -506,7 +448,10 @@ function getRegistrationColumns({
       cell: ({ row }) => {
         const status = effectiveRegistrationStatus(row.original.registration)
         return (
-          <StatusDot tone={statusTone[status]} className="capitalize">
+          <StatusDot
+            tone={registrationStatusTone[status]}
+            className="capitalize"
+          >
             {status}
           </StatusDot>
         )
@@ -667,19 +612,9 @@ function RegistrationsTable({
   )
 }
 
-// The wording shown before an organizer confirms a rejection, per what the
-// server says the rejection would do (see registrationRejectEffect): decline
-// an application, remove a confirmed player and free their seat, or bar a
-// cancelled row from re-entering. Every arm ends the same way, so every
-// description ends with the same way back.
-const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
-  decline:
-    'Their application will be declined, and they will not be able to register again unless you approve them later.',
-  remove:
-    'They will be removed from the event and their seat freed, and they will not be able to register again unless you approve them later.',
-  bar: 'Their cancelled registration still lets them re-register. Rejecting it bars them from re-entering unless you approve them later.',
-}
-
+// The row's status actions as a menu. The actions themselves, their wording,
+// and their confirmations are useRegistrationActions' — the player dialog
+// offers the same set — so this only lays them out.
 function ManagePlayerMenu({
   row,
   disabled,
@@ -692,50 +627,8 @@ function ManagePlayerMenu({
   // thinks they're looking at, so destructive actions are held off.
   disabled: boolean
 }) {
-  const dropRegistration = useMutation(
-    api.tournaments.registrations.dropRegistration,
-  )
-  const approveRegistration = useMutation(
-    api.tournaments.registrations.approveRegistration,
-  )
-  const rejectRegistration = useMutation(
-    api.tournaments.registrations.rejectRegistration,
-  )
-  const waitlistRegistration = useMutation(
-    api.tournaments.registrations.waitlistRegistration,
-  )
-  const { busy, run } = useBusyAction()
-
-  const [confirmingDrop, setConfirmingDrop] = useState(false)
-  const [confirmingReject, setConfirmingReject] = useState(false)
-  const [naming, setNaming] = useState(false)
-
-  // Whether the row can be dropped — and whether that cancels the entry
-  // (freeing the seat) or records a competitive drop — is server-computed on
-  // the row, so the wording always matches what the server would do.
-  const cancelsEntry = row.dropEffect === 'cancel'
+  const { actions, dialogs, busy } = useRegistrationActions(row, { disabled })
   const name = displayPlayerName(row.playerName)
-
-  // What approving this row means, for the toast — read straight off the
-  // effect the menu renders from.
-  const approvedMessage =
-    row.approveEffect === 'waitlisted'
-      ? `${name} has been promoted from the waitlist.`
-      : row.approveEffect === 'rejected'
-        ? `${name}'s rejection has been reversed.`
-        : `${name}'s registration has been approved.`
-
-  // Approve and waitlist share their run-then-toast shape; reject differs,
-  // routing through a confirm dialog instead.
-  const runReview = (
-    mutate: () => Promise<unknown>,
-    successMessage: string,
-    failureMessage: string,
-  ) =>
-    void run(async () => {
-      await mutate()
-      toast.success(successMessage)
-    }, failureMessage)
 
   return (
     <>
@@ -752,127 +645,21 @@ function ManagePlayerMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
-            {/* Naming appears only while the server offers it: an entry
-                still awaiting player details, in an event still running. */}
-            {row.nameEffect !== null ? (
+            {actions.map((action) => (
               <DropdownMenuItem
-                disabled={disabled || busy}
-                onSelect={() => setNaming(true)}
+                key={action.key}
+                variant={action.destructive ? 'destructive' : 'default'}
+                disabled={action.disabled}
+                onSelect={action.onSelect}
               >
-                <ContinueAsGuestIcon />
-                Continue as guest
+                <action.icon />
+                {action.label}
               </DropdownMenuItem>
-            ) : null}
-            {/* Review actions appear only when the server offers them, so
-                the everyday confirmed-roster menu stays a drop menu. */}
-            {row.approveEffect !== null ? (
-              <DropdownMenuItem
-                disabled={disabled || busy}
-                onSelect={() =>
-                  runReview(
-                    () =>
-                      approveRegistration({
-                        registrationId: row.registration._id,
-                      }),
-                    approvedMessage,
-                    'Could not approve registration.',
-                  )
-                }
-              >
-                <UserCheck />
-                Approve registration
-              </DropdownMenuItem>
-            ) : null}
-            {row.waitlistEffect !== null ? (
-              <DropdownMenuItem
-                disabled={disabled || busy}
-                onSelect={() =>
-                  runReview(
-                    () =>
-                      waitlistRegistration({
-                        registrationId: row.registration._id,
-                      }),
-                    `${name} has been moved to the waitlist.`,
-                    'Could not move registration to the waitlist.',
-                  )
-                }
-              >
-                <Hourglass />
-                Move to waitlist
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={row.dropEffect === null || disabled || busy}
-              onSelect={() => setConfirmingDrop(true)}
-            >
-              <UserMinus />
-              Drop player
-            </DropdownMenuItem>
-            {row.rejectEffect !== null ? (
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={disabled || busy}
-                onSelect={() => setConfirmingReject(true)}
-              >
-                <UserX />
-                Reject registration
-              </DropdownMenuItem>
-            ) : null}
+            ))}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-
-      {row.nameEffect !== null ? (
-        <ContinueAsGuestDialog
-          open={naming}
-          onOpenChange={setNaming}
-          registrationId={row.registration._id}
-          currentLabel={name}
-        />
-      ) : null}
-
-      <ConfirmActionDialog
-        open={confirmingDrop}
-        onOpenChange={setConfirmingDrop}
-        icon={<UserMinus />}
-        destructive
-        title={`Drop ${name}?`}
-        description={
-          cancelsEntry
-            ? 'Their entry will be cancelled and their seat freed, so it does not count as tournament participation.'
-            : row.dropWouldConcede
-              ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
-              : 'This player will be removed from future pairings. An elimination already on record is kept.'
-        }
-        actionLabel="Drop player"
-        failureMessage="Could not drop player."
-        onConfirm={async () => {
-          await dropRegistration({ registrationId: row.registration._id })
-          toast.success(
-            cancelsEntry
-              ? `${name}'s registration has been cancelled.`
-              : `${name} has been dropped.`,
-          )
-        }}
-      />
-
-      {row.rejectEffect !== null ? (
-        <ConfirmActionDialog
-          open={confirmingReject}
-          onOpenChange={setConfirmingReject}
-          icon={<UserX />}
-          destructive
-          title={`Reject ${name}?`}
-          description={rejectDescription[row.rejectEffect]}
-          actionLabel="Reject registration"
-          failureMessage="Could not reject registration."
-          onConfirm={async () => {
-            await rejectRegistration({ registrationId: row.registration._id })
-            toast.success(`${name}'s registration has been rejected.`)
-          }}
-        />
-      ) : null}
+      {dialogs}
     </>
   )
 }

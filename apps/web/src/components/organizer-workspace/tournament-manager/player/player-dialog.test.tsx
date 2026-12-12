@@ -1,0 +1,404 @@
+// @vitest-environment jsdom
+
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
+import { afterEach, expect, test, vi } from 'vitest'
+import { ManagedTournamentProvider } from '../tournament-manager-context'
+import type { FunctionReference } from 'convex/server'
+import type * as Router from '@tanstack/react-router'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+
+// The player dialog as an organizer meets it: pressing a player's name
+// anywhere in the manager opens it on that registration, the name links to
+// the profile the server says is linkable, the decklist is fetched only when
+// opened, and the status buttons are exactly the actions the server offers
+// on the row, each sending its own mutation. Queries and mutations are
+// stubbed at Convex's seam, so the test pins what the dialog asks for and
+// sends rather than any backend behavior.
+
+type State = {
+  detail: unknown
+  decklist: unknown
+  queries: Array<string>
+  mutations: Array<{ name: string; args: unknown }>
+}
+
+const state = vi.hoisted(
+  (): State => ({
+    detail: undefined,
+    decklist: undefined,
+    queries: [],
+    mutations: [],
+  }),
+)
+
+vi.mock('convex/react', () => ({
+  useQuery: (query: FunctionReference<'query'>, args: unknown) => {
+    if (args === 'skip') return undefined
+    const name = getFunctionName(query)
+    state.queries.push(name)
+    if (name === 'tournaments/registrations:getRegistrationDetail') {
+      return state.detail
+    }
+    if (name === 'tournaments/decklists:getDecklistForRegistration') {
+      return state.decklist
+    }
+    throw new Error(`Unexpected query ${name}`)
+  },
+  useMutation: (mutation: FunctionReference<'mutation'>) => {
+    const name = getFunctionName(mutation)
+    return (args: unknown) => {
+      state.mutations.push({ name, args })
+      return Promise.resolve(null)
+    }
+  },
+}))
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
+// The router's Link needs a router; a plain anchor with the resolved path is
+// all this looks at.
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof Router>()),
+  Link: ({
+    to,
+    params,
+    children,
+    ...rest
+  }: {
+    to: string
+    params?: Record<string, string>
+    children?: React.ReactNode
+  }) => (
+    <a
+      {...rest}
+      href={to.replace(/\$(\w+)/g, (_, key: string) => params?.[key] ?? '')}
+    >
+      {children}
+    </a>
+  ),
+}))
+
+const { PlayerDialogProvider, PlayerNameButton } =
+  await import('./player-dialog')
+
+const registrationId = 'registration-1' as Id<'tournamentRegistrations'>
+
+function detail(overrides: Record<string, unknown> = {}) {
+  const { registration, ...rest } = overrides
+  return {
+    registration: {
+      _id: registrationId,
+      entryStatus: 'confirmed',
+      participationStatus: 'active',
+      createdAt: Date.UTC(2026, 11, 1, 18, 30),
+      ...(registration as Record<string, unknown> | undefined),
+    },
+    playerName: 'Ada Lovelace',
+    awaitingPlayerDetails: false,
+    nameEffect: null,
+    dropEffect: 'drop',
+    dropWouldConcede: false,
+    reinstateEffect: null,
+    approveEffect: null,
+    rejectEffect: null,
+    waitlistEffect: null,
+    paymentStatus: null,
+    profile: { publicCode: 42, avatarUrl: null },
+    standing: null,
+    ...rest,
+  }
+}
+
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+
+async function mount(
+  tournament: Partial<Doc<'tournaments'>> = { decklistRequired: true },
+) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  await act(() =>
+    root.render(
+      <ManagedTournamentProvider
+        value={{
+          publicCode: '7K3M9Q',
+          tournamentId: 'tournament-1' as Id<'tournaments'>,
+          tournament: tournament as Doc<'tournaments'>,
+        }}
+      >
+        <PlayerDialogProvider>
+          <PlayerNameButton registrationId={registrationId} name="Ada" />
+        </PlayerDialogProvider>
+      </ManagedTournamentProvider>,
+    ),
+  )
+}
+
+afterEach(async () => {
+  await act(() => root.unmount())
+  container.remove()
+  document.body.innerHTML = ''
+  state.detail = undefined
+  state.decklist = undefined
+  state.queries.length = 0
+  state.mutations.length = 0
+  vi.unstubAllGlobals()
+})
+
+async function openDialog() {
+  const trigger = container.querySelector('button')
+  if (!trigger) throw new Error('player name button not found')
+  await act(() => trigger.click())
+}
+
+function dialog() {
+  const element = document.body.querySelector<HTMLElement>('[role="dialog"]')
+  if (!element) throw new Error('dialog not found')
+  return element
+}
+
+function dialogButtons() {
+  return Array.from(dialog().querySelectorAll('button'))
+    .map((button) => button.textContent.trim())
+    .filter((label) => label !== 'Close')
+}
+
+async function press(scope: HTMLElement, label: string) {
+  const button = Array.from(scope.querySelectorAll('button')).find(
+    (candidate) => candidate.textContent.trim() === label,
+  )
+  if (!button) throw new Error(`${label} button not found`)
+  await act(() => button.click())
+}
+
+test('pressing a name opens the dialog on that registration, with the name linking to the profile', async () => {
+  state.detail = detail({
+    registration: { decklistId: 'decklist-1', deckName: 'Izzet Phoenix' },
+    standing: {
+      rank: 3,
+      matchPoints: 6,
+      matchWins: 2,
+      matchLosses: 1,
+      matchDraws: 0,
+    },
+  })
+  await mount()
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+
+  await openDialog()
+
+  const profileLink = dialog().querySelector('a')
+  expect(profileLink?.getAttribute('href')).toBe('/users/42')
+  expect(profileLink?.textContent).toContain('Ada Lovelace')
+  const text = dialog().textContent
+  expect(text).toContain('Player #42')
+  expect(text).toContain('active')
+  expect(text).toContain('Rank 3')
+  expect(text).toContain('2–1–0')
+  expect(text).toContain('Izzet Phoenix')
+  // A free event shows no payment row.
+  expect(text).not.toContain('Payment')
+})
+
+test('an entry with no linkable profile shows its name as plain text', async () => {
+  state.detail = detail({
+    profile: null,
+    playerName: 'gary@example.test',
+    awaitingPlayerDetails: true,
+    nameEffect: 'name',
+  })
+  await mount()
+  await openDialog()
+
+  expect(dialog().querySelector('a')).toBeNull()
+  expect(dialog().textContent).toContain('gary@example.test')
+  expect(dialog().textContent).toContain('Awaiting player details')
+  expect(dialogButtons()).toEqual(['Continue as guest', 'Drop player'])
+})
+
+test('the full decklist is fetched only once the organizer opens it', async () => {
+  state.detail = detail({
+    registration: { decklistId: 'decklist-1', deckName: 'Burn' },
+  })
+  state.decklist = {
+    submissionOpen: false,
+    decklist: {
+      maindeck: [
+        { name: 'Lightning Bolt', quantity: 4 },
+        { name: 'Mountain', quantity: 20 },
+      ],
+      sideboard: [{ name: 'Pyroblast', quantity: 3 }],
+      updatedAt: Date.UTC(2026, 11, 2, 9, 0),
+    },
+  }
+  await mount()
+  await openDialog()
+  expect(state.queries).not.toContain(
+    'tournaments/decklists:getDecklistForRegistration',
+  )
+  expect(dialog().textContent).not.toContain('Lightning Bolt')
+
+  await press(dialog(), 'View decklist')
+
+  expect(state.queries).toContain(
+    'tournaments/decklists:getDecklistForRegistration',
+  )
+  const text = dialog().textContent
+  expect(text).toContain('Maindeck24')
+  expect(text).toContain('Sideboard3')
+  expect(text).toContain('Lightning Bolt')
+  expect(text).toContain('Pyroblast')
+
+  await press(dialog(), 'Hide decklist')
+  expect(dialog().textContent).not.toContain('Lightning Bolt')
+})
+
+test('a missing list reads "Not submitted" only where the event collects decklists', async () => {
+  state.detail = detail()
+  await mount({ decklistRequired: true })
+  await openDialog()
+  expect(dialog().textContent).toContain('Not submitted')
+  expect(dialogButtons()).not.toContain('View decklist')
+  await act(() => root.unmount())
+  container.remove()
+
+  await mount({ decklistRequired: false })
+  await openDialog()
+  expect(dialog().textContent).not.toContain('Decklist')
+})
+
+test('a paid event shows the payment status', async () => {
+  state.detail = detail({ paymentStatus: 'paid' })
+  await mount({ decklistRequired: false, entryFeeCents: 1500 })
+  await openDialog()
+  expect(dialog().textContent).toContain('Payment')
+  expect(dialog().textContent).toContain('Paid')
+})
+
+test('the status buttons are the actions the server offers, and each sends its own mutation', async () => {
+  // A pending application: approve, waitlist, or reject — and no drop, which
+  // the server does not offer on an entry that holds no seat.
+  state.detail = detail({
+    registration: { entryStatus: 'pending', participationStatus: undefined },
+    dropEffect: null,
+    approveEffect: 'pending',
+    waitlistEffect: 'waitlist',
+    rejectEffect: 'decline',
+  })
+  await mount()
+  await openDialog()
+  expect(dialogButtons()).toEqual([
+    'Approve registration',
+    'Move to waitlist',
+    'Reject registration',
+  ])
+
+  await press(dialog(), 'Approve registration')
+  await press(dialog(), 'Move to waitlist')
+  expect(state.mutations).toEqual([
+    {
+      name: 'tournaments/registrations:approveRegistration',
+      args: { registrationId },
+    },
+    {
+      name: 'tournaments/registrations:waitlistRegistration',
+      args: { registrationId },
+    },
+  ])
+
+  // Rejecting asks first, then sends.
+  state.mutations.length = 0
+  await press(dialog(), 'Reject registration')
+  expect(state.mutations).toEqual([])
+  const confirm = document.body.querySelector<HTMLElement>(
+    '[role="alertdialog"]',
+  )
+  if (!confirm) throw new Error('confirmation not found')
+  expect(confirm.textContent).toContain('Reject Ada Lovelace?')
+  await press(confirm, 'Reject registration')
+  expect(state.mutations).toEqual([
+    {
+      name: 'tournaments/registrations:rejectRegistration',
+      args: { registrationId },
+    },
+  ])
+})
+
+test('a dropped player is offered the way back, and a confirmed drop is sent after asking', async () => {
+  state.detail = detail({
+    registration: { participationStatus: 'dropped' },
+    dropEffect: null,
+    reinstateEffect: 'reinstate',
+  })
+  await mount()
+  await openDialog()
+  expect(dialogButtons()).toEqual(['Reinstate player'])
+  await press(dialog(), 'Reinstate player')
+  expect(state.mutations).toEqual([
+    {
+      name: 'tournaments/registrations:reinstateRegistration',
+      args: { registrationId },
+    },
+  ])
+  await act(() => root.unmount())
+  container.remove()
+  state.mutations.length = 0
+
+  state.detail = detail({ dropWouldConcede: true })
+  await mount()
+  await openDialog()
+  expect(dialogButtons()).toEqual(['Drop player'])
+  await press(dialog(), 'Drop player')
+  const confirm = document.body.querySelector<HTMLElement>(
+    '[role="alertdialog"]',
+  )
+  if (!confirm) throw new Error('confirmation not found')
+  expect(confirm.textContent).toContain('conceded to their opponent')
+  await press(confirm, 'Drop player')
+  expect(state.mutations).toEqual([
+    {
+      name: 'tournaments/registrations:dropRegistration',
+      args: { registrationId },
+    },
+  ])
+})
+
+test('a finished event offers no status changes, and a vanished registration says so', async () => {
+  state.detail = detail({ dropEffect: null })
+  await mount()
+  await openDialog()
+  expect(dialogButtons()).toEqual([])
+  expect(dialog().textContent).toContain(
+    'No status changes are available for this player right now.',
+  )
+  await act(() => root.unmount())
+  container.remove()
+
+  state.detail = null
+  await mount()
+  await openDialog()
+  expect(dialog().textContent).toContain('This registration no longer exists.')
+})
+
+test('outside a provider the name is plain text', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  await act(() =>
+    root.render(
+      <PlayerNameButton registrationId={registrationId} name="Ada" />,
+    ),
+  )
+  expect(container.querySelector('button')).toBeNull()
+  expect(container.textContent).toBe('Ada')
+})

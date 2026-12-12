@@ -5,6 +5,7 @@ import {
 } from '@paper-pairings/core'
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
+import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -33,18 +34,26 @@ export function ScoreSlipTable({ row }: { row: ScoreSlip }) {
 export function ScoreSlipPlayers({
   row,
   layout = 'stacked',
+  renderName,
 }: {
   row: ScoreSlip
   layout?: 'stacked' | 'inline'
+  // Lets a surface that knows who each seat is make the names interactive
+  // (the organizer's player dialog), by position in `row.players`. The slip
+  // itself carries no player identity — it is the public projection — so the
+  // caller maps the index back to its own row.
+  renderName?: (name: string, index: number) => ReactNode
 }) {
-  const playerOne = row.players.at(0)
-  const playerTwo = row.players.at(1)
   const isBye = row.players.some((player) => player.isBye)
+  const nameAt = (index: number) => {
+    const name = displayPlayerName(row.players.at(index)?.name)
+    return renderName ? renderName(name, index) : name
+  }
 
   if (layout === 'inline') {
     return (
       <span className="font-medium text-foreground">
-        {displayPlayerName(playerOne?.name)}
+        {nameAt(0)}
         {isBye ? (
           <span className="font-normal text-muted-foreground">
             {' '}
@@ -53,7 +62,7 @@ export function ScoreSlipPlayers({
         ) : (
           <>
             <span className="font-normal text-muted-foreground"> vs </span>
-            {displayPlayerName(playerTwo?.name)}
+            {nameAt(1)}
           </>
         )}
       </span>
@@ -63,7 +72,7 @@ export function ScoreSlipPlayers({
   return (
     <>
       <p className="font-medium text-foreground">
-        {displayPlayerName(playerOne?.name)}
+        {nameAt(0)}
         {isBye ? null : (
           <span className="font-normal text-muted-foreground"> vs.</span>
         )}
@@ -73,9 +82,7 @@ export function ScoreSlipPlayers({
           Bye
         </Badge>
       ) : (
-        <p className="font-medium text-foreground">
-          {displayPlayerName(playerTwo?.name)}
-        </p>
+        <p className="font-medium text-foreground">{nameAt(1)}</p>
       )}
     </>
   )

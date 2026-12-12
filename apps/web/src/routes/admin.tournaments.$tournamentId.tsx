@@ -7,6 +7,7 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
+import { PlayerDialogProvider } from '@/components/organizer-workspace/tournament-manager/player/player-dialog'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
 import { TournamentProgressBar } from '@/components/organizer-workspace/tournament-manager/tournament-progress-bar'
@@ -61,7 +62,11 @@ function TournamentManagerLayout() {
               tournament: managed.tournament,
             }}
           >
-            <Outlet />
+            {/* Inside the tournament context: the dialog reads the event's
+                decklist and entry-fee settings from it. */}
+            <PlayerDialogProvider>
+              <Outlet />
+            </PlayerDialogProvider>
           </ManagedTournamentProvider>
         )}
       </AdminViewsLayout>

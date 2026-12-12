@@ -8,6 +8,7 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import { PlayerNameButton } from './player/player-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -91,7 +92,10 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       })
       return (
         <p className="font-medium text-foreground">
-          {displayPlayerName(row.original.playerName)}
+          <PlayerNameButton
+            registrationId={row.original.standing.playerId}
+            name={displayPlayerName(row.original.playerName)}
+          />
           {statusLabel ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
               {statusLabel}

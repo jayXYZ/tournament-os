@@ -180,6 +180,32 @@ export async function publicIdentityForRegistration(
   return await participantPublicIdentity(ctx, participant);
 }
 
+// The public profile the organizer's player dialog may link a registration
+// to, or null when there is none to offer. It follows the two rules the
+// player-facing identity above already keeps. An entry an organizer named for
+// this event never resolves to the account the Claim later found behind its
+// email: enrolling an address must not become a way to learn whose profile
+// it is. And a private profile is not linked — users/$publicCode would
+// answer "not found" (resolvePublicPlayer), so a guest and a private account
+// read the same here, exactly as they do there.
+export async function linkableProfileForRegistration(
+  ctx: QueryCtx,
+  registration: Doc<"tournamentRegistrations">,
+): Promise<{ publicCode: number; avatarUrl: string | null } | null> {
+  if (registration.organizerNamed) {
+    return null;
+  }
+  const participant = await ctx.db.get(registration.participantId);
+  if (!participant || participant.userId === undefined) {
+    return null;
+  }
+  const user = await ctx.db.get(participant.userId);
+  if (!user || user.profileVisibility === "private") {
+    return null;
+  }
+  return { publicCode: user.publicCode, avatarUrl: user.avatarUrl ?? null };
+}
+
 // The sign-in Claim (CONTEXT.md "Claim", ADR 0002): merge every guest whose
 // contact email matches the account's verified email into the account
 // holder's participant — repoint the guest's registrations, delete the guest.

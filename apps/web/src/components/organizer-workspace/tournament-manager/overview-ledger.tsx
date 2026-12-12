@@ -6,7 +6,7 @@ import { ClipboardCheck } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { EnterResultDialog } from './pairings/enter-result-dialog'
-import { toScoreSlip } from './pairings/pairing-row'
+import { pairingPlayerName, toScoreSlip } from './pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairings/pairing-row'
@@ -146,7 +146,11 @@ function LedgerRow({
         <ScoreSlipTable row={slip} />
       </span>
       <span className="min-w-0 flex-1 truncate text-sm">
-        <ScoreSlipPlayers row={slip} layout="inline" />
+        <ScoreSlipPlayers
+          row={slip}
+          layout="inline"
+          renderName={pairingPlayerName(row)}
+        />
       </span>
       <ScoreSlipResult row={slip} className="hidden sm:inline-flex" />
       <Button

@@ -6,7 +6,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
-import { toScoreSlip } from './pairing-row'
+import { pairingPlayerName, toScoreSlip } from './pairing-row'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
@@ -55,7 +55,12 @@ function buildPairingColumns(
       // put as pairings change across pages.
       meta: { className: 'w-full' },
       enableSorting: false,
-      cell: ({ row }) => <ScoreSlipPlayers row={toScoreSlip(row.original)} />,
+      cell: ({ row }) => (
+        <ScoreSlipPlayers
+          row={toScoreSlip(row.original)}
+          renderName={pairingPlayerName(row.original)}
+        />
+      ),
     },
     {
       id: 'result',

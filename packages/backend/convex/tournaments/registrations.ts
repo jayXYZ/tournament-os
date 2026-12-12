@@ -13,10 +13,14 @@ import { userError } from "../model/errors";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
-import { participantForUser } from "../model/participants";
+import {
+  linkableProfileForRegistration,
+  participantForUser,
+} from "../model/participants";
 import { isPaidEvent } from "../model/payments";
 import {
   entryReviewActions,
+  hasCapacityAvailable,
   paginateRegistrationHistory,
   pendingReviewCount,
   registrationDropEffect,
@@ -86,6 +90,11 @@ async function registrationRows(
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
     dropWouldConcede: concededByDrop.has(registration._id),
+    // What reinstateRegistration would do to this row right now (null when
+    // it is unavailable): restore a cancelled entry, or undo a drop. Restoring
+    // retakes a seat, so — like the approve action below — a full event
+    // offers none, matching the capacity rule restoreEntry applies.
+    reinstateEffect: reinstateEffectForRow(tournament, registration),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
@@ -99,6 +108,19 @@ async function registrationRows(
       ? (registration.paymentStatus ?? null)
       : null,
   }));
+}
+
+function reinstateEffectForRow(
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+) {
+  const effect = registrationReinstateEffect(
+    tournament.lifecycle,
+    registration,
+  );
+  return effect === "restore" && !hasCapacityAvailable(tournament)
+    ? null
+    : effect;
 }
 
 // A thin adapter: the rate limit and the caller's account, then the roster
@@ -382,6 +404,50 @@ export const searchRegistrations = query({
     );
 
     return await registrationRows(ctx, tournament, matches);
+  },
+});
+
+// One player at a glance, for the organizer's player dialog: the same roster
+// row the Registrations tab lists (so the dialog's status actions are the
+// menu's, offered from the same server-computed effects), plus what only a
+// single-player surface can afford to join — the profile the name may link
+// to and the player's row in the latest completed round's standings. Opened
+// by registration id from any organizer list that names a player (pairings,
+// standings, seatings), so it resolves the tournament from the registration.
+// Null once the registration is gone, so a dialog left open across a deleted
+// entry says so instead of throwing.
+export const getRegistrationDetail = query({
+  args: { registrationId: v.id("tournamentRegistrations") },
+  handler: async (ctx, args) => {
+    const registration = await ctx.db.get(args.registrationId);
+    if (!registration) {
+      return null;
+    }
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    const [row] = await registrationRows(ctx, tournament, [registration]);
+    // A player's newest standings row is their row in the latest completed
+    // round (see the by_playerId index); none before round one completes.
+    const [standing] = await ctx.db
+      .query("roundStandings")
+      .withIndex("by_playerId", (q) => q.eq("playerId", registration._id))
+      .order("desc")
+      .take(1);
+    return {
+      ...row,
+      profile: await linkableProfileForRegistration(ctx, registration),
+      standing: standing
+        ? {
+            rank: standing.rank,
+            matchPoints: standing.matchPoints,
+            matchWins: standing.matchWins,
+            matchLosses: standing.matchLosses,
+            matchDraws: standing.matchDraws,
+          }
+        : null,
+    };
   },
 });
 
