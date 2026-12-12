@@ -348,6 +348,24 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("paid");
   expect(order.stripeChargeId).toBe("ch_one");
+  // The player gets the cost and cancellation policy, even when the stored
+  // order also has checkout, charge, intent and account identifiers.
+  const args = { tournamentId, now: START_DATE - 1 };
+  expect(
+    await asPlayer.query(api.payments.queries.getMyEntryOrder, args),
+  ).toEqual({
+    status: "paid",
+    purpose: "registration",
+    cancelOutcome: "full_refund",
+    amountBreakdown: {
+      entryFeeCents: 2000,
+      platformFeeCents: 100,
+      processingFeeCents: 94,
+      totalCents: 2194,
+      currency: "usd",
+    },
+  });
+  expect(await t.query(api.payments.queries.getMyEntryOrder, args)).toBeNull();
 
   const registration = await t.run(
     async (ctx) =>

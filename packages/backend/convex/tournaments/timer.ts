@@ -10,6 +10,7 @@ import { requireMatch, requireOrganizerAccess } from "../model/tournaments";
 
 export const setRoundDuration = mutation({
   args: { tournamentId: v.id("tournaments"), durationMs: v.number() },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.setRoundDuration(ctx, access, args);
@@ -21,6 +22,7 @@ export const startTimer = mutation({
     tournamentId: v.id("tournaments"),
     durationMs: v.optional(v.number()),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.startTimer(ctx, access, args);
@@ -29,6 +31,7 @@ export const startTimer = mutation({
 
 export const pauseTimer = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.pauseTimer(ctx, access);
@@ -37,6 +40,7 @@ export const pauseTimer = mutation({
 
 export const resumeTimer = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.resumeTimer(ctx, access);
@@ -45,6 +49,7 @@ export const resumeTimer = mutation({
 
 export const adjustTimer = mutation({
   args: { tournamentId: v.id("tournaments"), deltaMs: v.number() },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.adjustTimer(ctx, access, args);
@@ -53,6 +58,7 @@ export const adjustTimer = mutation({
 
 export const clearTimer = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await timer.clearTimer(ctx, access);
@@ -75,6 +81,7 @@ export const setMatchTimeExtension = mutation({
     reason: v.optional(v.string()),
     expectedRevision,
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const match = await requireMatch(ctx, args.matchId);
     const access = await requireOrganizerAccess(ctx, match.tournamentId);
@@ -84,6 +91,7 @@ export const setMatchTimeExtension = mutation({
 
 export const clearMatchTimeExtension = mutation({
   args: { matchId: v.id("tournamentMatches"), expectedRevision },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const match = await requireMatch(ctx, args.matchId);
     const access = await requireOrganizerAccess(ctx, match.tournamentId);

@@ -1,4 +1,7 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -55,6 +58,53 @@ import {
   paymentOrderStatusValidator,
   registrationFilterValidator,
 } from "../validators";
+import { myRegistration, project, storedDoc } from "../model/views";
+
+const registrationRow = v.object({
+  registration: storedDoc("tournamentRegistrations").pick(
+    "_id",
+    "_creationTime",
+    "tournamentId",
+    "participantId",
+    "tournamentStartDate",
+    "entryStatus",
+    "participationStatus",
+    "awaitingReview",
+    "eliminatedByRoundId",
+    "playerName",
+    "organizerNamed",
+    "organizerLabel",
+    "decklistId",
+    "deckName",
+    "decklistException",
+    "decklistRevision",
+    "tournamentEnded",
+    "paymentStatus",
+    "entryFeeExempt",
+    "createdAt",
+    "tiebreakRandom",
+    "updatedAt",
+  ),
+  playerName: v.optional(v.string()),
+  awaitingPlayerDetails: v.boolean(),
+  nameEffect: v.union(v.literal("name"), v.null()),
+  dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
+  dropWouldConcede: v.boolean(),
+  approveEffect: v.union(
+    v.literal("pending"),
+    v.literal("rejected"),
+    v.literal("waitlisted"),
+    v.null(),
+  ),
+  rejectEffect: v.union(
+    v.literal("decline"),
+    v.literal("remove"),
+    v.literal("bar"),
+    v.null(),
+  ),
+  waitlistEffect: v.union(v.literal("waitlist"), v.null()),
+  paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
+});
 
 async function registrationRows(
   ctx: QueryCtx,
@@ -68,7 +118,7 @@ async function registrationRows(
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
   return registrations.map((registration) => ({
-    registration,
+    registration: project(registrationRow.fields.registration, registration),
     playerName: registrationOrganizerLabel(registration),
     // Whether the entry still awaits a usable name (CONTEXT.md "Awaiting
     // Player Details") on an entrant the start gate counts, so the roster's
@@ -112,6 +162,7 @@ export const registerSelf = mutation({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
     const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
@@ -137,6 +188,7 @@ export const enrollPlayer = mutation({
     tournamentId: v.id("tournaments"),
     email: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "enrollPlayer");
     const { tournament, user } = await requireOrganizerAccess(
@@ -159,6 +211,7 @@ export const addGuest = mutation({
     tournamentId: v.id("tournaments"),
     displayName: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "enrollPlayer");
     const { tournament, user } = await requireOrganizerAccess(
@@ -181,6 +234,7 @@ export const continueAsGuest = mutation({
     registrationId: v.id("tournamentRegistrations"),
     displayName: v.string(),
   },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -199,6 +253,7 @@ export const continueAsGuest = mutation({
 
 export const cancelMyRegistration = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
     const user = await ensureCurrentUser(ctx);
@@ -223,31 +278,9 @@ export const cancelMyRegistration = mutation({
 
 // The holder sees their own live status, including whether they can still
 // play. Neither their random tiebreaker nor the cut's source round is public.
-function myRegistration(
-  registration: Doc<"tournamentRegistrations">,
-): Pick<
-  Doc<"tournamentRegistrations">,
-  | "_id"
-  | "tournamentStartDate"
-  | "entryStatus"
-  | "participationStatus"
-  | "awaitingReview"
-  | "playerName"
-  | "entryFeeExempt"
-> {
-  return {
-    _id: registration._id,
-    tournamentStartDate: registration.tournamentStartDate,
-    entryStatus: registration.entryStatus,
-    participationStatus: registration.participationStatus,
-    awaitingReview: registration.awaitingReview,
-    playerName: registration.playerName,
-    entryFeeExempt: registration.entryFeeExempt,
-  };
-}
-
 export const getMyRegistration = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(myRegistration, v.null()),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -259,7 +292,7 @@ export const getMyRegistration = query({
       args.tournamentId,
       user._id,
     );
-    return registration ? myRegistration(registration) : null;
+    return registration && project(myRegistration, registration);
   },
 });
 
@@ -287,6 +320,7 @@ export const listRegistrationPage = query({
     payment: v.optional(v.array(paymentOrderStatusValidator)),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(registrationRow),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
@@ -310,6 +344,7 @@ export const listRegistrationPage = query({
 // the lifecycle rule).
 export const getPendingReviewCount = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({ count: v.number(), capped: v.boolean() }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     return await pendingReviewCount(ctx, tournament);
@@ -326,6 +361,7 @@ export const searchRegistrations = query({
     filter: v.optional(registrationFilterValidator),
     payment: v.optional(v.array(paymentOrderStatusValidator)),
   },
+  returns: v.array(registrationRow),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const matches = await searchRegistrationHistory(
@@ -342,6 +378,7 @@ export const searchRegistrations = query({
 
 export const dropRegistration = mutation({
   args: { registrationId: v.id("tournamentRegistrations") },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -394,6 +431,7 @@ const entryReviewMutation = (
 ) =>
   mutation({
     args: { registrationId: v.id("tournamentRegistrations") },
+    returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
       const registration = await requireRegistration(ctx, args.registrationId);
       const { tournament, user } = await requireOrganizerAccess(
@@ -416,6 +454,7 @@ export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
   args: { registrationId: v.id("tournamentRegistrations") },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament, user } = await requireOrganizerAccess(

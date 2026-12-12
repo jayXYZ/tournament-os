@@ -1,3 +1,5 @@
+import { v, type Infer } from "convex/values";
+
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { latestCompletedRoundContext } from "./phases";
@@ -9,6 +11,12 @@ import {
   tournamentByPublicCode,
   tournamentViewAccess,
 } from "./tournaments";
+import {
+  tournamentRoundStatusValidator,
+  tournamentPhaseTypeValidator,
+  tournamentMatchStatusValidator,
+  matchResultKindValidator,
+} from "../validators";
 
 // Public Results (CONTEXT.md): the standings and the released rounds' matches
 // that the event page shows to every viewer who may open that page. The
@@ -163,6 +171,49 @@ async function releasedRoundsByPhase(
     .filter(({ rounds }) => rounds.length > 0);
 }
 
+const publicRound = v.object({
+  roundId: v.id("tournamentRounds"),
+  roundNumber: v.number(),
+  roundName: v.string(),
+  roundStatus: tournamentRoundStatusValidator,
+});
+
+export const publicMatchesValidator = v.object({
+  phases: v.array(
+    v.object({
+      phaseOrder: v.number(),
+      phaseName: v.string(),
+      phaseType: tournamentPhaseTypeValidator,
+      rounds: v.array(publicRound),
+    }),
+  ),
+  round: v.union(
+    v.null(),
+    publicRound.extend({
+      phaseOrder: v.union(v.number(), v.null()),
+      phaseType: v.union(tournamentPhaseTypeValidator, v.null()),
+    }),
+  ),
+  matches: v.array(
+    v.object({
+      matchId: v.id("tournamentMatches"),
+      tableNumber: v.union(v.number(), v.null()),
+      matchStatus: tournamentMatchStatusValidator,
+      resultKind: v.union(matchResultKindValidator, v.null()),
+      playerReported: v.boolean(),
+      players: v.array(
+        v.object({
+          name: v.union(v.string(), v.null()),
+          isBye: v.boolean(),
+          gameWins: v.union(v.number(), v.null()),
+          gameLosses: v.union(v.number(), v.null()),
+          gameDraws: v.union(v.number(), v.null()),
+        }),
+      ),
+    }),
+  ),
+});
+
 // Pairings and results for one released round, plus the round index the page
 // navigates with. `requestedRoundId` picks the round; anything that is not a
 // released round of this tournament (unknown, held, another event's) falls
@@ -173,7 +224,7 @@ export async function publicRoundMatches(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   requestedRoundId: Id<"tournamentRounds"> | undefined,
-) {
+): Promise<Infer<typeof publicMatchesValidator>> {
   const phases = await releasedRoundsByPhase(ctx, tournament);
   const released = phases.flatMap(({ rounds }) => rounds);
   const selected =

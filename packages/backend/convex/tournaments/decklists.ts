@@ -3,10 +3,11 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
-import schema from "../schema";
 import { currentUserOrNull } from "../model/access";
 import {
   getDecklist,
+  submittedDecklist,
+  originalDecklist,
   submitDecklist,
   inspectDecklist,
   missingDecklists,
@@ -36,13 +37,7 @@ const boards = {
 };
 const decklistView = v.object({
   registrationId: v.id("tournamentRegistrations"),
-  decklist: v.union(
-    schema.tables.tournamentDecklists.validator.extend({
-      _id: v.id("tournamentDecklists"),
-      _creationTime: v.number(),
-    }),
-    v.null(),
-  ),
+  decklist: v.union(submittedDecklist, v.null()),
   submissionOpen: v.boolean(),
   revision: v.number(),
   deadline: v.optional(v.number()),
@@ -119,13 +114,7 @@ export const getDecklistForRegistration = query({
   args: { registrationId: v.id("tournamentRegistrations"), now: v.number() },
   returns: decklistView.extend({
     playerName: v.optional(v.string()),
-    original: v.union(
-      schema.tables.tournamentDecklistOriginals.validator.extend({
-        _id: v.id("tournamentDecklistOriginals"),
-        _creationTime: v.number(),
-      }),
-      v.null(),
-    ),
+    original: v.union(originalDecklist, v.null()),
     staffEditable: v.boolean(),
     isGuest: v.boolean(),
   }),

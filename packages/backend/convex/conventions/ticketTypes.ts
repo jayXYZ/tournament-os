@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { computeOrderBreakdown } from "@paper-pairings/shared/payment-fees";
 
@@ -29,6 +29,7 @@ import {
   validTicketTypeInputs,
   type TicketTypeInputs,
 } from "../model/ticketTypes";
+import { project, storedDoc } from "../model/views";
 
 // The ticket-type surface (ADR 0004): the organizer's CRUD over a
 // convention's passes, and the public listing the convention page sells
@@ -46,6 +47,23 @@ const ticketTypeInputArgs = {
   includedTournamentIds: v.optional(v.array(v.id("tournaments"))),
 };
 
+// Only organizers get the inclusion list. It can reference unpublished or
+// detached children. The tournament page reports the viewer's own benefit.
+const publicTicketType = v.object({
+  ticketTypeId: v.id("conventionTicketTypes"),
+  name: v.string(),
+  description: v.union(v.string(), v.null()),
+  priceCents: v.number(),
+  totalWithFeesCents: v.union(v.number(), v.null()),
+  sortOrder: v.number(),
+  admissionStartDate: v.union(v.number(), v.null()),
+  admissionEndDate: v.union(v.number(), v.null()),
+  saleStartDate: v.union(v.number(), v.null()),
+  saleEndDate: v.number(),
+  onSale: v.boolean(),
+  soldOut: v.boolean(),
+});
+
 // The public sale listing: every type with derived availability, so the
 // page can render sold-out and sale-window states honestly without
 // re-implementing the rules. Follows the convention page's own access rule
@@ -56,6 +74,7 @@ const ticketTypeInputArgs = {
 // Date.now().
 export const listPublicTicketTypes = query({
   args: { conventionId: v.id("conventions"), now: v.number() },
+  returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention))) {
@@ -64,34 +83,60 @@ export const listPublicTicketTypes = query({
     const now = args.now;
     const feeConfig = feeConfigFromEnv();
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
-    return ticketTypes.map((ticketType) => ({
-      ticketTypeId: ticketType._id,
-      name: ticketType.name,
-      description: ticketType.description ?? null,
-      priceCents: ticketType.priceCents,
-      // What the buyer pays with fees, from the same shared math the order
-      // writer snapshots — one listing subscription instead of a fee-preview
-      // query per row.
-      totalWithFeesCents: isPaidTicketType(ticketType)
-        ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
-        : null,
-      sortOrder: ticketType.sortOrder,
-      admissionStartDate: ticketType.admissionStartDate ?? null,
-      admissionEndDate: ticketType.admissionEndDate ?? null,
-      saleStartDate: ticketType.saleStartDate ?? null,
-      saleEndDate: effectiveSaleEnd(ticketType, convention),
-      includedTournamentIds: ticketType.includedTournamentIds,
-      onSale: isTicketTypeOnSale(convention, ticketType, now),
-      soldOut: !hasTicketTypeCapacity(ticketType),
-    }));
+    return ticketTypes.map(
+      (ticketType): Infer<typeof publicTicketType> => ({
+        ticketTypeId: ticketType._id,
+        name: ticketType.name,
+        description: ticketType.description ?? null,
+        priceCents: ticketType.priceCents,
+        // What the buyer pays with fees, from the same shared math the order
+        // writer snapshots — one listing subscription instead of a fee-preview
+        // query per row.
+        totalWithFeesCents: isPaidTicketType(ticketType)
+          ? computeOrderBreakdown(ticketType.priceCents, feeConfig).totalCents
+          : null,
+        sortOrder: ticketType.sortOrder,
+        admissionStartDate: ticketType.admissionStartDate ?? null,
+        admissionEndDate: ticketType.admissionEndDate ?? null,
+        saleStartDate: ticketType.saleStartDate ?? null,
+        saleEndDate: effectiveSaleEnd(ticketType, convention),
+        onSale: isTicketTypeOnSale(convention, ticketType, now),
+        soldOut: !hasTicketTypeCapacity(ticketType),
+      }),
+    );
   },
 });
+
+const managedTicketType = storedDoc("conventionTicketTypes").pick(
+  "_id",
+  "_creationTime",
+  "conventionId",
+  "name",
+  "description",
+  "priceCents",
+  "sortOrder",
+  "capacity",
+  "confirmedCount",
+  "admissionStartDate",
+  "admissionEndDate",
+  "saleStartDate",
+  "saleEndDate",
+  "includedTournamentIds",
+  "updatedAt",
+);
 
 // The organizer's full list, with the per-type lock the settings UI needs
 // (a priced type with any order keeps its price). `now` is the client's
 // clock, as in listPublicTicketTypes.
 export const listTicketTypesForOrganizer = query({
   args: { conventionId: v.id("conventions"), now: v.number() },
+  returns: v.array(
+    managedTicketType.extend({
+      effectiveSaleEndDate: v.number(),
+      onSale: v.boolean(),
+      priceLocked: v.boolean(),
+    }),
+  ),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -101,7 +146,7 @@ export const listTicketTypesForOrganizer = query({
     const ticketTypes = await listTicketTypes(ctx, args.conventionId);
     return await Promise.all(
       ticketTypes.map(async (ticketType) => ({
-        ...ticketType,
+        ...project(managedTicketType, ticketType),
         effectiveSaleEndDate: effectiveSaleEnd(ticketType, convention),
         onSale: isTicketTypeOnSale(convention, ticketType, now),
         priceLocked: await ticketTypeHasOrders(ctx, ticketType._id),
@@ -147,6 +192,7 @@ export const createTicketType = mutation({
     conventionId: v.id("conventions"),
     ...ticketTypeInputArgs,
   },
+  returns: v.id("conventionTicketTypes"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -207,6 +253,7 @@ export const updateTicketType = mutation({
     ticketTypeId: v.id("conventionTicketTypes"),
     ...ticketTypeInputArgs,
   },
+  returns: v.id("conventionTicketTypes"),
   handler: async (ctx, args) => {
     const ticketType = await requireTicketType(ctx, args.ticketTypeId);
     const { convention } = await requireConventionOrganizerAccess(
@@ -252,6 +299,7 @@ export const updateTicketType = mutation({
 
 export const deleteTicketType = mutation({
   args: { ticketTypeId: v.id("conventionTicketTypes") },
+  returns: v.id("conventionTicketTypes"),
   handler: async (ctx, args) => {
     const ticketType = await requireTicketType(ctx, args.ticketTypeId);
     const { convention } = await requireConventionOrganizerAccess(

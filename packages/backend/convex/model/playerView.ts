@@ -1,4 +1,6 @@
-import type { Doc, Id } from "../_generated/dataModel";
+import { v, type Infer } from "convex/values";
+
+import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import {
   phaseAllowsMatchDraws,
@@ -16,12 +18,89 @@ import {
   playerMatchInRound,
   requireRound,
 } from "./tournaments";
+import {
+  tournamentLifecycleValidator,
+  tournamentParticipationStatusValidator,
+  tournamentRoundStatusValidator,
+  tournamentMatchStatusValidator,
+  matchResultKindValidator,
+  tournamentPhaseBestOfValidator,
+  matchTimeExtensionValidator,
+  matchOutcomeValidator,
+} from "../validators";
 
-type OpponentSummary = {
-  registrationId: Id<"tournamentRegistrations">;
-  name: string | null;
-  avatarUrl: string | null;
-};
+const player = v.object({
+  tournament: v.object({
+    name: v.string(),
+    lifecycle: tournamentLifecycleValidator,
+  }),
+  myRegistrationStatus: v.optional(tournamentParticipationStatusValidator),
+  myRegistrationId: v.id("tournamentRegistrations"),
+});
+const inRound = player.extend({
+  round: v.object({
+    roundNumber: v.number(),
+    roundName: v.string(),
+    roundStatus: tournamentRoundStatusValidator,
+    isFinalRound: v.boolean(),
+  }),
+});
+
+const opponentSummary = v.union(
+  v.null(),
+  v.object({
+    registrationId: v.id("tournamentRegistrations"),
+    name: v.union(v.string(), v.null()),
+    avatarUrl: v.union(v.string(), v.null()),
+  }),
+);
+
+export const playerViewValidator = v.union(
+  player.extend({ kind: v.literal("not_started") }),
+  player.extend({
+    kind: v.literal("player_meeting"),
+    meeting: v.object({
+      phaseName: v.string(),
+      tableNumber: v.union(v.number(), v.null()),
+      seatmateName: v.union(v.string(), v.null()),
+    }),
+  }),
+  inRound.extend({ kind: v.literal("between_rounds") }),
+  inRound.extend({ kind: v.literal("no_match") }),
+  inRound.extend({
+    kind: v.literal("pairings_pending"),
+    dropWouldConcede: v.boolean(),
+  }),
+  inRound.extend({
+    kind: v.literal("match"),
+    dropWouldConcede: v.boolean(),
+    match: v.object({
+      _id: v.id("tournamentMatches"),
+      tableNumber: v.union(v.number(), v.null()),
+      matchStatus: tournamentMatchStatusValidator,
+      reportedByRegistrationId: v.union(
+        v.id("tournamentRegistrations"),
+        v.null(),
+      ),
+      currentResultKind: v.union(matchResultKindValidator, v.null()),
+      bestOf: tournamentPhaseBestOfValidator,
+      allowDraws: v.boolean(),
+      timeExtension: v.union(
+        v.null(),
+        matchTimeExtensionValidator.pick("extensionMs", "overtimeCreditMs"),
+      ),
+    }),
+    me: v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      gameWins: v.union(v.number(), v.null()),
+      gameLosses: v.union(v.number(), v.null()),
+      gameDraws: v.union(v.number(), v.null()),
+      isBye: v.boolean(),
+      outcome: v.union(matchOutcomeValidator, v.null()),
+    }),
+    opponent: opponentSummary,
+  }),
+);
 
 // The Player View (see CONTEXT.md): what this player faces in the tournament
 // right now, always exactly one state.
@@ -29,7 +108,7 @@ export async function currentMatchForPlayer(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
-) {
+): Promise<Infer<typeof playerViewValidator>> {
   // The Round Timer is deliberately absent: it is a tournament-level fact
   // visible to spectators too, so clients read it from getPublicTournament.
   const base = {
@@ -168,7 +247,7 @@ export async function currentMatchForPlayer(
   const { match, myRow } = found;
   const players = await matchPlayers(ctx, match._id);
   const opponentRow = players.find((player) => player._id !== myRow._id);
-  let opponent: OpponentSummary | null = null;
+  let opponent: Infer<typeof opponentSummary> = null;
   if (opponentRow) {
     const identity = await publicIdentityForRegistration(
       ctx,

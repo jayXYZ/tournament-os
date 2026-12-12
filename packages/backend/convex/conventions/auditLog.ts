@@ -1,21 +1,35 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import { query } from "../_generated/server";
 import { requireConventionOrganizerAccess } from "../model/conventions";
 import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
+import { project, storedDoc } from "../model/views";
+
+const auditRow = storedDoc("conventionAuditEvents").pick(
+  "_id",
+  "_creationTime",
+  "conventionId",
+  "actorUserId",
+  "actorName",
+  "actorRole",
+  "event",
+);
 
 // The convention's audit trail, newest first. Organizer-only, mirroring
-// tournaments/auditLog.ts: rows come back as stored, player references
-// already labelled at append time.
+// tournaments/auditLog.ts. Player references are labelled at append time.
 export const listAuditEvents = query({
   args: {
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(auditRow),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
-    return await ctx.db
+    const result = await ctx.db
       .query("conventionAuditEvents")
       .withIndex("by_conventionId", (q) =>
         q.eq("conventionId", args.conventionId),
@@ -28,5 +42,9 @@ export const listAuditEvents = query({
           ORGANIZER_LIST_PAGE_SIZE,
         ),
       });
+    return {
+      ...result,
+      page: result.page.map((row) => project(auditRow, row)),
+    };
   },
 });

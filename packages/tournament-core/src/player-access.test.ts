@@ -31,24 +31,42 @@ vi.mock("./hooks", () => ({
   useMyRegistration: mocks.useMyRegistration,
 }));
 
-const event = {
-  tournament: { _id: "t1", name: "Friday Night Modern" },
-} as unknown as PlayerTournamentEvent;
+const event: PlayerTournamentEvent = {
+  tournament: {
+    _id: "t1" as PlayerTournamentEvent["tournament"]["_id"],
+    name: "Friday Night Modern",
+    publicCode: "FRIDAY",
+    lifecycle: "registration",
+    visibility: "public",
+    startDate: 1000,
+    playerCapacity: 16,
+    format: "modern",
+    isTestEvent: false,
+    decklistRequired: false,
+    registrationRequiresApproval: false,
+  },
+  registeredCount: 1,
+  organizationName: null,
+  convention: null,
+  badgeGate: null,
+};
 
-const confirmed = {
-  _id: "r1",
+const confirmed: PlayerRegistration = {
+  _id: "r1" as PlayerRegistration["_id"],
+  tournamentStartDate: event.tournament.startDate,
   entryStatus: "confirmed",
-} as unknown as PlayerRegistration;
-
-const cancelled = {
-  _id: "r1",
+  participationStatus: "active",
+};
+const cancelled: PlayerRegistration = {
+  ...confirmed,
   entryStatus: "cancelled",
-} as unknown as PlayerRegistration;
-
-const pending = {
-  _id: "r1",
+  participationStatus: undefined,
+};
+const pending: PlayerRegistration = {
+  ...confirmed,
   entryStatus: "pending",
-} as unknown as PlayerRegistration;
+  participationStatus: undefined,
+};
 
 // One row per input: the app auth provider's state, Convex auth readiness,
 // whether a provider user has outwaited the token-validation grace on an

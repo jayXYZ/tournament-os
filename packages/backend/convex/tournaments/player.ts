@@ -10,7 +10,10 @@ import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
 import { releasedStandings } from "../model/publicResults";
-import { currentMatchForPlayer } from "../model/playerView";
+import {
+  currentMatchForPlayer,
+  playerViewValidator,
+} from "../model/playerView";
 import {
   isPairingsVisibleToPlayers,
   matchPlayers,
@@ -21,9 +24,11 @@ import {
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
+import { matchHistory, publicStanding } from "../model/views";
 
 export const getMyCurrentMatch = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: playerViewValidator,
   handler: async (ctx, args) => {
     const { tournament, registration } = await requireRegisteredPlayer(
       ctx,
@@ -35,6 +40,7 @@ export const getMyCurrentMatch = query({
 
 export const getMyMatchHistory = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: matchHistory,
   handler: async (ctx, args) => {
     const { registration } = await requireRegisteredPlayer(
       ctx,
@@ -50,6 +56,13 @@ export const getMyMatchHistory = query({
 
 export const getLatestStandings = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      roundNumber: v.number(),
+      rows: v.array(publicStanding.extend({ isMe: v.boolean() })),
+    }),
+  ),
   handler: async (ctx, args) => {
     const { tournament, registration } = await requireRegisteredPlayer(
       ctx,
@@ -78,6 +91,7 @@ export const reportMyMatchResult = mutation({
     opponentGameWins: v.number(),
     gameDraws: v.optional(v.number()),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "reportResult");
     const { match, round, myRow, opponentRow, user } =
@@ -102,6 +116,7 @@ export const reportMyMatchResult = mutation({
 
 export const dropSelf = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "dropSelf");
     const user = await ensureCurrentUser(ctx);

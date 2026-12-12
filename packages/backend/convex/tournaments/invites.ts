@@ -18,6 +18,7 @@ import {
 // tournament read.
 export const getInviteLink = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), v.object({ code: v.string() })),
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
     const invite = await inviteForTournament(ctx, args.tournamentId);
@@ -46,6 +47,10 @@ export const getInviteLink = query({
 // kind a bad one was.
 export const resolveJoinCode = query({
   args: { code: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ publicCode: v.string(), inviteCode: v.optional(v.string()) }),
+  ),
   handler: async (
     ctx,
     args,
@@ -90,6 +95,7 @@ export const resolveJoinCode = query({
 // amplification to meter (see rateLimits.ts).
 export const regenerateInviteLink = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const code = await mintUniqueInviteCode(ctx);
@@ -117,6 +123,7 @@ export const regenerateInviteLink = mutation({
 // loser re-runs and finds the winner's code.
 export const createInviteLink = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const existing = await inviteForTournament(ctx, tournament._id);
@@ -138,6 +145,7 @@ export const createInviteLink = mutation({
 // reversible by regenerating, which issues a fresh code.
 export const disableInviteLink = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const existing = await inviteForTournament(ctx, tournament._id);

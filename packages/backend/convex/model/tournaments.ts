@@ -214,20 +214,6 @@ export function publicTournamentListing(
   };
 }
 
-export function publicTournamentDetail(tournament: Doc<"tournaments">) {
-  return {
-    ...tournamentSummary(tournament),
-    visibility: tournament.visibility,
-    registrationRequiresApproval: tournament.registrationRequiresApproval,
-    decklistRequired: tournament.decklistRequired,
-    decklistDeadline: tournament.decklistDeadline,
-    entryFeeCents: tournament.entryFeeCents,
-    refundDeadline: tournament.refundDeadline,
-    detailsMarkdown: tournament.detailsMarkdown,
-    // A timer can only start for published pairings (model/timer.ts).
-    roundTimer: tournament.roundTimer,
-  };
-}
 export async function createTournament(
   ctx: MutationCtx,
   args: {

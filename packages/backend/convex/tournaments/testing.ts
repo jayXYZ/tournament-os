@@ -96,6 +96,7 @@ export const createTestTournament = mutation({
     seed: v.optional(v.number()),
     autoStart: v.optional(v.boolean()),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     await enforceRateLimit(ctx, "createTournament");
     const dummyPlayerCount = validCapacity(args.dummyPlayerCount ?? 8);
@@ -160,6 +161,10 @@ export const seedTestPlayers = mutation({
     tournamentId: v.id("tournaments"),
     count: v.number(),
   },
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    addedCount: v.number(),
+  }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "seedTestPlayers");
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
@@ -178,6 +183,7 @@ export const generateTestRoundResults = mutation({
     tournamentId: v.id("tournaments"),
     roundId: v.optional(v.id("tournamentRounds")),
   },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);
@@ -198,6 +204,10 @@ export const generateTestRoundResults = mutation({
 
 export const advanceTestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+  }),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     const { tournament } = access;
@@ -235,6 +245,7 @@ export const advanceTestRound = mutation({
 
 export const resetTestTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);

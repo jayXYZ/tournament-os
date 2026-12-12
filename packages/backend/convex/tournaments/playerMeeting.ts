@@ -10,9 +10,16 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import { meetingSeats, requirePhase } from "../model/phases";
 import { startPlayerMeeting as startPlayerMeetingTransition } from "../model/progression";
 import { requireOrganizerAccess } from "../model/tournaments";
+import { project, storedDoc } from "../model/views";
+import {
+  playerMeetingStatusValidator,
+  tournamentEntryStatusValidator,
+  tournamentParticipationStatusValidator,
+} from "../validators";
 
 export const startPlayerMeeting = mutation({
   args: { phaseId: v.id("tournamentPhases") },
+  returns: v.id("tournamentPhases"),
   handler: async (ctx, args) => {
     const phase = await requirePhase(ctx, args.phaseId);
     const access = await requireOrganizerAccess(ctx, phase.tournamentId);
@@ -20,8 +27,32 @@ export const startPlayerMeeting = mutation({
   },
 });
 
+const managedSeat = storedDoc("playerMeetingSeats").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "tournamentPhaseId",
+  "registrationId",
+  "playerName",
+  "tableNumber",
+  "updatedAt",
+);
+
 export const listPlayerMeetingSeats = query({
   args: { phaseId: v.id("tournamentPhases") },
+  returns: v.object({
+    meetingStatus: v.union(playerMeetingStatusValidator, v.null()),
+    seats: v.array(
+      managedSeat.extend({
+        registrationStatus: v.union(
+          tournamentEntryStatusValidator,
+          tournamentParticipationStatusValidator,
+          v.literal("unknown"),
+          v.literal(DELETED_REGISTRATION_STATUS),
+        ),
+      }),
+    ),
+  }),
   handler: async (ctx, args) => {
     const phase = await requirePhase(ctx, args.phaseId);
     await requireOrganizerAccess(ctx, phase.tournamentId);
@@ -36,7 +67,7 @@ export const listPlayerMeetingSeats = query({
         async (seat) => {
           const registration = await ctx.db.get(seat.registrationId);
           return {
-            ...seat,
+            ...project(managedSeat, seat),
             // A deleted registration is a different situation from a
             // malformed-but-present row (effectiveRegistrationStatus's own
             // fallback) — label it distinctly so the two never collapse into

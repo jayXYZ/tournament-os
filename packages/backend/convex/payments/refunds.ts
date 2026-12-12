@@ -2,7 +2,7 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { refundAmountCents } from "@paper-pairings/shared/payment-fees";
 
@@ -1082,22 +1082,35 @@ export const refundForStatusCheck = internalQuery({
 });
 
 // What one status check established. "settled" and "processing" mean the
-// row now reflects Stripe's record; the other three leave the row exactly
+// row now reflects Stripe's record; the other outcomes leave the row exactly
 // as it was.
-export type RefundStatusCheck =
-  | { result: "settled"; status: "succeeded" | "failed" }
-  | { result: "processing" }
+const refundStatusCheck = v.union(
+  v.object({
+    result: v.literal("settled"),
+    status: v.union(v.literal("succeeded"), v.literal("failed")),
+  }),
+  v.object({ result: v.literal("processing") }),
   // Stripe holds no refund stamped with this row: the request never
   // landed, or it landed without the row's stamp (docs/refund-recovery.md).
-  | { result: "unresolved" }
+  v.object({ result: v.literal("unresolved") }),
   // Stripe holds a refund stamped with this row whose amount is not the
   // row's: not this row's refund, and not something to settle from.
-  | { result: "mismatch"; stripeRefundId: string; amountCents: number }
+  v.object({
+    result: v.literal("mismatch"),
+    stripeRefundId: v.string(),
+    amountCents: v.number(),
+  }),
   // Stripe holds a refund stamped with this row that is not the one the
   // row carries (rowStripeRefundId): two refunds under one row, which only
   // an operator can account for. The row keeps its own.
-  | { result: "conflict"; stripeRefundId: string; rowStripeRefundId: string }
-  | { result: "check_failed"; message: string };
+  v.object({
+    result: v.literal("conflict"),
+    stripeRefundId: v.string(),
+    rowStripeRefundId: v.string(),
+  }),
+  v.object({ result: v.literal("check_failed"), message: v.string() }),
+);
+export type RefundStatusCheck = Infer<typeof refundStatusCheck>;
 
 // The owner's one recovery verb for a refund whose outcome is unknown:
 // asks Stripe for the refund stamped with the row (the charge's refunds,
@@ -1114,6 +1127,7 @@ export type RefundStatusCheck =
 // over budget is refused before any read of the row or call to Stripe.
 export const checkRefundStatus = action({
   args: { refundId: v.id("paymentRefunds") },
+  returns: refundStatusCheck,
   handler: async (ctx, args): Promise<RefundStatusCheck> => {
     const refund: {
       status: Doc<"paymentRefunds">["status"];

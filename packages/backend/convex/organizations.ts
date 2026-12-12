@@ -22,9 +22,39 @@ import {
   organizerInviteRoleValidator,
   slugifyOrganizationName,
 } from "./validators";
+import { project, storedDoc } from "./model/views";
+
+const membershipView = storedDoc("organizationMemberships").pick(
+  "_id",
+  "_creationTime",
+  "organizationId",
+  "userId",
+  "email",
+  "role",
+  "status",
+  "updatedAt",
+);
+const managedOrganization = storedDoc("organizations").pick(
+  "_id",
+  "_creationTime",
+  "name",
+  "slug",
+  "profileImageStorageId",
+  "createdBy",
+  "status",
+  "updatedAt",
+);
+
+const organizationAccess = v.object({
+  organization: managedOrganization.extend({
+    profileImageUrl: v.union(v.string(), v.null()),
+  }),
+  membership: membershipView,
+});
 
 export const listMine = query({
   args: {},
+  returns: v.array(organizationAccess),
   handler: async (ctx) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -52,7 +82,7 @@ export const listMine = query({
               ctx,
               organization,
             ),
-            membership,
+            membership: project(membershipView, membership),
           },
         ];
       },
@@ -64,6 +94,7 @@ export const listMine = query({
 
 export const getById = query({
   args: { organizationId: v.id("organizations") },
+  returns: organizationAccess,
   handler: async (ctx, args) => {
     const { membership, organization } = await requireActiveMembership(
       ctx,
@@ -72,13 +103,24 @@ export const getById = query({
 
     return {
       organization: await organizationWithProfileImageUrl(ctx, organization),
-      membership,
+      membership: project(membershipView, membership),
     };
   },
 });
 
 export const listMembers = query({
   args: { organizationId: v.id("organizations") },
+  returns: v.array(
+    membershipView.pick(
+      "_id",
+      "_creationTime",
+      "organizationId",
+      "userId",
+      "email",
+      "role",
+      "status",
+    ),
+  ),
   handler: async (ctx, args) => {
     await requireActiveMembership(ctx, args.organizationId);
     const memberships = await ctx.db
@@ -110,21 +152,35 @@ export const listMembers = query({
   },
 });
 
+const invitationView = storedDoc("organizationInvitations").pick(
+  "_id",
+  "_creationTime",
+  "organizationId",
+  "email",
+  "role",
+  "status",
+  "invitedBy",
+  "updatedAt",
+);
+
 export const listInvitations = query({
   args: { organizationId: v.id("organizations") },
+  returns: v.array(invitationView),
   handler: async (ctx, args) => {
     await requireActiveMembership(ctx, args.organizationId);
-    return await ctx.db
+    const invitations = await ctx.db
       .query("organizationInvitations")
       .withIndex("by_organizationId", (q) =>
         q.eq("organizationId", args.organizationId),
       )
       .take(512);
+    return invitations.map((invitation) => project(invitationView, invitation));
   },
 });
 
 export const createOrganizerOrganization = mutation({
   args: { name: v.string() },
+  returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createOrganization");
     const name = cleanListingName(args.name, "Organization name");
@@ -159,6 +215,7 @@ export const inviteMember = mutation({
     email: v.string(),
     role: organizerInviteRoleValidator,
   },
+  returns: v.object({ invitationId: v.id("organizationInvitations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "inviteMember");
     const { organization, user } = await requireInvitePermission(
@@ -223,6 +280,7 @@ export const inviteMember = mutation({
 
 export const revokeInvitation = mutation({
   args: { invitationId: v.id("organizationInvitations") },
+  returns: v.object({ invitationId: v.id("organizationInvitations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "inviteMember");
     const invitation = await ctx.db.get(args.invitationId);
@@ -247,6 +305,7 @@ export const revokeInvitation = mutation({
 
 export const generateProfileImageUploadUrl = mutation({
   args: { organizationId: v.id("organizations") },
+  returns: v.string(),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "profileImageUpload");
     await requireProfilePermission(ctx, args.organizationId);
@@ -259,6 +318,7 @@ export const updateProfileImage = mutation({
     organizationId: v.id("organizations"),
     profileImageStorageId: v.id("_storage"),
   },
+  returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "profileImageUpload");
     await requireProfilePermission(ctx, args.organizationId);
@@ -293,6 +353,7 @@ export const updateProfile = mutation({
     organizationId: v.id("organizations"),
     name: v.string(),
   },
+  returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
     const name = cleanListingName(args.name, "Organization name");
 
@@ -332,6 +393,7 @@ export const archiveOrganization = mutation({
     organizationId: v.id("organizations"),
     confirmationName: v.string(),
   },
+  returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
     const { organization } = await requireProfilePermission(
       ctx,
@@ -363,7 +425,7 @@ async function organizationWithProfileImageUrl(
     : null;
 
   return {
-    ...organization,
+    ...project(managedOrganization, organization),
     profileImageUrl,
   };
 }

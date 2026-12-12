@@ -1,4 +1,7 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
@@ -25,6 +28,35 @@ import {
 } from "../model/ticketTypes";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
+import { project, storedDoc } from "../model/views";
+import { paymentOrderStatusValidator } from "../validators";
+
+const managedBadge = storedDoc("conventionRegistrations").pick(
+  "_id",
+  "_creationTime",
+  "conventionId",
+  "participantId",
+  "ticketTypeId",
+  "entryStatus",
+  "playerName",
+  "organizerLabel",
+  "createdAt",
+  "updatedAt",
+);
+const myBadge = managedBadge.pick(
+  "_id",
+  "conventionId",
+  "ticketTypeId",
+  "entryStatus",
+  "playerName",
+  "createdAt",
+);
+const badgeRow = v.object({
+  registration: managedBadge,
+  playerName: v.optional(v.string()),
+  ticketTypeName: v.union(v.string(), v.null()),
+  paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
+});
 
 // The badge registration surface, mirroring tournaments/registrations.ts in
 // miniature: badges have no approval flow, waitlist, or competitive state,
@@ -53,7 +85,7 @@ async function badgeRows(
     DATABASE_IO_BATCH_SIZE,
     async (badge) => {
       return {
-        registration: badge,
+        registration: project(managedBadge, badge),
         // Organizer-only roster: a badge whose account has no name is
         // labelled by its email, straight off the row's stamp.
         playerName: registrationOrganizerLabel(badge),
@@ -71,6 +103,7 @@ export const registerSelfForConvention = mutation({
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
   },
+  returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "registerSelf");
     const user = await ensureCurrentUser(ctx);
@@ -105,6 +138,7 @@ export const registerSelfForConvention = mutation({
 
 export const cancelMyBadge = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
     const user = await ensureCurrentUser(ctx);
@@ -120,12 +154,14 @@ export const cancelMyBadge = mutation({
 
 export const getMyBadge = query({
   args: { conventionId: v.id("conventions") },
+  returns: v.union(myBadge, v.null()),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
       return null;
     }
-    return await badgeForUser(ctx, args.conventionId, user._id);
+    const badge = await badgeForUser(ctx, args.conventionId, user._id);
+    return badge && project(myBadge, badge);
   },
 });
 
@@ -136,6 +172,7 @@ export const listBadgePage = query({
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(badgeRow),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     const page = await ctx.db
@@ -163,6 +200,7 @@ export const listBadgePage = query({
 // name, or the email of an account without one).
 export const searchBadges = query({
   args: { conventionId: v.id("conventions"), search: v.string() },
+  returns: v.array(badgeRow),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     const matches = await ctx.db
@@ -182,6 +220,7 @@ export const searchBadges = query({
 // organizer absorbing the processing fee (model/conventions.ts).
 export const removeBadge = mutation({
   args: { registrationId: v.id("conventionRegistrations") },
+  returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     const badge = await requireBadge(ctx, args.registrationId);
     const { convention, user } = await requireConventionOrganizerAccess(

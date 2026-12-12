@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -39,7 +39,6 @@ import { enforceRateLimit } from "../rateLimits";
 import {
   cleanListingName,
   createTournament as createTournamentModel,
-  publicTournamentDetail,
   requireOrganizerAccess,
   requirePreStartEditable,
   requireTournamentDeletable,
@@ -59,6 +58,15 @@ import {
   tournamentPhaseTypeValidator,
   tournamentVisibilityValidator,
 } from "../validators";
+import {
+  managedTournament,
+  publicTournament,
+  publicTournamentView,
+  project,
+  eventSummaryFields,
+  managedPhase,
+  storedDoc,
+} from "../model/views";
 
 export const listPublic = query({
   args: { ...tournamentSearch.fields, ...publicWindow },
@@ -79,12 +87,34 @@ export const listForOrganization = query({
   },
 });
 
+const parentConvention = v.union(
+  v.null(),
+  v.object({
+    name: v.string(),
+    publicCode: v.string(),
+    myBadgeCompsThisEvent: v.boolean(),
+  }),
+);
+
 // Takes the code as a plain string because it arrives from a public URL; an
 // unrecognized or malformed code returns null instead of throwing, as does a
 // private event unless the caller is registered for it or presents the
 // event's invite code.
 export const getPublicTournament = query({
   args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
+  returns: v.union(
+    v.null(),
+    v.object({
+      tournament: publicTournament,
+      ...eventSummaryFields,
+      convention: parentConvention,
+      badgeGate: v.union(
+        v.null(),
+        v.literal("missing"),
+        v.literal("wrong_day"),
+      ),
+    }),
+  ),
   handler: async (ctx, args) => {
     const tournament = await tournamentByPublicCode(ctx, args.publicCode);
     if (!tournament) {
@@ -108,11 +138,7 @@ export const getPublicTournament = query({
     // must not leak its name and code through a public child event. The
     // gate is not: a hidden parent still refuses the viewer, so the page
     // says a badge is required without naming the convention.
-    let convention: {
-      name: string;
-      publicCode: string;
-      myBadgeCompsThisEvent: boolean;
-    } | null = null;
+    let convention: Infer<typeof parentConvention> = null;
     let badgeGate: "missing" | "wrong_day" | null = null;
     if (tournament.conventionId !== undefined) {
       const owningConvention = await ctx.db.get(tournament.conventionId);
@@ -157,7 +183,7 @@ export const getPublicTournament = query({
     }
 
     return {
-      tournament: publicTournamentDetail(tournament),
+      tournament: publicTournamentView(tournament),
       organizationName: organization?.name ?? null,
       registeredCount: tournament.confirmedRegistrationCount,
       convention,
@@ -173,6 +199,7 @@ export const getPublicTournament = query({
 // organizer access, matching getTournamentSetup.
 export const getManagedTournament = query({
   args: { publicCode: v.string() },
+  returns: v.union(v.null(), v.object({ tournament: managedTournament })),
   handler: async (ctx, args) => {
     const found = await tournamentByPublicCode(ctx, args.publicCode);
     if (!found) {
@@ -180,12 +207,27 @@ export const getManagedTournament = query({
     }
 
     const { tournament } = await requireOrganizerAccess(ctx, found._id);
-    return { tournament };
+    return { tournament: project(managedTournament, tournament) };
   },
 });
 
+const managedTestConfig = storedDoc("tournamentTestConfigs").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "dummyPlayerCount",
+  "roundsToGenerate",
+  "seed",
+  "updatedAt",
+);
+
 export const getTournamentSetup = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({
+    tournament: managedTournament,
+    phases: v.array(managedPhase),
+    testConfig: v.union(managedTestConfig, v.null()),
+  }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const phases = await phasesInOrder(ctx, args.tournamentId);
@@ -196,7 +238,11 @@ export const getTournamentSetup = query({
       )
       .unique();
 
-    return { tournament, phases, testConfig };
+    return {
+      tournament: project(managedTournament, tournament),
+      phases: phases.map((phase) => project(managedPhase, phase)),
+      testConfig: testConfig && project(managedTestConfig, testConfig),
+    };
   },
 });
 
@@ -209,6 +255,7 @@ export const createTournament = mutation({
     format: tournamentFormatValidator,
     decklistRequired: v.optional(v.boolean()),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     await enforceRateLimit(ctx, "createTournament");
     const { tournamentId } = await createTournamentModel(ctx, {
@@ -231,6 +278,7 @@ export const createTournamentWithPhases = mutation({
     isTestEvent: v.optional(v.boolean()),
     ...tournamentCreationArgs,
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     await enforceRateLimit(ctx, "createTournament");
     const { tournamentId } = await createTournamentModel(ctx, {
@@ -429,6 +477,7 @@ export const updatePairingsAutoPublish = mutation({
     tournamentId: v.id("tournaments"),
     autoPublishPairings: v.boolean(),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     if (
@@ -454,6 +503,7 @@ export const updateTournamentDetails = mutation({
     tournamentId: v.id("tournaments"),
     detailsMarkdown: v.string(),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     if (tournament.lifecycle === "cancelled") {
@@ -483,6 +533,7 @@ export const updateTournamentPhases = mutation({
       }),
     ),
   },
+  returns: v.array(v.id("tournamentPhases")),
   handler: async (ctx, args): Promise<Id<"tournamentPhases">[]> => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requirePreStartEditable(tournament);
@@ -501,6 +552,7 @@ export const updateTournamentPhases = mutation({
 
 export const publishTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await publishTournamentTransition(ctx, access);
@@ -514,6 +566,7 @@ export const updateTournamentVisibility = mutation({
     tournamentId: v.id("tournaments"),
     visibility: tournamentVisibilityValidator,
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
     await ctx.db.patch(args.tournamentId, {
@@ -526,6 +579,7 @@ export const updateTournamentVisibility = mutation({
 
 export const cancelTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await cancelTournamentTransition(ctx, access);
@@ -545,6 +599,7 @@ export const cancelTournament = mutation({
 // deletion record survives it (docs/audit-policy.md).
 export const deleteTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     await requireTournamentDeletable(ctx, tournament);
@@ -603,6 +658,7 @@ export const continueDeleteTournament = internalMutation({
 
 export const completeTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await completeTournamentTransition(ctx, access);

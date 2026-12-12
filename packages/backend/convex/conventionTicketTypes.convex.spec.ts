@@ -944,3 +944,53 @@ test("a ticket type with registrations cannot be deleted; an unused one can", as
   });
   expect(await t.run(async (ctx) => ctx.db.get(unusedId))).toBeNull();
 });
+
+test("the public pass listing keeps unpublished and detached child ids private", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, startDate } = await seedLiveConvention(
+    t,
+    organizationId,
+  );
+  const organizer = t.withIdentity(organizerIdentity);
+  const tournamentId = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      name: "Unpublished side event",
+      startDate: Date.now() + DAY,
+      playerCapacity: 8,
+      format: "modern",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  const ticketTypeId = await createTicketTypePreStart(t, startDate, {
+    conventionId,
+    name: "VIP",
+    priceCents: 0,
+    includedTournamentIds: [tournamentId],
+  });
+  const args = { conventionId, now: Date.now() };
+  const checkListings = async () => {
+    const managed = await organizer.query(
+      api.conventions.ticketTypes.listTicketTypesForOrganizer,
+      args,
+    );
+    expect(
+      managed.find((row) => row._id === ticketTypeId)?.includedTournamentIds,
+    ).toEqual([tournamentId]);
+    const listing = await t.query(
+      api.conventions.ticketTypes.listPublicTicketTypes,
+      args,
+    );
+    const pass = listing.find((row) => row.ticketTypeId === ticketTypeId);
+    expect(pass?.name).toBe("VIP");
+    expect(pass).not.toHaveProperty("includedTournamentIds");
+  };
+  await checkListings();
+  await organizer.mutation(api.conventions.events.detachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  await checkListings();
+});

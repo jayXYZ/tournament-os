@@ -2,18 +2,49 @@ import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import type { Infer } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
-import type { decklistCardEntryValidator } from "../validators";
+import { decklistCardEntryValidator } from "../validators";
 import { requireParticipant } from "./participants";
 import {
   activeRegistrations,
   registrationOrganizerLabel,
 } from "./registrations";
 import { userError } from "./errors";
+import { project, storedDoc } from "./views";
+
+const submittedCard = decklistCardEntryValidator.pick("name", "quantity");
+const decklistFields = [
+  "_id",
+  "_creationTime",
+  "registrationId",
+  "tournamentId",
+  "updatedAt",
+  "deckName",
+  "rawText",
+] as const;
+const boards = {
+  maindeck: v.array(submittedCard),
+  sideboard: v.array(submittedCard),
+};
+export const submittedDecklist = storedDoc("tournamentDecklists")
+  .pick(...decklistFields, "corrected")
+  .extend(boards);
+export const originalDecklist = storedDoc("tournamentDecklistOriginals")
+  .pick(...decklistFields)
+  .extend(boards);
+
+function projectedBoards(
+  list: Pick<Doc<"tournamentDecklists">, "maindeck" | "sideboard">,
+) {
+  return {
+    maindeck: list.maindeck.map((card) => project(submittedCard, card)),
+    sideboard: list.sideboard.map((card) => project(submittedCard, card)),
+  };
+}
 
 export type DecklistCardEntry = Infer<typeof decklistCardEntryValidator>;
 
@@ -132,9 +163,13 @@ export async function getDecklist(
   registration: Registration,
   now: number,
 ) {
+  const list = await decklistForRegistration(ctx, registration._id);
   return {
     registrationId: registration._id,
-    decklist: await decklistForRegistration(ctx, registration._id),
+    decklist: list && {
+      ...project(submittedDecklist, list),
+      ...projectedBoards(list),
+    },
     revision: registration.decklistRevision ?? 0,
     exception: registration.decklistException,
     deadline: tournament.decklistDeadline,
@@ -162,11 +197,15 @@ export async function inspectDecklist(
 ) {
   const participant = await requireParticipant(ctx, registration.participantId);
   const view = await getDecklist(ctx, tournament, registration, now);
+  const original = view.decklist?.corrected
+    ? await originalForRegistration(ctx, registration._id)
+    : null;
   return {
     ...view,
-    original: view.decklist?.corrected
-      ? await originalForRegistration(ctx, registration._id)
-      : null,
+    original: original && {
+      ...project(originalDecklist, original),
+      ...projectedBoards(original),
+    },
     submissionOpen: view.submissionOpen && participant.userId !== undefined,
     staffEditable: staffEditable(tournament, registration),
     isGuest: participant.userId === undefined,
