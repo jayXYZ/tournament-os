@@ -297,3 +297,47 @@ test("issuance answers the same for unknown, registered, and other-organization 
     await membershipOf(t, otherOrganizationId, otherOwnerId),
   ).toMatchObject({ role: "owner", status: "active" });
 });
+
+test.each(["owner", "new holder"])(
+  "a reassigned address is available as soon as the %s signs in",
+  async (first) => {
+    const t = createConvexTest();
+    const { organizationId, userId } = await seedOrganizer(t);
+    const owner = t.withIdentity({
+      ...organizerIdentity,
+      email: "new-owner-address@example.test",
+    });
+    const holder = t.withIdentity({
+      ...playerIdentity(1),
+      email: organizerIdentity.email,
+    });
+    await (first === "owner" ? owner : holder).mutation(api.users.upsertMe, {});
+
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId,
+      email: organizerIdentity.email,
+      role: "staff",
+    });
+    const holderId = await holder.mutation(api.users.upsertMe, {});
+    await owner.mutation(api.users.upsertMe, {});
+    const members = await owner.query(api.organizations.listMembers, {
+      organizationId,
+    });
+    expect(members.find((member) => member.userId === userId)).toMatchObject({
+      email: "new-owner-address@example.test",
+      role: "owner",
+    });
+    expect(members.find((member) => member.userId === holderId)).toMatchObject({
+      email: organizerIdentity.email,
+      role: "staff",
+    });
+    await expectRefusal(
+      owner.mutation(api.organizations.inviteMember, {
+        organizationId,
+        email: "new-owner-address@example.test",
+        role: "staff",
+      }),
+      ACTIVE_MEMBER_REFUSAL,
+    );
+  },
+);
