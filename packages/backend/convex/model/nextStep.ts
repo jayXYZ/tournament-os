@@ -1,3 +1,5 @@
+import { v, type Infer } from "convex/values";
+
 import type { Id } from "../_generated/dataModel";
 import { playerMeetingPending } from "./phases";
 import { playersAwaitingDetailsReason } from "./registrations";
@@ -5,32 +7,33 @@ import { allSeatWinnersDeparted } from "./singleElimination";
 import { isPairingsVisibleToPlayers } from "./tournaments";
 import type { ProgressionActions, ProgressionFacts } from "./progression";
 
-export type PairingsNextStep =
-  | { kind: "publishTournament"; ready: boolean; reason: string | null }
-  | {
-      kind: "startPlayerMeeting";
-      ready: boolean;
-      reason: string | null;
-      phaseId: Id<"tournamentPhases">;
-    }
-  | { kind: "startTournament"; ready: boolean; reason: string | null }
-  | {
-      kind: "publishPairings";
-      ready: boolean;
-      reason: string | null;
-      roundId: Id<"tournamentRounds">;
-    }
-  | { kind: "startTimer"; ready: boolean; reason: string | null }
-  | {
-      kind: "completeRound";
-      ready: boolean;
-      reason: string | null;
-      roundId: Id<"tournamentRounds">;
-    }
-  | { kind: "generateNextRound"; ready: boolean; reason: string | null }
-  | { kind: "completeTournament"; ready: boolean; reason: string | null }
-  | { kind: "tournamentCompleted" }
-  | { kind: "tournamentCancelled" };
+const step = v.object({
+  ready: v.boolean(),
+  reason: v.union(v.string(), v.null()),
+});
+
+export const pairingsNextStepValidator = v.union(
+  step.extend({ kind: v.literal("publishTournament") }),
+  step.extend({
+    kind: v.literal("startPlayerMeeting"),
+    phaseId: v.id("tournamentPhases"),
+  }),
+  step.extend({ kind: v.literal("startTournament") }),
+  step.extend({
+    kind: v.literal("publishPairings"),
+    roundId: v.id("tournamentRounds"),
+  }),
+  step.extend({ kind: v.literal("startTimer") }),
+  step.extend({
+    kind: v.literal("completeRound"),
+    roundId: v.id("tournamentRounds"),
+  }),
+  step.extend({ kind: v.literal("generateNextRound") }),
+  step.extend({ kind: v.literal("completeTournament") }),
+  v.object({ kind: v.literal("tournamentCompleted") }),
+  v.object({ kind: v.literal("tournamentCancelled") }),
+);
+export type PairingsNextStep = Infer<typeof pairingsNextStepValidator>;
 
 // The organizer board's single recommended step, projected from the
 // progression rulebook (model/progression.ts). This function performs no

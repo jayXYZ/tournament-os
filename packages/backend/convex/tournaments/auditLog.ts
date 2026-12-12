@@ -1,13 +1,27 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import { query } from "../_generated/server";
 import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
 import { requireOrganizerAccess } from "../model/tournaments";
+import { project, storedDoc } from "../model/views";
+
+const auditRow = storedDoc("tournamentAuditEvents").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "actorUserId",
+  "actorName",
+  "actorRole",
+  "event",
+);
 
 // The tournament's audit trail, newest first. Organizer-only: the log exists
 // for dispute resolution and can reference players who are no longer on the
-// public roster. Rows come back as stored — every player reference was
+// public roster. Every player reference was
 // labelled at append time (model/auditLog.ts auditPlayerLabel), so a page
 // costs exactly its rows and subscribes to nothing else.
 export const listAuditEvents = query({
@@ -15,6 +29,7 @@ export const listAuditEvents = query({
     tournamentId: v.id("tournaments"),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(auditRow),
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
     // No maximumRowsRead: this walk is a plain index-equality prefix with no
@@ -23,7 +38,7 @@ export const listAuditEvents = query({
     // full page (rowsRead reaches the cap on the same doc that fills the
     // page), flagging a healthy page as SplitRequired/SplitRecommended and
     // making usePaginatedQuery split and re-issue it instead of settling.
-    return await ctx.db
+    const result = await ctx.db
       .query("tournamentAuditEvents")
       .withIndex("by_tournamentId", (q) =>
         q.eq("tournamentId", args.tournamentId),
@@ -36,5 +51,9 @@ export const listAuditEvents = query({
           ORGANIZER_LIST_PAGE_SIZE,
         ),
       });
+    return {
+      ...result,
+      page: result.page.map((row) => project(auditRow, row)),
+    };
   },
 });

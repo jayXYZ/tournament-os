@@ -29,6 +29,11 @@ import {
   stripeTransfersCapabilityStatusValidator,
 } from "../validators";
 
+const accountStatus = v.object({
+  transfersCapabilityStatus: stripeTransfersCapabilityStatusValidator,
+  payoutsReady: v.boolean(),
+});
+
 // Stripe Connect onboarding for organizations. The flow follows the app's
 // external-redirect shape (mutation/action → redirect → return route): an
 // action mints a Stripe-hosted onboarding link, the browser leaves for
@@ -38,6 +43,14 @@ import {
 
 export const getOrganizationPaymentSettings = query({
   args: { organizationId: v.id("organizations") },
+  returns: v.object({
+    canManage: v.boolean(),
+    stripeConfigured: v.boolean(),
+    connection: v.union(
+      v.null(),
+      accountStatus.extend({ lastSyncedAt: v.optional(v.number()) }),
+    ),
+  }),
   handler: async (ctx, args) => {
     const { membership } = await requireActiveMembership(
       ctx,
@@ -247,6 +260,7 @@ export const createOnboardingLink = action({
     organizationId: v.id("organizations"),
     country: v.optional(v.string()),
   },
+  returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
@@ -303,6 +317,7 @@ export const createOnboardingLink = action({
 // authenticated owner in-app (Stripe: never share login links externally).
 export const createDashboardLink = action({
   args: { organizationId: v.id("organizations") },
+  returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
     const gateway = getStripeGateway(requireStripeSecretKey());
     const begin: { stripeAccountId: string | null } = await ctx.runMutation(
@@ -325,6 +340,7 @@ export const createDashboardLink = action({
 // snapshot, which is this read unless a newer sync landed first.
 export const refreshAccountStatus = action({
   args: { organizationId: v.id("organizations") },
+  returns: accountStatus,
   handler: async (
     ctx,
     args,

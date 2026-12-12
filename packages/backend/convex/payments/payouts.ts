@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -31,6 +31,20 @@ import { requireOrganizerAccess } from "../model/tournaments";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
 import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
+import { eventPayoutStatusValidator } from "../validators";
+
+const payoutSummaryValidator = v.union(
+  v.null(),
+  v.object({
+    status: eventPayoutStatusValidator,
+    totalEntryCents: v.number(),
+    absorbedFeeCents: v.number(),
+    remainingDeductionCents: v.number(),
+    netCents: v.number(),
+    error: v.union(v.string(), v.null()),
+    updatedAt: v.number(),
+  }),
+);
 
 // The event payout sweep, scheduled when a paid tournament or convention
 // completes: one transfer per paid order (source_transaction = the order's
@@ -1011,7 +1025,9 @@ export const sendTransfers = internalAction({
 });
 
 // Shapes a payout row into the organizer-facing summary.
-function payoutSummary(payout: Doc<"eventPayouts">) {
+function payoutSummary(
+  payout: Doc<"eventPayouts">,
+): NonNullable<Infer<typeof payoutSummaryValidator>> {
   return {
     status: payout.status,
     totalEntryCents: payout.totalEntryCents,
@@ -1026,6 +1042,7 @@ function payoutSummary(payout: Doc<"eventPayouts">) {
 // The organizer-facing payout summary for a completed paid tournament.
 export const getTournamentPayout = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: payoutSummaryValidator,
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
     const payout = await ctx.db
@@ -1041,6 +1058,7 @@ export const getTournamentPayout = query({
 // The convention twin: the badge-fee payout summary.
 export const getConventionPayout = query({
   args: { conventionId: v.id("conventions") },
+  returns: payoutSummaryValidator,
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     const payout = await ctx.db
@@ -1062,6 +1080,7 @@ export const getConventionPayout = query({
 // exactly one of the owner pair.
 export const retryPayout = action({
   args: moneyRowOwnerArgs,
+  returns: v.null(),
   handler: async (ctx, args): Promise<null> => {
     await (ctx.runMutation(internal.payments.payouts.beginPayoutRetry, {
       tournamentId: args.tournamentId,

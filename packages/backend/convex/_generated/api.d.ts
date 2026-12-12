@@ -55,6 +55,7 @@ import type * as model_ticketTypes from "../model/ticketTypes.js";
 import type * as model_timer from "../model/timer.js";
 import type * as model_tournaments from "../model/tournaments.js";
 import type * as model_users from "../model/users.js";
+import type * as model_views from "../model/views.js";
 import type * as organizations from "../organizations.js";
 import type * as payments_checkout from "../payments/checkout.js";
 import type * as payments_connect from "../payments/connect.js";
@@ -135,6 +136,7 @@ declare const fullApi: ApiFromModules<{
   "model/timer": typeof model_timer;
   "model/tournaments": typeof model_tournaments;
   "model/users": typeof model_users;
+  "model/views": typeof model_views;
   organizations: typeof organizations;
   "payments/checkout": typeof payments_checkout;
   "payments/connect": typeof payments_connect;

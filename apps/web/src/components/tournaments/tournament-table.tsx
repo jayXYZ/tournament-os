@@ -48,9 +48,7 @@ import { cn } from '@/lib/utils'
 
 export type TournamentTableVariant = 'public' | 'registered' | 'manage'
 
-// The columns the table reads from a tournament. Narrower than the document
-// so the manage list can arrive projected (listForOrganization sends only
-// these) while the other lists still pass whole documents.
+// Columns shared by organizer, participant and public listings.
 export type TournamentTableTournament = Pick<
   Doc<'tournaments'>,
   | '_id'
@@ -68,7 +66,7 @@ export type TournamentTableItem = {
   key: string
   organizationName?: string | null
   registeredCount?: number
-  registration?: Doc<'tournamentRegistrations'>
+  registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
   tournament: TournamentTableTournament
 }
 
@@ -79,7 +77,17 @@ export type TournamentTableConvention = {
   key: string
   organizationName?: string | null
   registeredCount?: number
-  convention: Doc<'conventions'>
+  convention: Pick<
+    Doc<'conventions'>,
+    | '_id'
+    | 'name'
+    | 'publicCode'
+    | 'startDate'
+    | 'endDate'
+    | 'lifecycle'
+    | 'playerCapacity'
+    | 'isTestEvent'
+  >
 }
 
 type TournamentRow = { kind: 'tournament' } & TournamentTableItem

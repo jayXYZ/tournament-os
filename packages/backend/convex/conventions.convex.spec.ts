@@ -458,6 +458,9 @@ test("a private parent convention never leaks through its public child's page", 
     publicCode,
   });
   expect(before?.convention?.name).toBe("Winter Gathering");
+  const schedule = () =>
+    t.query(api.tournaments.lifecycle.listUpcomingPublic, { now: START });
+  expect((await schedule())[0].conventionId).toBe(conventionId);
 
   // Private parent: the child page stays up but the parent summary — its
   // name, code, and badge gate — must not leak to anonymous viewers.
@@ -474,6 +477,8 @@ test("a private parent convention never leaks through its public child's page", 
   );
   expect(anonymous?.tournament._id).toBe(tournamentId);
   expect(anonymous?.convention).toBeNull();
+  expect(anonymous?.tournament).not.toHaveProperty("conventionId");
+  expect((await schedule())[0]).not.toHaveProperty("conventionId");
 
   // The organizing team still sees it.
   const asOrganizer = await organizer.query(

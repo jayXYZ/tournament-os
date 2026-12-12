@@ -14,9 +14,11 @@ import { useAction, useQuery } from 'convex/react'
 import { Building2, CalendarDays, LogIn, Swords, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import type { BadgeGate, ViewerAuthGate } from '@paper-pairings/core'
-import type { FunctionReturnType } from 'convex/server'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  BadgeGate,
+  PlayerTournamentEvent,
+  ViewerAuthGate,
+} from '@paper-pairings/core'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
@@ -45,7 +47,7 @@ import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { formatCents } from '@/lib/money'
 
-type Tournament = Doc<'tournaments'>
+type Tournament = PlayerTournamentEvent['tournament']
 
 export function TournamentPublicPage({
   publicCode,
@@ -78,11 +80,7 @@ export function TournamentPublicPage({
 // getPublicTournament): enough for the "part of" link and the badge-gate
 // notice without another query. Derived from the server's return type so
 // the two can never drift.
-type ConventionSummary = NonNullable<
-  NonNullable<
-    FunctionReturnType<typeof api.tournaments.lifecycle.getPublicTournament>
-  >['convention']
->
+type ConventionSummary = NonNullable<PlayerTournamentEvent['convention']>
 
 export function TournamentPublicPageContent({
   publicCode,

@@ -16,6 +16,35 @@ import {
 } from "../model/payments";
 import { registrationForUser } from "../model/registrations";
 import { feeConfigFromEnv } from "../stripe/config";
+import { project } from "../model/views";
+import {
+  orderAmountBreakdownValidator,
+  paymentOrderPurposeValidator,
+  paymentOrderStatusValidator,
+} from "../validators";
+
+const priceBreakdown = orderAmountBreakdownValidator.pick(
+  "entryFeeCents",
+  "platformFeeCents",
+  "processingFeeCents",
+  "totalCents",
+  "currency",
+);
+const entryOrder = v.union(
+  v.null(),
+  v.object({
+    status: paymentOrderStatusValidator,
+    purpose: paymentOrderPurposeValidator,
+    amountBreakdown: priceBreakdown,
+    cancelOutcome: v.union(
+      v.literal("full_refund"),
+      v.literal("entry_only_refund"),
+      v.literal("no_refund"),
+      v.null(),
+    ),
+  }),
+);
+const refundFlag = v.object({ repeatDropFeesKept: v.boolean() });
 
 // What a player would pay for a given entry fee, from the same shared math
 // and env config the order writer uses, so no client ever re-implements the
@@ -25,6 +54,7 @@ import { feeConfigFromEnv } from "../stripe/config";
 // a refusal to show: it stays a plain Error.
 export const getFeePreview = query({
   args: { entryFeeCents: v.number() },
+  returns: priceBreakdown,
   handler: async (_ctx, args) => {
     const message = validateEntryFeeCents(args.entryFeeCents);
     if (message) {
@@ -55,7 +85,7 @@ async function entryOrderView(
   return {
     status: order.status,
     purpose: order.purpose,
-    amountBreakdown: order.amountBreakdown,
+    amountBreakdown: project(priceBreakdown, order.amountBreakdown),
     cancelOutcome: await paidEntryCancelOutcome(
       ctx,
       owner,
@@ -71,6 +101,7 @@ async function entryOrderView(
 // flips this the moment fulfillment lands.
 export const getMyEntryOrder = query({
   args: { tournamentId: v.id("tournaments"), now: v.number() },
+  returns: entryOrder,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -100,6 +131,7 @@ export const getMyEntryOrder = query({
 // convention — what the badge panel and the payment return page render.
 export const getMyBadgeOrder = query({
   args: { conventionId: v.id("conventions"), now: v.number() },
+  returns: entryOrder,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -124,6 +156,7 @@ export const getMyBadgeOrder = query({
 // again ("drop again and only the entry cost is refunded").
 export const getMyRefundFlag = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: refundFlag,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -154,6 +187,7 @@ export const getMyRefundFlag = query({
 // caller pays for a badge again.
 export const getMyBadgeRefundFlag = query({
   args: { conventionId: v.id("conventions") },
+  returns: refundFlag,
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {

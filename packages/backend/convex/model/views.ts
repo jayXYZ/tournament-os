@@ -1,0 +1,264 @@
+import {
+  v,
+  type Infer,
+  type VObject,
+  type PropertyValidators,
+} from "convex/values";
+import type { Doc } from "../_generated/dataModel";
+import schema from "../schema";
+import {
+  tournamentRoundTimerValidator,
+  matchOutcomeValidator,
+  tournamentParticipationStatusValidator,
+} from "../validators";
+
+// Convex 1.42 has no schema.doc(). All tables here have object validators.
+type Tables = typeof schema.tables;
+export function storedDoc<Table extends keyof Tables>(table: Table) {
+  return v
+    .object<
+      Tables[Table]["validator"]["fields"]
+    >(schema.tables[table].validator.fields)
+    .extend({ _id: v.id(table), _creationTime: v.number() });
+}
+
+// Use the response validator's allowlist to project stored documents. TypeScript
+// permits extra fields on a structurally compatible document. Convex rejects
+// them at the return boundary. Project before returning so new columns stay private.
+// This is shallow. Managed views can use nested schema objects directly, but
+// public and participant views must also project nested fields (e.g. timers).
+export function project<T extends object, F extends PropertyValidators>(
+  view: VObject<T, F>,
+  doc: NoInfer<T>,
+): T {
+  const result = {} as T;
+  for (const key of Object.keys(view.fields) as (keyof T)[]) {
+    if (Object.hasOwn(doc, key)) result[key] = doc[key];
+  }
+  return result;
+}
+
+// Organizer views deliberately include all current operational fields.
+// New columns stay private until explicitly included for each audience.
+export const managedTournament = storedDoc("tournaments").pick(
+  "_id",
+  "_creationTime",
+  "name",
+  "publicCode",
+  "organizationId",
+  "createdBy",
+  "conventionId",
+  "visibility",
+  "lifecycle",
+  "startDate",
+  "playerCapacity",
+  "format",
+  "isTestEvent",
+  "autoPublishPairings",
+  "decklistRequired",
+  "registrationRequiresApproval",
+  "entryFeeCents",
+  "refundDeadline",
+  "detailsMarkdown",
+  "confirmedRegistrationCount",
+  "participationCounts",
+  "seed",
+  "roundTimer",
+  "roundDurationMs",
+  "updatedAt",
+);
+const runningTimer = tournamentRoundTimerValidator.members[0].pick(
+  "kind",
+  "roundId",
+  "endsAt",
+  "durationMs",
+  "startedAt",
+);
+const pausedTimer = tournamentRoundTimerValidator.members[1].pick(
+  "kind",
+  "roundId",
+  "remainingMs",
+  "durationMs",
+  "startedAt",
+);
+const tournamentDetails = managedTournament.pick(
+  "_id",
+  "name",
+  "publicCode",
+  "visibility",
+  "lifecycle",
+  "startDate",
+  "playerCapacity",
+  "format",
+  "isTestEvent",
+  "decklistRequired",
+  "registrationRequiresApproval",
+  "entryFeeCents",
+  "refundDeadline",
+  "detailsMarkdown",
+);
+export const publicTournament = tournamentDetails.extend({
+  roundTimer: v.optional(v.union(runningTimer, pausedTimer)),
+});
+export function publicTournamentView(
+  tournament: Doc<"tournaments">,
+): Infer<typeof publicTournament> {
+  const details = project(tournamentDetails, tournament);
+  const timer = tournament.roundTimer;
+  if (!timer) return details;
+  return {
+    ...details,
+    roundTimer:
+      timer.kind === "running"
+        ? project(runningTimer, timer)
+        : project(pausedTimer, timer),
+  };
+}
+
+export const managedConvention = storedDoc("conventions").pick(
+  "_id",
+  "_creationTime",
+  "name",
+  "publicCode",
+  "organizationId",
+  "createdBy",
+  "visibility",
+  "lifecycle",
+  "startDate",
+  "endDate",
+  "playerCapacity",
+  "isTestEvent",
+  "badgeRequiredForChildEvents",
+  "refundDeadline",
+  "detailsMarkdown",
+  "confirmedRegistrationCount",
+  "updatedAt",
+);
+export const publicConvention = managedConvention.pick(
+  "_id",
+  "name",
+  "publicCode",
+  "visibility",
+  "lifecycle",
+  "startDate",
+  "endDate",
+  "playerCapacity",
+  "isTestEvent",
+  "badgeRequiredForChildEvents",
+  "refundDeadline",
+  "detailsMarkdown",
+);
+export const eventSummaryFields = {
+  organizationName: v.union(v.string(), v.null()),
+  registeredCount: v.number(),
+};
+export const tournamentSummary = publicTournament.pick(
+  "_id",
+  "name",
+  "publicCode",
+  "format",
+  "lifecycle",
+  "startDate",
+  "playerCapacity",
+  "isTestEvent",
+);
+export const publicTournamentListing =
+  tournamentSummary.extend(eventSummaryFields);
+export const conventionSummary = publicConvention.pick(
+  "_id",
+  "name",
+  "publicCode",
+  "lifecycle",
+  "startDate",
+  "endDate",
+  "playerCapacity",
+  "isTestEvent",
+);
+
+export const myRegistration = storedDoc("tournamentRegistrations").pick(
+  "_id",
+  "tournamentId",
+  "tournamentStartDate",
+  "entryStatus",
+  "participationStatus",
+  "awaitingReview",
+  "playerName",
+  "decklistId",
+  "deckName",
+  "paymentStatus",
+  "entryFeeExempt",
+  "createdAt",
+);
+
+export const matchHistory = v.array(
+  v.object({
+    roundNumber: v.number(),
+    roundName: v.string(),
+    opponentName: v.union(v.string(), v.null()),
+    isBye: v.boolean(),
+    myGameWins: v.union(v.number(), v.null()),
+    myGameLosses: v.union(v.number(), v.null()),
+    myGameDraws: v.union(v.number(), v.null()),
+    result: v.union(v.literal("pending"), matchOutcomeValidator),
+  }),
+);
+
+// Public profile logs must not inherit new participant-only history fields.
+export const publicHistoryRow = matchHistory.element.pick(
+  "roundNumber",
+  "roundName",
+  "opponentName",
+  "isBye",
+  "myGameWins",
+  "myGameLosses",
+  "myGameDraws",
+  "result",
+);
+
+export const publicStanding = storedDoc("roundStandings")
+  .pick(
+    "rank",
+    "matchPoints",
+    "matchWins",
+    "matchLosses",
+    "matchDraws",
+    "opponentMatchWinPct",
+    "gameWinPct",
+    "opponentGameWinPct",
+    "playoffStatus",
+  )
+  .extend({
+    name: v.union(v.string(), v.null()),
+    eliminatedInRoundNumber: v.union(v.number(), v.null()),
+    registrationStatus: tournamentParticipationStatusValidator,
+  });
+
+export const managedPhase = storedDoc("tournamentPhases").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "phaseName",
+  "phaseType",
+  "phaseOrder",
+  "phaseStatus",
+  "phaseRoundMode",
+  "bestOf",
+  "phaseTotalRounds",
+  "phaseCurrentRound",
+  "phaseCutoff",
+  "powerPairFinalRound",
+  "playerMeeting",
+  "playerMeetingStatus",
+  "updatedAt",
+);
+export const managedRound = storedDoc("tournamentRounds").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "tournamentPhaseId",
+  "roundNumber",
+  "roundName",
+  "roundStatus",
+  "pairingsPublishedAt",
+  "updatedAt",
+);

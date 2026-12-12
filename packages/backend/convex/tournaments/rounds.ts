@@ -10,6 +10,7 @@ import {
   pairPlayersManually,
   unpairedActiveRegistrations,
 } from "../model/manualPairing";
+import { pairingsNextStepValidator } from "../model/nextStep";
 import { applyMatchResult } from "../model/matchResults";
 import {
   phaseTimelines,
@@ -39,12 +40,24 @@ import {
   requireRound,
   roundMatchesWithPlayers,
 } from "../model/tournaments";
+import {
+  managedTournament,
+  project,
+  managedRound,
+  managedPhase,
+  storedDoc,
+} from "../model/views";
+import {
+  participationCountsValidator,
+  tournamentParticipationStatusValidator,
+} from "../validators";
 
 // Every mutation here is an adapter: auth + args + one call into
 // model/progression, which owns the sequencing and the readiness rules.
 
 export const startTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await startTournamentTransition(ctx, access);
@@ -53,6 +66,7 @@ export const startTournament = mutation({
 
 export const generateNextRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await generateNextRoundTransition(ctx, access);
@@ -61,6 +75,7 @@ export const generateNextRound = mutation({
 
 export const publishPairings = mutation({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
@@ -74,6 +89,7 @@ export const publishPairings = mutation({
 
 export const breakPairing = mutation({
   args: { matchId: v.id("tournamentMatches") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args): Promise<Id<"tournamentRounds">> => {
     const match = await requireMatch(ctx, args.matchId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -90,6 +106,7 @@ export const pairPlayers = mutation({
     playerOneRegistrationId: v.id("tournamentRegistrations"),
     playerTwoRegistrationId: v.id("tournamentRegistrations"),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args): Promise<Id<"tournamentMatches">> => {
     const round = await requireRound(ctx, args.roundId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -111,6 +128,7 @@ export const assignBye = mutation({
     roundId: v.id("tournamentRounds"),
     registrationId: v.id("tournamentRegistrations"),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args): Promise<Id<"tournamentMatches">> => {
     const round = await requireRound(ctx, args.roundId);
     const { tournament, user } = await requireOrganizerAccess(
@@ -130,6 +148,12 @@ export const assignBye = mutation({
 // pairing picker offers, and the players the publish gate is waiting on.
 export const listUnpairedPlayers = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      playerName: v.optional(v.string()),
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
@@ -194,6 +218,7 @@ export const recordMatchResult = mutation({
     // Optional note explaining a correction, stored on the result revision.
     note: v.optional(v.string()),
   },
+  returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const { match, phase, round, players, user } =
       await requireAdjudicableMatch(ctx, args.matchId);
@@ -234,6 +259,7 @@ function cleanNote(note: string | undefined) {
 
 export const completeRound = mutation({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.id("tournamentRounds"),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
@@ -243,6 +269,7 @@ export const completeRound = mutation({
 
 export const rewindLatestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.id("tournamentRounds"), v.null()),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     return await rewindLatestRoundTransition(ctx, access);
@@ -251,6 +278,7 @@ export const rewindLatestRound = mutation({
 
 export const getCurrentRound = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(managedRound, v.null()),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const phase = await requireCurrentPhase(ctx, tournament._id);
@@ -258,24 +286,108 @@ export const getCurrentRound = query({
       return null;
     }
 
-    return await ctx.db.get(phase.phaseCurrentRound);
+    const round = await ctx.db.get(phase.phaseCurrentRound);
+    return round && project(managedRound, round);
   },
 });
 
+const managedMatch = storedDoc("tournamentMatches").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "tournamentPhaseId",
+  "tournamentRoundId",
+  "tableNumber",
+  "bracketSeat",
+  "matchStatus",
+  "reportedByRegistrationId",
+  "currentResultRevisionId",
+  "currentResultKind",
+  "timeExtension",
+  "timeExtensionRevision",
+  "updatedAt",
+);
+
+const managedMatchPlayer = storedDoc("tournamentMatchPlayers").pick(
+  "_id",
+  "_creationTime",
+  "tournamentMatchId",
+  "playerId",
+  "playerName",
+  "opponentPlayerId",
+  "matchPointsEarned",
+  "gameWins",
+  "gameLosses",
+  "gameDraws",
+  "isBye",
+  "updatedAt",
+);
+
 export const listRoundPairings = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      match: managedMatch,
+      players: v.array(managedMatchPlayer),
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
     // Names are the copy stamped on each match-player row at pairing time
     // (every entrant in play has one), keeping this query off the per-row
     // user join that would otherwise blow the read budget.
-    return await roundMatchesWithPlayers(ctx, args.roundId);
+    const pairings = await roundMatchesWithPlayers(ctx, args.roundId);
+    return pairings.map(({ match, players }) => ({
+      match: project(managedMatch, match),
+      players: players.map((p) => project(managedMatchPlayer, p)),
+    }));
   },
 });
 
 export const getPairingsBoard = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.object({
+    tournament: managedTournament,
+    phases: v.array(
+      v.object({
+        phase: managedPhase,
+        rounds: v.array(managedRound),
+        timeline: v.object({
+          startRoundNumber: v.union(v.number(), v.null()),
+          plannedRoundCount: v.union(v.number(), v.null()),
+        }),
+      }),
+    ),
+    nextStep: pairingsNextStepValidator,
+    rewind: v.object({
+      eligible: v.boolean(),
+      reason: v.union(v.string(), v.null()),
+      removedRoundNumber: v.union(v.number(), v.null()),
+      reopenedRoundNumber: v.union(v.number(), v.null()),
+    }),
+    liveRound: v.union(
+      v.null(),
+      v.object({
+        roundId: v.id("tournamentRounds"),
+        roundNumber: v.number(),
+        tableCount: v.number(),
+        byeCount: v.number(),
+        resultsIn: v.number(),
+        unconfirmedCount: v.number(),
+      }),
+    ),
+    field: participationCountsValidator.extend({
+      confirmed: v.number(),
+      active: v.number(),
+    }),
+    playersAwaitingDetails: v.array(
+      v.object({
+        registrationId: v.id("tournamentRegistrations"),
+        label: v.union(v.string(), v.null()),
+      }),
+    ),
+  }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const phaseBoards = await loadPhaseBoards(ctx, args.tournamentId);
@@ -315,9 +427,10 @@ export const getPairingsBoard = query({
       }),
     );
     return {
-      tournament,
-      phases: phaseBoards.map((phaseBoard, index) => ({
-        ...phaseBoard,
+      tournament: project(managedTournament, tournament),
+      phases: phaseBoards.map(({ phase, rounds }, index) => ({
+        phase: project(managedPhase, phase),
+        rounds: rounds.map((round) => project(managedRound, round)),
         timeline: timelines[index],
       })),
       nextStep,
@@ -329,8 +442,44 @@ export const getPairingsBoard = query({
   },
 });
 
+const managedStanding = storedDoc("roundStandings").pick(
+  "_id",
+  "_creationTime",
+  "tournamentId",
+  "tournamentPhaseId",
+  "tournamentRoundId",
+  "playerId",
+  "playerName",
+  "rank",
+  "matchPoints",
+  "matchWins",
+  "matchLosses",
+  "matchDraws",
+  "gameWins",
+  "gameLosses",
+  "gameDraws",
+  "opponentIds",
+  "byeCount",
+  "byeGameWins",
+  "opponentMatchWinPct",
+  "gameWinPct",
+  "opponentGameWinPct",
+  "playoffStatus",
+  "eliminatedInRoundNumber",
+  "participationStatus",
+  "sortKey",
+  "updatedAt",
+);
+
 export const listRoundStandings = query({
   args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(
+    v.object({
+      standing: managedStanding,
+      playerName: v.optional(v.string()),
+      registrationStatus: tournamentParticipationStatusValidator,
+    }),
+  ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
     await requireOrganizerAccess(ctx, round.tournamentId);
@@ -352,7 +501,7 @@ export const listRoundStandings = query({
       round.tournamentId,
     );
     return standings.map((standing) => ({
-      standing,
+      standing: project(managedStanding, standing),
       playerName: standing.playerName,
       registrationStatus:
         nonActiveStatuses.get(standing.playerId) ?? ("active" as const),

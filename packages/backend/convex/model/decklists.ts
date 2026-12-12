@@ -2,13 +2,30 @@ import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import type { Infer } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
-import type { decklistCardEntryValidator } from "../validators";
+import { decklistCardEntryValidator } from "../validators";
 import { userError } from "./errors";
+import { project, storedDoc } from "./views";
+
+const submittedCard = decklistCardEntryValidator.pick("name", "quantity");
+export const submittedDecklist = storedDoc("tournamentDecklists")
+  .pick(
+    "_id",
+    "_creationTime",
+    "registrationId",
+    "tournamentId",
+    "updatedAt",
+    "deckName",
+    "rawText",
+  )
+  .extend({
+    maindeck: v.array(submittedCard),
+    sideboard: v.array(submittedCard),
+  });
 
 export type DecklistCardEntry = Infer<typeof decklistCardEntryValidator>;
 
@@ -95,8 +112,13 @@ export async function getDecklist(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
 ) {
+  const decklist = await decklistForRegistration(ctx, registration._id);
   return {
-    decklist: await decklistForRegistration(ctx, registration._id),
+    decklist: decklist && {
+      ...project(submittedDecklist, decklist),
+      maindeck: decklist.maindeck.map((card) => project(submittedCard, card)),
+      sideboard: decklist.sideboard.map((card) => project(submittedCard, card)),
+    },
     submissionOpen: decklistSubmissionOpen(tournament, registration),
   };
 }

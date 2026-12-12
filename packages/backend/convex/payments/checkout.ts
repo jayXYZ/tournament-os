@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -538,9 +538,11 @@ async function mintAndAttachSession(
 // the Claim handed them in this very call (beginEntryCheckout) — their
 // registration, already confirmed, with nothing to pay and no page to go
 // to. The client's live registration query shows the seat from here.
-export type EntryCheckoutOutcome =
-  | { kind: "checkout"; url: string }
-  | { kind: "registered" };
+const entryCheckoutOutcome = v.union(
+  v.object({ kind: v.literal("checkout"), url: v.string() }),
+  v.object({ kind: v.literal("registered") }),
+);
+export type EntryCheckoutOutcome = Infer<typeof entryCheckoutOutcome>;
 
 // Public entry point for both paid tournament flows.
 export const createEntryCheckout = action({
@@ -548,6 +550,7 @@ export const createEntryCheckout = action({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
   },
+  returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
@@ -577,6 +580,7 @@ export const createBadgeCheckout = action({
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
   },
+  returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();

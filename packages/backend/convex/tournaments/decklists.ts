@@ -3,7 +3,11 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
-import { getDecklist, submitDecklist } from "../model/decklists";
+import {
+  getDecklist,
+  submittedDecklist,
+  submitDecklist,
+} from "../model/decklists";
 import { userError } from "../model/errors";
 import {
   registrationForUser,
@@ -16,6 +20,11 @@ import {
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { decklistCardEntryValidator } from "../validators";
+
+const decklistView = v.object({
+  decklist: v.union(v.null(), submittedDecklist),
+  submissionOpen: v.boolean(),
+});
 
 // Creates or wholly replaces the caller's decklist for the tournament. The
 // client sends parsed entries (plus, when the list came from a paste, the
@@ -30,6 +39,7 @@ export const submitMyDecklist = mutation({
     sideboard: v.array(decklistCardEntryValidator),
     rawText: v.optional(v.string()),
   },
+  returns: v.id("tournamentDecklists"),
   handler: async (ctx, args): Promise<Id<"tournamentDecklists">> => {
     await enforceRateLimit(ctx, "submitDecklist");
     const user = await ensureCurrentUser(ctx);
@@ -53,6 +63,7 @@ export const submitMyDecklist = mutation({
 // not submitted yet gets { decklist: null, submissionOpen: true }.
 export const getMyDecklist = query({
   args: { tournamentId: v.id("tournaments") },
+  returns: v.union(decklistView, v.null()),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -80,6 +91,7 @@ export const getMyDecklist = query({
 // staff, and submissionOpen already reports it frozen.
 export const getDecklistForRegistration = query({
   args: { registrationId: v.id("tournamentRegistrations") },
+  returns: decklistView,
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
     const { tournament } = await requireOrganizerAccess(

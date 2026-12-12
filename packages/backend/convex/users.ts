@@ -1,4 +1,7 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -23,21 +26,41 @@ import {
   continueGuestClaimWalk as continueGuestClaimWalkModel,
   participantForUser,
 } from "./model/participants";
+import { publicPlayerName } from "./model/publicResults";
 import { registrationForUser } from "./model/registrations";
 import { ensureCurrentUser, userByTokenIdentifier } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
-import { presentText, userProfileVisibilityValidator } from "./validators";
+import {
+  tournamentFormatValidator,
+  tournamentParticipationStatusValidator,
+  presentText,
+  userProfileVisibilityValidator,
+} from "./validators";
+import { project, publicHistoryRow, storedDoc } from "./model/views";
+
+const myProfile = storedDoc("users").pick(
+  "_id",
+  "name",
+  "avatarUrl",
+  "email",
+  "publicCode",
+  "profileVisibility",
+  "historyVisibility",
+);
 
 export const me = query({
   args: {},
+  returns: v.union(myProfile, v.null()),
   handler: async (ctx) => {
     const identity = await requireIdentity(ctx);
-    return await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+    const user = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+    return user && project(myProfile, user);
   },
 });
 
 export const upsertMe = mutation({
   args: {},
+  returns: v.id("users"),
   handler: async (ctx): Promise<Id<"users">> => {
     await enforceRateLimit(ctx, "upsertMe");
     const user = await ensureCurrentUser(ctx);
@@ -73,6 +96,7 @@ export const updateMyProfileSettings = mutation({
     profileVisibility: v.optional(userProfileVisibilityValidator),
     historyVisibility: v.optional(userProfileVisibilityValidator),
   },
+  returns: v.id("users"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "updateProfileSettings");
     const user = await ensureCurrentUser(ctx);
@@ -98,6 +122,18 @@ export const updateMyProfileSettings = mutation({
 // to explain that nobody else can see it.
 export const getPublicPlayer = query({
   args: { publicCode: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      publicCode: v.number(),
+      name: v.string(),
+      avatarUrl: v.union(v.string(), v.null()),
+      isOwner: v.boolean(),
+      profileHidden: v.boolean(),
+      historyVisible: v.boolean(),
+      historyHidden: v.boolean(),
+    }),
+  ),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved) {
@@ -107,7 +143,7 @@ export const getPublicPlayer = query({
 
     return {
       publicCode: user.publicCode,
-      name: user.name,
+      name: publicPlayerName(user.name) ?? "Player",
       avatarUrl: user.avatarUrl ?? null,
       isOwner,
       profileHidden: user.profileVisibility === "private",
@@ -152,6 +188,21 @@ export const getPublicPlayerResults = query({
     publicCode: v.string(),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(
+    v.object({
+      tournamentId: v.id("tournaments"),
+      tournamentPublicCode: v.string(),
+      tournamentName: v.string(),
+      startDate: v.number(),
+      format: tournamentFormatValidator,
+      registrationStatus: tournamentParticipationStatusValidator,
+      finalRank: v.union(v.number(), v.null()),
+      matchPoints: v.number(),
+      matchWins: v.number(),
+      matchLosses: v.number(),
+      matchDraws: v.number(),
+    }),
+  ),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved || !canViewHistory(resolved)) {
@@ -306,6 +357,7 @@ export const getPublicPlayerResults = query({
 // getPublicPlayerResults; any failure returns null.
 export const getPublicPlayerTournamentLog = query({
   args: { publicCode: v.string(), tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), v.array(publicHistoryRow)),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
     if (!resolved || !canViewHistory(resolved)) {
@@ -331,7 +383,17 @@ export const getPublicPlayerTournamentLog = query({
       return null;
     }
 
-    return await matchLogForRegistration(ctx, tournament._id, registration._id);
+    const history = await matchLogForRegistration(
+      ctx,
+      tournament._id,
+      registration._id,
+    );
+    // The participant log can include an email typed as a guest name.
+    // Apply the same public redaction as the event's matches and standings.
+    return history.map((row) => ({
+      ...project(publicHistoryRow, row),
+      opponentName: publicPlayerName(row.opponentName ?? undefined),
+    }));
   },
 });
 

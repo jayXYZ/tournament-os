@@ -1,4 +1,7 @@
-import { paginationOptsValidator } from "convex/server";
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -17,6 +20,14 @@ import {
 } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
+import {
+  managedTournament,
+  project,
+  tournamentSummary,
+  publicTournamentListing,
+} from "../model/views";
+
+const childEvent = managedTournament.extend({ registeredCount: v.number() });
 
 // The parent-child surface: which tournaments a convention holds, and the
 // attach/detach/create verbs that change it. The rules live in
@@ -30,6 +41,7 @@ export const listChildEvents = query({
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(childEvent),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     const result = await ctx.db
@@ -42,7 +54,7 @@ export const listChildEvents = query({
     return {
       ...result,
       page: result.page.map((tournament) => ({
-        ...tournament,
+        ...project(managedTournament, tournament),
         registeredCount: tournament.confirmedRegistrationCount,
       })),
     };
@@ -62,6 +74,7 @@ export const listPublicChildEvents = query({
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
+  returns: paginationResultValidator(publicTournamentListing),
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention))) {
@@ -80,7 +93,7 @@ export const listPublicChildEvents = query({
       page: result.page
         .filter((tournament) => isPubliclyViewable(tournament))
         .map((tournament) => ({
-          ...tournament,
+          ...project(tournamentSummary, tournament),
           organizationName: organization?.name ?? null,
           registeredCount: tournament.confirmedRegistrationCount,
         })),
@@ -93,6 +106,7 @@ export const listPublicChildEvents = query({
 // page subscribed just to be counted.
 export const countChildEvents = query({
   args: { conventionId: v.id("conventions") },
+  returns: v.object({ count: v.number(), hasMore: v.boolean() }),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     const rows = await ctx.db
@@ -110,6 +124,7 @@ export const countChildEvents = query({
 // over a bounded read — no index can express "field absent".
 export const listAttachableTournaments = query({
   args: { conventionId: v.id("conventions") },
+  returns: v.array(childEvent),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -134,7 +149,7 @@ export const listAttachableTournaments = query({
     return rows
       .filter((tournament) => tournament.conventionId === undefined)
       .map((tournament) => ({
-        ...tournament,
+        ...project(managedTournament, tournament),
         registeredCount: tournament.confirmedRegistrationCount,
       }));
   },
@@ -145,6 +160,7 @@ export const attachTournament = mutation({
     conventionId: v.id("conventions"),
     tournamentId: v.id("tournaments"),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -165,6 +181,7 @@ export const detachTournament = mutation({
     conventionId: v.id("conventions"),
     tournamentId: v.id("tournaments"),
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -189,6 +206,7 @@ export const createTournamentForConvention = mutation({
     conventionId: v.id("conventions"),
     ...tournamentCreationArgs,
   },
+  returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
     await enforceRateLimit(ctx, "createTournament");
     const { convention, user } = await requireConventionOrganizerAccess(

@@ -32,6 +32,13 @@ import {
 import { cleanName, validDetailsMarkdown } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentVisibilityValidator } from "../validators";
+import {
+  managedConvention,
+  publicConvention,
+  conventionSummary,
+  project,
+  eventSummaryFields,
+} from "../model/views";
 
 // The convention lifecycle surface, mirroring tournaments/lifecycle.ts:
 // thin adapters over model/conventions.ts. A convention has no rounds and
@@ -50,6 +57,7 @@ export const createConvention = mutation({
     playerCapacity: v.number(),
     isTestEvent: v.optional(v.boolean()),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args): Promise<Id<"conventions">> => {
     await enforceRateLimit(ctx, "createConvention");
     return await createConventionModel(ctx, {
@@ -65,6 +73,7 @@ export const createConvention = mutation({
 
 export const listForOrganization = query({
   args: { organizationId: v.id("organizations") },
+  returns: v.array(managedConvention.extend({ registeredCount: v.number() })),
   handler: async (ctx, args) => {
     await requireActiveMembership(ctx, args.organizationId);
 
@@ -77,7 +86,7 @@ export const listForOrganization = query({
       .order("desc")
       .take(100);
     return rows.map((convention) => ({
-      ...convention,
+      ...project(managedConvention, convention),
       registeredCount: convention.confirmedRegistrationCount,
     }));
   },
@@ -89,6 +98,7 @@ export const listForOrganization = query({
 // re-executed it. Clients round it coarsely so they share a cache entry.
 export const listUpcomingPublic = query({
   args: { now: v.number() },
+  returns: v.array(conventionSummary.extend(eventSummaryFields)),
   handler: async (ctx, args) => {
     const conventions = await ctx.db
       .query("conventions")
@@ -107,7 +117,7 @@ export const listUpcomingPublic = query({
       async (convention) => {
         const organization = await ctx.db.get(convention.organizationId);
         return {
-          ...convention,
+          ...project(conventionSummary, convention),
           organizationName: organization?.name ?? null,
           registeredCount: convention.confirmedRegistrationCount,
         };
@@ -135,6 +145,10 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 // (canViewConvention — the rule every public convention read shares).
 export const getPublicConvention = query({
   args: { publicCode: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ convention: publicConvention, ...eventSummaryFields }),
+  ),
   handler: async (ctx, args) => {
     const convention = await conventionByPublicCode(ctx, args.publicCode);
     if (!convention || !(await canViewConvention(ctx, convention))) {
@@ -143,7 +157,7 @@ export const getPublicConvention = query({
 
     const organization = await ctx.db.get(convention.organizationId);
     return {
-      convention,
+      convention: project(publicConvention, convention),
       organizationName: organization?.name ?? null,
       registeredCount: convention.confirmedRegistrationCount,
     };
@@ -154,6 +168,7 @@ export const getPublicConvention = query({
 // malformed or unknown codes, throws without organizer access.
 export const getManagedConvention = query({
   args: { publicCode: v.string() },
+  returns: v.union(v.null(), v.object({ convention: managedConvention })),
   handler: async (ctx, args) => {
     const found = await conventionByPublicCode(ctx, args.publicCode);
     if (!found) {
@@ -163,7 +178,7 @@ export const getManagedConvention = query({
       ctx,
       found._id,
     );
-    return { convention };
+    return { convention: project(managedConvention, convention) };
   },
 });
 
@@ -181,6 +196,7 @@ export const updateConventionSetup = mutation({
     // lives on ticket types (conventions/ticketTypes.ts, ADR 0004).
     refundDeadline: v.optional(v.union(v.number(), v.null())),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -268,6 +284,7 @@ export const updateConventionDetails = mutation({
     conventionId: v.id("conventions"),
     detailsMarkdown: v.string(),
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
@@ -289,6 +306,7 @@ export const updateConventionVisibility = mutation({
     conventionId: v.id("conventions"),
     visibility: tournamentVisibilityValidator,
   },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
     await ctx.db.patch(args.conventionId, {
@@ -301,6 +319,7 @@ export const updateConventionVisibility = mutation({
 
 export const publishConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -328,6 +347,7 @@ export const publishConvention = mutation({
 // tournament is (model/progression.ts).
 export const completeConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -373,6 +393,7 @@ export const completeConvention = mutation({
 // comes back through the same sweeps a cancelled tournament runs.
 export const cancelConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention, user } = await requireConventionOrganizerAccess(
       ctx,
@@ -416,6 +437,7 @@ export const cancelConvention = mutation({
 // while any badge money is unsettled, like tournament deletion.
 export const deleteConvention = mutation({
   args: { conventionId: v.id("conventions") },
+  returns: v.id("conventions"),
   handler: async (ctx, args) => {
     const { convention } = await requireConventionOrganizerAccess(
       ctx,
