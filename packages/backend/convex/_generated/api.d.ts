@@ -49,6 +49,7 @@ import type * as model_publicResults from "../model/publicResults.js";
 import type * as model_random from "../model/random.js";
 import type * as model_registrations from "../model/registrations.js";
 import type * as model_roster from "../model/roster.js";
+import type * as model_roundPrint from "../model/roundPrint.js";
 import type * as model_singleElimination from "../model/singleElimination.js";
 import type * as model_standings from "../model/standings.js";
 import type * as model_stripeAccounts from "../model/stripeAccounts.js";
@@ -132,6 +133,7 @@ declare const fullApi: ApiFromModules<{
   "model/random": typeof model_random;
   "model/registrations": typeof model_registrations;
   "model/roster": typeof model_roster;
+  "model/roundPrint": typeof model_roundPrint;
   "model/singleElimination": typeof model_singleElimination;
   "model/standings": typeof model_standings;
   "model/stripeAccounts": typeof model_stripeAccounts;

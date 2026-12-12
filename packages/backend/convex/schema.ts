@@ -1010,6 +1010,9 @@ export default defineSchema({
     // Absent while generated pairings are organizer-only. Setting this makes
     // the round visible to players through their subscribed queries.
     pairingsPublishedAt: v.optional(v.number()),
+    // Set on the first manual edit. Release, results and clock changes leave
+    // the generated pairing sheet valid.
+    pairingRevision: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_tournamentPhaseId", ["tournamentPhaseId"])

@@ -236,5 +236,6 @@ export const managedRound = storedDoc("tournamentRounds").pick(
   "roundName",
   "roundStatus",
   "pairingsPublishedAt",
+  "pairingRevision",
   "updatedAt",
 );

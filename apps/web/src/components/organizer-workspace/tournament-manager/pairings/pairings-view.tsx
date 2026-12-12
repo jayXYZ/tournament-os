@@ -3,6 +3,7 @@ import { Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
+import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
 import { PairingsTable } from './pairings-table'
@@ -68,7 +69,12 @@ export function PairingsView({
 
       {!navigation.isPlayerMeetingSelected ? (
         <div className="flex flex-col gap-4">
-          <div className="flex justify-end">
+          <div className="flex items-center justify-end gap-2">
+            <RoundPrintDialog
+              tournamentId={tournamentId}
+              kind="pairings"
+              roundId={selectedRound?._id}
+            />
             <PairingsSettingsMenu
               board={board}
               roundId={navigation.selectedRound?._id ?? null}
