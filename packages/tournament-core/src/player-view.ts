@@ -112,7 +112,9 @@ export function describeCurrentMatch(
       body:
         currentMatch.myRegistrationStatus === "dropped"
           ? "You have dropped from this tournament, so you are no longer paired."
-          : "You are not paired this round.",
+          : currentMatch.myRegistrationStatus === "eliminated"
+            ? "You have been eliminated. Standings show cuts only after pairings are published."
+            : "You are not paired this round.",
     };
   }
 

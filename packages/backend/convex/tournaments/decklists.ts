@@ -2,11 +2,16 @@ import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
+import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import {
   getDecklist,
   submittedDecklist,
+  originalDecklist,
   submitDecklist,
+  inspectDecklist,
+  missingDecklists,
+  setDecklistException as recordException,
 } from "../model/decklists";
 import { userError } from "../model/errors";
 import {
@@ -19,11 +24,24 @@ import {
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
-import { decklistCardEntryValidator } from "../validators";
+import {
+  decklistCardEntryValidator,
+  decklistExceptionValidator,
+} from "../validators";
 
+const boards = {
+  expectedRevision: v.number(),
+  deckName: v.optional(v.string()),
+  maindeck: v.array(decklistCardEntryValidator),
+  sideboard: v.array(decklistCardEntryValidator),
+};
 const decklistView = v.object({
-  decklist: v.union(v.null(), submittedDecklist),
+  registrationId: v.id("tournamentRegistrations"),
+  decklist: v.union(submittedDecklist, v.null()),
   submissionOpen: v.boolean(),
+  revision: v.number(),
+  deadline: v.optional(v.number()),
+  exception: v.optional(decklistExceptionValidator),
 });
 
 // Creates or wholly replaces the caller's decklist for the tournament. The
@@ -34,9 +52,7 @@ const decklistView = v.object({
 export const submitMyDecklist = mutation({
   args: {
     tournamentId: v.id("tournaments"),
-    deckName: v.optional(v.string()),
-    maindeck: v.array(decklistCardEntryValidator),
-    sideboard: v.array(decklistCardEntryValidator),
+    ...boards,
     rawText: v.optional(v.string()),
   },
   returns: v.id("tournamentDecklists"),
@@ -59,10 +75,10 @@ export const submitMyDecklist = mutation({
 // The caller's decklist for the tournament, with the server's verdict on
 // whether submitMyDecklist would accept a (re)submission right now. Null when
 // the caller is signed out or holds no confirmed entry — indistinguishable on
-// purpose, matching getMyRegistration's contract; a registered player who has
-// not submitted yet gets { decklist: null, submissionOpen: true }.
+// purpose, matching getMyRegistration's contract. The client clock only
+// informs this display. The mutation checks its own clock.
 export const getMyDecklist = query({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), now: v.number() },
   returns: v.union(decklistView, v.null()),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
@@ -81,23 +97,73 @@ export const getMyDecklist = query({
     if (!registration || registration.entryStatus !== "confirmed") {
       return null;
     }
-    return await getDecklist(ctx, tournament, registration);
+    return await getDecklist(ctx, tournament, registration, args.now);
   },
 });
 
-// One player's decklist as the organizer deck-check surface opens it from a
-// roster row. Same shape as getMyDecklist; only the authorization differs.
-// No confirmed-entry gate: a cancelled row's surviving list stays readable to
-// staff, and submissionOpen already reports it frozen.
+async function staffAccess(
+  ctx: QueryCtx,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const registration = await requireRegistration(ctx, registrationId);
+  const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+  return { ...access, registration };
+}
+
 export const getDecklistForRegistration = query({
-  args: { registrationId: v.id("tournamentRegistrations") },
-  returns: decklistView,
+  args: { registrationId: v.id("tournamentRegistrations"), now: v.number() },
+  returns: decklistView.extend({
+    playerName: v.optional(v.string()),
+    original: v.union(originalDecklist, v.null()),
+    staffEditable: v.boolean(),
+    isGuest: v.boolean(),
+  }),
   handler: async (ctx, args) => {
-    const registration = await requireRegistration(ctx, args.registrationId);
-    const { tournament } = await requireOrganizerAccess(
+    const { tournament, registration } = await staffAccess(
       ctx,
-      registration.tournamentId,
+      args.registrationId,
     );
-    return await getDecklist(ctx, tournament, registration);
+    return await inspectDecklist(ctx, tournament, registration, args.now);
+  },
+});
+
+export const listMissingDecklists = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      playerName: v.optional(v.string()),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return await missingDecklists(ctx, tournament);
+  },
+});
+
+export const setDecklistException = mutation({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedRevision: v.number(),
+    exception: v.union(decklistExceptionValidator, v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await staffAccess(ctx, args.registrationId);
+    await recordException(ctx, access, args);
+    return null;
+  },
+});
+
+export const correctDecklist = mutation({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    ...boards,
+    reason: v.string(),
+  },
+  returns: v.id("tournamentDecklists"),
+  handler: async (ctx, args) => {
+    const access = await staffAccess(ctx, args.registrationId);
+    return await submitDecklist(ctx, access, args, { reason: args.reason });
   },
 });

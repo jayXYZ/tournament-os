@@ -53,9 +53,7 @@ const event: PlayerTournamentEvent = {
 
 const confirmed: PlayerRegistration = {
   _id: "r1" as PlayerRegistration["_id"],
-  tournamentId: event.tournament._id,
   tournamentStartDate: event.tournament.startDate,
-  createdAt: 1,
   entryStatus: "confirmed",
   participationStatus: "active",
 };

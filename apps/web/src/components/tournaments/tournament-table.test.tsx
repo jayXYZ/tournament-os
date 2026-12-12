@@ -154,7 +154,11 @@ test('a title the caller supplies heads the section while it loads, when it is e
 
 test('the manage empty state is kept for an organization with nothing in any lifecycle', () => {
   // Events the Status chip leaves out keep the table and its toolbar.
-  render({ variant: 'manage', items: [], hasItemsBeyondStatusFilter: true })
+  render({
+    variant: 'manage',
+    items: [],
+    paging: { status: 'Exhausted', loadMore: vi.fn() },
+  })
   expect(toolbar()).not.toBeNull()
 
   // Nothing in any lifecycle: the empty state, which must not read as
@@ -163,4 +167,67 @@ test('the manage empty state is kept for an organization with nothing in any lif
   expect(toolbar()).toBeNull()
   expect(container.textContent).toContain('No tournaments yet')
   expect(container.textContent).not.toContain('upcoming')
+})
+
+test('server paging keeps search focused, reaches later results and uses one pager', () => {
+  const loadMore = vi.fn()
+  const search = {}
+  const onSearchChange = vi.fn()
+  const props = { search, onSearchChange, publicView: 'open' as const }
+  render({
+    ...props,
+    items: [],
+    paging: { status: 'LoadingFirstPage', loadMore },
+  })
+  expect(container.textContent).toContain('Searching events')
+  const input = searchBox()
+  input.focus()
+  render({ ...props, items: [], paging: { status: 'Exhausted', loadMore } })
+  expect(document.activeElement).toBe(input)
+  expect(container.textContent).toContain('No events are open')
+  render({ ...props, paging: { status: 'CanLoadMore', loadMore } })
+  expect(container.textContent).toContain('Only loaded events are sorted')
+  const button = [...container.querySelectorAll('button')].find(
+    (node) => node.textContent === 'Load more events',
+  )
+  act(() => button?.click())
+  expect(loadMore).toHaveBeenCalledTimes(1)
+  render({
+    ...props,
+    items: Array.from({ length: 30 }, (_, i) => item('Cup ' + i, 'modern', i)),
+    paging: { status: 'Exhausted', loadMore },
+  })
+  expect(rowNames()).toHaveLength(30)
+  expect(container.textContent).not.toContain('Rows per page')
+  expect(container.textContent).not.toContain('Load more events')
+})
+
+test('paged empty states distinguish a new player, filtered history and a partial group', () => {
+  const paging = { status: 'Exhausted' as const, loadMore: vi.fn() }
+  render({ items: [], variant: 'registered', paging })
+  expect(container.textContent).toContain('You are not registered')
+  render({ items: [], variant: 'manage', paging })
+  expect(container.textContent).toContain('Clear Status')
+  expect(toolbar()).not.toBeNull()
+  render({
+    items: [],
+    paging: { ...paging, status: 'CanLoadMore' },
+    conventions: [
+      {
+        key: 'con',
+        convention: {
+          _id: 'con' as Id<'conventions'>,
+          publicCode: 'C0N001',
+          name: 'Convention',
+          lifecycle: 'registration',
+          isTestEvent: false,
+          startDate: 100,
+          endDate: 200,
+          playerCapacity: 10,
+        },
+      },
+    ],
+  })
+  expect(container.textContent).toContain('0 events loaded')
+  expect(container.textContent).toContain('Only loaded events are sorted')
 })

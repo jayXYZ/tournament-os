@@ -466,6 +466,7 @@ const managedStanding = storedDoc("roundStandings").pick(
   "opponentGameWinPct",
   "playoffStatus",
   "eliminatedInRoundNumber",
+  "eliminatedBeforeRound",
   "participationStatus",
   "sortKey",
   "updatedAt",

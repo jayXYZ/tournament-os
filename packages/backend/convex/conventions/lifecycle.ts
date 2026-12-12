@@ -10,7 +10,14 @@ import {
 } from "../_generated/server";
 import { requireActiveMembership } from "../model/access";
 import { logConventionAuditEvent } from "../model/auditLog";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  conventionSearch,
+  publicWindow,
+  publicConventionPage,
+  conventionPage,
+  publicConventions,
+  organizationConventions,
+} from "../model/discovery";
 import {
   canViewConvention,
   createConvention as createConventionModel,
@@ -22,20 +29,26 @@ import {
 } from "../model/conventions";
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
-import { requireEventPaymentsSettled } from "../model/payments";
+import {
+  eventPaymentHold,
+  requireEventPaymentsSettled,
+  syncOrganizationPaymentHold,
+} from "../model/payments";
 import { parsePublicCode } from "../model/publicCodes";
 import {
   conventionHasPaidTicketType,
   listTicketTypes,
   validTicketTypeInputs,
 } from "../model/ticketTypes";
-import { cleanName, validDetailsMarkdown } from "../model/tournaments";
+import { cleanListingName, validDetailsMarkdown } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentVisibilityValidator } from "../validators";
+import {
+  conventionLifecycleValidator,
+  tournamentVisibilityValidator,
+} from "../validators";
 import {
   managedConvention,
   publicConvention,
-  conventionSummary,
   project,
   eventSummaryFields,
 } from "../model/views";
@@ -71,58 +84,22 @@ export const createConvention = mutation({
   },
 });
 
-export const listForOrganization = query({
-  args: { organizationId: v.id("organizations") },
-  returns: v.array(managedConvention.extend({ registeredCount: v.number() })),
-  handler: async (ctx, args) => {
-    await requireActiveMembership(ctx, args.organizationId);
-
-    // Every state, newest start first.
-    const rows = await ctx.db
-      .query("conventions")
-      .withIndex("by_organizationId_and_startDate", (q) =>
-        q.eq("organizationId", args.organizationId),
-      )
-      .order("desc")
-      .take(100);
-    return rows.map((convention) => ({
-      ...project(managedConvention, convention),
-      registeredCount: convention.confirmedRegistrationCount,
-    }));
-  },
+export const listPublic = query({
+  args: { ...conventionSearch.fields, ...publicWindow },
+  returns: publicConventionPage,
+  handler: publicConventions,
 });
 
-// `now` is the client's clock (see the web app's useClientClock): a query
-// is not rerun merely because time advances, so reading Date.now() here
-// would leave a started event in the list until an unrelated write
-// re-executed it. Clients round it coarsely so they share a cache entry.
-export const listUpcomingPublic = query({
-  args: { now: v.number() },
-  returns: v.array(conventionSummary.extend(eventSummaryFields)),
+export const listForOrganization = query({
+  args: {
+    ...conventionSearch.fields,
+    organizationId: v.id("organizations"),
+    lifecycle: v.optional(conventionLifecycleValidator),
+  },
+  returns: conventionPage,
   handler: async (ctx, args) => {
-    const conventions = await ctx.db
-      .query("conventions")
-      .withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", args.now),
-      )
-      .order("asc")
-      .take(100);
-
-    return await mapAsyncInBatches(
-      conventions,
-      DATABASE_IO_BATCH_SIZE,
-      async (convention) => {
-        const organization = await ctx.db.get(convention.organizationId);
-        return {
-          ...project(conventionSummary, convention),
-          organizationName: organization?.name ?? null,
-          registeredCount: convention.confirmedRegistrationCount,
-        };
-      },
-    );
+    await requireActiveMembership(ctx, args.organizationId);
+    return await organizationConventions(ctx, args);
   },
 });
 
@@ -156,6 +133,8 @@ export const getPublicConvention = query({
     }
 
     const organization = await ctx.db.get(convention.organizationId);
+    // Ticket availability is returned by listPublicTicketTypes. Keep the
+    // discovery projection out of the public convention document.
     return {
       convention: project(publicConvention, convention),
       organizationName: organization?.name ?? null,
@@ -207,7 +186,7 @@ export const updateConventionSetup = mutation({
     const now = Date.now();
     const patch: Partial<Doc<"conventions">> = { updatedAt: now };
     if (args.name !== undefined) {
-      patch.name = cleanName(args.name, "Convention name");
+      patch.name = cleanListingName(args.name, "Convention name");
     }
     if (args.startDate !== undefined || args.endDate !== undefined) {
       // The pair validates together so a one-ended edit cannot invert the
@@ -367,6 +346,10 @@ export const completeConvention = mutation({
       event: { type: "convention_completed" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       // Sales ran until this very moment, so live checkouts may still be
       // open. Close them before the payout sweep runs: an unswept session
       // could charge after completion, and an orphaned open order would
@@ -416,6 +399,10 @@ export const cancelConvention = mutation({
       event: { type: "convention_cancelled" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       await ctx.scheduler.runAfter(
         0,
         internal.payments.refunds.closeOpenOrdersSweep,
@@ -448,7 +435,10 @@ export const deleteConvention = mutation({
       event: convention,
     });
     await ctx.db.patch(args.conventionId, {
-      lifecycle: "cancelled",
+      // A completed event is already closed. Keep that fact through every
+      // batch so late refunds cannot turn retained fees into cancellation debt.
+      lifecycle:
+        convention.lifecycle === "completed" ? "completed" : "cancelled",
       visibility: "private",
       updatedAt: Date.now(),
     });
@@ -470,6 +460,11 @@ export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
     if (!(await ctx.db.get(args.conventionId))) {
+      return null;
+    }
+    // A webhook can create new work between deletion batches. Leave the
+    // remaining records for recovery and let the organizer retry afterward.
+    if (await eventPaymentHold(ctx, args.conventionId)) {
       return null;
     }
     if (!(await deleteConventionOperationalDataBatch(ctx, args.conventionId))) {

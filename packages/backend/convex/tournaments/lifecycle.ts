@@ -4,18 +4,27 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { currentUserOrNull, requireActiveMembership } from "../model/access";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  tournamentSearch,
+  publicWindow,
+  publicTournamentPage,
+  tournamentPage,
+  publicTournaments,
+  organizationTournaments,
+} from "../model/discovery";
 import {
   badgeChildEventAdmission,
   badgeForUser,
   childEventBadgeGate,
   conventionVisibleTo,
 } from "../model/conventions";
+import { decklistSettingsPatch } from "../model/decklists";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
+  eventPaymentHold,
   requireEventPaymentsSettled,
   requirePayoutsReadyOrganization,
   requireValidEntryFee,
@@ -28,9 +37,8 @@ import {
 } from "../model/progression";
 import { enforceRateLimit } from "../rateLimits";
 import {
-  cleanName,
+  cleanListingName,
   createTournament as createTournamentModel,
-  listTournamentsForOrganization,
   requireOrganizerAccess,
   requirePreStartEditable,
   requireTournamentDeletable,
@@ -55,102 +63,27 @@ import {
   publicTournament,
   publicTournamentView,
   project,
-  publicTournamentListing,
-  tournamentSummary,
   eventSummaryFields,
   managedPhase,
   storedDoc,
 } from "../model/views";
 
-// `now` is the client's clock (see the web app's useClientClock): a query
-// is not rerun merely because time advances, so reading Date.now() here
-// would leave a started event in the list until an unrelated write
-// re-executed it. Clients round it coarsely so they share a cache entry.
-export const listUpcomingPublic = query({
-  args: { now: v.number() },
-  returns: v.array(
-    publicTournamentListing.extend({
-      conventionId: v.optional(v.id("conventions")),
-    }),
-  ),
-  handler: async (ctx, args) => {
-    const tournaments = await ctx.db
-      .query("tournaments")
-      .withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", args.now),
-      )
-      .order("asc")
-      .take(100);
-
-    // The schedule groups children by parent id. Only list that id for a
-    // discoverable parent, and resolve each shared parent once per query.
-    const parents = new Map<
-      Id<"conventions">,
-      Promise<Doc<"conventions"> | null>
-    >();
-    return await mapAsyncInBatches(
-      tournaments,
-      DATABASE_IO_BATCH_SIZE,
-      async (tournament) => {
-        const organization = await ctx.db.get(tournament.organizationId);
-        let conventionId: Id<"conventions"> | undefined;
-        if (tournament.conventionId) {
-          const id = tournament.conventionId;
-          const pending = parents.get(id) ?? ctx.db.get(id);
-          parents.set(id, pending);
-          const parent = await pending;
-          if (
-            parent?.visibility === "public" &&
-            parent.lifecycle === "registration" &&
-            parent.startDate >= args.now
-          ) {
-            conventionId = id;
-          }
-        }
-        return {
-          ...project(tournamentSummary, tournament),
-          conventionId,
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        };
-      },
-    );
-  },
+export const listPublic = query({
+  args: { ...tournamentSearch.fields, ...publicWindow },
+  returns: publicTournamentPage,
+  handler: publicTournaments,
 });
 
 export const listForOrganization = query({
   args: {
+    ...tournamentSearch.fields,
     organizationId: v.id("organizations"),
-    // Only these lifecycles are read. The organizer's table opens on the
-    // events still in play and reaches completed and cancelled ones through
-    // its Status chip, so it asks for the ended lifecycles only then: this
-    // query is reactive, and reading every lifecycle would re-run a read of
-    // up to five lifecycles' worth of whole documents (details markdown
-    // included) in every open tab on every write to any of the
-    // organization's tournaments — a registration count, a round timer
-    // tick — and a long history could push that past the transaction's
-    // read limit.
-    lifecycles: v.array(tournamentLifecycleValidator),
+    lifecycle: tournamentLifecycleValidator,
   },
-  returns: v.object({
-    tournaments: v.array(
-      tournamentSummary.extend({
-        conventionId: v.optional(v.id("conventions")),
-        registeredCount: v.number(),
-      }),
-    ),
-    hasEventsInOtherLifecycles: v.boolean(),
-  }),
+  returns: tournamentPage,
   handler: async (ctx, args) => {
     await requireActiveMembership(ctx, args.organizationId);
-    return await listTournamentsForOrganization(
-      ctx,
-      args.organizationId,
-      args.lifecycles,
-    );
+    return await organizationTournaments(ctx, args);
   },
 });
 
@@ -370,6 +303,7 @@ export const updateTournamentSetup = mutation({
     playerCapacity: v.optional(v.number()),
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
+    decklistDeadline: v.optional(v.union(v.number(), v.null())),
     registrationRequiresApproval: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
     // deadline pairs with the fee: null clears it, a timestamp sets it.
@@ -378,13 +312,16 @@ export const updateTournamentSetup = mutation({
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      args.tournamentId,
+    );
     requirePreStartEditable(tournament);
 
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
     if (args.name !== undefined) {
-      patch.name = cleanName(args.name, "Tournament name");
+      patch.name = cleanListingName(args.name, "Tournament name");
     }
     if (args.startDate !== undefined) {
       // Validated before the unchanged-date comparison below: NaN !== NaN, so
@@ -428,9 +365,10 @@ export const updateTournamentSetup = mutation({
     if (args.format !== undefined) {
       patch.format = args.format;
     }
-    if (args.decklistRequired !== undefined) {
-      patch.decklistRequired = args.decklistRequired;
-    }
+    Object.assign(
+      patch,
+      await decklistSettingsPatch(ctx, tournament, user, args),
+    );
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
       // each pending/waitlisted row still awaits an organizer decision, so
@@ -700,6 +638,11 @@ export const continueDeleteTournament = internalMutation({
     if (!(await ctx.db.get(args.tournamentId))) {
       return null;
     }
+    // A webhook can create new work between deletion batches. Leave the
+    // remaining records for recovery and let the organizer retry afterward.
+    if (await eventPaymentHold(ctx, args.tournamentId)) {
+      return null;
+    }
     if (!(await deleteTournamentOperationalDataBatch(ctx, args.tournamentId))) {
       await ctx.scheduler.runAfter(
         0,
@@ -720,5 +663,39 @@ export const completeTournament = mutation({
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await completeTournamentTransition(ctx, access);
     return args.tournamentId;
+  },
+});
+
+// Churn can exceed tournament capacity, so drain the unmarked index
+// range in bounded transactions. A test reset may race an old job.
+export const archiveEntries = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    const tournament = await ctx.db.get(tournamentId);
+    if (
+      tournament?.lifecycle !== "completed" &&
+      tournament?.lifecycle !== "cancelled"
+    ) {
+      return null;
+    }
+    const batchSize = 256;
+    const entries = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex("by_tournamentId_and_tournamentEnded", (q) =>
+        q.eq("tournamentId", tournamentId).eq("tournamentEnded", undefined),
+      )
+      .take(batchSize);
+    for (const entry of entries) {
+      await ctx.db.patch(entry._id, { tournamentEnded: true });
+    }
+    if (entries.length === batchSize) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.tournaments.lifecycle.archiveEntries,
+        { tournamentId },
+      );
+    }
+    return null;
   },
 });

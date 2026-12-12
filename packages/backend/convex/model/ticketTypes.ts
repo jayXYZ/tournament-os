@@ -71,11 +71,16 @@ export async function conventionHasPaidTicketType(
   return ticketTypes.some(isPaidTicketType);
 }
 
+type SaleWindow = Pick<
+  Doc<"conventionTicketTypes">,
+  "saleStartDate" | "saleEndDate" | "admissionEndDate"
+>;
+
 // The sale-end default (ADR 0004): an unset saleEndDate falls back to the
 // admission end, then the convention's end — you must not be able to buy a
 // day pass for a day already over.
 export function effectiveSaleEnd(
-  ticketType: Doc<"conventionTicketTypes">,
+  ticketType: SaleWindow,
   convention: Doc<"conventions">,
 ) {
   return (
@@ -91,7 +96,7 @@ export function effectiveSaleEnd(
 // the window may seat after it closes.
 export function isTicketTypeOnSale(
   convention: Doc<"conventions">,
-  ticketType: Doc<"conventionTicketTypes">,
+  ticketType: SaleWindow,
   now = Date.now(),
 ) {
   return (
@@ -132,6 +137,31 @@ export function requireTicketTypeCapacityAvailable(
   }
 }
 
+// Maintain the bounded projection in the same transaction as the
+// underlying pass. Read after the write so deletion, clearing an optional
+// date and crossing a capacity boundary all use the stored state.
+export async function syncTicketWindow(
+  ctx: MutationCtx,
+  conventionId: Id<"conventions">,
+  ticketTypeId: Id<"conventionTicketTypes">,
+) {
+  const convention = await ctx.db.get(conventionId);
+  if (!convention) throw new Error("Convention not found");
+  const ticket = await ctx.db.get(ticketTypeId);
+  const availableTicketWindows = convention.availableTicketWindows.filter(
+    (window) => window.ticketTypeId !== ticketTypeId,
+  );
+  if (ticket && hasTicketTypeCapacity(ticket)) {
+    availableTicketWindows.push({
+      ticketTypeId,
+      saleStartDate: ticket.saleStartDate,
+      // Leave the convention fallback dynamic through a reschedule.
+      saleEndDate: ticket.saleEndDate ?? ticket.admissionEndDate,
+    });
+  }
+  await ctx.db.patch(conventionId, { availableTicketWindows });
+}
+
 export async function adjustTicketTypeConfirmedCount(
   ctx: MutationCtx,
   ticketType: Doc<"conventionTicketTypes">,
@@ -141,10 +171,14 @@ export async function adjustTicketTypeConfirmedCount(
   if (delta === 0) {
     return;
   }
-  await ctx.db.patch(ticketType._id, {
-    confirmedCount: Math.max(0, ticketType.confirmedCount + delta),
-    updatedAt: now,
-  });
+  const confirmedCount = Math.max(0, ticketType.confirmedCount + delta);
+  await ctx.db.patch(ticketType._id, { confirmedCount, updatedAt: now });
+  if (
+    hasTicketTypeCapacity(ticketType) !==
+    hasTicketTypeCapacity({ capacity: ticketType.capacity, confirmedCount })
+  ) {
+    await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
+  }
 }
 
 // The order-existence probe behind the price freeze, the delete guard, and
@@ -307,7 +341,7 @@ export async function createDefaultTicketType(
   conventionId: Id<"conventions">,
   now = Date.now(),
 ) {
-  return await ctx.db.insert("conventionTicketTypes", {
+  const ticketTypeId = await ctx.db.insert("conventionTicketTypes", {
     conventionId,
     name: DEFAULT_TICKET_TYPE_NAME,
     priceCents: 0,
@@ -316,4 +350,6 @@ export async function createDefaultTicketType(
     includedTournamentIds: [],
     updatedAt: now,
   });
+  await syncTicketWindow(ctx, conventionId, ticketTypeId);
+  return ticketTypeId;
 }

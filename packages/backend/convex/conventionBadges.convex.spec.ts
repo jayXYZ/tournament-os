@@ -111,13 +111,15 @@ test("convention directory and badge roster expose only the fields for each audi
       },
     ),
   ).toBe(conventionId);
-  const [row] = await organizer.query(
-    api.conventions.lifecycle.listForOrganization,
-    { organizationId },
-  );
+  const paginationOpts = { numItems: 10, cursor: null };
+  const {
+    page: [row],
+  } = await organizer.query(api.conventions.lifecycle.listForOrganization, {
+    organizationId,
+    paginationOpts,
+  });
   expect(row).toMatchObject({
     _id: conventionId,
-    createdBy: userId,
     registeredCount: 1,
   });
   const { publicCode } = row!;
@@ -125,9 +127,19 @@ test("convention directory and badge roster expose only the fields for each audi
     api.conventions.lifecycle.getManagedConvention,
     { publicCode },
   );
-  expect(row).toEqual({ ...managed?.convention, registeredCount: 1 });
+  expect(managed?.convention).toMatchObject({
+    _id: conventionId,
+    createdBy: userId,
+  });
+  expect(row).not.toHaveProperty("createdBy");
   expect(
-    await t.query(api.conventions.lifecycle.listUpcomingPublic, { now: START }),
+    (
+      await t.query(api.conventions.lifecycle.listPublic, {
+        now: START,
+        view: "upcoming",
+        paginationOpts,
+      })
+    ).page,
   ).toEqual([
     {
       _id: conventionId,

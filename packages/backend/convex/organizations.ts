@@ -8,12 +8,13 @@ import {
   currentUserOrNull,
   getActiveMembership,
   requireActiveMembership,
-  requireActiveOrganization,
+  organizationArchiveBlocker,
   requireInvitePermission,
   requireProfilePermission,
 } from "./model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { userError } from "./model/errors";
+import { cleanListingName } from "./model/tournaments";
 import { ensureCurrentUser, userByEmail } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
@@ -95,11 +96,7 @@ export const getById = query({
   args: { organizationId: v.id("organizations") },
   returns: organizationAccess,
   handler: async (ctx, args) => {
-    const { membership } = await requireActiveMembership(
-      ctx,
-      args.organizationId,
-    );
-    const organization = await requireActiveOrganization(
+    const { membership, organization } = await requireActiveMembership(
       ctx,
       args.organizationId,
     );
@@ -186,10 +183,7 @@ export const createOrganizerOrganization = mutation({
   returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createOrganization");
-    const name = args.name.trim();
-    if (name.length < 2) {
-      throw userError("Organization name must be at least 2 characters");
-    }
+    const name = cleanListingName(args.name, "Organization name");
 
     const user = await ensureCurrentUser(ctx);
     const now = Date.now();
@@ -361,10 +355,7 @@ export const updateProfile = mutation({
   },
   returns: v.object({ organizationId: v.id("organizations") }),
   handler: async (ctx, args) => {
-    const name = args.name.trim();
-    if (name.length < 2) {
-      throw userError("Organization name must be at least 2 characters");
-    }
+    const name = cleanListingName(args.name, "Organization name");
 
     await requireProfilePermission(ctx, args.organizationId);
 
@@ -375,6 +366,25 @@ export const updateProfile = mutation({
     });
 
     return { organizationId: args.organizationId };
+  },
+});
+
+// A direct route to the event even when it is outside the history list.
+// Archive rechecks in the mutation so a stale profile cannot race a new event.
+export const getArchiveBlocker = query({
+  args: { organizationId: v.id("organizations") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      kind: v.union(v.literal("tournament"), v.literal("convention")),
+      publicCode: v.string(),
+      name: v.string(),
+      message: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await requireProfilePermission(ctx, args.organizationId);
+    return await organizationArchiveBlocker(ctx, args.organizationId);
   },
 });
 
@@ -393,6 +403,10 @@ export const archiveOrganization = mutation({
       throw userError("Type the organization name to archive it");
     }
 
+    const blocker = await organizationArchiveBlocker(ctx, args.organizationId);
+    if (blocker) {
+      throw userError(blocker.message);
+    }
     await ctx.db.patch(args.organizationId, {
       status: "archived",
       updatedAt: Date.now(),

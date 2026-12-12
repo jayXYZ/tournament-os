@@ -11,6 +11,7 @@ import {
 import { usePlayerTournamentAccess } from '../use-player-tournament-access'
 import { DecklistEditor } from './decklist-editor'
 import type { PlayerTournamentEvent } from '../use-player-tournament-access'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { Button } from '@/components/ui/button'
@@ -66,7 +67,12 @@ function DecklistReady({
   // organizer settings copy promises "Turning this off keeps any submitted
   // lists", and getMyDecklist has no decklistRequired gate — it returns the
   // stored list with submissionOpen: false, so the player can still view it.
-  const decklistData = useMyDecklist(typedTournamentId)
+  const decklistData = useMyDecklist(
+    typedTournamentId,
+    useClientClock({
+      enabled: event.tournament.decklistDeadline !== undefined,
+    }),
+  )
   // Whether the mounted editor holds unsaved changes, reported live via
   // onDirtyChange. The no-decklist-needed gate below checks it so flipping
   // decklistRequired off mid-edit never unmounts a dirty editor and silently
@@ -112,6 +118,7 @@ function DecklistReady({
 
   return (
     <DecklistEditor
+      key={typedTournamentId}
       tournamentId={typedTournamentId}
       data={decklistData}
       onDirtyChange={setEditorDirty}

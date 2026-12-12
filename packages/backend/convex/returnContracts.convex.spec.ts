@@ -20,7 +20,6 @@ const managedReads = new Set([
   "./conventions/events.ts:listAttachableTournaments",
   "./conventions/events.ts:listChildEvents",
   "./conventions/lifecycle.ts:getManagedConvention",
-  "./conventions/lifecycle.ts:listForOrganization",
   "./conventions/registrations.ts:listBadgePage",
   "./conventions/registrations.ts:searchBadges",
   "./conventions/ticketTypes.ts:listTicketTypesForOrganizer",
@@ -207,11 +206,9 @@ test("public and participant views keep organizer fields and new columns private
   );
   expect(mine).toEqual({
     _id: registrationIds[0],
-    tournamentId,
     entryStatus: "confirmed",
     participationStatus: "active",
     playerName: "Player 1",
-    createdAt: stored.registration.createdAt,
     tournamentStartDate: stored.tournament.startDate,
   });
   expect(
@@ -220,11 +217,16 @@ test("public and participant views keep organizer fields and new columns private
     }),
   ).toBeNull();
 
-  const [entry] = await player.query(
-    api.tournaments.registrations.listMyTournaments,
-    {},
-  );
-  expect(entry.registration).toEqual(mine);
+  const {
+    page: [entry],
+  } = await player.query(api.tournaments.registrations.listMyTournaments, {
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  expect(entry.registration).toEqual({
+    _id: registrationIds[0],
+    entryStatus: "confirmed",
+    participationStatus: "active",
+  });
   expect(entry.tournament).not.toHaveProperty("seed");
   expect(entry.tournament).not.toHaveProperty("createdBy");
   const me = await player.query(api.users.me, {});

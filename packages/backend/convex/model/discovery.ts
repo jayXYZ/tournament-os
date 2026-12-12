@@ -1,0 +1,396 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
+import { v, type Infer } from "convex/values";
+
+import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import schema from "../schema";
+import {
+  tournamentFormatValidator,
+  tournamentLifecycleValidator,
+} from "../validators";
+import { currentUserOrNull } from "./access";
+import { requirePageSize } from "./pagination";
+import { participantForUser } from "./participants";
+import { hasCapacityAvailable } from "./registrations";
+import { MAX_LISTING_NAME_LENGTH, tournamentSummary } from "./tournaments";
+import { isTicketTypeOnSale } from "./ticketTypes";
+
+const search = v.object({
+  paginationOpts: paginationOptsValidator,
+  from: v.optional(v.number()),
+  to: v.optional(v.number()),
+  q: v.optional(v.string()),
+});
+export const tournamentSearch = search.extend({
+  formats: v.optional(v.array(tournamentFormatValidator)),
+});
+export const playerSearch = tournamentSearch.extend({
+  lifecycles: v.optional(v.array(tournamentLifecycleValidator)),
+});
+export const conventionSearch = search;
+export const publicWindow = {
+  now: v.number(),
+  view: v.union(v.literal("upcoming"), v.literal("open")),
+};
+
+type Search = Infer<typeof tournamentSearch>;
+type PublicWindow = { now: number; view: "upcoming" | "open" };
+type Organization = {
+  organizationId: Id<"organizations">;
+  lifecycle: Doc<"tournaments">["lifecycle"];
+};
+
+const eventFields = [
+  "name",
+  "publicCode",
+  "lifecycle",
+  "startDate",
+  "playerCapacity",
+  "isTestEvent",
+] as const;
+const tournamentRow = schema.tables.tournaments.validator
+  .pick(...eventFields, "format", "conventionId")
+  .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
+const conventionRow = schema.tables.conventions.validator
+  .pick(...eventFields, "endDate")
+  .extend({ _id: v.id("conventions"), registeredCount: v.number() });
+const organizer = { organizationName: v.union(v.string(), v.null()) };
+export const tournamentPage = paginationResultValidator(tournamentRow);
+export const conventionPage = paginationResultValidator(conventionRow);
+export const publicTournamentPage = paginationResultValidator(
+  tournamentRow.extend(organizer),
+);
+export const publicConventionPage = paginationResultValidator(
+  conventionRow.extend(organizer),
+);
+export const playerPage = paginationResultValidator(
+  v.object({
+    ...organizer,
+    tournament: tournamentRow,
+    registration: schema.tables.tournamentRegistrations.validator
+      .pick("entryStatus", "participationStatus")
+      .extend({ _id: v.id("tournamentRegistrations") }),
+  }),
+);
+
+function tournamentRowSummary(event: Doc<"tournaments">) {
+  return {
+    ...tournamentSummary(event),
+    registeredCount: event.confirmedRegistrationCount,
+  };
+}
+
+function conventionSummary(event: Doc<"conventions">) {
+  const {
+    name,
+    publicCode,
+    startDate,
+    playerCapacity,
+    isTestEvent,
+    confirmedRegistrationCount,
+  } = event;
+  return {
+    _id: event._id,
+    lifecycle: event.lifecycle,
+    endDate: event.endDate,
+    name,
+    publicCode,
+    startDate,
+    playerCapacity,
+    isTestEvent,
+    registeredCount: confirmedRegistrationCount,
+  };
+}
+
+async function organizationName(ctx: QueryCtx, id: Id<"organizations">) {
+  return (await ctx.db.get(id))?.name ?? null;
+}
+
+// A single-format chip selects a contiguous index range. A union of
+// formats and case-insensitive substring search aren't contiguous. Apply
+// those predicates inside each bounded window and always forward the
+// underlying cursor, even when the entire window misses.
+function matches(event: { name: string }, args: Search) {
+  return !args.q || event.name.toLowerCase().includes(args.q.toLowerCase());
+}
+
+function matchesTournament(event: Doc<"tournaments">, args: Search) {
+  return (
+    matches(event, args) &&
+    (!args.formats?.length || args.formats.includes(event.format))
+  );
+}
+
+// A reactive endCursor can cover more rows than the initial target.
+// Preserve cursor/split metadata and any stricter client read budget.
+// Cap the range before joining organizations or registrations.
+function pageOptions({ paginationOpts }: Search) {
+  requirePageSize(paginationOpts.numItems, 25);
+  return {
+    ...paginationOpts,
+    maximumRowsRead: Math.min(64, paginationOpts.maximumRowsRead ?? 64),
+    maximumBytesRead: Math.min(
+      4_000_000,
+      paginationOpts.maximumBytesRead ?? 4_000_000,
+    ),
+  };
+}
+
+// Inclusive bounds match the web date chip. A public upcoming search
+// cannot move the lower bound backwards by supplying an earlier date.
+function bounds(args: Search, now = -Infinity) {
+  return {
+    from: Math.max(args.from ?? -Infinity, now),
+    to: args.to ?? Infinity,
+  };
+}
+
+// Lowercasing can expand a name (e.g. dotted I). Longer queries cannot
+// match even an expanded name. Avoid walking pages for impossible ranges.
+function noMatches(args: Search, from: number, to: number) {
+  return from > to || (args.q?.length ?? 0) > 2 * MAX_LISTING_NAME_LENGTH;
+}
+function emptyPage() {
+  return { page: [], continueCursor: "", isDone: true };
+}
+
+export async function publicTournaments(
+  ctx: QueryCtx,
+  args: Search & PublicWindow,
+) {
+  const { from, to } = bounds(
+    args,
+    args.view === "upcoming" ? args.now : undefined,
+  );
+  if (noMatches(args, from, to)) return emptyPage();
+  const format = args.formats?.length === 1 ? args.formats[0] : undefined;
+  const events = ctx.db.query("tournaments");
+  const range = format
+    ? events.withIndex(
+        "by_visibility_and_lifecycle_and_format_and_startDate",
+        (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .eq("format", format)
+            .gte("startDate", from)
+            .lte("startDate", to),
+      )
+    : events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
+        q
+          .eq("visibility", "public")
+          .eq("lifecycle", "registration")
+          .gte("startDate", from)
+          .lte("startDate", to),
+      );
+  const result = await range.paginate(pageOptions(args));
+  const page = await Promise.all(
+    result.page
+      .filter(
+        (event) =>
+          matchesTournament(event, args) &&
+          (args.view === "upcoming" || hasCapacityAvailable(event)),
+      )
+      .map(async (event) => {
+        // A public child stays discoverable on its own without disclosing
+        // the identity of a private, unlisted or unpublished parent.
+        const parent = event.conventionId
+          ? await ctx.db.get(event.conventionId)
+          : null;
+        return {
+          ...tournamentRowSummary(event),
+          conventionId:
+            parent?.visibility === "public" &&
+            parent.lifecycle === "registration"
+              ? parent._id
+              : undefined,
+          organizationName: await organizationName(ctx, event.organizationId),
+        };
+      }),
+  );
+  return { ...result, page };
+}
+
+export async function publicConventions(
+  ctx: QueryCtx,
+  args: Search & PublicWindow,
+) {
+  const { from, to } = bounds(
+    args,
+    args.view === "upcoming" ? args.now : undefined,
+  );
+  if (noMatches(args, from, to)) return emptyPage();
+  const events = ctx.db.query("conventions");
+  // Door sales can continue through the end of the convention. A date
+  // chip still describes its start, never its ticket sale window.
+  const range =
+    args.view === "upcoming"
+      ? events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .gte("startDate", from)
+            .lte("startDate", to),
+        )
+      : events.withIndex("by_visibility_and_lifecycle_and_endDate", (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .gte("endDate", args.now),
+        );
+  const result = await range.paginate(pageOptions(args));
+  const rows = await Promise.all(
+    result.page.map(async (event) => {
+      if (
+        event.startDate < from ||
+        event.startDate > to ||
+        !matches(event, args)
+      ) {
+        return null;
+      }
+      if (args.view === "open") {
+        if (!hasCapacityAvailable(event)) {
+          return null;
+        }
+        if (
+          !event.availableTicketWindows.some((type) =>
+            isTicketTypeOnSale(event, type, args.now),
+          )
+        ) {
+          return null;
+        }
+      }
+      return {
+        ...conventionSummary(event),
+        organizationName: await organizationName(ctx, event.organizationId),
+      };
+    }),
+  );
+  return { ...result, page: rows.filter((row) => row !== null) };
+}
+
+// One cursor per selected lifecycle keeps running events independent
+// of the volume and date distribution of completed history.
+export async function organizationTournaments(
+  ctx: QueryCtx,
+  args: Search & Organization,
+) {
+  const { from, to } = bounds(args);
+  if (noMatches(args, from, to)) return emptyPage();
+  const format = args.formats?.length === 1 ? args.formats[0] : undefined;
+  const events = ctx.db.query("tournaments");
+  const range = format
+    ? events.withIndex(
+        "by_organizationId_and_lifecycle_and_format_and_startDate",
+        (q) =>
+          q
+            .eq("organizationId", args.organizationId)
+            .eq("lifecycle", args.lifecycle)
+            .eq("format", format)
+            .gte("startDate", from)
+            .lte("startDate", to),
+      )
+    : events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
+        q
+          .eq("organizationId", args.organizationId)
+          .eq("lifecycle", args.lifecycle)
+          .gte("startDate", from)
+          .lte("startDate", to),
+      );
+  const result = await range.order("desc").paginate(pageOptions(args));
+  return {
+    ...result,
+    page: result.page
+      .filter((event) => matchesTournament(event, args))
+      .map((event) => ({
+        ...tournamentRowSummary(event),
+        conventionId: event.conventionId,
+      })),
+  };
+}
+
+export async function organizationConventions(
+  ctx: QueryCtx,
+  args: Infer<typeof search> & {
+    organizationId: Id<"organizations">;
+    lifecycle?: Doc<"conventions">["lifecycle"];
+  },
+) {
+  const { from, to } = bounds(args);
+  const { lifecycle, organizationId } = args;
+  if (noMatches(args, from, to)) return emptyPage();
+  const events = ctx.db.query("conventions");
+  const range = lifecycle
+    ? events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
+        q
+          .eq("organizationId", organizationId)
+          .eq("lifecycle", lifecycle)
+          .gte("startDate", from)
+          .lte("startDate", to),
+      )
+    : events.withIndex("by_organizationId_and_startDate", (q) =>
+        q
+          .eq("organizationId", organizationId)
+          .gte("startDate", from)
+          .lte("startDate", to),
+      );
+  const result = await range.order("desc").paginate(pageOptions(args));
+  return {
+    ...result,
+    page: result.page
+      .filter((event) => matches(event, args))
+      .map(conventionSummary),
+  };
+}
+
+export async function playerTournaments(
+  ctx: QueryCtx,
+  args: Infer<typeof playerSearch>,
+) {
+  const { from, to } = bounds(args);
+  const user = await currentUserOrNull(ctx);
+  const participant = user && (await participantForUser(ctx, user._id));
+  if (!participant || noMatches(args, from, to)) return emptyPage();
+  // The copied date orders the index, but may be stale during a batched
+  // reschedule. Only the authoritative date below can exclude a match.
+  const result = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+      (q) =>
+        q.eq("participantId", participant._id).eq("tournamentEnded", undefined),
+    )
+    .paginate(pageOptions(args));
+  // Keep every confirmed seat (even after a cut or drop) and open
+  // applications. The tournament remains authoritative during archival.
+  const rows = await Promise.all(
+    result.page.map(async (registration) => {
+      const { _id, entryStatus, participationStatus } = registration;
+      if (entryStatus === "cancelled" || entryStatus === "rejected") {
+        return null;
+      }
+      const event = await ctx.db.get(registration.tournamentId);
+      if (
+        !event ||
+        (event.lifecycle !== "registration" &&
+          event.lifecycle !== "in_progress") ||
+        (args.lifecycles?.length &&
+          !args.lifecycles.includes(event.lifecycle)) ||
+        event.startDate < from ||
+        event.startDate > to ||
+        !matchesTournament(event, args)
+      ) {
+        return null;
+      }
+      return {
+        registration: { _id, entryStatus, participationStatus },
+        tournament: tournamentRowSummary(event),
+        organizationName: await organizationName(ctx, event.organizationId),
+      };
+    }),
+  );
+  return { ...result, page: rows.filter((row) => row !== null) };
+}

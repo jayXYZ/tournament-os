@@ -27,10 +27,7 @@ export default function HomeScreen() {
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
 
-  // Player's active tournaments. `undefined` while loading (Convex convention);
-  // stays `undefined` until Convex auth is ready, so the token-lag window can
-  // never render a false "No active tournaments".
-  const tournaments = useMyTournaments();
+  const { results: tournaments, status, loadMore } = useMyTournaments();
 
   if (viewer === "pending") {
     return (
@@ -114,7 +111,7 @@ export default function HomeScreen() {
         <UserButton />
       </View>
 
-      {tournaments === undefined ? (
+      {status === "LoadingFirstPage" ? (
         <View style={styles.centered}>
           <ActivityIndicator color={palette.mutedForeground} />
         </View>
@@ -123,18 +120,31 @@ export default function HomeScreen() {
           data={tournaments}
           keyExtractor={(item) => item.tournament._id}
           contentContainerStyle={styles.list}
+          ListFooterComponent={
+            status === "CanLoadMore" ? (
+              <Button label="Load more tournaments" onPress={loadMore} />
+            ) : status === "LoadingMore" ? (
+              <ActivityIndicator color={palette.mutedForeground} />
+            ) : null
+          }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>No active tournaments</Text>
+            status === "Exhausted" ? (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>No active tournaments</Text>
+                <Text style={styles.emptyBody}>
+                  When you register for an event it’ll show up here.
+                </Text>
+                <Button
+                  label="Scan a QR code to join"
+                  onPress={openScanner}
+                  style={styles.emptyAction}
+                />
+              </View>
+            ) : status === "CanLoadMore" ? (
               <Text style={styles.emptyBody}>
-                When you register for an event it’ll show up here.
+                No active tournaments found so far. Load more to keep looking.
               </Text>
-              <Button
-                label="Scan a QR code to join"
-                onPress={openScanner}
-                style={styles.emptyAction}
-              />
-            </View>
+            ) : null
           }
           renderItem={({ item }) => (
             <Pressable
@@ -155,7 +165,7 @@ export default function HomeScreen() {
               <Badge tone="outline" style={styles.cardStatus}>
                 {item.tournament.lifecycle === "in_progress"
                   ? "In progress"
-                  : "Upcoming"}
+                  : "Registration"}
               </Badge>
             </Pressable>
           )}

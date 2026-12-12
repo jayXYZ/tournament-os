@@ -56,6 +56,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "isTestEvent",
   "autoPublishPairings",
   "decklistRequired",
+  "decklistDeadline",
   "registrationRequiresApproval",
   "entryFeeCents",
   "refundDeadline",
@@ -92,6 +93,7 @@ const tournamentDetails = managedTournament.pick(
   "format",
   "isTestEvent",
   "decklistRequired",
+  "decklistDeadline",
   "registrationRequiresApproval",
   "entryFeeCents",
   "refundDeadline",
@@ -129,6 +131,7 @@ export const managedConvention = storedDoc("conventions").pick(
   "playerCapacity",
   "isTestEvent",
   "badgeRequiredForChildEvents",
+  "availableTicketWindows",
   "refundDeadline",
   "detailsMarkdown",
   "confirmedRegistrationCount",
@@ -152,42 +155,15 @@ export const eventSummaryFields = {
   organizationName: v.union(v.string(), v.null()),
   registeredCount: v.number(),
 };
-export const tournamentSummary = publicTournament.pick(
-  "_id",
-  "name",
-  "publicCode",
-  "format",
-  "lifecycle",
-  "startDate",
-  "playerCapacity",
-  "isTestEvent",
-);
-export const publicTournamentListing =
-  tournamentSummary.extend(eventSummaryFields);
-export const conventionSummary = publicConvention.pick(
-  "_id",
-  "name",
-  "publicCode",
-  "lifecycle",
-  "startDate",
-  "endDate",
-  "playerCapacity",
-  "isTestEvent",
-);
 
 export const myRegistration = storedDoc("tournamentRegistrations").pick(
   "_id",
-  "tournamentId",
   "tournamentStartDate",
   "entryStatus",
   "participationStatus",
   "awaitingReview",
   "playerName",
-  "decklistId",
-  "deckName",
-  "paymentStatus",
   "entryFeeExempt",
-  "createdAt",
 );
 
 export const matchHistory = v.array(

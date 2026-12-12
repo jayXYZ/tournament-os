@@ -139,6 +139,7 @@ test("a minted public code skips one its table already holds", async () => {
       playerCapacity: 8,
       isTestEvent: false,
       badgeRequiredForChildEvents: false,
+      availableTicketWindows: [],
       confirmedRegistrationCount: 0,
       updatedAt: now,
     });

@@ -25,7 +25,9 @@ import { USER_PUBLIC_CODE_COUNTER_KEY } from "./model/users";
 import { createConvexTest } from "./specHelpers.runtime";
 import { tournamentLifecycles } from "./validators";
 
-test("listUpcomingPublic returns future public tournaments in start date order", async () => {
+const paginationOpts = { numItems: 25, cursor: null };
+
+test("listPublic returns future public tournaments in start date order", async () => {
   const t = createConvexTest();
   const now = Date.now();
   const { organizationId, userId } = await seedOrganizer(t);
@@ -99,9 +101,9 @@ test("listUpcomingPublic returns future public tournaments in start date order",
     return { earlier, later };
   });
 
-  const tournaments = await t.query(
-    api.tournaments.lifecycle.listUpcomingPublic,
-    { now },
+  const { page: tournaments } = await t.query(
+    api.tournaments.lifecycle.listPublic,
+    { now, view: "upcoming", paginationOpts },
   );
 
   expect(tournaments.map((tournament) => tournament._id)).toEqual([
@@ -120,9 +122,10 @@ test("listUpcomingPublic returns future public tournaments in start date order",
   // The cutoff is the client's clock, not the server's: once the client
   // reports a time past "Earlier Public"'s start, that event drops out
   // without any write to the table.
-  const laterOn = await t.query(api.tournaments.lifecycle.listUpcomingPublic, {
-    now: now + 100_000,
-  });
+  const { page: laterOn } = await t.query(
+    api.tournaments.lifecycle.listPublic,
+    { view: "upcoming", paginationOpts, now: now + 100_000 },
+  );
   expect(laterOn.map((tournament) => tournament.name)).toEqual([
     "Later Public",
   ]);
@@ -624,9 +627,9 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
   });
 
   const player = t.withIdentity(playerIdentity);
-  const rows = await player.query(
+  const { page: rows } = await player.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
 
   // Completed events drop out; everything else sorts by start date.
@@ -650,9 +653,9 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
     participationStatus: "disqualified",
   });
 
-  const anonymous = await t.query(
+  const { page: anonymous } = await t.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
   expect(anonymous).toEqual([]);
 });
@@ -748,13 +751,19 @@ test("listForOrganization returns every tournament for one organization, newest 
     };
   });
 
-  const { tournaments, hasEventsInOtherLifecycles } = await t
-    .withIdentity(organizerIdentity)
-    .query(api.tournaments.lifecycle.listForOrganization, {
-      organizationId,
-      lifecycles: [...tournamentLifecycles],
-    });
-
+  const organizer = t.withIdentity(organizerIdentity);
+  const pages = await Promise.all(
+    tournamentLifecycles.map((lifecycle) =>
+      organizer.query(api.tournaments.lifecycle.listForOrganization, {
+        organizationId,
+        lifecycle,
+        paginationOpts,
+      }),
+    ),
+  );
+  const tournaments = pages
+    .flatMap((result) => result.page)
+    .sort((a, b) => b.startDate - a.startDate);
   // Every lifecycle and every start date belongs to the organizer, newest
   // start first; only the other organization's event is missing.
   expect(tournaments.map((tournament) => tournament._id)).toEqual([
@@ -773,11 +782,9 @@ test("listForOrganization returns every tournament for one organization, newest 
     "Future Cancelled",
     "Past Setup",
   ]);
-  // Every lifecycle was asked for, so nothing was left out.
-  expect(hasEventsInOtherLifecycles).toBe(false);
 });
 
-test("listForOrganization reads only the requested lifecycles and says whether the others hold events", async () => {
+test("listForOrganization reads only the requested lifecycle", async () => {
   const t = createConvexTest();
   const now = Date.now();
   const { organizationId, userId } = await seedOrganizer(t);
@@ -819,46 +826,26 @@ test("listForOrganization reads only the requested lifecycles and says whether t
     });
   });
 
-  // The table's default read: the active lifecycles. The upcoming event is
-  // the only row, and the completed history it leaves out is reported so
-  // the table keeps its Status chip to reach it.
   const active = await organizer.query(
     api.tournaments.lifecycle.listForOrganization,
-    {
-      organizationId,
-      lifecycles: ["setup", "registration", "in_progress"],
-    },
+    { organizationId, lifecycle: "registration", paginationOpts },
   );
-  expect(active.tournaments.map((row) => row.name)).toEqual(["Upcoming"]);
-  expect(active.hasEventsInOtherLifecycles).toBe(true);
-
-  // The ended lifecycles on their own, newest start first, with the active
-  // event left out noted likewise.
+  expect(active.page.map((row) => row.name)).toEqual(["Upcoming"]);
   const ended = await organizer.query(
     api.tournaments.lifecycle.listForOrganization,
-    { organizationId, lifecycles: ["completed", "cancelled"] },
+    { organizationId, lifecycle: "completed", paginationOpts },
   );
-  expect(ended.tournaments.map((row) => row.name)).toEqual([
+  expect(ended.page.map((row) => row.name)).toEqual([
     "Newer Completed",
     "Older Completed",
   ]);
-  expect(ended.hasEventsInOtherLifecycles).toBe(true);
-
-  // Lifecycles with no events are not "events elsewhere": asking for
-  // everything but the empty ones leaves nothing out.
-  const populated = await organizer.query(
-    api.tournaments.lifecycle.listForOrganization,
-    { organizationId, lifecycles: ["registration", "completed"] },
-  );
-  expect(populated.tournaments).toHaveLength(3);
-  expect(populated.hasEventsInOtherLifecycles).toBe(false);
-
-  // A repeated lifecycle is read once.
-  const repeated = await organizer.query(
-    api.tournaments.lifecycle.listForOrganization,
-    { organizationId, lifecycles: ["registration", "registration"] },
-  );
-  expect(repeated.tournaments).toHaveLength(1);
+  await expect(
+    t.query(api.tournaments.lifecycle.listForOrganization, {
+      organizationId,
+      lifecycle: "completed",
+      paginationOpts,
+    }),
+  ).rejects.toThrow();
 });
 
 test("listForOrganization keeps a live event reachable behind a long completed history", async () => {
@@ -901,20 +888,28 @@ test("listForOrganization keeps a live event reachable behind a long completed h
     return inProgress;
   });
 
-  const { tournaments } = await t
-    .withIdentity(organizerIdentity)
-    .query(api.tournaments.lifecycle.listForOrganization, {
+  const organizer = t.withIdentity(organizerIdentity);
+  const live = await organizer.query(
+    api.tournaments.lifecycle.listForOrganization,
+    { organizationId, lifecycle: "in_progress", paginationOpts },
+  );
+  expect(live.page.map((row) => row._id)).toEqual([inProgressId]);
+  let cursor: string | null = null;
+  const names: string[] = [];
+  do {
+    const result: FunctionReturnType<
+      typeof api.tournaments.lifecycle.listForOrganization
+    > = await organizer.query(api.tournaments.lifecycle.listForOrganization, {
       organizationId,
-      lifecycles: [...tournamentLifecycles],
+      lifecycle: "completed",
+      paginationOpts: { cursor, numItems: 25 },
     });
-
-  const lifecycles = new Set(tournaments.map((row) => row.lifecycle));
-  expect(lifecycles).toEqual(new Set(["in_progress", "completed"]));
-  expect(tournaments.at(-1)?._id).toBe(inProgressId);
-  // Completed history is bounded, newest first.
-  const completed = tournaments.filter((row) => row.lifecycle === "completed");
-  expect(completed).toHaveLength(200);
-  expect(completed[0]?.name).toBe("Completed 249");
+    names.push(...result.page.map((row) => row.name));
+    cursor = result.isDone ? null : result.continueCursor;
+  } while (cursor);
+  expect(names).toEqual(
+    Array.from({ length: 250 }, (_, i) => "Completed " + (249 - i)),
+  );
 });
 
 test("createTournamentWithPhases creates an unpublished public tournament with one dynamic Swiss phase", async () => {
@@ -1031,10 +1026,12 @@ test("unlisted registration events are direct-link accessible but absent from di
   ).toBe("unlisted");
   expect(
     (
-      await t.query(api.tournaments.lifecycle.listUpcomingPublic, {
+      await t.query(api.tournaments.lifecycle.listPublic, {
+        view: "upcoming",
+        paginationOpts,
         now: Date.now(),
       })
-    ).some((tournament) => tournament._id === tournamentId),
+    ).page.some((tournament) => tournament._id === tournamentId),
   ).toBe(false);
 
   const player = t.withIdentity({

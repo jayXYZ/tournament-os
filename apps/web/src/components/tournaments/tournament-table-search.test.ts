@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest'
 import {
   ALL_STATUSES,
   columnFiltersFromSearch,
+  eventFilters,
+  parsePublicScheduleSearch,
   parseTournamentTableSearch,
-  searchAdmitsEndedEvents,
   searchFromColumnFilters,
   settleTournamentTableSearch,
 } from './tournament-table-search'
@@ -128,19 +129,28 @@ describe('columnFiltersFromSearch', () => {
   })
 })
 
-describe('searchAdmitsEndedEvents', () => {
-  test('the default narrowing and an active-only chip leave history unread', () => {
-    expect(searchAdmitsEndedEvents({})).toBe(false)
-    expect(searchAdmitsEndedEvents({ status: 'setup,in_progress' })).toBe(false)
+test('the server reads the same lifecycle, date, name and format filters as the toolbar', () => {
+  expect(eventFilters({}, 'manage').lifecycles).toEqual([
+    'setup',
+    'registration',
+    'in_progress',
+  ])
+  expect(eventFilters({ status: ALL_STATUSES }, 'manage').lifecycles).toEqual(
+    [],
+  )
+  const params = {
+    status: 'registration,completed',
+    format: 'modern,draft',
+    q: 'cup',
+    from: 0,
+    to: 10,
+  }
+  expect(eventFilters(params, 'manage')).toEqual({
+    datesAndName: { q: 'cup', from: 0, to: 10 },
+    formats: ['modern', 'draft'],
+    lifecycles: ['registration', 'completed'],
   })
-
-  test('widening to an ended lifecycle or clearing the chip reads it', () => {
-    expect(searchAdmitsEndedEvents({ status: 'registration,completed' })).toBe(
-      true,
-    )
-    expect(searchAdmitsEndedEvents({ status: 'cancelled' })).toBe(true)
-    expect(searchAdmitsEndedEvents({ status: ALL_STATUSES })).toBe(true)
-  })
+  expect(eventFilters(params, 'public').lifecycles).toEqual([])
 })
 
 describe('searchFromColumnFilters', () => {
@@ -170,4 +180,11 @@ describe('searchFromColumnFilters', () => {
     })
     expect(searchFromColumnFilters([], 'public').status).toBeUndefined()
   })
+})
+
+test('the public schedule restores Open now and drops unknown views', () => {
+  expect(
+    parsePublicScheduleSearch({ view: 'open', format: 'draft' }),
+  ).toMatchObject({ view: 'open', format: 'draft' })
+  expect(parsePublicScheduleSearch({ view: 'bogus' }).view).toBeUndefined()
 })

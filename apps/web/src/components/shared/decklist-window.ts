@@ -1,0 +1,24 @@
+// A short reference for matching a paper receipt to the right registration.
+// Actions always use the full id.
+export function decklistTag(registrationId: string) {
+  return `#${registrationId.slice(0, 8)}`
+}
+
+export function decklistWindow(deadline?: number) {
+  if (deadline === undefined) return 'Submissions close when play starts.'
+  const cutoff = new Date(deadline).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+  return `Submissions close at ${cutoff} or when play starts, whichever comes first.`
+}
+
+export function decklistExceptionText(exception: 'guest' | 'paper') {
+  return exception === 'paper'
+    ? 'Staff recorded a paper decklist.'
+    : 'Staff recorded a guest exception.'
+}

@@ -16,16 +16,13 @@ import {
 import {
   createTournament as createTournamentModel,
   isPubliclyViewable,
+  publicTournamentListing,
   requireTournament,
 } from "../model/tournaments";
+import { publicTournamentPage } from "../model/discovery";
 import { enforceRateLimit } from "../rateLimits";
 import { tournamentCreationArgs } from "../validators";
-import {
-  managedTournament,
-  project,
-  tournamentSummary,
-  publicTournamentListing,
-} from "../model/views";
+import { managedTournament, project } from "../model/views";
 
 const childEvent = managedTournament.extend({ registeredCount: v.number() });
 
@@ -74,7 +71,7 @@ export const listPublicChildEvents = query({
     conventionId: v.id("conventions"),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(publicTournamentListing),
+  returns: publicTournamentPage,
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
     if (!(await canViewConvention(ctx, convention))) {
@@ -92,11 +89,9 @@ export const listPublicChildEvents = query({
       ...result,
       page: result.page
         .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) => ({
-          ...project(tournamentSummary, tournament),
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        })),
+        .map((tournament) =>
+          publicTournamentListing(tournament, organization?.name ?? null),
+        ),
     };
   },
 });

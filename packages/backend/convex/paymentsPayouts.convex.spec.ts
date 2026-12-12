@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   organizerIdentity,
+  playOutCurrentRound,
   seedOrganizer,
   specPublicCode,
 } from "./specHelpers";
@@ -594,6 +595,7 @@ test("payout sweeps and retries reject an owner pair naming both entities", asyn
       playerCapacity: 10,
       isTestEvent: false,
       badgeRequiredForChildEvents: false,
+      availableTicketWindows: [],
       confirmedRegistrationCount: 0,
       updatedAt: Date.now(),
     });
@@ -901,4 +903,102 @@ test("a superseded send batch sends nothing and a retry cannot start a second ch
     status: "completed",
   });
   expect(gatewayState.transfers).toHaveLength(1);
+});
+
+test("archive waits through the payout scheduling gap, a blocked payout and the owner's retry", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const owner = t.withIdentity(organizerIdentity);
+  const archive = () =>
+    owner.mutation(api.organizations.archiveOrganization, {
+      organizationId,
+      confirmationName: "Test Org",
+    });
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  await owner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await playOutCurrentRound(t, tournamentId);
+  await owner.mutation(api.tournaments.lifecycle.completeTournament, {
+    tournamentId,
+  });
+  await expect(archive()).rejects.toThrow("Payments for “Payout Cup”");
+  gatewayState.capabilityStatus = "inactive";
+  await drainScheduler(t);
+  expect((await payoutDoc(t, tournamentId)).status).toBe("blocked");
+  await expect(archive()).rejects.toThrow("Check refunds and payouts");
+  gatewayState.capabilityStatus = "active";
+  await owner.action(api.payments.payouts.retryPayout, { tournamentId });
+  await expect(archive()).rejects.toThrow("must settle");
+  await drainScheduler(t);
+  expect((await payoutDoc(t, tournamentId)).status).toBe("completed");
+  await archive();
+  expect(await owner.query(api.organizations.listMine, {})).toEqual([]);
+
+  await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+    stripeEventId: "evt_dispute",
+    stripeChargeId: "ch_p1",
+  });
+  expect(await owner.query(api.organizations.listMine, {})).toHaveLength(1);
+  await expect(archive()).rejects.toThrow("contact support about disputes");
+});
+
+test("a late stray charge restores access through a parked refund and the owner's status check", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const owner = t.withIdentity(organizerIdentity);
+  const archive = () =>
+    owner.mutation(api.organizations.archiveOrganization, {
+      organizationId,
+      confirmationName: "Test Org",
+    });
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  await owner.mutation(api.tournaments.lifecycle.cancelTournament, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  await archive();
+  expect(await owner.query(api.organizations.listMine, {})).toEqual([]);
+
+  gatewayState.createRefundError = new Error("socket hang up");
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
+      stripeEventId: "evt_stray",
+      orderId,
+      sessionId: "cs_stray",
+      stripePaymentIntentId: "pi_stray",
+      stripeChargeId: "ch_stray",
+    });
+    expect(await owner.query(api.organizations.listMine, {})).toHaveLength(1);
+    await expect(archive()).rejects.toThrow("must settle");
+    await drainScheduler(t);
+  } finally {
+    consoleError.mockRestore();
+  }
+  const { page } = await owner.query(
+    api.payments.refunds.listRefundsNeedingAttention,
+    {
+      tournamentId,
+      status: "needs_attention",
+      paginationOpts: { numItems: 8, cursor: null },
+    },
+  );
+  expect(page).toHaveLength(1);
+  await expect(archive()).rejects.toThrow("Check refunds and payouts");
+  gatewayState.existingRefund = {
+    stripeRefundId: "re_stray",
+    status: "succeeded",
+    amountCents: page[0].amountCents,
+    failureReason: null,
+  };
+  expect(
+    await owner.action(api.payments.refunds.checkRefundStatus, {
+      refundId: page[0].refundId,
+    }),
+  ).toEqual({ result: "settled", status: "succeeded" });
+  await archive();
 });

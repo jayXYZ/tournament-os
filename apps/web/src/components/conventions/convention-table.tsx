@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { CalendarDays, Ticket } from 'lucide-react'
 
 import { formatConventionDateRange } from './convention-display'
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { TournamentTableConvention } from '@/components/tournaments'
 import { TournamentLifecycleBadge } from '@/components/tournaments'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
@@ -22,12 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 
-export type ConventionTableItem = {
-  key: string
-  organizationName?: string | null
-  registeredCount?: number
-  convention: Doc<'conventions'>
-}
+export type ConventionTableItem = TournamentTableConvention
 
 const copy = {
   manage: {
@@ -122,7 +117,7 @@ export function ConventionTable({
                       />
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {registeredCount ?? convention.confirmedRegistrationCount}
+                      {registeredCount ?? 0}
                       {' / '}
                       {convention.playerCapacity}
                     </TableCell>
