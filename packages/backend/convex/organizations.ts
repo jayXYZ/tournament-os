@@ -8,7 +8,7 @@ import {
   currentUserOrNull,
   getActiveMembership,
   requireActiveMembership,
-  requireActiveOrganization,
+  organizationArchiveBlocker,
   requireInvitePermission,
   requireProfilePermission,
 } from "./model/access";
@@ -64,11 +64,7 @@ export const listMine = query({
 export const getById = query({
   args: { organizationId: v.id("organizations") },
   handler: async (ctx, args) => {
-    const { membership } = await requireActiveMembership(
-      ctx,
-      args.organizationId,
-    );
-    const organization = await requireActiveOrganization(
+    const { membership, organization } = await requireActiveMembership(
       ctx,
       args.organizationId,
     );
@@ -317,6 +313,25 @@ export const updateProfile = mutation({
   },
 });
 
+// A direct route to the event even when it is outside the history list.
+// Archive rechecks in the mutation so a stale profile cannot race a new event.
+export const getArchiveBlocker = query({
+  args: { organizationId: v.id("organizations") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      kind: v.union(v.literal("tournament"), v.literal("convention")),
+      publicCode: v.string(),
+      name: v.string(),
+      message: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await requireProfilePermission(ctx, args.organizationId);
+    return await organizationArchiveBlocker(ctx, args.organizationId);
+  },
+});
+
 export const archiveOrganization = mutation({
   args: {
     organizationId: v.id("organizations"),
@@ -331,6 +346,10 @@ export const archiveOrganization = mutation({
       throw userError("Type the organization name to archive it");
     }
 
+    const blocker = await organizationArchiveBlocker(ctx, args.organizationId);
+    if (blocker) {
+      throw userError(blocker.message);
+    }
     await ctx.db.patch(args.organizationId, {
       status: "archived",
       updatedAt: Date.now(),

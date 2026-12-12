@@ -85,6 +85,15 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_slug", ["slug"]),
 
+  // One row per closed event with unfinished payments. Keep this separate
+  // from public event documents and independent of organization history size.
+  organizationPaymentHolds: defineTable({
+    organizationId: v.id("organizations"),
+    eventId: v.union(v.id("tournaments"), v.id("conventions")),
+  })
+    .index("by_organizationId", ["organizationId"])
+    .index("by_eventId", ["eventId"]),
+
   organizationMemberships: defineTable({
     organizationId: v.id("organizations"),
     userId: v.id("users"),
@@ -232,6 +241,12 @@ export default defineSchema({
     stripeChargeId: v.optional(v.string()),
     stripeRefundId: v.optional(v.string()),
     status: paymentRefundStatusValidator,
+    // The event owed a refund for an unseated charge. A later successful
+    // attempt can clear the obligation while preserving this attempt's
+    // failed status. Stray charges settle independently of the order.
+    outstandingSeatRefundFor: v.optional(
+      v.union(v.id("tournaments"), v.id("conventions")),
+    ),
     // Execution bookkeeping (payments/refunds.ts): how many Stripe calls
     // have been recorded as thrown, and the latest diagnostic — the Stripe
     // error, or why the row parked. Lives on the row rather than in
@@ -244,6 +259,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_orderId", ["orderId"])
+    .index("by_outstandingSeatRefundFor", ["outstandingSeatRefundFor"])
     .index("by_tournamentId_and_participantId", [
       "tournamentId",
       "participantId",
@@ -407,6 +423,7 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
+    .index("by_organizationId_and_lifecycle", ["organizationId", "lifecycle"])
     .index("by_organizationId_and_startDate", ["organizationId", "startDate"]),
 
   // A purchasable pass for a convention (ADR 0004). A type composes four

@@ -13,6 +13,7 @@ import type { MoneyRowOwner } from "./paidEventOwner";
 import {
   moneyRowOwnerColumns,
   parseMoneyRowEntry,
+  parseMoneyRowOwner,
   ownerOrdersQuery,
   ownerPayoutsQuery,
   ownerRefundsForParticipantQuery,
@@ -166,6 +167,9 @@ export async function patchOrder(
 ) {
   await ctx.db.patch(order._id, patch);
   await syncRegistrationPaymentStatus(ctx, order);
+  if (patch.status !== undefined) {
+    await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+  }
 }
 
 // Re-derives a tournament registration's mirrored payment status from its
@@ -358,6 +362,101 @@ export async function firstUnsettledRefundStatus(
   return null;
 }
 
+// Closed paid events are the only ones that can outlive the lifecycle
+// guard. Recompute from indexed source rows in the transition transaction,
+// including the gap before a scheduled sweep creates its first row. A
+// completed event pays out, while a cancellation owes even the remainder
+// of a partial refund. A dispute or an unrelated stray-charge refund can
+// arrive after either path has settled.
+async function hasUnsettledPayments(
+  ctx: QueryCtx,
+  owner: MoneyRowOwner,
+  lifecycle: "completed" | "cancelled",
+) {
+  // A configured price alone does not mean there is anything to pay out.
+  const payout = await ownerPayoutsQuery(ctx, owner).unique();
+  if (payout?.status !== "completed") {
+    if (
+      (payout?.totalEntryCents ?? 0) > 0 ||
+      (await ownerOrdersQuery(ctx, owner, "paid").first())
+    ) {
+      return true;
+    }
+    if (
+      lifecycle === "cancelled" &&
+      (await ownerOrdersQuery(ctx, owner, "partially_refunded").first())
+    ) {
+      return true;
+    }
+  }
+  for (const status of [...OPEN_ORDER_STATUSES, "disputed"] as const) {
+    if (await ownerOrdersQuery(ctx, owner, status).first()) {
+      return true;
+    }
+  }
+  if (await firstUnsettledRefundStatus(ctx, owner)) {
+    return true;
+  }
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
+  return (
+    (await ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_outstandingSeatRefundFor", (q) =>
+        q.eq("outstandingSeatRefundFor", eventId),
+      )
+      .first()) !== null
+  );
+}
+
+export async function eventPaymentHold(
+  ctx: QueryCtx,
+  eventId: Id<"tournaments"> | Id<"conventions">,
+) {
+  return await ctx.db
+    .query("organizationPaymentHolds")
+    .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
+    .unique();
+}
+
+export async function syncOrganizationPaymentHold(
+  ctx: MutationCtx,
+  owner: MoneyRowOwner,
+) {
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
+  const event = await ctx.db.get(eventId);
+  if (
+    !event ||
+    (event.lifecycle !== "completed" && event.lifecycle !== "cancelled")
+  ) {
+    return;
+  }
+  const hold = await eventPaymentHold(ctx, eventId);
+  if (!(await hasUnsettledPayments(ctx, owner, event.lifecycle))) {
+    if (hold) {
+      await ctx.db.delete(hold._id);
+    }
+    return;
+  }
+  if (!hold) {
+    const { organizationId } = event;
+    await ctx.db.insert("organizationPaymentHolds", {
+      organizationId,
+      eventId,
+    });
+    // A late webhook must restore the normal owner recovery path, including
+    // the active-organization check on refund checks and payout retries.
+    const organization = await ctx.db.get(organizationId);
+    if (organization?.status === "archived") {
+      await ctx.db.patch(organizationId, {
+        status: "active",
+        updatedAt: Date.now(),
+      });
+    }
+  }
+}
+
 // The most unsettled refunds one page of the organizer's payout card
 // reads (each row costs a registration lookup besides itself); the card
 // pages past it.
@@ -403,62 +502,43 @@ export async function refundsNeedingAttentionPage(
   return { ...cursors, page: refunds };
 }
 
-// The event's first order in one status, read through the owner's index.
-async function firstOrderWithStatus(
-  ctx: QueryCtx,
-  ref: PaidEventRef,
-  status: Doc<"paymentOrders">["status"],
-) {
-  return await ownerOrdersQuery(
-    ctx,
-    paidEventMoneyRowOwner(ref),
-    status,
-  ).first();
-}
-
-// The hard-delete guard: an event that still holds player money cannot be
-// deleted. Open or disputed orders and unsettled refunds always block; paid
-// orders block unless the payout completed (the money reached the
-// organization). Resolution: cancel the event (refunds everyone) or
-// complete it (pays out), then delete — except a refund whose outcome is
-// unknown, which neither action settles: it names the status check
-// instead.
+// Use the same settlement rules as archive. A live convention can be
+// deleted directly, before a hold exists. Treat that as cancellation:
+// retained fees must be returned and stray charges must be settled.
 export async function requireEventPaymentsSettled(
   ctx: QueryCtx,
   ref: PaidEventRef,
 ) {
-  const blockedMessage =
-    `This ${ref.kind} still holds player payments — cancel it (refunding ` +
-    "players) or complete it (paying out) and let payments settle before " +
-    "deleting";
-  for (const status of [...OPEN_ORDER_STATUSES, "disputed"] as const) {
-    if (await firstOrderWithStatus(ctx, ref, status)) {
-      throw userError(blockedMessage);
-    }
-  }
   const owner = paidEventMoneyRowOwner(ref);
-  // A needs_attention refund is unsettled too: deleting the event would
-  // destroy the only record of money that may already have left Stripe.
-  // Nothing settles it on its own (the event may already be cancelled),
-  // so the message points at the status check on the settings page.
-  const unsettledRefund = await firstUnsettledRefundStatus(ctx, owner);
-  if (unsettledRefund === "needs_attention") {
+  const lifecycle =
+    ref.event.lifecycle === "completed" ? "completed" : "cancelled";
+  if (
+    !(await eventPaymentHold(ctx, ref.event._id)) &&
+    !(await hasUnsettledPayments(ctx, owner, lifecycle))
+  ) {
+    return;
+  }
+
+  if ((await firstUnsettledRefundStatus(ctx, owner)) === "needs_attention") {
     throw userError(
       `This ${ref.kind} has a refund that needs attention — check its ` +
         "status from the payout section of the settings page (or resolve " +
         "it with the platform operator) before deleting",
     );
   }
-  if (unsettledRefund === "pending") {
-    throw userError(blockedMessage);
+  if (
+    ref.event.lifecycle === "completed" ||
+    ref.event.lifecycle === "cancelled"
+  ) {
+    throw userError(
+      `Check refunds and payouts in this ${ref.kind}'s settings and let payments settle before deleting.`,
+    );
   }
-  const paidOrder = await firstOrderWithStatus(ctx, ref, "paid");
-  if (paidOrder) {
-    const payout = await ownerPayoutsQuery(ctx, owner).unique();
-    if (payout?.status !== "completed") {
-      throw userError(blockedMessage);
-    }
-  }
+  throw userError(
+    `This ${ref.kind} still holds player payments — cancel it (refunding ` +
+      "players) or complete it (paying out) and let payments settle before " +
+      "deleting",
+  );
 }
 
 // The fee freeze (tournaments): once ANY order exists — terminal ones
