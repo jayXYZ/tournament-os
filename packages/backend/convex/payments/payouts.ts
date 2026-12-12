@@ -30,7 +30,7 @@ import { conventionHasPaidTicketType } from "../model/ticketTypes";
 import { requireOrganizerAccess } from "../model/tournaments";
 import { getStripeGateway } from "../stripe/client";
 import { requireStripeSecretKey } from "../stripe/config";
-import { errorMessageOf } from "../stripe/errors";
+import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 
 // The event payout sweep, scheduled when a paid tournament or convention
 // completes: one transfer per paid order (source_transaction = the order's
@@ -49,7 +49,7 @@ import { errorMessageOf } from "../stripe/errors";
 // can be dispatching it (excludeOrderFromPayout). Excluding a row takes its
 // entry fee out of totalEntryCents and hands its share of the absorbed-fee
 // deduction back to remainingDeductionCents, which later claims of
-// never-attempted rows draw from again. The boundary: once a row passes its
+// unpaid rows draw from again. The boundary: once a row passes its
 // claim, its transfer is in flight, and a dispute landing after that (or
 // after the row is "sent") is a post-payout dispute; v1 records it on the
 // order and leaves clawback (a transfer reversal) to support.
@@ -197,7 +197,12 @@ export async function excludeOrderFromPayout(
     .query("payoutTransfers")
     .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
     .unique();
-  if (!row || row.status === "sent" || row.status === "excluded") {
+  if (
+    !row ||
+    row.status === "sent" ||
+    row.status === "excluded" ||
+    row.outcomeUnknown
+  ) {
     return;
   }
   const reason = transferIneligibility(order);
@@ -466,11 +471,9 @@ export const takeQueuedTransfers = internalMutation({
 // zeroed here, and "stop" when the payout left "sending" underneath the
 // action.
 //
-// A row that has never been attempted (no recorded failure, attempt count
-// zero) also takes on any deduction an excluded row handed back, so the
-// organizer-absorbed fees are still recovered from the rows that remain. A
-// row with a recorded attempt keeps its amount: its idempotency key may
-// already name a transfer at Stripe with that amount.
+// A definitive refusal lets a row absorb a returned fee. The persisted
+// amount only decreases and identifies the new request alongside the row id.
+// An ambiguous result keeps the old amount and key until reconciled.
 export const claimTransferForDispatch = internalMutation({
   args: { transferRowId: v.id("payoutTransfers") },
   handler: async (
@@ -491,16 +494,22 @@ export const claimTransferForDispatch = internalMutation({
     }
     const order = await ctx.db.get(row.orderId);
     const reason = transferIneligibility(order);
+    if (row.outcomeUnknown && (reason || payout.remainingDeductionCents > 0)) {
+      // Excluding this row could erase a real transfer. Replaying its key
+      // could create one for a disputed order or an outdated amount.
+      await ctx.db.patch(payout._id, {
+        status: "blocked",
+        error:
+          "An earlier transfer must be reconciled with Stripe before retrying this payout.",
+        updatedAt: Date.now(),
+      });
+      return { kind: "stop" };
+    }
     if (reason) {
       await excludeTransferRow(ctx, row, order, reason);
       return { kind: "skip" };
     }
-
-    const neverAttempted =
-      row.attemptCount === 0 && row.lastError === undefined;
-    const deduction = neverAttempted
-      ? Math.min(payout.remainingDeductionCents, row.amountCents)
-      : 0;
+    const deduction = Math.min(payout.remainingDeductionCents, row.amountCents);
     if (deduction === 0) {
       return { kind: "dispatch", amountCents: row.amountCents };
     }
@@ -533,6 +542,7 @@ export const markTransferResult = internalMutation({
     outcome: v.union(v.literal("sent"), v.literal("failed")),
     stripeTransferId: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
+    definitive: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.transferRowId);
@@ -541,6 +551,9 @@ export const markTransferResult = internalMutation({
     }
     await ctx.db.patch(row._id, {
       status: args.outcome,
+      outcomeUnknown:
+        args.outcome === "failed" &&
+        (row.outcomeUnknown === true || !args.definitive),
       stripeTransferId: args.stripeTransferId,
       attemptCount: row.attemptCount + (args.outcome === "failed" ? 1 : 0),
       lastError: args.errorMessage,
@@ -683,7 +696,7 @@ export const sendTransfers = internalAction({
             amountCents: claim.amountCents,
             sourceChargeId: row.stripeChargeId,
             transferGroup: orderTransferGroup(row.orderId),
-            idempotencyKey: `transfer:${row.transferRowId}`,
+            idempotencyKey: `transfer:${row.transferRowId}:${claim.amountCents}`,
           });
           await (ctx.runMutation(internal.payments.payouts.markTransferResult, {
             transferRowId: row.transferRowId,
@@ -694,6 +707,7 @@ export const sendTransfers = internalAction({
           await (ctx.runMutation(internal.payments.payouts.markTransferResult, {
             transferRowId: row.transferRowId,
             outcome: "failed",
+            definitive: isDefinitiveStripeFailure(error),
             errorMessage: errorMessageOf(error),
           }) satisfies Promise<null>);
         }
@@ -713,6 +727,7 @@ function payoutSummary(payout: Doc<"eventPayouts">) {
     status: payout.status,
     totalEntryCents: payout.totalEntryCents,
     absorbedFeeCents: payout.absorbedFeeCents,
+    remainingDeductionCents: payout.remainingDeductionCents,
     netCents: payout.netCents,
     error: payout.error ?? null,
     updatedAt: payout.updatedAt,

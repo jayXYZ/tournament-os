@@ -103,7 +103,11 @@ native Checkout return/cancel flow is still planned.
   per-row claim (`claimTransferForDispatch`), the last check before each
   Stripe transfer. Exclusion drops the entry from the totals and returns
   the row's absorbed-fee share to the pending deduction, which the next
-  never-attempted row absorbs. A dispute after a row's claim (in flight) or
+  unpaid row can absorb, including a row Stripe definitively refused.
+  The persisted amount only decreases, so the row ID and amount identify
+  each request. An uncertain transfer retains its amount and key. A
+  dispute or pending deduction blocks its replay until reconciliation.
+  A dispute after a row's claim (in flight) or
   after it is `sent` is post-payout: recorded on the order, with clawback
   left to support. Blocked payouts (refunds
   settling, account not payouts-ready) and failed transfers surface on the

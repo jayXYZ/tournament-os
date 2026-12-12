@@ -312,6 +312,8 @@ export default defineSchema({
     amountCents: v.number(),
     status: payoutTransferStatusValidator,
     stripeTransferId: v.optional(v.string()),
+    // Sticky once any request may have reached Stripe without a response.
+    outcomeUnknown: v.optional(v.boolean()),
     attemptCount: v.number(),
     lastError: v.optional(v.string()),
     updatedAt: v.number(),

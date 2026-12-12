@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import Stripe from "stripe";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
@@ -30,6 +31,7 @@ const gatewayState = vi.hoisted(() => ({
   nextSessionNumber: 1,
   capabilityStatus: "active" as string,
   failTransfers: false,
+  refusedKeys: new Set<string>(),
   // Runs after each successful mock transfer: lets a test land a webhook
   // while the send action is mid-batch.
   afterTransfer: null as (() => Promise<void>) | null,
@@ -60,6 +62,7 @@ vi.mock("./stripe/client", () => ({
         status: "succeeded" as const,
       };
     },
+    findTransferForRow: async () => null,
     findRefundForRow: async () => null,
     retrieveTransfersCapabilityStatus: async () =>
       gatewayState.capabilityStatus,
@@ -70,7 +73,11 @@ vi.mock("./stripe/client", () => ({
       idempotencyKey: string;
     }) => {
       if (gatewayState.failTransfers) {
-        throw new Error("transfer boom");
+        gatewayState.refusedKeys.add(args.idempotencyKey);
+        throw new Stripe.errors.StripeInvalidRequestError({
+          type: "invalid_request_error",
+          message: "Transfer refused",
+        });
       }
       gatewayState.transfers.push(args);
       const hook = gatewayState.afterTransfer;
@@ -86,6 +93,7 @@ beforeEach(() => {
   gatewayState.refunds = [];
   gatewayState.nextSessionNumber = 1;
   gatewayState.capabilityStatus = "active";
+  gatewayState.refusedKeys.clear();
   gatewayState.failTransfers = false;
   gatewayState.afterTransfer = null;
   vi.useFakeTimers();
@@ -395,7 +403,73 @@ test("an excluded row hands its absorbed-fee deduction to the rows still queued,
   });
 });
 
-test("a failed payout's row disputed before the owner retries is not re-sent", async () => {
+test("a definitively refused transfer can absorb a returned fee on retry with a fresh key", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+    });
+  await payAsPlayer(t, tournamentId, 2);
+  await payAsPlayer(t, tournamentId, 3);
+  await drainScheduler(t);
+  await markCompleted(t, tournamentId);
+  gatewayState.failTransfers = true;
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  expect((await payoutDoc(t, tournamentId)).status).toBe("failed");
+  expect(gatewayState.refusedKeys.size).toBe(2);
+  await dispute(t, "ch_p2");
+  gatewayState.failTransfers = false;
+  await retryAsOwner(t, tournamentId);
+  expect(gatewayState.transfers).toHaveLength(1);
+  const [sent] = gatewayState.transfers;
+  expect(sent).toMatchObject({ sourceChargeId: "ch_p3", amountCents: 1906 });
+  expect(gatewayState.refusedKeys.has(sent.idempotencyKey)).toBe(false);
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    totalEntryCents: 2000,
+    absorbedFeeCents: 94,
+    remainingDeductionCents: 0,
+    netCents: 1906,
+  });
+});
+
+test("a dispute while a successful transfer loses its response cannot erase the payment", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  gatewayState.afterTransfer = async () => {
+    await dispute(t, "ch_p1");
+    throw new Error("lost response");
+  };
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  expect(gatewayState.transfers).toHaveLength(1);
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "blocked",
+    netCents: 2000,
+    totalEntryCents: 2000,
+  });
+  expect(await transferRow(t, orderId)).toMatchObject({
+    amountCents: 2000,
+    outcomeUnknown: true,
+  });
+  await retryAsOwner(t, tournamentId);
+  expect(gatewayState.transfers).toHaveLength(1);
+  expect((await payoutDoc(t, tournamentId)).status).toBe("blocked");
+});
+
+test("a definitively refused transfer disputed before the owner retries is not re-sent", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
