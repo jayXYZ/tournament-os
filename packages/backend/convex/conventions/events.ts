@@ -216,6 +216,7 @@ export const createTournamentForConvention = mutation({
       format: args.format,
       isTestEvent: convention.isTestEvent,
       decklistRequired: args.decklistRequired ?? false,
+      enforceDecklistLegality: args.enforceDecklistLegality,
       phases: args.phases,
     });
     const tournament = await requireTournament(ctx, tournamentId);

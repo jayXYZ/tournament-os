@@ -36,6 +36,7 @@ async function seedOpenTournament(
       playerCapacity: 16,
       format: "standard",
       decklistRequired,
+      enforceDecklistLegality: false,
       phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
     },
   );
@@ -79,7 +80,8 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
         { name: "lightning bolt", quantity: 1 },
       ],
       sideboard: [{ name: "Pyroblast", quantity: 4 }],
-      rawText: "3 Lightning Bolt\n20 Mountain\n1 lightning bolt\n\n4 Pyroblast",
+      rawText:
+        "3 Lightning Bolt\n20 Mountain\n1 lightning bolt\nSideboard\n4 Pyroblast",
     });
 
   const result = await t
@@ -100,7 +102,7 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
     { name: "Pyroblast", quantity: 4 },
   ]);
   expect(result?.decklist?.rawText).toBe(
-    "3 Lightning Bolt\n20 Mountain\n1 lightning bolt\n\n4 Pyroblast",
+    "3 Lightning Bolt\n20 Mountain\n1 lightning bolt\nSideboard\n4 Pyroblast",
   );
 
   // The roster's denormalized copy is written through in the same mutation.
@@ -941,6 +943,7 @@ test("a cutoff needs collection and whole minutes, and disabling clears it", asy
   expect(
     (await t.run((ctx) => ctx.db.get(tournamentId)))?.decklistDeadline,
   ).toBeUndefined();
+  await organizer.mutation(setup, { tournamentId, format: "modern" });
   await organizer.mutation(setup, { tournamentId, decklistRequired: true });
   await organizer.mutation(setup, { tournamentId, decklistRequired: true });
   await organizer.mutation(setup, { tournamentId, decklistRequired: false });
@@ -959,6 +962,8 @@ test("a cutoff needs collection and whole minutes, and disabling clears it", asy
       event: {
         wasEnabled: false,
         enabled: true,
+        format: "modern",
+        enforced: expect.any(Boolean),
         previous: null,
         deadline: null,
       },

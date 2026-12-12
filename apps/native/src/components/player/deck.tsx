@@ -3,7 +3,6 @@ import {
   addCard,
   beginDeckEntry,
   editCard,
-  mutationErrorMessage,
   reviewBoard,
   useMyDecklist,
   useSubmitMyDecklist,
@@ -18,6 +17,8 @@ import {
 import { useState } from "react";
 import { Keyboard, ScrollView, Text, TextInput, View } from "react-native";
 
+import { issueText } from "@paper-pairings/shared/decklist-legality";
+import { nativeDecklistActions } from "@/lib/decklist";
 import { useClientClock } from "@/lib/client-clock";
 import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
@@ -41,37 +42,31 @@ export function Deck(props: Seat & { collects: boolean }) {
   // to the registration above that boundary and survives the retry.
   const [editor, setEditor] = useState<Editor | null>(null);
   const submit = useSubmitMyDecklist(props.registrationId);
-  async function save(draft: DeckEntry) {
-    const main = reviewBoard(draft.maindeck);
-    const side = reviewBoard(draft.sideboard);
-    if (!main?.total || !side || editor?.saving) return;
+  async function save(
+    draft: DeckEntry,
+    actions: ReturnType<typeof nativeDecklistActions>,
+  ) {
+    if (editor?.saving) return;
     Keyboard.dismiss();
     const attempt: Editor = { draft, saving: "pending" };
     setEditor((active) => (active?.saving ? active : attempt));
-    try {
-      await submit({
-        tournamentId: props.tournamentId,
-        expectedRevision: draft.expectedRevision,
-        deckName: draft.deckName.trim() || undefined,
-        maindeck: main.cards,
-        sideboard: side.cards,
-      });
-      setEditor((current) =>
-        current === attempt ? { draft, saving: "submitted" } : current,
-      );
-    } catch (cause) {
-      const error = mutationErrorMessage(
-        cause,
-        "Could not save your decklist. Check the saved version before trying again.",
-      );
-      setEditor((current) =>
-        current === attempt ? { draft, error } : current,
-      );
-    }
+    const result = await actions.submit();
+    setEditor((current) => {
+      if (current !== attempt) return current;
+      return result.ok
+        ? { draft, saving: "submitted" }
+        : { draft, error: result.message };
+    });
   }
   return (
     <RetryBoundary>
-      <DeckContent {...props} editor={editor} update={setEditor} save={save} />
+      <DeckContent
+        {...props}
+        editor={editor}
+        update={setEditor}
+        save={save}
+        submit={submit}
+      />
     </RetryBoundary>
   );
 }
@@ -81,13 +76,18 @@ function DeckContent({
   registrationId,
   collects,
   save,
+  submit,
   editor,
   update,
 }: Seat & {
   collects: boolean;
   editor: Editor | null;
   update: Update;
-  save: (draft: DeckEntry) => void;
+  save: (
+    draft: DeckEntry,
+    actions: ReturnType<typeof nativeDecklistActions>,
+  ) => void;
+  submit: ReturnType<typeof useSubmitMyDecklist>;
 }) {
   const now = useClientClock();
   const saved = useMyDecklist(tournamentId, now);
@@ -147,7 +147,9 @@ function DeckContent({
         </Text>
       )}
       {editing ? (
-        <EditDeck {...{ saved, editor, update, open, save }} />
+        <EditDeck
+          {...{ tournamentId, now, saved, editor, update, open, save, submit }}
+        />
       ) : (
         <>
           <SavedDeck saved={saved} />
@@ -191,13 +193,22 @@ function SavedDeck({ saved }: { saved: PlayerDeck }) {
 }
 
 function EditDeck({
+  tournamentId,
+  now,
+  submit,
   saved,
   editor,
   update,
   open,
   save,
 }: {
-  save: (draft: DeckEntry) => void;
+  tournamentId: Seat["tournamentId"];
+  now: number;
+  save: (
+    draft: DeckEntry,
+    actions: ReturnType<typeof nativeDecklistActions>,
+  ) => void;
+  submit: ReturnType<typeof useSubmitMyDecklist>;
   saved: PlayerDeck;
   editor: Editor;
   update: Update;
@@ -262,6 +273,22 @@ function EditDeck({
       </>
     );
 
+  const actions =
+    main?.total && side
+      ? nativeDecklistActions(
+          submit,
+          {
+            tournamentId,
+            expectedRevision: draft.expectedRevision,
+            deckName: draft.deckName.trim() || undefined,
+            maindeck: main.cards,
+            sideboard: side.cards,
+          },
+          saved,
+          now,
+        )
+      : null;
+
   function change(next: DeckEntry) {
     update({ draft: next });
   }
@@ -308,6 +335,20 @@ function EditDeck({
           Maindeck {main?.total ?? "—"} · Sideboard {side?.total ?? "—"}
         </Text>
         {issue && <Text style={ui.muted}>{issue}</Text>}
+        {actions && actions.preview.status !== "legal" && (
+          <View style={ui.stack}>
+            <Text style={ui.text}>
+              {saved.enforceDecklistLegality
+                ? "Only verified, legal lists can be submitted."
+                : "You can submit this list for staff review."}
+            </Text>
+            {actions.preview.issues.map((item, index) => (
+              <Text key={index} style={ui.muted}>
+                {issueText(item)}
+              </Text>
+            ))}
+          </View>
+        )}
         {!!error && (
           <Text accessibilityRole="alert" style={ui.error}>
             {error}
@@ -333,7 +374,9 @@ function EditDeck({
                 ? "Resubmit decklist"
                 : "Submit decklist"
           }
-          onPress={() => save(draft)}
+          onPress={() => {
+            if (actions) void save(draft, actions);
+          }}
         />
       </View>
     </>

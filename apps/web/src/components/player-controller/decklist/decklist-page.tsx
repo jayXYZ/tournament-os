@@ -9,6 +9,7 @@ import {
   PlayerPageSkeleton,
 } from '../player-access-shell'
 import { usePlayerTournamentAccess } from '../use-player-tournament-access'
+import { LocalStandardPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { PlayerTournamentEvent } from '../use-player-tournament-access'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -46,6 +47,7 @@ export function DecklistPage({ publicCode }: { publicCode: string }) {
               'Only players with a confirmed registration can submit a decklist for this event.',
           }}
         />
+        {access.state !== 'loading' ? <LocalStandardPreview /> : null}
       </DecklistFrame>
     )
   }
@@ -67,12 +69,8 @@ function DecklistReady({
   // organizer settings copy promises "Turning this off keeps any submitted
   // lists", and getMyDecklist has no decklistRequired gate — it returns the
   // stored list with submissionOpen: false, so the player can still view it.
-  const decklistData = useMyDecklist(
-    typedTournamentId,
-    useClientClock({
-      enabled: event.tournament.decklistDeadline !== undefined,
-    }),
-  )
+  // Retained lists still need refreshed checks after collection closes.
+  const decklistData = useMyDecklist(typedTournamentId, useClientClock())
   // Whether the mounted editor holds unsaved changes, reported live via
   // onDirtyChange. The no-decklist-needed gate below checks it so flipping
   // decklistRequired off mid-edit never unmounts a dirty editor and silently
@@ -118,7 +116,7 @@ function DecklistReady({
 
   return (
     <DecklistEditor
-      key={typedTournamentId}
+      key={decklistData.registrationId}
       tournamentId={typedTournamentId}
       data={decklistData}
       onDirtyChange={setEditorDirty}
@@ -222,6 +220,21 @@ function DecklistFrame({
           </div>
         ) : null}
         {children}
+        <p className="my-6 text-xs text-muted-foreground">
+          Card data from{' '}
+          <a className="underline" href="https://scryfall.com/">
+            Scryfall
+          </a>
+          . Paper Pairings is unofficial fan content under the{' '}
+          <a
+            className="underline"
+            href="https://company.wizards.com/en/legal/fancontentpolicy"
+          >
+            Fan Content Policy
+          </a>
+          . Wizards of the Coast does not endorse it. Some materials © Wizards
+          of the Coast LLC.
+        </p>
       </div>
     </SiteShell>
   )

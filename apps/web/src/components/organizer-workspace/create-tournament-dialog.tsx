@@ -9,6 +9,7 @@ import {
   toTournamentCreationPhasePayload,
   tournamentFormats,
 } from '@paper-pairings/shared/tournament-creation-utils'
+import { DecklistPolicyField } from './decklist-policy'
 import { useOrganization } from './organization-context'
 import type {
   TournamentCreationPhaseForm,
@@ -75,6 +76,7 @@ export function CreateTournamentDialog({
   const { busy, run } = useBusyAction()
   const [basics, setBasics] = useState<TournamentBasicsValue>(initialBasics)
   const [format, setFormat] = useState<TournamentFormat>('standard')
+  const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
   const [isTestEvent, setIsTestEvent] = useState(false)
   const [phases, setPhases] = useState<Array<TournamentCreationPhaseForm>>([
@@ -88,6 +90,7 @@ export function CreateTournamentDialog({
     setBasics(initialBasics)
     setFormat('standard')
     setDecklistRequired(false)
+    setEnforce(true)
     setIsTestEvent(false)
     setPhases([createDefaultTournamentCreationPhase('phase-1')])
   }
@@ -105,6 +108,7 @@ export function CreateTournamentDialog({
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
         decklistRequired,
+        enforceDecklistLegality: decklistRequired ? enforce : true,
         phases: toTournamentCreationPhasePayload(phases),
       }
       if (conventionId !== undefined) {
@@ -203,6 +207,15 @@ export function CreateTournamentDialog({
               </FieldContent>
             </Field>
 
+            {decklistRequired ? (
+              <DecklistPolicyField
+                submitUntil={new Date(basics.startDateTime).getTime()}
+                format={format}
+                checked={enforce}
+                disabled={disabled}
+                onChange={setEnforce}
+              />
+            ) : null}
             {conventionId === undefined ? (
               <Field orientation="horizontal" data-disabled={disabled}>
                 <Checkbox

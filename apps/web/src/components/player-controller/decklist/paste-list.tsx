@@ -1,0 +1,162 @@
+import { useId, useState } from 'react'
+import {
+  checkDecklist,
+  issueText,
+} from '@paper-pairings/shared/decklist-legality'
+import { boardCardCount, parseDecklist } from '@paper-pairings/shared/decklist'
+import type { Boards } from '@paper-pairings/shared/decklist'
+import { useClientClock } from '@/hooks/use-client-clock'
+import { Button } from '@/components/ui/button'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
+
+export function PasteList({
+  text,
+  change,
+  replace,
+  disabled,
+  hasCards,
+}: {
+  text: string
+  change: (text: string | null) => void
+  replace?: (boards: Boards) => void
+  disabled: boolean
+  hasCards: boolean
+}) {
+  const id = useId()
+  const preview = parseDecklist(text)
+  const errors = preview.errors
+  const now = useClientClock()
+  const check =
+    !replace && !errors.length && text.trim()
+      ? checkDecklist(
+          preview,
+          { format: 'standard', enforceDecklistLegality: false },
+          0,
+          now,
+        )
+      : null
+  return (
+    <section className="grid min-w-0 gap-3 rounded-lg border p-3 text-sm">
+      <Field>
+        <FieldLabel htmlFor={id}>Paste list</FieldLabel>
+        <p className="text-muted-foreground">
+          One card per line, like 4 Island (FDN) 123. Start the sideboard with
+          “Sideboard”. Blank lines don’t switch boards.
+        </p>
+        <Textarea
+          id={id}
+          className="max-h-48 font-mono"
+          value={text}
+          autoComplete="off"
+          spellCheck={false}
+          onPaste={(event) => {
+            const input = event.currentTarget
+            if (
+              input.selectionStart === 0 &&
+              input.selectionEnd === input.value.length
+            ) {
+              const paste = event.clipboardData.getData('text/plain')
+              if (paste) {
+                event.preventDefault()
+                change(paste)
+              }
+            }
+          }}
+          onChange={(event) => change(event.target.value)}
+        />
+      </Field>
+      <div aria-live="polite" className="max-h-60 overflow-auto wrap-anywhere">
+        {errors.length ? (
+          <ul className="text-destructive">
+            {errors.slice(0, 50).map((error) => (
+              <li key={error.line}>
+                Line {error.line} · {error.message}
+              </li>
+            ))}
+            {errors.length > 50 ? (
+              <li>{errors.length - 50} more errors. Fix these lines first.</li>
+            ) : null}
+          </ul>
+        ) : null}
+        {(['maindeck', 'sideboard'] as const).map((board) => (
+          <div key={board}>
+            <p className="mt-1 font-medium capitalize">
+              {board} · {boardCardCount(preview[board])}
+            </p>
+            {preview[board].map((entry) => (
+              <p key={entry.name}>
+                {entry.quantity} {entry.name}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+      {check ? (
+        <div role="status" className="wrap-anywhere">
+          Standard · {check.status}
+          {check.issues.map((issue, i) => (
+            <p key={i}>{issueText(issue)}</p>
+          ))}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {replace ? (
+          <Button
+            type="button"
+            disabled={
+              disabled ||
+              !!errors.length ||
+              !(preview.maindeck.length + preview.sideboard.length)
+            }
+            onClick={() => {
+              if (
+                !hasCards ||
+                window.confirm(
+                  'Replace both boards in your draft? This will discard the current cards.',
+                )
+              ) {
+                replace({
+                  maindeck: preview.maindeck,
+                  sideboard: preview.sideboard,
+                })
+              }
+            }}
+          >
+            Replace draft
+          </Button>
+        ) : null}
+        <Button type="button" variant="outline" onClick={() => change(null)}>
+          Cancel
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+// Anyone can check a list locally, including before registering for a paid
+// event. No tournament data, player subscription or save action here.
+export function LocalStandardPreview() {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <div className="mt-4 grid gap-2">
+      {text === null ? (
+        <Button variant="outline" onClick={() => setText('')}>
+          Check a Standard list for free
+        </Button>
+      ) : (
+        <>
+          <p className="text-sm">
+            This preview stays on this device. It will not submit a list.
+          </p>
+          <PasteList
+            text={text}
+            change={setText}
+            disabled={false}
+            hasCards={false}
+          />
+        </>
+      )}
+    </div>
+  )
+}

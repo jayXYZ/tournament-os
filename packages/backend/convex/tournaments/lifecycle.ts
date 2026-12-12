@@ -1,3 +1,7 @@
+import {
+  standardAvailableFrom,
+  standardExpiry,
+} from "@paper-pairings/shared/decklist-coverage";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -219,12 +223,23 @@ const managedTestConfig = storedDoc("tournamentTestConfigs").pick(
   "updatedAt",
 );
 
+const windowValidator = v.object({ from: v.number(), expires: v.number() });
+const standardWindow = { from: standardAvailableFrom, expires: standardExpiry };
+
+// Public release metadata only, for the creation form before an event exists.
+export const getStandardWindow = query({
+  args: {},
+  returns: windowValidator,
+  handler: () => standardWindow,
+});
+
 export const getTournamentSetup = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.object({
     tournament: managedTournament,
     phases: v.array(managedPhase),
     testConfig: v.union(managedTestConfig, v.null()),
+    standardWindow: windowValidator,
   }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
@@ -240,6 +255,7 @@ export const getTournamentSetup = query({
       tournament: project(managedTournament, tournament),
       phases: phases.map((phase) => project(managedPhase, phase)),
       testConfig: testConfig && project(managedTestConfig, testConfig),
+      standardWindow,
     };
   },
 });
@@ -252,6 +268,7 @@ export const createTournament = mutation({
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     decklistRequired: v.optional(v.boolean()),
+    enforceDecklistLegality: v.optional(v.boolean()),
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
@@ -264,6 +281,7 @@ export const createTournament = mutation({
       playerCapacity: args.playerCapacity,
       format: args.format,
       decklistRequired: args.decklistRequired ?? false,
+      enforceDecklistLegality: args.enforceDecklistLegality,
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
     });
     return tournamentId;
@@ -287,6 +305,7 @@ export const createTournamentWithPhases = mutation({
       format: args.format,
       isTestEvent: args.isTestEvent ?? false,
       decklistRequired: args.decklistRequired ?? false,
+      enforceDecklistLegality: args.enforceDecklistLegality,
       phases: args.phases,
     });
     return tournamentId;
@@ -301,6 +320,7 @@ export const updateTournamentSetup = mutation({
     playerCapacity: v.optional(v.number()),
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
+    enforceDecklistLegality: v.optional(v.boolean()),
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
     registrationRequiresApproval: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund

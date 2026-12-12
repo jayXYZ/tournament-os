@@ -34,8 +34,8 @@ function usePlayerWrite() {
     };
   }, []);
 
-  return async (
-    prepare: (client: ConvexHttpClient) => Promise<() => Promise<unknown>>,
+  return async <Result>(
+    prepare: (client: ConvexHttpClient) => Promise<() => Promise<Result>>,
   ) => {
     if (busy.current) throw new Error("Already submitting.");
     busy.current = true;
@@ -86,7 +86,7 @@ function usePlayerWrite() {
         );
       }
       try {
-        await Promise.race([send(), expired]);
+        return await Promise.race([send(), expired]);
       } catch (error) {
         if (error instanceof ConvexError) throw error;
         throw new Error(

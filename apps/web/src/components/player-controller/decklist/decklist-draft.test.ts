@@ -89,7 +89,11 @@ test('addToBoard clamps quantities at MAX_QUANTITY', () => {
     entries(['Relentless Rats', MAX_QUANTITY]),
   )
   expect(
-    addToBoard(entries(['Relentless Rats', 98]), 'Relentless Rats', 10),
+    addToBoard(
+      entries(['Relentless Rats', MAX_QUANTITY - 1]),
+      'Relentless Rats',
+      10,
+    ),
   ).toEqual(entries(['Relentless Rats', MAX_QUANTITY]))
 })
 
@@ -102,7 +106,7 @@ test('setBoardQuantity clamps to 1..MAX_QUANTITY and matches case-insensitively'
   expect(setBoardQuantity(board, 'Lightning Bolt', 0)).toEqual(
     entries(['Lightning Bolt', 1], ['Sol Ring', 1]),
   )
-  expect(setBoardQuantity(board, 'Lightning Bolt', 500)).toEqual(
+  expect(setBoardQuantity(board, 'Lightning Bolt', MAX_QUANTITY + 1)).toEqual(
     entries(['Lightning Bolt', MAX_QUANTITY], ['Sol Ring', 1]),
   )
 })

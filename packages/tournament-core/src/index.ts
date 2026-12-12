@@ -99,6 +99,10 @@ export type {
   StandingRow,
 } from "./types";
 export {
+  savePlayerDecklist,
+  type DecklistSubmission,
+} from "./decklist-submission";
+export {
   useScoreEntry,
   useControlledScoreEntry,
   type ScoreDraft,

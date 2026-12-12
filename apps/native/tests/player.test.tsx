@@ -3,6 +3,10 @@
 // need the Maestro runs.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import {
+  standardVersion,
+  standardExpiry,
+} from "@paper-pairings/shared/decklist-legality";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TournamentScreen from "@/app/tournaments/[code]";
@@ -93,6 +97,10 @@ const match = {
   dropWouldConcede: true,
 };
 const saved = {
+  format: "standard",
+  dataVersion: standardVersion,
+  enforceDecklistLegality: true,
+  check: null,
   registrationId: "reg",
   decklist: null,
   revision: 0,
@@ -247,6 +255,36 @@ async function build() {
   await tap("Add sideboard card");
   type("Sideboard card 1 name", "Island");
 }
+
+test("legality refusals preserve the draft across policy and data changes", async () => {
+  mocks.clock.mockReturnValue(standardExpiry - 60000);
+  const current = { ...saved, deadline: standardExpiry + 60000 };
+  mocks.saved.mockReturnValue(current);
+  await build();
+  type("Sideboard card 1 name", "Badgermole Cub");
+  expect(document.body.textContent).toContain("is banned in Standard");
+  mocks.submit.mockRejectedValueOnce(
+    new ConvexError({
+      code: "DECKLIST_REFUSED",
+      status: "illegal",
+      rules: ["banned"],
+    }),
+  );
+  await tap("Submit decklist");
+  expect(document.body.textContent).toContain("Submission blocked");
+  mocks.clock.mockReturnValue(standardExpiry);
+  mocks.saved.mockReturnValue({ ...current, enforceDecklistLegality: false });
+  render();
+  expect(document.body.textContent).toContain("Card data has expired");
+  expect(document.body.textContent).toContain(
+    "submit this list for staff review",
+  );
+  expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+  await tap("Submit decklist");
+  expect(mocks.submit).toHaveBeenCalledTimes(2);
+  expect(mocks.submit.mock.calls[1]).toEqual(mocks.submit.mock.calls[0]);
+  expect(document.body.textContent).toContain("Saving…");
+});
 
 test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {
   await build();

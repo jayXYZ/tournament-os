@@ -19,7 +19,11 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { AttendanceControl, AttendanceSummary } from './attendance'
-import { DecklistReview, MissingDecklists } from './decklist-review'
+import {
+  DecklistReview,
+  FlaggedDecklists,
+  MissingDecklists,
+} from './decklist-review'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
@@ -368,6 +372,13 @@ export function RegistrationsView({
       {setup?.tournament.decklistRequired ? (
         <MissingDecklists
           tournament={setup.tournament}
+          inspect={setInspecting}
+        />
+      ) : null}
+      {setup?.tournament.decklistRequired ? (
+        <FlaggedDecklists
+          standardWindow={setup.standardWindow}
+          tournamentId={setup.tournament._id}
           inspect={setInspecting}
         />
       ) : null}

@@ -57,6 +57,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "isTestEvent",
   "autoPublishPairings",
   "decklistRequired",
+  "enforceDecklistLegality",
   "decklistDeadline",
   "registrationRequiresApproval",
   "entryFeeCents",

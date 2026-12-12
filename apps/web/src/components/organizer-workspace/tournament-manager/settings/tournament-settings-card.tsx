@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
+import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublishTournamentButton } from './publish-tournament-button'
 import { VisibilitySelect } from './visibility-select'
@@ -41,7 +42,9 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
   tournament,
+  standardWindow,
 }: {
+  standardWindow: { from: number; expires: number }
   tournament: Doc<'tournaments'>
 }) {
   const updateTournamentSetup = useMutation(
@@ -53,7 +56,9 @@ export function TournamentSettingsCard({
     playerCapacity: String(tournament.playerCapacity),
     startDateTime: toDatetimeLocalValue(tournament.startDate),
   })
-  const [format, setFormat] = useState<TournamentFormat>(tournament.format)
+  const [nextFormat, setFormat] = useState<TournamentFormat>()
+  const format = nextFormat ?? tournament.format
+  const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
   // organizer's deadline change survives an open settings form.
   const [collect, setCollect] = useState<boolean>()
@@ -93,7 +98,8 @@ export function TournamentSettingsCard({
         name: basics.name,
         startDate,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
-        format,
+        format: nextFormat,
+        enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
         decklistDeadline:
           !decklistRequired || deadline === undefined
@@ -103,6 +109,8 @@ export function TournamentSettingsCard({
               : null,
         registrationRequiresApproval,
       })
+      setFormat(undefined)
+      setEnforce(undefined)
       setCollect(undefined)
       setDeadline(undefined)
       toast.success('Tournament settings saved.')
@@ -183,6 +191,18 @@ export function TournamentSettingsCard({
               />
             </Field>
 
+            {decklistRequired ? (
+              <DecklistPolicyField
+                standardWindow={standardWindow}
+                submitUntil={new Date(
+                  (deadline ?? savedDeadline) || basics.startDateTime,
+                ).getTime()}
+                format={format}
+                checked={enforce ?? tournament.enforceDecklistLegality}
+                disabled={disabled}
+                onChange={setEnforce}
+              />
+            ) : null}
             {decklistRequired ? (
               <Field>
                 <FieldLabel htmlFor="settings-decklist-deadline">

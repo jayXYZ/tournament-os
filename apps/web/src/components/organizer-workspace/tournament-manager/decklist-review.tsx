@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useMutation, useQuery } from 'convex/react'
+import { Suspense, lazy, useEffect, useState } from 'react'
+import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName, useStableQuery } from '@paper-pairings/core'
@@ -7,7 +7,6 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { DecklistEditor } from '@/components/player-controller/decklist/decklist-editor'
 import {
   decklistExceptionText,
   decklistTag,
@@ -24,6 +23,13 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useClientClock } from '@/hooks/use-client-clock'
+
+// Load the local card index only when staff open a submitted list.
+const DecklistEditor = lazy(async () => ({
+  default: (
+    await import('@/components/player-controller/decklist/decklist-editor')
+  ).DecklistEditor,
+}))
 
 type RegistrationId = Id<'tournamentRegistrations'>
 
@@ -143,42 +149,61 @@ export function DecklistReview({
         {!data ? (
           <Spinner />
         ) : data.decklist ? (
-          <DecklistEditor
-            tournamentId={data.decklist.tournamentId}
-            staff={{ registrationId, editable: data.staffEditable }}
-            data={data}
-            onDirtyChange={setDirty}
-          >
-            {(editor, submitBar) => (
-              <>
-                {data.original ? (
-                  <details className="rounded-md border p-3">
-                    <summary className="cursor-pointer">
-                      Player submission before staff corrections
-                    </summary>
-                    <p>{data.original.deckName}</p>
-                    {(['maindeck', 'sideboard'] as const).map((board) => (
-                      <div key={board} className="mt-2">
-                        <p className="font-medium capitalize">{board}</p>
-                        {data.original?.[board].map((card) => (
-                          <p key={card.name}>
-                            {card.quantity} {card.name}
-                          </p>
-                        ))}
-                      </div>
-                    ))}
-                    {data.original.rawText ? (
-                      <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">
-                        {data.original.rawText}
-                      </pre>
-                    ) : null}
-                  </details>
-                ) : null}
-                {editor}
-                {submitBar}
-              </>
-            )}
-          </DecklistEditor>
+          <Suspense fallback={<Spinner />}>
+            <div className="text-sm">
+              Revision {data.decklist.verdict.revision} at save ·{' '}
+              {data.decklist.verdict.format} · {data.decklist.verdict.status} ·{' '}
+              {data.decklist.verdict.enforceDecklistLegality
+                ? 'enforced'
+                : 'manual review'}
+              {data.correctionReason && (
+                <p className="wrap-anywhere">
+                  Staff correction — {data.correctionReason}
+                </p>
+              )}
+            </div>
+            <DecklistEditor
+              tournamentId={data.decklist.tournamentId}
+              staff={{ registrationId, editable: data.staffEditable }}
+              data={data}
+              onDirtyChange={setDirty}
+            >
+              {(editor, submitBar) => (
+                <>
+                  {data.original ? (
+                    <details className="rounded-md border p-3">
+                      <summary className="cursor-pointer">
+                        Player submission before staff corrections
+                      </summary>
+                      <p>
+                        Revision {data.original.verdict.revision} at save ·{' '}
+                        {data.original.verdict.format} ·{' '}
+                        {data.original.verdict.status}
+                      </p>
+                      <p>{data.original.deckName}</p>
+                      {(['maindeck', 'sideboard'] as const).map((board) => (
+                        <div key={board} className="mt-2">
+                          <p className="font-medium capitalize">{board}</p>
+                          {data.original?.[board].map((card) => (
+                            <p key={card.name}>
+                              {card.quantity} {card.name}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                      {data.original.rawText ? (
+                        <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">
+                          {data.original.rawText}
+                        </pre>
+                      ) : null}
+                    </details>
+                  ) : null}
+                  {editor}
+                  {submitBar}
+                </>
+              )}
+            </DecklistEditor>
+          </Suspense>
         ) : (
           <>
             <p>
@@ -224,5 +249,68 @@ export function DecklistReview({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+export function FlaggedDecklists({
+  standardWindow,
+  tournamentId,
+  inspect,
+}: {
+  standardWindow: { from: number; expires: number }
+  tournamentId: Id<'tournaments'>
+  inspect: (id: RegistrationId) => void
+}) {
+  // Only change the pagination key at a server snapshot boundary. A
+  // per-minute key would continually discard the pages staff have loaded.
+  const clock = useClientClock()
+  const { from, expires } = standardWindow
+  const now = clock < from ? 0 : clock < expires ? from : expires
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.tournaments.decklists.listDecklistsForReview,
+    { tournamentId, now },
+    { initialNumItems: 8 },
+  )
+  // A page may contain only legal lists. Continue through empty pages too.
+  useEffect(() => {
+    if (status === 'CanLoadMore') loadMore(8)
+  }, [status, loadMore])
+  const complete = status === 'Exhausted'
+  if (complete && !results.length) return null
+  return (
+    <details className="rounded-lg border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">
+        Submitted lists needing review{' '}
+        {complete ? `(${results.length})` : '· Checking submissions…'}
+      </summary>
+      <p className="my-2 text-muted-foreground">
+        Current format checks include staff corrections. Previously accepted
+        lists stay on file.
+      </p>
+      <ul className="max-h-64 divide-y overflow-y-auto">
+        {[...results]
+          .sort(
+            (a, b) =>
+              Number(a.acceptedStatus === 'legal') -
+              Number(b.acceptedStatus === 'legal'),
+          )
+          .map((row) => (
+            <li
+              key={row.registrationId}
+              className="flex items-center justify-between gap-2 py-1"
+            >
+              {entryLabel(row.playerName, row.registrationId)} · Now{' '}
+              {row.status} · At save {row.acceptedStatus}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => inspect(row.registrationId)}
+              >
+                Review
+              </Button>
+            </li>
+          ))}
+      </ul>
+    </details>
   )
 }

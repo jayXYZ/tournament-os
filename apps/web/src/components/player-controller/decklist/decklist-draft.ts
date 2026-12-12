@@ -1,3 +1,4 @@
+import { MAX_BOARD_CARDS, boardsEqual } from '@paper-pairings/shared/decklist'
 // Pure state helpers for the decklist editor. The draft mirrors the
 // submitMyDecklist payload: two boards of { name, quantity } entries, unique
 // by name case-insensitively (the server merges duplicates the same way, so
@@ -8,6 +9,7 @@ export type DraftEntry = { name: string; quantity: number }
 export type BoardId = 'maindeck' | 'sideboard'
 
 export type DecklistDraft = {
+  rawText?: string
   deckName: string
   maindeck: Array<DraftEntry>
   sideboard: Array<DraftEntry>
@@ -16,7 +18,7 @@ export type DecklistDraft = {
 // UI ceiling per entry, far above any real deck's needs while keeping the
 // stepper and quantity-prefix parsing from producing absurd counts. The
 // server's own bounds are per-board, not per-entry (see model/decklists.ts).
-export const MAX_QUANTITY = 99
+export const MAX_QUANTITY = MAX_BOARD_CARDS
 
 export const otherBoard = (board: BoardId): BoardId =>
   board === 'maindeck' ? 'sideboard' : 'maindeck'
@@ -126,17 +128,7 @@ export function boardCount(entries: Array<DraftEntry>): number {
 export function draftsEqual(a: DecklistDraft, b: DecklistDraft): boolean {
   return (
     a.deckName.trim() === b.deckName.trim() &&
-    boardsEqual(a.maindeck, b.maindeck) &&
-    boardsEqual(a.sideboard, b.sideboard)
-  )
-}
-
-function boardsEqual(a: Array<DraftEntry>, b: Array<DraftEntry>): boolean {
-  return (
-    a.length === b.length &&
-    a.every(
-      (entry, index) =>
-        entry.name === b[index].name && entry.quantity === b[index].quantity,
-    )
+    a.rawText === b.rawText &&
+    boardsEqual(a, b)
   )
 }
