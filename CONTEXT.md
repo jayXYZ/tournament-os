@@ -38,9 +38,11 @@ of the division.
 
 **Tiebreakers**:
 Standings order is decided by, in order: Match Points, Opponents' Match-Win
-Percentage, Game-Win Percentage, Opponents' Game-Win Percentage. A remaining
-perfect tie is broken by a random value fixed per player for the tournament
-(derived from the tournament's seed), so recomputation never reorders it.
+Percentage, Game-Win Percentage, Opponents' Game-Win Percentage. Percentages
+compare as exact values, so the order a player met their opponents never
+changes their Opponents' percentages. A remaining perfect tie is broken by a
+random value fixed per player for the tournament (derived from the
+tournament's seed), so recomputation never reorders it.
 
 **Bye**:
 An awarded round with no opponent, counted as a match win at the Match

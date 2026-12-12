@@ -547,24 +547,17 @@ export function comparableFromStats(
   playerStats: PlayerStats,
   allStats: Map<Id<"tournamentRegistrations">, PlayerStats>,
 ): StandingComparable {
-  const opponentMatchWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedMatchWinPct(allStats.get(opponentId))),
-    ),
-  );
-  const opponentGameWinPct = averageOrFloor(
-    playerStats.opponentIds.map((opponentId) =>
-      Math.max(0.33, feedGameWinPct(allStats.get(opponentId))),
-    ),
+  const opponents = playerStats.opponentIds.map((opponentId) =>
+    allStats.get(opponentId),
   );
 
   return {
     matchPoints: playerStats.matchPoints,
-    opponentMatchWinPct,
+    opponentMatchWinPct: flooredMean(opponents.map(feedMatchWinPct)),
     // MTR Appendix C floors game-win percentage at 0.33 in its definition,
     // so the floor applies to a player's own tiebreaker, not just opponents'.
-    gameWinPct: Math.max(0.33, ownGameWinPct(playerStats)),
-    opponentGameWinPct,
+    gameWinPct: flooredMean([ownGameWinPct(playerStats)]),
+    opponentGameWinPct: flooredMean(opponents.map(feedGameWinPct)),
     tiebreakRandom: playerStats.tiebreakRandom,
     tiebreakId: playerStats.registration._id,
   };
@@ -577,52 +570,126 @@ export function comparableFromStats(
 // into an opponent's OMW%/OGW% excludes them — an opponent-less round says
 // nothing about the strength anyone actually faced. Own match-win percentage
 // has no own variant because it never ranks the player directly.
+//
+// Each percentage stays an exact integer fraction until flooredMean rounds the
+// result once. Averaging per-opponent doubles made OMW%/OGW% depend on the
+// order the opponents were met in: the same opponents' records summed in a
+// different order could land one bit apart, and that bit ranked the players
+// instead of the next tiebreaker (CONTEXT.md "Tiebreakers").
 
-function feedMatchWinPct(stats: PlayerStats | undefined) {
+type Fraction = { numerator: number; denominator: number };
+
+const ZERO: Fraction = { numerator: 0, denominator: 1 };
+// MTR Appendix C's 0.33 floor, exactly — not the nearest double.
+const PERCENTAGE_FLOOR: Fraction = { numerator: 33, denominator: 100 };
+
+function feedMatchWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const matches =
     stats.matchWins + stats.matchLosses + stats.matchDraws - stats.byeCount;
   if (matches <= 0) {
-    return 0;
+    return ZERO;
   }
   // Every bye awarded exactly a match win's points, so subtracting them
   // leaves the points earned in played rounds.
   const matchPoints = stats.matchPoints - MATCH_WIN_POINTS * stats.byeCount;
-  return matchPoints / (3 * matches);
+  return { numerator: matchPoints, denominator: 3 * matches };
 }
 
-function ownGameWinPct(stats: PlayerStats | undefined) {
-  if (!stats) {
-    return 0;
-  }
+function ownGameWinPct(stats: PlayerStats): Fraction {
   const games = stats.gameWins + stats.gameLosses + stats.gameDraws;
   if (games === 0) {
-    return 0;
+    return ZERO;
   }
-  return (3 * stats.gameWins + stats.gameDraws) / (3 * games);
+  return {
+    numerator: 3 * stats.gameWins + stats.gameDraws,
+    denominator: 3 * games,
+  };
 }
 
-function feedGameWinPct(stats: PlayerStats | undefined) {
+function feedGameWinPct(stats: PlayerStats | undefined): Fraction {
   if (!stats) {
-    return 0;
+    return ZERO;
   }
   const games =
     stats.gameWins + stats.gameLosses + stats.gameDraws - stats.byeGameWins;
   if (games <= 0) {
-    return 0;
+    return ZERO;
   }
   const gamePoints = 3 * (stats.gameWins - stats.byeGameWins) + stats.gameDraws;
-  return gamePoints / (3 * games);
+  return { numerator: gamePoints, denominator: 3 * games };
 }
 
+// The mean of the values, each floored at 0.33 first, computed exactly and
+// rounded once to the nearest double. Equal exact means therefore always come
+// out as the same double, whatever order the values arrive in, and correct
+// rounding is monotone, so a strictly larger mean never comes out smaller.
+// That makes plain number comparison in compareStandingRows the exact policy:
+// standings, the cuts that walk them in rank order, and pairing — which reads
+// the stored values back — all share one transitive order. (Two different
+// means closer together than a double can resolve would compare equal and fall
+// to the next tiebreaker; with a tournament's denominators they are always
+// further apart than that.)
+//
 // A player with only byes has no opponents to average; MTR's per-opponent
 // floor makes 0.33 the lowest achievable value, so it is also the default —
 // returning 0 would rank a bye below every real win.
-function averageOrFloor(values: number[]) {
+function flooredMean(values: Fraction[]) {
   if (values.length === 0) {
-    return 0.33;
+    return fractionToNumber(
+      BigInt(PERCENTAGE_FLOOR.numerator),
+      BigInt(PERCENTAGE_FLOOR.denominator),
+    );
   }
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  let numerator = 0n;
+  let denominator = 1n;
+  for (const value of values) {
+    const floored =
+      value.numerator * PERCENTAGE_FLOOR.denominator <
+      PERCENTAGE_FLOOR.numerator * value.denominator
+        ? PERCENTAGE_FLOOR
+        : value;
+    const valueNumerator = BigInt(floored.numerator);
+    const valueDenominator = BigInt(floored.denominator);
+    numerator = numerator * valueDenominator + valueNumerator * denominator;
+    denominator *= valueDenominator;
+    const divisor = greatestCommonDivisor(numerator, denominator);
+    numerator /= divisor;
+    denominator /= divisor;
+  }
+  return fractionToNumber(numerator, denominator * BigInt(values.length));
+}
+
+function greatestCommonDivisor(left: bigint, right: bigint) {
+  let a = left;
+  let b = right;
+  while (b !== 0n) {
+    [a, b] = [b, a % b];
+  }
+  return a === 0n ? 1n : a;
+}
+
+// The double nearest numerator / denominator (ties to even) for a
+// non-negative numerator and positive denominator. The integer quotient is
+// taken to at least 55 significant bits with any nonzero remainder folded
+// into its lowest bit (a sticky bit), so the BigInt-to-Number conversion —
+// itself correctly rounded — rounds exactly as the true quotient would. The
+// power-of-two scaling after it is exact for every percentage, all of which
+// sit in [0, 1].
+function fractionToNumber(numerator: bigint, denominator: bigint) {
+  if (numerator === 0n) {
+    return 0;
+  }
+  const shift = Math.max(
+    0,
+    55 - (numerator.toString(2).length - denominator.toString(2).length),
+  );
+  const scaled = numerator << BigInt(shift);
+  let quotient = scaled / denominator;
+  if (quotient * denominator !== scaled) {
+    quotient |= 1n;
+  }
+  return Number(quotient) / 2 ** shift;
 }
