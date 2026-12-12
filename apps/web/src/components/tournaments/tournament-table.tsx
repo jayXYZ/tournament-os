@@ -28,7 +28,9 @@ import type {
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
 
+import type { EventPaging } from './event-paging'
 import { formatConventionDateRange } from '@/components/conventions/convention-display'
+import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { SectionHeader } from '@/components/shared/section-header'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
@@ -48,9 +50,6 @@ import { cn } from '@/lib/utils'
 
 export type TournamentTableVariant = 'public' | 'registered' | 'manage'
 
-// The columns the table reads from a tournament. Narrower than the document
-// so the manage list can arrive projected (listForOrganization sends only
-// these) while the other lists still pass whole documents.
 export type TournamentTableTournament = Pick<
   Doc<'tournaments'>,
   | '_id'
@@ -68,7 +67,7 @@ export type TournamentTableItem = {
   key: string
   organizationName?: string | null
   registeredCount?: number
-  registration?: Doc<'tournamentRegistrations'>
+  registration?: Pick<Doc<'tournamentRegistrations'>, 'entryStatus'>
   tournament: TournamentTableTournament
 }
 
@@ -79,7 +78,17 @@ export type TournamentTableConvention = {
   key: string
   organizationName?: string | null
   registeredCount?: number
-  convention: Doc<'conventions'>
+  convention: Pick<
+    Doc<'conventions'>,
+    | '_id'
+    | 'name'
+    | 'publicCode'
+    | 'lifecycle'
+    | 'startDate'
+    | 'endDate'
+    | 'playerCapacity'
+    | 'isTestEvent'
+  >
 }
 
 type TournamentRow = { kind: 'tournament' } & TournamentTableItem
@@ -96,12 +105,12 @@ export function TournamentTable({
   title = sectionTitle[variant],
   search,
   onSearchChange,
-  hasItemsBeyondStatusFilter = false,
+  paging,
+  publicView,
   hasUnloadedItems = false,
 }: {
   items: Array<TournamentTableItem> | undefined
-  // When present, the table groups events under their conventions. Pass it
-  // only once loaded so the grouping never flashes in after the flat list.
+  // A child is listed on its own until its parent is in the result set.
   conventions?: Array<TournamentTableConvention>
   variant: TournamentTableVariant
   // Heads the table's section where the page does not already name it;
@@ -113,11 +122,10 @@ export function TournamentTable({
   // state itself.
   search?: TournamentTableSearchParams
   onSearchChange?: (next: TournamentTableSearchParams) => void
-  // Set when the server narrowed `items` to the lifecycles the Status chip
-  // admits and left events out. An empty list then still renders the table
-  // and its toolbar — the chip is how those events are reached — rather
-  // than the no-tournaments state.
-  hasItemsBeyondStatusFilter?: boolean
+  // Server-paged searches keep the toolbar mounted across empty and
+  // loading windows, including while a debounced search has focus.
+  paging?: EventPaging
+  publicView?: 'upcoming' | 'open'
   // Set while `items` is the loaded prefix of a paginated list with pages
   // still to come. The toolbar filters on the client, so it is withheld
   // until the list is whole rather than report "no matches" over rows not
@@ -129,8 +137,8 @@ export function TournamentTable({
   const navigate = useNavigate()
   const grouped = conventions !== undefined
   const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped),
-    [variant, grouped],
+    () => buildTournamentColumns(variant, grouped, publicView),
+    [variant, grouped, publicView],
   )
   const rows = React.useMemo(
     () => (items ? buildRows(items, conventions ?? [], variant) : undefined),
@@ -152,14 +160,44 @@ export function TournamentTable({
     )
   }
 
-  if (rows.length === 0 && !hasItemsBeyondStatusFilter) {
+  if (rows.length === 0 && !paging) {
     return <TournamentTableEmpty variant={variant} title={title} />
   }
 
   const isManage = variant === 'manage'
+  const partial = paging && paging.status !== 'Exhausted'
+  function emptyMessage() {
+    if (paging?.status === 'LoadingFirstPage') return 'Searching events…'
+    if (partial) return 'No matches in the pages loaded so far.'
+    if (
+      isManage &&
+      !search?.status &&
+      columnFilters.every((filter) => filter.id === 'status')
+    ) {
+      return 'No active events. Clear Status to see completed and cancelled events.'
+    }
+    if (!columnFilters.length) {
+      if (isManage) return 'No tournaments or conventions yet.'
+      if (variant === 'registered')
+        return 'You are not registered for any ongoing or upcoming events.'
+      return publicView === 'open'
+        ? 'No events are open for registration right now.'
+        : 'No upcoming events.'
+    }
+    return grouped
+      ? 'No events match these filters.'
+      : 'No tournaments match these filters.'
+  }
   return (
     <TournamentSection title={title} description={populatedCopy[variant]}>
+      {partial && rows.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Only loaded events are sorted. More events may appear between these
+          dates.
+        </p>
+      ) : null}
       <DataTable
+        manualPagination={!!paging}
         columns={columns}
         data={rows}
         getRowId={(row) => row.key}
@@ -167,11 +205,7 @@ export function TournamentTable({
           row.kind === 'convention' ? row.events : undefined
         }
         className={isManage ? 'min-w-[760px]' : 'min-w-[900px]'}
-        noResultsLabel={
-          grouped
-            ? 'No events match these filters.'
-            : 'No tournaments match these filters.'
-        }
+        noResultsLabel={emptyMessage()}
         initialColumnFilters={columnFilters}
         columnFilters={
           hasUnloadedItems
@@ -214,7 +248,14 @@ export function TournamentTable({
             filters.push({
               id: 'status',
               label: 'Status',
-              options: tournamentLifecycleFilterOptions,
+              options:
+                variant === 'registered'
+                  ? tournamentLifecycleFilterOptions.filter(
+                      (option) =>
+                        option.value === 'registration' ||
+                        option.value === 'in_progress',
+                    )
+                  : tournamentLifecycleFilterOptions,
               column: table.getColumn('status'),
             })
           }
@@ -244,6 +285,18 @@ export function TournamentTable({
           )
         }}
       />
+      {paging ? (
+        <LoadMoreButton
+          status={paging.status}
+          onLoadMore={paging.loadMore}
+          label={
+            variant === 'registered'
+              ? 'Load more tournaments'
+              : 'Load more events'
+          }
+          loadingLabel="Loading more events…"
+        />
+      ) : null}
     </TournamentSection>
   )
 }
@@ -252,9 +305,7 @@ export function TournamentTable({
 // fresh literal on every render it spends without its toolbar.
 const noColumnFilters: ColumnFiltersState = []
 
-// The Format chip offers every tournament format. A convention row's own
-// format is "convention" and never matches, but the table filters from leaf
-// rows so a convention stays listed while any of its events match.
+// A convention has no format. Format searches return matching tournaments.
 const formatFilterOptions: Array<DataTableFilterOption> = tournamentFormats.map(
   (format) => ({
     value: format,
@@ -263,11 +314,7 @@ const formatFilterOptions: Array<DataTableFilterOption> = tournamentFormats.map(
 )
 
 // Conventions and standalone tournaments share the top level, merged in the
-// order their servers chose: the manage list arrives newest start first and
-// is capped per lifecycle on that assumption, so an organization with a long
-// history sees its current events on page one; the public and registered
-// lists arrive soonest first. Each convention's children keep their arrival
-// order.
+// order the table presents across all loaded pages and lifecycles.
 function buildRows(
   items: Array<TournamentTableItem>,
   conventions: Array<TournamentTableConvention>,
@@ -292,6 +339,11 @@ function buildRows(
     }
   }
   const direction = variant === 'manage' ? -1 : 1
+  for (const parent of parents.values()) {
+    parent.events.sort(
+      (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
+    )
+  }
   return [...parents.values(), ...standalone].sort(
     (left, right) => direction * (rowStartDate(left) - rowStartDate(right)),
   )
@@ -320,7 +372,7 @@ const loadingCopy: Record<TournamentTableVariant, string> = {
 }
 
 const populatedCopy: Record<TournamentTableVariant, string> = {
-  public: 'Upcoming events published by tournament organizers.',
+  public: 'Public events published by tournament organizers.',
   registered: 'Ongoing and upcoming events you are registered for.',
   manage: "Your organization's tournaments and conventions.",
 }
@@ -342,11 +394,7 @@ function TournamentSection({
   )
 }
 
-// Copy for an empty public or manage list. The manage list holds every
-// lifecycle, and is empty only when the organization has no tournaments in
-// any of them and no conventions (an empty Status selection keeps the table
-// instead, see hasItemsBeyondStatusFilter), so it must not read as merely
-// "nothing upcoming".
+// Unpaged lists alone use a standalone empty state.
 const emptyCopy: Record<
   Exclude<TournamentTableVariant, 'registered'>,
   { title: string; description: string }
@@ -402,6 +450,7 @@ function TournamentTableEmpty({
 function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
+  publicView?: 'upcoming' | 'open',
 ): Array<ColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
 
@@ -512,15 +561,24 @@ function buildTournamentColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Status" />
       ),
-      cell: ({ row }) => (
-        <TournamentLifecycleBadge
-          lifecycle={
-            row.original.kind === 'convention'
-              ? row.original.convention.lifecycle
-              : row.original.tournament.lifecycle
-          }
-        />
-      ),
+      cell: ({ row }) =>
+        publicView ? (
+          <Badge variant="outline">
+            {publicView === 'upcoming'
+              ? 'Upcoming'
+              : row.original.kind === 'convention'
+                ? 'Badges on sale'
+                : 'Open for registration'}
+          </Badge>
+        ) : (
+          <TournamentLifecycleBadge
+            lifecycle={
+              row.original.kind === 'convention'
+                ? row.original.convention.lifecycle
+                : row.original.tournament.lifecycle
+            }
+          />
+        ),
     },
     {
       id: 'actions',
@@ -587,7 +645,7 @@ function ConventionNameCell({ row }: { row: Row<TournamentTableRow> }) {
         {expanded ? <ChevronDown /> : <ChevronRight />}
       </Button>
       <p className="font-medium text-foreground">{convention.name}</p>
-      <span className="text-muted-foreground">{count}</span>
+      <span className="text-muted-foreground">{count} loaded</span>
       {convention.isTestEvent ? <Badge variant="outline">Test</Badge> : null}
     </div>
   )

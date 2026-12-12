@@ -23,8 +23,8 @@ const modules = import.meta.glob("./**/*.ts");
 // The one constructor every suite goes through: the app schema plus each
 // mounted component (currently only the rate limiter), so no suite can forget
 // a component and fail at its first rate-limited mutation.
-export function createConvexTest() {
-  const t = convexTest(schema, modules);
+export function createConvexTest(transactionLimits = false) {
+  const t = convexTest({ schema, modules, transactionLimits });
   rateLimiterTest.register(t);
   return t;
 }

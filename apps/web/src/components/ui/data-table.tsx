@@ -109,6 +109,8 @@ interface DataTableProps<TData, TValue> {
   data: Array<TData>
   className?: string
   size?: React.ComponentProps<typeof Table>['size']
+  // Server-paged lists use one Load more control for the whole list.
+  manualPagination?: boolean
   pageSize?: number
   pageSizeOptions?: Array<number>
   noResultsLabel?: React.ReactNode
@@ -136,6 +138,7 @@ export function DataTable<TData, TValue>({
   data,
   className,
   size,
+  manualPagination = false,
   pageSize = 25,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   noResultsLabel = 'No results.',
@@ -181,6 +184,7 @@ export function DataTable<TData, TValue>({
     getRowId,
     getSubRows,
     filterFromLeafRows: true,
+    manualPagination,
     autoResetPageIndex: false,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -226,6 +230,7 @@ export function DataTable<TData, TValue>({
   // too: pagination slices the flattened expanded rows, so a handful of parents
   // with many children can still overflow a page.
   const showFooter =
+    !manualPagination &&
     table.getCoreRowModel().flatRows.length > pageSizeOptions[0]
 
   return (

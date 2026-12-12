@@ -23,7 +23,11 @@ import {
   requireTicketTypeCapacityAvailable,
   requireTicketTypeOnSale,
 } from "./ticketTypes";
-import { cleanName, isPubliclyViewable, validStartDate } from "./tournaments";
+import {
+  cleanListingName,
+  isPubliclyViewable,
+  validStartDate,
+} from "./tournaments";
 
 // The convention entity module (CONTEXT.md "Convention"): a first-class
 // umbrella event that holds child tournaments and sells its own
@@ -191,7 +195,7 @@ export async function createConvention(
   const publicCode = await mintUniquePublicCode(ctx, "conventions");
   const { startDate, endDate } = validDateRange(args.startDate, args.endDate);
   const conventionId = await ctx.db.insert("conventions", {
-    name: cleanName(args.name, "Convention name"),
+    name: cleanListingName(args.name, "Convention name"),
     publicCode,
     organizationId: args.organizationId,
     createdBy: user._id,
@@ -202,6 +206,7 @@ export async function createConvention(
     playerCapacity: validConventionCapacity(args.playerCapacity),
     isTestEvent: args.isTestEvent,
     badgeRequiredForChildEvents: false,
+    availableTicketWindows: [],
     confirmedRegistrationCount: 0,
     updatedAt: now,
   });

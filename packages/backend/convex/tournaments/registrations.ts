@@ -10,10 +10,13 @@ import {
 } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import { userError } from "../model/errors";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  playerPage,
+  playerSearch,
+  playerTournaments,
+} from "../model/discovery";
 import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
-import { participantForUser } from "../model/participants";
 import { isPaidEvent } from "../model/payments";
 import {
   entryReviewActions,
@@ -231,87 +234,9 @@ export const getMyRegistration = query({
 });
 
 export const listMyTournaments = query({
-  args: {},
-  handler: async (ctx) => {
-    const user = await currentUserOrNull(ctx);
-    if (!user) {
-      return [];
-    }
-
-    // Every confirmed seat, whatever its participation status: a player who
-    // was dropped, eliminated, or disqualified mid-event still holds their
-    // seat and the player controller still admits them (its gate is
-    // entryStatus === "confirmed"), so this listing must keep the event
-    // discoverable while it runs. Filtering to active here would leave a cut
-    // player with no route back to their standings and match history.
-    //
-    // Pending and waitlisted applications are included too: an open
-    // application is the only pointer the player holds to an event that has
-    // not admitted them yet, so it must stay findable while it awaits
-    // review. Rejected and cancelled rows stay out — neither is a live
-    // entry.
-    //
-    // Ordered by start date descending rather than by participation status:
-    // the status index groups every "active" row (which completed events keep
-    // forever) ahead of the "eliminated"/"dropped" ones, so a player with a
-    // long history would spend the whole take on finished events and never
-    // reach the running one they were cut from. Live and upcoming events have
-    // the newest start dates, so they lead here.
-    const participant = await participantForUser(ctx, user._id);
-    if (!participant) {
-      return [];
-    }
-    const registrations = (
-      await Promise.all(
-        (["confirmed", "pending", "waitlisted"] as const).map((entryStatus) =>
-          ctx.db
-            .query("tournamentRegistrations")
-            .withIndex(
-              "by_participantId_and_entryStatus_and_tournamentStartDate",
-              (q) =>
-                q
-                  .eq("participantId", participant._id)
-                  .eq("entryStatus", entryStatus),
-            )
-            .order("desc")
-            .take(100),
-        ),
-      )
-    ).flat();
-
-    const joined = await mapAsyncInBatches(
-      registrations,
-      DATABASE_IO_BATCH_SIZE,
-      async (registration) => {
-        const tournament = await ctx.db.get(registration.tournamentId);
-        if (
-          !tournament ||
-          (tournament.lifecycle !== "registration" &&
-            tournament.lifecycle !== "in_progress")
-        ) {
-          return null;
-        }
-        const organization = await ctx.db.get(tournament.organizationId);
-        return {
-          registration,
-          tournament,
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        };
-      },
-    );
-    const rows = [];
-    for (const row of joined) {
-      if (row !== null) {
-        rows.push(row);
-      }
-    }
-
-    rows.sort(
-      (left, right) => left.tournament.startDate - right.tournament.startDate,
-    );
-    return rows;
-  },
+  args: playerSearch.fields,
+  returns: playerPage,
+  handler: playerTournaments,
 });
 
 // Every registration workflow record, newest first — or, under a filter,

@@ -433,9 +433,9 @@ test("registerSelf files a pending application when the tournament requires appr
     { tournamentId },
   );
   expect(myRegistration).toMatchObject({ entryStatus: "pending" });
-  const listed = await player.query(
+  const { page: listed } = await player.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
   expect(listed).toHaveLength(1);
   expect(listed[0].registration._id).toBe(registrationId);

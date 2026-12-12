@@ -14,6 +14,7 @@ import {
 } from "./model/access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./model/batching";
 import { userError } from "./model/errors";
+import { cleanListingName } from "./model/tournaments";
 import { ensureCurrentUser, userByEmail } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
@@ -130,10 +131,7 @@ export const createOrganizerOrganization = mutation({
   args: { name: v.string() },
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createOrganization");
-    const name = args.name.trim();
-    if (name.length < 2) {
-      throw userError("Organization name must be at least 2 characters");
-    }
+    const name = cleanListingName(args.name, "Organization name");
 
     const user = await ensureCurrentUser(ctx);
     const now = Date.now();
@@ -300,10 +298,7 @@ export const updateProfile = mutation({
     name: v.string(),
   },
   handler: async (ctx, args) => {
-    const name = args.name.trim();
-    if (name.length < 2) {
-      throw userError("Organization name must be at least 2 characters");
-    }
+    const name = cleanListingName(args.name, "Organization name");
 
     await requireProfilePermission(ctx, args.organizationId);
 

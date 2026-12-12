@@ -10,7 +10,14 @@ import {
 } from "../_generated/server";
 import { requireActiveMembership } from "../model/access";
 import { logConventionAuditEvent } from "../model/auditLog";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  conventionSearch,
+  publicWindow,
+  publicConventionPage,
+  conventionPage,
+  publicConventions,
+  organizationConventions,
+} from "../model/discovery";
 import {
   canViewConvention,
   createConvention as createConventionModel,
@@ -29,9 +36,12 @@ import {
   listTicketTypes,
   validTicketTypeInputs,
 } from "../model/ticketTypes";
-import { cleanName, validDetailsMarkdown } from "../model/tournaments";
+import { cleanListingName, validDetailsMarkdown } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentVisibilityValidator } from "../validators";
+import {
+  conventionLifecycleValidator,
+  tournamentVisibilityValidator,
+} from "../validators";
 
 // The convention lifecycle surface, mirroring tournaments/lifecycle.ts:
 // thin adapters over model/conventions.ts. A convention has no rounds and
@@ -63,56 +73,22 @@ export const createConvention = mutation({
   },
 });
 
-export const listForOrganization = query({
-  args: { organizationId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    await requireActiveMembership(ctx, args.organizationId);
-
-    // Every state, newest start first.
-    const rows = await ctx.db
-      .query("conventions")
-      .withIndex("by_organizationId_and_startDate", (q) =>
-        q.eq("organizationId", args.organizationId),
-      )
-      .order("desc")
-      .take(100);
-    return rows.map((convention) => ({
-      ...convention,
-      registeredCount: convention.confirmedRegistrationCount,
-    }));
-  },
+export const listPublic = query({
+  args: { ...conventionSearch.fields, ...publicWindow },
+  returns: publicConventionPage,
+  handler: publicConventions,
 });
 
-// `now` is the client's clock (see the web app's useClientClock): a query
-// is not rerun merely because time advances, so reading Date.now() here
-// would leave a started event in the list until an unrelated write
-// re-executed it. Clients round it coarsely so they share a cache entry.
-export const listUpcomingPublic = query({
-  args: { now: v.number() },
+export const listForOrganization = query({
+  args: {
+    ...conventionSearch.fields,
+    organizationId: v.id("organizations"),
+    lifecycle: v.optional(conventionLifecycleValidator),
+  },
+  returns: conventionPage,
   handler: async (ctx, args) => {
-    const conventions = await ctx.db
-      .query("conventions")
-      .withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", args.now),
-      )
-      .order("asc")
-      .take(100);
-
-    return await mapAsyncInBatches(
-      conventions,
-      DATABASE_IO_BATCH_SIZE,
-      async (convention) => {
-        const organization = await ctx.db.get(convention.organizationId);
-        return {
-          ...convention,
-          organizationName: organization?.name ?? null,
-          registeredCount: convention.confirmedRegistrationCount,
-        };
-      },
-    );
+    await requireActiveMembership(ctx, args.organizationId);
+    return await organizationConventions(ctx, args);
   },
 });
 
@@ -142,8 +118,12 @@ export const getPublicConvention = query({
     }
 
     const organization = await ctx.db.get(convention.organizationId);
+    // Ticket availability is returned by listPublicTicketTypes. Keep the
+    // discovery projection out of the public convention document.
+    const { availableTicketWindows: _windows, ...publicConvention } =
+      convention;
     return {
-      convention,
+      convention: publicConvention,
       organizationName: organization?.name ?? null,
       registeredCount: convention.confirmedRegistrationCount,
     };
@@ -191,7 +171,7 @@ export const updateConventionSetup = mutation({
     const now = Date.now();
     const patch: Partial<Doc<"conventions">> = { updatedAt: now };
     if (args.name !== undefined) {
-      patch.name = cleanName(args.name, "Convention name");
+      patch.name = cleanListingName(args.name, "Convention name");
     }
     if (args.startDate !== undefined || args.endDate !== undefined) {
       // The pair validates together so a one-ended edit cannot invert the

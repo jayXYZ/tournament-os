@@ -594,6 +594,7 @@ test("payout sweeps and retries reject an owner pair naming both entities", asyn
       playerCapacity: 10,
       isTestEvent: false,
       badgeRequiredForChildEvents: false,
+      availableTicketWindows: [],
       confirmedRegistrationCount: 0,
       updatedAt: Date.now(),
     });

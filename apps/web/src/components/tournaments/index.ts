@@ -29,7 +29,8 @@ export type {
 export { TournamentTable } from './tournament-table'
 export {
   parseTournamentTableSearch,
-  searchAdmitsEndedEvents,
+  parsePublicScheduleSearch,
+  eventFilters,
 } from './tournament-table-search'
 export type { TournamentTableSearchParams } from './tournament-table-search'
 export type {

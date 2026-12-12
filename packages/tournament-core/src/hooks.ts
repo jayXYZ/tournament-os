@@ -1,4 +1,11 @@
-import { useMutation, useQuery } from "convex/react";
+import { useEffect, useState } from "react";
+import {
+  useMutation,
+  useQuery,
+  usePaginatedQuery,
+  type PaginatedQueryReference,
+  type PaginatedQueryArgs,
+} from "convex/react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -51,10 +58,70 @@ export function useMyRegistration(tournamentId: Id<"tournaments"> | null) {
   );
 }
 
-export function useMyTournaments() {
-  return useQuery(
+// A substring, multi-format, or joined filter may miss an entire page.
+// Look ahead through sparse windows, but bound automatic subscriptions
+// even for a search that never matches. The cursor remains available.
+const EVENT_PAGE_SIZE = 25;
+const EMPTY_PAGE_LOOKAHEAD = 5;
+
+export function useEventPages<Query extends PaginatedQueryReference>(
+  query: Query,
+  args: PaginatedQueryArgs<Query> | "skip",
+) {
+  const { results, status, loadMore } = usePaginatedQuery(query, args, {
+    initialNumItems: EVENT_PAGE_SIZE,
+  });
+  const key = JSON.stringify(args);
+  const [lookahead, setLookahead] = useState({
+    key,
+    before: 0,
+    remaining: EMPTY_PAGE_LOOKAHEAD,
+  });
+  if (lookahead.key !== key) {
+    setLookahead({ key, before: 0, remaining: EMPTY_PAGE_LOOKAHEAD });
+  }
+  // Convex concatenates windows. After an explicit click, look past
+  // empty windows even when earlier pages already had matches.
+  const seeking =
+    results.length === lookahead.before &&
+    status === "CanLoadMore" &&
+    lookahead.remaining > 0;
+  useEffect(() => {
+    if (seeking) {
+      setLookahead((current) => ({
+        ...current,
+        remaining: current.remaining - 1,
+      }));
+      loadMore(EVENT_PAGE_SIZE);
+    }
+  }, [key, seeking, loadMore]);
+  return {
+    results,
+    status:
+      seeking || status === "LoadingMore"
+        ? results.length === 0
+          ? ("LoadingFirstPage" as const)
+          : ("LoadingMore" as const)
+        : status,
+    loadMore: () => {
+      setLookahead({
+        key,
+        before: results.length,
+        remaining: EMPTY_PAGE_LOOKAHEAD,
+      });
+      loadMore(EVENT_PAGE_SIZE);
+    },
+  };
+}
+
+export function useMyTournaments(
+  filters: PaginatedQueryArgs<
+    typeof api.tournaments.registrations.listMyTournaments
+  > = {},
+) {
+  return useEventPages(
     api.tournaments.registrations.listMyTournaments,
-    useAuthedQueryArgs({}),
+    useAuthedQueryArgs(filters),
   );
 }
 

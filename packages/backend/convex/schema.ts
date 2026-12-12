@@ -388,6 +388,15 @@ export default defineSchema({
     // Admission gate only: cancelling a badge never revokes child
     // registrations already made, and organizer verbs bypass it.
     badgeRequiredForChildEvents: v.boolean(),
+    // One window per pass with remaining capacity (at most 64). Discovery
+    // never has to read ticket descriptions or included-event lists.
+    availableTicketWindows: v.array(
+      v.object({
+        ticketTypeId: v.id("conventionTicketTypes"),
+        saleStartDate: v.optional(v.number()),
+        saleEndDate: v.optional(v.number()),
+      }),
+    ),
     // No fee here: badge pricing lives on conventionTicketTypes rows
     // (ADR 0004) — a convention is paid exactly when it holds a paid type.
     // Cancellation refund cutoff, at or before startDate. Unlike the
@@ -404,6 +413,16 @@ export default defineSchema({
     .index("by_publicCode", ["publicCode"])
     .index("by_visibility_and_lifecycle_and_startDate", [
       "visibility",
+      "lifecycle",
+      "startDate",
+    ])
+    .index("by_visibility_and_lifecycle_and_endDate", [
+      "visibility",
+      "lifecycle",
+      "endDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_startDate", [
+      "organizationId",
       "lifecycle",
       "startDate",
     ])
@@ -597,6 +616,18 @@ export default defineSchema({
       "lifecycle",
       "startDate",
     ])
+    .index("by_visibility_and_lifecycle_and_format_and_startDate", [
+      "visibility",
+      "lifecycle",
+      "format",
+      "startDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_format_and_startDate", [
+      "organizationId",
+      "lifecycle",
+      "format",
+      "startDate",
+    ])
     // A convention's child events, schedule-ordered. Rows without a
     // conventionId never appear when querying a concrete convention.
     .index("by_conventionId_and_startDate", ["conventionId", "startDate"]),
@@ -660,6 +691,9 @@ export default defineSchema({
     // Denormalized from the tournament so a player's history can be indexed
     // and paginated newest-first without joining every registration first.
     tournamentStartDate: v.number(),
+    // Terminal events leave the player's discovery index in batches. Until
+    // then listMyTournaments also checks the authoritative lifecycle.
+    tournamentEnded: v.optional(v.literal(true)),
     entryStatus: tournamentEntryStatusValidator,
     // Present only for confirmed entries. Mutations centralize transitions so
     // non-confirmed entries never carry a competitive state.
@@ -770,6 +804,15 @@ export default defineSchema({
       "tournamentId",
       "entryStatus",
       "awaitingReview",
+    ])
+    .index("by_tournamentId_and_tournamentEnded", [
+      "tournamentId",
+      "tournamentEnded",
+    ])
+    .index("by_participantId_and_tournamentEnded_and_tournamentStartDate", [
+      "participantId",
+      "tournamentEnded",
+      "tournamentStartDate",
     ])
     .index("by_participantId_and_entryStatus_and_tournamentStartDate", [
       "participantId",

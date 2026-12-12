@@ -12,6 +12,7 @@ export {
   useMyRefundFlag,
   useMyRegistration,
   useMyTournaments,
+  useEventPages,
   useRegisterSelf,
   useReportResult,
 } from "./hooks";

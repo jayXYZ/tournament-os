@@ -16,10 +16,7 @@ import { Building2, CalendarDays, LogIn, Ticket, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
-import type {
-  Doc,
-  Id,
-} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { formatConventionDateRange } from '@/components/conventions/convention-display'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
@@ -55,7 +52,9 @@ import { formatCents } from '@/lib/money'
 
 const EVENTS_PAGE_SIZE = 50
 
-type Convention = Doc<'conventions'>
+type Convention = NonNullable<
+  FunctionReturnType<typeof api.conventions.lifecycle.getPublicConvention>
+>['convention']
 
 export function ConventionPublicPage({ publicCode }: { publicCode: string }) {
   return (

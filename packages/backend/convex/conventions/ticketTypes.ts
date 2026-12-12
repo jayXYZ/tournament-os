@@ -24,6 +24,7 @@ import {
   requireTicketTypeDeletable,
   requireTicketTypePriceEditable,
   ticketTypeHasOrders,
+  syncTicketWindow,
   validIncludedTournamentIds,
   validTicketTypeInputs,
   type TicketTypeInputs,
@@ -175,7 +176,7 @@ export const createTicketType = mutation({
       await requireCanChargeForTickets(ctx, convention);
     }
     const now = Date.now();
-    return await ctx.db.insert("conventionTicketTypes", {
+    const ticketTypeId = await ctx.db.insert("conventionTicketTypes", {
       conventionId: args.conventionId,
       name: inputs.name,
       description: inputs.description,
@@ -193,6 +194,8 @@ export const createTicketType = mutation({
       includedTournamentIds,
       updatedAt: now,
     });
+    await syncTicketWindow(ctx, args.conventionId, ticketTypeId);
+    return ticketTypeId;
   },
 });
 
@@ -242,6 +245,7 @@ export const updateTicketType = mutation({
       includedTournamentIds,
       updatedAt: Date.now(),
     });
+    await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return ticketType._id;
   },
 });
@@ -257,6 +261,7 @@ export const deleteTicketType = mutation({
     requireConventionEditable(convention);
     await requireTicketTypeDeletable(ctx, args.ticketTypeId);
     await ctx.db.delete(args.ticketTypeId);
+    await syncTicketWindow(ctx, ticketType.conventionId, ticketType._id);
     return args.ticketTypeId;
   },
 });
