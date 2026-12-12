@@ -97,8 +97,21 @@ native Checkout return/cancel flow is still planned.
   event: a tournament's fires from `completeTournament`, a convention's from
   the organizer's explicit `completeConvention` (a convention has no rounds
   to derive completion from); the two settle independently even when the
-  tournament is a child of the convention. Blocked payouts (refunds
-  settling, account not payouts-ready) and failed transfers surface on the
+  tournament is a child of the convention. An order disputed after the
+  sweep wrote its transfer row is excluded before money moves: by the
+  dispute webhook when safe, otherwise by the per-row claim
+  (`claimTransferForDispatch`) immediately before the Stripe call.
+  A definitive refusal also checks for a mid-call dispute. Whichever
+  arrives last, the refusal or the dispute, returns the fee immediately
+  if no earlier attempt has an uncertain outcome. Exclusion drops the
+  entry from the totals. The next eligible row can absorb the returned
+  fee, including a row Stripe definitively refused.
+  The persisted amount only decreases, so the row ID and amount identify
+  each request. An uncertain transfer retains its amount and key. A
+  dispute or pending deduction blocks its replay until reconciliation.
+  If Stripe confirms the transfer, any dispute during or after
+  dispatch stays on the order and support handles clawback. Blocked
+  payouts and failed transfers surface on the
   event's settings page with an owner-only retry. The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
   `model/payments.ts` `firstUnsettledRefundStatus`: a `pending` refund
@@ -137,7 +150,7 @@ native Checkout return/cancel flow is still planned.
     reconciliation; the endpoint must subscribe to all three, because a
     refund that succeeds on creation gets only `refund.created`), and
     `charge.dispute.created` (v1 policy: mark the order disputed and exclude
-    it from the payout).
+    it from the payout, including a transfer row already queued for it).
   - Thin events (v2): `POST <deployment>.convex.site/stripe/account-events`,
     a separate event destination with its own signing secret
     (`STRIPE_ACCOUNT_WEBHOOK_SECRET`). Subscribed to

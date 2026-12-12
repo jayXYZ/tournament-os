@@ -313,9 +313,13 @@ export default defineSchema({
     conventionId: v.optional(v.id("conventions")),
     orderId: v.id("paymentOrders"),
     stripeChargeId: v.string(),
+    // Gross entry fee counted at enumeration, before any refund deduction.
+    entryFeeCents: v.number(),
     amountCents: v.number(),
     status: payoutTransferStatusValidator,
     stripeTransferId: v.optional(v.string()),
+    // Sticky once any request may have reached Stripe without a response.
+    outcomeUnknown: v.optional(v.boolean()),
     attemptCount: v.number(),
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
