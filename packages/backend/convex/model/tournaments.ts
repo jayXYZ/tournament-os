@@ -188,6 +188,47 @@ export function roundHasRecordedResult(
   );
 }
 
+// Common display fields only. Never spread a tournament document into a
+// player response: its seed drives ranking and its counters include held cuts.
+export function tournamentSummary(tournament: Doc<"tournaments">) {
+  return {
+    _id: tournament._id,
+    name: tournament.name,
+    publicCode: tournament.publicCode,
+    format: tournament.format,
+    lifecycle: tournament.lifecycle,
+    startDate: tournament.startDate,
+    playerCapacity: tournament.playerCapacity,
+    isTestEvent: tournament.isTestEvent,
+  };
+}
+
+export function publicTournamentListing(
+  tournament: Doc<"tournaments">,
+  organizationName: string | null,
+) {
+  return {
+    ...tournamentSummary(tournament),
+    conventionId: tournament.conventionId,
+    organizationName,
+    registeredCount: tournament.confirmedRegistrationCount,
+  };
+}
+
+export function publicTournamentDetail(tournament: Doc<"tournaments">) {
+  return {
+    ...tournamentSummary(tournament),
+    visibility: tournament.visibility,
+    registrationRequiresApproval: tournament.registrationRequiresApproval,
+    decklistRequired: tournament.decklistRequired,
+    entryFeeCents: tournament.entryFeeCents,
+    refundDeadline: tournament.refundDeadline,
+    detailsMarkdown: tournament.detailsMarkdown,
+    // A timer can only start for published pairings (model/timer.ts).
+    roundTimer: tournament.roundTimer,
+  };
+}
+
 // Newest events the organizer's table receives per lifecycle. Live and
 // upcoming lifecycles never approach this; it bounds the completed and
 // cancelled history the "all statuses" view can scroll back through.
@@ -246,14 +287,7 @@ export async function listTournamentsForOrganization(
   // events re-sends a few fields per row rather than whole documents.
   return {
     tournaments: rows.map((tournament) => ({
-      _id: tournament._id,
-      name: tournament.name,
-      publicCode: tournament.publicCode,
-      format: tournament.format,
-      lifecycle: tournament.lifecycle,
-      startDate: tournament.startDate,
-      playerCapacity: tournament.playerCapacity,
-      isTestEvent: tournament.isTestEvent,
+      ...tournamentSummary(tournament),
       conventionId: tournament.conventionId,
       registeredCount: tournament.confirmedRegistrationCount,
     })),

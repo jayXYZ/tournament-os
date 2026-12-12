@@ -239,6 +239,10 @@ export async function replaceStandingsForRound(
       opponentGameWinPct: comparable.opponentGameWinPct,
       playoffStatus,
       eliminatedInRoundNumber,
+      // Include earlier eliminations preserved through a drop. A later
+      // reinstatement restores that elimination, even during another cut.
+      eliminatedBeforeRound:
+        playerStats.registration.eliminatedByRoundId !== undefined,
       // Free here — the registration document is already in hand — and it
       // saves the player standings query a per-tournament scan of every
       // non-active registration. The participation module keeps it current
