@@ -31,6 +31,8 @@ import {
   cleanName,
   createTournament as createTournamentModel,
   listTournamentsForOrganization,
+  publicTournamentDetail,
+  publicTournamentListing,
   requireOrganizerAccess,
   requirePreStartEditable,
   requireTournamentDeletable,
@@ -74,11 +76,7 @@ export const listUpcomingPublic = query({
       DATABASE_IO_BATCH_SIZE,
       async (tournament) => {
         const organization = await ctx.db.get(tournament.organizationId);
-        return {
-          ...tournament,
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        };
+        return publicTournamentListing(tournament, organization?.name ?? null);
       },
     );
   },
@@ -186,7 +184,7 @@ export const getPublicTournament = query({
     }
 
     return {
-      tournament,
+      tournament: publicTournamentDetail(tournament),
       organizationName: organization?.name ?? null,
       registeredCount: tournament.confirmedRegistrationCount,
       convention,

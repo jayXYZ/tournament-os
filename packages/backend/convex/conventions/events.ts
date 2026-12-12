@@ -13,6 +13,7 @@ import {
 import {
   createTournament as createTournamentModel,
   isPubliclyViewable,
+  publicTournamentListing,
   requireTournament,
 } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
@@ -79,11 +80,9 @@ export const listPublicChildEvents = query({
       ...result,
       page: result.page
         .filter((tournament) => isPubliclyViewable(tournament))
-        .map((tournament) => ({
-          ...tournament,
-          organizationName: organization?.name ?? null,
-          registeredCount: tournament.confirmedRegistrationCount,
-        })),
+        .map((tournament) =>
+          publicTournamentListing(tournament, organization?.name ?? null),
+        ),
     };
   },
 });

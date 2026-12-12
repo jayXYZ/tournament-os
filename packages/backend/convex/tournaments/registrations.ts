@@ -46,6 +46,7 @@ import { ensureCurrentUser, signInCurrentUser } from "../model/users";
 import {
   requireOrganizerAccess,
   requireTournament,
+  tournamentSummary,
 } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -218,6 +219,31 @@ export const cancelMyRegistration = mutation({
   },
 });
 
+// The holder sees their own live status, including whether they can still
+// play. Neither their random tiebreaker nor the cut's source round is public.
+function myRegistration(
+  registration: Doc<"tournamentRegistrations">,
+): Pick<
+  Doc<"tournamentRegistrations">,
+  | "_id"
+  | "tournamentStartDate"
+  | "entryStatus"
+  | "participationStatus"
+  | "awaitingReview"
+  | "playerName"
+  | "entryFeeExempt"
+> {
+  return {
+    _id: registration._id,
+    tournamentStartDate: registration.tournamentStartDate,
+    entryStatus: registration.entryStatus,
+    participationStatus: registration.participationStatus,
+    awaitingReview: registration.awaitingReview,
+    playerName: registration.playerName,
+    entryFeeExempt: registration.entryFeeExempt,
+  };
+}
+
 export const getMyRegistration = query({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
@@ -226,7 +252,12 @@ export const getMyRegistration = query({
       return null;
     }
 
-    return await registrationForUser(ctx, args.tournamentId, user._id);
+    const registration = await registrationForUser(
+      ctx,
+      args.tournamentId,
+      user._id,
+    );
+    return registration ? myRegistration(registration) : null;
   },
 });
 
@@ -293,8 +324,8 @@ export const listMyTournaments = query({
         }
         const organization = await ctx.db.get(tournament.organizationId);
         return {
-          registration,
-          tournament,
+          registration: myRegistration(registration),
+          tournament: tournamentSummary(tournament),
           organizationName: organization?.name ?? null,
           registeredCount: tournament.confirmedRegistrationCount,
         };
