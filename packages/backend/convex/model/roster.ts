@@ -136,6 +136,7 @@ export async function dropPlayer(
     actorRole,
     event: {
       type: "player_dropped",
+      voidedAttendance: registration.attendance?.kind,
       player: auditPlayerRef(registration),
     },
   });
@@ -236,6 +237,7 @@ export async function cancelEntry(
     actorRole,
     event: {
       type: "registration_cancelled",
+      voidedAttendance: registration.attendance?.kind,
       player: auditPlayerRef(registration),
     },
   });
@@ -528,6 +530,7 @@ export async function rejectEntry(
     actorRole,
     event: {
       type: "registration_rejected",
+      voidedAttendance: registration.attendance?.kind,
       player: auditPlayerRef(registration),
       previousEntryStatus,
     },

@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
+import { attendanceRefusal } from "./attendance";
 import { playerMeetingPending } from "./phases";
 import { playersAwaitingDetailsReason } from "./registrations";
 import { allSeatWinnersDeparted } from "./singleElimination";
@@ -77,6 +78,17 @@ export function pairingsNextStep(
     // flag no longer matters and play falls through to startTournament, which
     // closes an in-progress meeting itself.
     if (playerMeetingPending(phase)) {
+      const reason = attendanceRefusal(
+        tournament,
+        facts.activeRegistrations ?? [],
+      );
+      if (reason)
+        return {
+          kind: "startPlayerMeeting",
+          ready: false,
+          reason,
+          phaseId: phase._id,
+        };
       return startPlayerMeetingStep(
         phase._id,
         registrationCount,

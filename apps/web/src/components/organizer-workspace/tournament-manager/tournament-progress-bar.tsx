@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { AwaitingLink } from './attendance'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -126,6 +127,10 @@ export function TournamentProgressBar({
 }) {
   const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
+  })
+  // Registrations has a local count button that also clears search and payment.
+  const onRoster = useLocation({
+    select: (location) => /\/registrations\/?$/.test(location.pathname),
   })
   const currentSelection = useCurrentTimelineSelection(board?.phases ?? [])
   const navigate = useNavigate()
@@ -253,6 +258,14 @@ export function TournamentProgressBar({
             />
           </div>
         </div>
+        {board.awaitingCheckIn && !onRoster ? (
+          <div className={cn(pageColumnClasses, 'pb-2 text-right')}>
+            <AwaitingLink
+              publicCode={publicCode}
+              awaiting={board.awaitingCheckIn}
+            />
+          </div>
+        ) : null}
       </nav>
     </TooltipProvider>
   )

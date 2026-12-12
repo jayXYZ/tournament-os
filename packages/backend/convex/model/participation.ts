@@ -222,6 +222,15 @@ async function patchRegistrationRow(
     update.entryStatus === "confirmed" ? update.participationStatus : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
+    // A reused row is a different seat. Invalidate even an unresolved
+    // revision so a delayed check-in cannot apply to the replacement.
+    ...(existing.participationStatus === "active" &&
+    participationStatus !== "active"
+      ? {
+          attendance: undefined,
+          attendanceRevision: (existing.attendanceRevision ?? 0) + 1,
+        }
+      : {}),
     participationStatus,
     // Only an undecided pending application carries the flag; every other
     // transition clears it, so a row leaving the review queue leaves it on

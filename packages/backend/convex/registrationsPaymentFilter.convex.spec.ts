@@ -537,3 +537,48 @@ test("a payment-filtered page reads a bounded window; the search filters inside 
   expect(both).toHaveLength(ORGANIZER_LIST_PAGE_SIZE);
   expect(names(both)).toContain("Player 0");
 });
+
+test("attendance cannot buy a seat, change a paid order or refund it", async () => {
+  const t = createConvexTest();
+  const tournamentId = await seedPaidTournament(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const roster = api.tournaments.registrations;
+  await owner.mutation(roster.setCheckInEnabled, {
+    tournamentId,
+    enabled: true,
+  });
+  const order = await beginCheckout(t, tournamentId, 1);
+  const registrationId = order.registrationId as Id<"tournamentRegistrations">;
+  const write = {
+    tournamentId,
+    registrationId,
+    decision: { kind: "checked_in" as const },
+    expectedRevision: 0,
+  };
+  await expect(owner.mutation(roster.setAttendance, write)).rejects.toThrow(
+    "active player",
+  );
+  await completePayment(t, order, "checkin");
+  const paid = await latestOrderFor(t, tournamentId, 1);
+  const awaiting = () =>
+    owner.query(roster.searchRegistrations, {
+      tournamentId,
+      filter: "awaiting_check_in",
+      payment: ["paid"],
+      search: "Player",
+    });
+  expect(await awaiting()).toHaveLength(1);
+  await owner.mutation(roster.setAttendance, write);
+  expect(await awaiting()).toHaveLength(0);
+  expect(await latestOrderFor(t, tournamentId, 1)).toEqual(paid);
+  const refunds = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .take(2),
+    );
+  expect(await refunds()).toHaveLength(0);
+  await owner.mutation(roster.dropRegistration, { registrationId });
+  expect(await refunds()).toHaveLength(1);
+});

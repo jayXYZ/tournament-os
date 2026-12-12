@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
+import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
 import {
   assignByeManually,
@@ -381,6 +382,7 @@ export const getPairingsBoard = query({
       confirmed: v.number(),
       active: v.number(),
     }),
+    awaitingCheckIn: v.optional(v.number()),
     playersAwaitingDetails: v.array(
       v.object({
         registrationId: v.id("tournamentRegistrations"),
@@ -437,6 +439,10 @@ export const getPairingsBoard = query({
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,
+      awaitingCheckIn:
+        tournament.checkInEnabled && tournament.lifecycle === "registration"
+          ? attendanceTotals(facts.activeRegistrations ?? []).awaiting
+          : undefined,
       playersAwaitingDetails,
     };
   },

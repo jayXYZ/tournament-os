@@ -84,6 +84,8 @@ async function resetTestTournamentBatch(
   // Rebuild the counters and roster together, after the last deletion pass.
   await ctx.db.patch(tournamentId, {
     pendingCleanup: undefined,
+    checkInLocked: undefined,
+    attendanceAtStart: undefined,
     confirmedRegistrationCount: 0,
     participationCounts: ZERO_PARTICIPATION_COUNTS,
     updatedAt: Date.now(),
