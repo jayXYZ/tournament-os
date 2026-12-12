@@ -48,6 +48,29 @@ export function describeCurrentMatch(
     return { kind: "loading" };
   }
 
+  if (
+    currentMatch.tournament.lifecycle === "completed" ||
+    currentMatch.tournament.lifecycle === "cancelled"
+  ) {
+    const title =
+      currentMatch.tournament.lifecycle === "completed"
+        ? "Tournament complete"
+        : "Tournament cancelled";
+    if (
+      currentMatch.kind === "match" &&
+      currentMatch.match.matchStatus === "completed"
+    ) {
+      const card = describeActiveMatch(currentMatch);
+      if (card.kind === "card")
+        return { ...card, label: title + " · " + card.label };
+    }
+    return {
+      kind: "status",
+      icon: "swords",
+      title,
+      body: "Released results are available in standings and match history.",
+    };
+  }
   if (currentMatch.kind === "not_started") {
     return {
       kind: "status",
@@ -127,7 +150,11 @@ export function describeCurrentMatch(
 export function reportAction(
   currentMatch: MyCurrentMatch | undefined,
 ): CurrentMatchAction | null {
-  if (currentMatch === undefined || currentMatch.kind !== "match") {
+  if (
+    currentMatch === undefined ||
+    currentMatch.kind !== "match" ||
+    currentMatch.tournament.lifecycle !== "in_progress"
+  ) {
     return null;
   }
   const { match, me, opponent } = currentMatch;

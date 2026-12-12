@@ -1,0 +1,52 @@
+appId: com.paperpairings.app
+name: Join a free event, draft both boards, switch tabs and resubmit
+---
+- runFlow: subflows/signed-in.yaml
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://join/${CODE_DECK}
+- extendedWaitUntil:
+    visible: "Register for this event"
+    timeout: 30000
+- tapOn: "Register for this event"
+- extendedWaitUntil:
+    visible: "Waiting for round one"
+    timeout: 30000
+- tapOn: "Deck"
+- tapOn: "Build decklist"
+- tapOn: "Add maindeck card"
+- tapOn: "Maindeck card 1 name"
+- inputText: "Forest"
+- hideKeyboard
+- tapOn: "Maindeck card 1 quantity"
+- eraseText
+- inputText: "60"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Add sideboard card"
+- tapOn: "Add sideboard card"
+- scrollUntilVisible:
+    element: "Sideboard card 1 name"
+- tapOn: "Sideboard card 1 name"
+- inputText: "Island"
+- tapOn: "Standings"
+- assertVisible: "No standings yet.*"
+- tapOn: "Deck"
+- scrollUntilVisible:
+    element: "Submit decklist"
+- assertVisible: "Maindeck 60 · Sideboard 1"
+- tapOn: "Submit decklist"
+- extendedWaitUntil:
+    visible: "Edit decklist"
+    timeout: 30000
+- tapOn: "Edit decklist"
+- scrollUntilVisible:
+    element: "Remove Sideboard card 1"
+- tapOn: "Remove Sideboard card 1"
+- scrollUntilVisible:
+    element: "Resubmit decklist"
+- tapOn: "Resubmit decklist"
+- extendedWaitUntil:
+    visible: "Sideboard · 0"
+    timeout: 30000

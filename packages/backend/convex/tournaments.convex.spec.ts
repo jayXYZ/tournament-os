@@ -20,6 +20,7 @@ import {
   registerPlayers,
   seedOrganizer,
   specPublicCode,
+  reviewAndDrop,
 } from "./specHelpers";
 import { USER_PUBLIC_CODE_COUNTER_KEY } from "./model/users";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -4160,7 +4161,7 @@ test("a player whose drop survived a rewind can cancel and re-register", async (
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await player.mutation(api.tournaments.player.dropSelf, { tournamentId });
+  await reviewAndDrop(player, tournamentId);
   await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });

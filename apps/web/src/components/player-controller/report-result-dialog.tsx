@@ -23,13 +23,18 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function ReportResultDialog({
+  tournamentId,
+  registrationId,
   matchId,
   bestOf,
   allowDraws,
   opponentName,
   open,
   onOpenChange,
+  onSubmitted,
 }: {
+  tournamentId: Id<'tournaments'>
+  registrationId: Id<'tournamentRegistrations'>
   matchId: Id<'tournamentMatches'>
   bestOf: BestOf
   /** Whether equal game wins is a legal result in this phase. */
@@ -37,8 +42,9 @@ export function ReportResultDialog({
   opponentName: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onSubmitted: () => void
 }) {
-  const reportResult = useReportResult()
+  const reportResult = useReportResult({ tournamentId, registrationId })
   const { busy, run } = useBusyAction()
   const [myGameWins, setMyGameWins] = useState(0)
   const [opponentGameWins, setOpponentGameWins] = useState(0)
@@ -55,6 +61,7 @@ export function ReportResultDialog({
   async function handleSubmit() {
     await run(async () => {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws })
+      onSubmitted()
       onOpenChange(false)
       toast.success('Result reported.')
     }, 'Could not report the result.')
