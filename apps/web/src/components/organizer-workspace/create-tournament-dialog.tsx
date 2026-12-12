@@ -193,11 +193,12 @@ export function CreateTournamentDialog({
               />
               <FieldContent>
                 <FieldLabel htmlFor="tournament-decklist-required">
-                  Require decklists
+                  Collect decklists
                 </FieldLabel>
                 <FieldDescription>
-                  Players submit a decklist while registration is open. You can
-                  change this later in tournament settings.
+                  Missing lists never block play. Submissions close when play
+                  starts. You can set an earlier deadline in tournament
+                  settings.
                 </FieldDescription>
               </FieldContent>
             </Field>

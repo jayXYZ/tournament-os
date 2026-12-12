@@ -18,6 +18,7 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { DecklistReview, MissingDecklists } from './decklist-review'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
@@ -41,6 +42,7 @@ import {
   paymentStatusPresentation,
   paymentStatusesForLabels,
 } from '@/components/organizer-workspace/paid-event/roster-badges'
+import { decklistTag } from '@/components/shared/decklist-window'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -215,6 +217,8 @@ export function RegistrationsView({
 }: {
   tournamentId: Id<'tournaments'>
 }) {
+  const [inspecting, setInspecting] =
+    useState<Id<'tournamentRegistrations'> | null>(null)
   const [filter, setFilter] = useState<RegistrationFilter | undefined>(
     undefined,
   )
@@ -340,8 +344,23 @@ export function RegistrationsView({
         title="Player registrations"
         description="Review and manage the players signed up for this tournament."
       />
+      {setup?.tournament.decklistRequired ? (
+        <MissingDecklists
+          tournament={setup.tournament}
+          inspect={setInspecting}
+        />
+      ) : null}
+      {inspecting ? (
+        <DecklistReview
+          key={inspecting}
+          registrationId={inspecting}
+          close={() => setInspecting(null)}
+        />
+      ) : null}
       <div>
         <RegistrationsTable
+          collectsDecklists={setup?.tournament.decklistRequired ?? false}
+          inspect={setInspecting}
           registrations={rows}
           filter={filter}
           onFilterChange={setFilter}
@@ -439,9 +458,13 @@ function RegistrationSettingsMenu({
 // disabled while the visible rows are stale search results — see
 // RegistrationsTable's `actionsDisabled` usage below.
 function getRegistrationColumns({
+  collectsDecklists,
+  inspect,
   actionsDisabled,
   showPaymentColumn,
 }: {
+  collectsDecklists: boolean
+  inspect: (id: Id<'tournamentRegistrations'>) => void
   actionsDisabled: boolean
   showPaymentColumn: boolean
 }): Array<ColumnDef<RegistrationRow>> {
@@ -484,6 +507,27 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {(collectsDecklists &&
+            row.original.registration.participationStatus === 'active') ||
+          row.original.registration.decklistId ||
+          row.original.registration.decklistException ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={actionsDisabled}
+              onClick={() => inspect(row.original.registration._id)}
+            >
+              {row.original.registration.decklistId
+                ? 'View decklist'
+                : row.original.registration.decklistException === 'paper'
+                  ? 'Paper list'
+                  : row.original.registration.decklistException === 'guest'
+                    ? 'Guest exception'
+                    : 'Review decklist'}{' '}
+              {decklistTag(row.original.registration._id)}
+            </Button>
+          ) : null}
           {/* An entry with no usable name yet: labelled above by its email
               (organizer-only), and holding the start until it is named,
               resolved by the player, or removed. */}
@@ -526,6 +570,8 @@ function getRegistrationColumns({
 }
 
 function RegistrationsTable({
+  collectsDecklists,
+  inspect,
   registrations,
   filter,
   onFilterChange,
@@ -538,6 +584,8 @@ function RegistrationsTable({
   showPaymentColumn,
   actions,
 }: {
+  collectsDecklists: boolean
+  inspect: (id: Id<'tournamentRegistrations'>) => void
   registrations: Array<RegistrationRow> | undefined
   filter: RegistrationFilter | undefined
   onFilterChange: (filter: RegistrationFilter | undefined) => void
@@ -560,10 +608,12 @@ function RegistrationsTable({
   const columns = useMemo(
     () =>
       getRegistrationColumns({
+        collectsDecklists,
+        inspect,
         actionsDisabled: searchPending,
         showPaymentColumn,
       }),
-    [searchPending, showPaymentColumn],
+    [collectsDecklists, inspect, searchPending, showPaymentColumn],
   )
 
   if (registrations === undefined) {

@@ -30,6 +30,11 @@ import type { FunctionReturnType } from 'convex/server'
 
 import type { BoardId, DecklistDraft, DraftEntry } from './decklist-draft'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import {
+  decklistExceptionText,
+  decklistTag,
+  decklistWindow,
+} from '@/components/shared/decklist-window'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -62,13 +67,13 @@ function draftFromDecklist(decklist: MyDecklist['decklist']): DecklistDraft {
 
 export function DecklistEditor({
   tournamentId,
+  staff,
   data,
   onDirtyChange,
   children,
 }: {
   tournamentId: Id<'tournaments'>
-  // `data.submissionOpen` stays live through query updates; `data.decklist`
-  // only seeds the local draft, which is the source of truth from then on.
+  staff?: { registrationId: Id<'tournamentRegistrations'>; editable: boolean }
   data: MyDecklist
   // Live unsaved-changes signal for the page, which refuses to unmount a
   // dirty editor (destroying the draft) when the organizer turns decklist
@@ -83,20 +88,35 @@ export function DecklistEditor({
   children: (editor: ReactNode, submitBar: ReactNode | null) => ReactNode
 }) {
   const deckNameId = useId()
+  const reasonId = useId()
+  const [reason, setReason] = useState('')
+  const [revision, setRevision] = useState(data.revision)
+  const correctDecklist = useMutation(api.tournaments.decklists.correctDecklist)
   const submitDecklist = useMutation(api.tournaments.decklists.submitMyDecklist)
 
   const [draft, setDraft] = useState<DecklistDraft>(() =>
     draftFromDecklist(data.decklist),
   )
   const [baseline, setBaseline] = useState<DecklistDraft>(draft)
-  const [hasSubmitted, setHasSubmitted] = useState(data.decklist !== null)
+  const hasSubmitted = data.decklist !== null
   const [board, setBoard] = useState<BoardId>('maindeck')
   const [flash, setFlash] = useState<FlashTarget | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const flashNonce = useRef(0)
 
   const dirty = !draftsEqual(draft, baseline)
-  const submissionOpen = data.submissionOpen
+  const submissionOpen = staff ? staff.editable : data.submissionOpen
+  const stale = revision !== data.revision
+  function loadLatest() {
+    const latest = draftFromDecklist(data.decklist)
+    setDraft(latest)
+    setBaseline(latest)
+    setRevision(data.revision)
+    setReason('')
+  }
+  // Follow remote corrections while clean. A dirty draft keeps the revision
+  // it was based on, so it cannot overwrite someone else's change.
+  if (stale && !dirty && !submitting) loadLatest()
 
   useEffect(() => {
     onDirtyChange(dirty)
@@ -157,15 +177,25 @@ export function DecklistEditor({
   async function handleSubmit() {
     setSubmitting(true)
     try {
-      await submitDecklist({
-        tournamentId,
+      const payload = {
+        expectedRevision: revision,
         deckName: draft.deckName.trim() || undefined,
         maindeck: draft.maindeck,
         sideboard: draft.sideboard,
-      })
+      }
+      if (staff) {
+        await correctDecklist({
+          ...payload,
+          registrationId: staff.registrationId,
+          reason,
+        })
+        setReason('')
+      } else {
+        await submitDecklist({ ...payload, tournamentId })
+      }
+      setRevision(revision + 1)
       setBaseline(draft)
-      setHasSubmitted(true)
-      toast.success('Decklist submitted.')
+      toast.success(staff ? 'Correction saved.' : 'Decklist submitted.')
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not submit the decklist.'))
     } finally {
@@ -181,8 +211,12 @@ export function DecklistEditor({
     return children(
       <PlayerPageEmpty
         icon={Lock}
-        title="Submission is closed"
-        description="Decklists can no longer be submitted for this event, and you have none on file. Talk to the organizer if you still need to register one."
+        title={data.exception ? 'Decklist exception' : 'Submission is closed'}
+        description={
+          data.exception
+            ? decklistExceptionText(data.exception)
+            : 'No decklist is on file. Contact the organizer about paper lists.'
+        }
       />,
       null,
     )
@@ -193,6 +227,48 @@ export function DecklistEditor({
 
   return children(
     <div className="grid gap-4 pt-4">
+      {!staff ? (
+        <p className="text-sm text-muted-foreground">
+          Registration {decklistTag(data.registrationId)}.{' '}
+          {data.decklist?.corrected
+            ? 'Staff corrected the list on file.'
+            : null}
+          {data.exception ? decklistExceptionText(data.exception) : null}
+        </p>
+      ) : null}
+      {stale && dirty && !submitting ? (
+        <div role="alert">
+          The record changed while you were editing. Your draft has not been
+          saved.
+          {submissionOpen && !hasSubmitted ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRevision(data.revision)}
+            >
+              Keep my draft
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={loadLatest}>
+            Discard draft and reload
+          </Button>
+        </div>
+      ) : null}
+      {staff && submissionOpen ? (
+        <Field>
+          <FieldLabel htmlFor={reasonId}>Reason for correction</FieldLabel>
+          <Input
+            id={reasonId}
+            value={reason}
+            maxLength={250}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+      ) : !staff && submissionOpen ? (
+        <p className="text-sm text-muted-foreground">
+          {decklistWindow(data.deadline)}
+        </p>
+      ) : null}
       {!submissionOpen ? (
         <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
           <Lock
@@ -201,7 +277,7 @@ export function DecklistEditor({
           />
           <p className="text-sm text-muted-foreground">
             {dirty
-              ? 'Submission is closed. Your unsaved draft is preserved here and can be submitted if submissions reopen.'
+              ? 'Submission is closed. Your unsaved draft is preserved on this page.'
               : 'Submission is closed. This is the list the organizer has on file.'}
           </p>
         </div>
@@ -283,11 +359,21 @@ export function DecklistEditor({
         <Button
           type="button"
           size="lg"
-          disabled={!dirty || submitting || draft.maindeck.length === 0}
+          disabled={
+            !dirty ||
+            submitting ||
+            stale ||
+            draft.maindeck.length === 0 ||
+            (staff !== undefined && !reason.trim())
+          }
           onClick={() => void handleSubmit()}
         >
           {submitting ? <Spinner data-icon="inline-start" /> : null}
-          {hasSubmitted ? 'Update decklist' : 'Submit decklist'}
+          {staff
+            ? 'Save correction'
+            : hasSubmitted
+              ? 'Update decklist'
+              : 'Submit decklist'}
         </Button>
       </footer>
     ) : null,
