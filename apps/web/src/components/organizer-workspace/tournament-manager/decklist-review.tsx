@@ -1,0 +1,228 @@
+import { useState } from 'react'
+import { useMutation, useQuery } from 'convex/react'
+import { toast } from 'sonner'
+import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { displayPlayerName, useStableQuery } from '@paper-pairings/core'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+import { DecklistEditor } from '@/components/player-controller/decklist/decklist-editor'
+import {
+  decklistExceptionText,
+  decklistTag,
+  decklistWindow,
+} from '@/components/shared/decklist-window'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
+import { useBusyAction } from '@/hooks/use-busy-action'
+import { useClientClock } from '@/hooks/use-client-clock'
+
+type RegistrationId = Id<'tournamentRegistrations'>
+
+// Keep same-name entries distinguishable without joining the whole field to accounts.
+function entryLabel(name: string | undefined, id: RegistrationId) {
+  return `${displayPlayerName(name)} · ${decklistTag(id)}`
+}
+
+export function MissingDecklists({
+  tournament,
+  inspect,
+}: {
+  tournament: Doc<'tournaments'>
+  inspect: (id: RegistrationId) => void
+}) {
+  const missing = useQuery(api.tournaments.decklists.listMissingDecklists, {
+    tournamentId: tournament._id,
+  })
+  const deadline = tournament.decklistDeadline
+  const now = useClientClock({ enabled: deadline !== undefined })
+  const closed =
+    tournament.lifecycle !== 'registration' ||
+    (deadline !== undefined && now >= deadline)
+  return (
+    <details className="rounded-lg border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">
+        Missing decklists {missing ? `(${missing.length})` : '…'}
+        <span className="ml-2 font-normal text-muted-foreground">
+          {tournament.lifecycle === 'setup'
+            ? 'Opens with registration.'
+            : closed
+              ? 'Player submissions closed.'
+              : decklistWindow(deadline)}
+        </span>
+      </summary>
+      <p className="my-2 text-muted-foreground">
+        Active players without a list or an exception. Guests need an account to
+        submit online. Missing lists never block play.
+      </p>
+      <ul className="max-h-64 divide-y overflow-y-auto">
+        {missing?.map((row) => (
+          <li
+            key={row.registrationId}
+            className="flex items-center justify-between gap-2 py-1"
+          >
+            {entryLabel(row.playerName, row.registrationId)}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => inspect(row.registrationId)}
+            >
+              Review
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+export function DecklistReview({
+  registrationId,
+  close,
+}: {
+  registrationId: RegistrationId
+  close: () => void
+}) {
+  const now = useClientClock()
+  const data = useStableQuery(
+    api.tournaments.decklists.getDecklistForRegistration,
+    { registrationId, now },
+  )
+  const setException = useMutation(
+    api.tournaments.decklists.setDecklistException,
+  )
+  const { busy, run } = useBusyAction()
+  const [dirty, setDirty] = useState(false)
+
+  function record(exception: 'paper' | 'guest' | null) {
+    if (!data) return
+    void run(async () => {
+      await setException({
+        registrationId,
+        exception,
+        expectedRevision: data.revision,
+      })
+      toast.success(exception ? 'Exception recorded.' : 'Exception removed.')
+    }, 'Could not update the decklist exception.')
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (
+          !open &&
+          (!dirty ||
+            window.confirm('Discard your unsaved decklist correction?'))
+        )
+          close()
+      }}
+    >
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            Decklist{' '}
+            {data ? `· ${entryLabel(data.playerName, registrationId)}` : ''}
+          </DialogTitle>
+          <DialogDescription>
+            {data?.submissionOpen
+              ? decklistWindow(data.deadline)
+              : data
+                ? 'Player submissions closed.'
+                : 'Loading decklist…'}
+          </DialogDescription>
+        </DialogHeader>
+        {!data ? (
+          <Spinner />
+        ) : data.decklist ? (
+          <DecklistEditor
+            tournamentId={data.decklist.tournamentId}
+            staff={{ registrationId, editable: data.staffEditable }}
+            data={data}
+            onDirtyChange={setDirty}
+          >
+            {(editor, submitBar) => (
+              <>
+                {data.original ? (
+                  <details className="rounded-md border p-3">
+                    <summary className="cursor-pointer">
+                      Player submission before staff corrections
+                    </summary>
+                    <p>{data.original.deckName}</p>
+                    {(['maindeck', 'sideboard'] as const).map((board) => (
+                      <div key={board} className="mt-2">
+                        <p className="font-medium capitalize">{board}</p>
+                        {data.original?.[board].map((card) => (
+                          <p key={card.name}>
+                            {card.quantity} {card.name}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                    {data.original.rawText ? (
+                      <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">
+                        {data.original.rawText}
+                      </pre>
+                    ) : null}
+                  </details>
+                ) : null}
+                {editor}
+                {submitBar}
+              </>
+            )}
+          </DecklistEditor>
+        ) : (
+          <>
+            <p>
+              {data.exception
+                ? decklistExceptionText(data.exception)
+                : 'No decklist on file.'}
+            </p>
+            {data.staffEditable ? (
+              <>
+                <p className="text-muted-foreground">
+                  Exceptions are logged and close online submission until
+                  removed, even if a guest later links an account.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {data.exception ? (
+                    <Button
+                      disabled={busy}
+                      variant="outline"
+                      onClick={() => record(null)}
+                    >
+                      Remove exception
+                    </Button>
+                  ) : (
+                    <>
+                      <Button disabled={busy} onClick={() => record('paper')}>
+                        Record paper list
+                      </Button>
+                      {data.isGuest ? (
+                        <Button
+                          disabled={busy}
+                          variant="outline"
+                          onClick={() => record('guest')}
+                        >
+                          Excuse guest
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

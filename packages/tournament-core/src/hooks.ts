@@ -58,10 +58,13 @@ export function useMyTournaments() {
   );
 }
 
-export function useMyDecklist(tournamentId: Id<"tournaments"> | null) {
-  return useQuery(
+export function useMyDecklist(
+  tournamentId: Id<"tournaments"> | null,
+  now: number,
+) {
+  return useStableQuery(
     api.tournaments.decklists.getMyDecklist,
-    useTournamentQueryArgs(tournamentId),
+    useAuthedQueryArgs(tournamentId ? { tournamentId, now } : null),
   );
 }
 

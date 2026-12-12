@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { TestConvex } from "convex-test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -10,6 +10,7 @@ import {
   organizerIdentity,
   playerIdentity,
   registerPlayers,
+  rawSeed,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -21,6 +22,7 @@ async function seedOpenTournament(
   t: TestConvex<typeof schema>,
   playerCount: number,
   decklistRequired = true,
+  isTestEvent = false,
 ) {
   const { organizationId } = await seedOrganizer(t, 999);
   const organizer = t.withIdentity(organizerIdentity);
@@ -29,6 +31,7 @@ async function seedOpenTournament(
     {
       organizationId,
       name: "Decklist Event",
+      isTestEvent,
       startDate: Date.now(),
       playerCapacity: 16,
       format: "standard",
@@ -42,7 +45,7 @@ async function seedOpenTournament(
 
   const registrationIds = await registerPlayers(t, tournamentId, playerCount);
 
-  return { tournamentId, registrationIds };
+  return { tournamentId, registrationIds, organizationId };
 }
 
 async function decklistAuditEvents(
@@ -69,6 +72,7 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
       deckName: "  Burn  ",
       // Duplicate entries (with stray whitespace and casing differences)
       // must merge into the first occurrence.
+      expectedRevision: 0,
       maindeck: [
         { name: "  Lightning Bolt ", quantity: 3 },
         { name: "Mountain", quantity: 20 },
@@ -80,7 +84,10 @@ test("submitMyDecklist normalizes the boards and getMyDecklist returns them", as
 
   const result = await t
     .withIdentity(playerIdentity(1))
-    .query(api.tournaments.decklists.getMyDecklist, { tournamentId });
+    .query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
+      tournamentId,
+    });
   expect(result?.submissionOpen).toBe(true);
   expect(result?.decklist?._id).toBe(decklistId);
   expect(result?.decklist?.registrationId).toBe(registrationIds[0]);
@@ -125,6 +132,7 @@ test("resubmitting replaces the list in place and clears omitted fields", async 
     {
       tournamentId,
       deckName: "Burn",
+      expectedRevision: 0,
       maindeck: [{ name: "Lightning Bolt", quantity: 4 }],
       sideboard: [],
       rawText: "4 Lightning Bolt",
@@ -134,6 +142,7 @@ test("resubmitting replaces the list in place and clears omitted fields", async 
     api.tournaments.decklists.submitMyDecklist,
     {
       tournamentId,
+      expectedRevision: 1,
       maindeck: [{ name: "Island", quantity: 60 }],
       sideboard: [{ name: "Pyroblast", quantity: 4 }],
     },
@@ -141,6 +150,7 @@ test("resubmitting replaces the list in place and clears omitted fields", async 
   expect(secondId).toBe(firstId);
 
   const result = await player.query(api.tournaments.decklists.getMyDecklist, {
+    now: Date.now(),
     tournamentId,
   });
   expect(result?.decklist?.deckName).toBeUndefined();
@@ -182,6 +192,7 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
   const { tournamentId } = await seedOpenTournament(t, 1);
   const validBoards = {
     tournamentId,
+    expectedRevision: 0,
     maindeck: [{ name: "Island", quantity: 60 }],
     sideboard: [],
   };
@@ -200,6 +211,7 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
   await expect(
     player.mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [{ name: "Island", quantity: 0 }],
       sideboard: [],
     }),
@@ -207,6 +219,7 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
   await expect(
     player.mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [{ name: "Island", quantity: 1.5 }],
       sideboard: [],
     }),
@@ -214,6 +227,7 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
   await expect(
     player.mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [{ name: "   ", quantity: 1 }],
       sideboard: [],
     }),
@@ -221,6 +235,7 @@ test("submitMyDecklist rejects signed-out, unregistered, and malformed submissio
   await expect(
     player.mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [],
       sideboard: [{ name: "Pyroblast", quantity: 4 }],
     }),
@@ -234,6 +249,7 @@ test("decklist submission closes once the tournament starts", async () => {
 
   await player.mutation(api.tournaments.decklists.submitMyDecklist, {
     tournamentId,
+    expectedRevision: 0,
     maindeck: [{ name: "Island", quantity: 60 }],
     sideboard: [],
   });
@@ -245,6 +261,7 @@ test("decklist submission closes once the tournament starts", async () => {
   // and refuses replacements — from players who already submitted and from
   // ones who never did.
   const result = await player.query(api.tournaments.decklists.getMyDecklist, {
+    now: Date.now(),
     tournamentId,
   });
   expect(result?.submissionOpen).toBe(false);
@@ -254,6 +271,7 @@ test("decklist submission closes once the tournament starts", async () => {
   await expect(
     player.mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [{ name: "Mountain", quantity: 60 }],
       sideboard: [],
     }),
@@ -263,6 +281,7 @@ test("decklist submission closes once the tournament starts", async () => {
       .withIdentity(playerIdentity(2))
       .mutation(api.tournaments.decklists.submitMyDecklist, {
         tournamentId,
+        expectedRevision: 0,
         maindeck: [{ name: "Mountain", quantity: 60 }],
         sideboard: [],
       }),
@@ -274,21 +293,28 @@ test("getMyDecklist is null for signed-out, unregistered, and cancelled callers"
   const { tournamentId } = await seedOpenTournament(t, 1);
 
   expect(
-    await t.query(api.tournaments.decklists.getMyDecklist, { tournamentId }),
+    await t.query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
+      tournamentId,
+    }),
   ).toBeNull();
   expect(
     await t
       .withIdentity(playerIdentity(99))
-      .query(api.tournaments.decklists.getMyDecklist, { tournamentId }),
+      .query(api.tournaments.decklists.getMyDecklist, {
+        now: Date.now(),
+        tournamentId,
+      }),
   ).toBeNull();
 
   // Registered but nothing submitted yet: the editor is open and empty.
   const player = t.withIdentity(playerIdentity(1));
   expect(
     await player.query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
       tournamentId,
     }),
-  ).toEqual({ decklist: null, submissionOpen: true });
+  ).toMatchObject({ decklist: null, submissionOpen: true });
 
   // Cancelling the entry hides the decklist surface entirely.
   await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
@@ -296,6 +322,7 @@ test("getMyDecklist is null for signed-out, unregistered, and cancelled callers"
   });
   expect(
     await player.query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
       tournamentId,
     }),
   ).toBeNull();
@@ -307,6 +334,7 @@ test("events that don't collect decklists refuse submissions until the flag turn
   const player = t.withIdentity(playerIdentity(1));
   const boards = {
     tournamentId,
+    expectedRevision: 0,
     maindeck: [{ name: "Island", quantity: 60 }],
     sideboard: [],
   };
@@ -316,9 +344,10 @@ test("events that don't collect decklists refuse submissions until the flag turn
   ).rejects.toThrow("This tournament does not collect decklists");
   expect(
     await player.query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
       tournamentId,
     }),
-  ).toEqual({ decklist: null, submissionOpen: false });
+  ).toMatchObject({ decklist: null, submissionOpen: false });
 
   // The organizer flips the flag pre-start and the editor opens.
   await t
@@ -329,6 +358,7 @@ test("events that don't collect decklists refuse submissions until the flag turn
     });
   await player.mutation(api.tournaments.decklists.submitMyDecklist, boards);
   const result = await player.query(api.tournaments.decklists.getMyDecklist, {
+    now: Date.now(),
     tournamentId,
   });
   expect(result?.decklist?.maindeck).toEqual([
@@ -344,6 +374,7 @@ test("a list surviving cancel → rename → re-register carries no stale name c
     .withIdentity(playerIdentity(1))
     .mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
+      expectedRevision: 0,
       maindeck: [{ name: "Island", quantity: 60 }],
       sideboard: [],
     });
@@ -389,6 +420,7 @@ test("a list surviving cancel → rename → re-register carries no stale name c
   const result = await t
     .withIdentity(organizerIdentity)
     .query(api.tournaments.decklists.getDecklistForRegistration, {
+      now: Date.now(),
       registrationId: registrationIds[0],
     });
   expect(result.decklist?.maindeck).toEqual([{ name: "Island", quantity: 60 }]);
@@ -404,6 +436,7 @@ test("getDecklistForRegistration serves organizers and rejects everyone else", a
     .mutation(api.tournaments.decklists.submitMyDecklist, {
       tournamentId,
       deckName: "Burn",
+      expectedRevision: 0,
       maindeck: [{ name: "Lightning Bolt", quantity: 4 }],
       sideboard: [],
     });
@@ -411,6 +444,7 @@ test("getDecklistForRegistration serves organizers and rejects everyone else", a
   const result = await t
     .withIdentity(organizerIdentity)
     .query(api.tournaments.decklists.getDecklistForRegistration, {
+      now: Date.now(),
       registrationId: registrationIds[0],
     });
   expect(result.decklist?._id).toBe(decklistId);
@@ -421,21 +455,578 @@ test("getDecklistForRegistration serves organizers and rejects everyone else", a
   const empty = await t
     .withIdentity(organizerIdentity)
     .query(api.tournaments.decklists.getDecklistForRegistration, {
+      now: Date.now(),
       registrationId: registrationIds[1],
     });
-  expect(empty).toEqual({ decklist: null, submissionOpen: true });
+  expect(empty).toMatchObject({ decklist: null, submissionOpen: true });
 
   // Players — including the list's owner — are not tournament staff.
   await expect(
     t
       .withIdentity(playerIdentity(1))
       .query(api.tournaments.decklists.getDecklistForRegistration, {
+        now: Date.now(),
         registrationId: registrationIds[0],
       }),
   ).rejects.toThrow("Unauthorized");
   await expect(
     t.query(api.tournaments.decklists.getDecklistForRegistration, {
+      now: Date.now(),
       registrationId: registrationIds[0],
     }),
   ).rejects.toThrow("Not authenticated");
+});
+
+test("collection alone allows round one with two confirmed players and zero lists", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedOpenTournament(t, 2);
+  const organizer = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const roundId = await organizer.mutation(
+    api.tournaments.rounds.startTournament,
+    { tournamentId },
+  );
+  await t.run(async (ctx) => {
+    expect((await ctx.db.get(roundId))?.roundNumber).toBe(1);
+    expect((await ctx.db.get(tournamentId))?.lifecycle).toBe("in_progress");
+    expect(await ctx.db.query("tournamentDecklists").take(1)).toEqual([]);
+  });
+  expect(
+    await player.query(api.tournaments.decklists.getMyDecklist, {
+      now: Date.now(),
+      tournamentId,
+    }),
+  ).toMatchObject({
+    decklist: null,
+    submissionOpen: false,
+  });
+});
+
+const lists = api.tournaments.decklists;
+const boards = {
+  maindeck: [{ name: "Island", quantity: 60 }],
+  sideboard: [],
+  expectedRevision: 0,
+};
+
+test("the last accepted update is before the cutoff, even after a rewind", async () => {
+  const deadline = Date.UTC(2027, 0, 1, 12);
+  vi.useFakeTimers({ now: deadline - 1, toFake: ["Date"] });
+  try {
+    const t = createConvexTest();
+    const { tournamentId } = await seedOpenTournament(t, 2);
+    const organizer = t.withIdentity(organizerIdentity);
+    const player = t.withIdentity(playerIdentity(1));
+    const setup = api.tournaments.lifecycle.updateTournamentSetup;
+    await expect(
+      organizer.mutation(setup, { tournamentId, decklistDeadline: NaN }),
+    ).rejects.toThrow("valid decklist deadline");
+    await organizer.mutation(setup, {
+      tournamentId,
+      decklistDeadline: deadline,
+    });
+    const read = () =>
+      player.query(lists.getMyDecklist, { tournamentId, now: Date.now() });
+    expect((await read())?.submissionOpen).toBe(true);
+    await player.mutation(lists.submitMyDecklist, { tournamentId, ...boards });
+    vi.setSystemTime(deadline);
+    expect((await read())?.submissionOpen).toBe(false);
+    await expect(
+      player.mutation(lists.submitMyDecklist, {
+        tournamentId,
+        ...boards,
+        expectedRevision: 1,
+        deckName: "Late",
+      }),
+    ).rejects.toThrow("closed");
+    await expect(
+      t
+        .withIdentity(playerIdentity(2))
+        .mutation(lists.submitMyDecklist, { tournamentId, ...boards }),
+    ).rejects.toThrow("closed");
+    await organizer.mutation(api.tournaments.rounds.startTournament, {
+      tournamentId,
+    });
+    await expect(
+      organizer.mutation(setup, { tournamentId, decklistDeadline: null }),
+    ).rejects.toThrow("locked");
+    await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+      tournamentId,
+    });
+    expect((await read())?.submissionOpen).toBe(false);
+    expect((await read())?.decklist?.deckName).toBeUndefined();
+    await organizer.mutation(setup, { tournamentId, decklistDeadline: null });
+    expect((await read())?.submissionOpen).toBe(true);
+    expect(await decklistAuditEvents(t, tournamentId)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// A Convex transaction serializes concurrent attempts in one of these two
+// orders. Exercise both deterministically in addition to the concurrent call.
+test.each(["start", "submit", "race"])(
+  "last-minute submission ordering: %s",
+  async (first) => {
+    const t = createConvexTest();
+    const { tournamentId, registrationIds } = await seedOpenTournament(t, 2);
+    const organizer = t.withIdentity(organizerIdentity);
+    const player = t.withIdentity(playerIdentity(1));
+    const start = () =>
+      organizer.mutation(api.tournaments.rounds.startTournament, {
+        tournamentId,
+      });
+    const submit = () =>
+      player.mutation(lists.submitMyDecklist, { tournamentId, ...boards });
+    let submitted: Id<"tournamentDecklists"> | undefined;
+    if (first === "submit") {
+      submitted = await submit();
+      await start();
+    } else if (first === "start") {
+      await start();
+      await expect(submit()).rejects.toThrow("closed");
+    } else {
+      const [started, result] = await Promise.allSettled([start(), submit()]);
+      expect(started.status).toBe("fulfilled");
+      if (result.status === "fulfilled") submitted = result.value;
+      else expect(String(result.reason)).toContain("closed");
+    }
+    const result = await player.query(lists.getMyDecklist, {
+      tournamentId,
+      now: Date.now(),
+    });
+    expect(result?.submissionOpen).toBe(false);
+    const roster = await t.run((ctx) => ctx.db.get(registrationIds[0]));
+    expect(result?.decklist?._id).toBe(submitted);
+    expect(roster?.decklistId).toBe(submitted);
+    expect(await decklistAuditEvents(t, tournamentId)).toHaveLength(
+      submitted ? 1 : 0,
+    );
+  },
+);
+
+test("the active queue follows guest admission, paper receipts, reversal and withdrawal", async () => {
+  const t = createConvexTest();
+  const {
+    tournamentId,
+    registrationIds: [registrationId],
+  } = await seedOpenTournament(t, 1);
+  const organizer = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const guest = await organizer.mutation(
+    api.tournaments.registrations.addGuest,
+    { tournamentId, displayName: "Guest" },
+  );
+  const queue = () =>
+    organizer.query(lists.listMissingDecklists, { tournamentId });
+  expect(await queue()).toHaveLength(2);
+  await expect(
+    organizer.mutation(lists.setDecklistException, {
+      registrationId,
+      exception: "guest",
+      expectedRevision: 0,
+    }),
+  ).rejects.toThrow("Only a guest");
+  await organizer.mutation(lists.setDecklistException, {
+    registrationId: guest,
+    exception: "guest",
+    expectedRevision: 0,
+  });
+  expect(await queue()).toEqual([{ registrationId, playerName: "Player 1" }]);
+  await organizer.mutation(lists.setDecklistException, {
+    registrationId,
+    exception: "paper",
+    expectedRevision: 0,
+  });
+  expect(await queue()).toEqual([]);
+  expect(
+    await player.query(lists.getMyDecklist, { tournamentId, now: Date.now() }),
+  ).toMatchObject({ exception: "paper", submissionOpen: false });
+  await expect(
+    player.mutation(lists.submitMyDecklist, { tournamentId, ...boards }),
+  ).rejects.toThrow("closed");
+  await organizer.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await organizer.mutation(lists.setDecklistException, {
+    registrationId,
+    exception: null,
+    expectedRevision: 1,
+  });
+  await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  expect(await queue()).toEqual([{ registrationId, playerName: "Player 1" }]);
+  await expect(
+    player.mutation(lists.submitMyDecklist, { tournamentId, ...boards }),
+  ).rejects.toThrow("changed");
+  await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
+    tournamentId,
+  });
+  expect(await queue()).toEqual([]);
+  const events = await t.run((ctx) =>
+    ctx.db
+      .query("tournamentAuditEvents")
+      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+      .take(50),
+  );
+  expect(
+    events.filter((row) => row.event.type === "decklist_exception"),
+  ).toMatchObject([
+    {
+      actorRole: "organizer",
+      event: {
+        exception: "guest",
+        removed: false,
+        player: { registrationId: guest },
+      },
+    },
+    {
+      actorRole: "organizer",
+      event: { exception: "paper", removed: false, player: { registrationId } },
+    },
+    {
+      actorRole: "organizer",
+      event: { exception: "paper", removed: true, player: { registrationId } },
+    },
+  ]);
+});
+
+test("authorized corrections survive rewind and stale drafts cannot overwrite them", async () => {
+  const t = createConvexTest();
+  const {
+    tournamentId,
+    registrationIds: [registrationId, other],
+  } = await seedOpenTournament(t, 2);
+  const organizer = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const correction = {
+    ...boards,
+    registrationId,
+    reason: "Wrong basic land",
+    expectedRevision: 1,
+    maindeck: [{ name: "Forest", quantity: 60 }],
+  };
+  const id = await player.mutation(lists.submitMyDecklist, {
+    tournamentId,
+    ...boards,
+    deckName: "Old",
+    rawText: "60 Island",
+  });
+  expect(
+    await organizer.query(lists.listMissingDecklists, { tournamentId }),
+  ).toEqual([{ registrationId: other, playerName: "Player 2" }]);
+  await organizer.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await expect(
+    organizer.mutation(lists.correctDecklist, {
+      ...correction,
+      registrationId: other,
+    }),
+  ).rejects.toThrow("Only submitted");
+  await expect(
+    organizer.mutation(lists.correctDecklist, { ...correction, reason: "  " }),
+  ).rejects.toThrow("correction reason");
+  await expect(
+    organizer.mutation(lists.setDecklistException, {
+      registrationId,
+      exception: "paper",
+      expectedRevision: 1,
+    }),
+  ).rejects.toThrow("without a list");
+  expect(await organizer.mutation(lists.correctDecklist, correction)).toBe(id);
+  await expect(
+    organizer.mutation(lists.correctDecklist, correction),
+  ).rejects.toThrow("changed");
+  await organizer.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  await expect(
+    player.mutation(lists.submitMyDecklist, {
+      tournamentId,
+      ...boards,
+      expectedRevision: 1,
+    }),
+  ).rejects.toThrow("changed");
+  const view = await player.query(lists.getMyDecklist, {
+    tournamentId,
+    now: Date.now(),
+  });
+  expect(view).toMatchObject({
+    submissionOpen: true,
+    revision: 2,
+    decklist: { _id: id, maindeck: correction.maindeck },
+  });
+  expect(view?.decklist?.rawText).toBeUndefined();
+  expect(view).not.toHaveProperty("original");
+  const inspect = () =>
+    organizer.query(lists.getDecklistForRegistration, {
+      registrationId,
+      now: Date.now(),
+    });
+  const original = (await inspect()).original;
+  expect(original).toMatchObject({
+    deckName: "Old",
+    maindeck: boards.maindeck,
+    sideboard: [],
+    rawText: "60 Island",
+  });
+  await organizer.mutation(lists.correctDecklist, {
+    ...correction,
+    expectedRevision: 2,
+    maindeck: [{ name: "Swamp", quantity: 60 }],
+  });
+  expect((await inspect()).original).toEqual(original);
+  await player.mutation(lists.submitMyDecklist, {
+    ...boards,
+    tournamentId,
+    expectedRevision: 3,
+  });
+  expect((await inspect()).original).toBeNull();
+  expect(
+    (await t.run((ctx) => ctx.db.get(registrationId)))?.deckName,
+  ).toBeUndefined();
+  expect((await decklistAuditEvents(t, tournamentId))[1]).toMatchObject({
+    actorRole: "organizer",
+    event: { correctionReason: correction.reason, isUpdate: true },
+  });
+});
+
+test("players and anonymous visitors cannot inspect the queue, excuse entries or correct lists", async () => {
+  const t = createConvexTest();
+  const {
+    tournamentId,
+    registrationIds: [registrationId],
+  } = await seedOpenTournament(t, 2);
+  const player = t.withIdentity(playerIdentity(2));
+  for (const caller of [player, t]) {
+    const error = caller === t ? "Not authenticated" : "Unauthorized";
+    await expect(
+      caller.query(lists.listMissingDecklists, { tournamentId }),
+    ).rejects.toThrow(error);
+    await expect(
+      caller.mutation(lists.setDecklistException, {
+        registrationId,
+        exception: "paper",
+        expectedRevision: 0,
+      }),
+    ).rejects.toThrow(error);
+    await expect(
+      caller.mutation(lists.correctDecklist, {
+        registrationId,
+        ...boards,
+        reason: "test",
+      }),
+    ).rejects.toThrow(error);
+  }
+});
+
+test("inspection and exception access follow active staff membership", async () => {
+  const t = createConvexTest();
+  const {
+    organizationId,
+    tournamentId,
+    registrationIds: [registrationId],
+  } = await seedOpenTournament(t, 2);
+  const staff = t.withIdentity(playerIdentity(2));
+  const membership = await rawSeed(
+    t,
+    "Exercise staff revocation without an invitation exchange",
+    async (ctx) => {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_tokenIdentifier", (q) =>
+          q.eq("tokenIdentifier", playerIdentity(2).tokenIdentifier),
+        )
+        .unique();
+      if (!user) throw new Error("Missing staff account");
+      return await ctx.db.insert("organizationMemberships", {
+        organizationId,
+        userId: user._id,
+        role: "staff",
+        status: "active",
+        updatedAt: Date.now(),
+      });
+    },
+  );
+  const inspect = () =>
+    staff.query(lists.getDecklistForRegistration, {
+      registrationId,
+      now: Date.now(),
+    });
+  expect((await inspect()).staffEditable).toBe(true);
+  await staff.mutation(lists.setDecklistException, {
+    registrationId,
+    expectedRevision: 0,
+    exception: "paper",
+  });
+  await t.run((ctx) => ctx.db.patch(membership, { status: "inactive" }));
+  await expect(inspect()).rejects.toThrow("Unauthorized");
+  await expect(
+    staff.query(lists.listMissingDecklists, { tournamentId }),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    staff.mutation(lists.setDecklistException, {
+      registrationId,
+      expectedRevision: 1,
+      exception: null,
+    }),
+  ).rejects.toThrow("Unauthorized");
+});
+
+test("a cutoff needs collection and whole minutes, and disabling clears it", async () => {
+  const t = createConvexTest();
+  const {
+    tournamentId,
+    registrationIds: [registrationId],
+  } = await seedOpenTournament(t, 1, false);
+  const organizer = t.withIdentity(organizerIdentity);
+  const setup = api.tournaments.lifecycle.updateTournamentSetup;
+  const deadline = Date.UTC(2027, 0, 1);
+  await expect(
+    organizer.mutation(setup, { tournamentId, decklistDeadline: deadline }),
+  ).rejects.toThrow("Enable decklist collection");
+  await expect(
+    organizer.mutation(setup, {
+      tournamentId,
+      decklistRequired: true,
+      decklistDeadline: deadline + 1,
+    }),
+  ).rejects.toThrow("to the minute");
+  await organizer.mutation(setup, {
+    tournamentId,
+    decklistRequired: true,
+    decklistDeadline: deadline,
+  });
+  await expect(
+    organizer.mutation(lists.setDecklistException, {
+      registrationId,
+      expectedRevision: 0,
+      exception: null,
+    }),
+  ).rejects.toThrow("No decklist exception");
+  await organizer.mutation(setup, { tournamentId, decklistRequired: false });
+  expect(
+    (await t.run((ctx) => ctx.db.get(tournamentId)))?.decklistDeadline,
+  ).toBeUndefined();
+  await organizer.mutation(setup, { tournamentId, decklistRequired: true });
+  await organizer.mutation(setup, { tournamentId, decklistRequired: true });
+  await organizer.mutation(setup, { tournamentId, decklistRequired: false });
+  const events = await t.run((ctx) =>
+    ctx.db
+      .query("tournamentAuditEvents")
+      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+      .take(20),
+  );
+  expect(
+    events.filter((row) => row.event.type === "decklist_settings_changed"),
+  ).toMatchObject([
+    { actorRole: "organizer", event: { previous: null, deadline } },
+    { actorRole: "organizer", event: { previous: deadline, deadline: null } },
+    {
+      event: {
+        wasEnabled: false,
+        enabled: true,
+        previous: null,
+        deadline: null,
+      },
+    },
+    {
+      event: {
+        wasEnabled: true,
+        enabled: false,
+        previous: null,
+        deadline: null,
+      },
+    },
+  ]);
+  expect(
+    await organizer.query(lists.listMissingDecklists, { tournamentId }),
+  ).toEqual([]);
+});
+
+test("a claimed guest's exception stays visible and staff can reopen submission", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedOpenTournament(t, 0);
+  const organizer = t.withIdentity(organizerIdentity);
+  const identity = playerIdentity(1);
+  const registrationId = await organizer.mutation(
+    api.tournaments.registrations.enrollPlayer,
+    { tournamentId, email: identity.email },
+  );
+  await organizer.mutation(lists.setDecklistException, {
+    registrationId,
+    exception: "guest",
+    expectedRevision: 0,
+  });
+  const player = t.withIdentity(identity);
+  await player.mutation(api.users.upsertMe, {});
+  expect(
+    await organizer.query(lists.getDecklistForRegistration, {
+      registrationId,
+      now: Date.now(),
+    }),
+  ).toMatchObject({ isGuest: false, exception: "guest", staffEditable: true });
+  expect(
+    await player.query(lists.getMyDecklist, { tournamentId, now: Date.now() }),
+  ).toMatchObject({ exception: "guest", submissionOpen: false });
+  await organizer.mutation(lists.setDecklistException, {
+    registrationId,
+    exception: null,
+    expectedRevision: 1,
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    ...boards,
+    tournamentId,
+    expectedRevision: 2,
+  });
+});
+
+test("test tournament deletion drains multiple pages of lists and corrected originals", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = createConvexTest();
+    const { tournamentId, registrationIds } = await seedOpenTournament(
+      t,
+      9,
+      true,
+      true,
+    );
+    const organizer = t.withIdentity(organizerIdentity);
+    for (const [index, registrationId] of registrationIds.entries()) {
+      await t
+        .withIdentity(playerIdentity(index + 1))
+        .mutation(lists.submitMyDecklist, { ...boards, tournamentId });
+      await organizer.mutation(lists.correctDecklist, {
+        ...boards,
+        registrationId,
+        expectedRevision: 1,
+        reason: "Typo",
+        deckName: "Revised",
+      });
+    }
+    await organizer.mutation(api.tournaments.lifecycle.deleteTournament, {
+      tournamentId,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(tournamentId)).toBeNull();
+      for (const table of [
+        "tournamentDecklists",
+        "tournamentDecklistOriginals",
+      ] as const) {
+        expect(
+          await ctx.db
+            .query(table)
+            .withIndex("by_tournamentId", (q) =>
+              q.eq("tournamentId", tournamentId),
+            )
+            .take(1),
+        ).toEqual([]);
+      }
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
