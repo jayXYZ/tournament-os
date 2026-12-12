@@ -140,6 +140,7 @@ async function insertStripeAccount(
 async function seedPaidTournament(
   t: TestConvex<typeof schema>,
   organizationId: Id<"organizations">,
+  playerCapacity = 16,
 ) {
   const asOwner = t.withIdentity(organizerIdentity);
   await insertStripeAccount(t, organizationId);
@@ -149,7 +150,7 @@ async function seedPaidTournament(
       organizationId,
       name: "Dispute Cup",
       startDate: START_DATE,
-      playerCapacity: 16,
+      playerCapacity,
       format: "modern",
       isTestEvent: false,
       phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
@@ -535,6 +536,128 @@ test("a definitively refused transfer can absorb a returned fee on retry with a 
     absorbedFeeCents: 94,
     remainingDeductionCents: 0,
     netCents: 1906,
+  });
+});
+
+test("owner recovery releases a cleared disputed row's fee before an earlier failed row sends", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+    });
+  await payAsPlayer(t, tournamentId, 2);
+  const payable = await payAsPlayer(t, tournamentId, 3);
+  const uncertain = await payAsPlayer(t, tournamentId, 4);
+  await drainScheduler(t);
+  await markCompleted(t, tournamentId);
+
+  // The first refusal returns its fee during the second call. The third
+  // row absorbs it, but is disputed during a request with a lost response.
+  gatewayState.failTransfers = true;
+  gatewayState.beforeRefusal = async () => {
+    gatewayState.beforeRefusal = async () => {
+      await dispute(t, "ch_p2");
+      gatewayState.beforeRefusal = async () => {
+        await dispute(t, "ch_p4");
+        throw new Error("connection lost before transfer creation");
+      };
+    };
+  };
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  expect(await transferRow(t, payable)).toMatchObject({
+    status: "failed",
+    attemptCount: 5,
+    amountCents: 2000,
+  });
+  const parked = await transferRow(t, uncertain);
+  expect(parked).toMatchObject({
+    status: "needs_attention",
+    outcomeUnknown: true,
+    amountCents: 1906,
+  });
+  expect((await payoutDoc(t, tournamentId)).status).toBe("blocked");
+  expect(gatewayState.transfers).toEqual([]);
+
+  // The operator confirmed absence in Stripe and cleared the uncertainty.
+  // The earlier row must see the returned deduction before it dispatches.
+  await t.run(async (ctx) => {
+    await ctx.db.patch(parked._id, { outcomeUnknown: false });
+  });
+  gatewayState.failTransfers = false;
+  await retryAsOwner(t, tournamentId);
+  expect(
+    gatewayState.transfers.map((row) => [row.sourceChargeId, row.amountCents]),
+  ).toEqual([["ch_p3", 1906]]);
+  expect((await transferRow(t, uncertain)).status).toBe("excluded");
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    totalEntryCents: 2000,
+    remainingDeductionCents: 0,
+    netCents: 1906,
+  });
+});
+
+test("a full page of failed rows waits for parked deductions before sending", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, 128);
+  await payAsPlayer(t, tournamentId, 1);
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.tournaments.registrations.cancelMyRegistration, {
+      tournamentId,
+    });
+  const first = await payAsPlayer(t, tournamentId, 2);
+  for (let n = 3; n <= 66; n++) await payAsPlayer(t, tournamentId, n);
+  await drainScheduler(t);
+  await blockAtSendStage(t, tournamentId);
+  const payout = await payoutDoc(t, tournamentId);
+  const parked = await transferRow(t, first);
+  expect(parked.amountCents).toBe(1906);
+  // One parked transfer holds the fee. All 64 other transfers were
+  // refused, so the first page fills before preparation reaches it.
+  await t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query("payoutTransfers")
+      .withIndex("by_payoutId_and_status", (q) =>
+        q.eq("payoutId", payout._id).eq("status", "queued"),
+      )
+      .take(65);
+    expect(rows).toHaveLength(65);
+    for (const row of rows) {
+      await ctx.db.patch(
+        row._id,
+        row._id === parked._id
+          ? {
+              status: "needs_attention",
+              outcomeUnknown: true,
+              reconcileOnly: true,
+            }
+          : { status: "failed", attemptCount: 5, outcomeUnknown: false },
+      );
+    }
+  });
+  await dispute(t, "ch_p2");
+  await t.run(async (ctx) => {
+    await ctx.db.patch(parked._id, { outcomeUnknown: false });
+  });
+  await retryAsOwner(t, tournamentId);
+  expect(gatewayState.transfers).toHaveLength(64);
+  expect(gatewayState.transfers[0]).toMatchObject({
+    sourceChargeId: "ch_p3",
+    amountCents: 1906,
+  });
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    remainingDeductionCents: 0,
+    netCents: 64 * 2000 - 94,
   });
 });
 

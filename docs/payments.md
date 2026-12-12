@@ -147,8 +147,11 @@ native Checkout return/cancel flow is still planned.
   confirms in Stripe (transfers in the order's `order:<orderId>` group) that
   no transfer exists for it. Only then do they set the row's
   `outcomeUnknown` to false in the Convex dashboard and retry the payout.
-  A disputed order is then excluded when claimed. A
-  transfer that exists without the stamp gets
+  Before dispatch resumes, the retry processes failed and parked rows
+  in batches. It excludes disputed orders whose transfers are confirmed
+  absent and returns their deductions before any row can send. Uncertain
+  outcomes keep their amounts and reconciliation rules.
+  A transfer that exists without the stamp gets
   `metadata[payoutTransferId]=<row id>` instead, and the retry settles from
   it.
 - **Refund execution and recovery** — the full contract and the operator
