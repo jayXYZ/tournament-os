@@ -406,7 +406,7 @@ describe('advanceAction', () => {
       tableCount: 15,
       byeCount: 1,
       resultsIn: 9,
-      unconfirmedCount: 0,
+      playerReportedCount: 0,
     }
     expect(
       advanceAction(board(blocked, phases, { liveRound }), 'compact'),

@@ -11,6 +11,7 @@
     "web": "expo start --web",
     "build": "expo export --platform ios --platform android",
     "reset-project": "node ./scripts/reset-project.js",
+    "test": "vitest run",
     "lint": "tsc --noEmit && expo lint",
     "e2e:ios": "node e2e/run.mjs"
   },
@@ -53,8 +54,11 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "@types/react-dom": "^19.2.3",
     "eslint": "^9.39.4",
     "eslint-config-expo": "~56.0.4",
-    "typescript": "catalog:"
+    "jsdom": "^30.1.2",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

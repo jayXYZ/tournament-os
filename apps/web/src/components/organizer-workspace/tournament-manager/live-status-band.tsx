@@ -117,9 +117,9 @@ export function LiveStatusBand({
         `${liveRound.byeCount} ${liveRound.byeCount === 1 ? 'bye' : 'byes'} awarded`,
       )
     }
-    if (liveRound.unconfirmedCount > 0) {
+    if (liveRound.playerReportedCount > 0) {
       notes.push(
-        `${liveRound.unconfirmedCount} ${liveRound.unconfirmedCount === 1 ? 'result' : 'results'} unconfirmed`,
+        `${liveRound.playerReportedCount} ${liveRound.playerReportedCount === 1 ? 'result' : 'results'} reported by players`,
       )
     }
     cells.push(

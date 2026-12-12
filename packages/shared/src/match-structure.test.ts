@@ -42,13 +42,13 @@ describe("maxGameWinsGiven", () => {
     expect(maxGameWinsGiven(5, 3)).toBe(2);
   });
 
-  it("never leaves a scoreline gameWinsEntryError rejects reachable", () => {
+  it("bounds wins independently of draws", () => {
     for (const bestOf of bestOfOptions) {
       const required = requiredGameWins(bestOf);
       for (let other = 0; other <= required; other += 1) {
         const max = maxGameWinsGiven(bestOf, other);
         for (let wins = 0; wins <= max; wins += 1) {
-          expect(gameWinsEntryError(bestOf, wins, other)).toBeNull();
+          expect(gameWinsEntryError(bestOf, wins, other, 1)).toBeNull();
         }
         expect(gameWinsEntryError(bestOf, max + 1, other)).not.toBeNull();
       }
@@ -62,11 +62,17 @@ describe("gameWinsEntryError", () => {
     expect(gameWinsEntryError(3, 2, 1)).toBeNull();
     expect(gameWinsEntryError(3, 1, 0)).toBeNull();
     expect(gameWinsEntryError(3, 1, 1)).toBeNull();
-    expect(gameWinsEntryError(3, 0, 0)).toBeNull();
+    expect(gameWinsEntryError(3, 0, 0, 1)).toBeNull();
     expect(gameWinsEntryError(1, 1, 0)).toBeNull();
-    expect(gameWinsEntryError(1, 0, 0)).toBeNull();
+    expect(gameWinsEntryError(1, 0, 0, 1)).toBeNull();
     expect(gameWinsEntryError(5, 3, 2)).toBeNull();
     expect(gameWinsEntryError(5, 2, 2)).toBeNull();
+  });
+
+  it.each(bestOfOptions)("requires a game even in best-of-%i", (bestOf) => {
+    expect(gameWinsEntryError(bestOf, 0, 0)).toMatch(/at least one/);
+    expect(gameWinsEntryError(bestOf, 0, 0, 0)).toMatch(/at least one/);
+    expect(gameWinsEntryError(bestOf, 0, 0, 3)).toBeNull();
   });
 
   it("rejects non-integer or negative wins", () => {

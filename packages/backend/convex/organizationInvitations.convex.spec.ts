@@ -378,3 +378,60 @@ test.each(["owner", "new holder"])(
     );
   },
 );
+
+test("pending staff invitations require the invited sign-in, and revocation prevents acceptance", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const admin = t.withIdentity(playerIdentity(1));
+  const staff = t.withIdentity(playerIdentity(2));
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "admin",
+    email: playerIdentity(1).email,
+  });
+  await admin.mutation(api.users.upsertMe, {});
+  const invite = {
+    organizationId,
+    role: "staff" as const,
+    email: playerIdentity(2).email,
+  };
+  const pending = await admin.mutation(api.organizations.inviteMember, invite);
+  expect(pending).toEqual({ invitationId: expect.any(String) });
+  const otherId = await t
+    .withIdentity(playerIdentity(3))
+    .mutation(api.users.upsertMe, {});
+  expect(await membershipOf(t, organizationId, otherId)).toBeNull();
+  expect(await invitationsOf(t, organizationId)).toMatchObject([
+    { status: "accepted" },
+    { status: "pending" },
+  ]);
+  await admin.mutation(api.organizations.revokeInvitation, pending);
+  const staffId = await staff.mutation(api.users.upsertMe, {});
+  expect(await membershipOf(t, organizationId, staffId)).toBeNull();
+  await admin.mutation(api.organizations.inviteMember, invite);
+  await staff.mutation(api.users.upsertMe, {});
+  expect(await invitationsOf(t, organizationId)).toMatchObject([
+    { status: "accepted" },
+    { status: "revoked" },
+    { status: "accepted" },
+  ]);
+  expect(await membershipOf(t, organizationId, staffId)).toMatchObject({
+    role: "staff",
+  });
+  await expect(
+    staff.mutation(api.organizations.inviteMember, {
+      ...invite,
+      email: playerIdentity(3).email,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  await admin.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email: playerIdentity(3).email,
+    role: "admin",
+  });
+  await t.withIdentity(playerIdentity(3)).mutation(api.users.upsertMe, {});
+  expect(await membershipOf(t, organizationId, otherId)).toMatchObject({
+    role: "admin",
+  });
+});

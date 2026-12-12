@@ -215,6 +215,11 @@ export const recordMatchResult = mutation({
     playerOneGameWins: v.number(),
     playerTwoGameWins: v.number(),
     gameDraws: v.optional(v.number()),
+    // Interactive editors pin the revision they opened (null for a new
+    // result) so a concurrent report cannot turn entry into an override.
+    expectedResultRevisionId: v.optional(
+      v.union(v.id("matchResultRevisions"), v.null()),
+    ),
     // Optional note explaining a correction, stored on the result revision.
     note: v.optional(v.string()),
   },
@@ -222,6 +227,14 @@ export const recordMatchResult = mutation({
   handler: async (ctx, args) => {
     const { match, phase, round, players, user } =
       await requireAdjudicableMatch(ctx, args.matchId);
+    if (
+      args.expectedResultRevisionId !== undefined &&
+      args.expectedResultRevisionId !== (match.currentResultRevisionId ?? null)
+    ) {
+      throw userError(
+        "The result changed. Review the current score before saving.",
+      );
+    }
     const playerOne = players.find(
       (player) => player.playerId === args.playerOneRegistrationId,
     );
@@ -374,7 +387,7 @@ export const getPairingsBoard = query({
         tableCount: v.number(),
         byeCount: v.number(),
         resultsIn: v.number(),
-        unconfirmedCount: v.number(),
+        playerReportedCount: v.number(),
       }),
     ),
     field: participationCountsValidator.extend({

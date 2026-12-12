@@ -60,9 +60,17 @@ never a pairing failure. Pod-play phases (draft pods, not Swiss) are exempt.
 
 **Reported Result**:
 A match result entered by a player or organizer. It counts immediately toward
-standings and round completion; there is no opponent-confirmation step, and
-disputes are resolved by organizer override. Intentional draws are not a
-distinct kind of result — they are recorded as ordinary drawn matches.
+standings and round completion. Organizers can correct it while the round
+is open. During entry, the three numbers show each side’s game wins followed
+by games drawn. A played result requires at least one game. An unreported
+match has no score.
+
+In Swiss, record an intentional draw agreed before play as 0–0–3. This is
+an ordinary drawn match with three drawn games for tiebreakers. Counts
+alone never establish intent. A game still unfinished after extra turns
+counts as drawn. If players split two games and never start a third, enter
+1–1–0. If game three ends in a draw, enter 1–1–1. The best-of-three editor
+suggests the latter. The clock never determines the score.
 _Avoid_: confirmed result
 
 **Awarded Result**:

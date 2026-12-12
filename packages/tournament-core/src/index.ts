@@ -95,3 +95,4 @@ export type {
   RoundTimer,
   StandingRow,
 } from "./types";
+export { useScoreEntry, type GameScore } from "./score-entry";

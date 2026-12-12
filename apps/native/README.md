@@ -85,7 +85,7 @@ src/
   components/
     report-result-scoreboard.tsx # Game-win counts stepped by tapping the
                                  #   upper/lower half of each numeral, draws
-                                 #   behind a prompt, hold to submit
+                                 #   with confirmation, hold to submit wins
     join-event-view.tsx  # The join panel: event summary and the one action
                          #   deriveJoinAction (core) picks, or its status
     unverified-viewer-shell.tsx # Whole-screen recovery for the auth gate's
