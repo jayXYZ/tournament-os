@@ -99,11 +99,40 @@ native Checkout return/cancel flow is still planned.
   to derive completion from); the two settle independently even when the
   tournament is a child of the convention. Blocked payouts (refunds
   settling, account not payouts-ready) and failed transfers surface on the
-  event's settings page with an owner-only retry. The unsettled-refund
+  event's settings page with an owner-only retry. Sending is described under
+  **Payout sending and recovery** below. The unsettled-refund
   probe the payout sweep and the hard-delete guard share is
   `model/payments.ts` `firstUnsettledRefundStatus`: a `pending` refund
   blocks with "still settling", a `needs_attention` one with a reason
   pointing at the status check.
+- **Payout sending and recovery** (`payments/payouts.ts`) — the send
+  stage is a chain of bounded actions (`sendTransfers`, one capability
+  lookup plus at most `SEND_BATCH` Stripe calls each). Every batch carries
+  the payout's `sendEpoch` and is scheduled together with a guard
+  (`guardSendBatch`); a batch, guard or retry holding an older epoch
+  stands down, so only one chain ever sends. A batch that dies (a crash,
+  the action time limit, a failed recording after Stripe accepted the
+  transfer) is caught by its guard; a capability lookup that throws is
+  recorded by the batch itself. Either way the claimed rows become failed
+  attempts with `outcomeUnknown` set and the chain resumes a minute later,
+  until `MAX_SEND_INTERRUPTIONS` interruptions in a row block the payout
+  with the last diagnostic, which the owner's retry accepts. Each row keeps
+  one idempotency key (`transfer:<row id>`) and stamps
+  `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
+  is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six
+  hours) of its first request, while Stripe is certain to remember the key.
+  After that it is only looked up (`findTransferForRow`, by transfer group
+  and stamp): a matching transfer settles it as sent, and anything else
+  parks it in `needs_attention` and blocks the payout. An owner retry looks
+  a parked row up again; nothing re-creates it. A row whose every request
+  was definitively refused (`stripe/errors.ts`) created nothing and may
+  still be sent after the window. To clear a parked row the operator
+  confirms in Stripe (transfers in the order's `order:<orderId>` group) that
+  no transfer exists for it. Only then do they set the row's
+  `outcomeUnknown` to false in the Convex dashboard and retry the payout. A
+  transfer that exists without the stamp gets
+  `metadata[payoutTransferId]=<row id>` instead, and the retry settles from
+  it.
 - **Refund execution and recovery** — the full contract and the operator
   runbook are in [refund-recovery.md](./refund-recovery.md). In short: a
   queued refund gets one bounded execution (`payments/refunds.ts`

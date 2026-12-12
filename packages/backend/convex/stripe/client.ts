@@ -133,8 +133,23 @@ export interface StripeGateway {
     // and shares its transfer group.
     sourceChargeId: string;
     transferGroup: string;
+    // Our payoutTransfers row id, stamped into the transfer's metadata so
+    // findTransferForRow can find it after the idempotency key has lapsed.
+    transferRowId: string;
     idempotencyKey: string;
   }): Promise<{ stripeTransferId: string }>;
+  // The transfer stamped with this row in its transfer group, found by the
+  // row id in its metadata, or null when Stripe holds none. Lets the payout
+  // settle a row whose earlier request had an unknown outcome from Stripe's
+  // record instead of sending again under a key Stripe may have forgotten.
+  findTransferForRow(args: {
+    transferGroup: string;
+    transferRowId: string;
+  }): Promise<{
+    stripeTransferId: string;
+    amountCents: number;
+    destinationAccountId: string;
+  } | null>;
   constructWebhookEvent(args: {
     payload: string;
     signature: string;
@@ -343,10 +358,32 @@ export function getStripeGateway(secretKey: string): StripeGateway {
           destination: args.destinationAccountId,
           source_transaction: args.sourceChargeId,
           transfer_group: args.transferGroup,
+          metadata: { payoutTransferId: args.transferRowId },
         },
         { idempotencyKey: args.idempotencyKey },
       );
       return { stripeTransferId: transfer.id };
+    },
+
+    async findTransferForRow(args) {
+      // A transfer group is one order's, so it holds a handful of transfers
+      // at most; the loop stops at the first stamped match.
+      for await (const transfer of stripe.transfers.list({
+        transfer_group: args.transferGroup,
+        limit: 100,
+      })) {
+        if (transfer.metadata?.payoutTransferId === args.transferRowId) {
+          return {
+            stripeTransferId: transfer.id,
+            amountCents: transfer.amount,
+            destinationAccountId:
+              typeof transfer.destination === "string"
+                ? transfer.destination
+                : (transfer.destination?.id ?? ""),
+          };
+        }
+      }
+      return null;
     },
 
     async constructWebhookEvent(args) {

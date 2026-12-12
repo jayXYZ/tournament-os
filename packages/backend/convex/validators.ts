@@ -398,7 +398,9 @@ export const paymentRefundStatusValidator = v.union(
 // refunds), enumerating (transfer rows still being written by the batched
 // sweep), sending (Stripe transfers in flight), completed, failed (a
 // transfer exhausted its retries), or blocked (the account is not
-// payouts-ready or refunds are still settling — retriable).
+// payouts-ready, refunds are still settling, sending kept being
+// interrupted, or a transfer's outcome could not be confirmed — the owner
+// retries it).
 export const eventPayoutStatusValidator = v.union(
   v.literal("summing"),
   v.literal("enumerating"),
@@ -409,12 +411,18 @@ export const eventPayoutStatusValidator = v.union(
 );
 
 // One order's transfer within a payout. "skipped" is a row whose amount the
-// greedy absorbed-fee deduction reduced to zero.
+// greedy absorbed-fee deduction reduced to zero; "sending" is a row a send
+// batch has claimed, whose request may be in flight; "needs_attention" is
+// a row whose earlier request may have created a transfer that Stripe's
+// record could not confirm once its idempotency key could no longer be
+// trusted to replay (payments/payouts.ts TRANSFER_REPLAY_WINDOW_MS).
 export const payoutTransferStatusValidator = v.union(
   v.literal("queued"),
+  v.literal("sending"),
   v.literal("sent"),
   v.literal("skipped"),
   v.literal("failed"),
+  v.literal("needs_attention"),
 );
 
 // A player referenced by an audit event. The name is denormalized at write
