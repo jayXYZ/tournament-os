@@ -117,7 +117,7 @@ export const beginEntryCheckout = internalMutation({
     // them unregistered — for good, when a collision in another event keeps
     // the guest from the sign-in's Claim.
     const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
-      tournamentId: args.tournamentId,
+      tournament,
       user,
       claimedBySignIn: claimedRegistrationIds,
       now: Date.now(),

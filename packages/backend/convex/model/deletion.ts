@@ -1,6 +1,6 @@
 import type { Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { deleteResultRevisionsForMatch } from "./matchResults";
+import { resultRevisionsForMatch } from "./matchResults";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
   ownerOrdersQuery,
@@ -15,6 +15,9 @@ import { matchPlayers, roundMatches } from "./tournaments";
 // documents so a max-capacity tournament stays within Convex transaction
 // limits; callers reschedule until cleared.
 const DELETE_BATCH_SIZE = 512;
+// Keep the existing 64-row page for a single match's correction history.
+// A longer history resumes in a fresh transaction.
+const REVISION_BATCH_SIZE = 64;
 
 // One batch's shared bookkeeping, threaded through every drain helper so the
 // whole pass spends a single budget and reports one completion verdict.
@@ -97,8 +100,8 @@ async function drainPaidEventMoneyRows(
 }
 
 // Deletes up to DELETE_BATCH_SIZE operational documents for a tournament:
-// phases with their rounds, matches, match players, standings, and
-// player-meeting seats, then decklists, payment history, registrations, test
+// phases with their rounds, matches, result revisions, match players, standings
+// and player-meeting seats, then decklists, payment history, registrations, test
 // players (and their synthetic users), audit events, test configs, and the
 // invite link. Returns true once everything is cleared; false means more
 // data remains and the caller should run another batch (e.g. by rescheduling
@@ -128,16 +131,30 @@ export async function deleteTournamentOperationalDataBatch(
       pass.sawFullPage ||= matches.length === 512;
       for (const match of matches) {
         const players = await matchPlayers(ctx, match._id);
-        // Revisions per match are bounded by result overrides — budget a
-        // handful alongside the player rows and the match itself.
-        if (pass.budget < players.length + 8) {
+        // Reserve the seats and match so the last revision goes away with
+        // its parent. Read one extra row to distinguish an exact final page.
+        const limit = Math.min(
+          REVISION_BATCH_SIZE,
+          pass.budget - players.length - 1,
+        );
+        if (limit < 1) {
+          return false;
+        }
+        const revisions = await resultRevisionsForMatch(ctx, match._id).take(
+          limit + 1,
+        );
+        for (const revision of revisions.slice(0, limit)) {
+          await ctx.db.delete(revision._id);
+          pass.budget -= 1;
+        }
+        // The next pass finds the remaining revisions through this match.
+        if (revisions.length > limit) {
           return false;
         }
         for (const player of players) {
           await ctx.db.delete(player._id);
           pass.budget -= 1;
         }
-        pass.budget -= await deleteResultRevisionsForMatch(ctx, match._id);
         await ctx.db.delete(match._id);
         pass.budget -= 1;
       }

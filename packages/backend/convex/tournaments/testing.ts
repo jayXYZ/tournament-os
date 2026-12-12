@@ -67,17 +67,30 @@ async function seedTestConfigAndPlayers(
   await seedTestPlayersModel(ctx, args.tournamentId, args.dummyPlayerCount);
 }
 
-// Recreates the phase, config, and seeded players on the reset path, where
-// the config values travel through the args because the config row itself is
-// deleted along with the rest of the operational data. Creation gets its
-// phase from createTournament instead.
-async function seedTestTournamentData(
+async function resetTestTournamentBatch(
   ctx: MutationCtx,
-  args: TestTournamentSeedArgs,
+  args: TestTournamentSeedArgs & { configId: Id<"tournamentTestConfigs"> },
 ) {
+  const { tournamentId } = args;
+  if (!(await deleteTournamentOperationalDataBatch(ctx, tournamentId))) {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.testing.continueResetTestTournament,
+      args,
+    );
+    return;
+  }
+
+  // Rebuild the counters and roster together, after the last deletion pass.
+  await ctx.db.patch(tournamentId, {
+    pendingCleanup: undefined,
+    confirmedRegistrationCount: 0,
+    participationCounts: ZERO_PARTICIPATION_COUNTS,
+    updatedAt: Date.now(),
+  });
   await writePhases(
     ctx,
-    args.tournamentId,
+    tournamentId,
     [testPhaseInput(args.roundsToGenerate)],
     Date.now(),
   );
@@ -247,56 +260,53 @@ export const resetTestTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      args.tournamentId,
+      "reset",
+    );
     requireTestTournament(tournament);
+    // A repeated request joins the reset already in progress.
+    if (tournament.pendingCleanup) {
+      return args.tournamentId;
+    }
     const config = await requireTestConfig(ctx, args.tournamentId);
-    const resetArgs: TestTournamentSeedArgs = {
+    await ctx.db.patch(args.tournamentId, {
+      lifecycle: "setup",
+      pendingCleanup: { resetConfigId: config._id },
+      updatedAt: Date.now(),
+    });
+    await resetTestTournamentBatch(ctx, {
+      configId: config._id,
       tournamentId: args.tournamentId,
       dummyPlayerCount: config.dummyPlayerCount,
       roundsToGenerate: config.roundsToGenerate,
       seed: config.seed,
-    };
-    // Every registration is deleted below and the player set is rebuilt by
-    // seedTestPlayers, so the denormalized count resets to zero here.
-    await ctx.db.patch(args.tournamentId, {
-      lifecycle: "setup",
-      confirmedRegistrationCount: 0,
-      participationCounts: ZERO_PARTICIPATION_COUNTS,
-      updatedAt: Date.now(),
     });
-
-    // Small tournaments clear within one transaction; larger ones continue in
-    // self-rescheduled batches to stay within transaction limits.
-    if (await deleteTournamentOperationalDataBatch(ctx, args.tournamentId)) {
-      await seedTestTournamentData(ctx, resetArgs);
-    } else {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.testing.continueResetTestTournament,
-        resetArgs,
-      );
-    }
     return args.tournamentId;
   },
 });
 
 export const continueResetTestTournament = internalMutation({
   args: {
+    configId: v.id("tournamentTestConfigs"),
     tournamentId: v.id("tournaments"),
     dummyPlayerCount: v.number(),
     roundsToGenerate: v.number(),
     seed: v.number(),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await deleteTournamentOperationalDataBatch(ctx, args.tournamentId))) {
-      await ctx.scheduler.runAfter(
-        0,
-        internal.tournaments.testing.continueResetTestTournament,
-        args,
-      );
+    const tournament = await ctx.db.get(args.tournamentId);
+    const pending = tournament?.pendingCleanup;
+    if (
+      !pending ||
+      pending === "delete" ||
+      pending.resetConfigId !== args.configId
+    ) {
       return null;
     }
-    await seedTestTournamentData(ctx, args);
+    await resetTestTournamentBatch(ctx, args);
     return null;
   },
 });

@@ -601,7 +601,11 @@ export const deleteTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      args.tournamentId,
+      "delete",
+    );
     await requireTournamentDeletable(ctx, tournament);
     // Hard deletion destroys the payment records, so a test event with
     // synthetic money is refused while any of it is unsettled
@@ -613,6 +617,7 @@ export const deleteTournament = mutation({
     });
     await ctx.db.patch(args.tournamentId, {
       lifecycle: "cancelled",
+      pendingCleanup: "delete",
       visibility: "private",
       updatedAt: Date.now(),
     });

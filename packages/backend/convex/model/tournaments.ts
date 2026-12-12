@@ -25,14 +25,26 @@ export type TournamentAccess = {
 };
 
 export async function requireOrganizerAccess(
-  ctx: QueryCtx,
+  ctx: QueryCtx | MutationCtx,
   tournamentId: Id<"tournaments">,
+  cleanup?: "reset" | "delete",
 ): Promise<TournamentAccess> {
   const tournament = await requireTournament(ctx, tournamentId);
   const { user, membership } = await requireActiveMembership(
     ctx,
     tournament.organizationId,
   );
+  // Queries can still observe progress. Mutations have a scheduler and must
+  // not accept changes that the next cleanup pass would silently erase.
+  // Deletion can take over a reset or retry. Repeated resets join the same job.
+  if ("scheduler" in ctx && tournament.pendingCleanup && cleanup !== "delete") {
+    if (tournament.pendingCleanup === "delete") {
+      throw userError("Tournament deletion is in progress");
+    }
+    if (cleanup !== "reset") {
+      throw userError("Wait for the tournament reset to finish");
+    }
+  }
   return { tournament, user, membership };
 }
 
@@ -358,6 +370,11 @@ export async function tournamentViewAccess(
   tournament: Doc<"tournaments">,
   inviteCode: string | undefined,
 ): Promise<{ allowed: boolean; viewer: Doc<"users"> | null }> {
+  // Private events normally admit invite holders and registered players.
+  // A deletion hides the event even while those rows await their batch.
+  if (tournament.pendingCleanup === "delete") {
+    return { allowed: false, viewer: null };
+  }
   if (
     isPubliclyViewable(tournament) ||
     (await inviteCodeGrantsAccess(ctx, tournament, inviteCode))
