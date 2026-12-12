@@ -37,22 +37,12 @@ import { errorMessageOf, isDefinitiveStripeFailure } from "../stripe/errors";
 // charge, amount = entry fee) minus a greedy deduction of the
 // organizer-absorbed refund fees. Enumeration is a batched mutation
 // continuation; the send action re-checks the live transfers capability
-// before moving money and every transfer carries a per-row idempotency key,
-// so retries never double-pay.
+// before moving money. A row and its persisted amount identify one request.
 //
-// Eligibility is decided twice. Enumeration writes rows only for orders that
-// are "paid" at that moment; an order can still leave "paid" afterwards (a
-// charge.dispute.created webhook), so each row is re-checked against its
-// order once more in claimTransferForDispatch, the last transaction before
-// the send action calls Stripe. A row whose order is no longer paid is
-// "excluded" there, or earlier by the dispute webhook itself whenever no send
-// can be dispatching it (excludeOrderFromPayout). Excluding a row takes its
-// entry fee out of totalEntryCents and hands its share of the absorbed-fee
-// deduction back to remainingDeductionCents, which later claims of
-// unpaid rows draw from again. The boundary: once a row passes its
-// claim, its transfer is in flight, and a dispute landing after that (or
-// after the row is "sent") is a post-payout dispute; v1 records it on the
-// order and leaves clawback (a transfer reversal) to support.
+// Only paid orders enter the sweep. Disputes after enumeration are checked
+// by the webhook, before dispatch, and on definitive refusal. Exclusion
+// returns the fee to the next eligible claim. An unknown outcome needs
+// reconciliation. Support handles reversals of confirmed transfers.
 
 const ENUMERATION_BATCH = 64;
 const SEND_BATCH = 16;
@@ -177,14 +167,11 @@ async function excludeTransferRow(
   });
 }
 
-// Called by the dispute webhook after it marks the order disputed. A "sent"
-// row already moved the money (post-payout dispute, support workflow). A
-// "skipped" row never dispatches, so it is excluded at once. A queued or
-// failed row is excluded at once only while its payout is not "sending": a
-// sending payout's action may have claimed this very row already, so the
-// row is left to claimTransferForDispatch, which re-checks the order before
-// the transfer is created. No row yet means enumeration has not reached the
-// order, and it only enumerates paid orders.
+// Exclude a skipped or definitively refused row immediately, even when
+// other transfers are sending, so the next claim can absorb its fee.
+// A queued row in a sending payout may already be in flight. Its claim
+// and refusal recording recheck the order. Unknown outcomes must be
+// reconciled and sent transfers are left to support.
 export async function excludeOrderFromPayout(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
@@ -205,7 +192,7 @@ export async function excludeOrderFromPayout(
   if (!reason) {
     return;
   }
-  if (row.status !== "skipped") {
+  if (row.status === "queued") {
     const payout = await ctx.db.get(row.payoutId);
     if (payout?.status === "sending") {
       return;
@@ -546,6 +533,16 @@ export const markTransferResult = internalMutation({
     const row = await ctx.db.get(args.transferRowId);
     if (!row || row.status !== "queued") {
       return null;
+    }
+    // A dispute can commit after the claim but before Stripe refuses
+    // the request. Return the fee in this transaction so the next claim
+    // sees it. A refusal cannot settle an earlier unknown outcome.
+    if (args.outcome === "failed" && args.definitive && !row.outcomeUnknown) {
+      const reason = transferIneligibility(await ctx.db.get(row.orderId));
+      if (reason) {
+        await excludeTransferRow(ctx, row, reason);
+        return null;
+      }
     }
     await ctx.db.patch(row._id, {
       status: args.outcome,

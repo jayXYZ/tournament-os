@@ -31,6 +31,7 @@ const gatewayState = vi.hoisted(() => ({
   nextSessionNumber: 1,
   capabilityStatus: "active" as string,
   failTransfers: false,
+  beforeRefusal: null as (() => Promise<void>) | null,
   refusedKeys: new Set<string>(),
   // Runs after each successful mock transfer: lets a test land a webhook
   // while the send action is mid-batch.
@@ -74,6 +75,9 @@ vi.mock("./stripe/client", () => ({
     }) => {
       if (gatewayState.failTransfers) {
         gatewayState.refusedKeys.add(args.idempotencyKey);
+        const beforeRefusal = gatewayState.beforeRefusal;
+        gatewayState.beforeRefusal = null;
+        await beforeRefusal?.();
         throw new Stripe.errors.StripeInvalidRequestError({
           type: "invalid_request_error",
           message: "Transfer refused",
@@ -94,6 +98,7 @@ beforeEach(() => {
   gatewayState.nextSessionNumber = 1;
   gatewayState.capabilityStatus = "active";
   gatewayState.refusedKeys.clear();
+  gatewayState.beforeRefusal = null;
   gatewayState.failTransfers = false;
   gatewayState.afterTransfer = null;
   vi.useFakeTimers();
@@ -433,6 +438,60 @@ test("an excluded row hands its absorbed-fee deduction to the rows still queued,
     netCents: 1906,
   });
 });
+
+test.each(["during", "after"] as const)(
+  "a dispute %s a definitive refusal returns the fee before the next eligible transfer",
+  async (timing) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
+    await payAsPlayer(t, tournamentId, 1);
+    await t
+      .withIdentity(playerIdentity(1))
+      .mutation(api.tournaments.registrations.cancelMyRegistration, {
+        tournamentId,
+      });
+    const refusedOrder = await payAsPlayer(t, tournamentId, 2);
+    await payAsPlayer(t, tournamentId, 3);
+    await payAsPlayer(t, tournamentId, 4);
+    await drainScheduler(t);
+    await markCompleted(t, tournamentId);
+
+    // The first transfer carries the entire 94-cent fee. Dispute it just
+    // before Stripe refuses it, or while the next transfer is in flight.
+    gatewayState.failTransfers = true;
+    gatewayState.beforeRefusal = async () => {
+      gatewayState.failTransfers = false;
+      if (timing === "during") {
+        await dispute(t, "ch_p2");
+      }
+    };
+    if (timing === "after") {
+      gatewayState.afterTransfer = () => dispute(t, "ch_p2");
+    }
+    await t.mutation(internal.payments.payouts.startPayoutSweep, {
+      tournamentId,
+    });
+    await drainScheduler(t);
+    expect(
+      gatewayState.transfers.map((row) => [
+        row.sourceChargeId,
+        row.amountCents,
+      ]),
+    ).toEqual([
+      ["ch_p3", timing === "during" ? 1906 : 2000],
+      ["ch_p4", timing === "during" ? 2000 : 1906],
+    ]);
+    expect((await transferRow(t, refusedOrder)).status).toBe("excluded");
+    expect(await payoutDoc(t, tournamentId)).toMatchObject({
+      status: "completed",
+      totalEntryCents: 4000,
+      absorbedFeeCents: 94,
+      remainingDeductionCents: 0,
+      netCents: 3906,
+    });
+  },
+);
 
 test("a definitively refused transfer can absorb a returned fee on retry with a fresh key", async () => {
   const t = createConvexTest();
