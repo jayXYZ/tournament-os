@@ -1,6 +1,6 @@
 # Paper Pairings roadmap
 
-Reviewed against `main` at `5c335bf0` on 2026-12-12. The
+Milestone 1 reviewed against `main` at `410d271a` on 2026-12-12. The
 [repository audit](docs/repository-audit-2026-12-12.md) describes an earlier
 revision. All eleven numbered fixes have landed. The milestones below order
 the remaining work. Sections 0–10 retain their original numbers for links
@@ -13,40 +13,52 @@ pre-production.
 
 ## Next priorities
 
-Review the [first-batch specs](docs/plans/features/README.md) before
-launching implementation. F1 and F3–F7 can start in parallel. F2 is an
-optional export proposal outside the pilot. Each F-number identifies
-one workstream, which may take more than one PR.
+The pilot is a free, independent, one-on-one Constructed event. The
+[first-batch plans](docs/plans/features/README.md) describe the original
+proposals. F2 (standings CSV) remains optional.
 
 ### Milestone 1 — Event-day essentials
 
-Run a free, independent, one-on-one Constructed event. These features can
-proceed in parallel once their shared decisions are reviewed.
+**All six features have merged.** Local `pnpm check` passed at `410d271a`
+on 2026-12-12 (1,677 tests). The combined rehearsal and recovery drill
+remain open.
 
-- [ ] [F1 · Print pairings, result slips and standings](docs/plans/features/F1-print.md) (§8)
-- [ ] [F3 · Check in arrivals and reconcile the field before pairing](docs/plans/features/F3-check-in.md) (§3)
-- [ ] [F4 · Import decklists and enforce format legality by default](docs/plans/features/F4-decklists.md) (§6)
-- [ ] [F5 · Complete the native player workflow](docs/plans/features/F5-native.md) (§8)
-- [ ] [F6 · Clarify draw entry, reported results and invitations](docs/plans/features/F6-results.md) (§1)
-- [ ] [F7 · Define Owner, Admin and Staff access across the organization](docs/plans/features/F7-permissions.md) (§5)
-- [ ] Rehearse a 17-player event on one identified build. Include guests,
-      check-in, a deck correction, a bye, a draw, a withdrawal, a result
-      correction and reconnect. Print the held Top 8 before publication,
-      then compare the posted pairings with the app. Independently check
-      final ranks against printed standings. Reconstruct the event
-      from saved round records in a separate recovery drill. Keep a paper
-      fallback until the drill succeeds.
+- [x] [F1 · Print pairings, result slips and standings](docs/plans/features/F1-print.md) (#66, §8)
+- [x] [F3 · Check in arrivals and reconcile the field before pairing](docs/plans/features/F3-check-in.md) (#65, §3)
+- [x] [F4 · Import decklists and enforce Standard legality by default](docs/plans/features/F4-decklists.md) (#70, §6)
+- [x] [F5 · Complete the native player workflow](docs/plans/features/F5-native.md) (#68, §8)
+- [x] [F6 · Clarify draw entry, reported results and invitations](docs/plans/features/F6-results.md) (#67, §1)
+- [x] [F7 · Define Owner, Admin and Staff access across the organization](docs/plans/features/F7-permissions.md) (#69, §5)
+
+**Before the pilot**
+
+- [x] Reset the pre-production database for F4’s required policy and verdict
+      fields. Deploy the backend and both clients together for decklists,
+      drop confirmation and Overview counts. Verify the attendance index.
+- [ ] Refresh the [Standard data release](docs/decklist-legality.md#refresh-and-fallback)
+      before it expires on **2026-12-19 at 10:06 UTC** or an earlier rules change.
+- [ ] Fix the native deck fixture and run the device and printer checks in §8.
+- [ ] Rehearse a 17-player event on one identified build. Use Standard to
+      exercise automatic legality checks. Include guests, check-in and an override,
+      a deck correction, a bye, a draw, a withdrawal, a result correction
+      and reconnect. Have Owner, Admin and Staff exercise check-in and printing.
+      Print the held Top 8 before publication, then compare the posted
+      pairings with the app. Independently check final ranks against printed
+      standings.
+- [ ] Reconstruct the event from saved round records in a separate recovery
+      drill. Keep a paper fallback until the drill succeeds. Record both
+      exercises in [delivery status](docs/delivery-status.md).
 
 ### Milestone 2 — Competitive operations
 
-- [ ] F8 · Admit late entrants and assign missed-round losses after F3 (§1).
-- [ ] F9 · Add forfeits, no-shows, double losses and disqualifications after F7 (§5).
+- [ ] F8 · Build on F3 to admit late entrants and assign missed-round losses (§1).
+- [ ] F9 · Add forfeits, no-shows, double losses and disqualifications under F7 permissions (§5).
       Review `origin/feat/judge-adjudication` for reusable work. Land F8 and
       F9 engine changes sequentially and rerun cut, rewind and ranking tests.
-- [ ] F10 · Record warnings, penalties and private conduct history after F7 (§5).
+- [ ] F10 · Record warnings, penalties and private conduct history under F7 permissions (§5).
       Keep result-changing penalties on F9's adjudication path.
 - [ ] F11 · Build a mobile judge workspace and a player support queue with
-      assignment and resolution history after F7. Integrate F9 and F10 (§5).
+      assignment and resolution history. Use F7 permissions and integrate F9 and F10 (§5).
 - [ ] Rehearse with Owner, Admin, Staff and player accounts. Have Staff handle
       judging and scoring. Check revocation, adjudication, corrections and standings.
 
@@ -56,7 +68,7 @@ proceed in parallel once their shared decisions are reviewed.
       pairings, standings and lists, including a standings embargo (§6).
 - [ ] F13 · Build the durable event outbox, delivery tracking and retry
       handling in parallel with F12 (§7).
-- [ ] F14 · Publish eligible decklists after F4 and F12 (§6).
+- [ ] F14 · Publish eligible F4 decklists once F12 defines release rules (§6).
 - [ ] F15 · Deliver transactional email and personal invitation links after F13 (§§3, 7).
 - [ ] F16 · Deliver native push, reminders and preferences after F12 and F13 (§7).
 - [ ] Rehearse a held round, release, retry and rewind. Verify recipients,
@@ -196,13 +208,15 @@ no-shows, and disqualifications without each workflow inventing its own rules.
       stays for provenance and disputes resolve through organizer override
 - [x] Compare ranking ratios exactly when building standings. Opponent
       order no longer changes a cut qualification (#58, H1).
-- [ ] F6 · Confirm intentional draws at 0–0, reject 0–0–0 and confirm
-      first-game timeouts at 0–0–1. Suggest 1–1–1 for best-of-three Swiss
-      while preserving explicit 1–1–0. Clarify pending staff invitations.
-- [ ] Remove the remaining confirmation wording in the organizer Overview:
-      `overview-ledger.tsx` still names `UnconfirmedResultsCard` and says
-      reports are "not yet confirmed". Use player-report provenance and
-      organizer correction language; reports already count toward completion.
+- [x] F6 · Confirm Swiss draws in web, native and staff entry (#67).
+      Record a pre-play intentional draw as 0–0–3 and a drawn first game
+      after extra turns as 0–0–1. Both write paths reject 0–0–0.
+      Best-of-three suggests 1–1–1 and allows an explicit 1–1–0 when
+      game three never started. See [Reported Result](CONTEXT.md).
+- [x] Show who reported each result in Overview and explain that it counts
+      immediately. Staff must review a newer report before overriding it (#67).
+- [x] Show staff invitations as pending until sign-in with the invited
+      address. Email delivery remains open in §7 (#67).
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
@@ -390,8 +404,17 @@ claimed by one.
         claiming participant stays unclaimed, preserving the
         one-registration-per-participant-per-tournament invariant; covered
         by `participants.convex.spec.ts`
-- [ ] F3 · Record attendance separately from registration and participation.
-      Resolve absent players before pairing without silently dropping them.
+- [x] F3 · Record attendance separately from registration and participation (#65).
+      Check-in defaults off and the setting locks at the first meeting or
+      pairing. Overview and Registrations show totals and link to the
+      searchable list of players awaiting a decision.
+  - [x] When enabled, recheck all active seats before the first meeting and
+        round one. Staff can check someone in, include them with a reason,
+        undo a decision or explicitly remove them. Absence triggers no
+        automatic drop, refund or loss.
+  - [x] Audit decisions and reject stale edits. Claims retain attendance,
+        leaving the field clears it and rewinding round one reopens review
+        with valid decisions intact.
 - [ ] F18 · Preview and validate a bulk field before enrollment.
 - [x] Preserve active membership roles on invitation acceptance (#54, H2).
 - [ ] Plan ownership transfer and offboarding while retaining an active
@@ -566,13 +589,13 @@ claimed by one.
       of the enrollment feature above; organizers share the tournament's
       Invite Link themselves. Revisit only with the transactional-email
       layer in section 7
-- [ ] Enrollment council follow-ups (2026-11-04; hardening, not defects):
-      gate the Claim, invitation acceptance, and the `hasUnclaimedGuest`
-      signal on `identity.emailVerified` once the Clerk JWT template is
-      confirmed to carry it; answer a Register or checkout that lands just
-      after the app's own sign-in claimed the seat as the registration
-      rather than "Already registered"; skip the sign-in's users-row patch
-      when nothing changed, now that the sign-in runs on every app open.
+- [x] Ignore explicitly unverified email addresses for guest claims,
+      invitation acceptance and `hasUnclaimedGuest` (#69).
+- [ ] Verify the Clerk JWT template supplies `identity.emailVerified` before
+      requiring an explicit true value. A missing flag is still accepted.
+- [ ] Return the existing registration when Register or checkout follows
+      a successful claim at sign-in. Skip the sign-in update to the user
+      record when nothing changed (enrollment review, 2026-11-04).
       (The double-seat path left by the all-or-nothing Claim is closed:
       `heldOrClaimedEntry` refuses to re-enter an account's cancelled row
       while a Guest under the account's email holds a live row in the
@@ -605,7 +628,7 @@ registration, the organizer convention workspace, and the public landing page.
 - [ ] Add convention-level event management
   - [x] Create a child tournament from a convention and attach or detach an
         existing tournament with permission checks (move = detach + attach)
-  - [ ] Apply F7 organization membership to conventions and their child events.
+  - [x] Apply F7 organization membership to conventions and their child events (#69).
   - [ ] Reuse convention venue and schedule defaults while allowing each child event to override them
   - [ ] Detect obvious scheduling conflicts when the same player registers for overlapping child events
 - [x] Add convention organizer and public surfaces
@@ -636,10 +659,15 @@ Give judges a focused event-day workspace and model judge actions as durable,
 auditable domain records. Operational table state must remain separate from a
 match result so judge tooling cannot accidentally change standings.
 
-- [ ] F7 · Staff can run every tournament without individual assignments.
-      Admin also manages the organization, including invitations and payment
-      administration. Owner can do all of this and is the only role that can
-      archive or delete the organization.
+- [x] F7 · All three active roles can run every event in their organization,
+      including private tournaments, without individual assignments (#69).
+      Direct links and open tabs respect loss of access.
+  - [x] Owners and Admins manage the profile, Admin and Staff invitations,
+        Stripe access and manual payment recovery. Staff can still perform
+        event actions that trigger automatic refunds.
+  - [x] Reserve [workspace archive](docs/organization-archive.md) for Owners
+        after events close and payments settle. Organization hard deletion
+        is unavailable. Existing event deletion rules still apply.
 - [ ] F11 · Build a mobile-friendly judge workspace and support queue
   - [ ] Show the active round, timer, tables, outstanding results, judge calls, and recently updated matches
   - [ ] Let players open a request and staff assign, resolve and audit it
@@ -652,8 +680,9 @@ match result so judge tooling cannot accidentally change standings.
   - [x] Show the adjusted match deadline to affected players (web player
         controller and native match page timer pills, with a "+N min" marker)
   - [x] Audit edits or revocations instead of replacing the original action silently
+  - [x] Allow all three roles to manage extensions and test audit attribution (#69).
 - [ ] Show the adjusted deadline alongside the extension marker in organizer
-      pairings and the judge workspace. Allow all three roles to manage extensions.
+      pairings and the judge workspace.
 - [ ] Add structured player warnings and infractions
   - [ ] Anchor conduct records to the durable participant identity so history survives individual registrations
   - [ ] Record the player, tournament, optional match/round/table, category, severity, penalty, notes, judge, and timestamp
@@ -684,7 +713,7 @@ match result so judge tooling cannot accidentally change standings.
   - [ ] Remove ghost matches from active-table and routine result-reminder views and move them to a judge exception queue
   - [ ] Keep the result unresolved and block ordinary round completion until staff report or adjudicate it; never invent a result or change standings from ghost status alone
   - [ ] Let authorized staff reopen the table state or resolve the match through normal reporting, forfeit, no-show, or DQ adjudication
-- [ ] Add authorization and invariant tests for judge actions, cross-event history, time extensions, and ghost matches
+- [ ] Add authorization and invariant tests for judge actions, cross-event history and ghost matches
 
 ## 6. Publication, location, and discovery
 
@@ -729,13 +758,20 @@ separate concerns. Model them explicitly before adding more boolean settings.
         Rewinding round one permits edits again if the deadline allows.
   - [x] Validate structural bounds and normalize duplicate card rows server-side
   - [x] Audit initial submissions and resubmissions
-  - [ ] Add a client pasted-text importer (the raw-text half landed:
-        submissions already store bounded `rawText` server-side; only the
-        client parser/import UI is missing)
-  - [ ] F4 · Default “Enforce format legality” to on. Block illegal lists
-        on web, native and direct submissions. With enforcement off, allow
-        submission with warnings. Pilot Standard first.
-  - [ ] Apply the tournament's decklist publication policy
+  - [x] F4 · Preview pasted lists for any format on web, flag line errors
+        and confirm draft replacement separately from submission. Keep the
+        source text only when it matches the submitted boards (#70).
+  - [x] Enforce legality by default on web, native and direct player saves.
+        The server checks each revision against the current policy and
+        [dated Standard data](docs/decklist-legality.md). Enforcement blocks
+        illegal and unverified lists. Unsupported formats and expired data
+        produce an unverified verdict (#70).
+  - [x] Let all three roles switch to manual review before play. Show
+        warnings, separate flagged submissions from missing lists and
+        compare saved verdicts with current checks after changes. Audit
+        policy changes and staff corrections. Missing lists still allow start.
+  - [ ] Extend automated checks beyond Standard with tested rules and data.
+  - [ ] Apply the tournament's decklist publication policy (F12 and F14).
 
 ## 7. Domain events and communications
 
@@ -768,29 +804,47 @@ push, analytics, and monitoring should be independent consumers.
 
 ## 8. Event-day outputs and client parity
 
-- [ ] F1 · Print pairings and result slips before or after publication.
-  - [ ] Default to last-name order and offer numeric table order.
-  - [ ] Print one slip for every numbered table, including reported tables.
-  - [ ] Print completed, released standings in stored rank order.
+- [x] F1 · Print held or published pairings and result slips without
+      releasing the round or starting the clock (#66).
+  - [x] Default to last-name order and offer numeric table order. Include
+        the full field regardless of search filters or pagination.
+  - [x] Print one slip for every numbered table, including reported tables.
+  - [x] Print completed, released standings in stored rank order.
+  - [x] Recheck access and the selected round before printing. Re-pairing
+        and rewind invalidate previews. Publication alone keeps sheets valid.
+- [ ] Verify the system print dialog and physical output on Letter and A4.
+      Isolated Chromium and WebKit rendering covered all four formats (#66).
 
 [Optional F2 · Standings CSV](docs/plans/features/F2-standings-csv.md)
 has no downstream dependency. Revisit if an organizer needs an external
 spreadsheet or reporting handoff.
 
-- [ ] Complete native player-controller parity
+- [x] F5 · Complete the native player workflow (#68).
   - [x] Show current match and player meetings
   - [x] Display the round timer and applicable match extension above
         the native match content (#53).
-  - [ ] Add player navigation and evaluate moving the timer into a custom header.
-  - [ ] Show the latest released standings in the native event navigation.
-  - [x] Report a result (the scoreboard from the Figma "Match result
-        explorations" page: half-numeral tap targets, draws behind a prompt,
-        hold to submit; mutation errors surface via `mutationErrorMessage`
-        from `@paper-pairings/core` so rate-limited rejections get the
-        retry-later treatment)
-  - [ ] Drop from the event
-  - [ ] Show match history
-  - [ ] Submit and view decklists
+  - [x] Keep Match one tap away alongside Standings, History and Deck
+        when applicable.
+  - [x] Show the latest released standings and personal match history.
+        Distinguish awarded outcomes from unreported matches.
+  - [x] Report a result with F6 draw confirmation. Preserve unfinished
+        scores across tab changes and clear them for a new match (#67).
+  - [x] Drop from History with a concession warning when applicable.
+        Web and native send `expectedDropToken` so a changed seat or
+        pairing requires fresh confirmation without revealing a held opponent.
+  - [x] View, edit and resubmit both deck boards with F4 feedback. Keep
+        drafts across tab changes and retries, and review newer revisions
+        before replacing them.
+- [ ] Run the [registered player rehearsal](apps/native/README.md#registered-player-rehearsal)
+      on iOS and Android. Compare web and native standings, history, held
+      drops and draw entry. Check drafts through policy changes, expired
+      data, corrections, deadlines and reconnect. Verify focus, large text,
+      VoiceOver, TalkBack, keyboard and safe areas.
+  - [x] Add Maestro flows for free registration and deck resubmission
+        (`22-deck`) and dropping during held pairings (`23-held-drop`) (#68).
+  - [ ] Fix the [deck fixture](apps/native/e2e/run.mjs) before running
+        `22-deck`. It seeds Modern with enforcement on, so F4 blocks the
+        expected save. Use Standard with current data for the success case.
 - [ ] Refine the native experience
   - [x] Handle authentication and primary loading states
   - [x] Respect native safe areas
@@ -909,14 +963,11 @@ spreadsheet or reporting handoff.
           screen, the torch, haptics, and granting camera access in
           Settings after a refusal (PR 2b), and the payment round trip
           (PR 4)
-    - [ ] Flows the suite still lacks: one that taps Register and asserts
-          the seated event (no flow completes a direct registration;
-          `10-private-invite` stops at the button, so a registration that
-          dropped its `inviteCode` would pass), the native signed-out "Sign
-          in to view this event" state for a private event's public code,
-          and "Open the event" from a join screen the scanner opened, then
-          back to home. Each needs a dedicated fixture or step and a
-          simulator run to validate; deferred from the third council review
+    - [ ] Extend `10-private-invite` through registration and assert the
+          seated event to catch a dropped `inviteCode`. The new `22-deck`
+          covers public registration only. Also test signed-out access via
+          a private event's public code and navigation from the scanner
+          through "Open the event" and back home on the simulator.
     - [ ] Run the suite in CI or EAS Workflows
 - [ ] Add real safe-area support to the web app chrome; ship all parts together
   - [ ] Add `viewport-fit=cover` to the root viewport meta in `apps/web/src/routes/__root.tsx`
@@ -962,7 +1013,7 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       registration (approval-mode events charge after approval), Connect
       onboarding from the organization page, and the completion payout sweep
       (per-order transfers with idempotency keys, greedy absorbed-fee
-      deduction, live capability re-check, owner-retriable when blocked)
+      deduction, live capability re-check, retry by Owner or Admin when blocked)
 - [x] Add cancellation/drop refund rules before tournament start: a player's
       first pre-deadline cancel refunds in full (organizer absorbs the
       processing estimate from their payout); a repeat cancel refunds entry
@@ -990,8 +1041,9 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       status stays fresh without polling; the payout still re-checks live
       before every transfer
 - [x] Merge bounded refund execution and recovery (PR #40), including
-      parked/processing lists, webhook reconciliation, and owner status checks;
-      merge start/cancel withdrawal of unpaid pending entries (PR #42).
+      parked/processing lists, webhook reconciliation, and status checks by
+      Owners and Admins (#69). Withdraw unpaid pending entries on start
+      or cancellation (PR #42).
       See `docs/refund-recovery.md` for the contract and operator runbook.
 - [x] Recheck transfer eligibility before sending, exclude disputed orders
       when safe, reconcile fee deductions and recover interrupted payout
