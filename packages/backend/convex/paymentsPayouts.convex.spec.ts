@@ -698,7 +698,7 @@ test("a batch that dies after Stripe created a transfer is resumed by its guard 
     await markCompleted(t, tournamentId);
 
     // The first row records; the second row's transfer is created but its
-    // recording kills the batch, leaving it and the third row claimed.
+    // recording kills the batch, leaving only that row claimed.
     gatewayState.crashRecordingOnCreate = 2;
     await t.mutation(internal.payments.payouts.startPayoutSweep, {
       tournamentId,
@@ -718,7 +718,7 @@ test("a batch that dies after Stripe created a transfer is resumed by its guard 
     });
     const rows = await transferRows(t, tournamentId);
     expect(rows.map((row) => row.status)).toEqual(["sent", "sent", "sent"]);
-    expect(rows.filter((row) => row.outcomeUnknown)).toHaveLength(2);
+    expect(rows.filter((row) => row.outcomeUnknown)).toHaveLength(1);
   } finally {
     consoleError.mockRestore();
   }
@@ -746,6 +746,60 @@ test("a lost response is replayed under the same key inside the window", async (
     status: "sent",
     stripeTransferId: "tr_test_1",
     outcomeUnknown: true,
+  });
+});
+
+test("a dispute after a lost response forces lookup even inside the replay window", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  gatewayState.lostResponses = Number.POSITIVE_INFINITY;
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  const [failed] = await transferRows(t, tournamentId);
+  expect(failed).toMatchObject({ status: "failed", outcomeUnknown: true });
+  await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+    stripeEventId: "evt_disputed_after_lost_response",
+    stripeChargeId: failed!.stripeChargeId,
+  });
+  gatewayState.lostResponses = 0;
+  gatewayState.transfersByKey.clear();
+  const retry = async () => {
+    await t
+      .withIdentity(organizerIdentity)
+      .mutation(internal.payments.payouts.beginPayoutRetry, { tournamentId });
+    await drainScheduler(t);
+  };
+  await retry();
+  expect(gatewayState.transferLookups).toBe(1);
+  expect(gatewayState.transfers).toHaveLength(1);
+  expect((await transferRows(t, tournamentId))[0]).toMatchObject({
+    status: "needs_attention",
+    amountCents: 2000,
+  });
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "blocked",
+    netCents: 2000,
+  });
+  gatewayState.foundTransfer = {
+    stripeTransferId: "tr_test_1",
+    amountCents: 2000,
+    destinationAccountId: "acct_test_ready",
+  };
+  await retry();
+  expect(gatewayState.transferLookups).toBe(2);
+  expect(gatewayState.transfers).toHaveLength(1);
+  expect((await transferRows(t, tournamentId))[0]).toMatchObject({
+    status: "sent",
+    stripeTransferId: "tr_test_1",
+  });
+  expect(await payoutDoc(t, tournamentId)).toMatchObject({
+    status: "completed",
+    netCents: 2000,
   });
 });
 

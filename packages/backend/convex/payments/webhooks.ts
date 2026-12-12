@@ -11,6 +11,7 @@ import {
   withdrawPendingEntry,
 } from "../model/paidEvents";
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
+import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
 
 // Stripe webhook fulfillment (invoked from http.ts). Each handler performs
@@ -260,8 +261,12 @@ async function closeUnpaidSession(
 }
 
 // v1 dispute policy: record-and-exclude. The order leaves "paid" so the
-// payout enumeration never transfers a disputed charge; everything further
-// (evidence, reversal, post-payout clawback) is a support workflow.
+// payout enumeration never transfers a disputed charge, and a transfer row
+// the payout already wrote for it is excluded before it can be sent
+// (excludeOrderFromPayout here, or the send action's per-row claim when a
+// send may be dispatching it). A transfer already sent or in flight is the
+// boundary: everything further (evidence, reversal, post-payout clawback) is
+// a support workflow.
 export const handleDisputeCreated = internalMutation({
   args: {
     stripeEventId: v.string(),
@@ -290,6 +295,7 @@ export const handleDisputeCreated = internalMutation({
       status: "disputed",
       updatedAt: Date.now(),
     });
+    await excludeOrderFromPayout(ctx, (await ctx.db.get(order._id))!);
     const entry = await registrationForOrder(ctx, order);
     if (entry) {
       await logEntryPaymentAudit(ctx, {

@@ -410,12 +410,10 @@ export const eventPayoutStatusValidator = v.union(
   v.literal("blocked"),
 );
 
-// One order's transfer within a payout. "skipped" is a row whose amount the
-// greedy absorbed-fee deduction reduced to zero; "sending" is a row a send
-// batch has claimed, whose request may be in flight; "needs_attention" is
-// a row whose earlier request may have created a transfer that Stripe's
-// record could not confirm once its idempotency key could no longer be
-// trusted to replay (payments/payouts.ts TRANSFER_REPLAY_WINDOW_MS).
+// A skipped transfer was reduced to zero by fees. An excluded transfer
+// stopped being payable before dispatch and leaves the payout totals.
+// A sending row may be in flight. A needs_attention row requires
+// reconciliation before the payout can complete.
 export const payoutTransferStatusValidator = v.union(
   v.literal("queued"),
   v.literal("sending"),
@@ -423,6 +421,7 @@ export const payoutTransferStatusValidator = v.union(
   v.literal("skipped"),
   v.literal("failed"),
   v.literal("needs_attention"),
+  v.literal("excluded"),
 );
 
 // A player referenced by an audit event. The name is denormalized at write

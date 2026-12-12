@@ -97,7 +97,15 @@ native Checkout return/cancel flow is still planned.
   event: a tournament's fires from `completeTournament`, a convention's from
   the organizer's explicit `completeConvention` (a convention has no rounds
   to derive completion from); the two settle independently even when the
-  tournament is a child of the convention. Blocked payouts (refunds
+  tournament is a child of the convention. An order disputed after the
+  sweep wrote its transfer row is excluded before money moves: by the
+  dispute webhook when no send is running, otherwise by the send action's
+  per-row claim (`claimTransferForDispatch`), the last check before each
+  Stripe transfer. Exclusion drops the entry from the totals and returns
+  the row's absorbed-fee share to the pending deduction, which the next
+  never-attempted row absorbs. A dispute after a row's claim (in flight) or
+  after it is `sent` is post-payout: recorded on the order, with clawback
+  left to support. Blocked payouts (refunds
   settling, account not payouts-ready) and failed transfers surface on the
   event's settings page with an owner-only retry. Sending is described under
   **Payout sending and recovery** below. The unsettled-refund
@@ -121,15 +129,19 @@ native Checkout return/cancel flow is still planned.
   `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
   is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six
   hours) of its first request, while Stripe is certain to remember the key.
-  After that it is only looked up (`findTransferForRow`, by transfer group
-  and stamp): a matching transfer settles it as sent, and anything else
+  If the order becomes disputed, even inside that window, a retry can
+  only look up the original transfer. Its amount stays fixed until the
+  outcome is known. After the window every unknown outcome also requires
+  a lookup by transfer group and stamp (`findTransferForRow`). A matching
+  transfer settles the row as sent. Any other result
   parks it in `needs_attention` and blocks the payout. An owner retry looks
   a parked row up again; nothing re-creates it. A row whose every request
   was definitively refused (`stripe/errors.ts`) created nothing and may
   still be sent after the window. To clear a parked row the operator
   confirms in Stripe (transfers in the order's `order:<orderId>` group) that
   no transfer exists for it. Only then do they set the row's
-  `outcomeUnknown` to false in the Convex dashboard and retry the payout. A
+  `outcomeUnknown` to false in the Convex dashboard and retry the payout.
+  A disputed order is then excluded when claimed. A
   transfer that exists without the stamp gets
   `metadata[payoutTransferId]=<row id>` instead, and the retry settles from
   it.
@@ -166,7 +178,7 @@ native Checkout return/cancel flow is still planned.
     reconciliation; the endpoint must subscribe to all three, because a
     refund that succeeds on creation gets only `refund.created`), and
     `charge.dispute.created` (v1 policy: mark the order disputed and exclude
-    it from the payout).
+    it from the payout, including a transfer row already queued for it).
   - Thin events (v2): `POST <deployment>.convex.site/stripe/account-events`,
     a separate event destination with its own signing secret
     (`STRIPE_ACCOUNT_WEBHOOK_SECRET`). Subscribed to
