@@ -48,8 +48,8 @@ async function drainPage(
   return true;
 }
 
-// Deletes the owner's payment history: payouts with their transfers, then
-// refunds and orders. Shared by both event kinds — the rows are only
+// Drain orders before payouts so a webhook for a surviving charge can
+// still see its settled payout. Shared by both event kinds — the rows are only
 // reachable here after the delete guard proved every order terminal and
 // every refund settled (requireEventPaymentsSettled), so they are pure
 // history by now.
@@ -58,6 +58,15 @@ async function drainPaidEventMoneyRows(
   pass: DeletionPass,
   owner: MoneyRowOwner,
 ): Promise<boolean> {
+  const paymentOrders = await ownerOrdersQuery(ctx, owner).take(512);
+  if (!(await drainPage(ctx, pass, paymentOrders, 512))) {
+    return false;
+  }
+  const paymentRefunds = await ownerRefundsQuery(ctx, owner).take(512);
+  if (!(await drainPage(ctx, pass, paymentRefunds, 512))) {
+    return false;
+  }
+
   const payouts = await ownerPayoutsQuery(ctx, owner).take(4);
   pass.sawFullPage ||= payouts.length === 4;
   for (const payout of payouts) {
@@ -84,13 +93,7 @@ async function drainPaidEventMoneyRows(
     pass.budget -= 1;
   }
 
-  const paymentRefunds = await ownerRefundsQuery(ctx, owner).take(512);
-  if (!(await drainPage(ctx, pass, paymentRefunds, 512))) {
-    return false;
-  }
-
-  const paymentOrders = await ownerOrdersQuery(ctx, owner).take(512);
-  return await drainPage(ctx, pass, paymentOrders, 512);
+  return true;
 }
 
 // Deletes up to DELETE_BATCH_SIZE operational documents for a tournament:

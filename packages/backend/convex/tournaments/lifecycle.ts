@@ -16,6 +16,7 @@ import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
+  eventPaymentHold,
   requireEventPaymentsSettled,
   requirePayoutsReadyOrganization,
   requireValidEntryFee,
@@ -602,6 +603,11 @@ export const continueDeleteTournament = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, args) => {
     if (!(await ctx.db.get(args.tournamentId))) {
+      return null;
+    }
+    // A webhook can create new work between deletion batches. Leave the
+    // remaining records for recovery and let the organizer retry afterward.
+    if (await eventPaymentHold(ctx, args.tournamentId)) {
       return null;
     }
     if (!(await deleteTournamentOperationalDataBatch(ctx, args.tournamentId))) {

@@ -22,7 +22,11 @@ import {
 } from "../model/conventions";
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
-import { requireEventPaymentsSettled } from "../model/payments";
+import {
+  eventPaymentHold,
+  requireEventPaymentsSettled,
+  syncOrganizationPaymentHold,
+} from "../model/payments";
 import { parsePublicCode } from "../model/publicCodes";
 import {
   conventionHasPaidTicketType,
@@ -347,6 +351,10 @@ export const completeConvention = mutation({
       event: { type: "convention_completed" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       // Sales ran until this very moment, so live checkouts may still be
       // open. Close them before the payout sweep runs: an unswept session
       // could charge after completion, and an orphaned open order would
@@ -395,6 +403,10 @@ export const cancelConvention = mutation({
       event: { type: "convention_cancelled" },
     });
     if (await conventionHasPaidTicketType(ctx, args.conventionId)) {
+      await syncOrganizationPaymentHold(ctx, {
+        kind: "convention",
+        conventionId: args.conventionId,
+      });
       await ctx.scheduler.runAfter(
         0,
         internal.payments.refunds.closeOpenOrdersSweep,
@@ -426,7 +438,10 @@ export const deleteConvention = mutation({
       event: convention,
     });
     await ctx.db.patch(args.conventionId, {
-      lifecycle: "cancelled",
+      // A completed event is already closed. Keep that fact through every
+      // batch so late refunds cannot turn retained fees into cancellation debt.
+      lifecycle:
+        convention.lifecycle === "completed" ? "completed" : "cancelled",
       visibility: "private",
       updatedAt: Date.now(),
     });
@@ -448,6 +463,11 @@ export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
     if (!(await ctx.db.get(args.conventionId))) {
+      return null;
+    }
+    // A webhook can create new work between deletion batches. Leave the
+    // remaining records for recovery and let the organizer retry afterward.
+    if (await eventPaymentHold(ctx, args.conventionId)) {
       return null;
     }
     if (!(await deleteConventionOperationalDataBatch(ctx, args.conventionId))) {

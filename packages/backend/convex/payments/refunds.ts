@@ -48,6 +48,7 @@ import {
   REFUNDS_NEEDING_ATTENTION_PAGE,
   refundsNeedingAttentionPage,
   refundsReturningForOrder,
+  syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
 import { enforceRateLimit } from "../rateLimits";
@@ -98,7 +99,12 @@ export async function queueRefund(
   const amountCents =
     args.amountCentsOverride ??
     refundAmountCents(args.order.amountBreakdown, args.kind);
+  const owner = parseMoneyRowOwner(args.order);
+  const eventId =
+    owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
   const refundId = await ctx.db.insert("paymentRefunds", {
+    outstandingSeatRefundFor:
+      args.reason === "seat_unavailable" ? eventId : undefined,
     orderId: args.order._id,
     // The owner pair copies straight off the order — the single place the
     // exactly-one-of invariant was established (createEntryOrder).
@@ -127,6 +133,9 @@ export async function queueRefund(
       amountCents,
     },
   });
+  // Late and stray charges may need a refund even after payout. A stray
+  // charge in particular never changes the order's own status.
+  await syncOrganizationPaymentHold(ctx, owner);
   await scheduleRefundExecution(ctx, refundId, 0, 0);
   return refundId;
 }
@@ -766,11 +775,18 @@ async function applyRefundOutcome(
   const now = Date.now();
   await ctx.db.patch(refund._id, {
     status: outcome,
+    outstandingSeatRefundFor:
+      outcome === "succeeded" ? undefined : refund.outstandingSeatRefundFor,
     stripeRefundId: opts?.stripeRefundId ?? refund.stripeRefundId,
     ...(opts?.lastError !== undefined ? { lastError: opts.lastError } : {}),
     updatedAt: now,
   });
 
+  // A failed or stray refund settles without patching the order. A
+  // successful ordinary refund updates the hold through patchOrder.
+  if (outcome === "failed" || refund.stripeChargeId !== undefined) {
+    await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(refund));
+  }
   if (outcome === "succeeded") {
     // A stray-charge refund returned money that never belonged to the
     // order's own charge; the order's status is not its business.
@@ -778,7 +794,9 @@ async function applyRefundOutcome(
       return;
     }
     const order = await ctx.db.get(refund.orderId);
-    if (order) {
+    // A successful refund records the money returned. Only dispute
+    // resolution can clear a dispute that arrived while it was in flight.
+    if (order && order.status !== "disputed") {
       // Derived from what has actually come back rather than this refund's
       // kind, so two refunds settling out of order (an entry-only refund and
       // the cancellation sweep's fee remainder) land on the same terminal
@@ -794,11 +812,23 @@ async function applyRefundOutcome(
             row.stripeChargeId === undefined,
         )
         .reduce((sum, row) => sum + row.amountCents, 0);
+      const fullyRefunded = returnedCents >= order.amountBreakdown.totalCents;
+      if (fullyRefunded) {
+        // A later removal or cancellation can repay the primary charge
+        // after its first attempt failed. The failure remains in history.
+        for (const row of settled) {
+          if (
+            row.outstandingSeatRefundFor &&
+            row.stripeChargeId === undefined
+          ) {
+            await ctx.db.patch(row._id, {
+              outstandingSeatRefundFor: undefined,
+            });
+          }
+        }
+      }
       await patchOrder(ctx, order, {
-        status:
-          returnedCents >= order.amountBreakdown.totalCents
-            ? "refunded"
-            : "partially_refunded",
+        status: fullyRefunded ? "refunded" : "partially_refunded",
         updatedAt: now,
       });
     }
