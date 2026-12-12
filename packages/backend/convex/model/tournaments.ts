@@ -1,7 +1,6 @@
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { tournamentLifecycles } from "../validators";
 import {
   currentUserOrNull,
   getActiveMembership,
@@ -221,6 +220,7 @@ export function publicTournamentDetail(tournament: Doc<"tournaments">) {
     visibility: tournament.visibility,
     registrationRequiresApproval: tournament.registrationRequiresApproval,
     decklistRequired: tournament.decklistRequired,
+    decklistDeadline: tournament.decklistDeadline,
     entryFeeCents: tournament.entryFeeCents,
     refundDeadline: tournament.refundDeadline,
     detailsMarkdown: tournament.detailsMarkdown,
@@ -228,73 +228,6 @@ export function publicTournamentDetail(tournament: Doc<"tournaments">) {
     roundTimer: tournament.roundTimer,
   };
 }
-
-// Newest events the organizer's table receives per lifecycle. Live and
-// upcoming lifecycles never approach this; it bounds the completed and
-// cancelled history the "all statuses" view can scroll back through.
-export const ORGANIZATION_LIST_LIMIT_PER_LIFECYCLE = 200;
-
-// The organizer table's rows for one organization: the requested lifecycles
-// merged newest start first, each bounded on its own, plus whether the
-// lifecycles left out hold any events. Only the requested index ranges are
-// read — the caller is a reactive query, and the table asks for the ended
-// lifecycles only when its Status chip reaches them (see
-// tournaments/lifecycle.ts listForOrganization).
-export async function listTournamentsForOrganization(
-  ctx: QueryCtx,
-  organizationId: Id<"organizations">,
-  lifecycles: readonly Doc<"tournaments">["lifecycle"][],
-) {
-  const inLifecycle = (lifecycle: Doc<"tournaments">["lifecycle"]) =>
-    ctx.db
-      .query("tournaments")
-      .withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
-        q.eq("organizationId", organizationId).eq("lifecycle", lifecycle),
-      );
-
-  // The requested lifecycles, newest start first. The table filters by
-  // status on the client within what it asked for, so an event that has
-  // already started never drops out of the list the moment its start time
-  // passes. Each lifecycle is bounded on its own: one shared cap would let
-  // a long completed history push a live or upcoming event out of the
-  // table entirely.
-  const requested = new Set(lifecycles);
-  const perLifecycle = await Promise.all(
-    [...requested].map((lifecycle) =>
-      inLifecycle(lifecycle)
-        .order("desc")
-        .take(ORGANIZATION_LIST_LIMIT_PER_LIFECYCLE),
-    ),
-  );
-  const rows = perLifecycle
-    .flat()
-    .sort((left, right) => right.startDate - left.startDate);
-
-  // Whether the lifecycles left out hold any events, one document at most
-  // per lifecycle. An organization whose only events are completed must
-  // still get its table and Status chip, not the "no tournaments yet"
-  // state, when the chip is narrowed to the active lifecycles.
-  const probes: Array<Promise<Doc<"tournaments"> | null>> = [];
-  for (const lifecycle of tournamentLifecycles) {
-    if (!requested.has(lifecycle)) {
-      probes.push(inLifecycle(lifecycle).first());
-    }
-  }
-  const elsewhere = await Promise.all(probes);
-  const hasEventsInOtherLifecycles = elsewhere.some((row) => row !== null);
-
-  // Only the columns the table renders, so a write to one of the listed
-  // events re-sends a few fields per row rather than whole documents.
-  return {
-    tournaments: rows.map((tournament) => ({
-      ...tournamentSummary(tournament),
-      conventionId: tournament.conventionId,
-      registeredCount: tournament.confirmedRegistrationCount,
-    })),
-    hasEventsInOtherLifecycles,
-  };
-}
-
 export async function createTournament(
   ctx: MutationCtx,
   args: {
@@ -314,7 +247,7 @@ export async function createTournament(
   const now = Date.now();
   const publicCode = await mintUniquePublicCode(ctx, "tournaments");
   const tournamentId = await ctx.db.insert("tournaments", {
-    name: cleanName(args.name, "Tournament name"),
+    name: cleanListingName(args.name, "Tournament name"),
     publicCode,
     organizationId: args.organizationId,
     createdBy: user._id,
@@ -498,6 +431,20 @@ export function validDetailsMarkdown(value: string) {
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+// The event and organization documents joined after pagination are
+// outside the index read budget. Keep their names (and derived slugs)
+// small alongside the existing 20,000-character details limit.
+export const MAX_LISTING_NAME_LENGTH = 200;
+export function cleanListingName(value: string, label: string) {
+  const name = cleanName(value, label);
+  if (name.length > MAX_LISTING_NAME_LENGTH) {
+    throw userError(
+      `${label} must be at most ${MAX_LISTING_NAME_LENGTH} characters`,
+    );
+  }
+  return name;
 }
 
 export function cleanName(value: string, label: string) {

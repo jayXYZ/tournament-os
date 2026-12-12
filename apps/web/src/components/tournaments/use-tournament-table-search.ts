@@ -51,7 +51,6 @@ export function useTournamentTableSearch({
   // write that has landed since, and a write matching that stale value would
   // be skipped as a no-op while the URL says otherwise.
   const urlSearch = React.useRef(search)
-  urlSearch.current = search
   const writeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelPendingWrite = React.useCallback(() => {
     if (writeTimer.current !== null) {
@@ -60,6 +59,8 @@ export function useTournamentTableSearch({
     }
   }, [])
   React.useEffect(() => {
+    const previous = urlSearch.current
+    urlSearch.current = search
     if (search === undefined) {
       return
     }
@@ -68,6 +69,9 @@ export function useTournamentTableSearch({
       pendingWrites.current = [...inFlight]
       return
     }
+    // Switching Upcoming/Open now changes the URL but leaves the table
+    // filters alone. Keep any text still waiting for its debounce.
+    if (previous && sameTournamentTableSearch(previous, search)) return
     pendingWrites.current = []
     // Text typed before the URL changed under the table would otherwise
     // write over the new URL once the pause elapsed.

@@ -1,16 +1,44 @@
-import { useQuery } from 'convex/react'
-
+import { useEventPages } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { CreateTournamentDialog } from './create-tournament-dialog'
 import { useOrganization } from './organization-context'
-import type { TournamentTableSearchParams } from '@/components/tournaments'
-import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
-import {
-  TournamentTable,
-  activeTournamentLifecycles,
-  endedTournamentLifecycles,
-  searchAdmitsEndedEvents,
+import { OrganizationEventsPlaceholder } from './organization-events-placeholder'
+import type {
+  TournamentLifecycle,
+  TournamentTableSearchParams,
 } from '@/components/tournaments'
+import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
+import { TournamentTable, eventFilters } from '@/components/tournaments'
+import { eventPaging } from '@/components/tournaments/event-paging'
+
+function useLifecyclePages(
+  lifecycle: TournamentLifecycle,
+  filters: ReturnType<typeof eventFilters>,
+) {
+  const organizationId =
+    useOrganization().selectedOrganization?.organization._id
+  const { datesAndName, formats, lifecycles } = filters
+  const selected =
+    organizationId && (!lifecycles.length || lifecycles.includes(lifecycle))
+  const tournaments = useEventPages(
+    api.tournaments.lifecycle.listForOrganization,
+    selected ? { organizationId, lifecycle, ...datesAndName, formats } : 'skip',
+  )
+  const conventions = useEventPages(
+    api.conventions.lifecycle.listForOrganization,
+    selected && lifecycle !== 'in_progress' && !formats.length
+      ? { organizationId, lifecycle, ...datesAndName }
+      : 'skip',
+  )
+  if (!selected) return []
+  return [
+    {
+      tournaments,
+      conventions:
+        lifecycle === 'in_progress' || formats.length ? null : conventions,
+    },
+  ]
+}
 
 export function TournamentAdminView({
   search,
@@ -19,56 +47,27 @@ export function TournamentAdminView({
   search: TournamentTableSearchParams
   onSearchChange: (next: TournamentTableSearchParams) => void
 }) {
-  const { selectedOrganizationId } = useOrganization()
-  // The list is read per lifecycle group. The events still in play are
-  // always subscribed; completed and cancelled history only while the
-  // Status chip reaches it, so widening the chip adds rows without
-  // reloading the live ones and the default subscription stays small for
-  // an organization with a long history.
-  const active = useQuery(
-    api.tournaments.lifecycle.listForOrganization,
-    selectedOrganizationId
-      ? {
-          organizationId: selectedOrganizationId,
-          lifecycles: activeTournamentLifecycles,
-        }
-      : 'skip',
-  )
-  const ended = useQuery(
-    api.tournaments.lifecycle.listForOrganization,
-    selectedOrganizationId && searchAdmitsEndedEvents(search)
-      ? {
-          organizationId: selectedOrganizationId,
-          lifecycles: endedTournamentLifecycles,
-        }
-      : 'skip',
-  )
-  const conventions = useQuery(
-    api.conventions.lifecycle.listForOrganization,
-    selectedOrganizationId
-      ? { organizationId: selectedOrganizationId }
-      : 'skip',
-  )
-  // Both lists feed one grouped table, so it stays in its loading state
-  // until each has arrived rather than regrouping once conventions land.
-  // Ended events are not waited for: they join the table when they arrive.
-  const loaded = active !== undefined && conventions !== undefined
-  const items = loaded
-    ? [...active.tournaments, ...(ended?.tournaments ?? [])].map(
-        (tournament) => ({
-          key: tournament._id,
-          registeredCount: tournament.registeredCount,
-          tournament,
-        }),
-      )
-    : undefined
-  const conventionItems = loaded
-    ? conventions.map((convention) => ({
-        key: convention._id,
-        registeredCount: convention.registeredCount,
-        convention,
-      }))
-    : undefined
+  const { organizations, selectedOrganization } = useOrganization()
+  const filters = eventFilters(search, 'manage')
+  const pages = [
+    ...useLifecyclePages('setup', filters),
+    ...useLifecyclePages('registration', filters),
+    ...useLifecyclePages('in_progress', filters),
+    ...useLifecyclePages('completed', filters),
+    ...useLifecyclePages('cancelled', filters),
+  ]
+  if (!selectedOrganization) {
+    return (
+      <OrganizationEventsPlaceholder
+        title="Tournaments"
+        loading={organizations === undefined}
+      />
+    )
+  }
+  const tournaments = pages.map((page) => page.tournaments)
+  const conventions = pages
+    .map((page) => page.conventions)
+    .filter((page) => page !== null)
 
   return (
     <section className="flex flex-col gap-4">
@@ -76,18 +75,25 @@ export function TournamentAdminView({
         title="Tournaments"
         actions={<CreateTournamentDialog />}
       />
-
       <TournamentTable
         variant="manage"
-        items={items}
-        conventions={conventionItems}
+        items={tournaments.flatMap((page) =>
+          page.results.map((tournament) => ({
+            key: tournament._id,
+            registeredCount: tournament.registeredCount,
+            tournament,
+          })),
+        )}
+        conventions={conventions.flatMap((page) =>
+          page.results.map((convention) => ({
+            key: convention._id,
+            registeredCount: convention.registeredCount,
+            convention,
+          })),
+        )}
         search={search}
         onSearchChange={onSearchChange}
-        // Until the ended list is in, the active read says whether the
-        // Status chip is hiding history the organizer can widen it to.
-        hasItemsBeyondStatusFilter={
-          loaded && ended === undefined && active.hasEventsInOtherLifecycles
-        }
+        paging={eventPaging([...tournaments, ...conventions])}
       />
     </section>
   )

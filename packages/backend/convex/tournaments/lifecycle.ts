@@ -4,7 +4,14 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { currentUserOrNull, requireActiveMembership } from "../model/access";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
+import {
+  tournamentSearch,
+  publicWindow,
+  publicTournamentPage,
+  tournamentPage,
+  publicTournaments,
+  organizationTournaments,
+} from "../model/discovery";
 import {
   badgeChildEventAdmission,
   badgeForUser,
@@ -30,11 +37,9 @@ import {
 } from "../model/progression";
 import { enforceRateLimit } from "../rateLimits";
 import {
-  cleanName,
+  cleanListingName,
   createTournament as createTournamentModel,
-  listTournamentsForOrganization,
   publicTournamentDetail,
-  publicTournamentListing,
   requireOrganizerAccess,
   requirePreStartEditable,
   requireTournamentDeletable,
@@ -55,56 +60,22 @@ import {
   tournamentVisibilityValidator,
 } from "../validators";
 
-// `now` is the client's clock (see the web app's useClientClock): a query
-// is not rerun merely because time advances, so reading Date.now() here
-// would leave a started event in the list until an unrelated write
-// re-executed it. Clients round it coarsely so they share a cache entry.
-export const listUpcomingPublic = query({
-  args: { now: v.number() },
-  handler: async (ctx, args) => {
-    const tournaments = await ctx.db
-      .query("tournaments")
-      .withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", args.now),
-      )
-      .order("asc")
-      .take(100);
-
-    return await mapAsyncInBatches(
-      tournaments,
-      DATABASE_IO_BATCH_SIZE,
-      async (tournament) => {
-        const organization = await ctx.db.get(tournament.organizationId);
-        return publicTournamentListing(tournament, organization?.name ?? null);
-      },
-    );
-  },
+export const listPublic = query({
+  args: { ...tournamentSearch.fields, ...publicWindow },
+  returns: publicTournamentPage,
+  handler: publicTournaments,
 });
 
 export const listForOrganization = query({
   args: {
+    ...tournamentSearch.fields,
     organizationId: v.id("organizations"),
-    // Only these lifecycles are read. The organizer's table opens on the
-    // events still in play and reaches completed and cancelled ones through
-    // its Status chip, so it asks for the ended lifecycles only then: this
-    // query is reactive, and reading every lifecycle would re-run a read of
-    // up to five lifecycles' worth of whole documents (details markdown
-    // included) in every open tab on every write to any of the
-    // organization's tournaments — a registration count, a round timer
-    // tick — and a long history could push that past the transaction's
-    // read limit.
-    lifecycles: v.array(tournamentLifecycleValidator),
+    lifecycle: tournamentLifecycleValidator,
   },
+  returns: tournamentPage,
   handler: async (ctx, args) => {
     await requireActiveMembership(ctx, args.organizationId);
-    return await listTournamentsForOrganization(
-      ctx,
-      args.organizationId,
-      args.lifecycles,
-    );
+    return await organizationTournaments(ctx, args);
   },
 });
 
@@ -302,7 +273,7 @@ export const updateTournamentSetup = mutation({
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
     if (args.name !== undefined) {
-      patch.name = cleanName(args.name, "Tournament name");
+      patch.name = cleanListingName(args.name, "Tournament name");
     }
     if (args.startDate !== undefined) {
       // Validated before the unchanged-date comparison below: NaN !== NaN, so
@@ -636,5 +607,39 @@ export const completeTournament = mutation({
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await completeTournamentTransition(ctx, access);
     return args.tournamentId;
+  },
+});
+
+// Churn can exceed tournament capacity, so drain the unmarked index
+// range in bounded transactions. A test reset may race an old job.
+export const archiveEntries = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId }) => {
+    const tournament = await ctx.db.get(tournamentId);
+    if (
+      tournament?.lifecycle !== "completed" &&
+      tournament?.lifecycle !== "cancelled"
+    ) {
+      return null;
+    }
+    const batchSize = 256;
+    const entries = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex("by_tournamentId_and_tournamentEnded", (q) =>
+        q.eq("tournamentId", tournamentId).eq("tournamentEnded", undefined),
+      )
+      .take(batchSize);
+    for (const entry of entries) {
+      await ctx.db.patch(entry._id, { tournamentEnded: true });
+    }
+    if (entries.length === batchSize) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.tournaments.lifecycle.archiveEntries,
+        { tournamentId },
+      );
+    }
+    return null;
   },
 });

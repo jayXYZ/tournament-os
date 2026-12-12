@@ -223,9 +223,9 @@ test("the account holder's next authenticated action claims the entry and gives 
       tournamentId,
     }),
   ).toMatchObject({ _id: registrationId });
-  const mine = await player.query(
+  const { page: mine } = await player.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
   expect(mine.map((entry) => entry.registration._id)).toEqual([registrationId]);
 });
@@ -1060,9 +1060,9 @@ test("the same email across events reuses one Guest with a name per event, and o
   await t.run(async (ctx) => {
     expect(await ctx.db.get(guestId)).toBeNull();
   });
-  const mine = await gary.query(
+  const { page: mine } = await gary.query(
     api.tournaments.registrations.listMyTournaments,
-    {},
+    { paginationOpts: { cursor: null, numItems: 25 } },
   );
   expect(mine.map((row) => row.registration._id).sort()).toEqual(
     [firstId, secondId].sort(),

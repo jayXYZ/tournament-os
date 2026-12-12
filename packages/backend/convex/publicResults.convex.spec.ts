@@ -548,10 +548,13 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       registeredCount: 4,
     };
     const read = async (viewer: Pick<Convex, "query">) => ({
-      schedule: await viewer.query(
-        api.tournaments.lifecycle.listUpcomingPublic,
-        { now: startDate },
-      ),
+      schedule: (
+        await viewer.query(api.tournaments.lifecycle.listPublic, {
+          now: startDate,
+          view: "upcoming",
+          paginationOpts: { cursor: null, numItems: 10 },
+        })
+      ).page,
       children: (
         await viewer.query(api.conventions.events.listPublicChildEvents, {
           conventionId,
@@ -610,17 +613,26 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
           })),
         },
       );
-      const mine = await entrant.query(
+      const { page: mine } = await entrant.query(
         api.tournaments.registrations.listMyTournaments,
-        {},
+        { paginationOpts: { cursor: null, numItems: 10 } },
       );
-      expect(mine[0].tournament).toEqual(summary);
-      expect(mine[0].registration).toEqual(
-        await entrant.query(api.tournaments.registrations.getMyRegistration, {
-          tournamentId,
-        }),
+      const registration = await entrant.query(
+        api.tournaments.registrations.getMyRegistration,
+        { tournamentId },
       );
-      const keys = allKeys([anonymous, registered, mine]);
+      expect(mine).toEqual([
+        {
+          tournament: { ...summary, registeredCount: 4 },
+          organizationName: "Test Org",
+          registration: {
+            _id: registration!._id,
+            entryStatus: registration!.entryStatus,
+            participationStatus: registration!.participationStatus,
+          },
+        },
+      ]);
+      const keys = allKeys([anonymous, registered, mine, registration]);
       for (const key of [
         "seed",
         "tiebreakRandom",

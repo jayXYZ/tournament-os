@@ -1132,6 +1132,11 @@ async function executeCompleteTournament(
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.lifecycle.archiveEntries,
+    { tournamentId: tournament._id },
+  );
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -1173,6 +1178,11 @@ export async function cancelTournament(
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.lifecycle.archiveEntries,
+    { tournamentId: tournament._id },
+  );
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,

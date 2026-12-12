@@ -525,6 +525,13 @@ test("the last accepted update is before the cutoff, even after a rewind", async
       tournamentId,
       decklistDeadline: deadline,
     });
+    // The player controller uses the detail response to enable its cutoff clock.
+    const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+    const detail = () =>
+      player.query(api.tournaments.lifecycle.getPublicTournament, {
+        publicCode,
+      });
+    expect((await detail())?.tournament.decklistDeadline).toBe(deadline);
     const read = () =>
       player.query(lists.getMyDecklist, { tournamentId, now: Date.now() });
     expect((await read())?.submissionOpen).toBe(true);
@@ -556,6 +563,7 @@ test("the last accepted update is before the cutoff, even after a rewind", async
     expect((await read())?.submissionOpen).toBe(false);
     expect((await read())?.decklist?.deckName).toBeUndefined();
     await organizer.mutation(setup, { tournamentId, decklistDeadline: null });
+    expect((await detail())?.tournament.decklistDeadline).toBeUndefined();
     expect((await read())?.submissionOpen).toBe(true);
     expect(await decklistAuditEvents(t, tournamentId)).toHaveLength(1);
   } finally {
