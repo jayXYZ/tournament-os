@@ -337,8 +337,9 @@ own record and Game-Win Percentage. Both percentages fed to opponents exclude
 it. There is no match, opponent, table, slip or Bye. The player cannot be
 paired manually in a missed round.
 
-Standings include completed misses on admission and the open miss when
-the round completes. History follows the same release boundary as pairings.
+Standings include completed misses on admission. A missed open round is
+already a loss. It appears in history when pairings are published and
+counts in standings when the round completes.
 Rewind preserves admission and removes only the deleted round's loss.
 A reopened round keeps its loss, and a newly paired replacement includes
 the entrant. Returning to registration restores attendance review.

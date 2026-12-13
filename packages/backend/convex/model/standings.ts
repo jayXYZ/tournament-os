@@ -205,7 +205,8 @@ export async function deleteStandingsForReopenedRound(
     return;
   }
   // A late admission updated the then-latest snapshot only. If this one
-  // predates it, rank the enlarged field before exposing it again.
+  // predates it, rank the enlarged field before exposing it again. The
+  // confirmed field only grows during play because drops keep their seats.
   if (standings.length < tournament.confirmedRegistrationCount) {
     const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
     if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {

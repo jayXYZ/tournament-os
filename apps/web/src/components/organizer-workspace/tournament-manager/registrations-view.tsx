@@ -638,7 +638,11 @@ function getRegistrationColumns({
       enableSorting: false,
       meta: { className: 'text-right' },
       cell: ({ row }) => (
-        <ManagePlayerMenu row={row.original} disabled={actionsDisabled} />
+        <ManagePlayerMenu
+          key={`${row.original.registration._id}:${row.original.canReinstate}`}
+          row={row.original}
+          disabled={actionsDisabled}
+        />
       ),
     },
   ]
