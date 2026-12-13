@@ -131,6 +131,8 @@ export function useMyTournaments(
   );
 }
 
+const previewRetryDelays = [2000, 10000, 30000];
+
 // Only public card data crosses the wire. Drafts stay local until submitted.
 export function useCardCatalog(
   enabled = true,
@@ -146,13 +148,23 @@ export function useCardCatalog(
   useEffect(() => {
     if (!contentHash) return;
     let active = true;
-    void load(contentHash, () =>
-      client.query(api.cardCatalog.preview, { contentHash }),
-    ).then((cards) => {
-      if (active && cards) setIndex({ contentHash, cards });
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = async (attempt: number) => {
+      const cards = await load(contentHash, () =>
+        client.query(api.cardCatalog.preview, { contentHash }),
+      );
+      if (!active) return;
+      if (cards) setIndex({ contentHash, cards });
+      else if (attempt < previewRetryDelays.length)
+        timer = setTimeout(
+          () => void request(attempt + 1),
+          previewRetryDelays[attempt],
+        );
+    };
+    void request(0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [client, contentHash, load]);
   return useMemo(() => {

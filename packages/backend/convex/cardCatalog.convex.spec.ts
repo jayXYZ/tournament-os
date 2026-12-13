@@ -10,7 +10,10 @@ import { parseDecklist } from "@paper-pairings/shared/decklist";
 import { api, internal } from "./_generated/api";
 import { createConvexTest } from "./specHelpers.runtime";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const source =
   "https://data.scryfall.io/default-cards/default-cards-20261212220627.jsonl.gz";
@@ -39,6 +42,14 @@ function archive() {
       card("Hélice", { games: ["mtgo"], flavor_name: "Alternate" }),
       card("Hélice", { legalities }),
       card("New (Name)"),
+      card("Front // Back", {
+        card_faces: [{ name: "Front" }, { name: "Back" }],
+        flavor_name: "Shared alias",
+      }),
+      card("Left // Right", {
+        card_faces: [{ name: "Left" }, { name: "Right" }],
+        printed_name: "Shared alias",
+      }),
       card("Conflicting"),
       card("Conflicting", {
         oracle_text: "A deck can have any number of cards named Conflicting.",
@@ -93,6 +104,10 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   const parts = [json];
   const catalog = readCatalog({ ...release, parts });
   expect(catalog.version).toBe(version);
+  expect(catalog.cards.get("front")?.[3]).toBe("Front // Back");
+  expect(catalog.cards.get("left")?.[3]).toBe("Left // Right");
+  expect(catalog.cards.has("back")).toBe(false);
+  expect(catalog.cards.has("shared alias")).toBe(false);
   expect(catalog.cards.has("digital")).toBe(false);
   expect(catalog.cards.has("token")).toBe(false);
   expect(catalog.cards.get("combined")?.[1]).toBe("NNNNNN");
@@ -115,6 +130,7 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   expect(await refresh()).toBe(version);
   expect(fetchMock).toHaveBeenCalledTimes(3);
   // The metadata length matches, but gzip is missing its trailer.
+  vi.useFakeTimers();
   const broken = new Uint8Array(bytes.subarray(0, -4));
   fetchMock
     .mockResolvedValueOnce(metadata(updatedAt + 1000, broken.length))
@@ -165,6 +181,10 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   await refresh();
   expect((await latest())!.contentHash).not.toBe(release.contentHash);
   expect(await preview()).toBeNull();
+  // A manual recovery makes the scheduled retry a no-op.
+  fetchMock.mockClear();
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("an existing release without a preview can be initialized at the same timestamp", async () => {
@@ -207,4 +227,46 @@ test("an existing release without a preview can be initialized at the same times
       contentHash: release.contentHash!,
     }),
   ).toBeInstanceOf(ArrayBuffer);
+});
+
+test("a scheduled retry restores a delayed release without downloading unchanged data", async () => {
+  vi.useFakeTimers();
+  const t = createConvexTest(true);
+  const bytes = archive();
+  const metadata = {
+    type: "default_cards",
+    updated_at: new Date().toISOString(),
+    jsonl_download_uri: source,
+    compressed_size: bytes.length,
+  };
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(metadata))
+    .mockResolvedValueOnce(new Response(new Uint8Array(bytes)))
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(Response.json(metadata));
+  vi.stubGlobal("fetch", fetchMock);
+  const version = await t.action(internal.catalogRefresh.refresh, {});
+  await expect(t.action(internal.catalogRefresh.refresh, {})).rejects.toThrow(
+    "Offline",
+  );
+  expect((await t.query(api.cardCatalog.latest, {}))?.delayed).toBe(true);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const release = await t.query(api.cardCatalog.latest, {});
+  expect(release?.version).toBe(version);
+  expect(release?.delayed).toBeUndefined();
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+
+test("a persistent outage stops after three retries even before the first import", async () => {
+  vi.useFakeTimers();
+  const t = createConvexTest(true);
+  const fetchMock = vi.fn().mockRejectedValue(new Error("Offline"));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(t.action(internal.catalogRefresh.refresh, {})).rejects.toThrow(
+    "Offline",
+  );
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(await t.query(api.cardCatalog.latest, {})).toBeNull();
 });

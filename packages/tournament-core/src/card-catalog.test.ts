@@ -67,3 +67,51 @@ test("a signed-out preview tracks freshness without downloading again or showing
     vi.unstubAllGlobals();
   }
 });
+
+test("an open preview recovers from a transient failure and cancels obsolete retries", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const json = strToU8(JSON.stringify([["Plains", "LLLLLL", 0]]));
+  const contentHash = bytesToHex(sha256(json));
+  client.query
+    .mockReset()
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(gzipSync(json).slice().buffer)
+    .mockResolvedValue(null);
+  function Probe() {
+    return useCardCatalog()?.cards.has("plains") ? "ready" : "unavailable";
+  }
+  async function render(hash: string | null) {
+    metadata.mockReturnValue(
+      hash && { version: "first", updatedAt: 1, contentHash: hash },
+    );
+    await act(async () => root.render(createElement(Probe)));
+  }
+  try {
+    await render(contentHash);
+    expect(container.textContent).toBe("unavailable");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(container.textContent).toBe("ready");
+    expect(client.query).toHaveBeenCalledTimes(2);
+    await render("obsolete");
+    await render(null);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(client.query).toHaveBeenCalledTimes(3);
+    await render("unavailable");
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+    expect(client.query).toHaveBeenCalledTimes(7);
+    expect(container.textContent).toBe("unavailable");
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

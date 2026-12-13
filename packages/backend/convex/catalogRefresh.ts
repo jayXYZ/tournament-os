@@ -23,11 +23,16 @@ async function get(url: string) {
   return response;
 }
 
+// Relative delays keep transient Thursday failures from lasting all week.
+// The normal cron and manual invocation always start at attempt zero.
+const retryHours = [1, 6, 24];
 export const refresh = internalAction({
-  args: {},
+  args: { retry: v.optional(v.number()) },
   returns: v.string(),
-  handler: async (ctx): Promise<string> => {
+  handler: async (ctx, { retry = 0 }): Promise<string> => {
     const previous = await ctx.runQuery(api.cardCatalog.latest, {});
+    // A successful manual run or another job may have recovered the feed.
+    if (retry && previous && !previous.delayed) return previous.version;
     try {
       const metadata = await (
         await get("https://api.scryfall.com/bulk-data/default-cards")
@@ -107,6 +112,13 @@ export const refresh = internalAction({
           contentHash: previous.contentHash,
           delayed: true,
         });
+      if (retry < retryHours.length) {
+        await ctx.scheduler.runAfter(
+          retryHours[retry] * 60 * 60 * 1000,
+          internal.catalogRefresh.refresh,
+          { retry: retry + 1 },
+        );
+      }
       throw error;
     }
   },

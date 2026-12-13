@@ -64,7 +64,10 @@ is part of routine refreshes.
 - Before the first import, accept structurally valid lists that meet size
   requirements and queue them for review.
 - A failed refresh leaves the last good catalog in place and marks it delayed.
-  The next scheduled run retries. The app also treats a catalog as delayed
+  On a caught failure, the importer retries up to three times, waiting one,
+  six and then 24 hours between attempts. A successful manual refresh
+  makes pending retries skip the download. The weekly schedule stays fixed.
+  The app also treats a catalog as delayed
   nine days after Scryfall exported it, allowing two days beyond the weekly
   interval for publication and scheduling lag. There is no submission expiry.
 - While delayed, known legal lists still pass. Card-based violations become
@@ -106,8 +109,9 @@ share the download and decoded map in each app instance.
 Only public gzip bytes persist in IndexedDB or Expo's cache directory.
 The [client](../packages/tournament-core/src/card-preview.ts) verifies
 the decoded SHA-256 before use. Stale or corrupt bytes cause a new read.
-Blocked or unavailable storage falls back to memory. A failed download
-leaves draft checks without card data until a retry. Freshness and failure
+Blocked or unavailable storage falls back to memory. An open editor retries
+a failed download after waits of two, ten and then 30 seconds. Closing the
+editor or changing the hash cancels pending retries. Freshness and failure
 state always come from live metadata. Draft checks run locally. Neither
 the preview nor submission sends a list to Scryfall. The separate single-name autocomplete is advisory. Keep the
 free preview available before registration and sign-in, with the
