@@ -133,6 +133,12 @@ export function describeAuditEvent(row: AuditEventRow): string {
         : `Changed the default round length from ${formatTimer(event.previousDurationMs)} to ${formatTimer(event.durationMs)}`
     case 'round_timer_changed':
       return describeTimerChange(event)
+    case 'table_status_changed': {
+      const action = event.empty
+        ? `Marked table ${event.tableNumber} empty`
+        : `Reopened table ${event.tableNumber}`
+      return `${action} in round ${event.roundNumber}${event.note ? ` — ${event.note}` : ''}`
+    }
     case 'match_time_extension_changed':
       return describeExtensionChange(event)
     case 'pairing_broken':

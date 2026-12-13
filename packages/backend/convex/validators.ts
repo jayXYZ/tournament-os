@@ -809,6 +809,15 @@ export const tournamentAuditEventValidator = v.union(
     timer: v.union(tournamentRoundTimerValidator, v.null()),
   }),
   v.object({
+    type: v.literal("table_status_changed"),
+    matchId: v.id("tournamentMatches"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    tableNumber: v.number(),
+    empty: v.boolean(),
+    note: v.optional(v.string()),
+  }),
+  v.object({
     // Staff set, changed, or removed one match's time extension
     // (model/timer.ts). Null on the side where no extension existed, so a
     // grant has a null previous value and a removal a null new one.

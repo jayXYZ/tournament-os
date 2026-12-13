@@ -1081,6 +1081,10 @@ export default defineSchema({
     // has gone stale is refused (model/timer.ts requireUnchangedExtension).
     // It outlives a removal, which is why it sits beside the extension.
     timeExtensionRevision: v.optional(v.number()),
+    // Staff-only Ghost Match. The revision survives reopening to reject
+    // stale forms even after a mark/reopen cycle. Notes live in the journal.
+    tableEmpty: v.optional(v.literal(true)),
+    tableStatusRevision: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_tournamentRoundId", ["tournamentRoundId"])

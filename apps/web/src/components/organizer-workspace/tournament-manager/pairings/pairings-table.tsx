@@ -6,6 +6,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
+import { TableDetails } from './table-details'
 import { toScoreSlip } from './pairing-row'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -32,7 +33,7 @@ function buildPairingColumns(
   allowDraws: boolean,
   canEditPairings: boolean,
   canEnterResults: boolean,
-  canExtendTime: boolean,
+  isPublishedLiveRound: boolean,
 ): Array<ColumnDef<PairingRow>> {
   return [
     {
@@ -41,13 +42,8 @@ function buildPairingColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Table" />
       ),
-      meta: { className: 'w-20' },
-      cell: ({ row }) => (
-        <ScoreSlipTable
-          row={toScoreSlip(row.original)}
-          timeExtensionMs={row.original.match.timeExtension?.extensionMs}
-        />
-      ),
+      meta: { className: 'sm:w-20' },
+      cell: ({ row }) => <ScoreSlipTable row={toScoreSlip(row.original)} />,
     },
     {
       id: 'players',
@@ -60,13 +56,28 @@ function buildPairingColumns(
       ),
       // Greedy column absorbs name-length variance so the columns after it stay
       // put as pairings change across pages.
-      meta: { className: 'w-full' },
+      meta: { className: 'w-full whitespace-normal wrap-anywhere' },
       enableSorting: false,
-      cell: ({ row }) => <ScoreSlipPlayers row={toScoreSlip(row.original)} />,
+      filterFn: (row, columnId, value: string) => {
+        const query = value.trim().toLowerCase()
+        const table = /^(?:table\s*)?#?(\d+)$/.exec(query)
+        if (table) return row.original.match.tableNumber === Number(table[1])
+        return row.getValue<string>(columnId).toLowerCase().includes(query)
+      },
+      cell: ({ row }) => (
+        <>
+          <ScoreSlipPlayers row={toScoreSlip(row.original)} />
+          <TableDetails match={row.original.match} />
+        </>
+      ),
     },
     {
       id: 'result',
-      header: 'Result',
+      header: () => <span className="max-sm:sr-only">Result</span>,
+      meta: {
+        className:
+          'max-sm:col-start-2 max-sm:row-start-2 max-sm:h-auto max-sm:whitespace-normal max-sm:wrap-anywhere',
+      },
       enableSorting: false,
       cell: ({ row }) => <MatchResultCell row={row.original} />,
     },
@@ -74,7 +85,7 @@ function buildPairingColumns(
       id: 'actions',
       header: 'Manage',
       enableSorting: false,
-      meta: { className: 'text-right' },
+      meta: { className: 'text-right max-sm:col-start-3 max-sm:row-start-1' },
       cell: ({ row }) => (
         <ManageMatchMenu
           row={row.original}
@@ -82,7 +93,7 @@ function buildPairingColumns(
           allowDraws={allowDraws}
           canEditPairings={canEditPairings}
           canEnterResults={canEnterResults}
-          canExtendTime={canExtendTime}
+          isPublishedLiveRound={isPublishedLiveRound}
         />
       ),
     },
@@ -95,14 +106,14 @@ export function PairingsTable({
   allowDraws,
   canEditPairings,
   canEnterResults,
-  canExtendTime,
+  isPublishedLiveRound,
 }: {
   roundId: Id<'tournamentRounds'>
   bestOf: BestOf
   allowDraws: boolean
   canEditPairings: boolean
   canEnterResults: boolean
-  canExtendTime: boolean
+  isPublishedLiveRound: boolean
 }) {
   const pairings = useQuery(api.tournaments.rounds.listRoundPairings, {
     roundId,
@@ -114,9 +125,15 @@ export function PairingsTable({
         allowDraws,
         canEditPairings,
         canEnterResults,
-        canExtendTime,
+        isPublishedLiveRound,
       ),
-    [bestOf, allowDraws, canEditPairings, canEnterResults, canExtendTime],
+    [
+      bestOf,
+      allowDraws,
+      canEditPairings,
+      canEnterResults,
+      isPublishedLiveRound,
+    ],
   )
 
   if (pairings === undefined) {
@@ -133,16 +150,21 @@ export function PairingsTable({
     )
   }
 
+  // On narrow screens the result sits below the players so the table
+  // number and the Manage button both stay in reach.
   return (
     <DataTable
       columns={columns}
       data={pairings}
       getRowId={(row) => row.match._id}
-      className="min-w-[640px]"
+      className="sm:min-w-[640px] max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[5rem_minmax(0,1fr)_4.5rem] max-sm:[&_td[colspan]]:col-span-full max-sm:[&_th]:flex max-sm:[&_th]:items-center max-sm:[&_th:last-child]:justify-end max-sm:[&_td]:h-auto"
       noResultsLabel="No matches match your search."
       toolbar={(table) => (
         <DataTableToolbar
-          search={columnSearch(table.getColumn('players'), 'Search players')}
+          search={columnSearch(
+            table.getColumn('players'),
+            'Search players or table number',
+          )}
         />
       )}
     />

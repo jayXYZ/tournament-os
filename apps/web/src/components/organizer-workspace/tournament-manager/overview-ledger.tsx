@@ -6,6 +6,7 @@ import { ClipboardCheck } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { EnterResultDialog } from './pairings/enter-result-dialog'
+import { TableDetails } from './pairings/table-details'
 import { toScoreSlip } from './pairings/pairing-row'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -176,18 +177,20 @@ function LedgerRow({ row, edit }: { row: PairingRow; edit: EditResult }) {
       <span className="w-8 shrink-0 text-right">
         <ScoreSlipTable row={slip} />
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm">
+      <div className="min-w-0 flex-1 text-sm wrap-anywhere">
         <ScoreSlipPlayers row={slip} layout="inline" />
-      </span>
-      {/* Beside the names, not under the number: the gutter is too narrow. */}
-      {row.match.timeExtension ? (
-        <TimeExtensionBadge extensionMs={row.match.timeExtension.extensionMs} />
-      ) : null}
-      <ScoreSlipResult row={slip} className="hidden sm:inline-flex" />
+        <TableDetails match={row.match} />
+      </div>
+      <ScoreSlipResult
+        row={slip}
+        className="hidden sm:inline-flex"
+        pendingLabel="Unreported"
+      />
       <Button
         type="button"
         variant="outline"
         size="sm"
+        aria-label={`Enter result for table ${row.match.tableNumber}`}
         onClick={() => edit(row.match._id)}
       >
         Enter result
@@ -260,6 +263,7 @@ function PlayerReportedRow({
             type="button"
             variant="outline"
             size="sm"
+            aria-label={`Edit result for table ${row.match.tableNumber}`}
             onClick={() => edit(row.match._id)}
           >
             Edit result

@@ -18,12 +18,10 @@ import {
   type TournamentAuditEvent,
 } from "./auditLog";
 import { userError } from "./errors";
-import { requireCurrentPhase } from "./phases";
 import {
   type TournamentAccess,
-  isPairingsVisibleToPlayers,
   matchPlayers,
-  requireRound,
+  requirePublishedCurrentRound,
   roundMatches,
 } from "./tournaments";
 
@@ -106,7 +104,7 @@ export async function startTimer(
   args: { durationMs?: number },
 ) {
   const { tournament } = access;
-  const round = await requireTimableCurrentRound(ctx, tournament);
+  const round = await requirePublishedCurrentRound(ctx, tournament);
   const durationMs = validDurationMs(
     args.durationMs ?? tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
   );
@@ -335,7 +333,7 @@ async function requireExtendableMatch(
   if (match.tournamentId !== tournament._id) {
     throw new Error("Match does not belong to this tournament");
   }
-  const round = await requireTimableCurrentRound(ctx, tournament);
+  const round = await requirePublishedCurrentRound(ctx, tournament);
   if (match.tournamentRoundId !== round._id) {
     throw userError("Only matches in the current round can be extended");
   }
@@ -415,25 +413,4 @@ function validDurationMs(value: number) {
     throw userError("Invalid round duration");
   }
   return value;
-}
-
-async function requireTimableCurrentRound(
-  ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
-) {
-  if (tournament.lifecycle !== "in_progress") {
-    throw userError("Tournament is not in progress");
-  }
-  const phase = await requireCurrentPhase(ctx, tournament._id);
-  if (!phase.phaseCurrentRound) {
-    throw userError("No round is in progress");
-  }
-  const round = await requireRound(ctx, phase.phaseCurrentRound);
-  if (round.roundStatus !== "in_progress") {
-    throw userError("No round is in progress");
-  }
-  if (!isPairingsVisibleToPlayers(round)) {
-    throw userError("Pairings have not been published");
-  }
-  return round;
 }

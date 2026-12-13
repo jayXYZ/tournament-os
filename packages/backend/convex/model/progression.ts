@@ -26,6 +26,7 @@ import {
   advancePhaseCurrentRound,
   cancelPhase,
   completePhase,
+  currentPhaseOrNull,
   openPlayerMeeting,
   phasesInOrder,
   playerMeetingPending,
@@ -71,6 +72,7 @@ import {
   requireSetupEditable,
   requireTournament,
   roundHasRecordedResult,
+  roundMatches,
   roundMatchesWithPlayers,
 } from "./tournaments";
 
@@ -392,6 +394,8 @@ export type LiveRoundSummary = {
   // Matches with two seated players. Byes are counted apart: they have no
   // table and carry an awarded result from pairing time (CONTEXT.md "Bye").
   tableCount: number;
+  // Published, unresolved tables still in play. Ghosts still owe results.
+  activeTableCount: number;
   byeCount: number;
   resultsIn: number;
   // Subset of resultsIn still attributed to a player (CONTEXT.md "Reported Result").
@@ -409,7 +413,11 @@ export function liveRoundSummary(
   ) {
     return null;
   }
+  const published =
+    facts.tournament.lifecycle === "in_progress" &&
+    isPairingsVisibleToPlayers(round);
   let tableCount = 0;
+  let activeTableCount = 0;
   let byeCount = 0;
   let resultsIn = 0;
   let playerReportedCount = 0;
@@ -424,12 +432,21 @@ export function liveRoundSummary(
       if (match.reportedByRegistrationId !== undefined) {
         playerReportedCount += 1;
       }
+    } else if (
+      published &&
+      players.length === 2 &&
+      match.tableNumber !== undefined &&
+      match.matchStatus === "upcoming" &&
+      !match.tableEmpty
+    ) {
+      activeTableCount += 1;
     }
   }
   return {
     roundId: round._id,
     roundNumber: round.roundNumber,
     tableCount,
+    activeTableCount,
     byeCount,
     resultsIn,
     playerReportedCount,
@@ -1179,6 +1196,21 @@ export async function cancelTournament(
   }
   if (tournament.lifecycle === "cancelled") {
     throw userError("Tournament is already cancelled");
+  }
+  // Unlike rewind, cancellation keeps the matches. Retire live flags
+  // together with the clock, leaving the staff journal intact.
+  if (tournament.lifecycle === "in_progress") {
+    const phase = await currentPhaseOrNull(ctx, tournament._id);
+    if (phase?.phaseCurrentRound) {
+      for (const match of await roundMatches(ctx, phase.phaseCurrentRound)) {
+        if (match.tableEmpty) {
+          await ctx.db.patch("tournamentMatches", match._id, {
+            tableEmpty: undefined,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+    }
   }
   await ctx.db.patch(tournament._id, {
     lifecycle: "cancelled",
