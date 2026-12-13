@@ -7,6 +7,7 @@ import type { RoundTimerState } from '@paper-pairings/shared/timer-utils'
 import type { PairingRow } from './pairing-row'
 import { TimeExtensionBadge } from '@/components/shared/score-slip'
 import { Badge } from '@/components/ui/badge'
+import { useClientClock } from '@/hooks/use-client-clock'
 
 // Clock updates must not recreate the table's column renderers and unmount
 // an open editor. Null is a live round waiting for its clock, undefined is
@@ -20,9 +21,15 @@ const localTime = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
 })
 
+function RunningDeadline({ endsAt }: { endsAt: number }) {
+  const now = useClientClock({ resolutionMs: 1000 })
+  const time = localTime.format(endsAt)
+  return now > endsAt ? `overtime · deadline ${time}` : `ends ${time}`
+}
+
 function deadline(timer: RoundTimerState | null | undefined) {
   if (!timer) return 'waiting for round timer'
-  if (timer.kind === 'running') return `ends ${localTime.format(timer.endsAt)}`
+  if (timer.kind === 'running') return <RunningDeadline endsAt={timer.endsAt} />
   return timer.remainingMs < 0
     ? `paused · ${formatTimer(timer.remainingMs)} overtime`
     : `paused · ${formatTimer(timer.remainingMs)} left`

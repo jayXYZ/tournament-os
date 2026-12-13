@@ -256,20 +256,24 @@ export const recordMatchResult = mutation({
       playerOneGameWins: args.playerOneGameWins,
       playerTwoGameWins: args.playerTwoGameWins,
       gameDraws: args.gameDraws ?? 0,
-      policy: { kind: "organizer", actor: user, note: cleanNote(args.note) },
+      policy: {
+        kind: "organizer",
+        actor: user,
+        note: cleanNote(args.note, "Result"),
+      },
     });
     return args.matchId;
   },
 });
 
 // Empty and whitespace-only notes are dropped rather than stored.
-function cleanNote(note: string | undefined) {
+function cleanNote(note: string | undefined, label: "Result" | "Table") {
   const trimmed = note?.trim();
   if (!trimmed) {
     return undefined;
   }
   if (trimmed.length > 500) {
-    throw userError("Result note must be at most 500 characters");
+    throw userError(`${label} note must be at most 500 characters`);
   }
   return trimmed;
 }
@@ -286,7 +290,10 @@ export const setTableEmpty = mutation({
   handler: async (ctx, args) => {
     const match = await requireMatch(ctx, args.matchId);
     const access = await requireOrganizerAccess(ctx, match.tournamentId);
-    return await setTableEmptyTransition(ctx, access, match, args);
+    return await setTableEmptyTransition(ctx, access, match, {
+      ...args,
+      note: cleanNote(args.note, "Table"),
+    });
   },
 });
 
