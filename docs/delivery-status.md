@@ -429,6 +429,86 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## Milestone 1 rehearsal, 2026-12-12
+
+**Development rehearsal with PDF output.** Free, unlisted Standard test
+event `28G7B5` ran at `9137b4da5ca2456be36e5efd97ae7d63925c3856` on
+`main`. Convex development deployment `dev:perceptive-guanaco-394` was
+synced from this checkout. Clerk development accounts used test tickets.
+The web app ran at `http://localhost:3108` in Playwright Chromium
+151.0.7922.34. The installed Paper Pairings Expo development client
+(`com.paperpairings.app`) ran the checkout's Metro bundle on an iPhone
+17 Pro simulator with iOS 26.5. The native binary was reused. Its build
+revision was not established.
+
+The exercise used the web UI for role checks, print previews and rewind,
+the iOS UI for registration, deck entry and two result reports, and app
+queries and mutations for setup, bulk entries, pairing and scoring. The
+field played five best-of-three Swiss rounds and a single-elimination Top 8.
+
+- **Admission and decks.** The iOS player joined through the event code.
+  Fourteen simulated accounts and two guests filled the other seats. Owner,
+  Admin and Staff each checked in a player through the web roster. Starting
+  at 16 of 17 failed as expected. An Admin recorded a reason for including
+  the last player. Standard release `standard-20261212100624-v1` rejected
+  the iOS player's 59-card list and accepted 60 cards. The draft survived a
+  tab change. A Staff correction added one sideboard card, appeared on iOS
+  and preserved the original. All 15 submitted lists checked legal. The
+  two guests had recorded exceptions.
+- **Pairings and corrections.** Round one awarded a 2–0 bye. Breaking two
+  held tables and swapping opponents invalidated the open print preview.
+  The player saw a three-minute extension, confirmed a 0–0–3 draw on iOS
+  and earned one point. A partial round-two score survived a History visit.
+  Rewinding the published round before any player entered a result invalidated
+  its preview and reopened round one with all scores intact. An Admin reversed
+  table 4 from 2–0 to 0–2. The journal retained both scores. A guest withdrew
+  between rounds. The replacement round had eight tables, a new opponent
+  on iOS and a cleared draft. A second rewind after result entry was refused.
+- **Reconnect and release.** A signed-out web spectator stayed on round one
+  while offline with its Convex socket closed. It caught up to the replacement
+  round two on reconnect without reloading. During the held Top 8 the public
+  view and native history stopped at round five and iOS showed pairings
+  pending. Owner, Admin and Staff printed table order, name order and slips
+  respectively before release. All four tables matched the published web
+  view. The iOS player's table and opponent matched the sheet.
+- **Finish.** The iOS player reported a 2–0 final and finished first at
+  7–0–1 with 22 points. After relaunch, reopening the code showed the
+  completed event, history and standings. All 17 public and signed-in
+  ranks matched. An independent calculation from game scores using exact
+  fractions, bye exclusions, playoff advancement and fixed tiebreaks matched
+  all 136 round ranks and records. Both Letter and A4 final PDFs matched all
+  17 ranks, records, point totals and 51 displayed percentages.
+
+**Separate recovery drill.** A fresh in-memory `convex-test` database used
+numbered stand-ins, the saved tournament seed and per-entry tiebreak values.
+The replay applied the manual pairing changes, corrected scores and withdrawal.
+It verified each table and bye before entering scores, completed the event,
+then compared the eight reconstructed standings against the saved results.
+All 48 pairings including the bye and all 136 standings rows matched on
+rank, points and match record. This established competitive reconstruction
+only. Account, deck and journal restoration and a hosted database restore
+were outside the drill.
+
+**Standings correction, 2026-12-12.** The original check reproduced a
+ranking bug. Both calculations sorted players who missed the cut by
+cumulative tiebreakers. Swiss places 9, 10 and 11 became 10, 11 and 9
+after the playoffs. The PDF comparison established agreement with the
+implementation but missed the requirement to preserve Swiss order.
+
+Replaying the same saved games in an isolated database with the working
+tree fix on `9137b4da` preserved the Swiss order of all nine nonqualifiers
+through all three playoff rounds. The bracket, scores and Top 8 placements
+were unchanged. The original development event and PDFs retain the old
+ranks. On the same development deployment, the public, player and organizer
+web views and the iOS simulator now show “Champion” in place of “Still active”
+for the winner. The label is derived when reading the completed event.
+
+**Open in [§8](../TODO.md#8-event-day-outputs-and-client-parity).**
+Chromium captured the app's print sheets as PDFs at the print call. No
+printer was configured, so the system dialog, physical output and paper
+posting remain unverified. Keep a paper fallback. The separate Maestro
+fixture, Android, physical devices and accessibility checks remain open.
+
 ## Recording the next verification
 
 For each deployment exercise, append a dated record with:

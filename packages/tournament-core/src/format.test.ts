@@ -22,6 +22,12 @@ test("playoff states label active players", () => {
   expect(
     standingStatusLabel({
       registrationStatus: "active",
+      playoffStatus: "champion",
+    }),
+  ).toBe("Champion");
+  expect(
+    standingStatusLabel({
+      registrationStatus: "active",
       playoffStatus: "active",
     }),
   ).toBe("Still active");

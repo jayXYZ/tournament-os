@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
-import { standingsInRankOrder } from "./standings";
+import { standingsForDisplay, type DisplayStanding } from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
@@ -77,10 +77,7 @@ function playHasStarted(tournament: Doc<"tournaments">) {
 // One standings row as anyone may see it. Shared with the player standings
 // (getLatestStandings), which adds only its own "is this me" marker, so the
 // public and player tables carry the same columns and tiebreak values.
-function standingRowProjection(
-  standing: Doc<"roundStandings">,
-  heldCut: boolean,
-) {
+function standingRowProjection(standing: DisplayStanding, heldCut: boolean) {
   return {
     rank: standing.rank,
     name: standing.playerName ?? null,
@@ -122,7 +119,7 @@ export async function releasedStandings(
   const { round, nextPhaseOpener } = latest;
   const heldCut =
     nextPhaseOpener !== null && !isPairingsVisibleToPlayers(nextPhaseOpener);
-  const standings = await standingsInRankOrder(ctx, round._id);
+  const standings = await standingsForDisplay(ctx, tournament, round);
   return {
     round,
     rows: standings.map((standing) => ({

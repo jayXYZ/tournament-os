@@ -479,6 +479,130 @@ test("a single-elimination phase shows its bracket rounds and playoff standings"
   ).toBe(true);
 });
 
+test.each([true, false])(
+  "only a completed final names a champion (finish bracket: %s)",
+  async (finish) => {
+    const t = createConvexTest();
+    const { tournamentId } = await seedTournamentWithPlayers(t, {
+      name: "Bracket completion",
+      playerCount: 4,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseType: "single_elimination",
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    });
+    const owner = t.withIdentity(organizerIdentity);
+    const { rounds, lifecycle } = api.tournaments;
+    const args = { tournamentId };
+    const semi = await owner.mutation(rounds.startTournament, args);
+    await playOutCurrentRound(t, tournamentId);
+    const statuses = async (roundId: Id<"tournamentRounds">) =>
+      (await owner.query(rounds.listRoundStandings, { roundId })).map(
+        (r) => r.standing.playoffStatus,
+      );
+    const live = await statuses(semi);
+    expect(live).toEqual(["active", "active", "eliminated", "eliminated"]);
+    if (finish) {
+      const final = await owner.mutation(rounds.generateNextRound, args);
+      await playOutCurrentRound(t, tournamentId);
+      expect((await statuses(final))[0]).toBe("active");
+      await owner.mutation(lifecycle.completeTournament, args);
+      expect(await statuses(final)).toEqual([
+        "champion",
+        "eliminated",
+        "eliminated",
+        "eliminated",
+      ]);
+      expect(await statuses(semi)).toEqual(live);
+    } else {
+      await owner.mutation(lifecycle.completeTournament, args);
+      expect(await statuses(semi)).toEqual([
+        null,
+        null,
+        "eliminated",
+        "eliminated",
+      ]);
+    }
+  },
+);
+
+test("a final cannot reorder the two Swiss players who missed the cut", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Swiss order",
+    playerCount: 4,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: { kind: "top_X_players", playerCount: 2 },
+      },
+      {
+        phaseOrder: 2,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const { rounds, lifecycle, publicResults, player } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const publicCode = await publicCodeOf(t, tournamentId);
+  await start(t, tournamentId);
+  const { round } = await playOutCurrentRound(t, tournamentId);
+  const swiss = await owner.query(rounds.listRoundStandings, {
+    roundId: round._id,
+  });
+  // Both losers have 100% OMW. Make fourth's opponent win the final so
+  // recalculating the order on playoff OMW would reverse third and fourth.
+  const winner = swiss[3].standing.opponentIds![0];
+  const roundId = await owner.mutation(rounds.generateNextRound, {
+    tournamentId,
+  });
+  const [{ match, players }] = await owner.query(rounds.listRoundPairings, {
+    roundId,
+  });
+  await owner.mutation(rounds.recordMatchResult, {
+    matchId: match._id,
+    playerOneRegistrationId: winner,
+    playerTwoRegistrationId: players.find((p) => p.playerId !== winner)!
+      .playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 0,
+  });
+  await owner.mutation(rounds.completeRound, { roundId });
+  await owner.mutation(lifecycle.completeTournament, { tournamentId });
+  const managed = await owner.query(rounds.listRoundStandings, { roundId });
+  expect(managed.slice(2).map((r) => r.standing.playerId)).toEqual(
+    swiss.slice(2).map((r) => r.standing.playerId),
+  );
+  const names = swiss.slice(2).map((r) => r.playerName);
+  const published = await t.query(publicResults.getPublicStandings, {
+    publicCode,
+  });
+  const personal = await t
+    .withIdentity(playerIdentity(1))
+    .query(player.getLatestStandings, { tournamentId });
+  for (const rows of [published!.standings!.rows, personal!.rows]) {
+    expect(rows.slice(2).map((r) => r.name)).toEqual(names);
+    expect(rows[0].playoffStatus).toBe("champion");
+  }
+  expect(managed[0].standing.playoffStatus).toBe("champion");
+  const sheet = await owner.query(rounds.getRoundPrint, {
+    tournamentId,
+    roundId,
+    kind: "standings",
+    requestKey: "final",
+  });
+  expect(
+    sheet?.kind === "standings" &&
+      sheet.rows.slice(2).map((r) => r.player.name),
+  ).toEqual(names);
+});
+
 test("a held Top 2 stays out of listings and both standings until release", async () => {
   const t = createConvexTest();
   const { tournamentId } = await seedTournamentWithPlayers(t, {

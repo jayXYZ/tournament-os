@@ -19,9 +19,11 @@ proposals. F2 (standings CSV) remains optional.
 
 ### Milestone 1 — Event-day essentials
 
-**All six features have merged.** Local `pnpm check` passed at `410d271a`
-on 2026-12-12 (1,677 tests). The combined rehearsal and recovery drill
-remain open.
+**All six features have merged.** Local `pnpm check` passed at `9137b4da`
+on 2026-12-12 (1,677 tests). The [17-player rehearsal and isolated recovery
+drill](docs/delivery-status.md#milestone-1-rehearsal-2026-12-12) ran at
+`9137b4da` with PDF output. A follow-up replay verified the missed-cut
+ranking fix. Physical printing and the broader device checks remain open.
 
 - [x] [F1 · Print pairings, result slips and standings](docs/plans/features/F1-print.md) (#66, §8)
 - [x] [F3 · Check in arrivals and reconcile the field before pairing](docs/plans/features/F3-check-in.md) (#65, §3)
@@ -38,14 +40,14 @@ remain open.
 - [ ] Refresh the [Standard data release](docs/decklist-legality.md#refresh-and-fallback)
       before it expires on **2026-12-19 at 10:06 UTC** or an earlier rules change.
 - [ ] Fix the native deck fixture and run the device and printer checks in §8.
-- [ ] Rehearse a 17-player event on one identified build. Use Standard to
+- [x] Rehearse a 17-player event on one identified build. Use Standard to
       exercise automatic legality checks. Include guests, check-in and an override,
       a deck correction, a bye, a draw, a withdrawal, a result correction
       and reconnect. Have Owner, Admin and Staff exercise check-in and printing.
       Print the held Top 8 before publication, then compare the posted
       pairings with the app. Independently check final ranks against printed
       standings.
-- [ ] Reconstruct the event from saved round records in a separate recovery
+- [x] Reconstruct the event from saved round records in a separate recovery
       drill. Keep a paper fallback until the drill succeeds. Record both
       exercises in [delivery status](docs/delivery-status.md).
 

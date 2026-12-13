@@ -113,6 +113,11 @@ is the first phase. A short field never skips the phase: the highest seeds
 receive first-round Byes. A one-player field is never played; the tournament
 completes instead.
 
+Bracket entrants rank by advancement, then by the cumulative tiebreakers
+within each group. Everyone outside the bracket follows in their relative
+order from the final Swiss standings. Their opponents' playoff results can
+change the displayed percentages but cannot reorder them.
+
 **Rewind**:
 Un-pairing the current round: available only while that round has no entered
 result — automatic results (a Bye from pairing, a Concession from a drop)

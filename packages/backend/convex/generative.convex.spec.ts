@@ -688,15 +688,17 @@ async function runRandomizedBracketTournament(scenario: FullScenario) {
     rate: scenario.betweenDropRate,
     floor: 8,
   });
-  const expectedSeeds = (
-    await authed.query(api.tournaments.rounds.listRoundStandings, {
-      roundId: finalSwissRoundId,
-    })
-  )
+  const swiss = await authed.query(api.tournaments.rounds.listRoundStandings, {
+    roundId: finalSwissRoundId,
+  });
+  const expectedSeeds = swiss
     .filter(({ registrationStatus }) => registrationStatus === "active")
     .slice(0, 8)
     .map(({ standing }) => standing.playerId);
   expect(expectedSeeds).toHaveLength(8);
+  const missedCut = swiss
+    .map(({ standing }) => standing.playerId)
+    .filter((id) => !expectedSeeds.includes(id));
 
   await authed.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
@@ -750,6 +752,15 @@ async function runRandomizedBracketTournament(scenario: FullScenario) {
       },
     );
     await expectPlayoffAdvancementOrder(t, facts.roundId, roundNumber);
+    const standings = await authed.query(
+      api.tournaments.rounds.listRoundStandings,
+      {
+        roundId: facts.roundId,
+      },
+    );
+    expect(standings.slice(8).map(({ standing }) => standing.playerId)).toEqual(
+      missedCut,
+    );
 
     if (roundInPhase < 3) {
       // A seat winner dropping between rounds hands the scheduled opponent a

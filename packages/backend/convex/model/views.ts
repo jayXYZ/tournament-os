@@ -195,6 +195,12 @@ export const publicHistoryRow = matchHistory.element.pick(
   "result",
 );
 
+export const displayedPlayoffStatus = v.union(
+  storedDoc("roundStandings").fields.playoffStatus,
+  v.literal("champion"),
+  v.null(),
+);
+
 export const publicStanding = storedDoc("roundStandings")
   .pick(
     "rank",
@@ -205,9 +211,9 @@ export const publicStanding = storedDoc("roundStandings")
     "opponentMatchWinPct",
     "gameWinPct",
     "opponentGameWinPct",
-    "playoffStatus",
   )
   .extend({
+    playoffStatus: displayedPlayoffStatus,
     name: v.union(v.string(), v.null()),
     eliminatedInRoundNumber: v.union(v.number(), v.null()),
     registrationStatus: tournamentParticipationStatusValidator,

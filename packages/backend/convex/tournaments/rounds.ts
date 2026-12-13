@@ -30,8 +30,8 @@ import {
   rewindLatestRound as rewindLatestRoundTransition,
   startTournament as startTournamentTransition,
 } from "../model/progression";
+import { standingsForDisplay } from "../model/standings";
 import {
-  MAX_TOURNAMENT_PLAYERS,
   nonActiveParticipationStatuses,
   registrationOrganizerLabel,
 } from "../model/registrations";
@@ -43,6 +43,7 @@ import {
   roundMatchesWithPlayers,
 } from "../model/tournaments";
 import {
+  displayedPlayoffStatus,
   managedTournament,
   project,
   managedRound,
@@ -462,35 +463,36 @@ export const getPairingsBoard = query({
   },
 });
 
-const managedStanding = storedDoc("roundStandings").pick(
-  "_id",
-  "_creationTime",
-  "tournamentId",
-  "tournamentPhaseId",
-  "tournamentRoundId",
-  "playerId",
-  "playerName",
-  "rank",
-  "matchPoints",
-  "matchWins",
-  "matchLosses",
-  "matchDraws",
-  "gameWins",
-  "gameLosses",
-  "gameDraws",
-  "opponentIds",
-  "byeCount",
-  "byeGameWins",
-  "opponentMatchWinPct",
-  "gameWinPct",
-  "opponentGameWinPct",
-  "playoffStatus",
-  "eliminatedInRoundNumber",
-  "eliminatedBeforeRound",
-  "participationStatus",
-  "sortKey",
-  "updatedAt",
-);
+const managedStanding = storedDoc("roundStandings")
+  .pick(
+    "_id",
+    "_creationTime",
+    "tournamentId",
+    "tournamentPhaseId",
+    "tournamentRoundId",
+    "playerId",
+    "playerName",
+    "rank",
+    "matchPoints",
+    "matchWins",
+    "matchLosses",
+    "matchDraws",
+    "gameWins",
+    "gameLosses",
+    "gameDraws",
+    "opponentIds",
+    "byeCount",
+    "byeGameWins",
+    "opponentMatchWinPct",
+    "gameWinPct",
+    "opponentGameWinPct",
+    "eliminatedInRoundNumber",
+    "eliminatedBeforeRound",
+    "participationStatus",
+    "sortKey",
+    "updatedAt",
+  )
+  .extend({ playoffStatus: displayedPlayoffStatus });
 
 export const listRoundStandings = query({
   args: { roundId: v.id("tournamentRounds") },
@@ -503,13 +505,11 @@ export const listRoundStandings = query({
   ),
   handler: async (ctx, args) => {
     const round = await requireRound(ctx, args.roundId);
-    await requireOrganizerAccess(ctx, round.tournamentId);
-    const standings = await ctx.db
-      .query("roundStandings")
-      .withIndex("by_tournamentRoundId_and_rank", (q) =>
-        q.eq("tournamentRoundId", args.roundId),
-      )
-      .take(MAX_TOURNAMENT_PLAYERS);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    const standings = await standingsForDisplay(ctx, tournament, round);
 
     // The denormalized name on the standings row avoids the per-row user
     // join. Registration status stays live-joined here: unlike the player

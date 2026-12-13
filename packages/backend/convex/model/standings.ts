@@ -1,6 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { MAX_MATCHES_PER_PLAYER, previousTournamentRound } from "./phases";
+import {
+  MAX_MATCHES_PER_PLAYER,
+  previousTournamentRound,
+  requirePhase,
+  roundNumberInPhase,
+} from "./phases";
 import {
   MAX_TOURNAMENT_PLAYERS,
   nonActiveParticipationStatuses,
@@ -62,6 +67,7 @@ type RankedPlayerStats = {
   playerStats: PlayerStats;
   playoffStatus: PlayoffStandingStatus;
   eliminatedInRoundNumber?: number;
+  cutRank?: number;
 };
 
 function compareRatio(left: Ratio, right: Ratio) {
@@ -123,6 +129,36 @@ export async function standingsInRankOrder(
     )
     .take(MAX_TOURNAMENT_PLAYERS);
 }
+
+// A round records who advanced. Only the completed event's final winner
+// is a champion. Closing early can leave multiple players advancing.
+export async function standingsForDisplay(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  const rows = await standingsInRankOrder(ctx, round._id);
+  if (
+    tournament.lifecycle !== "completed" ||
+    rows[0]?.playoffStatus !== "active"
+  ) {
+    return rows;
+  }
+  const phase = await requirePhase(ctx, round.tournamentPhaseId);
+  if (phase.phaseCurrentRound !== round._id) return rows;
+  const playedFinal =
+    (await roundNumberInPhase(ctx, round)) === phase.phaseTotalRounds;
+  return rows.map((row) => {
+    if (row.playoffStatus !== "active") return row;
+    const playoffStatus =
+      playedFinal && row.rank === 1 ? ("champion" as const) : null;
+    return { ...row, playoffStatus };
+  });
+}
+
+export type DisplayStanding = Awaited<
+  ReturnType<typeof standingsForDisplay>
+>[number];
 
 // Module-private on purpose: dropping a round's standings without either
 // rewriting them or repairing the rows this promotes leaves a stale
@@ -265,15 +301,8 @@ async function rankedStatsForRound(
 ): Promise<RankedPlayerStats[]> {
   const comparePlayers = (left: PlayerStats, right: PlayerStats) =>
     compareStandingRows(keys.get(left)!, keys.get(right)!);
-  // Every participant is ranked, not just active players: MTR final
-  // standings keep dropped players listed with their frozen record, and a
-  // player cut at a phase boundary keeps their placement in later rounds
-  // (65th after a top-64 cut stays visible in 65th). Points and tiebreakers
-  // alone decide order, so non-active players sink naturally as the field
-  // keeps scoring. The stats map contains only confirmed entries; cancelled,
-  // rejected, pending, and waitlisted registrations never reach standings.
-  // Cutoffs and bracket seeding live-join participation status and skip
-  // players who are no longer active.
+  // Swiss ranks all confirmed entrants, including drops with frozen records.
+  // Cutoffs and bracket seeding separately skip inactive registrations.
   if (phase.phaseType !== "single_elimination") {
     return [...stats.values()].sort(comparePlayers).map((playerStats) => ({
       playerStats,
@@ -349,7 +378,10 @@ async function rankedStatsForRound(
         eliminatedInRoundNumber: previous.eliminatedInRoundNumber,
       };
     }
-    return { playerStats, playoffStatus: "cut" };
+    // Players outside the bracket keep their relative Swiss order behind
+    // the qualifiers. Carry it forward even as their opponents' playoff
+    // games change the cumulative percentages displayed beside them.
+    return { playerStats, playoffStatus: "cut", cutRank: previous?.rank };
   });
 
   return ranked.sort((left, right) => {
@@ -358,6 +390,7 @@ async function rankedStatsForRound(
       playoffAdvancement(left, round.roundNumber);
     return (
       advancementDifference ||
+      (left.cutRank ?? 0) - (right.cutRank ?? 0) ||
       comparePlayers(left.playerStats, right.playerStats)
     );
   });

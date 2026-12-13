@@ -63,7 +63,13 @@ type StandingStatusInput = {
     | "disqualified"
     | null
     | undefined;
-  playoffStatus?: "not_started" | "active" | "eliminated" | "cut" | null;
+  playoffStatus?:
+    | "not_started"
+    | "active"
+    | "champion"
+    | "eliminated"
+    | "cut"
+    | null;
   eliminatedInRoundNumber?: number | null;
 };
 
@@ -77,6 +83,9 @@ export function standingStatusLabel(row: StandingStatusInput) {
   }
   if (row.registrationStatus === "disqualified") {
     return "DQ";
+  }
+  if (row.playoffStatus === "champion") {
+    return "Champion";
   }
   if (row.playoffStatus === "active") {
     return "Still active";
