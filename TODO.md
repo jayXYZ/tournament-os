@@ -14,7 +14,7 @@ pre-production.
 ## Next priorities
 
 The pilot is a free, independent, one-on-one Constructed event. The
-[first-batch plans](docs/plans/features/README.md) describe the original
+[first-batch plans](docs/plans/features/README.md#milestone-1--event-day-essentials) describe the original
 proposals. F2 (standings CSV) remains optional.
 
 ### Milestone 1 — Event-day essentials
@@ -57,16 +57,19 @@ ranking fix. Physical printing and the broader device checks remain open.
 
 ### Milestone 2 — Competitive operations
 
-- [ ] F8 · Build on F3 to admit late entrants and assign missed-round losses (§1).
-- [ ] F9 · Add forfeits, no-shows, double losses and disqualifications under F7 permissions (§5).
-      Review `origin/feat/judge-adjudication` for reusable work. Land F8 and
-      F9 engine changes sequentially and rerun cut, rewind and ranking tests.
-- [ ] F10 · Record warnings, penalties and private conduct history under F7 permissions (§5).
-      Keep result-changing penalties on F9's adjudication path.
-- [ ] F11 · Build a mobile judge workspace and a player support queue with
-      assignment and resolution history. Use F7 permissions and integrate F9 and F10 (§5).
-- [ ] Rehearse with Owner, Admin, Staff and player accounts. Have Staff handle
-      judging and scoring. Check revocation, adjudication, corrections and standings.
+Add [judge tools](docs/plans/features/README.md#milestone-2--competitive-operations)
+to the existing web Pairings, Registrations and Overview screens. Players
+ask for help in person. Routine questions need no entry in Paper Pairings.
+Land F8 before F9 and rerun cut, rewind and ranking tests after each.
+
+- [ ] [F8 · Admit late entrants and score missed rounds](docs/plans/features/F8-late-entry.md) (§§1, 3).
+- [ ] [F9 · Adjudicate forfeits, no-shows, double losses and DQs](docs/plans/features/F9-adjudication.md) (§5).
+- [ ] [F10 · Record warnings, penalties and private conduct history](docs/plans/features/F10-conduct.md) (§5).
+      Apply result-changing penalties through F9.
+- [ ] [F11 · Show adjusted deadlines and flag empty tables with missing results](docs/plans/features/F11-table-tools.md) (§5).
+- [ ] [Rehearse on the merged web build](docs/plans/features/README.md#milestone-2-rehearsal)
+      with Owner, Admin, Staff and player accounts. Record the outcome in
+      [delivery status](docs/delivery-status.md).
 
 ### Milestone 3 — Publication and communications
 
@@ -102,6 +105,14 @@ ranking fix. Physical printing and the broader device checks remain open.
       and team competition as separate proposals.
 - [ ] Scope advanced convention operations independently (§4). Keep the
       existing correction boundary (§1) unless a separate decision reopens it.
+
+### Later work — Judge tools
+
+- [ ] Explore web deck checks from a pairing, with access to both submitted
+      lists and the existing time extension control. Revisit a dedicated
+      workspace only if a task needs more than the current screens provide.
+- [ ] Defer mobile judge tools until the corresponding web workflows have
+      merged and passed rehearsal.
 
 ### Parallel release work
 
@@ -251,8 +262,8 @@ no-shows, and disqualifications without each workflow inventing its own rules.
         `currentResultKind` on matches keeps that check read-free
         (CONTEXT.md "Rewind" updated; reset the dev DB for the new field)
   - [x] Decide where the forfeit, no-show, and DQ workflows live
-        (2026-08-13): they are judge calls, not routine result entry, so the
-        explicit actions move to section 5's judge operations. Until they
+        (2026-08-13). These decisions require explicit staff actions
+        separate from routine score entry (section 5). Until they
         land, an organizer covers a forfeit by manually entering the match
         result; the adjudication model here (revision kinds, awarded-result
         rules) stays the foundation those actions build on
@@ -268,9 +279,8 @@ no-shows, and disqualifications without each workflow inventing its own rules.
         elimination there (rewind clears and re-completion re-records it, and
         reinstates restore it), and bracket standings rank a walked-over
         seat-holder as eliminated in the round they were absent from
-- [ ] Add late entry after round 1 (builds on section 3's organizer
-      enrollment, which today is refused once the event leaves the
-      registration lifecycle; players never self-join a started tournament)
+- [ ] F8 · Add late entry once round one has been generated. Build on
+      organizer enrollment (§3). Players never self-join a started tournament.
   - [ ] Admit a late player by organizer override during the first phase
         only, with player capacity still applying
   - [ ] Record an opponent-less missed-round loss (zero game wins, required
@@ -661,9 +671,10 @@ registration, the organizer convention workspace, and the public landing page.
 
 ## 5. Judge operations and player conduct
 
-Give judges a focused event-day workspace and model judge actions as durable,
-auditable domain records. Operational table state must remain separate from a
-match result so judge tooling cannot accidentally change standings.
+Staff can grant time, adjudicate a match or record a formal penalty directly
+where they manage the table or player. Audit the action itself. There is no
+call queue, assignment step or separate Judge tab. Table status alone must
+never change a result or standings.
 
 - [x] F7 · All three active roles can run every event in their organization,
       including private tournaments, without individual assignments (#69).
@@ -674,11 +685,6 @@ match result so judge tooling cannot accidentally change standings.
   - [x] Reserve [workspace archive](docs/organization-archive.md) for Owners
         after events close and payments settle. Organization hard deletion
         is unavailable. Existing event deletion rules still apply.
-- [ ] F11 · Build a mobile-friendly judge workspace and support queue
-  - [ ] Show the active round, timer, tables, outstanding results, judge calls, and recently updated matches
-  - [ ] Let players open a request and staff assign, resolve and audit it
-  - [ ] Search by player, table, or match and filter to items requiring judge attention
-  - [ ] Keep common event-day actions usable without entering the full organizer interface
 - [x] Add per-match time extensions (#53, CONTEXT.md "Match Time Extension")
   - [x] Record the duration, reason, issuing staff member, and timestamp for every extension
         (on the match; every grant, edit, and removal is a
@@ -687,24 +693,24 @@ match result so judge tooling cannot accidentally change standings.
         controller and native match page timer pills, with a "+N min" marker)
   - [x] Audit edits or revocations instead of replacing the original action silently
   - [x] Allow all three roles to manage extensions and test audit attribution (#69).
-- [ ] Show the adjusted deadline alongside the extension marker in organizer
-      pairings and the judge workspace.
-- [ ] Add structured player warnings and infractions
+- [ ] F11 · Find a pairing by table or player. Show the adjusted deadline
+      alongside the extension marker in Pairings and Overview's outstanding tables.
+- [ ] F10 · Add structured player warnings and infractions
+  - [ ] Open the same formal warning or penalty form from Pairings and Registrations
   - [ ] Anchor conduct records to the durable participant identity so history survives individual registrations
   - [ ] Record the player, tournament, optional match/round/table, category, severity, penalty, notes, judge, and timestamp
   - [ ] Support warnings that do not alter a result and penalties that flow through the normalized adjudication model
   - [ ] Show authorized staff the player's history within the current event and across prior events
   - [ ] Define the organization/convention boundary within which cross-event history may be viewed
   - [ ] Add append-only corrections, privacy controls, retention rules, and access auditing for sensitive conduct history
-- [ ] Add no-show and forfeit adjudication actions (moved from section 1,
-      2026-08-13: judge calls, not routine result entry; until they land an
-      organizer covers a forfeit by manually entering the match result)
+- [ ] F9 · Add no-show and forfeit actions to Pairings. Until they land an
+      organizer covers a forfeit by manually entering the match result.
   - [ ] A no-show defaults to also dropping the absent player (staff can
         keep them in); both players absent is a double match loss
   - [ ] Record a bracket double no-show as a double match loss; the landed
         walkover machinery (ADR 0001) then advances nobody from that seat
         pair and offers completion when no live players remain
-- [ ] Complete the DQ workflow (MTR/IPG-aligned — see `CONTEXT.md`; moved
+- [ ] F9 · Complete the DQ workflow (MTR/IPG-aligned — see `CONTEXT.md`; moved
       from section 1, 2026-08-13, alongside the other judge adjudications)
   - [ ] Remove DQ'd players from standings entirely so every lower-ranked player advances one place (the old mask-as-drop machinery is already deleted; player surfaces report a disqualification as-is until this lands)
   - [ ] Keep a DQ'd player's completed matches on record and feeding former opponents' tiebreakers, with the tournament staying on their profile without a placement
@@ -714,9 +720,9 @@ match result so judge tooling cannot accidentally change standings.
         their current match when it is unresolved (IPG 1.1); an
         already-reported result is never flipped, and the DQ action exists
         only while the tournament is in progress
-- [ ] Add ghost-match handling for unreported matches whose players have left the table
-  - [ ] Track ghost status, reporting judge, timestamp, and notes independently from result state
-  - [ ] Remove ghost matches from active-table and routine result-reminder views and move them to a judge exception queue
+- [ ] F11 · Let staff flag a ghost match when players leave without reporting
+  - [ ] Record the flag, staff member, time and optional note independently from the result
+  - [ ] Keep the match visible in Pairings and Overview's outstanding tables. Exclude it from active play counts and routine reminders.
   - [ ] Keep the result unresolved and block ordinary round completion until staff report or adjudicate it; never invent a result or change standings from ghost status alone
   - [ ] Let authorized staff reopen the table state or resolve the match through normal reporting, forfeit, no-show, or DQ adjudication
 - [ ] Add authorization and invariant tests for judge actions, cross-event history and ghost matches
