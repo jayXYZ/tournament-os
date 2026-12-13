@@ -84,7 +84,10 @@ export function ManageMatchMenu({
   // If the match stops being extendable while the dialog is open (the round
   // completes, or its result lands and the extension is removed), the dialog
   // closes for good instead of reopening unasked when that changes back.
-  if (dialog === 'time' && !extensionAvailable) {
+  if (
+    (dialog === 'time' && !extensionAvailable) ||
+    (dialog === 'status' && !isPublishedLiveRound)
+  ) {
     closeDialog()
   }
   const breakPairing = useMutation(api.tournaments.rounds.breakPairing)

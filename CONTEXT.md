@@ -151,8 +151,8 @@ _Avoid_: match timer, time adjustment (that moves the whole round's clock)
 An unresolved two-player pairing that staff mark empty when both players
 leave without reporting. Only a published table in the live round can be
 marked or reopened. It still needs a result and blocks round completion,
-but is excluded from active play counts and any future routine reminders. Both players
-and staff retain their reporting rights. The flag changes no clock, score,
+but is excluded from active play counts and any future routine reminders.
+Both players and staff retain reporting rights. The flag changes no clock, score,
 standings or participation and is never evidence of a No-Show or misconduct.
 A result (including a drop Concession), Rewind or cancellation retires the
 flag. Staff history stays with the original match and round.

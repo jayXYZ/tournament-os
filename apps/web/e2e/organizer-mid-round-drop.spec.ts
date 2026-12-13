@@ -54,14 +54,14 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
   const search = page.getByRole('searchbox', {
     name: 'Search players or table number',
   })
-  await search.fill('2')
+  await search.fill('#2')
   const trigger = tableTwoRow.getByRole('button', { name: 'Manage table 2' })
   await trigger.press('Enter')
   await clickMenuItem(page, 'Mark table empty')
   const status = page.getByRole('dialog', { name: 'Mark table empty' })
   await status.getByRole('button', { name: 'Mark table empty' }).click()
   await expect(trigger).toBeFocused()
-  await expect(search).toHaveValue('2')
+  await expect(search).toHaveValue('#2')
   await expect(tableTwoRow.getByText('Empty · result missing')).toBeVisible()
   await page.goto(managerUrl)
   await expect(page.getByText('Waiting on 1 table')).toBeVisible()
