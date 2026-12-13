@@ -27,6 +27,8 @@ export const latePlayer = v.object({
 
 export const latePreview = v.object({
   seatsRemaining: v.number(),
+  // Bind reuse to the reviewed event row without exposing account details.
+  reusedRegistrationId: v.optional(v.id("tournamentRegistrations")),
   gameLossesPerRound: v.number(),
   reviewDecklist: v.boolean(),
   rounds: v.array(
@@ -113,6 +115,7 @@ export async function reviewLateEntry(
   }
   const preview: Infer<typeof latePreview> = {
     seatsRemaining: window.seatsRemaining,
+    reusedRegistrationId: existing?._id,
     gameLossesPerRound: requiredGameWins(window.phase.bestOf),
     reviewDecklist:
       tournament.decklistRequired &&
@@ -151,6 +154,7 @@ export async function admitLatePlayer(
   // a name-only confirmation, where two real people could share a name.
   if (
     expected.seatsRemaining !== preview.seatsRemaining ||
+    expected.reusedRegistrationId !== preview.reusedRegistrationId ||
     expected.gameLossesPerRound !== preview.gameLossesPerRound ||
     expected.reviewDecklist !== preview.reviewDecklist ||
     expected.rounds.length !== preview.rounds.length ||

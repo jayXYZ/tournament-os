@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useConvex, useMutation, useQuery } from 'convex/react'
 import { UserRoundPlus } from 'lucide-react'
+import { mutationErrorMessage } from '@paper-pairings/core'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { ENROLLMENT_NAME_MAX_LENGTH } from './enrollment-dialogs'
@@ -35,7 +36,10 @@ export function LateEntryDialog({
   const seats = useQuery(roster.getLateEntrySeats, { tournamentId })
   const convex = useConvex()
   const admit = useMutation(roster.admitLatePlayer)
-  const { busy, run } = useBusyAction()
+  const { busy: admitting, run } = useBusyAction()
+  const reviewRequest = useRef(0)
+  const [reviewing, setReviewing] = useState(false)
+  const busy = reviewing || admitting
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -46,6 +50,10 @@ export function LateEntryDialog({
   if (!open && seats == null) return null
 
   function reset() {
+    // A read can remain pending offline. Dismiss it without letting its
+    // eventual response replace a different player's review.
+    reviewRequest.current++
+    setReviewing(false)
     setOpen(false)
     setName('')
     setEmail('')
@@ -61,47 +69,56 @@ export function LateEntryDialog({
       displayName: name.trim(),
       email: email.trim() || undefined,
     }
-    await run(
-      async () => {
-        if (!preview) {
-          setPreview(
-            await convex.query(roster.previewLateEntry, {
-              tournamentId,
-              player,
-            }),
-          )
-          return
-        }
-        const result = await admit({
+    if (!preview) {
+      const request = ++reviewRequest.current
+      setReviewing(true)
+      try {
+        const result = await convex.query(roster.previewLateEntry, {
           tournamentId,
           player,
-          expected: preview,
-          reason: reason.trim(),
         })
-        if (result.kind === 'changed') {
-          setPreview(result.preview)
-          setChanged(true)
-          setReason('')
-          return
+        if (request === reviewRequest.current) setPreview(result)
+      } catch (error) {
+        if (request === reviewRequest.current) {
+          toast.error(
+            mutationErrorMessage(error, 'Could not review late entry.'),
+          )
         }
-        toast.success(
-          `${player.displayName} can play from round ${result.firstEligibleRound}.`,
-        )
-        reset()
-        onAdmitted(result.registrationId)
-      },
-      preview ? 'Could not admit player.' : 'Could not review late entry.',
-    )
+      } finally {
+        if (request === reviewRequest.current) setReviewing(false)
+      }
+      return
+    }
+    await run(async () => {
+      const result = await admit({
+        tournamentId,
+        player,
+        expected: preview,
+        reason: reason.trim(),
+      })
+      if (result.kind === 'changed') {
+        setPreview(result.preview)
+        setChanged(true)
+        setReason('')
+        return
+      }
+      toast.success(
+        `${player.displayName} can play from round ${result.firstEligibleRound}.`,
+      )
+      reset()
+      onAdmitted(result.registrationId)
+    }, 'Could not admit player.')
   }
 
   const count = preview?.rounds.length ?? 0
   const gameLosses = count * (preview?.gameLossesPerRound ?? 0)
-  const closed = !seats
+  const full = seats != null && seats <= 0
+  const closed = seats == null || full
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return
+        if (admitting) return
         if (next) setOpen(true)
         else reset()
       }}
@@ -109,7 +126,7 @@ export function LateEntryDialog({
       <DialogTrigger asChild>
         <Button type="button" variant="outline" disabled={closed}>
           <UserRoundPlus data-icon="inline-start" />
-          Admit late player{seats === 0 ? ' · Full' : ''}
+          Admit late player{full ? ' · Full' : ''}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -137,6 +154,9 @@ export function LateEntryDialog({
                   {name.trim()}
                   {email.trim() ? ` · ${email.trim()}` : ''}
                 </p>
+                {preview.reusedRegistrationId ? (
+                  <p>This will reuse a cancelled registration.</p>
+                ) : null}
                 <p>First eligible pairing in round {count + 1}</p>
                 <p className="text-muted-foreground">
                   0–{count}–0 · 0 match points · {gameLosses} game{' '}
@@ -219,7 +239,7 @@ export function LateEntryDialog({
             <Button
               type="button"
               variant="outline"
-              disabled={busy}
+              disabled={admitting}
               onClick={reset}
             >
               Cancel

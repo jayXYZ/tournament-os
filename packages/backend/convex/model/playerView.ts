@@ -67,7 +67,10 @@ export const playerViewValidator = v.union(
     }),
   }),
   inRound.extend({ kind: v.literal("between_rounds") }),
-  inRound.extend({ kind: v.literal("no_match") }),
+  inRound.extend({
+    kind: v.literal("no_match"),
+    firstEligibleRound: v.optional(v.number()),
+  }),
   inRound.extend({
     kind: v.literal("pairings_pending"),
     dropWouldConcede: v.boolean(),
@@ -245,6 +248,20 @@ export async function currentMatchForPlayer(
     roundStatus: round.roundStatus,
     isFinalRound: isFinalRoundOfPhase && nextPhase === null,
   };
+  if (
+    round.roundStatus !== "completed" &&
+    registration.participationStatus === "active" &&
+    registration.lateEntry?.roundIds.includes(round._id)
+  ) {
+    // Admission fixes eligibility even while pairings and history are held.
+    return {
+      kind: "no_match" as const,
+      ...base,
+      round: roundSummary,
+      firstEligibleRound: registration.lateEntry.roundIds.length + 1,
+      ...(await dropReview("missed", round)),
+    };
+  }
   if (!isPairingsVisibleToPlayers(round)) {
     // Inactive registrations can still belong to this round when a player
     // drops after pairings are generated. Preserve the pending state for

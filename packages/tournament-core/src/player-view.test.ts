@@ -104,6 +104,16 @@ test("between rounds copy sends the final round to standings", () => {
   });
 });
 
+test("a late player sees their first eligible round without a reporting action", () => {
+  const view = currentMatch({ kind: "no_match", round, firstEligibleRound: 3 });
+  expect(describeCurrentMatch(view)).toMatchObject({
+    kind: "status",
+    title: "Missed round",
+    body: expect.stringContaining("from round 3"),
+  });
+  expect(reportAction(view)).toBeNull();
+});
+
 test("a player who missed the cut can see why they have no match", () => {
   expect(
     describeCurrentMatch(

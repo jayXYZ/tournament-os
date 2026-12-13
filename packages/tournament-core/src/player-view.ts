@@ -137,6 +137,14 @@ export function describeCurrentMatch(
   }
 
   if (currentMatch.kind === "no_match") {
+    if (currentMatch.firstEligibleRound !== undefined) {
+      return {
+        kind: "status",
+        icon: "hourglass",
+        title: "Missed round",
+        body: `You joined after this round was paired. You’re eligible to play from round ${currentMatch.firstEligibleRound}.`,
+      };
+    }
     return {
       kind: "status",
       icon: "swords",
