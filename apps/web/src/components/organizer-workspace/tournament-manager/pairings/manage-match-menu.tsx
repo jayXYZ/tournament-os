@@ -5,8 +5,10 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { ConductDialog, ConductItems } from '../conduct/conduct-dialog'
 import { EnterResultDialog } from './enter-result-dialog'
 import { TimeExtensionDialog } from './time-extension-dialog'
+import type { Mode } from '../conduct/conduct-dialog'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
 import { Button } from '@/components/ui/button'
@@ -35,6 +37,7 @@ export function ManageMatchMenu({
   canExtendTime: boolean
 }) {
   const isBye = row.players.some((player) => player.isBye)
+  const [conduct, setConduct] = useState<Mode>()
   const [enteringResult, setEnteringResult] = useState(false)
   const [extendingTime, setExtendingTime] = useState(false)
   // Mirrors the backend gate (model/timer.ts setMatchTimeExtension): a bye
@@ -116,6 +119,7 @@ export function ManageMatchMenu({
                 {extensionActionLabel}
               </DropdownMenuItem>
             ) : null}
+            <ConductItems live={canEnterResults} open={setConduct} />
             {canEditPairings ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -130,6 +134,19 @@ export function ManageMatchMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {conduct && (
+        <ConductDialog
+          key={row.match._id}
+          mode={conduct}
+          tournamentId={row.match.tournamentId}
+          pairing={row}
+          players={row.players.map((p) => ({
+            id: p.playerId,
+            name: p.playerName ?? 'Player',
+          }))}
+          close={() => setConduct(undefined)}
+        />
+      )}
       {enteringResult ? (
         <EnterResultDialog
           row={row}

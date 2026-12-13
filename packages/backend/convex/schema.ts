@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { subject, change } from "./conductValues";
 
 import {
   attendanceDecisionValidator,
@@ -1196,6 +1197,51 @@ export default defineSchema({
     // completed round in one read: rows are only ever created in
     // round-completion batches, so their newest row is that round's.
     .index("by_playerId", ["playerId"]),
+
+  // One index entry per registration with formal history. A Claim moves
+  // just this pointer, regardless of the number of private revisions.
+  conductSubjects: defineTable({
+    ...subject,
+    organizationId: v.id("organizations"),
+    participantId: v.id("participants"),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_registrationId", ["registrationId"])
+    .index("by_organizationId_and_participantId", [
+      "organizationId",
+      "participantId",
+    ]),
+
+  conductEntries: defineTable({
+    ...subject,
+    actorUserId: v.id("users"),
+    actorName: v.string(),
+    previousId: v.optional(v.id("conductEntries")),
+    originalId: v.optional(v.id("conductEntries")),
+    change,
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_registrationId", ["registrationId"])
+    .index("by_previousId", ["previousId"]),
+
+  conductAccess: defineTable({
+    ...subject,
+    actorUserId: v.id("users"),
+    organizationId: v.id("organizations"),
+    participantId: v.id("participants"),
+    scope: v.union(
+      v.literal("current"),
+      v.literal("prior"),
+      v.literal("directory"),
+    ),
+  }).index("by_tournamentId", ["tournamentId"]),
+
+  conductRetention: defineTable({
+    tournamentId: v.id("tournaments"),
+    expiresAt: v.number(),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   // Append-only audit trail of tournament actions (result entries and edits,
   // drops, lifecycle changes) for dispute resolution. Rows are immutable — no

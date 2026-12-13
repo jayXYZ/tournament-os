@@ -69,6 +69,35 @@ stamp the organizer label at append time.
 | invites       | createInviteLink, regenerateInviteLink, disableInviteLink                                                                           | Silent access-link administration; join secrets never enter the journal.                                                                                                                                                                            |
 | testing       | createTestTournament, seedTestPlayers, generateTestRoundResults, advanceTestRound, resetTestTournament, continueResetTestTournament | Synthetic test administration is silent: an auto-started test event is never published or `tournament_started`, and simulated results log nothing. advanceTestRound runs the organizer's `advance` and keeps its events. Reset purges the journal.  |
 
+## Private conduct history
+
+The conduct module records only explicit formal decisions. Its `record` and
+`correct` mutations append a private revision and a `conduct_updated` journal
+entry with the actor, time and an opaque revision reference. The general
+journal omits the subject, classification, ruling, remedy and correction
+reason. A void ends that revision chain. To change the subject, void the
+record and file another during play. A completed tournament accepts factual
+corrections only.
+
+Active Owners, Admins and Staff open history through a confirmed registration
+in a tournament they manage. Each explicit `history` page and `priorEvents`
+directory lookup, even an empty page, appends a private `conductAccess` row
+with the actor, time, organization, Participant, event, registration and
+scope. The directory includes other tournaments of that organization,
+including convention children. A Claim moves one `conductSubjects` pointer
+per registration. Historical access records keep the identity at access.
+The reactive session check reads no private revisions and writes no audit.
+Client dialogs discard private details when access ends.
+
+**Draft for test data only.** Confirm scope and duration before using real
+records. Completion and cancellation start a 12-month UTC retention period
+(February 29 expires February 28). History reads and edits stop at the
+deadline. An hourly job starts `purgeExpired`, which deletes at most 64
+private rows per transaction and schedules continuation until drained.
+Hard deletion and test reset include the same private tables. Scheduled
+expiry leaves the journal references, competitive results and placements
+intact. The private tables require no backfill.
+
 ## Payments entry points (both event kinds)
 
 | Module   | Mutations/actions                                                                                                                                                                                                                       | Policy / owner                                                                                                                                                                                                                                                                                    |

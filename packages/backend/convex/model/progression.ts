@@ -1,3 +1,4 @@
+import { closeConductHistory } from "./conductRetention";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -1137,6 +1138,7 @@ async function executeCompleteTournament(
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
+  await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
     internal.tournaments.lifecycle.archiveEntries,
@@ -1183,6 +1185,7 @@ export async function cancelTournament(
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
     internal.tournaments.lifecycle.archiveEntries,

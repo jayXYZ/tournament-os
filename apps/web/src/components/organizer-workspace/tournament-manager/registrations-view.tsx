@@ -18,6 +18,7 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
 import {
   DecklistReview,
@@ -30,6 +31,7 @@ import {
   ContinueAsGuestIcon,
   EnrollPlayerDialog,
 } from './enrollment-dialogs'
+import type { Mode } from './conduct/conduct-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type {
   Doc,
@@ -390,6 +392,7 @@ export function RegistrationsView({
       ) : null}
       <div>
         <RegistrationsTable
+          live={setup?.tournament.lifecycle === 'in_progress'}
           checkIn={attendance?.canRecord ?? false}
           collectsDecklists={setup?.tournament.decklistRequired ?? false}
           inspect={setInspecting}
@@ -490,12 +493,14 @@ function RegistrationSettingsMenu({
 // disabled while the visible rows are stale search results — see
 // RegistrationsTable's `actionsDisabled` usage below.
 function getRegistrationColumns({
+  live,
   checkIn,
   collectsDecklists,
   inspect,
   actionsDisabled,
   showPaymentColumn,
 }: {
+  live: boolean
   checkIn: boolean
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
@@ -612,13 +617,19 @@ function getRegistrationColumns({
       enableSorting: false,
       meta: { className: 'text-right' },
       cell: ({ row }) => (
-        <ManagePlayerMenu row={row.original} disabled={actionsDisabled} />
+        <ManagePlayerMenu
+          key={row.original.registration._id}
+          live={live}
+          row={row.original}
+          disabled={actionsDisabled}
+        />
       ),
     },
   ]
 }
 
 function RegistrationsTable({
+  live,
   checkIn,
   collectsDecklists,
   inspect,
@@ -634,6 +645,7 @@ function RegistrationsTable({
   showPaymentColumn,
   actions,
 }: {
+  live: boolean
   checkIn: boolean
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
@@ -659,13 +671,21 @@ function RegistrationsTable({
   const columns = useMemo(
     () =>
       getRegistrationColumns({
+        live,
         checkIn,
         collectsDecklists,
         inspect,
         actionsDisabled: searchPending,
         showPaymentColumn,
       }),
-    [checkIn, collectsDecklists, inspect, searchPending, showPaymentColumn],
+    [
+      live,
+      checkIn,
+      collectsDecklists,
+      inspect,
+      searchPending,
+      showPaymentColumn,
+    ],
   )
 
   if (registrations === undefined) {
@@ -791,9 +811,11 @@ const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
 }
 
 function ManagePlayerMenu({
+  live,
   row,
   disabled,
 }: {
+  live: boolean
   row: RegistrationRow
   // True while `row` is a stale search result (a previous term's row kept
   // on screen to avoid flicker — see RegistrationsTable) rather than a
@@ -816,6 +838,7 @@ function ManagePlayerMenu({
   )
   const { busy, run } = useBusyAction()
 
+  const [conduct, setConduct] = useState<Mode>()
   const [confirmingDrop, setConfirmingDrop] = useState(false)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -862,6 +885,13 @@ function ManagePlayerMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
+            {row.registration.entryStatus === 'confirmed' && (
+              <ConductItems
+                live={live}
+                disabled={disabled || busy}
+                open={setConduct}
+              />
+            )}
             {/* Naming appears only while the server offers it: an entry
                 still awaiting player details, in an event still running. */}
             {row.nameEffect !== null ? (
@@ -933,6 +963,15 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {conduct && (
+        <ConductDialog
+          key={row.registration._id}
+          mode={conduct}
+          tournamentId={row.registration.tournamentId}
+          players={[{ id: row.registration._id, name }]}
+          close={() => setConduct(undefined)}
+        />
+      )}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
           open={naming}

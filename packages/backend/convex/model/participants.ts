@@ -387,6 +387,13 @@ async function moveRegistrationToClaimer(
     participantId: claimer._id,
     updatedAt: now,
   });
+  const subject = await ctx.db
+    .query("conductSubjects")
+    .withIndex("by_registrationId", (q) =>
+      q.eq("registrationId", registration._id),
+    )
+    .unique();
+  if (subject) await ctx.db.patch(subject._id, { participantId: claimer._id });
   if (!registration.organizerNamed) {
     await restampRegistrationRow(ctx, registration, stamp, now);
   } else if (

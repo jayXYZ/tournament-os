@@ -579,6 +579,10 @@ export const matchTimeExtensionValidator = v.object({
 // joining back to rows that may since have changed.
 export const tournamentAuditEventValidator = v.union(
   v.object({
+    type: v.literal("conduct_updated"),
+    entryId: v.id("conductEntries"),
+  }),
+  v.object({
     type: v.literal("match_result_recorded"),
     matchId: v.id("tournamentMatches"),
     roundNumber: v.number(),

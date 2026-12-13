@@ -252,6 +252,14 @@ labels a Guest's entry: it ends when an account holder's entry is cancelled
 or re-entered by the player, and a cancelled entry handed to an account
 takes the account's name — organizers name guests, not account holders.
 
+**Formal Ruling** (F10, draft for review)
+A staff decision to issue a warning or penalty during play. A warning has
+no competitive effect. A ruling belongs to one Participant through the
+source registration. Claim moves that registration's history with it. A
+correction appends an amendment or void and leaves all competitive decisions
+intact. Ordinary questions, time extensions and score entry need no ruling.
+See the [private history policy](docs/audit-policy.md#private-conduct-history).
+
 **Invite Link**:
 A tournament's shared join code, minted and rotated by organizers. Anyone
 holding it can view the event page and register (or apply, under approval
