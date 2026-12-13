@@ -32,6 +32,7 @@ import type * as model_deletion from "../model/deletion.js";
 import type * as model_discovery from "../model/discovery.js";
 import type * as model_errors from "../model/errors.js";
 import type * as model_invites from "../model/invites.js";
+import type * as model_lateEntry from "../model/lateEntry.js";
 import type * as model_manualPairing from "../model/manualPairing.js";
 import type * as model_matchResults from "../model/matchResults.js";
 import type * as model_nameStamps from "../model/nameStamps.js";
@@ -120,6 +121,7 @@ declare const fullApi: ApiFromModules<{
   "model/discovery": typeof model_discovery;
   "model/errors": typeof model_errors;
   "model/invites": typeof model_invites;
+  "model/lateEntry": typeof model_lateEntry;
   "model/manualPairing": typeof model_manualPairing;
   "model/matchResults": typeof model_matchResults;
   "model/nameStamps": typeof model_nameStamps;

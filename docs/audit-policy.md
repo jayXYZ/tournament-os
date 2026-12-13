@@ -42,6 +42,13 @@ Player references are built only through `model/auditLog.ts`
 (`auditPlayerRef`, `auditPlayerRefForUser`, `auditMatchPlayerRef`), which
 stamp the organizer label at append time.
 
+A Late Entry preview, cancellation of the form or a stale confirmation
+creates no journal entry. The original admission record survives a rewind.
+Read it alongside `round_rewound` to distinguish removed losses from those
+that still count. Each missed round is identified by its position starting
+at round one and its original round ID, even if the organizer pairs the
+same round number again. The reason stays in the organizer journal.
+
 ## Tournament entry points
 
 | Module        | Mutations                                                                                                                           | Policy / owner                                                                                                                                                                                                                                      |
@@ -59,6 +66,7 @@ stamp the organizer label at append time.
 | registrations | registerSelf                                                                                                                        | model/roster `registerEntry`: `player_registered` (with `compedByBadge`) or, under approval, `registration_requested`.                                                                                                                              |
 | registrations | cancelMyRegistration, dropRegistration, reinstateRegistration                                                                       | model/roster: `registration_cancelled`, `player_dropped` (+ `match_conceded` from model/matchResults mid-round), `player_reinstated` (or `payment_requested` when a paid restore needs a new payment).                                              |
 | registrations | approveRegistration, rejectRegistration, waitlistRegistration                                                                       | model/roster review verbs: `registration_approved` (or `payment_requested` on a paid event), `registration_rejected`, `registration_waitlisted`.                                                                                                    |
+| registrations | admitLatePlayer                                                                                                                     | F8 records one `player_admitted_late` event with actor, time, player, enrollment method, reason, ordered round IDs and game losses per round. The override leaves attendance and payment records alone.                                             |
 | registrations | enrollPlayer, addGuest, continueAsGuest                                                                                             | model/roster enrollment: `player_enrolled` (`by: "email"`, labelled by the enrollment email until the entry has a name, or `by: "name"`), `player_named` with the label it replaced.                                                                |
 | player        | reportMyMatchResult, dropSelf                                                                                                       | model/matchResults `match_result_reported`; model/roster `player_dropped` (+ `match_conceded`).                                                                                                                                                     |
 | playerMeeting | startPlayerMeeting                                                                                                                  | model/progression: `player_meeting_started`.                                                                                                                                                                                                        |

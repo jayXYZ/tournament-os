@@ -148,6 +148,7 @@ function playerStats(record: Record): PlayerStats {
     opponentIds: (record.opponents ?? []) as RegistrationId[],
     byeCount: 0,
     byeGameWins: 0,
+    missedRoundCount: 0,
     tiebreakRandom: record.random ?? 0,
   };
 }

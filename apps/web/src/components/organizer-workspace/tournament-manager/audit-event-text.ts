@@ -37,6 +37,11 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `${displayPlayerName(event.player.playerName)} registered for the event${compedSuffix(event)}`
     case 'registration_requested':
       return `${displayPlayerName(event.player.playerName)} requested to register for the event`
+    case 'player_admitted_late': {
+      const count = event.missed.roundIds.length
+      const rounds = count === 1 ? 'round 1' : `rounds 1–${count}`
+      return `Admitted ${displayPlayerName(event.player.playerName)} late by ${event.by} · Missed ${rounds} (0–${event.missed.gameLossesPerRound} each) · ${event.reason}`
+    }
     case 'player_enrolled':
       // By email the label is the address the organizer typed (this log is
       // organizer-only), named as such rather than passed off as a name —

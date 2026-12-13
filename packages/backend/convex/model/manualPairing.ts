@@ -239,7 +239,7 @@ export async function unpairedActiveRegistrations(
 ): Promise<Doc<"tournamentRegistrations">[]> {
   const matchesWithPlayers = await roundMatchesWithPlayers(ctx, roundId);
   const registrations = await activeRegistrations(ctx, tournamentId);
-  return filterUnpaired(registrations, matchesWithPlayers);
+  return filterUnpaired(registrations, matchesWithPlayers, roundId);
 }
 
 // The filter behind unpairedActiveRegistrations, split out so
@@ -249,6 +249,7 @@ export function filterUnpaired(
   matchesWithPlayers: readonly {
     players: readonly Pick<Doc<"tournamentMatchPlayers">, "playerId">[];
   }[],
+  roundId: Id<"tournamentRounds">,
 ): Doc<"tournamentRegistrations">[] {
   const pairedIds = new Set<Id<"tournamentRegistrations">>();
   for (const { players } of matchesWithPlayers) {
@@ -257,7 +258,9 @@ export function filterUnpaired(
     }
   }
   return registrations.filter(
-    (registration) => !pairedIds.has(registration._id),
+    (registration) =>
+      !pairedIds.has(registration._id) &&
+      !registration.lateEntry?.roundIds.includes(roundId),
   );
 }
 
@@ -275,6 +278,9 @@ async function requireUnpairedActivePlayer(
     registration.participationStatus !== "active"
   ) {
     throw userError(PLAYER_NOT_ACTIVE);
+  }
+  if (registration.lateEntry?.roundIds.includes(round._id)) {
+    throw userError("This player missed this round.");
   }
   if (await playerMatchInRound(ctx, registration._id, round._id)) {
     throw userError(PLAYER_ALREADY_PAIRED);

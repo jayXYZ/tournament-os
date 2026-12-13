@@ -24,6 +24,13 @@ import {
   playerSearch,
   playerTournaments,
 } from "../model/discovery";
+import {
+  admitLatePlayer as admitLatePlayerEntry,
+  lateEntryWindow,
+  latePlayer,
+  latePreview,
+  reviewLateEntry,
+} from "../model/lateEntry";
 import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
 import { isPaidEvent } from "../model/payments";
@@ -80,6 +87,7 @@ const registrationRow = v.object({
     "participationStatus",
     "attendance",
     "attendanceRevision",
+    "lateEntry",
     "awaitingReview",
     "eliminatedByRoundId",
     "playerName",
@@ -101,6 +109,7 @@ const registrationRow = v.object({
   nameEffect: v.union(v.literal("name"), v.null()),
   dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
   dropWouldConcede: v.boolean(),
+  canReinstate: v.boolean(),
   approveEffect: v.union(
     v.literal("pending"),
     v.literal("rejected"),
@@ -150,6 +159,9 @@ async function registrationRows(
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
     dropWouldConcede: concededByDrop.has(registration._id),
+    canReinstate:
+      registrationReinstateEffect(tournament.lifecycle, registration) ===
+      "reinstate",
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
@@ -184,6 +196,49 @@ export const registerSelf = mutation({
       inviteCode: args.inviteCode,
       claimedBySignIn: claimedRegistrationIds,
     });
+  },
+});
+
+export const getLateEntrySeats = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.union(v.null(), v.number()),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return (await lateEntryWindow(ctx, tournament))?.seatsRemaining ?? null;
+  },
+});
+
+export const previewLateEntry = query({
+  args: { tournamentId: v.id("tournaments"), player: latePlayer },
+  returns: latePreview,
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    return (await reviewLateEntry(ctx, tournament, args.player)).preview;
+  },
+});
+
+export const admitLatePlayer = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    player: latePlayer,
+    reason: v.string(),
+    expected: latePreview,
+  },
+  returns: v.union(
+    v.object({ kind: v.literal("changed"), preview: latePreview }),
+    v.object({
+      kind: v.literal("admitted"),
+      registrationId: v.id("tournamentRegistrations"),
+      firstEligibleRound: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "enrollPlayer");
+    return await admitLatePlayerEntry(
+      ctx,
+      await requireOrganizerAccess(ctx, args.tournamentId),
+      args,
+    );
   },
 });
 
@@ -464,7 +519,11 @@ export const rejectRegistration = entryReviewMutation(rejectEntry);
 export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
-  args: { registrationId: v.id("tournamentRegistrations") },
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    // A stale drop action must never retake a cancelled seat or open an order.
+    expectedEffect: v.optional(v.literal("reinstate")),
+  },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
@@ -476,7 +535,10 @@ export const reinstateRegistration = mutation({
       tournament.lifecycle,
       registration,
     );
-    if (reinstateEffect === null) {
+    if (
+      reinstateEffect === null ||
+      (args.expectedEffect && args.expectedEffect !== reinstateEffect)
+    ) {
       throw userError("Registration cannot be reinstated in its current state");
     }
     if (reinstateEffect === "restore") {

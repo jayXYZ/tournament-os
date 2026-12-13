@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 import {
+  missedRoundsValidator,
   attendanceDecisionValidator,
   attendanceTotalsValidator,
   auditActorRoleValidator,
@@ -771,6 +772,11 @@ export default defineSchema({
     // non-confirmed entries never carry a competitive state.
     participationStatus: v.optional(tournamentParticipationStatusValidator),
     attendance: v.optional(attendanceDecisionValidator),
+    // The admission is separate from frozen check-in. Append to print
+    // numbering even if this was an older cancelled registration.
+    lateEntry: v.optional(
+      missedRoundsValidator.extend({ seatNumber: v.number() }),
+    ),
     attendanceRevision: v.optional(v.number()),
     // Present (true) only on a pending application the organizer has yet to
     // decide — the Registrations tab's review queue (CONTEXT.md "Review

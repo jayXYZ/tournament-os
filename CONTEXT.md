@@ -209,7 +209,7 @@ seats themself)
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
 sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Every email
+stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in
@@ -316,17 +316,32 @@ A Forfeit recorded against an absent player. By default it also drops the
 player (the organizer can keep them in); both players absent is a double
 match loss.
 
-**Late Entry** (_Planned_ — TODO.md §1):
-An organizer-only override admitting a player while the first phase is in
-progress; players never self-join a started tournament, and capacity still
-applies. The player receives a Missed Round loss for every round already
-generated (including the open one) and is paired from the next round.
+**Late Entry** (_F8 branch_):
+An organizer admits a named entrant after round one is paired and before
+the final round of the first Swiss phase is paired. The window includes
+held pairings and the interval between rounds. A bracket or a later phase
+has no such window. The planned round count stays fixed. Self-registration
+stays closed.
 
-**Missed Round** (_Planned_ — TODO.md §1):
-The opponent-less Awarded Result loss (zero game wins, the required game wins
-against) a Late Entry player receives for each round they were absent. It
-counts toward the player's own Match Points and Game-Win Percentage but, like
-a Bye, is excluded when their percentages feed an opponent's tiebreakers.
+The entrant takes a confirmed, active seat under Enrollment's capacity and
+fee rules. Email is optional for a later Claim. Staff supply the event name
+even with an email and confirm the losses with a reason. Check-in stays
+frozen. A missing decklist goes to staff review under the existing deadline.
+A dropped player returns through reinstatement.
+
+**Missed Round** (_F8 branch_):
+A Late Entry receives one loss for each already generated round, including
+an open round. Each loss carries zero match points, zero games won or drawn,
+and the phase's required game wins against. It counts toward the player's
+own record and Game-Win Percentage. Both percentages fed to opponents exclude
+it. There is no match, opponent, table, slip or Bye. The player cannot be
+paired manually in a missed round.
+
+Standings include completed misses on admission and the open miss when
+the round completes. History follows the same release boundary as pairings.
+Rewind preserves admission and removes only the deleted round's loss.
+A reopened round keeps its loss, and a newly paired replacement includes
+the entrant. Returning to registration restores attendance review.
 
 **Walkover**:
 The uncontested match win awarded to a bracket player whose scheduled opponent
