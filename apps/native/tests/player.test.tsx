@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
+  catalog: vi.fn(),
   standings: vi.fn(),
   history: vi.fn(),
   submit: vi.fn(),
@@ -70,7 +71,7 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
   usePlayerTournamentAccess: mocks.access,
   useMyCurrentMatch: mocks.current,
   useMyDecklist: mocks.saved,
-  useCardCatalog: () => fixtureCatalog,
+  useCardCatalog: mocks.catalog,
   useLatestStandings: mocks.standings,
   useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
@@ -155,6 +156,7 @@ beforeEach(() => {
   mocks.auth.mockReturnValue({ userId: "a" });
   mocks.access.mockReturnValue(access);
   mocks.current.mockReturnValue(match);
+  mocks.catalog.mockReturnValue(fixtureCatalog);
   mocks.saved.mockReturnValue(saved);
   mocks.clock.mockReturnValue(500);
   mocks.standings.mockReturnValue(null);
@@ -255,36 +257,47 @@ async function build() {
   type("Sideboard card 1 name", "Island");
 }
 
-test("legality refusals preserve the draft across policy and data changes", async () => {
-  const delayed = fixtureCatalog.updatedAt + reviewAfter;
-  mocks.clock.mockReturnValue(delayed - 60000);
-  const current = { ...saved, deadline: delayed + 60000 };
-  mocks.saved.mockReturnValue(current);
-  await build();
-  type("Sideboard card 1 name", "Badgermole Cub");
-  expect(document.body.textContent).toContain("is banned in this format");
-  mocks.submit.mockRejectedValueOnce(
-    new ConvexError({
-      code: "DECKLIST_REFUSED",
-      status: "illegal",
-      rules: ["banned"],
-    }),
-  );
-  await tap("Submit decklist");
-  expect(document.body.textContent).toContain("Submission blocked");
-  mocks.clock.mockReturnValue(delayed);
-  mocks.saved.mockReturnValue({ ...current, enforceDecklistLegality: false });
-  render();
-  expect(document.body.textContent).toContain("Card updates are delayed");
-  expect(document.body.textContent).toContain(
-    "submit this list for staff review",
-  );
-  expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
-  await tap("Submit decklist");
-  expect(mocks.submit).toHaveBeenCalledTimes(2);
-  expect(mocks.submit.mock.calls[1]).toEqual(mocks.submit.mock.calls[0]);
-  expect(document.body.textContent).toContain("Saving…");
-});
+test.each(["failure", "age", "policy"])(
+  "legality refusals clear without edits after a %s change",
+  async (change) => {
+    const delayed = fixtureCatalog.updatedAt + reviewAfter;
+    mocks.clock.mockReturnValue(delayed - 60000);
+    const current = { ...saved, deadline: delayed + 60000 };
+    mocks.saved.mockReturnValue(current);
+    await build();
+    type("Sideboard card 1 name", "Badgermole Cub");
+    expect(document.body.textContent).toContain("is banned in this format");
+    mocks.submit.mockRejectedValueOnce(
+      new ConvexError({
+        code: "DECKLIST_REFUSED",
+        status: "illegal",
+        rules: ["banned"],
+      }),
+    );
+    await tap("Submit decklist");
+    expect(document.body.textContent).toContain("Submission blocked");
+    if (change === "age") mocks.clock.mockReturnValue(delayed);
+    if (change === "failure")
+      mocks.catalog.mockReturnValue({ ...fixtureCatalog, delayed: true });
+    if (change === "policy")
+      mocks.saved.mockReturnValue({
+        ...current,
+        enforceDecklistLegality: false,
+      });
+    render();
+    expect(document.body.textContent).not.toContain("Submission blocked");
+    if (change !== "policy")
+      expect(document.body.textContent).toContain("Card updates are delayed");
+    expect(document.body.textContent).toContain(
+      "submit this list for staff review",
+    );
+    expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+    await tap("Submit decklist");
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(mocks.submit.mock.calls[1]).toEqual(mocks.submit.mock.calls[0]);
+    expect(document.body.textContent).toContain("Saving…");
+  },
+);
 
 test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {
   await build();
@@ -371,6 +384,32 @@ test("read-only states keep saved boards and exceptions visible", async () => {
   });
   render();
   expect(document.body.textContent).toContain("60 × Island");
+  expect(document.body.textContent).not.toContain("Edit decklist");
+});
+
+test("a recovered feed shows current violations on a closed saved deck", async () => {
+  const closed = {
+    ...saved,
+    submissionOpen: false,
+    decklist: {
+      maindeck: [{ name: "Badgermole Cub", quantity: 1 }],
+      sideboard: [],
+    },
+  };
+  mocks.saved.mockReturnValue({ ...closed, check: { status: "unverified" } });
+  await tap("Deck");
+  expect(document.body.textContent).toContain("Saved for staff review");
+  mocks.saved.mockReturnValue({
+    ...closed,
+    check: {
+      status: "illegal",
+      issues: [{ rule: "banned", card: "Badgermole Cub", main: 1, side: 0 }],
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Currently illegal");
+  expect(document.body.textContent).toContain("still on file");
+  expect(document.body.textContent).toContain("is banned in this format");
   expect(document.body.textContent).not.toContain("Edit decklist");
 });
 

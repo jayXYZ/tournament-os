@@ -1,5 +1,6 @@
 import {
   checkDecklist,
+  decklistPolicyKey,
   issueText,
 } from '@paper-pairings/shared/decklist-legality'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -127,12 +128,7 @@ export function DecklistEditor({
     policy: string
     message: string
   } | null>(null)
-  const policyKey = [
-    data.enforceDecklistLegality,
-    data.format,
-    data.dataVersion,
-    data.revision,
-  ].join('/')
+  const policyKey = decklistPolicyKey(data, now, catalog)
   const draftChanged = !draftsEqual(draft, baseline)
   const dirty = draftChanged || !!paste || !!reason
   const stale = revision !== data.revision

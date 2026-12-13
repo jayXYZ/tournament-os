@@ -33,7 +33,7 @@ type Editor = {
   draft: DeckEntry;
   reviewing?: number;
   saving?: "pending" | "submitted";
-  error?: string;
+  error?: { message: string; policyKey?: string };
 };
 type Update = (editor: Editor | null) => void;
 const boards = ["maindeck", "sideboard"] as const;
@@ -57,7 +57,13 @@ export function Deck(props: Seat & { collects: boolean }) {
       if (current !== attempt) return current;
       return result.ok
         ? { draft, saving: "submitted" }
-        : { draft, error: result.message };
+        : {
+            draft,
+            error: {
+              message: result.message,
+              policyKey: result.refusal ? actions.policyKey : undefined,
+            },
+          };
     });
   }
   return (
@@ -175,6 +181,19 @@ function SavedDeck({ saved }: { saved: PlayerDeck }) {
     <>
       {saved.check?.status === "unverified" && (
         <Text style={ui.text}>Saved for staff review.</Text>
+      )}
+      {saved.check?.status === "illegal" && (
+        <View style={ui.stack}>
+          <Text style={ui.text}>
+            Currently illegal. Your submission is still on file for staff
+            review.
+          </Text>
+          {saved.check.issues.map((item, index) => (
+            <Text key={index} style={ui.muted}>
+              {issueText(item)}
+            </Text>
+          ))}
+        </View>
       )}
       {list.corrected && (
         <Text style={ui.text}>Staff corrected this list.</Text>
@@ -357,11 +376,12 @@ function EditDeck({
             ))}
           </View>
         )}
-        {!!error && (
-          <Text accessibilityRole="alert" style={ui.error}>
-            {error}
-          </Text>
-        )}
+        {error &&
+          (!error.policyKey || error.policyKey === actions?.policyKey) && (
+            <Text accessibilityRole="alert" style={ui.error}>
+              {error.message}
+            </Text>
+          )}
         {changed && (
           <Action
             disabled={busy}

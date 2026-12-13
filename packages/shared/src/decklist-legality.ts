@@ -36,6 +36,32 @@ export type DecklistCheck = DecklistPolicy & {
   issues: DecklistIssue[];
 };
 
+function delayed(catalog: Catalog, now: number) {
+  return (
+    !!catalog.delayed ||
+    now < catalog.updatedAt ||
+    now - catalog.updatedAt >= reviewAfter
+  );
+}
+
+// A refusal describes the conditions at submit time. A feed failure or
+// age boundary can change enforcement without changing the source version.
+export function decklistPolicyKey(
+  policy: DecklistPolicy & { dataVersion: string; revision: number },
+  now: number,
+  catalog: Catalog | null,
+) {
+  return [
+    policy.enforceDecklistLegality,
+    policy.format,
+    policy.dataVersion,
+    policy.revision,
+    catalog && catalog.version === policy.dataVersion
+      ? delayed(catalog, now)
+      : "unavailable",
+  ].join("/");
+}
+
 export function checkDecklist(
   boards: Boards,
   policy: DecklistPolicy & { dataVersion?: string },
@@ -112,12 +138,7 @@ export function checkDecklist(
       issues.push({ ...count, rule: "copies", limit });
   }
   if (!issues.length) result.status = "legal";
-  else if (
-    !sizeViolation &&
-    (catalog.delayed ||
-      now < catalog.updatedAt ||
-      now - catalog.updatedAt >= reviewAfter)
-  )
+  else if (!sizeViolation && delayed(catalog, now))
     issues.unshift({ rule: "delayed", main, side });
   else if (issues.some((issue) => issue.rule !== "unknown"))
     result.status = "illegal";

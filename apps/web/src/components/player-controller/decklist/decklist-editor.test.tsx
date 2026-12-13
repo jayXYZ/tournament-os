@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { checkDecklist } from '@paper-pairings/shared/decklist-legality'
+import { reviewAfter } from '@paper-pairings/shared/decklist-coverage'
 import { ConvexError } from 'convex/values'
 
 import { act } from 'react'
@@ -10,13 +11,16 @@ import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const mutate = vi.hoisted(() => vi.fn())
+const { mutate, catalog } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  catalog: vi.fn(),
+}))
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
 }))
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
-  useCardCatalog: () => fixtureCatalog,
+  useCardCatalog: catalog,
 }))
 vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
 vi.mock('./card-search-input', () => ({
@@ -44,10 +48,11 @@ let root: ReturnType<typeof createRoot>
 
 beforeEach(() => {
   vi.useFakeTimers({
-    now: new Date(fixtureCatalog.updatedAt + 1000),
+    now: new Date(fixtureCatalog.updatedAt + 60000),
     toFake: ['Date'],
   })
   mutate.mockReset()
+  catalog.mockReturnValue(fixtureCatalog)
   Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
@@ -266,6 +271,38 @@ test('manual entry preserves the draft after a confirmed ban', async () => {
   expect(mutate.mock.calls[0][0].expectedRevision).toBe(1)
   expect(mutate.mock.calls[0][0]).not.toHaveProperty('enforceDecklistLegality')
 })
+
+test.each(['failure', 'age'])(
+  'a refusal clears when the same release enters review due to %s',
+  async (reason) => {
+    render(1, 'Island', true)
+    click('Add banned')
+    mutate.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'DECKLIST_REFUSED',
+        status: 'illegal',
+        rules: ['banned'],
+      }),
+    )
+    await act(() =>
+      container.querySelector<HTMLButtonElement>('footer button')!.click(),
+    )
+    expect(container.textContent).toContain('Submission blocked')
+    if (reason === 'age') {
+      vi.setSystemTime(fixtureCatalog.updatedAt + reviewAfter + 60000)
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+    } else {
+      catalog.mockReturnValue({ ...fixtureCatalog, delayed: true })
+      render(1, 'Island', true)
+    }
+    expect(container.textContent).toContain('Card updates are delayed')
+    expect(container.textContent).not.toContain('Submission blocked')
+    expect(container.textContent).toContain('Badgermole Cub')
+    expect(container.textContent).toContain('Unsaved changes')
+  },
+)
 
 test('free format preview is local and cannot submit', () => {
   act(() => root.render(<LocalDeckPreview />))
