@@ -27,6 +27,7 @@ import {
   advancePhaseCurrentRound,
   cancelPhase,
   completePhase,
+  currentPhaseOrNull,
   openPlayerMeeting,
   phasesInOrder,
   playerMeetingPending,
@@ -49,6 +50,7 @@ import {
 import {
   activeRegistrations,
   comparePlayersAlphabetically,
+  participantRegistrations,
   playersAwaitingDetailsReason,
   registrationHasUsableName,
   unnamedRegistrations,
@@ -59,6 +61,7 @@ import {
   planSingleEliminationPairings,
   singleEliminationRoundName,
   singleEliminationSeatWinners,
+  type BracketSeatWinner,
 } from "./singleElimination";
 import {
   type RoundMatchWithPlayers,
@@ -71,6 +74,7 @@ import {
   requireSetupEditable,
   requireTournament,
   roundHasRecordedResult,
+  roundMatches,
   roundMatchesWithPlayers,
 } from "./tournaments";
 
@@ -160,7 +164,7 @@ export type ProgressionFacts = {
   // pairing; see model/singleElimination.ts). Loaded only between bracket
   // rounds, where the next-round verdict and mutation need them; null
   // everywhere else.
-  bracketSeatWinners: Doc<"tournamentRegistrations">[] | null;
+  bracketSeatWinners: BracketSeatWinner[] | null;
   // The first later phase still waiting to be played, and whether its entry
   // requirement can be met from the completed round's standings. The cutoff
   // partition is kept so the mutation that applies the cut reuses the walk
@@ -208,7 +212,7 @@ export type ProgressionActions = {
           mode: "continuePhase";
           // Non-null exactly when the phase is single elimination: the seat
           // winners the next round is paired from.
-          bracketSeatWinners: Doc<"tournamentRegistrations">[] | null;
+          bracketSeatWinners: BracketSeatWinner[] | null;
         }
       | {
           mode: "startNextPhase";
@@ -313,8 +317,9 @@ export async function analyzeProgression(
       ? await activeRegistrations(ctx, tournament._id)
       : null;
   const unpairedActiveCount =
-    pairingsUnpublished && registrations !== null
-      ? filterUnpaired(registrations, matchesWithPlayers ?? []).length
+    pairingsUnpublished && round && registrations !== null
+      ? filterUnpaired(registrations, matchesWithPlayers ?? [], round._id)
+          .length
       : null;
   const playersAwaitingDetails =
     registrations !== null ? unnamedRegistrations(registrations) : null;
@@ -391,6 +396,8 @@ export type LiveRoundSummary = {
   // Matches with two seated players. Byes are counted apart: they have no
   // table and carry an awarded result from pairing time (CONTEXT.md "Bye").
   tableCount: number;
+  // Published, unresolved tables still in play. Ghosts still owe results.
+  activeTableCount: number;
   byeCount: number;
   resultsIn: number;
   // Subset of resultsIn still attributed to a player (CONTEXT.md "Reported Result").
@@ -408,7 +415,11 @@ export function liveRoundSummary(
   ) {
     return null;
   }
+  const published =
+    facts.tournament.lifecycle === "in_progress" &&
+    isPairingsVisibleToPlayers(round);
   let tableCount = 0;
+  let activeTableCount = 0;
   let byeCount = 0;
   let resultsIn = 0;
   let playerReportedCount = 0;
@@ -423,12 +434,21 @@ export function liveRoundSummary(
       if (match.reportedByRegistrationId !== undefined) {
         playerReportedCount += 1;
       }
+    } else if (
+      published &&
+      players.length === 2 &&
+      match.tableNumber !== undefined &&
+      match.matchStatus === "upcoming" &&
+      !match.tableEmpty
+    ) {
+      activeTableCount += 1;
     }
   }
   return {
     roundId: round._id,
     roundNumber: round.roundNumber,
     tableCount,
+    activeTableCount,
     byeCount,
     resultsIn,
     playerReportedCount,
@@ -1180,6 +1200,21 @@ export async function cancelTournament(
   if (tournament.lifecycle === "cancelled") {
     throw userError("Tournament is already cancelled");
   }
+  // Unlike rewind, cancellation keeps the matches. Retire live flags
+  // together with the clock, leaving the staff journal intact.
+  if (tournament.lifecycle === "in_progress") {
+    const phase = await currentPhaseOrNull(ctx, tournament._id);
+    if (phase?.phaseCurrentRound) {
+      for (const match of await roundMatches(ctx, phase.phaseCurrentRound)) {
+        if (match.tableEmpty) {
+          await ctx.db.patch("tournamentMatches", match._id, {
+            tableEmpty: undefined,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+    }
+  }
   await ctx.db.patch(tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,
@@ -1314,6 +1349,23 @@ export async function rewindLatestRound(
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
   const previousRound = facts.previousRound;
   const now = Date.now();
+  // A miss belongs to one generated round. The reopened round keeps its
+  // loss, but the replacement pairs the entrant with the rest of the field.
+  if (phase.phaseOrder === 1 && phase.phaseType === SWISS_FORMAT) {
+    for (const registration of await participantRegistrations(
+      ctx,
+      tournament._id,
+    )) {
+      const late = registration.lateEntry;
+      if (late?.roundIds.at(-1) !== round._id) continue;
+      await ctx.db.patch(registration._id, {
+        lateEntry: previousRound
+          ? { ...late, roundIds: late.roundIds.slice(0, -1) }
+          : undefined,
+        updatedAt: now,
+      });
+    }
+  }
   // One operation owns the whole participation unwind — restoring the
   // eliminations these rounds recorded, deleting the reopened round's
   // standings, and repairing the round that promotes to latest completed —

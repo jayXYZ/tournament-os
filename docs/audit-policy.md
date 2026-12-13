@@ -2,9 +2,9 @@
 
 The event journal (`tournamentAuditEvents`, `conventionAuditEvents`) records
 participation, played and awarded results, lifecycle transitions, explicit
-pairings publication, organizer timer changes, and money outcomes. The domain
-operation that changes that state appends its event in the same mutation, so
-an event can never land without its write or the write without its event.
+pairings publication, empty table decisions, organizer timer changes, and
+money outcomes. The domain operation appends its event in the same mutation
+as the change. The write and its event always land together.
 Failed writes and idempotent no-ops append nothing.
 
 Owners and Admins can read the full journal. Staff see a generic payment
@@ -36,11 +36,34 @@ This is an event history for organizers, not an organization security log:
   result); the start/cancel sweep withdrawing pending entries whose order
   never opened Checkout.
 
+Marking or reopening an empty table records the actor, time, match, round,
+table number, action and optional staff note. The note stays in the organizer
+journal. A result, rewind or cancellation retires the live flag as part of
+that operation and preserves the original history. Only staff reopening a
+table records a reopen action. Routine in-person judge calls have no entry.
+
 Event payloads are defined once, in `tournamentAuditEventValidator` /
 `conventionAuditEventValidator` (`packages/backend/convex/validators.ts`).
 Player references are built only through `model/auditLog.ts`
 (`auditPlayerRef`, `auditPlayerRefForUser`, `auditMatchPlayerRef`), which
 stamp the organizer label at append time.
+
+A Late Entry preview, cancellation of the form or a stale confirmation
+creates no journal entry. The original admission record survives a rewind.
+Read it alongside `round_rewound` to distinguish removed losses from those
+that still count. Each missed round is identified by its position starting
+at round one and its original round ID, even if the organizer pairs the
+same round number again. The reason stays in the organizer journal.
+
+Forfeits and no-shows record the award, affected players, result revision,
+prior result and original reporter when present. A no-show identifies each
+drop and the roster records it separately. A disqualification records the
+previous status, any cleared attendance, a required private reason and the
+current match and revision when available. Only a newly awarded loss adds
+a separate match event. The reason stays in the organizer journal, outside
+results, player history and print. Rewind preserves the journal even when
+it removes the automatic loss. Review, cancellation and rejected stale
+decisions write nothing. These actions require no separate conduct record.
 
 ## Tournament entry points
 
@@ -54,11 +77,14 @@ stamp the organizer label at append time.
 | rounds        | startTournament, generateNextRound, completeRound, rewindLatestRound                                                                | model/progression: `tournament_started`, `round_started` (the created round's stored number), `round_completed`, `round_rewound`. Auto-publication and timer cleanup are part of these events.                                                      |
 | rounds        | publishPairings                                                                                                                     | model/progression: `pairings_published` with actor and round number, once; publishing already-public pairings appends nothing.                                                                                                                      |
 | rounds        | breakPairing, pairPlayers, assignBye                                                                                                | model/manualPairing: `pairing_broken`, `pairing_created`.                                                                                                                                                                                           |
+| rounds        | setTableEmpty                                                                                                                       | model/tournaments: `table_status_changed` on each explicit mark or reopen.                                                                                                                                                                          |
+| adjudication  | record                                                                                                                              | model/adjudication and model/matchResults record `match_forfeited`, `match_no_show` (plus each `player_dropped`) or `player_disqualified` (plus `match_lost_to_disqualification` for an unresolved pairing).                                        |
 | rounds        | recordMatchResult                                                                                                                   | model/matchResults: `match_result_recorded` with the result it replaced.                                                                                                                                                                            |
 | registrations | setCheckInEnabled, setAttendance                                                                                                    | model/attendance records `check_in_setting_changed` and `attendance_changed` with the entrant, previous decision, new decision and override reasons. Cancellation, rejection and drop events identify any cleared check-in or override.             |
 | registrations | registerSelf                                                                                                                        | model/roster `registerEntry`: `player_registered` (with `compedByBadge`) or, under approval, `registration_requested`.                                                                                                                              |
 | registrations | cancelMyRegistration, dropRegistration, reinstateRegistration                                                                       | model/roster: `registration_cancelled`, `player_dropped` (+ `match_conceded` from model/matchResults mid-round), `player_reinstated` (or `payment_requested` when a paid restore needs a new payment).                                              |
 | registrations | approveRegistration, rejectRegistration, waitlistRegistration                                                                       | model/roster review verbs: `registration_approved` (or `payment_requested` on a paid event), `registration_rejected`, `registration_waitlisted`.                                                                                                    |
+| registrations | admitLatePlayer                                                                                                                     | F8 records one `player_admitted_late` event with actor, time, player, enrollment method, reason, ordered round IDs and game losses per round. The override leaves attendance and payment records alone.                                             |
 | registrations | enrollPlayer, addGuest, continueAsGuest                                                                                             | model/roster enrollment: `player_enrolled` (`by: "email"`, labelled by the enrollment email until the entry has a name, or `by: "name"`), `player_named` with the label it replaced.                                                                |
 | player        | reportMyMatchResult, dropSelf                                                                                                       | model/matchResults `match_result_reported`; model/roster `player_dropped` (+ `match_conceded`).                                                                                                                                                     |
 | playerMeeting | startPlayerMeeting                                                                                                                  | model/progression: `player_meeting_started`.                                                                                                                                                                                                        |

@@ -749,6 +749,29 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## F8 local verification, 2026-12-13
+
+The late-entry branch `feat/m2-late-entry` started at `3c57828b`. The
+local verification used the `apps` tree `bdb9340d` and `packages` tree
+`7ac36c4c`. The optional registration field needs no database reset.
+Local `pnpm check` passed all 1,740 tests.
+
+- In-memory Convex tests covered admission with held and published pairings
+  and between rounds. The printed tables and slip data stayed unchanged.
+  Full-history rankings agreed with the stored Swiss standings after entry,
+  completion, rewind and replacement. In best-of-one, three and five, a
+  missed round and a sweep gave three points and 50% own GWP. The opponent
+  received 100% for both percentages.
+- An isolated T3 Code browser fixture used the Registrations dialog with
+  simulated responses. At 1280 × 800 in light mode, the email preview
+  showed both losses and Escape cancelled with focus back on the trigger.
+  At 375 × 667 in dark mode, a name-only preview changed from held to
+  published, cleared the reason and required a second confirmation.
+  The dialog returned to the fixture after that confirmation.
+- The browser exercise covered the form only. The authenticated roster,
+  end-to-end printing, live subscriptions and native devices still need
+  rehearsal on an integrated build. No deployment or shared data changed.
+
 ## Recording the next verification
 
 For each deployment exercise, append a dated record with:
@@ -766,3 +789,52 @@ including source locations. For Vercel, verify the deployed app's auth and
 data flows in addition to build/start success. Configuration instructions
 live in [environment](environment.md); having those instructions is not a
 record that they were followed.
+
+## F11 table tools, isolated branch checks (2026-12-13)
+
+Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
+`apps/web/src` and `packages/backend/convex` were `2d82bf4443f7` and
+`759094c8c9e1`. The optional match fields require no database reset.
+
+- The in-memory Convex tests verified that seven results at ten tables
+  with one empty table left two active tables and three missing results.
+  The final missing result blocked completion. Reporting, staff entry,
+  drop concessions and simulation cleared the flag. Rewind and cancellation
+  retired it and retained the staff journal. Player, public and print
+  projections were unchanged.
+- An isolated Chromium 151 fixture rendered the web Pairings table,
+  Overview ledger, live status and player timer with synthetic query and
+  mutation data. Light and dark themes passed at 360×800 and 1280×800,
+  with an additional dark check at 320×800. Staff found a table beyond
+  page one, granted, edited and removed time, marked and reopened the
+  table, then entered a result. Search, page and keyboard focus survived
+  dialog closure. The adjusted deadline agreed with the player countdown
+  during pause, restart and an overtime grant. Before the start, staff
+  saw the extension waiting for the round timer.
+- The authenticated browser suite against a shared deployment, physical
+  devices, screen readers and the merged Milestone 2 rehearsal remain open.
+  Verify missed rounds and adjudicated results when F8 and F9 are integrated.
+
+## F9 adjudication, local integration checks (2026-12-13)
+
+Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
+`9c6aa099`. The Git trees for `apps` and `packages` were `4d6e4e92deee`
+and `1332eee8b47a`. The new audit variants require no database reset.
+
+- The focused in-memory Convex run passed 269 tests, including exact ranking,
+  cuts, bracket walkovers, rewind and manual pairing. A missed round could
+  receive neither an award nor an empty-table flag. A forfeit, single or
+  double no-show, or automatic DQ loss cleared a live flag. Corrections
+  kept drops in place. A double loss in the final produced no champion.
+  DQ removed placements while preserving opponents' tiebreakers and held
+  pairing privacy.
+- An isolated Chromium fixture used the web Pairings and Registrations
+  menus with synthetic query responses and captured mutation arguments.
+  At 1280 × 800 in light mode and 375 × 690 in dark mode, staff recorded
+  a forfeit, kept one of two absent players in, corrected an award and
+  cancelled then confirmed a DQ. The dialogs fit both widths and returned
+  keyboard focus to their menu buttons.
+- Playwright discovered both organizer scenarios. Running them against
+  authenticated live subscriptions requires a deployment with the new
+  functions. That run, native device checks and the full Milestone 2
+  rehearsal remain open. No deployment or shared data changed.

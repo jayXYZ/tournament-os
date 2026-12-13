@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import {
+  Ban,
   ClipboardList,
   FlaskConical,
   Hourglass,
@@ -19,6 +20,8 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
+import { LateEntryDialog } from './late-entry-dialog'
+import { AdjudicationDialog } from './adjudication-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
 import {
   DecklistReview,
@@ -89,9 +92,11 @@ type RegistrationRow = {
   // Server-computed effect of dropRegistration on this row, null when the
   // action is unavailable; the client never re-derives the lifecycle rules.
   dropEffect: 'cancel' | 'drop' | null
+  disqualifyEffect: 'disqualify' | null
   // Whether that drop would concede the row's unfinished match in the open
   // round — the same predicate the drop applies, never re-derived here.
   dropWouldConcede: boolean
+  canReinstate: boolean
   // The entry-review actions available on this row (null when unavailable),
   // from the same projections the verbs enforce, so the menu offers exactly
   // what the server would accept. approveEffect is named by the state the
@@ -408,9 +413,23 @@ export function RegistrationsView({
           showPaymentColumn={(setup?.tournament.entryFeeCents ?? 0) > 0}
           actions={
             <>
-              <EnrollPlayerDialog tournament={setup?.tournament} />
-              <AddGuestDialog tournament={setup?.tournament} />
-              <RegistrationSettingsMenu tournament={setup?.tournament} />
+              {setup?.tournament.lifecycle === 'in_progress' ? (
+                <LateEntryDialog
+                  key={tournamentId}
+                  tournamentId={tournamentId}
+                  onAdmitted={(registrationId) => {
+                    setFilter(undefined)
+                    setPaymentLabels([])
+                    handleSearchTermChange(decklistTag(registrationId))
+                  }}
+                />
+              ) : (
+                <>
+                  <EnrollPlayerDialog tournament={setup?.tournament} />
+                  <AddGuestDialog tournament={setup?.tournament} />
+                  <RegistrationSettingsMenu tournament={setup?.tournament} />
+                </>
+              )}
             </>
           }
         />
@@ -442,7 +461,11 @@ function RegistrationSettingsMenu({
       ? 0
       : Math.max(tournament.playerCapacity - activeRegistrations, 0)
   const canGenerate =
-    tournament !== undefined && tournament.isTestEvent && remainingSeats > 0
+    tournament !== undefined &&
+    tournament.isTestEvent &&
+    (tournament.lifecycle === 'registration' ||
+      tournament.lifecycle === 'setup') &&
+    remainingSeats > 0
 
   async function handleGenerateTestUsers() {
     if (!tournament) {
@@ -546,6 +569,12 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.lateEntry ? (
+            <Badge variant="secondary">
+              Late entry · Eligible from round{' '}
+              {row.original.registration.lateEntry.roundIds.length + 1}
+            </Badge>
+          ) : null}
           {checkIn && row.original.registration.entryStatus === 'confirmed' ? (
             <span className="font-mono text-xs text-muted-foreground">
               {decklistTag(row.original.registration._id)}
@@ -827,6 +856,9 @@ function ManagePlayerMenu({
   const dropRegistration = useMutation(
     api.tournaments.registrations.dropRegistration,
   )
+  const reinstateRegistration = useMutation(
+    api.tournaments.registrations.reinstateRegistration,
+  )
   const approveRegistration = useMutation(
     api.tournaments.registrations.approveRegistration,
   )
@@ -839,6 +871,9 @@ function ManagePlayerMenu({
   const { busy, run } = useBusyAction()
 
   const [conduct, setConduct] = useState<Mode>()
+  const [confirmingReinstate, setConfirmingReinstate] = useState(false)
+  const dqTrigger = useRef<HTMLButtonElement>(null)
+  const [disqualifying, setDisqualifying] = useState(false)
   const [confirmingDrop, setConfirmingDrop] = useState(false)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -875,6 +910,7 @@ function ManagePlayerMenu({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={dqTrigger}
             type="button"
             variant="outline"
             size="icon"
@@ -883,7 +919,12 @@ function ManagePlayerMenu({
             {busy ? <Spinner /> : <MoreHorizontal />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (disqualifying || conduct) event.preventDefault()
+          }}
+        >
           <DropdownMenuGroup>
             {row.registration.entryStatus === 'confirmed' && (
               <ConductItems
@@ -941,6 +982,15 @@ function ManagePlayerMenu({
                 Move to waitlist
               </DropdownMenuItem>
             ) : null}
+            {row.canReinstate ? (
+              <DropdownMenuItem
+                disabled={disabled || busy}
+                onSelect={() => setConfirmingReinstate(true)}
+              >
+                <UserCheck />
+                Reinstate player
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               variant="destructive"
               disabled={row.dropEffect === null || disabled || busy}
@@ -949,6 +999,16 @@ function ManagePlayerMenu({
               <UserMinus />
               Drop player
             </DropdownMenuItem>
+            {row.disqualifyEffect === 'disqualify' ? (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={disabled || busy}
+                onSelect={() => setDisqualifying(true)}
+              >
+                <Ban />
+                Disqualify player
+              </DropdownMenuItem>
+            ) : null}
             {row.rejectEffect !== null ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -970,14 +1030,48 @@ function ManagePlayerMenu({
           tournamentId={row.registration.tournamentId}
           players={[{ id: row.registration._id, name }]}
           close={() => setConduct(undefined)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            dqTrigger.current?.focus()
+          }}
         />
       )}
+      {disqualifying && !disabled ? (
+        <AdjudicationDialog
+          key={row.registration._id}
+          target={{ kind: 'dq', registrationId: row.registration._id }}
+          onClose={() => setDisqualifying(false)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            dqTrigger.current?.focus()
+          }}
+        />
+      ) : null}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
           open={naming}
           onOpenChange={setNaming}
           registrationId={row.registration._id}
           currentLabel={name}
+        />
+      ) : null}
+
+      {row.canReinstate ? (
+        <ConfirmActionDialog
+          open={confirmingReinstate}
+          onOpenChange={setConfirmingReinstate}
+          icon={<UserCheck />}
+          title={`Reinstate ${name}?`}
+          description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
+          actionLabel="Reinstate player"
+          failureMessage="Could not reinstate player."
+          onConfirm={async () => {
+            await reinstateRegistration({
+              registrationId: row.registration._id,
+              expectedEffect: 'reinstate',
+            })
+            toast.success(`${name} has been reinstated.`)
+          }}
         />
       ) : null}
 

@@ -6,7 +6,7 @@ import { filterUnpaired } from "./manualPairing";
 import { requirePhase, roundNumberInPhase } from "./phases";
 import { publicPlayerName } from "./publicResults";
 import { participantRegistrations } from "./registrations";
-import { standingsInRankOrder } from "./standings";
+import { rankedRows, standingsInRankOrder } from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
@@ -47,7 +47,7 @@ export const roundPrint = v.union(
   }),
 );
 
-// The confirmed field is fixed while play is underway.
+// Late entries append in admission order, even on reused rows.
 // Keep the whole event's numbering, including departures and players outside
 // a later cut. The index groups by participation status, so restore creation
 // order before numbering. Only the selected round supplies display names.
@@ -56,7 +56,9 @@ function numberPlayers(registrations: Doc<"tournamentRegistrations">[]) {
     [...registrations]
       .sort(
         (a, b) =>
-          a._creationTime - b._creationTime || a._id.localeCompare(b._id),
+          (a.lateEntry?.seatNumber ?? 0) - (b.lateEntry?.seatNumber ?? 0) ||
+          a._creationTime - b._creationTime ||
+          a._id.localeCompare(b._id),
       )
       .map((row, index) => [row._id, index + 1]),
   );
@@ -107,7 +109,15 @@ export async function readRoundPrint(
   const field = await participantRegistrations(ctx, tournament._id);
   const printedPlayer = numberPlayers(field);
   if (kind === "standings") {
-    const standings = await standingsInRankOrder(ctx, round._id);
+    const disqualified = new Set(
+      field
+        .filter((r) => r.participationStatus === "disqualified")
+        .map((r) => r._id),
+    );
+    const standings = rankedRows(
+      await standingsInRankOrder(ctx, round._id),
+      (id) => disqualified.has(id),
+    );
     return {
       ...header,
       kind,
@@ -126,6 +136,7 @@ export async function readRoundPrint(
     filterUnpaired(
       field.filter((r) => r.participationStatus === "active"),
       matches,
+      roundId,
     ).length
   ) {
     return null;

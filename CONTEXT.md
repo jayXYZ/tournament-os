@@ -119,11 +119,10 @@ order from the final Swiss standings. Their opponents' playoff results can
 change the displayed percentages but cannot reorder them.
 
 **Rewind**:
-Un-pairing the current round: available only while that round has no entered
-result — automatic results (a Bye from pairing, a Concession from a drop)
-don't count, because the pairing or drop behind them survives the rewind and
-nothing anyone entered is destroyed — and it reopens exactly the previous
-round. Results are only
+Un-pairing the current round and reopening exactly the previous round.
+Played results, Forfeits and No-Shows block Rewind. Automatic results
+(Byes, drop Concessions and DQ losses) may be removed with their pairing.
+The drop or DQ survives. Results are only
 ever correctable while their round is open — the active round directly, or
 the previous round after a Rewind reopens it (including re-drawing a cut by
 rewinding the next phase's first round). Mistakes buried under completed
@@ -147,6 +146,16 @@ match in a round with published pairings can be extended. Once the match has
 its result, its players are back on the round's clock; the extension stays
 on record and can be removed until the round completes.
 _Avoid_: match timer, time adjustment (that moves the whole round's clock)
+
+**Ghost Match**:
+An unresolved two-player pairing that staff mark empty when both players
+leave without reporting. Only a published table in the live round can be
+marked or reopened. It still needs a result and blocks round completion,
+but is excluded from active play counts and any future routine reminders. Both players
+and staff retain their reporting rights. The flag changes no clock, score,
+standings or participation and is never evidence of a No-Show or misconduct.
+A result (including a drop Concession), Rewind or cancellation retires the
+flag. Staff history stays with the original match and round.
 
 **Power Pairing**:
 Pairing the final Swiss round of a phase within each match-point bracket in
@@ -209,7 +218,7 @@ seats themself)
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
 sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Every email
+stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in
@@ -315,48 +324,65 @@ records the concession immediately — a player who actually finished their
 match reports the real result before dropping, and an organizer override
 fixes it afterwards otherwise.
 
-**Forfeit** (_Planned_ — lands with judge adjudication, TODO.md §5):
-An organizer-recorded match loss awarded against a player without play; the
-opponent wins the match as an Awarded Result.
+**Forfeit** (_F9 branch_):
+Staff award a match loss without play. The opponent earns three points and
+the required game wins to zero. Both players keep their participation status.
 
-**No-Show** (_Planned_ — lands with judge adjudication, TODO.md §5):
-A Forfeit recorded against an absent player. By default it also drops the
-player (the organizer can keep them in); both players absent is a double
-match loss.
+**No-Show** (_F9 branch_):
+Staff award a loss to an absent player. The opponent wins as for a Forfeit.
+Each absent player drops by default, with an explicit option to stay in.
+Correcting the result does not reinstate a dropped player.
 
-**Late Entry** (_Planned_ — TODO.md §1):
-An organizer-only override admitting a player while the first phase is in
-progress; players never self-join a started tournament, and capacity still
-applies. The player receives a Missed Round loss for every round already
-generated (including the open one) and is paired from the next round.
+**Double Loss** (_F9 branch_):
+Both players are absent. Each takes a match loss with zero points and no
+games played. Neither advances in a bracket. Their seat stays empty, or
+the final ends without a winner.
 
-**Missed Round** (_Planned_ — TODO.md §1):
-The opponent-less Awarded Result loss (zero game wins, the required game wins
-against) a Late Entry player receives for each round they were absent. It
-counts toward the player's own Match Points and Game-Win Percentage but, like
-a Bye, is excluded when their percentages feed an opponent's tiebreakers.
+**Late Entry** (_F8 branch_):
+An organizer admits a named entrant after round one is paired and before
+the final round of the first Swiss phase is paired. The window includes
+held pairings and the interval between rounds. A bracket or a later phase
+has no such window. The planned round count stays fixed. Self-registration
+stays closed.
+
+The entrant takes a confirmed, active seat under Enrollment's capacity and
+fee rules. Email is optional for a later Claim. Staff supply the event name
+even with an email and confirm the losses with a reason. Check-in stays
+frozen. A missing decklist goes to staff review under the existing deadline.
+A dropped player returns through reinstatement.
+
+**Missed Round** (_F8 branch_):
+A Late Entry receives one loss for each already generated round, including
+an open round. Each loss carries zero match points, zero games won or drawn,
+and the phase's required game wins against. It counts toward the player's
+own record and Game-Win Percentage. Both percentages fed to opponents exclude
+it. There is no match, opponent, table, slip or Bye. The player cannot be
+paired manually in a missed round.
+
+Standings include completed misses on admission and the open miss when
+the round completes. History follows the same release boundary as pairings.
+Rewind preserves admission and removes only the deleted round's loss.
+A reopened round keeps its loss, and a newly paired replacement includes
+the entrant. Returning to registration restores attendance review.
 
 **Walkover**:
-The uncontested match win awarded to a bracket player whose scheduled opponent
-has left the tournament, recorded as a Bye (an Awarded Result match win). It
-always goes
-to the scheduled opponent, never to a reseeded player; defeated players are
-never revived into a bracket slot, and walkovers may chain. The departed
+A bracket player receives a Bye when their scheduled opponent has left
+the tournament or a Double Loss emptied the opposing seat. Seats stay
+in their original positions. Walkovers can chain across rounds. A dropped
 player keeps the placement of the seat they reached.
 _Avoid_: loser revival, loser advancement
 
-**Disqualification (DQ)** (_Planned_ — the `disqualified` status is reserved
-with no writer; lands with judge adjudication, TODO.md §5):
-Removal from the tournament and from the standings entirely: every
-lower-ranked player advances one place. A DQ after a cut advances standings
-placements only — nobody is added to the bracket in the DQ'd player's place.
-A DQ during a round records the player's unresolved match as a loss with the
-opponent awarded the win; a DQ between rounds carries no match consequence,
-an already-reported result is never flipped, and a DQ can only be issued
-while the tournament is live.
-The player's completed matches remain on record, visible and feeding former
-opponents' tiebreakers; the tournament stays on their profile without a
-placement.
+**Disqualification (DQ)** (_F9 branch_):
+During play, staff may permanently remove a confirmed entrant from
+competition and all placements, even after a drop or elimination. Everyone
+below moves up one place. Before a cut, the next eligible player can qualify.
+After a cut, an empty seat stays in the bracket for a Walkover.
+
+A DQ awards a loss only in an unresolved current match with an opponent.
+Existing results stand and still contribute to opponents' tiebreakers.
+The profile keeps the tournament without a placement. A Rewind can remove
+the automatic loss. The DQ survives even a return to registration, where
+the seat stays occupied and the player cannot re-enter or be reinstated.
 _Avoid_: ban
 
 **Player View**:

@@ -30,7 +30,7 @@ import {
   rewindLatestRound as rewindLatestRoundTransition,
   startTournament as startTournamentTransition,
 } from "../model/progression";
-import { standingsForDisplay } from "../model/standings";
+import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
   registrationOrganizerLabel,
@@ -41,6 +41,7 @@ import {
   requireOrganizerAccess,
   requireRound,
   roundMatchesWithPlayers,
+  setTableEmpty as setTableEmptyTransition,
 } from "../model/tournaments";
 import {
   displayedPlayoffStatus,
@@ -273,6 +274,22 @@ function cleanNote(note: string | undefined) {
   return trimmed;
 }
 
+export const setTableEmpty = mutation({
+  args: {
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    expectedRevision: v.number(),
+    empty: v.boolean(),
+    note: v.optional(v.string()),
+  },
+  returns: v.id("tournamentMatches"),
+  handler: async (ctx, args) => {
+    const match = await requireMatch(ctx, args.matchId);
+    const access = await requireOrganizerAccess(ctx, match.tournamentId);
+    return await setTableEmptyTransition(ctx, access, match, args);
+  },
+});
+
 export const completeRound = mutation({
   args: { roundId: v.id("tournamentRounds") },
   returns: v.id("tournamentRounds"),
@@ -321,6 +338,8 @@ const managedMatch = storedDoc("tournamentMatches").pick(
   "currentResultKind",
   "timeExtension",
   "timeExtensionRevision",
+  "tableEmpty",
+  "tableStatusRevision",
   "updatedAt",
 );
 
@@ -388,6 +407,7 @@ export const getPairingsBoard = query({
         roundId: v.id("tournamentRounds"),
         roundNumber: v.number(),
         tableCount: v.number(),
+        activeTableCount: v.number(),
         byeCount: v.number(),
         resultsIn: v.number(),
         playerReportedCount: v.number(),
@@ -521,7 +541,10 @@ export const listRoundStandings = query({
       ctx,
       round.tournamentId,
     );
-    return standings.map((standing) => ({
+    return rankedRows(
+      standings,
+      (id) => nonActiveStatuses.get(id) === "disqualified",
+    ).map((standing) => ({
       standing: project(managedStanding, standing),
       playerName: standing.playerName,
       registrationStatus:

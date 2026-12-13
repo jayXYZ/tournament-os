@@ -24,27 +24,10 @@ export type ScoreSlip = NonNullable<
   FunctionReturnType<typeof api.tournaments.publicResults.getPublicMatches>
 >['matches'][number]
 
-// `timeExtensionMs` is passed only by organizer surfaces: a match time
-// extension is not part of the public projection.
-// Without one it renders the bare inline number, so callers that align the
-// number in a narrow gutter keep their alignment.
-export function ScoreSlipTable({
-  row,
-  timeExtensionMs,
-}: {
-  row: ScoreSlip
-  timeExtensionMs?: number
-}) {
-  const number = (
+export function ScoreSlipTable({ row }: { row: ScoreSlip }) {
+  return (
     <span className="font-mono text-sm font-medium tabular-nums">
       {row.tableNumber ?? <span className="text-muted-foreground">Bye</span>}
-    </span>
-  )
-  if (timeExtensionMs === undefined) return number
-  return (
-    <span className="flex flex-col items-start gap-1">
-      {number}
-      <TimeExtensionBadge extensionMs={timeExtensionMs} />
     </span>
   )
 }
@@ -153,7 +136,13 @@ export function ScoreSlipResult({
   const kindLabel = matchResultKindLabel(row.resultKind)
 
   let summary: string
-  if (playerOneWins === playerTwoWins) {
+  if (
+    row.resultKind === 'no_show' &&
+    playerOneWins === 0 &&
+    playerTwoWins === 0
+  ) {
+    summary = 'Double loss'
+  } else if (playerOneWins === playerTwoWins) {
     summary = `Draw ${formatGameScoreline(playerOneWins, playerTwoWins, gameDraws)}`
   } else {
     const playerOneWon = playerOneWins > playerTwoWins

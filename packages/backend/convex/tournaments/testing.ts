@@ -184,6 +184,12 @@ export const seedTestPlayers = mutation({
     await enforceRateLimit(ctx, "seedTestPlayers");
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requireTestTournament(tournament);
+    if (
+      tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "setup"
+    ) {
+      throw userError("Test players can only be added before play.");
+    }
     const addedCount = await seedTestPlayersModel(
       ctx,
       args.tournamentId,

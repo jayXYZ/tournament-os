@@ -58,12 +58,14 @@ export function ConductDialog({
   tournamentId,
   players,
   pairing,
+  onCloseAutoFocus,
   close,
 }: {
   mode: Mode
   tournamentId: Subject['tournamentId']
   players: Array<Player>
   pairing?: PairingRow
+  onCloseAutoFocus?: (event: Event) => void
   close: () => void
 }) {
   const [selected, setSelected] = useState<Player | undefined>(
@@ -83,6 +85,7 @@ export function ConductDialog({
     >
       <DialogContent
         className="max-h-[90dvh] overflow-y-auto wrap-anywhere sm:max-w-lg print:hidden"
+        onCloseAutoFocus={onCloseAutoFocus}
         data-sentry-block
       >
         <DialogHeader>

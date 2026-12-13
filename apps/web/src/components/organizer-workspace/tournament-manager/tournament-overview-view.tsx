@@ -12,6 +12,7 @@ import { useOrganization } from '../organization-context'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
+import { TableClock } from './pairings/table-details'
 import { OverviewLedger } from './overview-ledger'
 import { RecentActivityCard } from './overview-activity'
 import { JoinQrDialog, JoinQrTrigger } from './join-qr-dialog'
@@ -148,16 +149,18 @@ function OverviewBody({
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[1.55fr_1fr]">
       {liveRound ? (
-        <OverviewLedger
-          key={liveRound._id}
-          roundId={liveRound._id}
-          roundLabel={describeCurrentRound(board)}
-          bestOf={bestOf}
-          allowDraws={allowDraws}
-          publicCode={publicCode}
-        >
-          {activity}
-        </OverviewLedger>
+        <TableClock value={board.tournament.roundTimer ?? null}>
+          <OverviewLedger
+            key={liveRound._id}
+            roundId={liveRound._id}
+            roundLabel={describeCurrentRound(board)}
+            bestOf={bestOf}
+            allowDraws={allowDraws}
+            publicCode={publicCode}
+          >
+            {activity}
+          </OverviewLedger>
+        </TableClock>
       ) : (
         <>
           <div className="flex flex-col gap-8">

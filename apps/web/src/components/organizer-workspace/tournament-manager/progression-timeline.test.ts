@@ -404,6 +404,7 @@ describe('advanceAction', () => {
       roundId: roundTwo,
       roundNumber: 2,
       tableCount: 15,
+      activeTableCount: 6,
       byeCount: 1,
       resultsIn: 9,
       playerReportedCount: 0,

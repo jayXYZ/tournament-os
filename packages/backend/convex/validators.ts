@@ -160,8 +160,9 @@ export const tournamentEntryStatusValidator = v.union(
 // player remains eligible to be paired; it is initialized on confirmation so
 // starting round one never needs to patch every registration.
 //
-// "disqualified" is reserved for a planned DQ feature and currently has no
-// writer — read-side handling already accounts for it.
+// "disqualified" is written only by the organizer DQ action
+// (applyAdjudication in model/adjudication.ts) and has no way back: see CONTEXT.md
+// "Disqualification (DQ)".
 export const tournamentParticipationStatusValidator = v.union(
   v.literal("active"),
   v.literal("dropped"),
@@ -502,10 +503,11 @@ const auditMatchResultLineValidator = v.object({
 });
 
 // How a match outcome came about (see CONTEXT.md): a played result, or one
-// of the Awarded Result kinds. "played", "bye", and "concession" (a drop
-// during the player's own unfinished match) have writers today; forfeit,
-// no-show, and DQ land with the judge adjudication actions (TODO.md
-// section 5), and walkovers are byes.
+// of the Awarded Result kinds. "played", "bye", "concession" (a drop
+// during the player's own unfinished match), "forfeit" and "no_show" (the
+// adjudications in model/adjudication.ts), and "dq" (the loss a
+// disqualification records on the player's unresolved match) all have
+// writers; walkovers are byes.
 export const matchResultKindValidator = v.union(
   v.literal("played"),
   v.literal("bye"),
@@ -573,6 +575,23 @@ export const matchTimeExtensionValidator = v.object({
   setAt: v.number(),
 });
 
+// The first Swiss phase has at most 16 rounds. Misses are always its
+// contiguous prefix, identified by round id so a replacement is never missed.
+export const missedRoundsValidator = v.object({
+  roundIds: v.array(v.id("tournamentRounds")),
+  gameLossesPerRound: v.number(),
+});
+
+const awardAuditFields = {
+  revisionId: v.id("matchResultRevisions"),
+  previousRevisionId: v.union(v.id("matchResultRevisions"), v.null()),
+  previousReporterId: v.union(v.id("tournamentRegistrations"), v.null()),
+  matchId: v.id("tournamentMatches"),
+  roundNumber: v.number(),
+  tableNumber: v.union(v.number(), v.null()),
+  result: v.array(auditMatchResultLineValidator),
+};
+
 // What happened, as a discriminated union so the log view renders each kind
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
@@ -581,6 +600,13 @@ export const tournamentAuditEventValidator = v.union(
   v.object({
     type: v.literal("conduct_updated"),
     entryId: v.id("conductEntries"),
+  }),
+  v.object({
+    type: v.literal("player_admitted_late"),
+    player: auditPlayerRefValidator,
+    by: v.union(v.literal("email"), v.literal("name")),
+    reason: v.string(),
+    missed: missedRoundsValidator,
   }),
   v.object({
     type: v.literal("match_result_recorded"),
@@ -611,6 +637,39 @@ export const tournamentAuditEventValidator = v.union(
     // The player whose drop conceded the match.
     player: auditPlayerRefValidator,
     result: v.array(auditMatchResultLineValidator),
+  }),
+  v.object({
+    // An organizer awarded the match against a player without play (see
+    // CONTEXT.md "Forfeit"). Like any organizer result it may replace one
+    // already recorded, which the event preserves.
+    ...awardAuditFields,
+    type: v.literal("match_forfeited"),
+    // The player the match was awarded against.
+    player: auditPlayerRefValidator,
+    previousResult: v.union(v.array(auditMatchResultLineValidator), v.null()),
+  }),
+  v.object({
+    // An organizer recorded one or both players of a match as absent (see
+    // CONTEXT.md "No-Show"). The drop a no-show carries by default is its
+    // own player_dropped event, logged right after this one.
+    ...awardAuditFields,
+    type: v.literal("match_no_show"),
+    dropped: v.array(v.id("tournamentRegistrations")),
+    // The absent players: one, or both for a double match loss — which the
+    // game counts in `result` (zero all around) cannot say on their own.
+    players: v.array(auditPlayerRefValidator),
+    previousResult: v.union(v.array(auditMatchResultLineValidator), v.null()),
+  }),
+  v.object({
+    // The match consequence of a disqualification (see CONTEXT.md
+    // "Disqualification (DQ)"): the disqualified player's unresolved match
+    // in the open round, lost to the opponent. Logged right after the
+    // player_disqualified event that caused it. Never an edit: a match that
+    // already had a result is left alone.
+    ...awardAuditFields,
+    type: v.literal("match_lost_to_disqualification"),
+    // The disqualified player.
+    player: auditPlayerRefValidator,
   }),
   v.object({
     type: v.literal("player_registered"),
@@ -746,6 +805,15 @@ export const tournamentAuditEventValidator = v.union(
     player: auditPlayerRefValidator,
   }),
   v.object({
+    type: v.literal("player_disqualified"),
+    player: auditPlayerRefValidator,
+    previousStatus: tournamentParticipationStatusValidator,
+    reason: v.string(),
+    voidedAttendance: v.optional(attendanceKindValidator),
+    matchId: v.union(v.id("tournamentMatches"), v.null()),
+    previousRevisionId: v.union(v.id("matchResultRevisions"), v.null()),
+  }),
+  v.object({
     type: v.literal("player_reinstated"),
     player: auditPlayerRefValidator,
     // Set when the restore reseated the player free on a paid event because
@@ -797,6 +865,15 @@ export const tournamentAuditEventValidator = v.union(
     ),
     previousTimer: v.union(tournamentRoundTimerValidator, v.null()),
     timer: v.union(tournamentRoundTimerValidator, v.null()),
+  }),
+  v.object({
+    type: v.literal("table_status_changed"),
+    matchId: v.id("tournamentMatches"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    tableNumber: v.number(),
+    empty: v.boolean(),
+    note: v.optional(v.string()),
   }),
   v.object({
     // Staff set, changed, or removed one match's time extension

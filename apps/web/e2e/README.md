@@ -36,6 +36,9 @@ session through `window.Clerk`, and saves the browser storage state to
 - `organizer-corrections.spec.ts` — active-round result correction (and its
   audit-trail entry), a pairing rewind that reopens the previous round, and
   an organizer drop that produces a bye round and a "Dropped" standings row.
+- `organizer-adjudication.spec.ts` — award a forfeit and a no-show, correct
+  the result without reinstating the absent player, and disqualify a player
+  with an open match. Check the staff journal and final placements.
 - `organizer-mid-round-drop.spec.ts` — a drop during an unreported match
   concedes it to the opponent immediately (required-wins–0, typed
   `match_conceded` audit event) and the round completes off the concession.

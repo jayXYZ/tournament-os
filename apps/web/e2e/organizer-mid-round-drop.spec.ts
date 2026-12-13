@@ -32,7 +32,7 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
   await advanceStep(page, 'Hold to generate pairings')
   await advanceStep(page, 'Hold to publish pairings')
   await page.goto(`${managerUrl}/pairings`)
-  await expect(page.getByLabel('Awaiting result')).toHaveCount(2)
+  await expect(page.getByLabel('Unreported')).toHaveCount(2)
 
   // Table 1 reports normally; its 2–1 scoreline stays distinct from the
   // concession's required-wins–0 so the assertions can't cross-match.
@@ -50,6 +50,26 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
     .trim()
   const opponentName = (await playerParagraphs.nth(1).innerText()).trim()
 
+  // An empty table is still outstanding and can be settled by a drop.
+  const search = page.getByRole('searchbox', {
+    name: 'Search players or table number',
+  })
+  await search.fill('2')
+  const trigger = tableTwoRow.getByRole('button', { name: 'Manage table 2' })
+  await trigger.press('Enter')
+  await clickMenuItem(page, 'Mark table empty')
+  const status = page.getByRole('dialog', { name: 'Mark table empty' })
+  await status.getByRole('button', { name: 'Mark table empty' }).click()
+  await expect(trigger).toBeFocused()
+  await expect(search).toHaveValue('2')
+  await expect(tableTwoRow.getByText('Empty · result missing')).toBeVisible()
+  await page.goto(managerUrl)
+  await expect(page.getByText('Waiting on 1 table')).toBeVisible()
+  await expect(page.getByText('Empty · result missing')).toBeVisible()
+  await expect(
+    page.getByText(/1 result outstanding, 0 tables still playing/),
+  ).toBeVisible()
+
   // -- Drop while their match is still unreported ---------------------------
   await page.goto(`${managerUrl}/registrations`)
   await page.getByRole('button', { name: `Manage ${droppedName}` }).click()
@@ -64,8 +84,9 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
 
   // -- The unfinished match became an immediate concession ------------------
   await page.goto(`${managerUrl}/pairings`)
-  await expect(page.getByLabel('Awaiting result')).toHaveCount(0)
+  await expect(page.getByLabel('Unreported')).toHaveCount(0)
   await expect(page.getByText(`${opponentName} wins 2–0`)).toBeVisible()
+  await expect(page.getByText('Empty · result missing')).toHaveCount(0)
 
   // The concession lands as its own typed audit event naming the dropped
   // player, not as an ordinary result entry.

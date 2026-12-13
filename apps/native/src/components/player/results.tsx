@@ -154,17 +154,24 @@ function MatchLog({ tournamentId }: EventProps) {
       entry.myGameWins ?? 0,
       entry.myGameLosses ?? 0,
       entry.myGameDraws ?? 0,
+      entry.result,
     );
     return (
       <View key={entry.roundNumber} accessible style={ui.card}>
         <Text style={ui.muted}>{entry.roundName}</Text>
         <Text style={ui.text}>
-          {entry.isBye ? "Bye" : displayPlayerName(entry.opponentName)}
+          {entry.missedRound
+            ? "Missed round"
+            : entry.isBye
+              ? "Bye"
+              : displayPlayerName(entry.opponentName)}
         </Text>
         <Text style={ui.text}>
           {entry.result === "pending"
             ? "Unreported"
-            : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
+            : score === "Double loss"
+              ? score
+              : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
         </Text>
       </View>
     );

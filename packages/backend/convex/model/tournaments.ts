@@ -12,6 +12,7 @@ import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
   MAX_MATCHES_PER_PLAYER,
+  requireCurrentPhase,
   type TournamentPhaseInput,
   writePhases,
 } from "./phases";
@@ -92,6 +93,103 @@ export function isPairingsVisibleToPlayers(
   return round.pairingsPublishedAt !== undefined;
 }
 
+export async function requirePublishedCurrentRound(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (tournament.lifecycle !== "in_progress") {
+    throw userError("Tournament is not in progress");
+  }
+  const phase = await requireCurrentPhase(ctx, tournament._id);
+  if (!phase.phaseCurrentRound) {
+    throw userError("No round is in progress");
+  }
+  const round = await requireRoundForTournament(
+    ctx,
+    tournament,
+    phase.phaseCurrentRound,
+  );
+  if (
+    round.roundStatus !== "in_progress" ||
+    round.tournamentPhaseId !== phase._id
+  ) {
+    throw userError("No round is in progress");
+  }
+  if (!isPairingsVisibleToPlayers(round)) {
+    throw userError("Pairings have not been published");
+  }
+  return round;
+}
+
+// A Ghost Match is a staff observation about this pairing. The only
+// eligible result state is unreported, including when reopening the table.
+export async function setTableEmpty(
+  ctx: MutationCtx,
+  { tournament, user }: TournamentAccess,
+  match: Doc<"tournamentMatches">,
+  args: {
+    roundId: Id<"tournamentRounds">;
+    expectedRevision: number;
+    empty: boolean;
+    note?: string;
+  },
+) {
+  const round = await requirePublishedCurrentRound(ctx, tournament);
+  if (
+    round._id !== args.roundId ||
+    match.tournamentRoundId !== round._id ||
+    match.tournamentPhaseId !== round.tournamentPhaseId ||
+    match.tournamentId !== tournament._id
+  ) {
+    throw userError("Select a table in the current round.");
+  }
+  if (
+    match.matchStatus !== "upcoming" ||
+    match.currentResultRevisionId !== undefined ||
+    match.currentResultKind !== undefined ||
+    match.tableNumber === undefined
+  ) {
+    throw userError(
+      "Only a table awaiting a result can be marked empty or reopened.",
+    );
+  }
+  const players = await matchPlayers(ctx, match._id);
+  if (players.length !== 2 || players.some((player) => player.isBye)) {
+    throw userError("A table must have two players.");
+  }
+  await tableRegistrations(ctx, match, players);
+  const revision = match.tableStatusRevision ?? 0;
+  if (revision !== args.expectedRevision || !!match.tableEmpty === args.empty) {
+    throw userError(
+      "The table status changed. Review the pairing and try again.",
+    );
+  }
+  const note = args.note?.trim() || undefined;
+  if (note && note.length > 500) {
+    throw userError("Table note must be at most 500 characters.");
+  }
+  await ctx.db.patch("tournamentMatches", match._id, {
+    tableEmpty: args.empty ? true : undefined,
+    tableStatusRevision: revision + 1,
+    updatedAt: Date.now(),
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "table_status_changed",
+      matchId: match._id,
+      roundId: round._id,
+      roundNumber: round.roundNumber,
+      tableNumber: match.tableNumber,
+      empty: args.empty,
+      note,
+    },
+  });
+  return match._id;
+}
+
 export async function requireMatch(
   ctx: QueryCtx,
   matchId: Id<"tournamentMatches">,
@@ -139,7 +237,41 @@ export async function matchPlayers(
     .withIndex("by_tournamentMatchId_and_playerId", (q) =>
       q.eq("tournamentMatchId", matchId),
     )
-    .take(2);
+    // Read one extra seat to detect malformed pairings.
+    .take(3);
+}
+
+// Shared by result awards and empty-table observations. Late-entry losses
+// never occupy a table, even if a stale or malformed seat points at one.
+export async function tableRegistrations(
+  ctx: QueryCtx,
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+) {
+  if (
+    players.length !== 2 ||
+    players[0].playerId === players[1].playerId ||
+    match.tableNumber === undefined ||
+    players.some(
+      (p, i) => p.isBye || p.opponentPlayerId !== players[1 - i].playerId,
+    )
+  ) {
+    throw userError("Select a table with two distinct players.");
+  }
+  return Promise.all(
+    players.map(async (p) => {
+      const registration = await ctx.db.get(p.playerId);
+      if (
+        !registration ||
+        registration.tournamentId !== match.tournamentId ||
+        registration.entryStatus !== "confirmed" ||
+        registration.lateEntry?.roundIds.includes(match.tournamentRoundId)
+      ) {
+        throw userError("The players do not belong to this pairing.");
+      }
+      return registration;
+    }),
+  );
 }
 
 // The player's pairing in the given round, if any — a registration plays at
@@ -181,23 +313,33 @@ export async function roundMatchesWithPlayers(
 export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
   "Pairings cannot be unpublished after a match result has been recorded";
 
-// Whether any result in the round makes it "touched" for the rewind guard
-// (see CONTEXT.md "Rewind"). Automatic results — a bye written at pairing
-// time, a concession written by a drop — don't count: the fact behind them
-// (the pairing, the drop) survives the rewind, so deleting them
-// destroys nothing that anyone entered. A played result does count, as will
-// the organizer-entered adjudications (forfeit, no-show, DQ) when they land.
+// Whether a match carries a result somebody entered, as opposed to an
+// automatic one (see CONTEXT.md "Rewind"). Automatic results — a bye written
+// at pairing time, a concession written by a drop, the loss a
+// disqualification records — don't count: the fact behind them (the pairing,
+// the drop, the DQ) survives a rewind or a pairing break, so deleting them
+// destroys nothing that anyone entered. A played result does count, and so
+// do the organizer-entered adjudications (forfeit, no-show). The one
+// statement of the rule: the rewind guard and the pairing-break gate
+// (model/manualPairing.ts) both read it.
+export function matchHasEnteredResult(
+  match: Pick<Doc<"tournamentMatches">, "matchStatus" | "currentResultKind">,
+) {
+  return (
+    match.matchStatus !== "upcoming" &&
+    match.currentResultKind !== "bye" &&
+    match.currentResultKind !== "concession" &&
+    match.currentResultKind !== "dq"
+  );
+}
+
+// Whether any result in the round makes it "touched" for the rewind guard.
 export function roundHasRecordedResult(
   matchesWithPlayers: readonly {
     match: Pick<Doc<"tournamentMatches">, "matchStatus" | "currentResultKind">;
   }[],
 ) {
-  return matchesWithPlayers.some(
-    ({ match }) =>
-      match.matchStatus !== "upcoming" &&
-      match.currentResultKind !== "bye" &&
-      match.currentResultKind !== "concession",
-  );
+  return matchesWithPlayers.some(({ match }) => matchHasEnteredResult(match));
 }
 
 // Common display fields only. Never spread a tournament document into a

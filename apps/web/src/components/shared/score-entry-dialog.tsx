@@ -38,7 +38,13 @@ type Props = {
   firstName: string
   secondName: string
   onOpenChange: (open: boolean) => void
-  staff?: { tableNumber?: number; saved?: GameScore; revision: string | null }
+  onCloseAutoFocus?: (event: Event) => void
+  staff?: {
+    doubleLoss?: boolean
+    tableNumber?: number
+    saved?: GameScore
+    revision: string | null
+  }
   save: (score: GameScore, note: string) => Promise<unknown>
 }
 
@@ -48,6 +54,7 @@ export function ScoreEntryDialog({
   firstName,
   secondName,
   onOpenChange,
+  onCloseAutoFocus,
   staff,
   save,
 }: Props) {
@@ -85,7 +92,10 @@ export function ScoreEntryDialog({
         if (!busy) onOpenChange(open)
       }}
     >
-      <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md"
+      >
         <DialogHeader>
           <DialogTitle>
             {staff ? 'Enter match result' : 'Report match result'}
@@ -96,6 +106,9 @@ export function ScoreEntryDialog({
             {staff
               ? null
               : ' Results count immediately. An organizer can correct the score while the round is open.'}
+            {staff?.doubleLoss
+              ? ' Current result is Double loss. A correction does not reinstate dropped players.'
+              : null}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -211,9 +224,11 @@ export function ScoreEntryDialog({
               className="grid gap-2 rounded-md border border-border p-3"
             >
               <p>
-                A newer result arrived. The saved score is {staff.saved.first}–
-                {staff.saved.second}–{staff.saved.gameDraws}. Your edits are
-                still above.
+                A newer result arrived. The saved score is{' '}
+                {staff.doubleLoss
+                  ? 'Double loss'
+                  : `${staff.saved.first}–${staff.saved.second}–${staff.saved.gameDraws}`}
+                . Your edits are still above.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button

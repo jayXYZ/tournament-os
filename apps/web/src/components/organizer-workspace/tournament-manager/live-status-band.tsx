@@ -109,8 +109,16 @@ export function LiveStatusBand({
     const notes: Array<string> = []
     if (outstanding > 0) {
       notes.push(
-        `${outstanding} ${outstanding === 1 ? 'table' : 'tables'} still playing`,
+        `${outstanding} ${outstanding === 1 ? 'result' : 'results'} outstanding`,
       )
+    }
+    if (
+      outstanding > 0 &&
+      roundInPlay &&
+      round?.pairingsPublishedAt !== undefined
+    ) {
+      const active = liveRound.activeTableCount
+      notes.push(`${active} ${active === 1 ? 'table' : 'tables'} still playing`)
     }
     if (liveRound.byeCount > 0) {
       notes.push(

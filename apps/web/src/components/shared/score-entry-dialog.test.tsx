@@ -76,6 +76,7 @@ function pairing(saved?: [number, number, number], reported = false) {
   return {
     match: {
       _id: matchId,
+      tableNumber: 7,
       matchStatus: saved ? 'completed' : 'upcoming',
       currentResultRevisionId: saved?.join('-'),
       reportedByRegistrationId: reported ? 'Pat' : undefined,
@@ -304,7 +305,7 @@ test.each(['Enter result', 'Edit result'])(
 
     const entering = action === 'Enter result'
     await renderLedger(entering ? pairing() : pairing([1, 1, 0], true))
-    await click(action)
+    await click(`${action} for table 7`)
     await fill(0, '2')
     await fill(1, '1')
     await fill(3, 'Paper slip')

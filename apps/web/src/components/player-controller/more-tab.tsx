@@ -185,7 +185,11 @@ function MatchHistoryCard({
                 R{entry.roundNumber}
               </span>
               <span className="min-w-0 flex-1 truncate text-sm">
-                {entry.isBye ? 'Bye' : displayPlayerName(entry.opponentName)}
+                {entry.missedRound
+                  ? 'Missed round'
+                  : entry.isBye
+                    ? 'Bye'
+                    : displayPlayerName(entry.opponentName)}
               </span>
               {entry.result !== 'pending' ? (
                 <span className="text-sm tabular-nums text-muted-foreground">
@@ -193,6 +197,7 @@ function MatchHistoryCard({
                     entry.myGameWins ?? 0,
                     entry.myGameLosses ?? 0,
                     entry.myGameDraws ?? 0,
+                    entry.result,
                   )}
                 </span>
               ) : null}
