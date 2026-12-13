@@ -308,6 +308,21 @@ describe("identity query hooks", () => {
     },
   );
 
+  it("a deadline-free subscription follows new exports and the nine-day boundary", () => {
+    mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+    const read = (clock: number, updatedAt: number) => {
+      mocks.useQuery
+        .mockReturnValueOnce({ updatedAt })
+        .mockReturnValueOnce({ submissionOpen: true });
+      expect(useMyDecklist(tournamentId, clock)?.submissionOpen).toBe(true);
+      return lastQueryCall().args.now;
+    };
+    expect(read(60000, 30000)).toBe(30000);
+    expect(read(120000, 90000)).toBe(90000);
+    expect(read(180000, 90000)).toBe(90000);
+    expect(read(90000 + reviewAfter, 90000)).toBe(90000 + reviewAfter);
+  });
+
   it("useMyDecklist subscribes once ready with a tournament id", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
     mocks.useQuery.mockReturnValueOnce({ updatedAt: 100 });
