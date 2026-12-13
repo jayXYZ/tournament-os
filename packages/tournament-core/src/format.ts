@@ -12,7 +12,15 @@ export function formatGameScoreline(
   gameWins: number,
   gameLosses: number,
   gameDraws: number,
+  outcome?: "win" | "loss" | "draw" | "pending" | null,
 ) {
+  if (
+    outcome === "loss" &&
+    gameWins === 0 &&
+    gameLosses === 0 &&
+    gameDraws === 0
+  )
+    return "Double loss";
   return gameDraws > 0
     ? `${gameWins}–${gameLosses}–${gameDraws}`
     : `${gameWins}–${gameLosses}`;

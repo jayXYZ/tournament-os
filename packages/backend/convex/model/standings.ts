@@ -2,6 +2,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   MAX_MATCHES_PER_PLAYER,
+  latestCompletedRound,
+  MAX_ROUNDS,
+  phasesInOrder,
   previousTournamentRound,
   requirePhase,
   roundNumberInPhase,
@@ -131,6 +134,92 @@ export async function standingsInRankOrder(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
+// Rewrites a round's rows so the given statuses are stamped and every
+// disqualified row sits after the ranked ones, each group keeping its
+// existing order. Patches only the rows that change. `standings` must be the
+// round's rows in rank order.
+async function restackStandings(
+  ctx: MutationCtx,
+  standings: Doc<"roundStandings">[],
+  statusFor: (
+    standing: Doc<"roundStandings">,
+  ) => NonNullable<Doc<"roundStandings">["participationStatus"]>,
+) {
+  const ranked: typeof standings = [];
+  const tail: typeof standings = [];
+  for (const standing of standings) {
+    (statusFor(standing) === "disqualified" ? tail : ranked).push(standing);
+  }
+  const now = Date.now();
+  for (const [index, standing] of [...ranked, ...tail].entries()) {
+    const participationStatus = statusFor(standing);
+    if (
+      standing.rank !== index + 1 ||
+      standing.sortKey !== index + 1 ||
+      standing.participationStatus !== participationStatus
+    ) {
+      await ctx.db.patch(standing._id, {
+        rank: index + 1,
+        sortKey: index + 1,
+        participationStatus,
+        updatedAt: now,
+      });
+    }
+  }
+}
+
+// Takes a just-disqualified player out of the places in the standings every
+// player reads: in the tournament's latest completed round their row moves
+// to the tail, stamped "disqualified", and every lower-ranked player moves
+// up one place without recalculating tiebreakers.
+// Called only by setRegistrationState (model/participation.ts), in place of
+// the plain status patch every other transition makes. A tournament with no
+// completed round has no standings to restack.
+export async function moveDisqualifiedToStandingsTail(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  // Historical standings printouts also omit the player. Invalidate
+  // their approval markers without changing the pairing sheet revisions.
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    const rounds = await ctx.db
+      .query("tournamentRounds")
+      .withIndex("by_tournamentPhaseId", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(MAX_ROUNDS);
+    for (const round of rounds) {
+      if (round.roundStatus === "completed")
+        await ctx.db.patch(round._id, {
+          updatedAt: Math.max(round.updatedAt + 1, Date.now()),
+        });
+    }
+  }
+  const latestRound = await latestCompletedRound(ctx, tournamentId);
+  if (!latestRound) {
+    return;
+  }
+  await restackStandings(
+    ctx,
+    await standingsInRankOrder(ctx, latestRound._id),
+    (standing) =>
+      standing.playerId === registrationId
+        ? "disqualified"
+        : (standing.participationStatus ?? "active"),
+  );
+}
+
+// Historic snapshots predate any later disqualifications. Staff can
+// select any round, so use live statuses and close the gaps for those reads.
+export function rankedRows<
+  T extends { playerId: Id<"tournamentRegistrations">; rank: number },
+>(rows: T[], excluded: (id: T["playerId"]) => boolean) {
+  return rows
+    .filter((row) => !excluded(row.playerId))
+    .map((row, index) => ({ ...row, rank: index + 1 }));
+}
+
 // A round records who advanced. Only the completed event's final winner
 // is a champion. Closing early can leave multiple players advancing.
 export async function standingsForDisplay(
@@ -138,7 +227,9 @@ export async function standingsForDisplay(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
-  const rows = await standingsInRankOrder(ctx, round._id);
+  const rows = (await standingsInRankOrder(ctx, round._id)).filter(
+    (row) => row.participationStatus !== "disqualified",
+  );
   if (
     tournament.lifecycle !== "completed" ||
     rows[0]?.playoffStatus !== "active"
@@ -214,13 +305,11 @@ export async function deleteStandingsForReopenedRound(
     }
   }
   const nonActive = await nonActiveParticipationStatuses(ctx, tournament._id);
-  const now = Date.now();
-  for (const standing of standings) {
-    const participationStatus = nonActive.get(standing.playerId) ?? "active";
-    if (standing.participationStatus !== participationStatus) {
-      await ctx.db.patch(standing._id, { participationStatus, updatedAt: now });
-    }
-  }
+  await restackStandings(
+    ctx,
+    standings,
+    (row) => nonActive.get(row.playerId) ?? "active",
+  );
 }
 
 // Invalidate standings previews only. Pairing sheets and slips keep
@@ -263,7 +352,7 @@ export async function replaceStandingsForRound(
   for (const player of stats.values()) {
     keys.set(player, comparableFromStats(player, stats));
   }
-  const ranked = await rankedStatsForRound(
+  const ordered = await rankedStatsForRound(
     ctx,
     stats,
     keys,
@@ -271,6 +360,13 @@ export async function replaceStandingsForRound(
     round,
     matchesWithPlayers,
   );
+  // Keep the unplaced records for opponents' exact tiebreakers.
+  const disqualified = ({ playerStats }: RankedPlayerStats) =>
+    playerStats.registration.participationStatus === "disqualified";
+  const ranked = [
+    ...ordered.filter((entry) => !disqualified(entry)),
+    ...ordered.filter(disqualified),
+  ];
   const now = Date.now();
 
   for (let index = 0; index < ranked.length; index += 1) {
@@ -315,6 +411,41 @@ export async function replaceStandingsForRound(
   }
 }
 
+// The game-winner of a completed bracket match: a bye's lone player (a
+// walkover — the departed seat-holder's scheduled opponent received the
+// match as a Bye, see CONTEXT.md "Walkover"), otherwise whoever took more
+// games. Participation status never factors in: a departed winner still won
+// the match, a drop never revives the defeated opponent, and the next
+// pairing walks the seat over (ADR 0001). Null for a double match loss (both
+// players a No-Show, see CONTEXT.md): nobody won, so the seat pair advances
+// no one. A draw is still impossible in a bracket — equal game wins with
+// match points on the rows is corrupt state, not a double loss. The one
+// reading of "who won this seat", shared by the round's standings and the
+// next round's pairing (model/singleElimination.ts).
+export function bracketMatchWinner({
+  players,
+}: Pick<
+  RoundMatchWithPlayers,
+  "players"
+>): Doc<"tournamentMatchPlayers"> | null {
+  if (players.length === 1 && players[0].isBye) {
+    return players[0];
+  }
+  if (players.length !== 2) {
+    throw new Error("Single-elimination matches require exactly two players");
+  }
+  const [first, second] = players;
+  const firstWins = first.gameWins ?? 0;
+  const secondWins = second.gameWins ?? 0;
+  if (firstWins === secondWins) {
+    if (first.matchPointsEarned === 0 && second.matchPointsEarned === 0) {
+      return null;
+    }
+    throw new Error("Single-elimination matches must have a winner");
+  }
+  return firstWins > secondWins ? first : second;
+}
+
 async function rankedStatsForRound(
   ctx: QueryCtx,
   stats: Map<Id<"tournamentRegistrations">, PlayerStats>,
@@ -344,31 +475,16 @@ async function rankedStatsForRound(
 
   const currentParticipants = new Set<Id<"tournamentRegistrations">>();
   const currentAdvancers = new Set<Id<"tournamentRegistrations">>();
-  for (const { players } of matchesWithPlayers) {
-    // A walkover: the departed seat-holder's scheduled opponent received the
-    // match as a Bye (see CONTEXT.md "Walkover").
-    if (players.length === 1 && players[0].isBye) {
-      currentParticipants.add(players[0].playerId);
-      currentAdvancers.add(players[0].playerId);
-      continue;
+  for (const matchWithPlayers of matchesWithPlayers) {
+    // A double match loss has no winner: both players are eliminated in this
+    // round and nobody advances from the seat.
+    const winner = bracketMatchWinner(matchWithPlayers);
+    for (const player of matchWithPlayers.players) {
+      currentParticipants.add(player.playerId);
     }
-    if (players.length !== 2) {
-      throw new Error("Single-elimination matches require exactly two players");
+    if (winner !== null) {
+      currentAdvancers.add(winner.playerId);
     }
-    const [first, second] = players;
-    currentParticipants.add(first.playerId);
-    currentParticipants.add(second.playerId);
-    const firstWins = first.gameWins ?? 0;
-    const secondWins = second.gameWins ?? 0;
-    if (firstWins === secondWins) {
-      throw new Error("Single-elimination matches must have a winner");
-    }
-    // The game winner advances whether or not they are still in the
-    // tournament: a drop never revives the defeated opponent — the
-    // seat advances and the next pairing walks it over (ADR 0001).
-    currentAdvancers.add(
-      firstWins > secondWins ? first.playerId : second.playerId,
-    );
   }
 
   const ranked = [...stats.values()].map((playerStats): RankedPlayerStats => {

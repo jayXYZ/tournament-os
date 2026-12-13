@@ -161,6 +161,7 @@ function MatchLog({
                     row.myGameWins,
                     row.myGameLosses,
                     row.myGameDraws ?? 0,
+                    row.result,
                   )
                 : '—'}
             </TableCell>

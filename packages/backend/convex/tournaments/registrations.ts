@@ -40,6 +40,7 @@ import {
   paginateRegistrationHistory,
   pendingReviewCount,
   registrationDropEffect,
+  registrationDisqualifyEffect,
   registrationForUser,
   registrationHasUsableName,
   registrationNameEffect,
@@ -107,6 +108,7 @@ const registrationRow = v.object({
   playerName: v.optional(v.string()),
   awaitingPlayerDetails: v.boolean(),
   nameEffect: v.union(v.literal("name"), v.null()),
+  disqualifyEffect: v.union(v.literal("disqualify"), v.null()),
   dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
   dropWouldConcede: v.boolean(),
   canReinstate: v.boolean(),
@@ -154,6 +156,10 @@ async function registrationRows(
     // What dropRegistration would do to this row right now (null when it
     // is unavailable), so the client renders the drop action from server
     // truth instead of mirroring the lifecycle rules.
+    disqualifyEffect: registrationDisqualifyEffect(
+      tournament.lifecycle,
+      registration,
+    ),
     dropEffect: registrationDropEffect(tournament.lifecycle, registration),
     // Whether that drop would also concede the row's unfinished match in
     // the open round — same predicate the drop applies, so the dialog's

@@ -74,9 +74,8 @@ import { normalizeEmail, presentText } from "../validators";
 // second way into a confirmed seat is the organizer's own enrollment —
 // enrollPlayerByEmail and addGuest, which seat a player without the player
 // registering (CONTEXT.md "Enrollment") — with continueAsGuest naming an
-// enrolled entry that still awaits player details. The remaining
-// participation state, "disqualified", deliberately has no writer until the
-// judge-operations DQ action.
+// enrolled entry that still awaits player details. Disqualification lives
+// in model/adjudication.ts alongside its match consequence.
 //
 // Each verb owns its eligibility per actor, the registration write (through
 // setRegistrationState, which keeps the standings copy in step — see

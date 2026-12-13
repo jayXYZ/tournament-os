@@ -154,6 +154,7 @@ function MatchLog({ tournamentId }: EventProps) {
       entry.myGameWins ?? 0,
       entry.myGameLosses ?? 0,
       entry.myGameDraws ?? 0,
+      entry.result,
     );
     return (
       <View key={entry.roundNumber} accessible style={ui.card}>
@@ -168,7 +169,9 @@ function MatchLog({ tournamentId }: EventProps) {
         <Text style={ui.text}>
           {entry.result === "pending"
             ? "Unreported"
-            : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
+            : score === "Double loss"
+              ? score
+              : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
         </Text>
       </View>
     );

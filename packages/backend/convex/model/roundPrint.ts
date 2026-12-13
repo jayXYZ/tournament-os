@@ -6,7 +6,7 @@ import { filterUnpaired } from "./manualPairing";
 import { requirePhase, roundNumberInPhase } from "./phases";
 import { publicPlayerName } from "./publicResults";
 import { participantRegistrations } from "./registrations";
-import { standingsInRankOrder } from "./standings";
+import { rankedRows, standingsInRankOrder } from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
@@ -109,7 +109,15 @@ export async function readRoundPrint(
   const field = await participantRegistrations(ctx, tournament._id);
   const printedPlayer = numberPlayers(field);
   if (kind === "standings") {
-    const standings = await standingsInRankOrder(ctx, round._id);
+    const disqualified = new Set(
+      field
+        .filter((r) => r.participationStatus === "disqualified")
+        .map((r) => r._id),
+    );
+    const standings = rankedRows(
+      await standingsInRankOrder(ctx, round._id),
+      (id) => disqualified.has(id),
+    );
     return {
       ...header,
       kind,

@@ -814,3 +814,27 @@ Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
 - The authenticated browser suite against a shared deployment, physical
   devices, screen readers and the merged Milestone 2 rehearsal remain open.
   Verify missed rounds and adjudicated results when F8 and F9 are integrated.
+
+## F9 adjudication, local integration checks (2026-12-13)
+
+Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
+`9c6aa099`. The Git trees for `apps` and `packages` were `4d6e4e92deee`
+and `1332eee8b47a`. The new audit variants require no database reset.
+
+- The focused in-memory Convex run passed 269 tests, including exact ranking,
+  cuts, bracket walkovers, rewind and manual pairing. A missed round could
+  receive neither an award nor an empty-table flag. A forfeit, single or
+  double no-show, or automatic DQ loss cleared a live flag. Corrections
+  kept drops in place. A double loss in the final produced no champion.
+  DQ removed placements while preserving opponents' tiebreakers and held
+  pairing privacy.
+- An isolated Chromium fixture used the web Pairings and Registrations
+  menus with synthetic query responses and captured mutation arguments.
+  At 1280 × 800 in light mode and 375 × 690 in dark mode, staff recorded
+  a forfeit, kept one of two absent players in, corrected an award and
+  cancelled then confirmed a DQ. The dialogs fit both widths and returned
+  keyboard focus to their menu buttons.
+- Playwright discovered both organizer scenarios. Running them against
+  authenticated live subscriptions requires a deployment with the new
+  functions. That run, native device checks and the full Milestone 2
+  rehearsal remain open. No deployment or shared data changed.
