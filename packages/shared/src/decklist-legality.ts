@@ -149,7 +149,7 @@ export function issueText({ rule, card, main, side, limit }: DecklistIssue) {
   const copies = `${card} (${main} main, ${side} side)`;
   switch (rule) {
     case "minimum":
-      return `Maindeck has ${main} cards. Add ${(limit ?? 60) - main} to reach ${limit ?? 60}.`;
+      return `Maindeck has ${main} ${main === 1 ? "card" : "cards"}. Add ${(limit ?? 60) - main} to reach ${limit ?? 60}.`;
     case "sideboard":
       return `Sideboard has ${side} cards. Remove ${side - 15} to reach 15.`;
     case "copies":

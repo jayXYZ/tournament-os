@@ -247,6 +247,25 @@ test("cancel, changed warning and double activation require a fresh drop decisio
   });
 });
 
+test("a stale drop warning clears when the event ends", async () => {
+  await tap("History");
+  await tap("Drop from event");
+  mocks.current.mockReturnValue({ ...match, dropToken: "replacement" });
+  render();
+  expect(document.body.textContent).toContain("Your event changed.");
+
+  mocks.current.mockReturnValue({
+    ...match,
+    kind: "between_rounds",
+    tournament: { lifecycle: "completed" },
+    dropToken: undefined,
+  });
+  render();
+  expect(document.body.textContent).not.toContain("Your event changed.");
+  expect(document.body.textContent).not.toContain("Drop from event");
+  expect(mocks.drop).not.toHaveBeenCalled();
+});
+
 async function build() {
   await tap("Deck");
   await tap("Build decklist");

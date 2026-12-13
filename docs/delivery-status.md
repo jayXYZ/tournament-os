@@ -562,6 +562,193 @@ bundles built locally. Native cache restart and partial writes were
 tested with a mocked Expo filesystem. No device or browser session was
 used for this verification.
 
+## Native player rehearsal, 2026-12-12
+
+Maestro 2.12.1 ran on an iPhone 17 Pro simulator with iOS 26.5, Clerk
+development accounts and Convex `dev:perceptive-guanaco-394`. The backend
+and Metro bundle came from `fa963f30` (same tree as `d009e545` on main).
+The runner and deck flow included local test changes. The installed Expo
+development client (`com.paperpairings.app`) was reused. Its binary revision
+was not verified.
+
+The first run passed approval and withdrawal (`02-approval`) and cancelling
+then confirming a drop without revealing a held opponent (`23-held-drop`).
+In `22-deck`, the iOS number pad dismissal left 608 copies instead of 60
+and the sideboard input never appeared. The flow now dismisses the keyboard
+through the Deck tab and checks the maindeck total before continuing.
+
+All three flows passed together in 1m 59s on rerun `e03c761f`.
+`22-deck` preserved the draft across a visit to Standings,
+submitted 60 Forests with one Island in the sideboard, then removed the
+Island and resubmitted. The two `decklist_submitted` audit events recorded
+revisions 1 and 2 as legal with Standard enforcement enabled against
+`scryfall-1797113187281-1ba0d66681bae3e7`. The runner checks both verdicts
+because a list saved for staff review also reaches the saved screen.
+
+Android, physical devices, the remaining manual and accessibility checks
+and physical printing remain open in [§8](../TODO.md#8-event-day-outputs-and-client-parity).
+
+## Cross-client pilot rehearsal, 2026-12-12
+
+The pilot target is `dev:perceptive-guanaco-394`. The backend and clients
+used `fa963f30` with Clerk development accounts and the local test changes
+above. Test events were separate from the earlier 17-player rehearsal.
+The web app ran in Chromium at `http://localhost:3108`. Port 3000 was in
+use by a different project, so an isolated copy of the Playwright suite
+used port 3108. All eight checks passed, including corrections, a mid-round
+concession and the signed-out publication boundary.
+
+### iOS and web
+
+The full Maestro 2.12.1 suite passed 23/23 in 12m 23s on the iPhone 17 Pro
+simulator (iOS 26.5, run `5d0bf93a`). The runner verified both Standard
+verdicts. The paid cases exercised the unset web-origin branch. No checkout
+or camera scan took place.
+
+The same player used the web controller and the Expo development client on
+an iPad Pro 13-inch simulator running iOS 26.5 in phone compatibility mode.
+Organizer actions used the development backend. The following checks used
+fresh unlisted events.
+
+- Approval unlocked the web controller. Both clients showed the same
+  meeting seat, opponent and five-minute extension. A partial 1–0 score
+  survived switching tabs. Rewinding and re-pairing reset it.
+- iOS confirmed a no-game draw. Web showed 0–0–3 and the organizer
+  corrected it to 2–1. The held final kept history and standings at round
+  one. Both clients then showed the released opponent, the 2–0 final and
+  the same four ranks, including the champion on six points.
+- Replacing a held pairing invalidated the open drop confirmation and the
+  server rejected the old token. Double-tapping a fresh confirmation
+  produced one drop and one concession. A between-round drop preserved a
+  2–0 bye. A drop after reporting preserved the played win. An unreported
+  mid-match drop became a 0–2 concession.
+- Web refused an ineligible card and retained both boards. Disabling
+  enforcement allowed the save for review. After enforcement resumed, a
+  staff correction required review of the newer revision on iOS. A changed
+  deadline froze the draft and the server refused a late save. After
+  reopening, Chromium went offline just after submission and reconnected.
+  The third revision showed 60 Islands and two sideboard Forests on both
+  clients. This exercised browser connectivity, not a phone radio outage.
+- With accessibility-medium text, the running iPad app initially clipped
+  text. Relaunching reflowed the tabs into two rows and exposed the final
+  match action by scrolling. Spoken feedback and physical-device behavior
+  still need the [device checklist](pilot-device-checks.md).
+- The iPhone accessibility tree identified the maindeck name and quantity
+  by row. Dragging dismissed the keyboard. Switching accounts with an
+  unsaved Forest showed the new account's registration screen. Returning
+  to the original account opened a clean editor with no submitted list.
+  The one-card draft exposed a singular/plural error in the minimum-size
+  warning, corrected locally after the device runs.
+
+The rehearsal exposed a drop warning that survived tournament completion.
+The local fix ties the warning to the current drop token. Its regression
+test failed before the fix and passed afterwards. The approval, deck and
+held-drop flows passed again on the iPhone simulator after the change
+(`05c54f7e`, 1m 56s). Local `pnpm check` passed all 1,719 tests.
+
+### Android emulator
+
+The Pixel 8 emulator uses Android 16, API 36, ARM64. The local debug
+build of `com.paperpairings.app` was 0.1.0 (1), APK SHA-256 prefix
+`4574eff87d3240f9`. The app opened the pending registration and changed to
+the four player tabs after approval. The Device panel failed to capture
+the Android screen on retry. The follow-up used the pinned agent-device CLI.
+
+### Catalog fallback
+
+All 35 tests in the isolated catalog, decklist legality and drop suites
+passed. Missing and delayed feeds accepted uncertain lists for staff review.
+Recovery rechecked the list without replacing the verdict at acceptance.
+The pilot catalog was left intact. Verification of the actual Thursday
+cron remains separate.
+
+## Android and web, 2026-12-13
+
+The [Pixel 8 emulator](#android-emulator) ran the debug client with Metro on
+port 8082. The same test account used Chromium on port 3108. Both clients
+used `dev:perceptive-guanaco-394`. These checks used unlisted Standard
+events and separate organizer and player sessions.
+
+- Android kept both boards across tab changes. The first save contained
+  60 Forests and one sideboard Island. The second removed the Island.
+  Both stored verdicts were legal with enforcement on. Airplane mode was
+  switched on just after resubmission. The saved boards matched on
+  reconnect. This did not establish whether a write was still in flight.
+- Enforcement blocked Black Lotus and preserved the draft. Disabling
+  enforcement allowed a save for staff review. Restoring enforcement
+  blocked the next attempt. A staff correction to 60 Islands and one
+  sideboard Forest required review. Closing the deadline disabled editing.
+  Switching accounts showed the registration form. Switching back showed
+  the corrected list without the unsaved draft.
+- Both clients showed table 1 with Guest 1 for the meeting. Replacing the
+  held pairing closed the drop dialog without exposing the new opponent.
+  Publication showed Guest 3 and 55 minutes including the extension.
+  A 1–0 entry survived tab changes and cleared on rewind and re-pairing.
+  Android cancelled then confirmed a no-game draw. Both clients showed
+  0–0–3, then the organizer's correction to 2–1.
+- While the final was held, history and standings stopped at round one.
+  Both clients showed Guest 2 after release, a 2–0 final and the same four
+  ranks with the champion on six points. No stale drop message remained.
+- In separate events, cancelling then double-tapping a fresh held drop
+  produced one `player_dropped` and one `match_conceded` audit entry.
+  Between rounds the bye stayed 2–0. A reported 2–0 win also stood.
+  Dropping during an unreported match gave a 0–2 concession.
+- At accessibility-medium the tabs wrapped to two rows. The match action,
+  last standings row and drop controls were reachable. The accessibility
+  tree exposed board and row descriptions on deck inputs. TalkBack,
+  soft keyboard behavior and physical safe areas remain on the
+  [hardware checklist](pilot-device-checks.md).
+
+### Android font changes and Maestro
+
+Changing text size during play recreated the Android activity. Increasing
+it returned the player to Home. Restoring it later triggered a duplicate
+Clerk provider error. The Expo config now lets React Native handle
+`fontScale` changes in place. After rebuilding (debug APK SHA-256 prefix
+`76c633e9c8655ba8`), changing from large to accessibility-medium and back
+kept the Deck tab and unsaved Forest. During the live increase the
+Standings label wrapped inside its tab. The emulator is back at large.
+
+The debug client exited with a native SIGSEGV on the first launch after
+installation and again when relaunching after camera denial (`19b95a99`).
+Reopening the development link worked. Both traces showed
+`MountingCoordinator::pullTransaction(bool) const+524` on `mqt_v_js`.
+The matching arm64 React Native library (build ID prefix `156a9f47`)
+mapped the call to `MountingCoordinator.cpp:103`, where Fabric asks a
+delegate whether to override the transaction. The cause and impact on a
+release build remain unknown.
+
+Maestro and the agent-device snapshot helper both need Android's UI
+automation service. Release the helper before starting Maestro. The
+launcher must also be ready before it receives the Metro link. The
+shared flows now wait for the server list or app, handle the platform's
+camera denial prompt and return from a typed code using native navigation.
+The iPhone simulator rerun of `20-scan-permission`, `21-scan-typed` and
+`22-deck` passed 3/3 in 2m 21s (`42f2565e`), including the audit check.
+
+On Android, Maestro 2.12.1 passed 22 of 23 flows in run `8f7be685`.
+Both Standard verdicts in the audit log were legal with enforcement on.
+The paid flows used the unset web-origin branch. The only failure was
+the selector for the second Android camera refusal. Android 16 uses a
+separate button ID for permanent denial. In `fb42f8d7` the emulator
+remembered the previous refusal and used that ID on the first prompt.
+The deck passed again. Both runs' audit records were checked directly
+because the runner skips its audit check if any flow fails.
+
+The permission flow accepted either denial prompt and verified the blocked
+state before and after relaunch in `a3dc7af5`. Repeating it in `da1d45a4`
+exposed a second problem. Expo's stored permission history skipped the
+first prompt after a permanent denial. The flow now clears local app data
+on the dedicated Android emulator before sign-in. In `19b95a99` both
+prompts appeared and the blocked state was correct before the crash.
+
+The final Android rerun (`88bee2cc`) passed `20-scan-permission` and
+`22-deck` together in 1m 53s. The scanner kept Settings and typed entry
+available after relaunch. The runner confirmed two legal Standard
+revisions with enforcement on. All 23 Android flows passed across runs.
+Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
+remains open.
+
 ## Recording the next verification
 
 For each deployment exercise, append a dated record with:

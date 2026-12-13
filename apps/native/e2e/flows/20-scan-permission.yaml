@@ -1,6 +1,14 @@
 appId: com.paperpairings.app
 name: Scanner camera permission, before asking and once refused
 ---
+# Expo stores Android permission request history in app preferences.
+# Unsetting the OS permission alone can leave the scanner permanently
+# blocked after a previous run. Clear the test client before sign-in.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - clearState
 # Not asked yet: the explainer, then the system prompt.
 - runFlow:
     file: subflows/signed-in.yaml
@@ -14,10 +22,30 @@ name: Scanner camera permission, before asking and once refused
 - assertVisible: "Type a code instead"
 - assertNotVisible: "Point the camera at the event’s QR code"
 - tapOn: "Allow camera"
-- extendedWaitUntil:
-    visible: "Paper Pairings uses the camera to scan tournament QR codes\\."
-    timeout: 10000
-- tapOn: "Don’t Allow"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Paper Pairings uses the camera to scan tournament QR codes\\."
+          timeout: 10000
+      - tapOn: "Don’t Allow"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # A previous run may have already used the first denial. Android
+      # remembers that choice even when the permission is unset.
+      - tapOn:
+          id: ".*:id/permission_deny(_and_dont_ask_again)?_button"
+      # Android can prompt again after the first refusal.
+      - runFlow:
+          when:
+            visible: "Allow camera"
+          commands:
+            - tapOn: "Allow camera"
+            - tapOn:
+                id: ".*:id/permission_deny_and_dont_ask_again_button"
 - extendedWaitUntil:
     visible: "Camera access is off"
     timeout: 10000

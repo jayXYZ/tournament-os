@@ -254,15 +254,14 @@ function Play({
     if (score && (!action || score.key !== scoreKey(action))) {
       setScore(null);
     }
-    if (
-      review &&
-      review.status !== "refused" &&
-      review.token !== current.dropToken
-    ) {
+    if (review && review.token !== current.dropToken) {
       setReview(
-        current.myRegistrationStatus === "dropped"
+        review.status === "refused" ||
+          !current.dropToken ||
+          current.myRegistrationStatus === "dropped"
           ? null
           : {
+              token: current.dropToken,
               status: "refused",
               message:
                 "Your event changed. Review your current status before dropping.",

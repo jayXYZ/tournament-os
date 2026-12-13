@@ -119,15 +119,18 @@ one. A release build (`__DEV__` false) sends either link home and does nothing.
 
 ## Device E2E (Maestro)
 
-The join screen's deep-link matrix and the scanner's simulator-reachable
-paths run as [Maestro](https://maestro.dev) flows on an iOS simulator, with
-no camera: `e2e/flows/` holds one flow per scenario
-(`docs/plans/qr-join.md`, "Verification") and `e2e/run.mjs` drives them.
+The join, scanner and player flows run on an iOS simulator or Android
+emulator with [Maestro](https://maestro.dev). The runner in `e2e/run.mjs`
+drives one flow per scenario in `e2e/flows/`.
 
 ```sh
 pnpm dev:native                                  # Metro, in its own terminal
 pnpm --filter @paper-pairings/native e2e:ios     # every flow
 pnpm --filter @paper-pairings/native e2e:ios 05-comped.yaml 14-signed-out-then-sign-in.yaml
+
+# Android example with an installed development build and Metro on port 8081
+adb -s emulator-5554 reverse tcp:8081 tcp:8081
+E2E_DEVICE=emulator-5554 pnpm --filter @paper-pairings/native exec node e2e/run.mjs
 ```
 
 Each run:
@@ -149,18 +152,24 @@ Each run:
    stripped of it and of every other variable whose name reads as a
    credential, and of those the Convex CLI keeps only its own `CONVEX_*`
    variables (minus the deployment selectors, which the runner pins);
-4. runs `maestro test` against the booted simulator, with the camera
+4. runs `maestro test` against the selected device, with the camera
    permission allowed on every launch unless a flow sets
    `CAMERA_PERMISSION` (`deny` or `unset`; `flows/subflows/launch.yaml`).
 
 Prerequisites:
 
-- Xcode with a booted iPhone simulator (`xcrun simctl boot <udid>`; pick one
+- **iOS** — Xcode with a booted iPhone simulator (`xcrun simctl boot <udid>`; pick one
   with `E2E_DEVICE=<udid>` when several are booted) and the dev client
   installed on it (`pnpm --filter @paper-pairings/native ios`). The scanner
   added `expo-camera` and `expo-haptics`, so a dev client built before them
   needs a rebuild (`expo prebuild --clean --platform ios`, then the same
   command).
+- **Android** — Boot an emulator with the development build installed.
+  Set `E2E_DEVICE` to its serial and reverse the Metro port on that device.
+  Use a dedicated test emulator. The camera permission flow clears the
+  Android app's local data before sign-in to reset Expo's permission history.
+  Release any active UI automation session first. Maestro needs exclusive
+  access to Android's UI automation service.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).
   The paid flows read `EXPO_PUBLIC_WEB_ORIGIN` the way Metro does (shell,
   then `.env.local`); start Metro and the runner with the same value.
@@ -180,10 +189,9 @@ the platform account, so with the deployment's test-mode key they can take
 a test payment; only a payout to the stand-in fails, and the seed refuses a
 deployment with a live key. The flows stop at the join screen's hand-off
 regardless. The scanner flows cover its entry points, the
-permission explainer and refused state, and typed codes; the simulator has
-no camera, so its preview is black. Android, scanning a real QR code, the
-scan lock and re-arm, haptics, the torch, and the Stripe round trip are not
-covered; they need an emulator or physical devices. Results are recorded in
+permission explainer and refused state, and typed codes. Scanning a real
+QR code, the scan lock and re-arm, haptics and the torch still need a
+physical phone. The Stripe round trip is separate. Results are recorded in
 [delivery status](../../docs/delivery-status.md).
 
 ## Monorepo notes
@@ -207,6 +215,12 @@ with mocked providers and React Native Web primitives. On an isolated dev
 setup meeting the Maestro prerequisites above, run
 `pnpm --filter @paper-pairings/native e2e:ios 02-approval.yaml 22-deck.yaml 23-held-drop.yaml`.
 The last two flows use fresh events to avoid changing the join fixtures.
+For `22-deck`, check `pnpm cards:status` from the repository root first.
+Run `pnpm cards:refresh` if the development catalog is missing or delayed.
+After Maestro passes, the runner checks both submission verdicts in the
+Standard event's audit log. Both revisions must be legal with enforcement
+on and contain 60 maindeck cards. The resubmission must remove the single
+sideboard card. A save accepted for staff review fails this check.
 
 For each platform, repeat at large text and with VoiceOver or TalkBack.
 Check focus after adding/removing a card, modal dismissal and tab changes,
@@ -229,10 +243,12 @@ with an organizer and the same account on web.
    change and unavailable card data. With F6 integrated, repeat the partial
    score and navigation cases including its no-game choice.
 
-| Platform | F5 device result                            | Accessibility, keyboard, focus and safe areas |
-| -------- | ------------------------------------------- | --------------------------------------------- |
-| iOS      | Unexercised. Simulator discovery timed out. | Unverified                                    |
-| Android  | Unexercised. SDK unavailable.               | Unverified                                    |
+The [iOS simulators](../../docs/delivery-status.md#ios-and-web) and
+[Android emulator](../../docs/delivery-status.md#android-and-web-2026-12-13)
+passed the cross-client checks. All 23 Maestro flows passed on iOS and
+across runs on Android. Both platforms were sampled at large text sizes.
+Use the [physical-device checklist](../../docs/pilot-device-checks.md)
+for the remaining accessibility, keyboard and hardware checks.
 
 Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)

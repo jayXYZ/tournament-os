@@ -173,7 +173,7 @@ function MatchLog({ tournamentId }: EventProps) {
 
 type Review =
   | { token: string; status: "confirming" | "pending" | "submitted" }
-  | { status: "refused"; message: string };
+  | { token: string; status: "refused"; message: string };
 export function useDropReview() {
   return useState<Review | null>(null);
 }
@@ -207,14 +207,16 @@ function Drop({
         "Could not drop from this event.",
       );
       setReview((active) =>
-        active === attempt ? { status: "refused", message } : active,
+        active === attempt
+          ? { token: attempt.token, status: "refused", message }
+          : active,
       );
     }
   }
   if (current.myRegistrationStatus === "dropped") return null;
   return (
     <View style={ui.stack}>
-      {review?.status === "refused" && (
+      {review?.status === "refused" && review.token === token && (
         <Text accessibilityRole="alert" style={ui.error}>
           {review.message}
         </Text>

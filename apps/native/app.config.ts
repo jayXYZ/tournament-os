@@ -1,5 +1,9 @@
 import type { ExpoConfig } from "expo/config";
-import { withPodfile } from "expo/config-plugins";
+import {
+  AndroidConfig,
+  withAndroidManifest,
+  withPodfile,
+} from "expo/config-plugins";
 import type { ConfigPlugin } from "expo/config-plugins";
 
 // Spelled with its extension: Expo evaluates this file through Node's own
@@ -38,6 +42,20 @@ const withPodDeploymentFloor: ConfigPlugin = (config) =>
       );
     }
     return podfile;
+  });
+
+// Let React Native reflow the existing screen on a font size change.
+// Recreating MainActivity can mount a second ClerkProvider before the
+// old one unmounts and loses the player's in-memory draft.
+const withAndroidFontScale: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (manifest) => {
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(
+      manifest.modResults,
+    );
+    const changes = new Set(activity.$["android:configChanges"]?.split("|"));
+    changes.add("fontScale");
+    activity.$["android:configChanges"] = [...changes].join("|");
+    return manifest;
   });
 
 // Typed so the window, splash, and adaptive-icon backgrounds share the
@@ -103,4 +121,4 @@ const config: ExpoConfig = {
   },
 };
 
-export default withPodDeploymentFloor(config);
+export default withAndroidFontScale(withPodDeploymentFloor(config));

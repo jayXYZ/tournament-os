@@ -18,11 +18,15 @@ name: Join a free event, draft both boards, switch tabs and resubmit
 - tapOn: "Add maindeck card"
 - tapOn: "Maindeck card 1 name"
 - inputText: "Forest"
-- hideKeyboard
+# Tapping the active tab dismisses either keyboard. Maestro's hideKeyboard
+# gesture can hit a digit on the iOS number pad and leave it open.
+- tapOn: "Deck"
 - tapOn: "Maindeck card 1 quantity"
 - eraseText
 - inputText: "60"
-- hideKeyboard
+- tapOn: "Deck"
+- scrollUntilVisible:
+    element: "Maindeck 60 · Sideboard 0"
 - scrollUntilVisible:
     element: "Add sideboard card"
 - tapOn: "Add sideboard card"
