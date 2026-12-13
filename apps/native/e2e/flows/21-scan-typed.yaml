@@ -39,7 +39,16 @@ name: Typed codes on the scanner, a link from elsewhere, and back to the scanner
 - assertVisible: "E2E Free Event"
 # Back to a scanner that still takes a code: the private event's invite,
 # typed with the dash it prints with.
-- tapOn: "Scan"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Scan"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
 - extendedWaitUntil:
     visible: "Continue"
     timeout: 20000

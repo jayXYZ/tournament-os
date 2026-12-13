@@ -1,0 +1,54 @@
+# Pilot checks on physical devices
+
+Use an unlisted test event with a player account and a separate organizer
+account. Keep the phone and web app on the same deployment. Record the
+date, device, OS, app build, deployed revision and outcome in
+[delivery status](delivery-status.md#recording-the-next-verification).
+Leave any untested combinations open.
+
+## Player workflow
+
+Repeat on an iPhone and Android phone. Start at normal text size, then
+increase text size and use VoiceOver or TalkBack.
+
+- [ ] Open a Standard event collecting decklists. Enter 60 Forests and one
+      sideboard Island. Check that each name and quantity has a spoken
+      label identifying the board and row. Remove and re-add the Island.
+      Check that focus stays in the editor and the keyboard dismisses on
+      drag and on tab change.
+- [ ] With the draft open, change the system text size, then restore it.
+      Check that the app stays on Deck with both boards intact and the tab
+      labels readable. Record any unexpected restart or sign-in error.
+- [ ] Switch to Standings and back. Confirm both boards survive. Submit,
+      briefly disconnect, reconnect and compare with web. Remove the Island,
+      resubmit and check the saved boards on both screens.
+- [ ] Have the organizer publish pairings with a time extension. Check the
+      opponent, table and clock. Enter a partial result, switch tabs and
+      return. Open and cancel a draw confirmation. Check the announcement
+      and where focus returns.
+- [ ] With the next pairings held, open the drop confirmation in History.
+      Check that the warning explains the concession without naming an
+      opponent. Cancel and verify the player remains active.
+- [ ] Check scrolling to the last action, touch targets, keyboard clearance
+      and safe areas around the camera cutout and home indicator. Turn the
+      phone sideways and back. The app requests portrait orientation.
+
+## Camera, if using QR entry
+
+- [ ] Deny camera access, enter a code by hand, then grant access.
+      After a permanent refusal, enable access in Settings and return to
+      the scanner without relaunching the app.
+- [ ] Scan a real Join QR. Keep it in frame and verify only one screen opens.
+      Go back, move the code out of frame and scan again. Check haptics,
+      torch and camera shutdown when leaving the scanner.
+- [ ] Scan an unrelated QR code. Confirm the app refuses it and stays ready
+      to scan a valid code.
+
+## Physical printing
+
+- [ ] Use the system print dialog on Letter and A4. Print pairings by
+      surname and table, result slips and completed standings. Check page
+      breaks, repeated headers, margins, contrast and legibility.
+- [ ] For 17 players, expect 17 names, eight tables, one bye and eight
+      slips. Check the posted held Top 8 against what players see after
+      publication. Mark superseded copies so they cannot be posted.

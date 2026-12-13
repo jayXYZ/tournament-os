@@ -13,8 +13,10 @@ appId: com.paperpairings.app
     permissions:
       all: allow
       camera: ${CAMERA_PERMISSION}
+# On Android the development launcher can swallow a link sent before
+# its server list appears. Wait for the launcher or the app to be ready.
 - extendedWaitUntil:
-    visible: "Your tournaments|Sign in to follow your matches and standings live\\."
+    visible: "DEVELOPMENT SERVERS|Your tournaments|Sign in to follow your matches and standings live\\."
     timeout: 20000
     optional: true
 - runFlow:

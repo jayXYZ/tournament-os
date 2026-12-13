@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Runs the native join and scanner E2E (Maestro flows in ./flows) on a
-// booted iOS simulator: seeds one fresh set of events on the personal dev
+// Runs the native Maestro flows on an iOS simulator or Android emulator.
+// Seeds one fresh set of events on the personal dev
 // Convex deployment, serves sign-in tickets for the test player and the
 // newcomer, and hands both to `maestro test`. Prerequisites and usage:
 // apps/native/README.md, "Device E2E (Maestro)".
@@ -15,6 +15,7 @@
 // codes are passed to Maestro as flow variables. This script never prints
 // them, but Maestro's own output and saved logs may show the links the
 // flows open.
+import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -343,7 +344,7 @@ async function inParallel(tasks, limit = 6) {
 
 // Seeds one run's events under a fresh organizer and organization, through
 // the public mutations, except the payouts-ready Stripe stand-in paid
-// events need (devSeed.ts). Returns the Maestro environment.
+// events need (devSeed.ts). Keep the deck event ID for the audit check.
 async function seed(player) {
   const issuer = (
     await run(convexBin, ["env", "get", "CLERK_JWT_ISSUER_DOMAIN"], {
@@ -632,7 +633,7 @@ async function seed(player) {
     console.log(`  ${key.padEnd(14)} ${code}`);
   }
 
-  return {
+  const env = {
     CODE_DECK: codes.deck,
     CODE_HELD: codes.held,
     CODE_FREE: codes.free,
@@ -655,6 +656,42 @@ async function seed(player) {
     CODE_APPROVAL_FULL: codes.approvalFull,
     CODE_REGISTERED: codes.registered,
   };
+  return { env, deckId: ids.deck };
+}
+
+// A save can succeed with an unverified list. Check both acceptance
+// verdicts in the audit log because resubmission replaces the first list.
+async function verifyDeckSubmissions(deckId) {
+  const submissions = await convexInlineQuery(`
+    const rows = await ctx.db.query("tournamentAuditEvents")
+      .withIndex("by_tournamentId", q => q.eq("tournamentId", ${JSON.stringify(deckId)}))
+      .filter(q => q.eq(q.field("event.type"), "decklist_submitted"))
+      .take(3);
+    return rows.map(({ actorRole, event }) => ({
+      actorRole, ...event.verdict, isUpdate: event.isUpdate,
+      main: event.maindeckCardCount, side: event.sideboardCardCount,
+    }));`);
+  assert.equal(
+    submissions.length,
+    2,
+    "22-deck expected exactly two submissions",
+  );
+  for (const [index, { dataVersion, ...submission }] of submissions.entries()) {
+    assert.deepEqual(submission, {
+      actorRole: "player",
+      revision: index + 1,
+      format: "standard",
+      enforceDecklistLegality: true,
+      status: "legal",
+      isUpdate: index === 1,
+      main: 60,
+      side: index === 0 ? 1 : 0,
+    });
+    assert.match(dataVersion, /^scryfall-/);
+  }
+  console.log(
+    "22-deck: both Standard revisions passed automatic legality checks with enforcement on.",
+  );
 }
 
 // --- Main ------------------------------------------------------------------
@@ -684,7 +721,7 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const env = await seed(player);
+  const { env, deckId } = await seed(player);
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,
@@ -756,6 +793,13 @@ async function main() {
     });
   });
   ticketServer.close();
+  if (
+    exitCode === 0 &&
+    (flows.includes(flowsDir) ||
+      flows.includes(path.join(flowsDir, "22-deck.yaml")))
+  ) {
+    await verifyDeckSubmissions(deckId);
+  }
   process.exit(exitCode);
 }
 

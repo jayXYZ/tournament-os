@@ -37,10 +37,13 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [x] Reset the pre-production database for F4’s required policy and verdict
       fields. Deploy the backend and both clients together for decklists,
       drop confirmation and Overview counts. Verify the attendance index.
-- [ ] Ship the [automatic Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
-      and verify a scheduled refresh on the pilot deployment. A missing or
-      delayed feed must allow submissions for staff review.
-- [ ] Ship the native deck fixture fix and run the device and printer checks in §8.
+- [ ] Verify a scheduled [Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
+      on the pilot deployment. The refresh is deployed (#71). Missing and
+      delayed feeds passed [isolated checks](docs/delivery-status.md#catalog-fallback).
+- [ ] Finish the [device and printer checks](docs/pilot-device-checks.md)
+      in §8. The [iOS simulator](docs/delivery-status.md#ios-and-web) and
+      [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
+      both saved two legal Standard revisions with enforcement on.
 - [x] Rehearse a 17-player event on one identified build. Use Standard to
       exercise automatic legality checks. Include guests, check-in and an override,
       a deck correction, a bye, a draw, a withdrawal, a result correction
@@ -771,8 +774,8 @@ separate concerns. Model them explicitly before adding more boolean settings.
         warnings, separate flagged submissions from missing lists and
         compare saved verdicts with current checks after changes. Audit
         policy changes and staff corrections. Missing lists still allow start.
-  - [ ] Ship [automated card checks](docs/decklist-legality.md) for all six
-        Constructed formats. Send unverified submissions to staff. For
+  - [x] Ship [automated card checks](docs/decklist-legality.md) for all six
+        Constructed formats (#71). Send unverified submissions to staff. For
         Draft and Sealed, check the 40-card minimum and review pools manually.
   - [ ] Apply the tournament's decklist publication policy (F12 and F14).
 
@@ -845,8 +848,15 @@ spreadsheet or reporting handoff.
       VoiceOver, TalkBack, keyboard and safe areas.
   - [x] Add Maestro flows for free registration and deck resubmission
         (`22-deck`) and dropping during held pairings (`23-held-drop`) (#68).
-  - [ ] Verify the [Standard fixture](apps/native/e2e/run.mjs) with
-        `22-deck`. Confirm both saves pass automatic checks with enforcement on.
+  - [x] Verify the [Standard fixture](apps/native/e2e/run.mjs) with
+        `22-deck`. [Both saves passed](docs/delivery-status.md#native-player-rehearsal-2026-12-12)
+        automatic checks with enforcement on in the iOS simulator and
+        [Android emulator](docs/delivery-status.md#android-font-changes-and-maestro).
+  - [x] Compare the registered player workflow with web on the
+        [iOS simulator](docs/delivery-status.md#ios-and-web) and
+        [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13).
+  - [ ] Finish the [physical phone checks](docs/pilot-device-checks.md#player-workflow)
+        with VoiceOver and TalkBack.
 - [ ] Refine the native experience
   - [x] Handle authentication and primary loading states
   - [x] Respect native safe areas
@@ -924,7 +934,12 @@ spreadsheet or reporting handoff.
           round's fixes, PR #51), 2026-11-08, across a full run and reruns of
           the flows the sign-in failure below took
           ([record](docs/delivery-status.md))
-    - [ ] Android emulator run (the recorded machine has no Android SDK)
+    - [x] Run the complete join and scanner matrix on Android. All 23
+          flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
+          across the full run and a camera-permission rerun.
+    - [ ] Investigate the intermittent [Android startup crash](docs/delivery-status.md#android-font-changes-and-maestro)
+          on a fresh install and scanner relaunch. Check a release build
+          on hardware before the pilot.
     - [ ] Diagnose the intermittent sign-in failure: after the dev-only
           ticket link, home sometimes stays on the auth gate's unverified
           state ("We couldn't verify your account"), or signed out under a
