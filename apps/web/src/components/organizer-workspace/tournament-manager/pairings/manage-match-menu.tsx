@@ -1,11 +1,19 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from 'convex/react'
-import { ClipboardPen, MoreHorizontal, TimerReset, Unlink } from 'lucide-react'
+import {
+  ClipboardPen,
+  Flag,
+  MoreHorizontal,
+  RotateCcw,
+  TimerReset,
+  Unlink,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { EnterResultDialog } from './enter-result-dialog'
+import { TableStatusDialog } from './table-status-dialog'
 import { TimeExtensionDialog } from './time-extension-dialog'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
@@ -24,7 +32,7 @@ export function ManageMatchMenu({
   allowDraws,
   canEditPairings,
   canEnterResults,
-  canExtendTime,
+  isPublishedLiveRound,
 }: {
   row: PairingRow
   bestOf: BestOf
@@ -32,11 +40,30 @@ export function ManageMatchMenu({
   canEditPairings: boolean
   canEnterResults: boolean
   /** Whether this is the live, published round the round timer runs for. */
-  canExtendTime: boolean
+  isPublishedLiveRound: boolean
 }) {
   const isBye = row.players.some((player) => player.isBye)
-  const [enteringResult, setEnteringResult] = useState(false)
-  const [extendingTime, setExtendingTime] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [dialog, setDialog] = useState<'result' | 'time' | 'status' | null>(
+    null,
+  )
+  const canChangeStatus =
+    isPublishedLiveRound &&
+    !isBye &&
+    row.players.length === 2 &&
+    row.match.tableNumber !== undefined &&
+    row.match.matchStatus === 'upcoming'
+
+  function closeDialog() {
+    setDialog(null)
+  }
+
+  // The menu item has unmounted by the time its dialog closes.
+  function focusTrigger(event: Event) {
+    event.preventDefault()
+    trigger.current?.focus()
+  }
+
   // Mirrors the backend gate (model/timer.ts setMatchTimeExtension): a bye
   // has no match time, and a finished match has none left to extend — its
   // existing extension can only be removed.
@@ -45,7 +72,7 @@ export function ManageMatchMenu({
     row.match.matchStatus === 'completed' ||
     row.match.matchStatus === 'cancelled'
   const extensionAvailable =
-    canExtendTime && !isBye && (hasExtension || !finished)
+    isPublishedLiveRound && !isBye && (hasExtension || !finished)
   const extensionActionLabel = !hasExtension
     ? 'Add time extension'
     : finished
@@ -54,8 +81,8 @@ export function ManageMatchMenu({
   // If the match stops being extendable while the dialog is open (the round
   // completes, or its result lands and the extension is removed), the dialog
   // closes for good instead of reopening unasked when that changes back.
-  if (extendingTime && !extensionAvailable) {
-    setExtendingTime(false)
+  if (dialog === 'time' && !extensionAvailable) {
+    closeDialog()
   }
   const breakPairing = useMutation(api.tournaments.rounds.breakPairing)
 
@@ -86,6 +113,7 @@ export function ManageMatchMenu({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={trigger}
             type="button"
             variant="outline"
             size="icon"
@@ -98,24 +126,36 @@ export function ManageMatchMenu({
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          className="w-max"
+          onCloseAutoFocus={(event) => {
+            if (dialog) event.preventDefault()
+          }}
+        >
           <DropdownMenuGroup>
             <DropdownMenuItem
               disabled={isBye || !canEnterResults}
-              onSelect={() => setEnteringResult(true)}
+              onSelect={() => setDialog('result')}
             >
               <ClipboardPen />
               Enter result
             </DropdownMenuItem>
-            {canExtendTime ? (
+            {isPublishedLiveRound ? (
               <DropdownMenuItem
                 disabled={!extensionAvailable}
-                onSelect={() => setExtendingTime(true)}
+                onSelect={() => setDialog('time')}
               >
                 <TimerReset />
                 {extensionActionLabel}
               </DropdownMenuItem>
             ) : null}
+            {canChangeStatus && (
+              <DropdownMenuItem onSelect={() => setDialog('status')}>
+                {row.match.tableEmpty ? <RotateCcw /> : <Flag />}
+                {row.match.tableEmpty ? 'Reopen table' : 'Mark table empty'}
+              </DropdownMenuItem>
+            )}
             {canEditPairings ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -130,22 +170,32 @@ export function ManageMatchMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {enteringResult ? (
+      {dialog === 'status' && (
+        <TableStatusDialog
+          row={row}
+          onClose={closeDialog}
+          onCloseAutoFocus={focusTrigger}
+        />
+      )}
+
+      {dialog === 'result' ? (
         <EnterResultDialog
           row={row}
           bestOf={bestOf}
           allowDraws={allowDraws}
-          open={enteringResult}
-          onOpenChange={setEnteringResult}
+          open
+          onOpenChange={closeDialog}
+          onCloseAutoFocus={focusTrigger}
         />
       ) : null}
 
-      {extendingTime ? (
+      {dialog === 'time' ? (
         <TimeExtensionDialog
           row={row}
           finished={finished}
-          open={extendingTime}
-          onOpenChange={setExtendingTime}
+          open
+          onOpenChange={closeDialog}
+          onCloseAutoFocus={focusTrigger}
         />
       ) : null}
     </>
