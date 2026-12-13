@@ -44,9 +44,7 @@ test('organizer happy path: create → publish → register → pair → report 
     await advanceStep(page, 'Hold to publish pairings')
 
     await page.goto(`${managerUrl}/pairings`)
-    await expect(page.getByLabel('Awaiting result')).toHaveCount(
-      MATCHES_PER_ROUND,
-    )
+    await expect(page.getByLabel('Unreported')).toHaveCount(MATCHES_PER_ROUND)
 
     // Enter each result through the real organizer dialog rather than the
     // simulate-results shortcut; distinct scores also exercise the winner

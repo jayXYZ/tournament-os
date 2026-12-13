@@ -6,6 +6,7 @@ import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
+import { TableClock } from './table-details'
 import { PairingsTable } from './pairings-table'
 import { UnpairedPlayersPanel } from './unpaired-players-panel'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -46,13 +47,9 @@ export function PairingsView({
   const canEnterResults =
     board?.tournament.lifecycle === 'in_progress' &&
     selectedRound?.roundStatus === 'in_progress'
-  // Match time extensions ride the round timer, which runs only for the
-  // live round of a live event once its pairings are public
-  // (model/timer.ts). A cancelled event's round still reads in_progress.
-  const canExtendTime =
-    board?.tournament.lifecycle === 'in_progress' &&
-    selectedRound?.roundStatus === 'in_progress' &&
-    selectedRound.pairingsPublishedAt !== undefined
+  // Time extensions and empty table flags both require published pairings.
+  const isPublishedLiveRound =
+    canEnterResults && selectedRound.pairingsPublishedAt !== undefined
   // The phase-type draw rule (model/phases.ts requireValidMatchResult):
   // brackets never end in a draw, so result entry refuses one up front.
   const allowDraws = activePhase?.phaseType !== 'single_elimination'
@@ -94,14 +91,22 @@ export function PairingsView({
               {canEditPairings ? (
                 <UnpairedPlayersPanel roundId={selectedRound._id} />
               ) : null}
-              <PairingsTable
-                roundId={selectedRound._id}
-                bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
-                allowDraws={allowDraws}
-                canEditPairings={canEditPairings}
-                canEnterResults={canEnterResults}
-                canExtendTime={canExtendTime}
-              />
+              <TableClock
+                value={
+                  isPublishedLiveRound
+                    ? (board.tournament.roundTimer ?? null)
+                    : undefined
+                }
+              >
+                <PairingsTable
+                  roundId={selectedRound._id}
+                  bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
+                  allowDraws={allowDraws}
+                  canEditPairings={canEditPairings}
+                  canEnterResults={canEnterResults}
+                  isPublishedLiveRound={isPublishedLiveRound}
+                />
+              </TableClock>
             </>
           )}
         </div>

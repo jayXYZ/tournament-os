@@ -31,7 +31,7 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
   await advanceStep(page, 'Hold to generate pairings')
   await advanceStep(page, 'Hold to publish pairings')
   await page.goto(`${managerUrl}/pairings`)
-  await expect(page.getByLabel('Awaiting result')).toHaveCount(2)
+  await expect(page.getByLabel('Unreported')).toHaveCount(2)
 
   // Capture table 1's player names so the correction can assert on the
   // flipped winner rather than a scoreline both results share.
@@ -111,7 +111,7 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
     page.getByRole('button', { name: 'Manage bye match' }),
   ).toBeVisible()
   // The bye auto-completes, leaving exactly one match to report.
-  await expect(page.getByLabel('Awaiting result')).toHaveCount(1)
+  await expect(page.getByLabel('Unreported')).toHaveCount(1)
 
   await enterResult(page, 0, 2, 1)
   await advanceStep(page, 'Hold to complete round and post standings')

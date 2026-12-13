@@ -11,12 +11,14 @@ export function EnterResultDialog({
   allowDraws,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   row: PairingRow
   bestOf: BestOf
   allowDraws: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const recordMatchResult = useMutation(
     api.tournaments.rounds.recordMatchResult,
@@ -44,6 +46,7 @@ export function EnterResultDialog({
       secondName={displayPlayerName(two.playerName)}
       staff={{ tableNumber: match.tableNumber, saved, revision }}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       save={({ first, second, gameDraws }, note) =>
         recordMatchResult({
           matchId: match._id,

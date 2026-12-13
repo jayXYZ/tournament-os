@@ -766,3 +766,28 @@ including source locations. For Vercel, verify the deployed app's auth and
 data flows in addition to build/start success. Configuration instructions
 live in [environment](environment.md); having those instructions is not a
 record that they were followed.
+
+## F11 table tools, isolated branch checks (2026-12-13)
+
+Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
+`apps/web/src` and `packages/backend/convex` were `2d82bf4443f7` and
+`759094c8c9e1`. The optional match fields require no database reset.
+
+- The in-memory Convex tests verified that seven results at ten tables
+  with one empty table left two active tables and three missing results.
+  The final missing result blocked completion. Reporting, staff entry,
+  drop concessions and simulation cleared the flag. Rewind and cancellation
+  retired it and retained the staff journal. Player, public and print
+  projections were unchanged.
+- An isolated Chromium 151 fixture rendered the web Pairings table,
+  Overview ledger, live status and player timer with synthetic query and
+  mutation data. Light and dark themes passed at 360×800 and 1280×800,
+  with an additional dark check at 320×800. Staff found a table beyond
+  page one, granted, edited and removed time, marked and reopened the
+  table, then entered a result. Search, page and keyboard focus survived
+  dialog closure. The adjusted deadline agreed with the player countdown
+  during pause, restart and an overtime grant. Before the start, staff
+  saw the extension waiting for the round timer.
+- The authenticated browser suite against a shared deployment, physical
+  devices, screen readers and the merged Milestone 2 rehearsal remain open.
+  Verify missed rounds and adjudicated results when F8 and F9 are integrated.
