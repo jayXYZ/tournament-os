@@ -3,10 +3,8 @@
 // need the Maestro runs.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import {
-  standardVersion,
-  standardExpiry,
-} from "@paper-pairings/shared/decklist-legality";
+import { fixtureCatalog } from "../../../packages/shared/src/decklist.fixture";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TournamentScreen from "@/app/tournaments/[code]";
@@ -72,6 +70,7 @@ vi.mock("@paper-pairings/core", async (importOriginal) => ({
   usePlayerTournamentAccess: mocks.access,
   useMyCurrentMatch: mocks.current,
   useMyDecklist: mocks.saved,
+  useCardCatalog: () => fixtureCatalog,
   useLatestStandings: mocks.standings,
   useMyMatchHistory: mocks.history,
   useDropSelf: () => mocks.drop,
@@ -98,7 +97,7 @@ const match = {
 };
 const saved = {
   format: "standard",
-  dataVersion: standardVersion,
+  dataVersion: fixtureCatalog.version,
   enforceDecklistLegality: true,
   check: null,
   registrationId: "reg",
@@ -257,12 +256,13 @@ async function build() {
 }
 
 test("legality refusals preserve the draft across policy and data changes", async () => {
-  mocks.clock.mockReturnValue(standardExpiry - 60000);
-  const current = { ...saved, deadline: standardExpiry + 60000 };
+  const delayed = fixtureCatalog.updatedAt + reviewAfter;
+  mocks.clock.mockReturnValue(delayed - 60000);
+  const current = { ...saved, deadline: delayed + 60000 };
   mocks.saved.mockReturnValue(current);
   await build();
   type("Sideboard card 1 name", "Badgermole Cub");
-  expect(document.body.textContent).toContain("is banned in Standard");
+  expect(document.body.textContent).toContain("is banned in this format");
   mocks.submit.mockRejectedValueOnce(
     new ConvexError({
       code: "DECKLIST_REFUSED",
@@ -272,10 +272,10 @@ test("legality refusals preserve the draft across policy and data changes", asyn
   );
   await tap("Submit decklist");
   expect(document.body.textContent).toContain("Submission blocked");
-  mocks.clock.mockReturnValue(standardExpiry);
+  mocks.clock.mockReturnValue(delayed);
   mocks.saved.mockReturnValue({ ...current, enforceDecklistLegality: false });
   render();
-  expect(document.body.textContent).toContain("Card data has expired");
+  expect(document.body.textContent).toContain("Card updates are delayed");
   expect(document.body.textContent).toContain(
     "submit this list for staff review",
   );

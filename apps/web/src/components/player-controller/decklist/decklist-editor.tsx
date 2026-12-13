@@ -1,7 +1,6 @@
 import {
   checkDecklist,
   issueText,
-  standardVersion,
 } from '@paper-pairings/shared/decklist-legality'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
@@ -16,7 +15,11 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { mutationErrorMessage, savePlayerDecklist } from '@paper-pairings/core'
+import {
+  mutationErrorMessage,
+  savePlayerDecklist,
+  useCardCatalog,
+} from '@paper-pairings/core'
 import { MAX_DECK_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 import { PlayerPageEmpty } from '../player-access-shell'
 import { PasteList } from './paste-list'
@@ -117,6 +120,7 @@ export function DecklistEditor({
   const flashNonce = useRef(0)
 
   const now = useClientClock()
+  const catalog = useCardCatalog()
   const [paste, setPaste] = useState<string | null>(null)
   const [refused, setRefused] = useState<{
     draft: DecklistDraft
@@ -136,9 +140,11 @@ export function DecklistEditor({
   const check =
     !checkingDraft && data.check
       ? data.check
-      : checkDecklist(draft, data, revision + 1, now)
+      : checkDecklist(draft, data, revision + 1, now, catalog)
   const mismatch =
-    data.dataVersion !== standardVersion && (checkingDraft || !data.check)
+    catalog &&
+    data.dataVersion !== catalog.version &&
+    (checkingDraft || !data.check)
   const submissionOpen = staff ? staff.editable : data.submissionOpen
   function loadLatest() {
     const latest = draftFromDecklist(data.decklist, !staff)
@@ -306,7 +312,7 @@ export function DecklistEditor({
           {staff
             ? 'Staff corrections are checked and recorded with a reason.'
             : data.enforceDecklistLegality
-              ? 'Only verified legal lists can be submitted.'
+              ? 'Correct confirmed violations before submitting. Staff will review lists we can’t verify.'
               : 'You can submit illegal or unverified lists for staff review.'}
         </p>
         {mismatch ? (
@@ -415,6 +421,7 @@ export function DecklistEditor({
           </Button>
         ) : (
           <PasteList
+            editorCatalog={catalog}
             text={paste}
             change={setPaste}
             disabled={!submissionOpen || stale || submitting}

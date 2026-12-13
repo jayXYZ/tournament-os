@@ -34,10 +34,6 @@ vi.mock('@/components/player-controller/decklist/decklist-editor', () => ({
   DecklistEditor: () => null,
 }))
 
-const standardWindow = {
-  from: Date.UTC(2026, 11, 12),
-  expires: Date.UTC(2026, 11, 19),
-}
 const tournament = {
   _id: 't1',
   name: 'Standard',
@@ -63,6 +59,7 @@ beforeEach(() => {
     },
   )
   mutate.mockReset()
+  query.mockReset()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -74,14 +71,7 @@ afterEach(() => {
 })
 
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {
-  act(() =>
-    root.render(
-      <TournamentSettingsCard
-        standardWindow={standardWindow}
-        tournament={tournament}
-      />,
-    ),
-  )
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
   const submit = () =>
     act(() => {
       container
@@ -151,16 +141,15 @@ test('same-name entries keep their identity from missing queue to guest exceptio
   })
 })
 
-test('unsupported format shows the blocking policy until staff opts out', async () => {
+test('Limited events explain pool review and allow staff to opt out of the minimum', async () => {
   act(() =>
     root.render(
       <TournamentSettingsCard
-        standardWindow={standardWindow}
         tournament={{ ...tournament, format: 'draft' }}
       />,
     ),
   )
-  expect(container.textContent).toContain('Players cannot submit')
+  expect(container.textContent).toContain('at least 40 maindeck cards')
   act(() =>
     container.querySelector<HTMLButtonElement>('#enforce-legality')!.click(),
   )
@@ -176,85 +165,17 @@ test('unsupported format shows the blocking policy until staff opts out', async 
   })
 })
 
-test('an open review queue refreshes on snapshot replacement and expiry', () => {
-  const from = Date.UTC(2026, 11, 20)
-  vi.useFakeTimers({ now: from })
-  try {
-    paginate.mockReturnValue({
-      results: [],
-      status: 'Exhausted',
-      loadMore: vi.fn(),
-    })
-    const renderWindow = (start: number) =>
-      act(() =>
-        root.render(
-          <FlaggedDecklists
-            tournamentId={tournament._id}
-            inspect={vi.fn()}
-            standardWindow={{ from: start, expires: start + 120000 }}
-          />,
-        ),
-      )
-    renderWindow(from - 180000)
-    expect(paginate.mock.lastCall?.[1].now).toBe(from - 60000)
-    renderWindow(from)
-    expect(paginate.mock.lastCall?.[1].now).toBe(from)
-    act(() => vi.advanceTimersByTime(60001))
-    expect(paginate.mock.lastCall?.[1].now).toBe(from)
-    act(() => vi.advanceTimersByTime(60000))
-    expect(paginate.mock.lastCall?.[1].now).toBe(from + 120000)
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-test('staff see an advance warning if the submission window outlasts coverage', () => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 13) })
-  try {
-    act(() =>
-      root.render(
-        <TournamentSettingsCard
-          standardWindow={standardWindow}
-          tournament={tournament}
-        />,
-      ),
-    )
-    expect(container.textContent).toContain('submission window extends past')
-    act(() =>
-      root.render(
-        <TournamentSettingsCard
-          tournament={tournament}
-          standardWindow={{
-            ...standardWindow,
-            expires: tournament.decklistDeadline!,
-          }}
-        />,
-      ),
-    )
-    expect(container.textContent).not.toContain(
-      'submission window extends past',
-    )
-    vi.setSystemTime(tournament.decklistDeadline!)
-    act(() => window.dispatchEvent(new Event('focus')))
-    expect(container.textContent).toContain('Players cannot submit')
-    act(() =>
-      root.render(
-        <TournamentSettingsCard
-          tournament={tournament}
-          standardWindow={{
-            from: Date.UTC(2026, 11, 21),
-            expires: Date.UTC(2027, 0, 5),
-          }}
-        />,
-      ),
-    )
-    expect(container.textContent).toContain('Only verified Standard')
-    expect(container.textContent).not.toContain(
-      'submission window extends past',
-    )
-  } finally {
-    vi.useRealTimers()
-  }
+test('constructed events allow unverified lists for staff review', () => {
+  query.mockReturnValue({ updatedAt: Date.now(), delayed: true })
+  act(() =>
+    root.render(
+      <TournamentSettingsCard
+        tournament={{ ...tournament, format: 'modern' }}
+      />,
+    ),
+  )
+  expect(container.textContent).toContain('Lists we can’t verify go to staff')
+  expect(container.textContent).toContain('Card updates are delayed')
 })
 
 test('an empty filtered page advances automatically and shows the verdict at save', () => {
@@ -262,11 +183,7 @@ test('an empty filtered page advances automatically and shows the verdict at sav
   const render = () =>
     act(() =>
       root.render(
-        <FlaggedDecklists
-          tournamentId={tournament._id}
-          inspect={vi.fn()}
-          standardWindow={{ from: 0, expires: 1 }}
-        />,
+        <FlaggedDecklists tournamentId={tournament._id} inspect={vi.fn()} />,
       ),
     )
   paginate.mockReturnValue({ results: [], status: 'CanLoadMore', loadMore })

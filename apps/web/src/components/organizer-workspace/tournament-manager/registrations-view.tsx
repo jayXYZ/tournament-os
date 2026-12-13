@@ -377,7 +377,6 @@ export function RegistrationsView({
       ) : null}
       {setup?.tournament.decklistRequired ? (
         <FlaggedDecklists
-          standardWindow={setup.standardWindow}
           tournamentId={setup.tournament._id}
           inspect={setInspecting}
         />

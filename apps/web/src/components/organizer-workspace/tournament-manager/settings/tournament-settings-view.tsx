@@ -48,7 +48,6 @@ export function TournamentSettingsView({
           ) : null}
           <SectionStack>
             <TournamentSettingsCard
-              standardWindow={setup.standardWindow}
               key={setup.tournament._id}
               tournament={setup.tournament}
             />

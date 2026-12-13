@@ -1,3 +1,4 @@
+import type { Catalog } from "@paper-pairings/shared/decklist-coverage";
 import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   savePlayerDecklist,
@@ -17,9 +18,16 @@ export function nativeDecklistActions(
   draft: DecklistSubmission,
   policy: DecklistPolicy & { dataVersion: string },
   now: number,
+  catalog: Catalog | null,
 ) {
   return {
-    preview: checkDecklist(draft, policy, draft.expectedRevision + 1, now),
+    preview: checkDecklist(
+      draft,
+      policy,
+      draft.expectedRevision + 1,
+      now,
+      catalog,
+    ),
     submit: () => savePlayerDecklist(submit, draft),
   };
 }

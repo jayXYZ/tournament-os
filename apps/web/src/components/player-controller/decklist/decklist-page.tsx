@@ -9,7 +9,7 @@ import {
   PlayerPageSkeleton,
 } from '../player-access-shell'
 import { usePlayerTournamentAccess } from '../use-player-tournament-access'
-import { LocalStandardPreview } from './paste-list'
+import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { PlayerTournamentEvent } from '../use-player-tournament-access'
 import { useClientClock } from '@/hooks/use-client-clock'
@@ -47,7 +47,7 @@ export function DecklistPage({ publicCode }: { publicCode: string }) {
               'Only players with a confirmed registration can submit a decklist for this event.',
           }}
         />
-        {access.state !== 'loading' ? <LocalStandardPreview /> : null}
+        {access.state !== 'loading' ? <LocalDeckPreview /> : null}
       </DecklistFrame>
     )
   }

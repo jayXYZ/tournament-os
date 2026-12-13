@@ -1,10 +1,11 @@
-import { coverage, standardVersion } from "./decklist-coverage";
-import manifest from "./standard-manifest.json";
-import { boardCardCount, cardNameKey as key, type Boards } from "./decklist";
+import {
+  constructedFormats,
+  isConstructed,
+  reviewAfter,
+  type Catalog,
+} from "./decklist-coverage";
+import { boardCardCount, cardNameKey, type Boards } from "./decklist";
 import type { TournamentFormat } from "./tournament-creation-utils";
-import snapshot from "./standard-snapshot.json";
-
-export { standardVersion, standardExpiry } from "./decklist-coverage";
 
 export type DecklistPolicy = {
   format: TournamentFormat;
@@ -16,15 +17,17 @@ export type DecklistIssue = {
     | "minimum"
     | "sideboard"
     | "copies"
+    | "restricted"
     | "banned"
     | "ineligible"
     | "unknown"
-    | "unsupported"
-    | "expired"
+    | "pool"
+    | "delayed"
     | "unavailable";
   main: number;
   side: number;
   card?: string;
+  limit?: number;
 };
 export type DecklistCheck = DecklistPolicy & {
   revision: number;
@@ -33,119 +36,116 @@ export type DecklistCheck = DecklistPolicy & {
   issues: DecklistIssue[];
 };
 
-function buildIndex() {
-  if (snapshot.version !== standardVersion) return null;
-  const identities = new Map<string, string>();
-  const banned = new Set(manifest.banned);
-  const unlimited = new Set(manifest.unlimited);
-  const ineligible = new Set(
-    snapshot.ineligible.flatMap((group) => group.split("|").map(key)),
-  );
-  for (const name of [
-    ...snapshot.legal.flatMap((group) => group.split("|")),
-    ...banned,
-    ...unlimited,
-  ]) {
-    identities.set(key(name), name);
-  }
-  for (const [alias, name] of snapshot.aliases) {
-    if (identities.has(key(alias)) && identities.get(key(alias)) !== name)
-      return null;
-    if (identities.get(key(name)) !== name) return null;
-    identities.set(key(alias), name);
-  }
-  return { identities, banned, unlimited, ineligible };
-}
-
-let index: ReturnType<typeof buildIndex> | undefined;
-// Pure, synchronous and identical on both clients and the server. Callers
-// supply canonical boards. The server always supplies its own policy and time.
 export function checkDecklist(
   boards: Boards,
   policy: DecklistPolicy & { dataVersion?: string },
   revision: number,
   now: number,
+  catalog: Catalog | null,
 ): DecklistCheck {
+  const { format, enforceDecklistLegality } = policy;
   const result: DecklistCheck = {
-    format: policy.format,
-    enforceDecklistLegality: policy.enforceDecklistLegality,
+    format,
+    enforceDecklistLegality,
     revision,
-    dataVersion: standardVersion,
+    dataVersion: catalog?.version ?? "unavailable",
     status: "unverified",
     issues: [],
   };
   const { issues } = result;
   const main = boardCardCount(boards.maindeck);
   const side = boardCardCount(boards.sideboard);
-  const gap =
-    policy.dataVersion !== undefined && policy.dataVersion !== standardVersion
-      ? "unavailable"
-      : coverage(policy.format, now);
-  if (gap) {
-    issues.push({ rule: gap, main, side });
+  const minimum = isConstructed(format) ? 60 : 40;
+  if (main < minimum)
+    issues.push({ rule: "minimum", main, side, limit: minimum });
+  if (!isConstructed(format)) {
+    if (issues.length) result.status = "illegal";
+    issues.push({ rule: "pool", main, side });
     return result;
   }
-  if (index === undefined) index = buildIndex();
-  if (!index) {
+  if (side > 15) issues.push({ rule: "sideboard", main, side });
+  const sizeViolation = issues.length > 0;
+  if (sizeViolation) result.status = "illegal";
+  if (
+    !catalog ||
+    (policy.dataVersion !== undefined && policy.dataVersion !== catalog.version)
+  ) {
     issues.push({ rule: "unavailable", main, side });
     return result;
   }
-  if (main < 60) issues.push({ rule: "minimum", main, side });
-  if (side > 15) issues.push({ rule: "sideboard", main, side });
+  const position = constructedFormats.indexOf(format);
   const counts = new Map<
     string,
-    { card: string; main: number; side: number }
+    {
+      card: string;
+      main: number;
+      side: number;
+      status?: string;
+      limit?: number;
+    }
   >();
   for (const board of ["maindeck", "sideboard"] as const) {
     for (const { name, quantity } of boards[board]) {
-      const card = index.identities.get(key(name)) ?? name;
-      const count = counts.get(key(card)) ?? { card, main: 0, side: 0 };
+      const row = catalog.cards.get(cardNameKey(name));
+      const card = row?.[3] ?? row?.[0] ?? name;
+      const id = cardNameKey(card);
+      const count = counts.get(id) ?? {
+        card,
+        main: 0,
+        side: 0,
+        status: row?.[1][position],
+        limit: row?.[2],
+      };
       count[board === "maindeck" ? "main" : "side"] += quantity;
-      counts.set(key(card), count);
+      counts.set(id, count);
     }
   }
-  for (const [id, count] of counts) {
-    if (!index.identities.has(id)) {
-      issues.push({
-        ...count,
-        rule: index.ineligible.has(id) ? "ineligible" : "unknown",
-      });
-    } else if (index.banned.has(count.card)) {
-      issues.push({ ...count, rule: "banned" });
-    } else if (
-      !index.unlimited.has(count.card) &&
-      count.main + count.side > 4
-    ) {
-      issues.push({ ...count, rule: "copies" });
-    }
+  for (const { status, limit, ...count } of counts.values()) {
+    const total = count.main + count.side;
+    if (status === "B") issues.push({ ...count, rule: "banned" });
+    else if (status === "N") issues.push({ ...count, rule: "ineligible" });
+    else if (status === "R" && total > 1)
+      issues.push({ ...count, rule: "restricted" });
+    else if (!status || limit === undefined || limit < 0)
+      issues.push({ ...count, rule: "unknown" });
+    else if (limit > 0 && total > limit)
+      issues.push({ ...count, rule: "copies", limit });
   }
-  // An unknown card cannot undo a proven violation on either board.
   if (!issues.length) result.status = "legal";
+  else if (
+    !sizeViolation &&
+    (catalog.delayed ||
+      now < catalog.updatedAt ||
+      now - catalog.updatedAt >= reviewAfter)
+  )
+    issues.unshift({ rule: "delayed", main, side });
   else if (issues.some((issue) => issue.rule !== "unknown"))
     result.status = "illegal";
   return result;
 }
 
-export function issueText({ rule, card, main, side }: DecklistIssue) {
+export function issueText({ rule, card, main, side, limit }: DecklistIssue) {
   const copies = `${card} (${main} main, ${side} side)`;
   switch (rule) {
     case "minimum":
-      return `Maindeck has ${main} cards. Add ${60 - main} to reach 60.`;
+      return `Maindeck has ${main} cards. Add ${(limit ?? 60) - main} to reach ${limit ?? 60}.`;
     case "sideboard":
       return `Sideboard has ${side} cards. Remove ${side - 15} to reach 15.`;
     case "copies":
-      return `${copies} exceeds four copies across both boards.`;
+      return `${copies} exceeds the limit of ${limit} across both boards.`;
+    case "restricted":
+      return `${copies} is restricted to one copy across both boards.`;
     case "banned":
-      return `${copies} is banned in Standard.`;
+      return `${copies} is banned in this format.`;
     case "ineligible":
-      return `${copies} is outside Standard.`;
+      return `${copies} is outside this format.`;
     case "unknown":
-      return `Could not verify ${copies}. Check the English card name or contact staff.`;
-    case "unsupported":
-      return "Automatic checks cover Standard only. Contact staff for manual review.";
-    case "expired":
-      return "Card data has expired. Retry after the next update or contact staff.";
+      return `Could not verify ${copies}. Check the English card name.`;
+    case "pool":
+      return "Staff must verify the cards against your Limited pool.";
+    case "delayed":
+      return "Card updates are delayed. Staff will review these warnings.";
     case "unavailable":
-      return "Card data is unavailable. Retry later or contact staff.";
+      return "Card data is unavailable. The server will check your submission or send it for staff review.";
   }
 }

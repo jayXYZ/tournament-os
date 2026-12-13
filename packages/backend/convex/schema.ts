@@ -66,6 +66,22 @@ const decklistContents = {
 };
 
 export default defineSchema({
+  // One active release. Its bounded name buckets change in the same transaction.
+  cardPreviews: defineTable({ contentHash: v.string(), gzip: v.bytes() }),
+  cardReleases: defineTable({
+    // Absent until the first compressed publication on an existing deployment.
+    contentHash: v.optional(v.string()),
+    delayed: v.optional(v.boolean()),
+    version: v.string(),
+    updatedAt: v.number(),
+    source: v.string(),
+    counts: v.array(v.number()),
+  }),
+  cardBuckets: defineTable({ number: v.number(), contents: v.string() }).index(
+    "by_number",
+    ["number"],
+  ),
+
   users: defineTable({
     tokenIdentifier: v.string(),
     // Human-facing, URL-safe player identifier so profile URLs never expose the

@@ -9,11 +9,14 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as cardCatalog from "../cardCatalog.js";
+import type * as catalogRefresh from "../catalogRefresh.js";
 import type * as conventions_auditLog from "../conventions/auditLog.js";
 import type * as conventions_events from "../conventions/events.js";
 import type * as conventions_lifecycle from "../conventions/lifecycle.js";
 import type * as conventions_registrations from "../conventions/registrations.js";
 import type * as conventions_ticketTypes from "../conventions/ticketTypes.js";
+import type * as crons from "../crons.js";
 import type * as devSeed from "../devSeed.js";
 import type * as http from "../http.js";
 import type * as maintenance from "../maintenance.js";
@@ -50,6 +53,7 @@ import type * as model_random from "../model/random.js";
 import type * as model_registrations from "../model/registrations.js";
 import type * as model_roster from "../model/roster.js";
 import type * as model_roundPrint from "../model/roundPrint.js";
+import type * as model_scryfall from "../model/scryfall.js";
 import type * as model_singleElimination from "../model/singleElimination.js";
 import type * as model_standings from "../model/standings.js";
 import type * as model_stripeAccounts from "../model/stripeAccounts.js";
@@ -93,11 +97,14 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  cardCatalog: typeof cardCatalog;
+  catalogRefresh: typeof catalogRefresh;
   "conventions/auditLog": typeof conventions_auditLog;
   "conventions/events": typeof conventions_events;
   "conventions/lifecycle": typeof conventions_lifecycle;
   "conventions/registrations": typeof conventions_registrations;
   "conventions/ticketTypes": typeof conventions_ticketTypes;
+  crons: typeof crons;
   devSeed: typeof devSeed;
   http: typeof http;
   maintenance: typeof maintenance;
@@ -134,6 +141,7 @@ declare const fullApi: ApiFromModules<{
   "model/registrations": typeof model_registrations;
   "model/roster": typeof model_roster;
   "model/roundPrint": typeof model_roundPrint;
+  "model/scryfall": typeof model_scryfall;
   "model/singleElimination": typeof model_singleElimination;
   "model/standings": typeof model_standings;
   "model/stripeAccounts": typeof model_stripeAccounts;

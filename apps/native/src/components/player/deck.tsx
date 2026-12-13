@@ -5,6 +5,7 @@ import {
   editCard,
   reviewBoard,
   useMyDecklist,
+  useCardCatalog,
   useSubmitMyDecklist,
   type Board,
   type DeckEntry,
@@ -18,6 +19,7 @@ import { useState } from "react";
 import { Keyboard, ScrollView, Text, TextInput, View } from "react-native";
 
 import { issueText } from "@paper-pairings/shared/decklist-legality";
+import { nativePreview } from "@/lib/card-preview";
 import { nativeDecklistActions } from "@/lib/decklist";
 import { useClientClock } from "@/lib/client-clock";
 import { palette } from "@/lib/palette";
@@ -171,6 +173,9 @@ function SavedDeck({ saved }: { saved: PlayerDeck }) {
   if (!list) return <Text style={ui.muted}>No decklist submitted yet.</Text>;
   return (
     <>
+      {saved.check?.status === "unverified" && (
+        <Text style={ui.text}>Saved for staff review.</Text>
+      )}
       {list.corrected && (
         <Text style={ui.text}>Staff corrected this list.</Text>
       )}
@@ -214,6 +219,7 @@ function EditDeck({
   update: Update;
   open: boolean;
 }) {
+  const catalog = useCardCatalog(true, nativePreview);
   const { draft, error } = editor;
   const [discarding, setDiscarding] = useState(false);
   const busy = !!editor.saving;
@@ -286,6 +292,7 @@ function EditDeck({
           },
           saved,
           now,
+          catalog,
         )
       : null;
 
@@ -338,8 +345,9 @@ function EditDeck({
         {actions && actions.preview.status !== "legal" && (
           <View style={ui.stack}>
             <Text style={ui.text}>
-              {saved.enforceDecklistLegality
-                ? "Only verified, legal lists can be submitted."
+              {saved.enforceDecklistLegality &&
+              actions.preview.status === "illegal"
+                ? "Correct these violations before submitting."
                 : "You can submit this list for staff review."}
             </Text>
             {actions.preview.issues.map((item, index) => (

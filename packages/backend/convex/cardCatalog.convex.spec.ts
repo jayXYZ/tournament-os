@@ -1,0 +1,210 @@
+import { createHash } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  constructedFormats,
+  readCatalog,
+} from "@paper-pairings/shared/decklist-coverage";
+import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
+import { parseDecklist } from "@paper-pairings/shared/decklist";
+import { api, internal } from "./_generated/api";
+import { createConvexTest } from "./specHelpers.runtime";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const source =
+  "https://data.scryfall.io/default-cards/default-cards-20261212220627.jsonl.gz";
+const legalities = Object.fromEntries(
+  constructedFormats.map((format) => [format, "legal"]),
+);
+function card(name: string, overrides: Record<string, unknown> = {}) {
+  return JSON.stringify({
+    name,
+    oracle_id: name,
+    layout: "normal",
+    games: ["paper"],
+    lang: "en",
+    legalities,
+    ...overrides,
+  });
+}
+function archive() {
+  return gzipSync(
+    [
+      ...Array.from({ length: 1000 }, (_, i) => card("Test " + i)),
+      card("Island", { type_line: "Basic Land — Island" }),
+      card("Nine", {
+        oracle_text: "A deck can have up to nine cards named Nine.",
+      }),
+      card("Hélice", { games: ["mtgo"], flavor_name: "Alternate" }),
+      card("Hélice", { legalities }),
+      card("New (Name)"),
+      card("Conflicting"),
+      card("Conflicting", {
+        oracle_text: "A deck can have any number of cards named Conflicting.",
+      }),
+      card("Prize", {
+        legalities: {
+          ...legalities,
+          standard: "banned",
+          vintage: "restricted",
+        },
+      }),
+      card("Digital", { games: ["arena"] }),
+      card("Token", { layout: "token" }),
+      card("Combined", {
+        layout: "meld",
+        all_parts: [{ name: "Combined", component: "meld_result" }],
+      }),
+    ].join("\n"),
+  );
+}
+
+test("scheduled refresh streams JSONL, skips unchanged data and recovers from a broken download", async () => {
+  const t = createConvexTest(true);
+  const bytes = archive();
+  const updatedAt = Date.now() - 60000;
+  const metadata = (at: number, size = bytes.length) =>
+    Response.json({
+      type: "default_cards",
+      updated_at: new Date(at).toISOString(),
+      jsonl_download_uri: source,
+      compressed_size: size,
+    });
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(metadata(updatedAt))
+    .mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
+  vi.stubGlobal("fetch", fetchMock);
+  const refresh = () => t.action(internal.catalogRefresh.refresh, {});
+  const version = await refresh();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const latest = () => t.query(api.cardCatalog.latest, {});
+  const release = (await latest())!;
+  const preview = () =>
+    t.query(api.cardCatalog.preview, { contentHash: release.contentHash! });
+  const gzip = (await preview())!;
+  const json = gunzipSync(new Uint8Array(gzip)).toString();
+  expect(createHash("sha256").update(json).digest("hex")).toBe(
+    release.contentHash,
+  );
+  const names = JSON.parse(json).map(([name]: string[]) => name);
+  expect(names).toEqual([...names].sort());
+  const parts = [json];
+  const catalog = readCatalog({ ...release, parts });
+  expect(catalog.version).toBe(version);
+  expect(catalog.cards.has("digital")).toBe(false);
+  expect(catalog.cards.has("token")).toBe(false);
+  expect(catalog.cards.get("combined")?.[1]).toBe("NNNNNN");
+  expect(catalog.cards.get("nine")?.[2]).toBe(9);
+  expect(catalog.cards.get("conflicting")?.[2]).toBe(-1);
+  expect(catalog.cards.get("alternate")?.[3]).toBe("Hélice");
+  expect(catalog.cards.get("helice")?.[3]).toBe("Hélice");
+  expect(parseDecklist("1 New (Name)", catalog.cards).errors).toEqual([]);
+  const boards = parseDecklist("60 Island\n1 Prize");
+  const check = (data: typeof catalog) =>
+    checkDecklist(
+      boards,
+      { format: "standard", enforceDecklistLegality: true },
+      1,
+      Date.now(),
+      data,
+    );
+  expect(check(catalog).status).toBe("illegal");
+  fetchMock.mockResolvedValueOnce(metadata(updatedAt));
+  expect(await refresh()).toBe(version);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  // The metadata length matches, but gzip is missing its trailer.
+  const broken = new Uint8Array(bytes.subarray(0, -4));
+  fetchMock
+    .mockResolvedValueOnce(metadata(updatedAt + 1000, broken.length))
+    .mockResolvedValueOnce(new Response(broken));
+  await expect(refresh()).rejects.toThrow();
+  const stale = await latest();
+  expect(await preview()).toEqual(gzip);
+  expect(stale).toEqual({ ...release, delayed: true });
+  expect(check(readCatalog({ ...stale!, parts })).status).toBe("unverified");
+  // A new archive with different prices and order still has identical gameplay.
+  const reordered = gzipSync(
+    gunzipSync(bytes)
+      .toString()
+      .split("\n")
+      .reverse()
+      .map((line) =>
+        JSON.stringify({ ...JSON.parse(line), prices: { usd: "2.00" } }),
+      )
+      .join("\n"),
+  );
+  fetchMock
+    .mockResolvedValueOnce(metadata(updatedAt + 1000, reordered.length))
+    .mockResolvedValueOnce(new Response(new Uint8Array(reordered)));
+  expect(await refresh()).not.toBe(version);
+  const fresh = (await latest())!;
+  expect(fresh.contentHash).toBe(release.contentHash);
+  expect(await preview()).toEqual(gzip);
+  expect(check(readCatalog({ ...fresh, parts })).status).toBe("illegal");
+
+  // Compare independent publications as well. Reusing the previous
+  // document above would hide nondeterministic gzip headers.
+  const other = createConvexTest(true);
+  fetchMock
+    .mockResolvedValueOnce(metadata(updatedAt + 1000, reordered.length))
+    .mockResolvedValueOnce(new Response(new Uint8Array(reordered)));
+  await other.action(internal.catalogRefresh.refresh, {});
+  const repeated = await other.query(api.cardCatalog.preview, {
+    contentHash: release.contentHash!,
+  });
+  expect(new Uint8Array(repeated!)).toEqual(new Uint8Array(gzip));
+
+  const changed = gzipSync(
+    gunzipSync(bytes).toString().replace('"banned"', '"legal"'),
+  );
+  fetchMock
+    .mockResolvedValueOnce(metadata(updatedAt + 2000, changed.length))
+    .mockResolvedValueOnce(new Response(new Uint8Array(changed)));
+  await refresh();
+  expect((await latest())!.contentHash).not.toBe(release.contentHash);
+  expect(await preview()).toBeNull();
+});
+
+test("an existing release without a preview can be initialized at the same timestamp", async () => {
+  const t = createConvexTest(true);
+  const updatedAt = Date.now() - 1000;
+  await t.run((ctx) =>
+    ctx.db.insert("cardReleases", {
+      version: "previous",
+      updatedAt,
+      source,
+      counts: constructedFormats.map(() => 1000),
+    }),
+  );
+  const bytes = archive();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          type: "default_cards",
+          updated_at: new Date(updatedAt).toISOString(),
+          jsonl_download_uri: source,
+          compressed_size: bytes.length,
+        }),
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array(bytes))),
+  );
+  await t.action(internal.catalogRefresh.refresh, {});
+  const release = (await t.query(api.cardCatalog.latest, {}))!;
+  expect(release.updatedAt).toBe(updatedAt);
+  // A concurrent failed bootstrap only saw the archive version.
+  await t.mutation(internal.cardCatalog.setDelayed, {
+    version: release.version,
+    delayed: true,
+  });
+  expect((await t.query(api.cardCatalog.latest, {}))?.delayed).toBeUndefined();
+  expect(
+    await t.query(api.cardCatalog.preview, {
+      contentHash: release.contentHash!,
+    }),
+  ).toBeInstanceOf(ArrayBuffer);
+});

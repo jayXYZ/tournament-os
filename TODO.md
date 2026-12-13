@@ -37,9 +37,10 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [x] Reset the pre-production database for F4’s required policy and verdict
       fields. Deploy the backend and both clients together for decklists,
       drop confirmation and Overview counts. Verify the attendance index.
-- [ ] Refresh the [Standard data release](docs/decklist-legality.md#refresh-and-fallback)
-      before it expires on **2026-12-19 at 10:06 UTC** or an earlier rules change.
-- [ ] Fix the native deck fixture and run the device and printer checks in §8.
+- [ ] Ship the [automatic Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
+      and verify a scheduled refresh on the pilot deployment. A missing or
+      delayed feed must allow submissions for staff review.
+- [ ] Ship the native deck fixture fix and run the device and printer checks in §8.
 - [x] Rehearse a 17-player event on one identified build. Use Standard to
       exercise automatic legality checks. Include guests, check-in and an override,
       a deck correction, a bye, a draw, a withdrawal, a result correction
@@ -765,14 +766,14 @@ separate concerns. Model them explicitly before adding more boolean settings.
         source text only when it matches the submitted boards (#70).
   - [x] Enforce legality by default on web, native and direct player saves.
         The server checks each revision against the current policy and
-        [dated Standard data](docs/decklist-legality.md). Enforcement blocks
-        illegal and unverified lists. Unsupported formats and expired data
-        produce an unverified verdict (#70).
+        records the verdict at acceptance (#70).
   - [x] Let all three roles switch to manual review before play. Show
         warnings, separate flagged submissions from missing lists and
         compare saved verdicts with current checks after changes. Audit
         policy changes and staff corrections. Missing lists still allow start.
-  - [ ] Extend automated checks beyond Standard with tested rules and data.
+  - [ ] Ship [automated card checks](docs/decklist-legality.md) for all six
+        Constructed formats. Send unverified submissions to staff. For
+        Draft and Sealed, check the 40-card minimum and review pools manually.
   - [ ] Apply the tournament's decklist publication policy (F12 and F14).
 
 ## 7. Domain events and communications
@@ -839,14 +840,13 @@ spreadsheet or reporting handoff.
         before replacing them.
 - [ ] Run the [registered player rehearsal](apps/native/README.md#registered-player-rehearsal)
       on iOS and Android. Compare web and native standings, history, held
-      drops and draw entry. Check drafts through policy changes, expired
-      data, corrections, deadlines and reconnect. Verify focus, large text,
+      drops and draw entry. Check drafts through policy changes, delayed
+      updates, corrections, deadlines and reconnect. Verify focus, large text,
       VoiceOver, TalkBack, keyboard and safe areas.
   - [x] Add Maestro flows for free registration and deck resubmission
         (`22-deck`) and dropping during held pairings (`23-held-drop`) (#68).
-  - [ ] Fix the [deck fixture](apps/native/e2e/run.mjs) before running
-        `22-deck`. It seeds Modern with enforcement on, so F4 blocks the
-        expected save. Use Standard with current data for the success case.
+  - [ ] Verify the [Standard fixture](apps/native/e2e/run.mjs) with
+        `22-deck`. Confirm both saves pass automatic checks with enforcement on.
 - [ ] Refine the native experience
   - [x] Handle authentication and primary loading states
   - [x] Respect native safe areas

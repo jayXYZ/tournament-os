@@ -5,10 +5,9 @@ import {
   parseDecklist,
   MAX_RAW_TEXT_LENGTH,
 } from "@paper-pairings/shared/decklist";
-import {
-  checkDecklist,
-  standardVersion,
-} from "@paper-pairings/shared/decklist-legality";
+import { isConstructed } from "@paper-pairings/shared/decklist-coverage";
+import { checkDecklist } from "@paper-pairings/shared/decklist-legality";
+import { catalogFor } from "../cardCatalog";
 import type { PaginationOptions } from "convex/server";
 import { requirePageSize } from "./pagination";
 import { MAX_DECK_NAME_LENGTH } from "@paper-pairings/shared/decklist-limits";
@@ -123,21 +122,29 @@ export async function getDecklist(
   now: number,
 ) {
   const list = await decklistForRegistration(ctx, registration._id);
-  return decklistView(tournament, registration, now, list);
+  return decklistView(ctx, tournament, registration, now, list);
 }
 
-function decklistView(
+async function decklistView(
+  ctx: QueryCtx,
   tournament: Tournament,
   registration: Registration,
   now: number,
   list: Doc<"tournamentDecklists"> | null,
 ) {
+  // Limited checks use the board size and pool review only.
+  const catalog = await catalogFor(
+    ctx,
+    list && isConstructed(tournament.format) ? [list] : [],
+  );
   return {
     registrationId: registration._id,
     format: tournament.format,
     enforceDecklistLegality: tournament.enforceDecklistLegality,
-    dataVersion: standardVersion,
-    check: list && checkDecklist(list, tournament, list.verdict.revision, now),
+    dataVersion: catalog?.version ?? "unavailable",
+    check:
+      list &&
+      checkDecklist(list, tournament, list.verdict.revision, now, catalog),
     decklist: list && {
       ...project(submittedDecklist, list),
       ...projectedBoards(list),
@@ -169,7 +176,7 @@ export async function inspectDecklist(
 ) {
   const participant = await requireParticipant(ctx, registration.participantId);
   const list = await decklistForRegistration(ctx, registration._id);
-  const view = decklistView(tournament, registration, now, list);
+  const view = await decklistView(ctx, tournament, registration, now, list);
   const original = view.decklist?.corrected
     ? await originalForRegistration(ctx, registration._id)
     : null;
@@ -216,6 +223,9 @@ export async function reviewDecklists(
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
     .paginate(paginationOpts);
+  const catalog = isConstructed(tournament.format)
+    ? await catalogFor(ctx, result.page)
+    : null;
   const page = [];
   for (const list of result.page) {
     const { status } = checkDecklist(
@@ -223,6 +233,7 @@ export async function reviewDecklists(
       tournament,
       list.verdict.revision,
       now,
+      catalog,
     );
     if (status === "legal") continue;
     const registration = await ctx.db.get(list.registrationId);
@@ -346,8 +357,9 @@ export async function submitDecklist(
     throw userError("Decklist text is too long");
   }
 
+  const catalog = await catalogFor(ctx, [{ maindeck, sideboard }]);
   if (args.rawText !== undefined) {
-    const parsed = parseDecklist(args.rawText);
+    const parsed = parseDecklist(args.rawText, catalog?.cards);
     if (parsed.errors.length || !boardsEqual(parsed, { maindeck, sideboard }))
       throw userError(
         "Pasted text does not match the submitted cards. Preview it again.",
@@ -358,12 +370,13 @@ export async function submitDecklist(
     tournament,
     args.expectedRevision + 1,
     Date.now(),
+    catalog,
   );
   const verdict = project(decklistVerdict, check);
   if (
     !correction &&
     tournament.enforceDecklistLegality &&
-    check.status !== "legal"
+    check.status === "illegal"
   ) {
     // No card names or source text in errors, which may be logged by clients.
     throw new ConvexError({

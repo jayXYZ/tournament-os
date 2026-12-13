@@ -1,9 +1,12 @@
+import { useCardCatalog } from '@paper-pairings/core'
+import { constructedFormats } from '@paper-pairings/shared/decklist-coverage'
 import { useId, useState } from 'react'
 import {
   checkDecklist,
   issueText,
 } from '@paper-pairings/shared/decklist-legality'
 import { boardCardCount, parseDecklist } from '@paper-pairings/shared/decklist'
+import type { ConstructedFormat } from '@paper-pairings/shared/decklist-coverage'
 import type { Boards } from '@paper-pairings/shared/decklist'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { Button } from '@/components/ui/button'
@@ -12,32 +15,57 @@ import { Textarea } from '@/components/ui/textarea'
 
 export function PasteList({
   text,
+  editorCatalog,
   change,
   replace,
   disabled,
   hasCards,
 }: {
   text: string
+  editorCatalog?: ReturnType<typeof useCardCatalog>
   change: (text: string | null) => void
   replace?: (boards: Boards) => void
   disabled: boolean
   hasCards: boolean
 }) {
   const id = useId()
-  const preview = parseDecklist(text)
+  const freeCatalog = useCardCatalog(!replace)
+  const catalog = replace ? (editorCatalog ?? null) : freeCatalog
+  const [format, setFormat] = useState<ConstructedFormat>('standard')
+  const preview = parseDecklist(text, catalog?.cards)
   const errors = preview.errors
   const now = useClientClock()
   const check =
     !replace && !errors.length && text.trim()
       ? checkDecklist(
           preview,
-          { format: 'standard', enforceDecklistLegality: false },
+          { format, enforceDecklistLegality: false },
           0,
           now,
+          catalog,
         )
       : null
   return (
     <section className="grid min-w-0 gap-3 rounded-lg border p-3 text-sm">
+      {!replace && (
+        <Field>
+          <FieldLabel htmlFor={id + '-format'}>Format</FieldLabel>
+          <select
+            id={id + '-format'}
+            className="rounded-md border p-2 capitalize"
+            value={format}
+            onChange={(event) =>
+              setFormat(event.target.value as ConstructedFormat)
+            }
+          >
+            {constructedFormats.map((name) => (
+              <option key={name} value={name}>
+                {name[0].toUpperCase() + name.slice(1)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field>
         <FieldLabel htmlFor={id}>Paste list</FieldLabel>
         <p className="text-muted-foreground">
@@ -94,7 +122,7 @@ export function PasteList({
       </div>
       {check ? (
         <div role="status" className="wrap-anywhere">
-          Standard · {check.status}
+          <span className="capitalize">{format}</span> · {check.status}
           {check.issues.map((issue, i) => (
             <p key={i}>{issueText(issue)}</p>
           ))}
@@ -136,13 +164,13 @@ export function PasteList({
 
 // Anyone can check a list locally, including before registering for a paid
 // event. No tournament data, player subscription or save action here.
-export function LocalStandardPreview() {
+export function LocalDeckPreview() {
   const [text, setText] = useState<string | null>(null)
   return (
     <div className="mt-4 grid gap-2">
       {text === null ? (
         <Button variant="outline" onClick={() => setText('')}>
-          Check a Standard list for free
+          Check a decklist for free
         </Button>
       ) : (
         <>

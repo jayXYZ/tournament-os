@@ -12,6 +12,8 @@
     "dev:frontend": "pnpm --filter @paper-pairings/web dev",
     "dev:backend": "pnpm --filter @paper-pairings/backend dev",
     "dev:native": "pnpm --filter @paper-pairings/native start",
+    "cards:refresh": "pnpm --filter @paper-pairings/backend exec convex run catalogRefresh:refresh",
+    "cards:status": "pnpm --filter @paper-pairings/backend exec convex run cardCatalog:latest",
     "db:wipe": "pnpm --filter @paper-pairings/backend exec convex run maintenance:wipeAll",
     "build": "pnpm run build:web && pnpm run build:native",
     "build:web": "pnpm --filter @paper-pairings/web build",

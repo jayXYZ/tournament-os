@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName } from "convex/server";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 
@@ -27,6 +28,7 @@ import {
   useMyBadge,
   useMyBadgeRefundFlag,
   useMyDecklist,
+  useStaffDecklist,
   useMyRefundFlag,
   useMyRegistration,
   useMyTournaments,
@@ -279,12 +281,40 @@ describe("identity query hooks", () => {
     });
   });
 
+  it.each(["player", "staff"])(
+    "keeps %s query arguments stable through the deadline and rechecks at nine days",
+    (role) => {
+      mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+      const updatedAt = 60000;
+      const deadline = updatedAt + 120000;
+      const read = (clock: number) => {
+        mocks.useQuery
+          .mockReturnValueOnce({ updatedAt })
+          .mockReturnValueOnce({ submissionOpen: true, deadline });
+        return role === "player"
+          ? useMyDecklist(tournamentId, clock)
+          : useStaffDecklist("r1" as Id<"tournamentRegistrations">, clock);
+      };
+      expect(read(deadline - 60000)?.submissionOpen).toBe(true);
+      const subscription = lastQueryCall();
+      expect(read(deadline)?.submissionOpen).toBe(false);
+      expect(lastQueryCall()).toEqual(subscription);
+      read(updatedAt + reviewAfter - 1);
+      expect(lastQueryCall()).toEqual(subscription);
+      read(updatedAt + reviewAfter);
+      expect(lastQueryCall().args).toMatchObject({
+        now: updatedAt + reviewAfter,
+      });
+    },
+  );
+
   it("useMyDecklist subscribes once ready with a tournament id", () => {
     mocks.useConvexAuth.mockReturnValue(authStates.bothReady);
+    mocks.useQuery.mockReturnValueOnce({ updatedAt: 100 });
     useMyDecklist(tournamentId, 123);
     expect(lastQueryCall()).toEqual({
       name: "tournaments/decklists:getMyDecklist",
-      args: { tournamentId, now: 123 },
+      args: { tournamentId, now: 100 },
     });
   });
 

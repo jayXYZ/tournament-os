@@ -5,14 +5,9 @@ import {
   normalizeBoard,
   parseDecklist,
 } from "./decklist";
-import {
-  checkDecklist,
-  standardExpiry,
-  standardVersion,
-} from "./decklist-legality";
-import snapshot from "./standard-manifest.json";
-import index from "./standard-snapshot.json";
-
+import { checkDecklist } from "./decklist-legality";
+import { fixtureCatalog as catalog } from "./decklist.fixture";
+import { reviewAfter } from "./decklist-coverage";
 const card = (name: string, quantity = 1) => ({ name, quantity });
 test.each(["\n", "\r", "\r\n"])(
   "paste uses the structured limits and normalization with %j",
@@ -80,17 +75,27 @@ test("reports malformed, ambiguous and oversized lines instead of dropping input
     parseDecklist(" ".repeat(MAX_RAW_TEXT_LENGTH + 1)).errors,
   ).toHaveLength(1);
 });
-const at = Date.parse("2026-12-13T00:00Z");
+const at = catalog.updatedAt;
 const policy = { format: "standard" as const, enforceDecklistLegality: true };
 function check(
   maindeck = [card("Island", 60)],
   sideboard: typeof maindeck = [],
   now = at,
 ) {
-  return checkDecklist({ maindeck, sideboard }, policy, 1, now);
+  return checkDecklist({ maindeck, sideboard }, policy, 1, now, catalog);
 }
 test("December 12 release pins the Standard eligibility, ban and exception fixtures", () => {
-  expect(standardVersion).toBe("standard-20261212100624-v1");
+  const standardRows = [...catalog.cards.values()].filter((row) => !row[3]);
+  const snapshot = {
+    unlimited: standardRows
+      .filter((row) => row[1][0] === "L" && row[2] === 0)
+      .map((row) => row[0])
+      .sort(),
+    banned: standardRows
+      .filter((row) => row[1][0] === "B")
+      .map((row) => row[0])
+      .sort(),
+  };
   for (const name of snapshot.unlimited)
     expect(check([card(name, 60)]).status).toBe("legal");
   expect(snapshot.unlimited).toEqual([
@@ -162,30 +167,76 @@ test.each([
     { rule: "copies", main: 4, side: 1 },
   ]);
 });
-test("unknown names, missing coverage, future and expired snapshots cannot pass", () => {
+test("weekly updates allow for publication lag before card violations go to review", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const banned = [card("Badgermole Cub")];
+  expect(check(undefined, banned, at + 8 * day).status).toBe("illegal");
+  expect(check(undefined, banned, at + 9 * day).status).toBe("unverified");
+});
+
+test("unknown names and feed mismatches require review, valid lists never expire", () => {
+  const boards = { maindeck: [card("Island", 60)], sideboard: [] };
   expect(check(undefined, [card("Definitely not a name")]).status).toBe(
     "unverified",
   );
   expect(
-    checkDecklist(
-      { maindeck: [card("Island", 60)], sideboard: [] },
-      { ...policy, format: "modern" },
-      1,
-      at,
-    ).issues[0].rule,
-  ).toBe("unsupported");
-  expect(
-    checkDecklist(
-      { maindeck: [card("Island", 60)], sideboard: [] },
-      { ...policy, dataVersion: "new release" },
-      1,
-      at,
-    ).status,
+    checkDecklist(boards, { ...policy, dataVersion: "other" }, 1, at, catalog)
+      .status,
   ).toBe("unverified");
-  expect(check(undefined, [], 0).issues[0].rule).toBe("unavailable");
-  expect(check(undefined, [], standardExpiry - 1).status).toBe("legal");
-  expect(check(undefined, [], standardExpiry).issues[0].rule).toBe("expired");
+  expect(checkDecklist(boards, policy, 1, at, null).status).toBe("unverified");
+  expect(check(undefined, [], at + reviewAfter * 100).status).toBe("legal");
+  expect(
+    check(undefined, [card("Badgermole Cub")], at + reviewAfter).status,
+  ).toBe("unverified");
+  expect(check([card("Island", 59)], [], at + reviewAfter).status).toBe(
+    "illegal",
+  );
 });
+
+test.each([
+  ["modern", "Lightning Bolt", 1, "legal"],
+  ["pioneer", "Lightning Bolt", 1, "illegal"],
+  ["pioneer", "Seven Dwarves", 7, "legal"],
+  ["modern", "Seven Dwarves", 8, "illegal"],
+  ["legacy", "Black Lotus", 1, "illegal"],
+  ["legacy", "Brainstorm", 4, "legal"],
+  ["premodern", "Brainstorm", 1, "illegal"],
+  ["premodern", "Erhnam Djinn", 4, "legal"],
+  ["vintage", "Black Lotus", 1, "legal"],
+  ["vintage", "Black Lotus", 2, "illegal"],
+  ["vintage", "Snow-Covered Island", 60, "legal"],
+  ["modern", "Nazgûl", 9, "legal"],
+  ["modern", "Nazgûl", 10, "illegal"],
+] as const)("%s checks %s × %i", (format, name, count, status) => {
+  const boards = {
+    maindeck: [
+      card("Island", 60),
+      ...(count > 1 ? [card(name, count - 1)] : []),
+    ],
+    sideboard: [card(name)],
+  };
+  expect(
+    checkDecklist(boards, { ...policy, format }, 1, at, catalog).status,
+  ).toBe(status);
+});
+test.each(["draft", "sealed"] as const)(
+  "%s checks minimum, leaves the pool for review",
+  (format) => {
+    const pool = (size: number) =>
+      checkDecklist(
+        { maindeck: [card("Foo", size)], sideboard: [card("Bar", 60)] },
+        { ...policy, format },
+        1,
+        at,
+        null,
+      );
+    expect(pool(39).status).toBe("illegal");
+    expect(pool(40)).toMatchObject({
+      status: "unverified",
+      issues: [{ rule: "pool" }],
+    });
+  },
+);
 
 test("numeric English card names survive quantity validation", () => {
   expect(parseDecklist("1 1996 World Champion (PCEL) 1\n1 +2 Mace")).toEqual({
@@ -226,14 +277,7 @@ test("printing details preserve X and parenthesized names", () => {
 });
 
 test("all indexed names survive printing metadata and finish markers", () => {
-  const names = [
-    ...[...index.ineligible, ...index.legal].flatMap((group) =>
-      group.split("|"),
-    ),
-    ...index.aliases.map(([alias]) => alias),
-    ...snapshot.banned,
-    ...snapshot.unlimited,
-  ];
+  const names = [...catalog.cards.values()].map((row) => row[0]);
   const changed = names.filter(
     (name) => parseDecklist(`1 ${name} (ABC) 1 *F*`).maindeck[0]?.name !== name,
   );
