@@ -1,93 +1,138 @@
-# Standard decklist checks
+# Decklist checks
 
-The server checks the canonical boards in the same transaction as the
-revision and deadline. Only a legal player submission passes enforcement.
-With enforcement off, both illegal and unverified lists go to staff for
-manual review while collection is enabled and the entry is active. Staff may
-record a correction with a reason even if the new list needs review. Missing
-lists and exceptions stay separate. A known violation takes precedence over
-an unresolved card, with both issues shown.
+Players can submit a list even if the card feed is unavailable. The server
+checks each revision in the same transaction as the deadline, registration
+and tournament policy. Staff can distinguish missing lists, paper or guest
+exceptions, and submitted lists needing review.
 
-## Data release for December 12, 2026
+| Verdict    | Enforcement on (default)                  | Enforcement off |
+| ---------- | ----------------------------------------- | --------------- |
+| Legal      | Save                                      | Save            |
+| Illegal    | Refuse the player save and keep the draft | Save for review |
+| Unverified | Save for review                           | Save for review |
 
-The [release manifest](../packages/shared/src/standard-manifest.json) and
-[name index](../packages/shared/src/standard-snapshot.json)
-pin the source URL, SHA-256, retrieval date, availability window and rules
-date. The input is the December 12 [Scryfall Default Cards bulk export](https://api.scryfall.com/bulk-data/default-cards).
-Unlike the single representative printing per identity in Oracle Cards,
-Default Cards provides alternate English printed names. The
-[bulk files](https://scryfall.com/docs/api/bulk-data) update daily and can
-lag changes by 12–24 hours. [Card objects](https://scryfall.com/docs/api/cards)
-supply Oracle IDs, names, layouts, paper availability and Standard legality.
+Staff can record a correction with a reason under either policy. A review
+flag never removes an accepted submission. Changes to format, policy or
+the active catalog recheck saved boards on read. The verdict at acceptance
+remains attached to the original revision.
 
-The [Scryfall use guidelines](https://scryfall.com/docs/api) permit free
-Magic software with added value. Keep the local Standard checker available
-without payment or sign-in on the web decklist page, including before event
-registration. Keep the [fan content notice](https://company.wizards.com/en/legal/fancontentpolicy)
-and avoid implying endorsement. No prices, art or card text are distributed.
-The import and legality paths make no requests to Scryfall. The separate
-single-name autocomplete is advisory.
+## Coverage
 
-- [November 6 Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt),
-  100.2a, 100.4a, 101.1 and 201.3, and the
-  [Standard format](https://magic.wizards.com/en/formats/standard) govern
-  the 60-card minimum, 15-card sideboard maximum, four combined copies,
-  basic lands, card text exceptions and interchangeable names.
-- The [November 30 effective update](https://magic.wizards.com/en/news/announcements/banned-and-restricted-november-30-2026)
-  and [Standard ban list](https://magic.wizards.com/en/banned-restricted-list)
-  were checked against the 13 tabletop bans. Use the Oracle spelling
-  of Proft’s Eidetic Memory. The Arena-only restriction on Leyline of
-  Resonance does not apply.
-- The index includes 5,459 eligible paper identities and 13 bans. Exclude
-  meld results as standalone cards. Match canonical English names, front
-  faces and alternate English names in the export. Include unambiguous
-  accent-free aliases for Standard identities. Set suffixes identify
-  printings and do not affect copy counts. Other spellings, translations,
-  unavailable data and unsupported formats cannot earn a pass.
-- The six eligible basic lands and five unlimited-copy exceptions are
-  enumerated in the manifest and pinned by the [dated fixtures](../packages/shared/src/decklist.test.ts).
-  Review new layouts and card-specific limits before each release.
+[Constructed formats](../packages/shared/src/decklist-coverage.ts) use
+Scryfall's tabletop legality values for Standard, Modern, Pioneer, Legacy,
+Vintage and Premodern. Check at least 60 maindeck cards, at most 15 sideboard
+cards, and normally four copies per identity across both boards. A
+[restricted card](https://magic.wizards.com/en/banned-restricted-list)
+allows one copy across both boards. The importer recognizes basic lands,
+unlimited-copy text, Seven Dwarves and Nazgûl. Unrecognized copy-limit text
+goes to review.
+
+The catalog uses paper identities, canonical English names, front faces,
+alternate English printed names and unambiguous accent-free aliases. Meld
+results cannot be registered separately. Set and collector details do not
+affect counts. Unknown names go to review. A separate confirmed violation
+still takes precedence.
+
+Draft and Sealed use a 40-card minimum. A global catalog cannot prove which
+cards a player opened or drafted. Staff check the pool. Constructed sideboard
+and copy limits do not apply.
 
 ## Refresh and fallback
 
-Refresh at least weekly and before a set, rotation or ban change. Check
-the release calendar for preview cards that become eligible mid-window. Shorten
-the window if a rules change takes effect sooner. This snapshot expires
-December 19 at 10:06 UTC. Round release boundaries inward to whole minutes to match the client clocks. If current data is unavailable, keep
-enforcement on to block unverified lists or explicitly switch it off for
-manual review. Never extend expiry on an old file.
+A [Convex cron](../packages/backend/convex/crons.ts) runs every Thursday
+at 12:00 UTC on each deployed backend. The [refresh action](../packages/backend/convex/catalogRefresh.ts)
+checks [Default Cards metadata](https://api.scryfall.com/bulk-data/default-cards)
+and skips unchanged releases once the preview exists. It streams the
+dated JSONL gzip, checks its size and gzip integrity, and builds a compact [name index](../packages/backend/convex/model/scryfall.ts).
+Only card names, aliases, eligibility codes, copy limits and release metadata
+are stored. The audit version includes the source timestamp and a SHA-256
+prefix of the archive. A separate `contentHash` is the SHA-256 of the sorted
+JSON gameplay rows, including aliases. Prices, export order and timestamps
+cannot invalidate it. Gzip is deterministic for a fixed compressor, but
+different Node builds can encode identical rows differently. Clients
+verify the uncompressed JSON.
 
-1. Download the dated JSONL gzip from the bulk metadata. Check hash,
-   published rules, bans, exceptions and paper coverage. Update the pins
-   in [the generator](../scripts/standard-snapshot.mjs) and dated tests,
-   including the version for any rule change.
-2. Run `node scripts/standard-snapshot.mjs path/to/archive.jsonl.gz` from the
-   root, review the generated changes and run `pnpm check`. Commit the
-   manifest and derived index with the generator and fixtures. Keep the archive out of Git.
-   Review any removed parser exceptions against earlier exports. Resubmissions
-   reparse saved source text, including when a player only renames a deck.
-3. Release the server and clients together. Reads re-evaluate current boards
-   against the active rules, preserving the verdict at acceptance. No jobs
-   write delayed results. Reset the pre-production database before the first
-   release with the required tournament policy and verdict fields.
+[Publication](../packages/backend/convex/cardCatalog.ts) replaces the
+release, changed name buckets and a separate gzip preview atomically.
+Price-only updates advance source metadata without rewriting either index.
+The preview is bounded to 1,000,000 compressed bytes and 4 MiB decoded.
+Publication rejects incomplete results and ignores out-of-order writes. Each format needs at least 1,000 legal
+identities and at least 60% of the last count. A large legitimate contraction
+may need a guard adjustment. Neither a client build nor a repository change
+is part of routine refreshes.
+
+- Before the first import, accept structurally valid lists that meet size
+  requirements and queue them for review.
+- A failed refresh leaves the last good catalog in place and marks it delayed.
+  On a caught failure, the importer retries up to three times, waiting one,
+  six and then 24 hours between attempts. A successful manual refresh
+  makes pending retries skip the download. The weekly schedule stays fixed.
+  The app also treats a catalog as delayed
+  nine days after Scryfall exported it, allowing two days beyond the weekly
+  interval for publication and scheduling lag. There is no submission expiry.
+- While delayed, known legal lists still pass. Card-based violations become
+  warnings and go to staff. Deck size, input bounds, registration, deadlines
+  and revision checks remain in effect.
+- Scryfall can lag an official change. If staff know an apparently current
+  feed is wrong, they can disable enforcement before play to collect flagged
+  lists while the feed catches up.
+
+### Manual refresh
+
+After a ban, rotation, set release or database reset, run these commands
+from the repository root for the configured Convex deployment (normally
+personal development). The refresh runs immediately and leaves Thursday's
+schedule unchanged.
+
+```sh
+pnpm cards:refresh
+pnpm cards:status
+```
+
+The first refresh also builds a missing preview on an existing release,
+even at the same source timestamp. No database reset is required.
+The refresh prints the active version. Status includes the source URL,
+export time, version, gameplay hash and any failure flag. If the version
+stays the same, Scryfall has no newer export. [Bulk files](https://scryfall.com/docs/api/bulk-data) can lag
+an announcement. Confirm the affected card in the free preview and retry
+after the next export if necessary. The Convex dashboard lists the schedule
+under Cron Jobs and failures in function logs.
 
 ## Client contract
 
-Use `getMyDecklist` for the current policy, data version, registration
-revision and `check`. The stored `decklist.verdict` belongs to the submitted
-revision. Use `savePlayerDecklist` with the revision on which editing began.
-A successful save returns the list ID. A legality refusal carries
-`DECKLIST_REFUSED`, status, attempted revision, format, policy, data version
-and rule codes. No card names or pasted text enter that error. Other failures
-retain their existing rate limit and user error paths. Keep the draft on
-every failure and clear paste provenance when editing either board.
+The signed-out checker and both editors subscribe to `cardCatalog.latest`
+for public metadata. On a cache miss they request `cardCatalog.preview`
+once with the expected hash. The query reads only the compressed document
+and returns null if publication overtook the request. Concurrent readers
+share the download and decoded map in each app instance.
 
-The native editor should use `normalizeBoard` on each board before calling
-`nativeDecklistActions`. Show structural errors separately from the format
-preview and keep invalid drafts editable. The server repeats normalization.
+Only public gzip bytes persist in IndexedDB or Expo's cache directory.
+The [client](../packages/tournament-core/src/card-preview.ts) verifies
+the decoded SHA-256 before use. Stale or corrupt bytes cause a new read.
+Blocked or unavailable storage falls back to memory. An open editor retries
+a failed download after waits of two, ten and then 30 seconds. Closing the
+editor or changing the hash cancels pending retries. Freshness and failure
+state always come from live metadata. Draft checks run locally. Neither
+the preview nor submission sends a list to Scryfall. The separate single-name autocomplete is advisory. Keep the
+free preview available before registration and sign-in, with the
+[Scryfall attribution](https://scryfall.com/docs/api) and
+[fan content notice](https://company.wizards.com/en/legal/fancontentpolicy).
 
-For F5, exercise the mounted native editor and web editor together against a
-policy change, a snapshot change or expiry, a staff correction, a deadline
-and a rejected retry. Confirm that both preserve drafts and base revisions,
-that a successful retry replaces the warning, and that switching registration
-or account never carries over a draft.
+Player and staff views keep stable query arguments between catalog freshness
+boundaries. Convex rechecks when the saved list, policy, format or release
+changes. The local clock closes the displayed submission window at the
+deadline without rereading card buckets. Every write still checks the
+transaction clock, current policy, revision and relevant buckets.
+
+Use `getMyDecklist` for policy, catalog version, revision and current
+`check`. The stored `decklist.verdict` belongs to the accepted revision.
+Use `savePlayerDecklist` with the revision on which editing began.
+A confirmed violation under enforcement returns `DECKLIST_REFUSED` with
+status, attempted revision, format, policy, data version and rule codes.
+The error contains no card names or pasted text. Preserve drafts across
+failures and clear paste provenance when either board changes.
+
+Exercise both editors through a policy change, a catalog change or outage,
+a staff correction, a deadline and a rejected retry. Verify a successful
+retry replaces the warning and account changes never carry drafts across
+registrations.

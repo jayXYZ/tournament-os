@@ -1,7 +1,3 @@
-import {
-  standardAvailableFrom,
-  standardExpiry,
-} from "@paper-pairings/shared/decklist-coverage";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -223,23 +219,12 @@ const managedTestConfig = storedDoc("tournamentTestConfigs").pick(
   "updatedAt",
 );
 
-const windowValidator = v.object({ from: v.number(), expires: v.number() });
-const standardWindow = { from: standardAvailableFrom, expires: standardExpiry };
-
-// Public release metadata only, for the creation form before an event exists.
-export const getStandardWindow = query({
-  args: {},
-  returns: windowValidator,
-  handler: () => standardWindow,
-});
-
 export const getTournamentSetup = query({
   args: { tournamentId: v.id("tournaments") },
   returns: v.object({
     tournament: managedTournament,
     phases: v.array(managedPhase),
     testConfig: v.union(managedTestConfig, v.null()),
-    standardWindow: windowValidator,
   }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
@@ -255,7 +240,6 @@ export const getTournamentSetup = query({
       tournament: project(managedTournament, tournament),
       phases: phases.map((phase) => project(managedPhase, phase)),
       testConfig: testConfig && project(managedTestConfig, testConfig),
-      standardWindow,
     };
   },
 });

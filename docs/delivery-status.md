@@ -509,6 +509,59 @@ printer was configured, so the system dialog, physical output and paper
 posting remain unverified. Keep a paper fallback. The separate Maestro
 fixture, Android, physical devices and accessibility checks remain open.
 
+## Automatic card refresh, 2026-12-12
+
+The working tree based on `791217b6` was pushed to the personal Convex
+development deployment `dev:perceptive-guanaco-394`. A manual invocation
+of the scheduled action imported Scryfall release
+`scryfall-1797113187281-1ba0d66681bae3e7`. A repeat invocation kept the
+same version. The public catalog matched a local run of the importer.
+All 36,692 names and aliases survived the paste parser with printing details.
+
+Using that catalog, the shared checker accepted both versions of the
+native test deck in all six Constructed formats. It rejected a 59-card
+deck and a known ban in each format. Repeating the ban check with a
+simulated week of feed delay returned unverified. An isolated backend
+test exercised a truncated archive, preservation of the previous release
+and recovery after a successful refresh.
+
+Later the same day, the same development backend received a weekly
+schedule for Thursdays at 12:00 UTC. The age threshold changed from
+48 hours to nine days so a normal week no longer triggers manual review.
+Failed refreshes still trigger review immediately. Both `pnpm cards:refresh`
+and `pnpm cards:status` returned the active version above.
+
+This exercise did not observe a scheduled interval, deploy a pilot client,
+run Maestro or verify physical output.
+
+## Card preview storage, 2026-12-12
+
+The working tree based on `791217b6` initialized the compressed preview on
+personal development `dev:perceptive-guanaco-394` with the same Scryfall
+release as above. All 36,692 entries were sorted and the decoded SHA-256
+matched the public metadata. An obsolete hash returned null.
+
+| Cold preview               | Documents | Database bytes | Serialized result bytes |
+| -------------------------- | --------- | -------------- | ----------------------- |
+| Lookup buckets and release | 129       | 1,264,516      | 1,403,518               |
+| Gzip preview               | 1         | 311,446        | 415,077                 |
+| Separate metadata          | 1         | 357            | 293                     |
+
+Database figures use transaction metrics from equivalent uncached reads.
+Result sizes use UTF-8 Convex JSON, including base64 for the 311,298-byte
+gzip. They exclude transport framing and compression. A warm client needs
+only the metadata subscription.
+
+A separate local import produced the same gameplay hash. The local Node
+build compressed the same rows to 313,428 bytes, compared with 311,298
+on Convex. The browser bundle decoded the same rows as all 128 lookup buckets.
+Two concurrent readers and a simulated restart with an IndexedDB test
+implementation made one download. All six formats passed checks for a
+legal list, a known ban and the nine-day fallback. Web, iOS and Android
+bundles built locally. Native cache restart and partial writes were
+tested with a mocked Expo filesystem. No device or browser session was
+used for this verification.
+
 ## Recording the next verification
 
 For each deployment exercise, append a dated record with:

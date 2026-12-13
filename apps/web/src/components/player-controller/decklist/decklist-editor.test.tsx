@@ -1,19 +1,27 @@
 // @vitest-environment jsdom
-import {
-  checkDecklist,
-  standardVersion,
-} from '@paper-pairings/shared/decklist-legality'
+import { checkDecklist } from '@paper-pairings/shared/decklist-legality'
+import { reviewAfter } from '@paper-pairings/shared/decklist-coverage'
 import { ConvexError } from 'convex/values'
 
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { LocalStandardPreview } from './paste-list'
+import { fixtureCatalog } from '../../../../../../packages/shared/src/decklist.fixture'
+import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const mutate = vi.hoisted(() => vi.fn())
-vi.mock('convex/react', () => ({ useMutation: () => mutate }))
+const { mutate, catalog } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  catalog: vi.fn(),
+}))
+vi.mock('convex/react', () => ({
+  useMutation: () => mutate,
+}))
+vi.mock(import('@paper-pairings/core'), async (original) => ({
+  ...(await original()),
+  useCardCatalog: catalog,
+}))
 vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
 vi.mock('./card-search-input', () => ({
   CardSearchInput: ({
@@ -39,8 +47,12 @@ let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: new Date('2026-12-13T00:00:00Z'), toFake: ['Date'] })
+  vi.useFakeTimers({
+    now: new Date(fixtureCatalog.updatedAt + 60000),
+    toFake: ['Date'],
+  })
   mutate.mockReset()
+  catalog.mockReturnValue(fixtureCatalog)
   Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
@@ -71,6 +83,7 @@ function render(
         policy,
         revision,
         Date.now(),
+        fixtureCatalog,
       )
     : null
   const decklist =
@@ -92,7 +105,7 @@ function render(
         tournamentId={tournamentId}
         data={{
           ...policy,
-          dataVersion: standardVersion,
+          dataVersion: fixtureCatalog.version,
           check,
           registrationId,
           decklist,
@@ -237,7 +250,7 @@ test('a banned paste survives refusal, shows manual review after a settings chan
   expect(mutate.mock.calls[1][0].expectedRevision).toBe(0)
   expect(mutate.mock.calls[1][0].maindeck[1].name).toBe('Badgermole Cub')
 })
-test('manual entry shows a ban and preserves the draft if the server can no longer verify', async () => {
+test('manual entry preserves the draft after a confirmed ban', async () => {
   render(1, 'Island', true)
   click('Add banned')
   expect(container.textContent).toContain(
@@ -246,24 +259,62 @@ test('manual entry shows a ban and preserves the draft if the server can no long
   mutate.mockRejectedValueOnce(
     new ConvexError({
       code: 'DECKLIST_REFUSED',
-      status: 'unverified',
-      rules: ['expired'],
+      status: 'illegal',
+      rules: ['banned'],
     }),
   )
   await act(() =>
     container.querySelector<HTMLButtonElement>('footer button')!.click(),
   )
-  expect(container.textContent).toContain('Retry or contact staff')
+  expect(container.textContent).toContain('Submission blocked')
   expect(container.textContent).toContain('Unsaved changes')
   expect(mutate.mock.calls[0][0].expectedRevision).toBe(1)
   expect(mutate.mock.calls[0][0]).not.toHaveProperty('enforceDecklistLegality')
 })
 
-test('free Standard preview is local and cannot submit', () => {
-  act(() => root.render(<LocalStandardPreview />))
-  click('Check a Standard list for free')
+test.each(['failure', 'age'])(
+  'a refusal clears when the same release enters review due to %s',
+  async (reason) => {
+    render(1, 'Island', true)
+    click('Add banned')
+    mutate.mockRejectedValueOnce(
+      new ConvexError({
+        code: 'DECKLIST_REFUSED',
+        status: 'illegal',
+        rules: ['banned'],
+      }),
+    )
+    await act(() =>
+      container.querySelector<HTMLButtonElement>('footer button')!.click(),
+    )
+    expect(container.textContent).toContain('Submission blocked')
+    if (reason === 'age') {
+      vi.setSystemTime(fixtureCatalog.updatedAt + reviewAfter + 60000)
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+    } else {
+      catalog.mockReturnValue({ ...fixtureCatalog, delayed: true })
+      render(1, 'Island', true)
+    }
+    expect(container.textContent).toContain('Card updates are delayed')
+    expect(container.textContent).not.toContain('Submission blocked')
+    expect(container.textContent).toContain('Badgermole Cub')
+    expect(container.textContent).toContain('Unsaved changes')
+  },
+)
+
+test('free format preview is local and cannot submit', () => {
+  act(() => root.render(<LocalDeckPreview />))
+  click('Check a decklist for free')
   paste('59 Island\n1 Badgermole Cub')
-  expect(container.textContent).toContain('is banned in Standard')
+  expect(container.textContent).toContain('is banned in this format')
+  const select = container.querySelector('select')!
+  act(() => {
+    select.value = 'modern'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(container.textContent).toContain('modern · legal')
   expect(container.textContent).not.toContain('Replace draft')
   expect(mutate).not.toHaveBeenCalled()
 })

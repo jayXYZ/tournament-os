@@ -1,5 +1,5 @@
 import { MAX_CARD_NAME_LENGTH } from "./decklist-limits";
-import manifest from "./standard-manifest.json";
+import exceptions from "./decklist-parser-exceptions.json";
 
 export function cardNameKey(name: string) {
   return name
@@ -11,7 +11,7 @@ export function cardNameKey(name: string) {
     .replace(/ ?\/{2,3} ?/g, " // ");
 }
 
-const parserExceptions = new Set(manifest.parserExceptions.map(cardNameKey));
+const parserExceptions = new Set(exceptions.map(cardNameKey));
 
 export const MAX_BOARD_ENTRIES = 500;
 export const MAX_BOARD_CARDS = 5000;
@@ -63,6 +63,7 @@ export function normalizeBoard(label: string, entries: CardEntry[]) {
 
 export function parseDecklist(
   text: string,
+  catalog?: Pick<ReadonlyMap<string, unknown>, "has">,
 ): Boards & { errors: { line: number; message: string }[] } {
   const errors: { line: number; message: string }[] = [];
   if (text.length > MAX_RAW_TEXT_LENGTH) {
@@ -97,7 +98,10 @@ export function parseDecklist(
     // Resolve a detached multiplier after stripping printing details. X
     // alone is a card name, including when followed by a finish or set code.
     const name = row?.[2] ? printed : printed?.replace(/^x\s+/i, "");
-    const known = name && parserExceptions.has(cardNameKey(name));
+    const known =
+      name &&
+      (parserExceptions.has(cardNameKey(name)) ||
+        catalog?.has(cardNameKey(name)));
     // A second quantity is ambiguous unless the full name is in the catalog.
     if (
       !row ||

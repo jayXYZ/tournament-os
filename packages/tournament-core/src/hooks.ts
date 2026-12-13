@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
 import {
+  reviewAfter,
+  type Catalog,
+} from "@paper-pairings/shared/decklist-coverage";
+import { useEffect, useState, useMemo } from "react";
+import {
+  useConvex,
   useMutation,
   useQuery,
   usePaginatedQuery,
@@ -11,6 +16,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { useAuthedQueryArgs } from "./auth-readiness";
+import { webPreview } from "./card-preview";
 import { useStableQuery } from "./use-stable-query";
 
 // Each app provides its own ConvexProviderWithAuth; these hooks only assume a
@@ -125,14 +131,98 @@ export function useMyTournaments(
   );
 }
 
+const previewRetryDelays = [2000, 10000, 30000];
+
+// Only public card data crosses the wire. Drafts stay local until submitted.
+export function useCardCatalog(
+  enabled = true,
+  load = webPreview,
+): Catalog | null {
+  const client = useConvex();
+  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
+  const contentHash = release?.contentHash;
+  const [index, setIndex] = useState<{
+    contentHash: string;
+    cards: Catalog["cards"];
+  }>();
+  useEffect(() => {
+    if (!contentHash) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const request = async (attempt: number) => {
+      const cards = await load(contentHash, () =>
+        client.query(api.cardCatalog.preview, { contentHash }),
+      );
+      if (!active) return;
+      if (cards) setIndex({ contentHash, cards });
+      else if (attempt < previewRetryDelays.length)
+        timer = setTimeout(
+          () => void request(attempt + 1),
+          previewRetryDelays[attempt],
+        );
+    };
+    void request(0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [client, contentHash, load]);
+  return useMemo(() => {
+    if (!release || !index || index.contentHash !== release.contentHash)
+      return null;
+    const { version, delayed, updatedAt } = release;
+    return { version, delayed, updatedAt, cards: index.cards };
+  }, [release, index]);
+}
+
+// The server already tracks writes to the list, policy and release. Only
+// crossing a freshness boundary needs a new query key as time passes.
+export function useCatalogClock(clock: number, enabled = true) {
+  const release = useQuery(api.cardCatalog.latest, enabled ? {} : "skip");
+  if (release === undefined) return undefined;
+  if (!release || clock < release.updatedAt) return 0;
+  const expires = release.updatedAt + reviewAfter;
+  return clock >= expires ? expires : release.updatedAt;
+}
+
+// The catalog clock is always <= the display clock. Close locally at the
+// exact deadline even while a new check is loading. Writes use server time.
+function atDeadline<
+  T extends { submissionOpen: boolean; deadline?: number } | null | undefined,
+>(view: T, clock: number): T {
+  if (
+    view?.submissionOpen &&
+    view.deadline !== undefined &&
+    clock >= view.deadline
+  )
+    return { ...view, submissionOpen: false };
+  return view;
+}
+
 export function useMyDecklist(
   tournamentId: Id<"tournaments"> | null,
-  now: number,
+  clock: number,
 ) {
-  return useStableQuery(
+  const now = useCatalogClock(clock, !!tournamentId);
+  const view = useStableQuery(
     api.tournaments.decklists.getMyDecklist,
-    useAuthedQueryArgs(tournamentId ? { tournamentId, now } : null),
+    useAuthedQueryArgs(
+      tournamentId && now !== undefined ? { tournamentId, now } : null,
+    ),
   );
+  return atDeadline(view, clock);
+}
+
+export function useStaffDecklist(
+  registrationId: Id<"tournamentRegistrations">,
+  clock: number,
+) {
+  const now = useCatalogClock(clock);
+  const view = useStableQuery(
+    api.tournaments.decklists.getDecklistForRegistration,
+    now === undefined ? "skip" : { registrationId, now },
+  );
+  return atDeadline(view, clock);
 }
 
 // Like useMyRegistration, a `null` badge means the server found no badge row.

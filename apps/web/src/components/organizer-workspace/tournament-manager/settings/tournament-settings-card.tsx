@@ -42,9 +42,7 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
   tournament,
-  standardWindow,
 }: {
-  standardWindow: { from: number; expires: number }
   tournament: Doc<'tournaments'>
 }) {
   const updateTournamentSetup = useMutation(
@@ -193,10 +191,6 @@ export function TournamentSettingsCard({
 
             {decklistRequired ? (
               <DecklistPolicyField
-                standardWindow={standardWindow}
-                submitUntil={new Date(
-                  (deadline ?? savedDeadline) || basics.startDateTime,
-                ).getTime()}
                 format={format}
                 checked={enforce ?? tournament.enforceDecklistLegality}
                 disabled={disabled}

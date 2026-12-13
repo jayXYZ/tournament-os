@@ -109,9 +109,8 @@ function ControllerReady({
   // and it is skipped entirely while the event does not collect decklists.
   const myDecklist = useMyDecklist(
     event.tournament.decklistRequired ? typedTournamentId : null,
-    useClientClock({
-      enabled: event.tournament.decklistDeadline !== undefined,
-    }),
+    // The catalog can age into staff review even without a submission cutoff.
+    useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')
   // Tabs the player has opened at least once. Below `lg` a panel mounts only

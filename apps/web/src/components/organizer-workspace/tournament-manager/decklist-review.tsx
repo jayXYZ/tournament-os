@@ -2,7 +2,11 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { displayPlayerName, useStableQuery } from '@paper-pairings/core'
+import {
+  displayPlayerName,
+  useCatalogClock,
+  useStaffDecklist,
+} from '@paper-pairings/core'
 import type {
   Doc,
   Id,
@@ -97,11 +101,7 @@ export function DecklistReview({
   registrationId: RegistrationId
   close: () => void
 }) {
-  const now = useClientClock()
-  const data = useStableQuery(
-    api.tournaments.decklists.getDecklistForRegistration,
-    { registrationId, now },
-  )
+  const data = useStaffDecklist(registrationId, useClientClock())
   const setException = useMutation(
     api.tournaments.decklists.setDecklistException,
   )
@@ -253,22 +253,16 @@ export function DecklistReview({
 }
 
 export function FlaggedDecklists({
-  standardWindow,
   tournamentId,
   inspect,
 }: {
-  standardWindow: { from: number; expires: number }
   tournamentId: Id<'tournaments'>
   inspect: (id: RegistrationId) => void
 }) {
-  // Only change the pagination key at a server snapshot boundary. A
-  // per-minute key would continually discard the pages staff have loaded.
-  const clock = useClientClock()
-  const { from, expires } = standardWindow
-  const now = clock < from ? 0 : clock < expires ? from : expires
+  const now = useCatalogClock(useClientClock())
   const { results, status, loadMore } = usePaginatedQuery(
     api.tournaments.decklists.listDecklistsForReview,
-    { tournamentId, now },
+    now === undefined ? 'skip' : { tournamentId, now },
     { initialNumItems: 8 },
   )
   // A page may contain only legal lists. Continue through empty pages too.

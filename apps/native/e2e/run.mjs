@@ -425,7 +425,7 @@ async function seed(player) {
         name,
         startDate,
         playerCapacity: options.capacity ?? 8,
-        format: "modern",
+        format: options.format ?? "modern",
         phases,
       },
     );
@@ -444,7 +444,11 @@ async function seed(player) {
   const ids = {};
   const invites = {};
   await inParallel([
-    async () => (ids.deck = await event("E2E Deck Event", { decks: true })),
+    async () =>
+      (ids.deck = await event("E2E Deck Event", {
+        decks: true,
+        format: "standard",
+      })),
     async () => {
       const tournamentId = await event("E2E Held Round");
       ids.held = tournamentId;

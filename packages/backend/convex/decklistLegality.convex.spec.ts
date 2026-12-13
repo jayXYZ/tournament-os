@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
-  standardExpiry,
-  standardVersion,
-} from "@paper-pairings/shared/decklist-legality";
+  fixtureRelease,
+  fixtureCatalog,
+} from "../../shared/src/decklist.fixture";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { nativeDecklistActions } from "../../../apps/native/src/lib/decklist";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import {
   organizerIdentity,
   playerIdentity,
@@ -31,14 +34,25 @@ const unknown = {
 };
 beforeEach(() =>
   vi.useFakeTimers({
-    now: Date.parse("2026-12-13T00:00:00Z"),
+    now: Math.ceil(fixtureRelease.updatedAt / 60000) * 60000,
     toFake: ["Date"],
   }),
 );
 afterEach(() => vi.useRealTimers());
 
-async function event() {
+const previewJson = JSON.stringify(
+  fixtureRelease.parts.flatMap((part) => JSON.parse(part)),
+);
+const release = {
+  contentHash: createHash("sha256").update(previewJson).digest("hex"),
+  gzip: new Uint8Array(gzipSync(previewJson)).buffer,
+  ...fixtureRelease,
+  source: "fixture",
+  counts: [5459, 23003, 15371, 32427, 32445, 5375],
+};
+async function event(seed = true) {
   const t = createConvexTest(true);
+  if (seed) await t.mutation(internal.cardCatalog.publish, release);
   const { organizationId } = await seedOrganizer(t, 999);
   const owner = t.withIdentity(organizerIdentity);
   const player = t.withIdentity(playerIdentity(1));
@@ -110,14 +124,14 @@ for (const enforced of [true, false]) {
           tournamentId,
           expectedRevision,
         });
-        if (enforced && status !== "legal") {
+        if (enforced && status === "illegal") {
           await expect(save).rejects.toMatchObject({
             data: {
               code: "DECKLIST_REFUSED",
               status,
               format: "standard",
               revision: expectedRevision + 1,
-              dataVersion: standardVersion,
+              dataVersion: fixtureRelease.version,
             },
           });
           expect(await view()).toEqual(before);
@@ -134,7 +148,7 @@ for (const enforced of [true, false]) {
             enforceDecklistLegality: enforced,
             revision: expectedRevision + 1,
             format: "standard",
-            dataVersion: standardVersion,
+            dataVersion: fixtureRelease.version,
           };
           expect(await view()).toMatchObject({
             check: stamp,
@@ -313,9 +327,9 @@ test("current format and data recheck accepted revisions, including staff correc
   expect(await view()).toMatchObject({
     revision: 1,
     decklist: { verdict: { status: "legal" } },
-    check: { status: "unverified", format: "modern" },
+    check: { status: "legal", format: "modern" },
   });
-  expect((await review()).page[0].status).toBe("unverified");
+  expect((await review()).page).toEqual([]);
   await owner.mutation(setup, { tournamentId, format: "standard" });
   await owner.mutation(lists.correctDecklist, {
     registrationId,
@@ -345,24 +359,64 @@ test("current format and data recheck accepted revisions, including staff correc
     expectedRevision: 2,
   });
   expect((await review()).page).toEqual([]);
-  vi.setSystemTime(standardExpiry);
+  vi.setSystemTime(release.updatedAt + reviewAfter);
+  await player.mutation(lists.submitMyDecklist, {
+    ...legal,
+    tournamentId,
+    expectedRevision: 3,
+  });
+  expect((await view())?.check?.status).toBe("legal");
+  await player.mutation(lists.submitMyDecklist, {
+    ...banned,
+    tournamentId,
+    expectedRevision: 4,
+  });
   expect((await review()).page[0]).toMatchObject({
     status: "unverified",
-    acceptedStatus: "legal",
+    acceptedStatus: "unverified",
   });
-  expect(await view()).toMatchObject({
-    decklist: { verdict: { status: "legal", revision: 3 } },
-    check: { revision: 3, issues: [{ rule: "expired" }] },
+  expect((await view())?.check?.issues[0].rule).toBe("delayed");
+});
+
+test("a failed refresh changes current player and staff checks while keeping the accepted revision", async () => {
+  const { t, player, tournamentId, owner, registrationId, review, view } =
+    await event();
+  const delay = (delayed: boolean) =>
+    t.mutation(internal.cardCatalog.setDelayed, {
+      version: release.version,
+      contentHash: release.contentHash,
+      delayed,
+    });
+  await delay(true);
+  await player.mutation(lists.submitMyDecklist, {
+    ...banned,
+    tournamentId,
+    expectedRevision: 0,
   });
+  const accepted = (await view())!.decklist!.verdict;
+  expect(accepted.status).toBe("unverified");
+  await delay(false);
+  expect((await view())?.check?.status).toBe("illegal");
+  expect((await review()).page[0].status).toBe("illegal");
   await expect(
     player.mutation(lists.submitMyDecklist, {
-      ...legal,
+      ...banned,
       tournamentId,
-      expectedRevision: 3,
+      expectedRevision: 1,
     }),
-  ).rejects.toMatchObject({
-    data: { status: "unverified", rules: ["expired"] },
+  ).rejects.toMatchObject({ data: { code: "DECKLIST_REFUSED" } });
+  await delay(true);
+  expect(
+    await owner.query(lists.getDecklistForRegistration, {
+      registrationId,
+      now: Date.now(),
+    }),
+  ).toMatchObject({
+    revision: 1,
+    decklist: { verdict: accepted },
+    check: { status: "unverified" },
   });
+  expect((await view())?.check?.issues[0].rule).toBe("delayed");
 });
 
 test("policy races serialize with the accepted revision and play locks the setting", async () => {
@@ -408,6 +462,7 @@ test.each([pasted, banned])(
         draft,
         (await view())!,
         Date.now(),
+        fixtureCatalog,
       );
     const before = await actions();
     expect(before.preview.status).toBe("illegal");
@@ -416,12 +471,6 @@ test.each([pasted, banned])(
       refusal: { status: "illegal", rules: ["banned"] },
     });
     expect(draft).toEqual(original);
-    vi.setSystemTime(standardExpiry);
-    expect(await (await actions()).submit()).toMatchObject({
-      ok: false,
-      refusal: { status: "unverified" },
-    });
-    vi.setSystemTime(Date.parse("2026-12-13T00:00:00Z"));
     await owner.mutation(setup, {
       tournamentId,
       enforceDecklistLegality: false,
@@ -481,20 +530,40 @@ test("review work follows active entries and collection without deleting submiss
   expect((await review()).page).toHaveLength(1);
 });
 
-test("creation guidance and organizer setup use the same release window", async () => {
-  const { t, owner, tournamentId } = await event();
-  const publicWindow = await t.query(
-    api.tournaments.lifecycle.getStandardWindow,
-    {},
-  );
-  const managed = await owner.query(
-    api.tournaments.lifecycle.getTournamentSetup,
-    { tournamentId },
-  );
-  expect(publicWindow).toEqual(managed.standardWindow);
-  expect(publicWindow.expires).toBe(standardExpiry);
-  expect(publicWindow.from % 60000).toBe(0);
-  expect(publicWindow.expires % 60000).toBe(0);
+test("a cold start accepts lists, then a catalog refresh rechecks without rewriting the saved verdict", async () => {
+  const { t, tournamentId, player, view, review } = await event(false);
+  await player.mutation(lists.submitMyDecklist, {
+    ...legal,
+    tournamentId,
+    expectedRevision: 0,
+  });
+  expect((await review()).page[0].status).toBe("unverified");
+  await t.mutation(internal.cardCatalog.publish, release);
+  expect(await view()).toMatchObject({
+    decklist: { verdict: { status: "unverified" } },
+    check: { status: "legal", dataVersion: release.version },
+  });
+  expect((await review()).page).toEqual([]);
+  await expect(
+    t.mutation(internal.cardCatalog.publish, {
+      ...release,
+      version: "bad",
+      parts: [],
+      updatedAt: Date.now(),
+    }),
+  ).rejects.toThrow("Incomplete");
+  expect(
+    await t.mutation(internal.cardCatalog.publish, {
+      ...release,
+      version: "older",
+      updatedAt: 0,
+    }),
+  ).toBe(release.version);
+  expect(
+    await t.query(api.cardCatalog.preview, {
+      contentHash: release.contentHash,
+    }),
+  ).toEqual(release.gzip);
 });
 
 test("changing format while collection is paused audits the recheck of retained lists", async () => {
@@ -508,7 +577,7 @@ test("changing format while collection is paused audits the recheck of retained 
   await owner.mutation(setup, { tournamentId, format: "modern" });
   expect(await view()).toMatchObject({
     decklist: { verdict: { status: "legal" } },
-    check: { status: "unverified" },
+    check: { status: "legal", format: "modern" },
   });
   const audit = await t.run((ctx) =>
     ctx.db
@@ -552,7 +621,7 @@ test("staff audit keeps earlier verdicts without list contents after resubmissio
           revision: 1,
           status: "illegal",
           enforceDecklistLegality: false,
-          dataVersion: standardVersion,
+          dataVersion: fixtureRelease.version,
           format: "standard",
         },
       },

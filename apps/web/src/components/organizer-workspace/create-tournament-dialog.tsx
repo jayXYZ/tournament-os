@@ -209,7 +209,6 @@ export function CreateTournamentDialog({
 
             {decklistRequired ? (
               <DecklistPolicyField
-                submitUntil={new Date(basics.startDateTime).getTime()}
                 format={format}
                 checked={enforce}
                 disabled={disabled}
