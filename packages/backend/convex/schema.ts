@@ -1232,7 +1232,8 @@ export default defineSchema({
   })
     .index("by_tournamentId", ["tournamentId"])
     .index("by_registrationId", ["registrationId"])
-    .index("by_previousId", ["previousId"]),
+    .index("by_previousId", ["previousId"])
+    .index("by_change_outcome_auditEventId", ["change.outcome.auditEventId"]),
 
   conductAccess: defineTable({
     ...subject,
@@ -1268,7 +1269,13 @@ export default defineSchema({
     actorName: v.union(v.string(), v.null()),
     actorRole: auditActorRoleValidator,
     event: tournamentAuditEventValidator,
-  }).index("by_tournamentId", ["tournamentId"]),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_event_revisionId", ["event.revisionId"])
+    .index("by_event_player_registrationId_and_event_type", [
+      "event.player.registrationId",
+      "event.type",
+    ]),
 
   tournamentTestConfigs: defineTable({
     tournamentId: v.id("tournaments"),

@@ -26,7 +26,15 @@ export const tableContext = v.object({
   roundNumber: v.number(),
   tableNumber: v.optional(v.number()),
 });
-export const outcome = v.object({ kind: v.literal("warning") });
+export const outcome = v.union(
+  v.object({ kind: v.literal("warning") }),
+  v.object({
+    kind: v.union(v.literal("forfeit"), v.literal("no_show"), v.literal("dq")),
+    auditEventId: v.id("tournamentAuditEvents"),
+    revisionId: v.union(v.id("matchResultRevisions"), v.null()),
+    dqReason: v.optional(v.string()),
+  }),
+);
 export const change = v.union(
   v.object({
     kind: v.literal("issued"),

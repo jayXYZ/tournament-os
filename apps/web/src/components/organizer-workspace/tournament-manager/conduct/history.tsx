@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useExpired } from './use-expired'
-import { FactsFields, categories, readFacts, severities } from './record-form'
+import {
+  FactsFields,
+  categories,
+  outcomes,
+  readFacts,
+  severities,
+} from './record-form'
 import type { Subject } from './conduct-dialog'
 import type { FunctionReturnType } from 'convex/server'
 import { Button } from '@/components/ui/button'
@@ -213,7 +219,8 @@ function EntryView({
   return (
     <article className="grid gap-2 border-t pt-4">
       <h3 className="font-medium">
-        Warning · {change.kind} · #{entry.originalId.slice(-6)}
+        {outcomes[entry.outcome.kind]} · {change.kind} · #
+        {entry.originalId.slice(0, 8)}
       </h3>
       <p className="text-muted-foreground">
         {entry.actor} · {new Date(entry.at).toLocaleString()}
@@ -228,6 +235,24 @@ function EntryView({
             ? ' · Pairing removed'
             : ''}
       </p>
+      {entry.outcome.kind !== 'warning' && (
+        <div className="grid gap-1">
+          <p>
+            Decision #{entry.outcome.auditEventId.slice(0, 8)}
+            {entry.outcome.revisionId
+              ? ' · Result #' + entry.outcome.revisionId.slice(0, 8)
+              : ' · No result awarded'}
+            {entry.corrected && ' · Result since corrected'}
+          </p>
+          {entry.outcome.kind === 'dq' &&
+            entry.outcome.dqReason &&
+            change.kind === 'issued' && (
+              <p className="whitespace-pre-wrap">
+                DQ reason — {entry.outcome.dqReason}
+              </p>
+            )}
+        </div>
+      )}
       {change.kind !== 'issued' && (
         <p className="whitespace-pre-wrap">Reason — {change.reason}</p>
       )}
@@ -246,7 +271,7 @@ function EntryView({
         </>
       )}
       {entry.supersededBy ? (
-        <p>Superseded by #{entry.supersededBy.slice(-6)}</p>
+        <p>Superseded by #{entry.supersededBy.slice(0, 8)}</p>
       ) : change.kind !== 'voided' ? (
         <div className="flex gap-2">
           <Button
@@ -264,7 +289,7 @@ function EntryView({
         </div>
       ) : null}
       <span className="text-xs text-muted-foreground">
-        Revision #{entry.id.slice(-6)}
+        Revision #{entry.id.slice(0, 8)}
       </span>
     </article>
   )

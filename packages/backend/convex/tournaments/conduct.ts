@@ -15,10 +15,14 @@ import {
 } from "../conductValues";
 import { canOpenWorkspace, currentUserOrNull } from "../model/access";
 import * as conduct from "../model/conduct";
+import { penalty } from "../model/conductOutcomes";
+import { registrationDisqualifyEffect } from "../model/registrations";
+import { requireCurrentPhase } from "../model/phases";
+import { playerMatchInRound } from "../model/tournaments";
 import { cutoff, purgeConductBatch } from "../model/conductRetention";
 
 export const record = mutation({
-  args: issue.fields,
+  args: { ...issue.fields, penalty: v.optional(penalty) },
   returns: v.id("conductEntries"),
   handler: conduct.record,
 });
@@ -38,6 +42,9 @@ export const session = query({
       viewer: v.id("users"),
       name: v.string(),
       live: v.boolean(),
+      matchId: v.optional(v.id("tournamentMatches")),
+      tableNumber: v.optional(v.number()),
+      canDisqualify: v.boolean(),
       expiresAt: v.union(v.null(), v.number()),
     }),
   ),
@@ -58,7 +65,21 @@ export const session = query({
       return null;
     const expiresAt = await cutoff(ctx, tournament);
     if (expiresAt !== null && expiresAt <= Date.now()) return null;
+    const phase =
+      tournament.lifecycle === "in_progress"
+        ? await requireCurrentPhase(ctx, tournament._id)
+        : null;
+    const round =
+      phase?.phaseCurrentRound && (await ctx.db.get(phase.phaseCurrentRound));
+    const pair =
+      round?.roundStatus === "in_progress"
+        ? await playerMatchInRound(ctx, entrant._id, round._id)
+        : null;
     return {
+      tableNumber: pair?.match.tableNumber,
+      matchId: pair?.myRow.opponentPlayerId ? pair.match._id : undefined,
+      canDisqualify:
+        registrationDisqualifyEffect(tournament.lifecycle, entrant) !== null,
       viewer: user._id,
       name: tournament.name,
       live: tournament.lifecycle === "in_progress",
@@ -96,6 +117,7 @@ export const history = mutation({
       supersededBy: v.optional(v.id("conductEntries")),
       context: v.optional(tableContext),
       outcome,
+      corrected: v.boolean(),
       rewound: v.boolean(),
       tableRemoved: v.boolean(),
     }),
@@ -121,4 +143,24 @@ export const purgeExpired = internalMutation({
     }
     return null;
   },
+});
+
+export const awards = mutation({
+  args: { ...subject, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(
+    v.object({
+      auditEventId: v.id("tournamentAuditEvents"),
+      at: v.number(),
+      actor: v.union(v.string(), v.null()),
+      kind: v.union(
+        v.literal("dq"),
+        v.literal("forfeit"),
+        v.literal("no_show"),
+      ),
+      roundNumber: v.optional(v.number()),
+      tableNumber: v.optional(v.number()),
+      matchId: v.optional(v.id("tournamentMatches")),
+    }),
+  ),
+  handler: conduct.awards,
 });

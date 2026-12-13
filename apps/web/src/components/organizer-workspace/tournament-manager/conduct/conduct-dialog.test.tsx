@@ -18,11 +18,11 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const subject = {
   tournamentId: 'event',
-  registrationId: 'entry-123456',
+  registrationId: '12345678-entry',
 } as Subject
 const players = [
   { id: subject.registrationId, name: 'Guest' },
-  { id: 'entry-654321' as Subject['registrationId'], name: 'Guest' },
+  { id: '65432100-entry' as Subject['registrationId'], name: 'Guest' },
 ]
 const pairing = {
   match: { _id: 'match', tableNumber: 7 },
@@ -93,7 +93,7 @@ test('duplicate names require an explicit entry and recording never looks up his
   await render('record', true)
   expect(document.body.textContent).toContain('Table 7')
   expect(document.querySelector('form')).toBeNull()
-  await click('Guest · Entry 123456')
+  await click('Guest · Entry #12345678')
   expect(mocks.mutate).not.toHaveBeenCalled()
   for (const [key, value] of Object.entries(facts)) fill(key, value)
   await click('Record warning')
@@ -173,4 +173,76 @@ test('an idle panel hides details exactly at expiry without another access', asy
   })
   expect(document.body.textContent).not.toContain('Private fixture')
   expect(mocks.mutate).toHaveBeenCalledTimes(1)
+})
+
+async function choosePenalty(value: string) {
+  const field = document.querySelector<HTMLSelectElement>(
+    'select[name=penalty]',
+  )!
+  await act(() => {
+    field.value = value
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+test('review locks the selected player and saves the ruling and award in one mutation', async () => {
+  mocks.session.mockReturnValue({
+    name: 'Event',
+    live: true,
+    viewer: 'staff',
+    canDisqualify: true,
+    matchId: 'match',
+    reviewToken: 'current',
+    roundNumber: 1,
+    tableNumber: 7,
+    requiredWins: 2,
+    players: players.map((p) => ({
+      registrationId: p.id,
+      name: p.name,
+      status: 'active',
+    })),
+    kind: null,
+  })
+  await render('record', true)
+  await click('Guest · Entry #12345678')
+  for (const [key, value] of Object.entries(facts)) fill(key, value)
+  await choosePenalty('forfeit')
+  await click('Review penalty')
+  expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('wins 2–0')
+  await click('Record forfeit')
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    ...subject,
+    facts,
+    matchId: 'match',
+    penalty: {
+      apply: {
+        expectedReviewToken: 'current',
+        decision: {
+          kind: 'forfeit',
+          registrationId: subject.registrationId,
+          matchId: 'match',
+        },
+      },
+    },
+  })
+})
+
+test('link an earlier decision without submitting another award', async () => {
+  mocks.mutate.mockResolvedValueOnce({
+    page: [{ auditEventId: 'award', at: 1, actor: 'Staff', kind: 'dq' }],
+    isDone: true,
+  })
+  await render('record')
+  for (const [key, value] of Object.entries(facts)) fill(key, value)
+  await choosePenalty('link')
+  await act(() =>
+    document.querySelector<HTMLInputElement>('input[name=decision]')!.click(),
+  )
+  await click('Link decision')
+  expect(mocks.mutate).toHaveBeenNthCalledWith(2, {
+    ...subject,
+    facts,
+    penalty: { auditEventId: 'award' },
+  })
 })

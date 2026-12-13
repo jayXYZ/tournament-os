@@ -7,6 +7,7 @@ import { RecordForm } from './record-form'
 import { ConductHistory } from './history'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingRow } from '../pairings/pairing-row'
+import { decklistTag } from '@/components/shared/decklist-window'
 import {
   Dialog,
   DialogContent,
@@ -50,7 +51,7 @@ export function ConductItems({
 }
 
 function label(player: Player) {
-  return `${player.name} · Entry ${player.id.slice(-6)}`
+  return `${player.name} · Entry ${decklistTag(player.id)}`
 }
 
 export function ConductDialog({
@@ -92,9 +93,11 @@ export function ConductDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {session && <>{session.name} · </>}
-            {pairing?.match.tableNumber !== undefined && (
+            {pairing?.match.tableNumber !== undefined ? (
               <>Table {pairing.match.tableNumber} · </>
-            )}
+            ) : session?.tableNumber !== undefined && !pairing ? (
+              <>Table {session.tableNumber} · </>
+            ) : null}
             {selected ? label(selected) : 'Select the player.'}
           </DialogDescription>
         </DialogHeader>
@@ -120,6 +123,7 @@ export function ConductDialog({
             key={session.viewer}
             subject={subject}
             pairing={pairing}
+            session={session}
             close={close}
           />
         ) : (

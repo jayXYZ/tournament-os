@@ -1,3 +1,10 @@
+import {
+  currentPairings,
+  reviewDecision,
+  matchState,
+  adjudicate,
+  participationOf,
+} from "./adjudicationFixtures.runtime";
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
@@ -452,4 +459,239 @@ test("hard deletion purges private rows", async () => {
     "conductRetention",
   ] as const)
     expect(await t.run((ctx) => ctx.db.query(table).first())).toBeNull();
+});
+
+async function penaltySetup() {
+  const scope = await setup();
+  const { t, event, subject, owner } = scope;
+  const pairings = await currentPairings(t, event.tournamentId);
+  const pairing = pairings.find((p) =>
+    p.players.some((s) => s.playerId === subject.registrationId),
+  )!;
+  const matchId = pairing.match._id;
+  const decision = {
+    kind: "forfeit",
+    matchId,
+    registrationId: subject.registrationId,
+  } as const;
+  const apply = await reviewDecision(owner, decision);
+  const args = { ...subject, facts, matchId, penalty: { apply } };
+  return { ...scope, ...pairing, matchId, decision, args };
+}
+
+test("a reviewed loss saves atomically, refuses a retry, and retains corrections and voids", async () => {
+  const { t, owner, args, matchId, history, subject, players } =
+    await penaltySetup();
+  await expect(
+    owner.mutation(conduct.record, {
+      ...args,
+      facts: { ...facts, ruling: " " },
+    }),
+  ).rejects.toThrow();
+  expect((await matchState(t, matchId)).revisions).toHaveLength(0);
+  expect((await history()).page).toHaveLength(0);
+  const previousId = await owner.mutation(conduct.record, args);
+  await expect(owner.mutation(conduct.record, args)).rejects.toThrow();
+  const { revisions } = await matchState(t, matchId);
+  expect(revisions).toHaveLength(1);
+  expect(revisions[0].kind).toBe("forfeit");
+  expect((await history()).page).toMatchObject([
+    {
+      outcome: { kind: "forfeit", revisionId: revisions[0]._id },
+      corrected: false,
+    },
+  ]);
+  await owner.mutation(rounds.recordMatchResult, {
+    matchId,
+    playerOneRegistrationId: players[0].playerId,
+    playerTwoRegistrationId: players[1].playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 1,
+  });
+  await owner.mutation(conduct.correct, {
+    ...subject,
+    previousId,
+    change: voided,
+  });
+  expect((await history()).page).toMatchObject([
+    { corrected: true, change: voided },
+    { corrected: true },
+  ]);
+  expect((await matchState(t, matchId)).revisions).toHaveLength(2);
+  await expect(
+    owner.mutation(conduct.record, {
+      ...args,
+      penalty: { revisionId: revisions[0]._id },
+    }),
+  ).rejects.toThrow(/already linked/);
+});
+
+test("a racing report or mismatched seat prevents both the award and ruling", async () => {
+  const { t, owner, args, matchId, history, players } = await penaltySetup();
+  const opponent = players.find(
+    (p) => p.playerId !== args.registrationId,
+  )!.playerId;
+  await expect(
+    owner.mutation(conduct.record, { ...args, registrationId: opponent }),
+  ).rejects.toThrow();
+  await t.withIdentity(playerIdentity(1)).mutation(player.reportMyMatchResult, {
+    matchId,
+    myGameWins: 2,
+    opponentGameWins: 0,
+  });
+  await expect(owner.mutation(conduct.record, args)).rejects.toThrow(/changed/);
+  expect((await matchState(t, matchId)).revisions).toHaveLength(1);
+  expect((await history()).page).toHaveLength(0);
+});
+
+test.each(["forfeit", "no_show"] as const)(
+  "link an earlier %s through its revision or audit exactly once",
+  async (kind) => {
+    const { t, owner, decision, subject, matchId, history, players } =
+      await penaltySetup();
+    const award = await adjudicate(
+      owner,
+      kind === "forfeit"
+        ? decision
+        : {
+            kind,
+            matchId,
+            absent: [{ registrationId: subject.registrationId, drop: false }],
+          },
+    );
+    expect((await history()).page).toHaveLength(0);
+    expect(
+      (await owner.mutation(conduct.awards, { ...subject, paginationOpts }))
+        .page,
+    ).toMatchObject([{ kind, auditEventId: award.auditEventId }]);
+    const penalty = { auditEventId: award.auditEventId };
+    const opponent = players.find(
+      (p) => p.playerId !== subject.registrationId,
+    )!.playerId;
+    await expect(
+      owner.mutation(conduct.record, {
+        ...subject,
+        registrationId: opponent,
+        facts,
+        penalty,
+      }),
+    ).rejects.toThrow();
+    await owner.mutation(conduct.record, {
+      ...subject,
+      facts,
+      penalty: kind === "forfeit" ? { revisionId: award.revisionId! } : penalty,
+    });
+    await expect(
+      owner.mutation(conduct.record, { ...subject, facts, penalty }),
+    ).rejects.toThrow(/already linked/);
+    expect((await history()).page).toMatchObject([
+      { outcome: { ...award, kind }, context: { matchId } },
+    ]);
+    expect((await matchState(t, matchId)).revisions).toHaveLength(1);
+  },
+);
+
+test.each([true, false])(
+  "formal DQ between rounds: %s, no sensitive content in the journal",
+  async (between) => {
+    const { t, owner, event, subject, history, matchId } = await penaltySetup();
+    if (between) await playOutCurrentRound(t, event.tournamentId);
+    const decision = {
+      kind: "dq",
+      registrationId: subject.registrationId,
+      reason: "Test marker",
+    } as const;
+    const apply = await reviewDecision(owner, decision);
+    const args = { ...subject, facts, penalty: { apply } };
+    const previousId = await owner.mutation(conduct.record, args);
+    await expect(owner.mutation(conduct.record, args)).rejects.toThrow();
+    const { page } = await history();
+    expect(page).toHaveLength(1);
+    expect(page[0].outcome).toMatchObject({
+      kind: "dq",
+      dqReason: decision.reason,
+      revisionId: between ? null : expect.any(String),
+    });
+    const journal = await owner.query(
+      api.tournaments.auditLog.listAuditEvents,
+      { ...event, paginationOpts },
+    );
+    expect(JSON.stringify(journal)).not.toContain("marker");
+    if (!between) {
+      expect(page[0].context?.matchId).toBe(matchId);
+      await owner.mutation(rounds.rewindLatestRound, event);
+      expect((await history()).page[0].rewound).toBe(true);
+    }
+    await owner.mutation(conduct.correct, {
+      ...subject,
+      previousId,
+      change: voided,
+    });
+    expect(await participationOf(t, subject.registrationId)).toBe(
+      "disqualified",
+    );
+  },
+);
+
+test("DQ admission through either audit event or revision uses a single canonical decision", async () => {
+  const { owner, subject, history } = await penaltySetup();
+  const { auditEventId, revisionId } = await adjudicate(owner, {
+    kind: "dq",
+    registrationId: subject.registrationId,
+    reason: "Test",
+  });
+  await owner.mutation(conduct.record, {
+    ...subject,
+    facts,
+    penalty: { revisionId: revisionId! },
+  });
+  await expect(
+    owner.mutation(conduct.record, {
+      ...subject,
+      facts,
+      penalty: { auditEventId },
+    }),
+  ).rejects.toThrow(/already linked/);
+  expect((await history()).page).toMatchObject([
+    { outcome: { kind: "dq", auditEventId, revisionId } },
+  ]);
+});
+
+test("a revoked review cannot issue a penalty and a failed DQ cannot remove the player", async () => {
+  const { t, owner, subject, organizationId, matchId, history } =
+    await penaltySetup();
+  const identity = playerIdentity(20);
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    role: "staff",
+    email: identity.email,
+  });
+  const staff = t.withIdentity(identity);
+  await staff.mutation(api.users.upsertMe, {});
+  const { membership } = await staff.query(api.organizations.getById, {
+    organizationId,
+  });
+  expect(await staff.query(conduct.session, subject)).toMatchObject({
+    matchId,
+    canDisqualify: true,
+  });
+  const apply = await reviewDecision(staff, {
+    kind: "dq",
+    registrationId: subject.registrationId,
+    reason: "Fixture",
+  });
+  const args = { ...subject, penalty: { apply }, facts };
+  await expect(
+    staff.mutation(conduct.record, {
+      ...args,
+      facts: { ...facts, infraction: " " },
+    }),
+  ).rejects.toThrow();
+  await rawSeed(t, "No active membership revocation API", (ctx) =>
+    ctx.db.delete(membership._id),
+  );
+  await expect(staff.mutation(conduct.record, args)).rejects.toThrow();
+  expect(await participationOf(t, subject.registrationId)).toBe("active");
+  expect((await matchState(t, matchId)).revisions).toHaveLength(0);
+  expect((await history()).page).toHaveLength(0);
 });

@@ -28,6 +28,7 @@ import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_batching from "../model/batching.js";
 import type * as model_codes from "../model/codes.js";
 import type * as model_conduct from "../model/conduct.js";
+import type * as model_conductOutcomes from "../model/conductOutcomes.js";
 import type * as model_conductRetention from "../model/conductRetention.js";
 import type * as model_conventions from "../model/conventions.js";
 import type * as model_cutoffs from "../model/cutoffs.js";
@@ -123,6 +124,7 @@ declare const fullApi: ApiFromModules<{
   "model/batching": typeof model_batching;
   "model/codes": typeof model_codes;
   "model/conduct": typeof model_conduct;
+  "model/conductOutcomes": typeof model_conductOutcomes;
   "model/conductRetention": typeof model_conductRetention;
   "model/conventions": typeof model_conventions;
   "model/cutoffs": typeof model_cutoffs;

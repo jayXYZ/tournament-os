@@ -60,8 +60,9 @@ prior result and original reporter when present. A no-show identifies each
 drop and the roster records it separately. A disqualification records the
 previous status, any cleared attendance, a required private reason and the
 current match and revision when available. Only a newly awarded loss adds
-a separate match event. The reason stays in the organizer journal, outside
-results, player history and print. Rewind preserves the journal even when
+a separate match event. For a standalone DQ the reason stays in the organizer
+journal, outside results, player history and print. A DQ issued with a formal
+ruling keeps its reason only in private conduct history. Rewind preserves the journal even when
 it removes the automatic loss. Review, cancellation and rejected stale
 decisions write nothing. These actions require no separate conduct record.
 
@@ -78,6 +79,7 @@ decisions write nothing. These actions require no separate conduct record.
 | rounds        | publishPairings                                                                                                                     | model/progression: `pairings_published` with actor and round number, once; publishing already-public pairings appends nothing.                                                                                                                      |
 | rounds        | breakPairing, pairPlayers, assignBye                                                                                                | model/manualPairing: `pairing_broken`, `pairing_created`.                                                                                                                                                                                           |
 | rounds        | setTableEmpty                                                                                                                       | model/tournaments: `table_status_changed` on each explicit mark or reopen.                                                                                                                                                                          |
+| conduct       | record, correct, history, priorEvents, awards, purgeExpired                                                                         | See [private conduct history](#private-conduct-history). Only record and correct append a general journal reference.                                                                                                                                |
 | adjudication  | record                                                                                                                              | model/adjudication and model/matchResults record `match_forfeited`, `match_no_show` (plus each `player_dropped`) or `player_disqualified` (plus `match_lost_to_disqualification` for an unresolved pairing).                                        |
 | rounds        | recordMatchResult                                                                                                                   | model/matchResults: `match_result_recorded` with the result it replaced.                                                                                                                                                                            |
 | registrations | setCheckInEnabled, setAttendance                                                                                                    | model/attendance records `check_in_setting_changed` and `attendance_changed` with the entrant, previous decision, new decision and override reasons. Cancellation, rejection and drop events identify any cleared check-in or override.             |
@@ -104,6 +106,15 @@ journal omits the subject, classification, ruling, remedy and correction
 reason. A void ends that revision chain. To change the subject, void the
 record and file another during play. A completed tournament accepts factual
 corrections only.
+
+For a new match loss or DQ, the same mutation applies the reviewed
+adjudication and stores its journal ID and any result revision ID. The
+competitive journal uses a generic DQ reason for these decisions. Linking
+a standalone forfeit, no-show or DQ keeps the existing competitive history
+unchanged. The `awards` picker reads a bounded page of competitive activity.
+It omits reasons. A DQ and its optional automatic loss share one link. A
+correction or void leaves the link in place. History compares the linked
+revision with the current score and keeps the original table after rewind.
 
 Active Owners, Admins and Staff open history through a confirmed registration
 in a tournament they manage. Each explicit `history` page and `priorEvents`

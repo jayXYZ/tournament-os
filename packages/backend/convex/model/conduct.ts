@@ -4,8 +4,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type correction, type facts, type issue } from "../conductValues";
 import { logAuditEvent } from "./auditLog";
+import { resolvePenalty, type penalty, decisionFor } from "./conductOutcomes";
 import { cutoff } from "./conductRetention";
 import { userError } from "./errors";
+import { requireCurrentPhase } from "./phases";
 import { requirePageSize } from "./pagination";
 import { requireOrganizerAccess, type TournamentAccess } from "./tournaments";
 
@@ -52,6 +54,7 @@ async function table(
   { tournament, entrant }: Access,
   matchId: Id<"tournamentMatches">,
 ) {
+  const phase = await requireCurrentPhase(ctx, tournament._id);
   const match = await ctx.db.get(matchId);
   const round = match && (await ctx.db.get(match.tournamentRoundId));
   const seat = await ctx.db
@@ -66,6 +69,8 @@ async function table(
     !round ||
     round.tournamentId !== tournament._id ||
     round.tournamentPhaseId !== match.tournamentPhaseId ||
+    phase._id !== match.tournamentPhaseId ||
+    phase.phaseCurrentRound !== round._id ||
     round.roundStatus !== "in_progress" ||
     !seat ||
     match.matchStatus === "cancelled"
@@ -105,7 +110,10 @@ async function append(
   return entryId;
 }
 
-export async function record(ctx: MutationCtx, args: Infer<typeof issue>) {
+export async function record(
+  ctx: MutationCtx,
+  args: Infer<typeof issue> & { penalty?: Infer<typeof penalty> },
+) {
   const access = await requireSubject(ctx, args);
   const { tournament, entrant } = access;
   if (tournament.lifecycle !== "in_progress")
@@ -113,6 +121,7 @@ export async function record(ctx: MutationCtx, args: Infer<typeof issue>) {
   const context = args.matchId
     ? await table(ctx, access, args.matchId)
     : undefined;
+  const resolved = await resolvePenalty(ctx, entrant, context, args.penalty);
   const existing = await ctx.db
     .query("conductSubjects")
     .withIndex("by_registrationId", (q) => q.eq("registrationId", entrant._id))
@@ -127,8 +136,7 @@ export async function record(ctx: MutationCtx, args: Infer<typeof issue>) {
   return await append(ctx, access, {
     kind: "issued",
     facts: validate(args.facts),
-    context,
-    outcome: { kind: "warning" },
+    ...resolved,
   });
 }
 
@@ -274,10 +282,53 @@ export async function history(
         supersededBy: next?._id,
         context,
         outcome,
+        corrected:
+          outcome.kind !== "warning" &&
+          !!outcome.revisionId &&
+          !!match &&
+          match.currentResultRevisionId !== outcome.revisionId,
         rewound: !!context && !round,
         tableRemoved: !!round && !match,
       };
     }),
   );
+  return { ...result, page };
+}
+
+// An explicit scan of the existing competitive journal. No conduct rows,
+// notes or access records are read to populate the picker.
+export async function awards(
+  ctx: MutationCtx,
+  args: Target & { paginationOpts: PaginationOptions },
+) {
+  requirePageSize(args.paginationOpts.numItems, 50);
+  if (args.paginationOpts.endCursor != null) throw new Error("Invalid page");
+  const { entrant, tournament } = await requireSubject(ctx, args);
+  const result = await ctx.db
+    .query("tournamentAuditEvents")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
+    .order("desc")
+    .paginate(args.paginationOpts);
+  const page = [];
+  for (const row of result.page) {
+    const { event } = row;
+    const kind = decisionFor(event, entrant._id);
+    if (!kind) continue;
+    const table =
+      event.type === "player_disqualified"
+        ? event.table
+        : "roundNumber" in event && "tableNumber" in event
+          ? event
+          : undefined;
+    page.push({
+      auditEventId: row._id,
+      at: row._creationTime,
+      actor: row.actorName,
+      kind,
+      roundNumber: table?.roundNumber,
+      tableNumber: table?.tableNumber ?? undefined,
+      matchId: "matchId" in event ? (event.matchId ?? undefined) : undefined,
+    });
+  }
   return { ...result, page };
 }

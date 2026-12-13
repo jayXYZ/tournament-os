@@ -806,6 +806,13 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("player_disqualified"),
+    table: v.optional(
+      v.object({
+        roundId: v.id("tournamentRounds"),
+        roundNumber: v.number(),
+        tableNumber: v.optional(v.number()),
+      }),
+    ),
     player: auditPlayerRefValidator,
     previousStatus: tournamentParticipationStatusValidator,
     reason: v.string(),

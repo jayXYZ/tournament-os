@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import type { FunctionArgs } from 'convex/server'
+import { AdjudicationDialog } from '../adjudication-dialog'
+import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import type { PairingRow } from '../pairings/pairing-row'
 import type { Subject } from './conduct-dialog'
 import { Input, fieldClassName } from '@/components/ui/input'
@@ -104,58 +105,252 @@ export function readFacts(data: FormData): Facts {
   }
 }
 
+const conduct = api.tournaments.conduct
+type Session = NonNullable<FunctionReturnType<typeof conduct.session>>
+type AwardPage = FunctionReturnType<typeof conduct.awards>
+type Award = AwardPage['page'][number]
+type Selection = 'warning' | 'forfeit' | 'dq' | 'link'
+export const outcomes = {
+  warning: 'Warning',
+  forfeit: 'Match loss (forfeit)',
+  dq: 'Disqualification',
+  no_show: 'No-show',
+}
+
 export function RecordForm({
   subject,
   pairing,
+  session,
   close,
 }: {
   subject: Subject
   pairing?: PairingRow
+  session: Session
   close: () => void
 }) {
-  const record = useMutation(api.tournaments.conduct.record)
+  const record = useMutation(conduct.record)
+  const readAwards = useMutation(conduct.awards)
   const { busy, run } = useBusyAction()
   const [attach, setAttach] = useState(!!pairing)
+  const [selection, setSelection] = useState<Selection>('warning')
+  const [page, setPage] = useState<AwardPage>()
+  const [existing, setExisting] = useState<Award>()
+  const [review, setReview] = useState<{
+    facts: Facts
+    target:
+      | { kind: 'dq'; registrationId: Subject['registrationId'] }
+      | {
+          kind: 'forfeit'
+          matchId: NonNullable<Session['matchId']>
+          playerId: Subject['registrationId']
+        }
+  }>()
+  // Keep the selected table fixed even if a new round starts while typing.
+  const [matchId] = useState(session.matchId)
+  const contextId =
+    attach || selection !== 'warning' ? pairing?.match._id : undefined
+  const canForfeit = !!matchId && (!pairing || pairing.match._id === matchId)
+  const link = selection === 'link'
+  const choices = page?.page.filter(
+    (award) => !contextId || award.matchId === contextId,
+  )
+  function loadAwards(cursor: string | null) {
+    setExisting(undefined)
+    void run(async () => {
+      setPage(
+        await readAwards({
+          ...subject,
+          paginationOpts: { numItems: 50, cursor },
+        }),
+      )
+    }, 'Could not load earlier decisions.')
+  }
   return (
-    <form
-      className="grid gap-3"
-      autoComplete="off"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const facts = readFacts(new FormData(event.currentTarget))
-        void run(async () => {
-          await record({
-            ...subject,
-            facts,
-            matchId: attach ? pairing?.match._id : undefined,
-          })
-          toast.success('Warning recorded.')
-          close()
-        }, 'Could not record the warning.')
-      }}
-    >
-      <p className="text-muted-foreground">
-        Private to this organization. Use test data only while the retention
-        policy is under review.
-      </p>
-      {pairing && (
+    <>
+      <form
+        className="grid gap-3"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const facts = readFacts(new FormData(event.currentTarget))
+          if (selection === 'forfeit') {
+            if (matchId && canForfeit)
+              setReview({
+                facts,
+                target: {
+                  kind: 'forfeit',
+                  matchId,
+                  playerId: subject.registrationId,
+                },
+              })
+            return
+          }
+          if (selection === 'dq') {
+            if (!session.canDisqualify) return
+            setReview({
+              facts,
+              target: { kind: 'dq', registrationId: subject.registrationId },
+            })
+            return
+          }
+          if (link && !existing) return
+          void run(async () => {
+            await record({
+              ...subject,
+              facts,
+              matchId: contextId,
+              penalty:
+                link && existing
+                  ? { auditEventId: existing.auditEventId }
+                  : undefined,
+            })
+            toast.success(link ? 'Decision linked.' : 'Warning recorded.')
+            close()
+          }, 'Could not record the ruling.')
+        }}
+      >
+        <p className="text-muted-foreground">
+          Private to this organization. Use test data only while the retention
+          policy is under review.
+        </p>
+        <FactsFields />
         <label>
-          <input
-            type="checkbox"
-            checked={attach}
-            onChange={(e) => setAttach(e.target.checked)}
-          />{' '}
-          Include this match and round
+          Penalty
+          <select
+            name="penalty"
+            className={`${fieldClassName} mt-1 h-8 w-full px-2`}
+            value={selection}
+            disabled={busy}
+            onChange={(e) => {
+              const value = e.target.value as Selection
+              setSelection(value)
+              if (value === 'link') loadAwards(null)
+            }}
+          >
+            <option value="warning">Warning only</option>
+            {canForfeit && <option value="forfeit">{outcomes.forfeit}</option>}
+            {(session.canDisqualify || selection === 'dq') && (
+              <option disabled={!session.canDisqualify} value="dq">
+                {outcomes.dq}
+              </option>
+            )}
+            <option value="link">Link an existing decision</option>
+          </select>
         </label>
+        {pairing && selection === 'warning' && (
+          <label>
+            <input
+              type="checkbox"
+              checked={attach}
+              onChange={(e) => setAttach(e.target.checked)}
+            />{' '}
+            Include this match and round
+          </label>
+        )}
+        {selection === 'warning' ? (
+          <p>Scores and participation stay unchanged.</p>
+        ) : link ? (
+          <fieldset className="grid gap-2">
+            <legend>Link once without applying the decision again.</legend>
+            {choices?.map((award) => (
+              <label
+                key={award.auditEventId}
+                className="flex items-start gap-2"
+              >
+                <input
+                  type="radio"
+                  name="decision"
+                  required
+                  checked={existing?.auditEventId === award.auditEventId}
+                  onChange={() => setExisting(award)}
+                />
+                <span>
+                  {outcomes[award.kind]} ·{' '}
+                  {award.roundNumber !== undefined
+                    ? 'Round ' + award.roundNumber
+                    : 'Event only'}
+                  {award.tableNumber !== undefined
+                    ? ' · Table ' + award.tableNumber
+                    : ''}{' '}
+                  · {award.actor} · {new Date(award.at).toLocaleString()} · #
+                  {award.auditEventId.slice(0, 8)}
+                </span>
+              </label>
+            ))}
+            {busy ? (
+              <p role="status">Loading…</p>
+            ) : !choices?.length ? (
+              <p>No matching decisions on this page.</p>
+            ) : null}
+            {page && !page.isDone && (
+              <Button
+                disabled={busy}
+                type="button"
+                variant="outline"
+                onClick={() => loadAwards(page.continueCursor)}
+              >
+                Earlier activity
+              </Button>
+            )}
+            {(!page || page.isDone) && (
+              <Button
+                disabled={busy}
+                type="button"
+                variant="outline"
+                onClick={() => loadAwards(null)}
+              >
+                Reload latest
+              </Button>
+            )}
+          </fieldset>
+        ) : (
+          <p>
+            Review the result and participation changes before saving the
+            ruling.
+          </p>
+        )}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={close}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
+          <Button
+            disabled={
+              busy ||
+              (link && !existing) ||
+              (selection === 'dq' && !session.canDisqualify)
+            }
+          >
+            {selection === 'warning'
+              ? 'Record warning'
+              : link
+                ? 'Link decision'
+                : 'Review penalty'}
+          </Button>
+        </DialogFooter>
+      </form>
+      {review && (
+        <AdjudicationDialog
+          target={review.target}
+          onClose={() => setReview(undefined)}
+          save={async (apply) => {
+            await record({
+              ...subject,
+              facts: review.facts,
+              matchId:
+                review.target.kind === 'forfeit'
+                  ? review.target.matchId
+                  : pairing?.match._id,
+              penalty: { apply },
+            })
+            close()
+          }}
+        />
       )}
-      <FactsFields />
-      <p>Warning only. Scores and participation stay unchanged.</p>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={close} disabled={busy}>
-          Cancel
-        </Button>
-        <Button disabled={busy}>Record warning</Button>
-      </DialogFooter>
-    </form>
+    </>
   )
 }
