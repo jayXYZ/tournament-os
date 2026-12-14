@@ -304,7 +304,11 @@ export function RecordForm({
             {busy ? (
               <p role="status">Loading…</p>
             ) : !choices?.length ? (
-              <p>No matching decisions on this page.</p>
+              <p>
+                No matching decisions on this page.
+                {pairing &&
+                  ' Open Registrations to link a decision from another round or between rounds.'}
+              </p>
             ) : null}
             {page && !page.isDone && (
               <Button

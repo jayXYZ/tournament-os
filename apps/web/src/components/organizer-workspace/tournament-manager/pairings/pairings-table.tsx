@@ -61,7 +61,10 @@ function buildPairingColumns(
       filterFn: (row, columnId, value: string) => {
         const query = value.trim().toLowerCase()
         const table = /^(?:table\s*)?#?(\d+)$/.exec(query)
-        if (table) return row.original.match.tableNumber === Number(table[1])
+        // #7 and Table 7 are precise. Bare digits also search player names.
+        if (table && row.original.match.tableNumber === Number(table[1]))
+          return true
+        if (table && query !== table[1]) return false
         return row.getValue<string>(columnId).toLowerCase().includes(query)
       },
       cell: ({ row }) => (

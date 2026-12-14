@@ -104,6 +104,16 @@ test("between rounds copy sends the final round to standings", () => {
   });
 });
 
+test("a late player sees their first eligible round without a reporting action", () => {
+  const view = currentMatch({ kind: "no_match", round, firstEligibleRound: 3 });
+  expect(describeCurrentMatch(view)).toMatchObject({
+    kind: "status",
+    title: "Missed round",
+    body: expect.stringContaining("from round 3"),
+  });
+  expect(reportAction(view)).toBeNull();
+});
+
 test("a player who missed the cut can see why they have no match", () => {
   expect(
     describeCurrentMatch(
@@ -528,5 +538,26 @@ test.each(["completed", "cancelled"] as const)(
           ? "Tournament complete"
           : "Tournament cancelled",
     });
+  },
+);
+
+test.each(["not_started", "between_rounds", "pairings_pending"])(
+  "DQ takes precedence over a pairing promise in %s",
+  (kind) => {
+    const state = currentMatch({
+      kind,
+      round,
+      tournament: {
+        ...base.tournament,
+        lifecycle: kind === "not_started" ? "registration" : "in_progress",
+      },
+      myRegistrationStatus: "disqualified",
+    });
+    expect(describeCurrentMatch(state)).toMatchObject({
+      kind: "status",
+      title: "Disqualified",
+      body: expect.stringContaining("no longer eligible"),
+    });
+    expect(reportAction(state)).toBeNull();
   },
 );

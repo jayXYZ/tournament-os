@@ -9,6 +9,7 @@ import { requireCurrentPhase, roundNumberInPhase } from "./phases";
 import { registrationDisqualifyEffect } from "./registrations";
 import { dropPlayer } from "./roster";
 import {
+  isPairingsVisibleToPlayers,
   matchPlayers,
   playerMatchInRound,
   requireOrganizerAccess,
@@ -106,6 +107,7 @@ async function resolveReview(
     throw new Error("Invalid pairing");
   const facts = {
     roundNumber: round?.roundNumber ?? null,
+    held: round !== null && !isPairingsVisibleToPlayers(round),
     tableNumber: match?.tableNumber ?? null,
     requiredWins: requiredGameWins(phase.bestOf),
     bracket: phase.phaseType === "single_elimination",
@@ -254,9 +256,10 @@ export async function applyAdjudication(
       ? [{ registrationId: decision.registrationId, drop: false }]
       : decision.absent;
   if (
-    !losses.length ||
-    losses.length > 2 ||
-    new Set(losses.map((a) => a.registrationId)).size !== losses.length
+    decision.kind === "no_show" &&
+    (!losses.length ||
+      losses.length > 2 ||
+      new Set(losses.map((a) => a.registrationId)).size !== losses.length)
   )
     throw userError("A no-show names one or both players of the match");
   const losers = losses.map(({ registrationId }) => {

@@ -164,10 +164,6 @@ export async function setTableEmpty(
       "The table status changed. Review the pairing and try again.",
     );
   }
-  const note = args.note?.trim() || undefined;
-  if (note && note.length > 500) {
-    throw userError("Table note must be at most 500 characters.");
-  }
   await ctx.db.patch("tournamentMatches", match._id, {
     tableEmpty: args.empty ? true : undefined,
     tableStatusRevision: revision + 1,
@@ -184,7 +180,7 @@ export async function setTableEmpty(
       roundNumber: round.roundNumber,
       tableNumber: match.tableNumber,
       empty: args.empty,
-      note,
+      note: args.note,
     },
   });
   return match._id;

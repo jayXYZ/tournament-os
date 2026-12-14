@@ -51,6 +51,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(() => root.unmount())
+  vi.useRealTimers()
   container.remove()
   vi.unstubAllGlobals()
 })
@@ -100,6 +101,8 @@ test('search covers the whole round and preserves page and filter across live up
     expect(table.textContent).toContain('Unreported')
   }
   await input(search, '2')
+  expect(table.textContent).toContain('North 12')
+  await input(search, '#2')
   expect(table.rows).toHaveLength(1)
   await input(search, 'north')
   await act(() =>
@@ -118,6 +121,24 @@ test('search covers the whole round and preserves page and filter across live up
   expect(table.rows).toHaveLength(5)
 })
 
+test('bare numbers also find numeric names while explicit table searches stay precise', async () => {
+  const guest = pairing(3)
+  guest.players[0].playerName = '007'
+  db.rows = [guest, pairing(7)]
+  await renderTables(null)
+  const table = container.querySelector('tbody')!
+  const search =
+    container.querySelector<HTMLInputElement>('input[type=search]')!
+  await input(search, '007')
+  expect(table.rows).toHaveLength(2)
+  expect(table.textContent).toContain('007')
+  for (const query of ['#007', 'Table 007']) {
+    await input(search, query)
+    expect(table.rows).toHaveLength(1)
+    expect(table.textContent).toContain('North 7')
+  }
+})
+
 test('Pairings and Overview show the same live extension, pause, overtime credit, restart and removal on an empty table', async () => {
   const row = pairing(7)
   row.match.tableEmpty = true
@@ -132,6 +153,8 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
   db.rows = [row]
   const base = { roundId, startedAt: 0, durationMs: 60000 }
   const endsAt = new Date(2030, 1, 1, 15, 40).getTime()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  vi.setSystemTime(endsAt + 419000)
   const local = (ms: number) =>
     new Intl.DateTimeFormat(undefined, {
       hour: 'numeric',
@@ -143,7 +166,9 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
       container.querySelector('tbody')!,
       container.querySelector('li')!,
     ]) {
-      expect(element.textContent).toContain('Empty · result missing')
+      expect(
+        element.getElementsByClassName('print:hidden')[0].textContent,
+      ).toContain('Empty · result missing')
       expect(element.textContent).toContain('+5 min')
       expect(element.textContent).toContain(label)
     }
@@ -153,6 +178,16 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
     { ...base, kind: 'running', endsAt },
     `ends ${local(endsAt + 420000)}`,
   )
+  await act(() => vi.advanceTimersByTimeAsync(2100))
+  for (const element of [
+    container.querySelector('tbody')!,
+    container.querySelector('li')!,
+  ]) {
+    expect(element.textContent).toContain(
+      `overtime · deadline ${local(endsAt + 420000)}`,
+    )
+    expect(element.textContent).toContain('Unreported')
+  }
   await check(
     { ...base, kind: 'paused', remainingMs: -120000 },
     'paused · 5:00 left',
@@ -162,6 +197,7 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
     'paused · +1:00 overtime',
   )
   row.match.timeExtension.overtimeCreditMs = 0
+  vi.setSystemTime(endsAt)
   db.rows = [row]
   await check(
     { ...base, kind: 'running', endsAt },

@@ -44,7 +44,7 @@ const PLAYER_NOT_ACTIVE = "Player is not active in this tournament";
 // in-progress checks are defensive (an unpublished round is always the
 // phase's current in-progress round), and the Swiss check keeps bracket
 // structure out of reach.
-export async function requireEditablePairings(
+async function requireEditablePairings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,

@@ -117,7 +117,9 @@ function AuditEventItem({ row }: { row: AuditEventRow }) {
           {formatAuditTimestamp(row._creationTime)}
         </span>
       </div>
-      <p className="text-sm text-muted-foreground">{describeAuditEvent(row)}</p>
+      <p className="text-sm wrap-anywhere text-muted-foreground">
+        {describeAuditEvent(row)}
+      </p>
       {previousResult !== null && (
         <p className="text-sm text-muted-foreground">
           Previous result: {formatAuditScoreline(previousResult)}

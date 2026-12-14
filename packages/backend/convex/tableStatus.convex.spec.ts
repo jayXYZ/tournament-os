@@ -185,6 +185,18 @@ test("only the organizer projections change, including when players already have
   expect(await t.run((ctx) => ctx.db.get(mark.matchId))).not.toHaveProperty(
     "tableEmpty",
   );
+  // The standings sheet becomes available only after round completion.
+  await owner.mutation(rounds.completeRound, { roundId });
+  const standings = await owner.query(rounds.getRoundPrint, {
+    tournamentId,
+    roundId,
+    kind: "standings",
+    requestKey: "preview",
+  });
+  expect(standings?.kind).toBe("standings");
+  expect(JSON.stringify(standings)).not.toMatch(
+    /tableEmpty|tableStatusRevision|staff only/,
+  );
 });
 
 test.each(["report", "staff", "drop", "self-drop"])(
@@ -326,6 +338,10 @@ test.each(["staff", "admin"] as const)(
     const { organizationId } = (await board()).tournament;
     const identity = playerIdentity(1);
     const member = t.withIdentity(identity);
+    // Owning another organization confers no rights to this match.
+    await member.mutation(api.organizations.createOrganizerOrganization, {
+      name: "Other club",
+    });
     async function denied() {
       await expect(member.mutation(rounds.setTableEmpty, mark)).rejects.toThrow(
         /Unauthorized/,

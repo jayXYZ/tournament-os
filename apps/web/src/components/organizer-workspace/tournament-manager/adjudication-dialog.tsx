@@ -66,23 +66,17 @@ function currentResult(review: Review) {
   if (kind === 'bye') return 'Bye'
   const first = players[0]
   const label = matchResultKindLabel(kind) ?? 'Played'
-  const score = formatGameScoreline(
-    first.wins,
-    first.losses,
-    first.draws,
-    kind === 'no_show' && first.wins === 0 ? 'loss' : null,
-  )
-  const namedScore =
-    players.length === 2 && score !== 'Double loss'
-      ? `${playerLabel(players, first)} ${score} ${playerLabel(players, players[1])}`
-      : score
-  return `${label} · ${namedScore}${reporter ? ' · Reported by ' + reporter : ''}`
+  const winner = players.find((p) => p.wins > p.losses)
+  const score = winner
+    ? `${playerLabel(players, winner)} wins ${formatGameScoreline(winner.wins, winner.losses, winner.draws)}`
+    : kind === 'no_show'
+      ? 'Double loss'
+      : `Draw ${formatGameScoreline(first.wins, first.losses, first.draws)}`
+  return `${label} · ${score}${reporter ? ' · Reported by ' + reporter : ''}`
 }
 
 export function describeDecision(review: Review, decision: Decision) {
   const { players, bracket, bracketFinal, requiredWins } = review
-  const label = (player: Review['players'][number]) =>
-    playerLabel(players, player)
   const dq = decision.kind === 'dq'
   const absent = decision.kind === 'no_show' ? decision.absent : []
   const winner = players.find((p) =>
@@ -100,7 +94,7 @@ export function describeDecision(review: Review, decision: Decision) {
         : drop && p.status === 'active'
           ? 'dropped'
           : p.status
-    return `${label(p)} — ${status}`
+    return `${playerLabel(players, p)} — ${status}`
   })
   let award: string
   if (dq && (review.kind || !winner)) {
@@ -114,14 +108,16 @@ export function describeDecision(review: Review, decision: Decision) {
     if (bracketFinal) award += ' The final ends without a winner.'
     else if (bracket) award += ' Neither advances.'
   } else {
-    award = `${label(winner)} wins ${requiredWins}–0 and earns 3 points.`
+    award = `${playerLabel(players, winner)} wins ${requiredWins}–0 and earns 3 points.`
     if (bracketFinal) award += ' This decides the final.'
     else if (bracket)
       award +=
         winner.status === 'active'
-          ? ` Only ${label(winner)} advances.`
+          ? ` Only ${playerLabel(players, winner)} advances.`
           : ' Neither advances.'
   }
+  if (!dq && players.some((p) => p.status === 'disqualified'))
+    award += ' The disqualification stands.'
   return `${award} ${statuses.join(' · ')}`
 }
 
@@ -227,6 +223,12 @@ export function AdjudicationDialog({
                   .join(' vs. ')}
                 <br />
                 {currentResult(review)}
+                {review.held && (
+                  <>
+                    <br />
+                    Players cannot see these pairings yet.
+                  </>
+                )}
               </>
             )}
           </DialogDescription>

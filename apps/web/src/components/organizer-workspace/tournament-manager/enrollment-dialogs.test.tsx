@@ -178,6 +178,20 @@ test('Continue as guest names one registration for this event', async () => {
   expect(onOpenChange).toHaveBeenCalledWith(false)
 })
 
+test.each([0, -1])(
+  'late entry stays closed with %i seats remaining',
+  async (seats) => {
+    mutations.seats.mockReturnValueOnce(seats)
+    await mount(
+      <LateEntryDialog
+        tournamentId={openTournament._id}
+        onAdmitted={vi.fn()}
+      />,
+    )
+    expect(triggerButton('Admit late player · Full').disabled).toBe(true)
+  },
+)
+
 const firstPreview = {
   seatsRemaining: 3,
   gameLossesPerRound: 2,
@@ -274,4 +288,37 @@ test('a changed pairing requires review, a new reason and explicit confirmation'
   )
   expect(onAdmitted).toHaveBeenCalledWith('registered-1')
   expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+test('a cancelled pending review cannot overwrite a new preview', async () => {
+  let finish!: (preview: typeof firstPreview) => void
+  mutations.preview.mockReturnValueOnce(
+    new Promise<typeof firstPreview>((resolve) => {
+      finish = resolve
+    }),
+  )
+  await mount(
+    <LateEntryDialog tournamentId={openTournament._id} onAdmitted={vi.fn()} />,
+  )
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'First guest')
+  await act(() => dialogForm().requestSubmit())
+  const cancel = Array.from(dialogForm().querySelectorAll('button')).find(
+    (button) => button.textContent === 'Cancel',
+  )!
+  await act(() => cancel.click())
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+  mutations.preview.mockResolvedValueOnce({
+    ...firstPreview,
+    reviewDecklist: false,
+  })
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'Second guest')
+  await act(() => dialogForm().requestSubmit())
+  await act(() => finish(firstPreview))
+  expect(document.body.textContent).toContain('Second guest')
+  expect(document.body.textContent).toContain('Round 1 · held')
+  expect(document.body.textContent).not.toContain('Missing decklist')
+  expect(mutations.calls).toEqual([])
 })

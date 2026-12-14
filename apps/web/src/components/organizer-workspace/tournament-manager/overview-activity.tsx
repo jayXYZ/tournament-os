@@ -79,7 +79,7 @@ export function RecentActivityCard({
                 key={row._id}
                 className="flex items-baseline gap-3 py-2 text-sm"
               >
-                <span className="min-w-0 flex-1 text-muted-foreground">
+                <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
                   {describeAuditEvent(row)}
                 </span>
                 <time

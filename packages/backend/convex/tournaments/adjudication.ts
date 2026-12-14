@@ -20,6 +20,7 @@ export const preview = query({
       roundNumber: v.union(v.number(), v.null()),
       tableNumber: v.union(v.number(), v.null()),
       requiredWins: v.number(),
+      held: v.boolean(),
       bracket: v.boolean(),
       bracketFinal: v.boolean(),
       players: v.array(

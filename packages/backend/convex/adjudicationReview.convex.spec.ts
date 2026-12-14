@@ -580,6 +580,79 @@ test.each(["forfeit", "dq"] as const)(
   },
 );
 
+test("cancellation freezes held pairings, including an automatic DQ loss", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Cancelled Swiss",
+    playerCount: 4,
+    autoPublishPairings: false,
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const roundId = await staff.mutation(rounds.startTournament, {
+    tournamentId,
+  });
+  const [held, other] = await currentPairings(t, tournamentId);
+  const matchId = held.match._id;
+  await adjudicate(staff, {
+    kind: "dq",
+    registrationId: held.players[0].playerId,
+    reason: "Test decision",
+  });
+  await staff.mutation(rounds.breakPairing, { matchId: other.match._id });
+  const before = await matchState(t, matchId);
+  expect(before.revisions).toMatchObject([{ kind: "dq" }]);
+  await staff.mutation(api.tournaments.lifecycle.cancelTournament, {
+    tournamentId,
+  });
+  await expect(
+    staff.mutation(rounds.breakPairing, { matchId }),
+  ).rejects.toThrow(/active round/);
+  await expect(
+    staff.mutation(rounds.assignBye, {
+      roundId,
+      registrationId: other.players[0].playerId,
+    }),
+  ).rejects.toThrow(/active round/);
+  await expect(
+    staff.mutation(rounds.pairPlayers, {
+      roundId,
+      playerOneRegistrationId: other.players[0].playerId,
+      playerTwoRegistrationId: other.players[1].playerId,
+    }),
+  ).rejects.toThrow(/active round/);
+  expect(await matchState(t, matchId)).toEqual(before);
+});
+
+test("publication requires a fresh review of a held no-show", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Held award",
+    playerCount: 4,
+    autoPublishPairings: false,
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const roundId = await staff.mutation(rounds.startTournament, {
+    tournamentId,
+  });
+  const [{ match, players }] = await currentPairings(t, tournamentId);
+  const matchId = match._id;
+  const registrationId = players[0].playerId;
+  expect(
+    await staff.query(adjudication.preview, { target: { matchId } }),
+  ).toMatchObject({ held: true });
+  const stale = await reviewDecision(staff, {
+    kind: "no_show",
+    matchId,
+    absent: [{ registrationId, drop: true }],
+  });
+  await staff.mutation(rounds.publishPairings, { roundId });
+  await expect(staff.mutation(adjudication.record, stale)).rejects.toThrow(
+    /changed/,
+  );
+  expect(await participationOf(t, registrationId)).toBe("active");
+  expect((await matchState(t, matchId)).revisions).toHaveLength(0);
+});
+
 test.each([true, false])(
   "reinstatement after a held walkover preserves the bracket (explicit publication %s)",
   async (publish) => {

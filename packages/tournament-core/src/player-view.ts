@@ -71,6 +71,19 @@ export function describeCurrentMatch(
       body: "Released results are available in standings and match history.",
     };
   }
+  if (
+    currentMatch.myRegistrationStatus === "disqualified" &&
+    (currentMatch.kind === "not_started" ||
+      currentMatch.kind === "between_rounds" ||
+      currentMatch.kind === "pairings_pending")
+  ) {
+    return {
+      kind: "status",
+      icon: "swords",
+      title: "Disqualified",
+      body: "You are no longer eligible to play in this tournament. Your finished matches stay on record.",
+    };
+  }
   if (currentMatch.kind === "not_started") {
     return {
       kind: "status",
@@ -137,6 +150,14 @@ export function describeCurrentMatch(
   }
 
   if (currentMatch.kind === "no_match") {
+    if (currentMatch.firstEligibleRound !== undefined) {
+      return {
+        kind: "status",
+        icon: "hourglass",
+        title: "Missed round",
+        body: `You joined after this round was paired. You’re eligible to play from round ${currentMatch.firstEligibleRound}.`,
+      };
+    }
     return {
       kind: "status",
       icon: "swords",

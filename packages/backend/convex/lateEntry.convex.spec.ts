@@ -249,8 +249,9 @@ test("held and published entries leave all tables, slips, manual pairing and rel
   const entrant = t.withIdentity(playerIdentity(50));
   await entrant.mutation(api.users.upsertMe, {});
   expect(await entrant.query(player.getMyCurrentMatch, args)).toMatchObject({
-    kind: "pairings_pending",
-    dropWouldConcede: false,
+    kind: "no_match",
+    firstEligibleRound: 3,
+    dropToken: expect.any(String),
   });
   const history = () => entrant.query(player.getMyMatchHistory, args);
   expect(await history()).toMatchObject([
@@ -283,6 +284,7 @@ test("held and published entries leave all tables, slips, manual pairing and rel
   expect(await history()).toHaveLength(2);
   expect(await entrant.query(player.getMyCurrentMatch, args)).toMatchObject({
     kind: "no_match",
+    firstEligibleRound: 3,
   });
   const published = await sheet(roundId);
   const second = await admit({ displayName: "Walk up" });
@@ -557,7 +559,8 @@ test("bracket first is never open", async () => {
 });
 
 test("a cancelled row re-enters with an event name without changing historical print numbers", async () => {
-  const { args, t, start, admit, sheet, registrationIds } = await field(5);
+  const { args, t, owner, start, preview, admit, sheet, registrationIds } =
+    await field(5);
   await t
     .withIdentity(playerIdentity(1))
     .mutation(roster.cancelMyRegistration, args);
@@ -569,7 +572,18 @@ test("a cancelled row re-enters with an event name without changing historical p
   ).rejects.toThrow("cannot be reinstated");
   const roundId = await start();
   const original = await sheet(roundId);
-  const late = await admit({ ...arrival, email: playerIdentity(1).email });
+  const player = { ...arrival, email: playerIdentity(1).email };
+  const changed = await owner.mutation(roster.admitLatePlayer, {
+    ...args,
+    player,
+    expected: await preview(arrival),
+    reason,
+  });
+  expect(changed).toMatchObject({
+    kind: "changed",
+    preview: { reusedRegistrationId: registrationIds[0] },
+  });
+  const late = await admit(player);
   expect(late).toBe(registrationIds[0]);
   expect(await sheet(roundId)).toEqual(original);
   expect(await t.run((ctx) => ctx.db.get(late))).toMatchObject({

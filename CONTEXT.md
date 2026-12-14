@@ -153,8 +153,8 @@ _Avoid_: match timer, time adjustment (that moves the whole round's clock)
 An unresolved two-player pairing that staff mark empty when both players
 leave without reporting. Only a published table in the live round can be
 marked or reopened. It still needs a result and blocks round completion,
-but is excluded from active play counts and any future routine reminders. Both players
-and staff retain their reporting rights. The flag changes no clock, score,
+but is excluded from active play counts and any future routine reminders.
+Both players and staff retain reporting rights. The flag changes no clock, score,
 standings or participation and is never evidence of a No-Show or misconduct.
 A result (including a drop Concession), Rewind or cancellation retires the
 flag. Staff history stays with the original match and round.
@@ -361,8 +361,9 @@ own record and Game-Win Percentage. Both percentages fed to opponents exclude
 it. There is no match, opponent, table, slip or Bye. The player cannot be
 paired manually in a missed round.
 
-Standings include completed misses on admission and the open miss when
-the round completes. History follows the same release boundary as pairings.
+Standings include completed misses on admission. A missed open round is
+already a loss. It appears in history when pairings are published and
+counts in standings when the round completes.
 Rewind preserves admission and removes only the deleted round's loss.
 A reopened round keeps its loss, and a newly paired replacement includes
 the entrant. Returning to registration restores attendance review.

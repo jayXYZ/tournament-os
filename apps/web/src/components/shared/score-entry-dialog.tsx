@@ -40,7 +40,7 @@ type Props = {
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: (event: Event) => void
   staff?: {
-    doubleLoss?: boolean
+    noShow?: 'single' | 'double'
     tableNumber?: number
     saved?: GameScore
     revision: string | null
@@ -106,9 +106,14 @@ export function ScoreEntryDialog({
             {staff
               ? null
               : ' Results count immediately. An organizer can correct the score while the round is open.'}
-            {staff?.doubleLoss
-              ? ' Current result is Double loss. A correction does not reinstate dropped players.'
-              : null}
+            {staff?.noShow && (
+              <>
+                {staff.noShow === 'double'
+                  ? ' Current result is Double loss.'
+                  : ' Current result is a no-show.'}
+                {' A correction does not reinstate dropped players.'}
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -225,7 +230,7 @@ export function ScoreEntryDialog({
             >
               <p>
                 A newer result arrived. The saved score is{' '}
-                {staff.doubleLoss
+                {staff.noShow === 'double'
                   ? 'Double loss'
                   : `${staff.saved.first}–${staff.saved.second}–${staff.saved.gameDraws}`}
                 . Your edits are still above.

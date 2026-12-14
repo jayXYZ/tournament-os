@@ -878,6 +878,10 @@ function ManagePlayerMenu({
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
 
+  // Invalidate the old confirmation when eligibility changes, without
+  // remounting a private draft open on this same registration.
+  if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
+
   // Whether the row can be dropped — and whether that cancels the entry
   // (freeing the seat) or records a competitive drop — is server-computed on
   // the row, so the wording always matches what the server would do.
