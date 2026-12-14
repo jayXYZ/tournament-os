@@ -44,11 +44,13 @@ export function TimeExtensionDialog({
   finished: finishedNow,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   row: PairingRow
   finished: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const setExtension = useMutation(api.tournaments.timer.setMatchTimeExtension)
   const clearExtension = useMutation(
@@ -115,7 +117,10 @@ export function TimeExtensionDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md"
+      >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>
@@ -143,7 +148,7 @@ export function TimeExtensionDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="text-sm">
+          <div className="text-sm wrap-anywhere">
             <ScoreSlipPlayers row={toScoreSlip(row)} layout="inline" />
           </div>
 

@@ -38,6 +38,7 @@ type Props = {
   firstName: string
   secondName: string
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
   staff?: { tableNumber?: number; saved?: GameScore; revision: string | null }
   save: (score: GameScore, note: string) => Promise<unknown>
 }
@@ -48,6 +49,7 @@ export function ScoreEntryDialog({
   firstName,
   secondName,
   onOpenChange,
+  onCloseAutoFocus,
   staff,
   save,
 }: Props) {
@@ -85,7 +87,10 @@ export function ScoreEntryDialog({
         if (!busy) onOpenChange(open)
       }}
     >
-      <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md"
+      >
         <DialogHeader>
           <DialogTitle>
             {staff ? 'Enter match result' : 'Report match result'}

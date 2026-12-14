@@ -288,6 +288,8 @@ async function recordCurrentResult(
   }
   await ctx.db.patch(args.match._id, {
     matchStatus: "completed",
+    // Every result retires a Ghost Match, including awards and corrections.
+    tableEmpty: undefined,
     currentResultRevisionId: revisionId,
     currentResultKind: args.kind,
     reportedByRegistrationId: args.reportedByRegistrationId,

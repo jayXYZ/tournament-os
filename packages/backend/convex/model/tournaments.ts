@@ -12,6 +12,7 @@ import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
   MAX_MATCHES_PER_PLAYER,
+  requireCurrentPhase,
   type TournamentPhaseInput,
   writePhases,
 } from "./phases";
@@ -90,6 +91,98 @@ export function isPairingsVisibleToPlayers(
   round: Pick<Doc<"tournamentRounds">, "pairingsPublishedAt">,
 ) {
   return round.pairingsPublishedAt !== undefined;
+}
+
+export async function requirePublishedCurrentRound(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (tournament.lifecycle !== "in_progress") {
+    throw userError("Tournament is not in progress");
+  }
+  const phase = await requireCurrentPhase(ctx, tournament._id);
+  if (!phase.phaseCurrentRound) {
+    throw userError("No round is in progress");
+  }
+  const round = await requireRoundForTournament(
+    ctx,
+    tournament,
+    phase.phaseCurrentRound,
+  );
+  if (
+    round.roundStatus !== "in_progress" ||
+    round.tournamentPhaseId !== phase._id
+  ) {
+    throw userError("No round is in progress");
+  }
+  if (!isPairingsVisibleToPlayers(round)) {
+    throw userError("Pairings have not been published");
+  }
+  return round;
+}
+
+// A Ghost Match is a staff observation about this pairing. The only
+// eligible result state is unreported, including when reopening the table.
+export async function setTableEmpty(
+  ctx: MutationCtx,
+  { tournament, user }: TournamentAccess,
+  match: Doc<"tournamentMatches">,
+  args: {
+    roundId: Id<"tournamentRounds">;
+    expectedRevision: number;
+    empty: boolean;
+    note?: string;
+  },
+) {
+  const round = await requirePublishedCurrentRound(ctx, tournament);
+  if (
+    round._id !== args.roundId ||
+    match.tournamentRoundId !== round._id ||
+    match.tournamentPhaseId !== round.tournamentPhaseId ||
+    match.tournamentId !== tournament._id
+  ) {
+    throw userError("Select a table in the current round.");
+  }
+  if (
+    match.matchStatus !== "upcoming" ||
+    match.currentResultRevisionId !== undefined ||
+    match.currentResultKind !== undefined ||
+    match.tableNumber === undefined
+  ) {
+    throw userError(
+      "Only a table awaiting a result can be marked empty or reopened.",
+    );
+  }
+  const players = await matchPlayers(ctx, match._id);
+  if (players.length !== 2 || players.some((player) => player.isBye)) {
+    throw userError("A table must have two players.");
+  }
+  const revision = match.tableStatusRevision ?? 0;
+  if (revision !== args.expectedRevision || !!match.tableEmpty === args.empty) {
+    throw userError(
+      "The table status changed. Review the pairing and try again.",
+    );
+  }
+  await ctx.db.patch("tournamentMatches", match._id, {
+    tableEmpty: args.empty ? true : undefined,
+    tableStatusRevision: revision + 1,
+    updatedAt: Date.now(),
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "table_status_changed",
+      matchId: match._id,
+      roundId: round._id,
+      roundNumber: round.roundNumber,
+      tableNumber: match.tableNumber,
+      empty: args.empty,
+      note: args.note,
+    },
+  });
+  return match._id;
 }
 
 export async function requireMatch(
