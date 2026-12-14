@@ -47,7 +47,7 @@ export function RecentActivityCard({
   const recent = results.slice(0, RECENT_COUNT)
 
   return (
-    <section className="flex flex-col gap-4">
+    <section data-sentry-block className="flex flex-col gap-4 print:hidden">
       <SectionHeader
         title="Recent"
         description={

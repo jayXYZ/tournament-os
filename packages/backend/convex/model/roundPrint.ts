@@ -131,8 +131,11 @@ export async function readRoundPrint(
   // The table index already supplies numeric order. Results, timer state and
   // notes have no bearing on the sheets, even for a fully reported round.
   const matches = await roundMatchesWithPlayers(ctx, round._id);
+  // As at publication, only held Swiss tables can need manual pairing.
+  // Reinstatement never fills a bracket seat after a walkover.
   if (
     held &&
+    !bracket &&
     filterUnpaired(
       field.filter((r) => r.participationStatus === "active"),
       matches,

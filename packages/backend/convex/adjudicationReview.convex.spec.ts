@@ -626,6 +626,19 @@ test.each([true, false])(
       kind: "publishPairings",
       ready: true,
     });
+    expect(
+      await staff.query(rounds.getRoundPrint, {
+        tournamentId,
+        roundId,
+        kind: "pairings",
+        requestKey: "held",
+      }),
+    ).toMatchObject({
+      held: true,
+      byeLabel: "Walkover",
+      byes: [{ name: final[0].players[0].playerName }],
+      tables: [],
+    });
     if (publish) await staff.mutation(rounds.publishPairings, { roundId });
     await staff.mutation(rounds.completeRound, { roundId });
     expect(await participationOf(t, registrationId)).toBe("eliminated");

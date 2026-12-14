@@ -134,7 +134,7 @@ export function RecordForm({
   const [attach, setAttach] = useState(!!pairing)
   const [selection, setSelection] = useState<Selection>('warning')
   const [page, setPage] = useState<AwardPage>()
-  const [existing, setExisting] = useState<Award>()
+  const [selectedId, setSelectedId] = useState<Award['auditEventId']>()
   const [review, setReview] = useState<{
     facts: Facts
     target:
@@ -157,8 +157,9 @@ export function RecordForm({
   const choices = page?.page.filter(
     (award) => !contextId || award.matchId === contextId,
   )
+  const existing = choices?.find((award) => award.auditEventId === selectedId)
   function loadAwards(cursor: string | null) {
-    setExisting(undefined)
+    setSelectedId(undefined)
     void run(async () => {
       setPage(
         await readAwards({
@@ -175,6 +176,7 @@ export function RecordForm({
         autoComplete="off"
         onSubmit={(event) => {
           event.preventDefault()
+          if (busy) return
           const facts = readFacts(new FormData(event.currentTarget))
           if (selection === 'forfeit') {
             if (matchId && canForfeit)
@@ -283,7 +285,8 @@ export function RecordForm({
                   name="decision"
                   required
                   checked={existing?.auditEventId === award.auditEventId}
-                  onChange={() => setExisting(award)}
+                  disabled={busy}
+                  onChange={() => setSelectedId(award.auditEventId)}
                 />
                 <span>
                   {outcomes[award.kind]} ·{' '}

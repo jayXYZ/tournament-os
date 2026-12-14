@@ -118,8 +118,9 @@ export function TimeExtensionDialog({
       }}
     >
       <DialogContent
+        data-sentry-block
         onCloseAutoFocus={onCloseAutoFocus}
-        className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md"
+        className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-md print:hidden"
       >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>

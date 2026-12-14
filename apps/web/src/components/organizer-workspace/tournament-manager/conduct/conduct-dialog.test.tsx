@@ -310,3 +310,31 @@ test('an entry cancellation closes prior events and permits only local history',
   expect(document.body.textContent).toContain('Private fixture')
   expect(mocks.mutate).toHaveBeenCalledTimes(1)
 })
+
+test('paging through decisions cannot submit an award from a hidden page', async () => {
+  let finish!: (value: unknown) => void
+  const pending = new Promise((resolve) => {
+    finish = resolve
+  })
+  mocks.mutate
+    .mockResolvedValueOnce({
+      page: [{ auditEventId: 'award', at: 1, actor: 'Staff', kind: 'dq' }],
+      isDone: false,
+      continueCursor: 'next',
+    })
+    .mockReturnValueOnce(pending)
+  await render('record')
+  for (const [key, value] of Object.entries(facts)) fill(key, value)
+  await choosePenalty('link')
+  const radio = document.querySelector<HTMLInputElement>(
+    'input[name=decision]',
+  )!
+  await act(() => radio.click())
+  await click('Earlier activity')
+  await act(() => radio.click())
+  expect.soft(radio.matches(':disabled')).toBe(true)
+  await act(() => finish({ page: [], isDone: true }))
+  expect(document.body.textContent).toContain('No matching decisions')
+  await click('Link decision')
+  expect(mocks.mutate).toHaveBeenCalledTimes(2)
+})
