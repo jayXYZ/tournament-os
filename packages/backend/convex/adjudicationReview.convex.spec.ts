@@ -645,3 +645,54 @@ test.each([true, false])(
     expect(await currentPairings(t, tournamentId)).toEqual(final);
   },
 );
+
+test.each([true, false])(
+  "a drop before a no-cut bracket cannot rejoin the field (reinstate before completion %s)",
+  async (early) => {
+    const t = createConvexTest();
+    const {
+      tournamentId,
+      registrationIds: [registrationId],
+    } = await seedTournamentWithPlayers(t, {
+      name: "No-cut playoff",
+      playerCount: 6,
+      autoPublishPairings: false,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseRoundMode: "fixed",
+          phaseTotalRounds: 1,
+          phaseCutoff: null,
+        },
+        {
+          phaseOrder: 2,
+          phaseType: "single_elimination",
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    });
+    const staff = t.withIdentity(organizerIdentity);
+    await staff.mutation(rounds.startTournament, { tournamentId });
+    await playOutCurrentRound(t, tournamentId);
+    await staff.mutation(registrations.dropRegistration, { registrationId });
+    const roundId = await staff.mutation(rounds.generateNextRound, {
+      tournamentId,
+    });
+    const reinstate = () =>
+      staff.mutation(registrations.reinstateRegistration, { registrationId });
+    if (early) await reinstate();
+    const opening = await currentPairings(t, tournamentId);
+    expect(
+      opening.flatMap((p) => p.players.map((row) => row.playerId)),
+    ).not.toContain(registrationId);
+    await staff.mutation(rounds.publishPairings, { roundId });
+    await playOutCurrentRound(t, tournamentId);
+    if (!early) await reinstate();
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+    await staff.mutation(rounds.generateNextRound, { tournamentId });
+    await staff.mutation(rounds.rewindLatestRound, { tournamentId });
+    expect(await participationOf(t, registrationId)).toBe("active");
+    await staff.mutation(rounds.completeRound, { roundId });
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+  },
+);

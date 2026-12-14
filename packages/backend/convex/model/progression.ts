@@ -896,7 +896,7 @@ async function executeCompleteRound(
   },
 ): Promise<Id<"tournamentRounds">> {
   const { phase, round, matchesWithPlayers, roundInPhase } = step;
-  await replaceStandingsForRound(
+  const participants = await replaceStandingsForRound(
     ctx,
     tournament,
     phase,
@@ -906,7 +906,12 @@ async function executeCompleteRound(
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
     // The rewrite above just made this the latest completed round, which is
     // where the elimination batch lands its standings-status repair.
-    await eliminateSingleEliminationLosers(ctx, round, matchesWithPlayers);
+    await eliminateSingleEliminationLosers(
+      ctx,
+      round,
+      matchesWithPlayers,
+      participants,
+    );
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {

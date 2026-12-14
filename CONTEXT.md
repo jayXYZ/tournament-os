@@ -111,7 +111,9 @@ the entering field, standard-seeded (1v8, 4v5, 2v7, 3v6 generalized) from the
 previous phase's final standings — or by the tournament's random seed when it
 is the first phase. A short field never skips the phase: the highest seeds
 receive first-round Byes. A one-player field is never played; the tournament
-completes instead.
+completes instead. Reinstatement cannot add a seat once the bracket is
+paired. A player who dropped before seeding has no match in the opening
+round and is recorded as out when that round completes.
 
 Bracket entrants rank by advancement, then by the cumulative tiebreakers
 within each group. Everyone outside the bracket follows in their relative

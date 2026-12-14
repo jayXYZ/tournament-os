@@ -3,7 +3,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import type { Pairing } from "./pairing";
 import { eliminatePlayers } from "./participation";
-import { previousTournamentRound } from "./phases";
 import { type RoundMatchWithPlayers, bracketMatchWinner } from "./standings";
 import { roundMatchesWithPlayers } from "./tournaments";
 
@@ -119,54 +118,28 @@ export async function eliminateSingleEliminationLosers(
   ctx: MutationCtx,
   round: Doc<"tournamentRounds">,
   matchesWithPlayers: RoundMatchWithPlayers[],
+  participants: Iterable<{ registration: Doc<"tournamentRegistrations"> }>,
 ) {
-  // Two groups leave the bracket when a round completes: this round's game
-  // losers, and the previous round's seat winners the pairing walked over —
-  // departed players whose scheduled match was awarded to the opponent (or
-  // skipped entirely). The walkover round is the seat they reached, so it is
-  // the round their elimination records. A double match loss has no winner,
-  // so both of its players leave: kept in the tournament or not, neither
-  // holds a bracket seat any more.
-  const participantIds = new Set<Id<"tournamentRegistrations">>();
-  const departingIds = new Set<Id<"tournamentRegistrations">>();
-  for (const matchWithPlayers of matchesWithPlayers) {
-    const winner = bracketMatchWinner(matchWithPlayers);
-    for (const player of matchWithPlayers.players) {
-      participantIds.add(player.playerId);
-      if (player.playerId !== winner?.playerId) {
-        departingIds.add(player.playerId);
-      }
-    }
+  // Only a winner (including a bye) holds a seat in the next round.
+  // Checking the roster also covers a reinstatement after a walkover or
+  // after a no-cut bracket was seeded without the dropped player. Neither
+  // has a match to lose. A double loss leaves both players without a seat.
+  const winners = new Set<Id<"tournamentRegistrations">>();
+  for (const pairing of matchesWithPlayers) {
+    const winner = bracketMatchWinner(pairing);
+    if (winner) winners.add(winner.playerId);
   }
-  const previousRound = await previousTournamentRound(ctx, round);
-  if (previousRound?.tournamentPhaseId === round.tournamentPhaseId) {
-    for (const seatWinner of await singleEliminationSeatWinners(
-      ctx,
-      previousRound._id,
-    )) {
-      if (seatWinner !== null && !participantIds.has(seatWinner._id)) {
-        departingIds.add(seatWinner._id);
-      }
-    }
-  }
-
-  const departing = await mapAsyncInBatches(
-    [...departingIds],
-    DATABASE_IO_BATCH_SIZE,
-    async (id) => await ctx.db.get(id),
-  );
   const eliminated: Doc<"tournamentRegistrations">[] = [];
   const droppedDepartures: Doc<"tournamentRegistrations">[] = [];
-  for (const registration of departing) {
-    if (registration?.participationStatus === "active") {
-      // Usually a game loser; also a walked-over player reinstated after the
-      // pairing passed their seat by — the walkover stands, so reinstatement
-      // returns them to the standings, not the bracket.
+  for (const { registration } of participants) {
+    if (winners.has(registration._id)) continue;
+    if (registration.participationStatus === "active") {
       eliminated.push(registration);
-    } else if (registration?.participationStatus === "dropped") {
-      // The drop stands; the stamp records where they left the bracket,
-      // so a rewind that cleared it re-records it when the round is
-      // re-completed and a reinstate restores the elimination.
+    } else if (
+      registration.participationStatus === "dropped" &&
+      !registration.eliminatedByRoundId
+    ) {
+      // Keep the drop and stamp the exit for any later reinstatement.
       droppedDepartures.push(registration);
     }
   }
