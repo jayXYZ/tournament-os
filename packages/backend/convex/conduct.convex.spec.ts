@@ -695,3 +695,59 @@ test("a revoked review cannot issue a penalty and a failed DQ cannot remove the 
   expect((await matchState(t, matchId)).revisions).toHaveLength(0);
   expect((await history()).page).toHaveLength(0);
 });
+
+test("cancellation freezes held Swiss pairings and preserves a linked DQ loss", async () => {
+  const { t, owner, event, startRound } = await setup(false);
+  await owner.mutation(lifecycle.updatePairingsAutoPublish, {
+    ...event,
+    autoPublishPairings: false,
+  });
+  const roundId = await startRound();
+  const [first, second] = await currentPairings(t, event.tournamentId);
+  const registrationId = first.players[0].playerId;
+  const matchId = first.match._id;
+  await owner.mutation(rounds.breakPairing, { matchId: second.match._id });
+  const apply = await reviewDecision(owner, {
+    kind: "dq",
+    registrationId,
+    reason: "Test",
+  });
+  await owner.mutation(conduct.record, {
+    ...event,
+    registrationId,
+    matchId,
+    facts,
+    penalty: { apply },
+  });
+  const before = await matchState(t, matchId);
+  await owner.mutation(lifecycle.cancelTournament, event);
+  await expect(
+    owner.mutation(rounds.breakPairing, { matchId }),
+  ).rejects.toThrow(/active round/);
+  await expect(
+    owner.mutation(rounds.assignBye, {
+      roundId,
+      registrationId: second.players[0].playerId,
+    }),
+  ).rejects.toThrow(/active round/);
+  await expect(
+    owner.mutation(rounds.pairPlayers, {
+      roundId,
+      playerOneRegistrationId: second.players[0].playerId,
+      playerTwoRegistrationId: second.players[1].playerId,
+    }),
+  ).rejects.toThrow(/active round/);
+  expect(await matchState(t, matchId)).toEqual(before);
+  const { page } = await owner.mutation(conduct.history, {
+    ...event,
+    registrationId,
+    paginationOpts,
+  });
+  expect(page).toMatchObject([
+    {
+      outcome: { kind: "dq", revisionId: before.revisions[0]._id },
+      tableRemoved: false,
+      rewound: false,
+    },
+  ]);
+});

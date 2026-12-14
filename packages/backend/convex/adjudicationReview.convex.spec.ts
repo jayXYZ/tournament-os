@@ -579,3 +579,56 @@ test.each(["forfeit", "dq"] as const)(
     expect(revisions.map((r) => r.kind)).toEqual([kind]);
   },
 );
+
+test.each([true, false])(
+  "reinstatement after a held walkover preserves the bracket (explicit publication %s)",
+  async (publish) => {
+    const t = createConvexTest();
+    const { tournamentId } = await seedTournamentWithPlayers(t, {
+      name: "Held bracket",
+      playerCount: 4,
+      autoPublishPairings: false,
+      phases: [
+        {
+          phaseType: "single_elimination",
+          phaseOrder: 1,
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    });
+    const staff = t.withIdentity(organizerIdentity);
+    await staff.mutation(rounds.startTournament, { tournamentId });
+    const [{ match, players }] = await currentPairings(t, tournamentId);
+    const registrationId = players[0].playerId;
+    await adjudicate(staff, {
+      kind: "no_show",
+      matchId: match._id,
+      absent: [{ registrationId, drop: true }],
+    });
+    await staff.mutation(rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: registrationId,
+      playerTwoRegistrationId: players[1].playerId,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    const roundId = await staff.mutation(rounds.generateNextRound, {
+      tournamentId,
+    });
+    const final = await currentPairings(t, tournamentId);
+    expect(final).toMatchObject([{ players: [{ isBye: true }] }]);
+    await staff.mutation(registrations.reinstateRegistration, {
+      registrationId,
+    });
+    const board = await staff.query(rounds.getPairingsBoard, { tournamentId });
+    expect(board.nextStep).toMatchObject({
+      kind: "publishPairings",
+      ready: true,
+    });
+    if (publish) await staff.mutation(rounds.publishPairings, { roundId });
+    await staff.mutation(rounds.completeRound, { roundId });
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+    expect(await currentPairings(t, tournamentId)).toEqual(final);
+  },
+);

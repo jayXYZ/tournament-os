@@ -369,7 +369,8 @@ the entrant. Returning to registration restores attendance review.
 A bracket player receives a Bye when their scheduled opponent has left
 the tournament or a Double Loss emptied the opposing seat. Seats stay
 in their original positions. Walkovers can chain across rounds. A dropped
-player keeps the placement of the seat they reached.
+player keeps the placement of the seat they reached. Reinstatement after
+a Walkover is paired leaves that Bye in place, even before publication.
 _Avoid_: loser revival, loser advancement
 
 **Disqualification (DQ)** (_F9 branch_):

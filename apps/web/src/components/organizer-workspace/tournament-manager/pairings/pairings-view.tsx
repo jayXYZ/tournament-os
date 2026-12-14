@@ -34,19 +34,19 @@ export function PairingsView({
   const activePhase = navigation.activePhase?.phase
   const selectedRound = navigation.selectedRound
 
-  // Manual pairing edits (break / re-pair / bye) exist only while the
-  // selected round's pairings are organizer-only, and never in a bracket —
-  // the same gate the backend enforces (model/manualPairing.ts).
-  const canEditPairings =
-    selectedRound?.roundStatus === 'in_progress' &&
-    selectedRound.pairingsPublishedAt === undefined &&
-    activePhase?.phaseType === 'swiss'
   // Results are entered only into an active round of an event in play, the
   // gate recordMatchResult enforces: a cancelled event leaves its current
   // round in progress, but its record is frozen.
   const canEnterResults =
     board?.tournament.lifecycle === 'in_progress' &&
     selectedRound?.roundStatus === 'in_progress'
+  // Manual pairing edits (break / re-pair / bye) exist only while the
+  // selected round's pairings are organizer-only, and never in a bracket —
+  // the same gate the backend enforces (model/manualPairing.ts).
+  const canEditPairings =
+    canEnterResults &&
+    selectedRound.pairingsPublishedAt === undefined &&
+    activePhase?.phaseType === 'swiss'
   // Time extensions and empty table flags both require published pairings.
   const isPublishedLiveRound =
     canEnterResults && selectedRound.pairingsPublishedAt !== undefined
