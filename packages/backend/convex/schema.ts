@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { subject, change } from "./conductValues";
 
 import {
   missedRoundsValidator,
@@ -1207,6 +1208,55 @@ export default defineSchema({
     // round-completion batches, so their newest row is that round's.
     .index("by_playerId", ["playerId"]),
 
+  // One index entry per registration with formal history. A Claim moves
+  // just this pointer, regardless of the number of private revisions.
+  conductSubjects: defineTable({
+    ...subject,
+    organizationId: v.id("organizations"),
+    participantId: v.id("participants"),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_registrationId", ["registrationId"])
+    .index("by_organizationId_and_participantId", [
+      "organizationId",
+      "participantId",
+    ]),
+
+  conductEntries: defineTable({
+    ...subject,
+    actorUserId: v.id("users"),
+    actorName: v.string(),
+    previousId: v.optional(v.id("conductEntries")),
+    originalId: v.optional(v.id("conductEntries")),
+    change,
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_registrationId", ["registrationId"])
+    .index("by_previousId", ["previousId"])
+    .index("by_change_outcome_auditEventId_and_registrationId", [
+      "change.outcome.auditEventId",
+      "registrationId",
+    ]),
+
+  conductAccess: defineTable({
+    ...subject,
+    actorUserId: v.id("users"),
+    organizationId: v.id("organizations"),
+    participantId: v.id("participants"),
+    scope: v.union(
+      v.literal("current"),
+      v.literal("prior"),
+      v.literal("directory"),
+    ),
+  }).index("by_tournamentId", ["tournamentId"]),
+
+  conductRetention: defineTable({
+    tournamentId: v.id("tournaments"),
+    expiresAt: v.number(),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_expiresAt", ["expiresAt"]),
+
   // Append-only audit trail of tournament actions (result entries and edits,
   // drops, lifecycle changes) for dispute resolution. Rows are immutable — no
   // updatedAt; _creationTime is the event timestamp. Deleted only when the
@@ -1222,7 +1272,13 @@ export default defineSchema({
     actorName: v.union(v.string(), v.null()),
     actorRole: auditActorRoleValidator,
     event: tournamentAuditEventValidator,
-  }).index("by_tournamentId", ["tournamentId"]),
+  })
+    .index("by_tournamentId", ["tournamentId"])
+    .index("by_event_revisionId", ["event.revisionId"])
+    .index("by_event_player_registrationId_and_event_type", [
+      "event.player.registrationId",
+      "event.type",
+    ]),
 
   tournamentTestConfigs: defineTable({
     tournamentId: v.id("tournaments"),

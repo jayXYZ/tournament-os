@@ -1,3 +1,4 @@
+import { purgeConductBatch } from "./conductRetention";
 import type { Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { resultRevisionsForMatch } from "./matchResults";
@@ -111,6 +112,9 @@ export async function deleteTournamentOperationalDataBatch(
   tournamentId: Id<"tournaments">,
 ): Promise<boolean> {
   const pass = newDeletionPass();
+  const purged = await purgeConductBatch(ctx, tournamentId);
+  if (!purged.done) return false;
+  pass.budget -= purged.count;
 
   const phases = await ctx.db
     .query("tournamentPhases")

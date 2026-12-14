@@ -214,6 +214,14 @@ export async function applyAdjudication(
       actorRole: "organizer",
       event: {
         type: "player_disqualified",
+        table:
+          match && round
+            ? {
+                roundId: round._id,
+                roundNumber: round.roundNumber,
+                tableNumber: match.tableNumber,
+              }
+            : undefined,
         player: auditPlayerRef(subject),
         previousStatus: subject.participationStatus,
         voidedAttendance: subject.attendance?.kind,

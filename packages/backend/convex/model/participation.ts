@@ -505,8 +505,8 @@ async function applyEliminations(
 // `byRoundId` must be the tournament's latest completed round. Both producers
 // of eliminations satisfy that by construction — a bracket round's losers are
 // recorded the moment the round completes — and it is what lands the
-// standings-status repair on that round's rows. Sized for bracket batches (a
-// handful of players, one single-document row lookup each); a cut's
+// standings-status repair on that round's rows. Each exit needs one row
+// lookup, including drops before an opening no-cut bracket. A cut's
 // field-sized batch goes through eliminateNonQualifiers instead.
 export async function eliminatePlayers(
   ctx: MutationCtx,

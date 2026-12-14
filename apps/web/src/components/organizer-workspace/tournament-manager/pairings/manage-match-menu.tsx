@@ -14,10 +14,12 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { ConductDialog, ConductItems } from '../conduct/conduct-dialog'
 import { AdjudicationDialog } from '../adjudication-dialog'
 import { EnterResultDialog } from './enter-result-dialog'
 import { TableStatusDialog } from './table-status-dialog'
 import { TimeExtensionDialog } from './time-extension-dialog'
+import type { Mode } from '../conduct/conduct-dialog'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import type { PairingRow } from './pairing-row'
 import { Button } from '@/components/ui/button'
@@ -48,7 +50,7 @@ export function ManageMatchMenu({
   const isBye = row.players.some((player) => player.isBye)
   const trigger = useRef<HTMLButtonElement>(null)
   const [dialog, setDialog] = useState<
-    'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
+    Mode | 'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
   >(null)
   const canChangeStatus =
     isPublishedLiveRound &&
@@ -167,6 +169,7 @@ export function ManageMatchMenu({
                 {extensionActionLabel}
               </DropdownMenuItem>
             ) : null}
+            <ConductItems live={canEnterResults} open={setDialog} />
             {canChangeStatus && (
               <DropdownMenuItem onSelect={() => setDialog('status')}>
                 {row.match.tableEmpty ? <RotateCcw /> : <Flag />}
@@ -187,6 +190,20 @@ export function ManageMatchMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {(dialog === 'record' || dialog === 'history') && (
+        <ConductDialog
+          key={row.match._id}
+          mode={dialog}
+          tournamentId={row.match.tournamentId}
+          pairing={row}
+          players={row.players.map((p) => ({
+            id: p.playerId,
+            name: p.playerName ?? 'Player',
+          }))}
+          close={closeDialog}
+          onCloseAutoFocus={focusTrigger}
+        />
+      )}
       {(dialog === 'forfeit' || dialog === 'no_show') && canEnterResults ? (
         <AdjudicationDialog
           key={row.match._id}

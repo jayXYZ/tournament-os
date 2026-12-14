@@ -652,3 +652,120 @@ test("publication requires a fresh review of a held no-show", async () => {
   expect(await participationOf(t, registrationId)).toBe("active");
   expect((await matchState(t, matchId)).revisions).toHaveLength(0);
 });
+
+test.each([true, false])(
+  "reinstatement after a held walkover preserves the bracket (explicit publication %s)",
+  async (publish) => {
+    const t = createConvexTest();
+    const { tournamentId } = await seedTournamentWithPlayers(t, {
+      name: "Held bracket",
+      playerCount: 4,
+      autoPublishPairings: false,
+      phases: [
+        {
+          phaseType: "single_elimination",
+          phaseOrder: 1,
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    });
+    const staff = t.withIdentity(organizerIdentity);
+    await staff.mutation(rounds.startTournament, { tournamentId });
+    const [{ match, players }] = await currentPairings(t, tournamentId);
+    const registrationId = players[0].playerId;
+    await adjudicate(staff, {
+      kind: "no_show",
+      matchId: match._id,
+      absent: [{ registrationId, drop: true }],
+    });
+    await staff.mutation(rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: registrationId,
+      playerTwoRegistrationId: players[1].playerId,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+    await playOutCurrentRound(t, tournamentId);
+    const roundId = await staff.mutation(rounds.generateNextRound, {
+      tournamentId,
+    });
+    const final = await currentPairings(t, tournamentId);
+    expect(final).toMatchObject([{ players: [{ isBye: true }] }]);
+    await staff.mutation(registrations.reinstateRegistration, {
+      registrationId,
+    });
+    const board = await staff.query(rounds.getPairingsBoard, { tournamentId });
+    expect(board.nextStep).toMatchObject({
+      kind: "publishPairings",
+      ready: true,
+    });
+    expect(
+      await staff.query(rounds.getRoundPrint, {
+        tournamentId,
+        roundId,
+        kind: "pairings",
+        requestKey: "held",
+      }),
+    ).toMatchObject({
+      held: true,
+      byeLabel: "Walkover",
+      byes: [{ name: final[0].players[0].playerName }],
+      tables: [],
+    });
+    if (publish) await staff.mutation(rounds.publishPairings, { roundId });
+    await staff.mutation(rounds.completeRound, { roundId });
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+    expect(await currentPairings(t, tournamentId)).toEqual(final);
+  },
+);
+
+test.each([true, false])(
+  "a drop before a no-cut bracket cannot rejoin the field (reinstate before completion %s)",
+  async (early) => {
+    const t = createConvexTest();
+    const {
+      tournamentId,
+      registrationIds: [registrationId],
+    } = await seedTournamentWithPlayers(t, {
+      name: "No-cut playoff",
+      playerCount: 6,
+      autoPublishPairings: false,
+      phases: [
+        {
+          phaseOrder: 1,
+          phaseRoundMode: "fixed",
+          phaseTotalRounds: 1,
+          phaseCutoff: null,
+        },
+        {
+          phaseOrder: 2,
+          phaseType: "single_elimination",
+          phaseRoundMode: "dynamic",
+        },
+      ],
+    });
+    const staff = t.withIdentity(organizerIdentity);
+    await staff.mutation(rounds.startTournament, { tournamentId });
+    await playOutCurrentRound(t, tournamentId);
+    await staff.mutation(registrations.dropRegistration, { registrationId });
+    const roundId = await staff.mutation(rounds.generateNextRound, {
+      tournamentId,
+    });
+    const reinstate = () =>
+      staff.mutation(registrations.reinstateRegistration, { registrationId });
+    if (early) await reinstate();
+    const opening = await currentPairings(t, tournamentId);
+    expect(
+      opening.flatMap((p) => p.players.map((row) => row.playerId)),
+    ).not.toContain(registrationId);
+    await staff.mutation(rounds.publishPairings, { roundId });
+    await playOutCurrentRound(t, tournamentId);
+    if (!early) await reinstate();
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+    await staff.mutation(rounds.generateNextRound, { tournamentId });
+    await staff.mutation(rounds.rewindLatestRound, { tournamentId });
+    expect(await participationOf(t, registrationId)).toBe("active");
+    await staff.mutation(rounds.completeRound, { roundId });
+    expect(await participationOf(t, registrationId)).toBe("eliminated");
+  },
+);

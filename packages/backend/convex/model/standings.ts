@@ -330,14 +330,15 @@ export async function refreshSwissStandings(
 // Rewrites the round's standings from cumulative stats through it, making it
 // the tournament's latest completed round — the round whose rows the
 // participation module keeps in step with every later status change (see
-// model/participation.ts).
+// model/participation.ts). Reuse the full roster from this pass to resolve
+// bracket departures without fetching registrations a second time.
 export async function replaceStandingsForRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
-): Promise<void> {
+): Promise<MapIterator<PlayerStats>> {
   await deleteStandingsForRound(ctx, round._id);
 
   const matchesWithPlayers =
@@ -410,6 +411,7 @@ export async function replaceStandingsForRound(
       updatedAt: now,
     });
   }
+  return stats.values();
 }
 
 // The game-winner of a completed bracket match: a bye's lone player (a

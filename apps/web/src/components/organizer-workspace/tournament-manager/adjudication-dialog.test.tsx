@@ -143,6 +143,9 @@ test('DQ requires a private reason and a separate destructive confirmation even 
   )
   expect(document.body.textContent).toContain('Between rounds')
   const reason = document.querySelector('textarea')!
+  const dialog = reason.closest('[role=dialog]')!
+  expect(dialog.hasAttribute('data-sentry-block')).toBe(true)
+  expect(dialog.classList.contains('print:hidden')).toBe(true)
   for (const text of ['  ', 'Private detail']) {
     await act(() => {
       Object.getOwnPropertyDescriptor(

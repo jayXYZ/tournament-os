@@ -111,7 +111,9 @@ the entering field, standard-seeded (1v8, 4v5, 2v7, 3v6 generalized) from the
 previous phase's final standings — or by the tournament's random seed when it
 is the first phase. A short field never skips the phase: the highest seeds
 receive first-round Byes. A one-player field is never played; the tournament
-completes instead.
+completes instead. Reinstatement cannot add a seat once the bracket is
+paired. A player who dropped before seeding has no match in the opening
+round and is recorded as out when that round completes.
 
 Bracket entrants rank by advancement, then by the cumulative tiebreakers
 within each group. Everyone outside the bracket follows in their relative
@@ -261,6 +263,14 @@ labels a Guest's entry: it ends when an account holder's entry is cancelled
 or re-entered by the player, and a cancelled entry handed to an account
 takes the account's name — organizers name guests, not account holders.
 
+**Formal Ruling** (F10, draft for review)
+A staff decision to issue a warning or penalty during play. A warning has
+no competitive effect. A ruling belongs to one Participant through the
+source registration. Claim moves that registration's history with it. A
+correction appends an amendment or void and leaves all competitive decisions
+intact. Ordinary questions, time extensions and score entry need no ruling.
+See the [private history policy](docs/audit-policy.md#private-conduct-history).
+
 **Invite Link**:
 A tournament's shared join code, minted and rotated by organizers. Anyone
 holding it can view the event page and register (or apply, under approval
@@ -362,16 +372,17 @@ the entrant. Returning to registration restores attendance review.
 A bracket player receives a Bye when their scheduled opponent has left
 the tournament or a Double Loss emptied the opposing seat. Seats stay
 in their original positions. Walkovers can chain across rounds. A dropped
-player keeps the placement of the seat they reached.
+player keeps the placement of the seat they reached. Reinstatement after
+a Walkover is paired leaves that Bye in place, even before publication.
 _Avoid_: loser revival, loser advancement
 
 **Disqualification (DQ)** (_F9 branch_):
 During play, staff may permanently remove a confirmed entrant from
 competition and all placements, even after a drop or elimination. Everyone
 below moves up one place. Before a cut, the next eligible player can qualify.
-A live Player Meeting for qualifiers fixes the field. A DQ during that
-meeting leaves the seat vacant. In a bracket, the scheduled opponent
-receives a Walkover.
+A cutoff Player Meeting fixes the field when seats are assigned. A DQ
+during that meeting reduces the field without backfilling it. Once the
+bracket is paired, an empty seat stays in place for a Walkover.
 
 A DQ awards a loss only in an unresolved current match with an opponent.
 Existing results stand and still contribute to opponents' tiebreakers.

@@ -129,7 +129,10 @@ export function LateEntryDialog({
           Admit late player{full ? ' · Full' : ''}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent
+        data-sentry-block
+        className="max-h-[90dvh] overflow-y-auto print:hidden"
+      >
         <form className="flex min-w-0 flex-col gap-4" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>

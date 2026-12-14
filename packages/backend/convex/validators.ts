@@ -598,6 +598,10 @@ const awardAuditFields = {
 // joining back to rows that may since have changed.
 export const tournamentAuditEventValidator = v.union(
   v.object({
+    type: v.literal("conduct_updated"),
+    entryId: v.id("conductEntries"),
+  }),
+  v.object({
     type: v.literal("player_admitted_late"),
     player: auditPlayerRefValidator,
     by: v.union(v.literal("email"), v.literal("name")),
@@ -802,6 +806,13 @@ export const tournamentAuditEventValidator = v.union(
   }),
   v.object({
     type: v.literal("player_disqualified"),
+    table: v.optional(
+      v.object({
+        roundId: v.id("tournamentRounds"),
+        roundNumber: v.number(),
+        tableNumber: v.optional(v.number()),
+      }),
+    ),
     player: auditPlayerRefValidator,
     previousStatus: tournamentParticipationStatusValidator,
     reason: v.string(),

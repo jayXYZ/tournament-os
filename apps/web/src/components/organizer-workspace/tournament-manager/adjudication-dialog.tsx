@@ -196,7 +196,8 @@ export function AdjudicationDialog({
     >
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        className="max-h-[90dvh] grid-cols-1 overflow-y-auto break-words sm:max-w-md"
+        data-sentry-block
+        className="max-h-[90dvh] grid-cols-1 overflow-y-auto break-words sm:max-w-md print:hidden"
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

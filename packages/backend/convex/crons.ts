@@ -8,4 +8,10 @@ crons.cron(
   internal.catalogRefresh.refresh,
   {},
 );
+crons.interval(
+  "Purge expired conduct history",
+  { hours: 1 },
+  internal.tournaments.conduct.purgeExpired,
+  {},
+);
 export default crons;

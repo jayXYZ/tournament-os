@@ -166,7 +166,9 @@ test('Pairings and Overview show the same live extension, pause, overtime credit
       container.querySelector('tbody')!,
       container.querySelector('li')!,
     ]) {
-      expect(element.textContent).toContain('Empty · result missing')
+      expect(
+        element.getElementsByClassName('print:hidden')[0].textContent,
+      ).toContain('Empty · result missing')
       expect(element.textContent).toContain('+5 min')
       expect(element.textContent).toContain(label)
     }

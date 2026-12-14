@@ -46,7 +46,9 @@ export function TableDetails({ match }: { match: PairingRow['match'] }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       {match.tableEmpty && (
-        <Badge variant="brand">Empty · result missing</Badge>
+        <Badge className="print:hidden" variant="brand">
+          Empty · result missing
+        </Badge>
       )}
       {extension && (
         <span className="inline-flex flex-wrap items-center gap-1 tabular-nums">

@@ -1,3 +1,4 @@
+import { closeConductHistory } from "./conductRetention";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -303,20 +304,20 @@ export async function analyzeProgression(
     : [];
   const nextUpcomingPhase = laterUpcomingPhases.at(0) ?? null;
 
-  // The roster is also loaded while the current round's pairings are still
-  // organizer-only: that is the only window where an active player can be
-  // unpaired (breaking a pairing requires it, and publishing closes it), so
-  // it is the only state whose rules need the unpaired count.
-  const pairingsUnpublished =
-    round?.roundStatus === "in_progress" && !isPairingsVisibleToPlayers(round);
+  // Only Swiss pairings can be broken. A bracket seat walked over at
+  // pairing stays vacant even if its previous winner is reinstated.
+  const heldSwiss =
+    phase?.phaseType === SWISS_FORMAT &&
+    round?.roundStatus === "in_progress" &&
+    !isPairingsVisibleToPlayers(round);
   const registrations =
     tournament.lifecycle === "registration" ||
-    pairingsUnpublished ||
+    heldSwiss ||
     (round?.roundStatus === "completed" && nextUpcomingPhase !== null)
       ? await activeRegistrations(ctx, tournament._id)
       : null;
   const unpairedActiveCount =
-    pairingsUnpublished && round && registrations !== null
+    heldSwiss && round && registrations !== null
       ? filterUnpaired(registrations, matchesWithPlayers ?? [], round._id)
           .length
       : null;
@@ -832,16 +833,15 @@ export async function publishPairings(
   if (tournament.lifecycle !== "in_progress") {
     throw userError(TOURNAMENT_NOT_IN_PROGRESS);
   }
-  // Publishing is what makes the pairings the round's record for players, so
-  // every active player must hold a pairing — an opponent or a bye. Only a
-  // broken pairing (or a mid-round reinstatement) can leave one without.
-  const unpaired = await unpairedActiveRegistrations(
-    ctx,
-    round.tournamentId,
-    round._id,
-  );
-  if (unpaired.length > 0) {
-    throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
+  // Match the board and completion gate. A fixed bracket cannot
+  // acquire a new pairing through reinstatement after a walkover.
+  if (phase.phaseType === SWISS_FORMAT) {
+    const unpaired = await unpairedActiveRegistrations(
+      ctx,
+      tournament._id,
+      round._id,
+    );
+    if (unpaired.length > 0) throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {
@@ -896,7 +896,7 @@ async function executeCompleteRound(
   },
 ): Promise<Id<"tournamentRounds">> {
   const { phase, round, matchesWithPlayers, roundInPhase } = step;
-  await replaceStandingsForRound(
+  const participants = await replaceStandingsForRound(
     ctx,
     tournament,
     phase,
@@ -906,7 +906,12 @@ async function executeCompleteRound(
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
     // The rewrite above just made this the latest completed round, which is
     // where the elimination batch lands its standings-status repair.
-    await eliminateSingleEliminationLosers(ctx, round, matchesWithPlayers);
+    await eliminateSingleEliminationLosers(
+      ctx,
+      round,
+      matchesWithPlayers,
+      participants,
+    );
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {
@@ -1157,6 +1162,7 @@ async function executeCompleteTournament(
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
+  await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
     internal.tournaments.lifecycle.archiveEntries,
@@ -1218,6 +1224,7 @@ export async function cancelTournament(
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
     internal.tournaments.lifecycle.archiveEntries,

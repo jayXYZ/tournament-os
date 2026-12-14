@@ -838,3 +838,27 @@ and `1332eee8b47a`. The new audit variants require no database reset.
   authenticated live subscriptions requires a deployment with the new
   functions. That run, native device checks and the full Milestone 2
   rehearsal remain open. No deployment or shared data changed.
+
+## F10 conduct, local integration checks (2026-12-13)
+
+Tested `feat/m2-conduct` with F9 at `94629af1`, including F8 and F11.
+The Git trees for `apps` and `packages` were `a56feddba42c` and
+`0dc51af9ec47`. The private tables and journal indexes need no data reset.
+Organization scope and the [12-month retention proposal](audit-policy.md#private-conduct-history)
+still need review before real data is used.
+
+- In-memory Convex tests verified warning isolation, Claim and collision
+  handling, staff membership checks, page auditing, amendments and voids.
+  A stale award, revoked review and invalid ruling left no partial writes.
+  A DQ between rounds required no match revision. Corrections and rewind
+  remained visible and repeat links were refused. Expiry hid details at the
+  cutoff and cleanup preserved scores and placements.
+- Chromium 152 ran an isolated fixture with synthetic responses using the
+  Pairings menu, shared registration history dialog and F9 confirmations
+  at 1280 × 800 in light mode and 375 × 680 in dark mode. Both layouts fit.
+  Warning, forfeit, DQ and linking sent the expected operations. Focus
+  returned to the menu. Opening prior events, amending, voiding and
+  simulating revocation cleared or replaced the previous view as expected.
+- Local web build and native iOS and Android exports passed. The authenticated
+  deployment rehearsal with live subscriptions and native device checks
+  remain open. No shared data or deployment changed.

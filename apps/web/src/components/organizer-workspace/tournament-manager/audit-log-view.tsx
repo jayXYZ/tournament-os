@@ -35,7 +35,7 @@ export function AuditLogView({
   )
 
   return (
-    <section className="flex flex-col gap-4">
+    <section data-sentry-block className="flex flex-col gap-4 print:hidden">
       <SectionHeader
         title="Activity"
         description="Every result entry, edit, drop, and lifecycle change, newest first — for resolving disputes after the fact."

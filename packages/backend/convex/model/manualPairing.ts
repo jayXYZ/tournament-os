@@ -56,6 +56,7 @@ async function requireEditablePairings(
   if (
     tournament.lifecycle !== "in_progress" ||
     round.tournamentId !== tournament._id ||
+    phase.tournamentId !== tournament._id ||
     round.roundStatus !== "in_progress" ||
     phase.phaseCurrentRound !== round._id
   ) {
