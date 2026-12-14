@@ -38,6 +38,7 @@ export function PairingsView({
   // selected round's pairings are organizer-only, and never in a bracket —
   // the same gate the backend enforces (model/manualPairing.ts).
   const canEditPairings =
+    board?.tournament.lifecycle === 'in_progress' &&
     selectedRound?.roundStatus === 'in_progress' &&
     selectedRound.pairingsPublishedAt === undefined &&
     activePhase?.phaseType === 'swiss'

@@ -90,11 +90,13 @@ function pairing(saved?: [number, number, number], reported = false) {
   } as PairingRow
 }
 
-function staff(saved?: [number, number, number]) {
+function staff(saved?: [number, number, number], noShow = false) {
+  const row = pairing(saved)
+  if (noShow) row.match.currentResultKind = 'no_show'
   return (
     <EnterResultDialog
       open
-      row={pairing(saved)}
+      row={row}
       bestOf={3}
       allowDraws
       onOpenChange={vi.fn()}
@@ -327,3 +329,18 @@ test.each(['Enter result', 'Edit result'])(
     )
   },
 )
+
+test('correction explains that a no-show drop stands even if the award arrived while editing', async () => {
+  await act(() => root.render(staff()))
+  await act(() => root.render(staff([0, 2, 0], true)))
+  expect(document.body.textContent).toContain(
+    'Current result is a no-show. A correction does not reinstate dropped players.',
+  )
+  await click('Keep my edits')
+  expect(document.body.textContent).toContain('does not reinstate')
+  await act(() => root.render(staff([0, 0, 0], true)))
+  expect(document.body.textContent).toContain(
+    'Current result is Double loss. A correction does not reinstate dropped players.',
+  )
+  expect(save).not.toHaveBeenCalled()
+})

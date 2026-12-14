@@ -81,7 +81,9 @@ test('a live report resets selection and requires review before an override', as
     ],
   })
   await show()
-  expect(document.body.textContent).toContain('Played · 2–1 · Reported by Pat')
+  expect(document.body.textContent).toContain(
+    'Played · Pat wins 2–1 · Reported by Pat',
+  )
   await click('Review changes')
   expect(button('Record forfeit').disabled).toBe(true)
   await choose('second')
@@ -204,4 +206,32 @@ test('a linked match loss only targets the selected registration', async () => {
     expectedReviewToken: 'initial',
   })
   expect(save).not.toHaveBeenCalled()
+})
+
+test('a held award names the winner and keeps any existing DQ visible', async () => {
+  preview.mockReturnValue({
+    ...details,
+    held: true,
+    kind: 'dq',
+    players: [
+      { ...details.players[0], status: 'disqualified', losses: 2 },
+      { ...details.players[1], wins: 2 },
+    ],
+  })
+  await act(() =>
+    root.render(
+      <AdjudicationDialog
+        target={{ kind: 'forfeit', matchId }}
+        onClose={onClose}
+      />,
+    ),
+  )
+  expect(document.body.textContent).toContain('DQ · Lee wins 2–0')
+  expect(document.body.textContent).toContain(
+    'Players cannot see these pairings yet.',
+  )
+  await choose('second')
+  expect(document.body.textContent).toContain(
+    'Neither advances. The disqualification stands.',
+  )
 })

@@ -540,3 +540,24 @@ test.each(["completed", "cancelled"] as const)(
     });
   },
 );
+
+test.each(["not_started", "between_rounds", "pairings_pending"])(
+  "DQ takes precedence over a pairing promise in %s",
+  (kind) => {
+    const state = currentMatch({
+      kind,
+      round,
+      tournament: {
+        ...base.tournament,
+        lifecycle: kind === "not_started" ? "registration" : "in_progress",
+      },
+      myRegistrationStatus: "disqualified",
+    });
+    expect(describeCurrentMatch(state)).toMatchObject({
+      kind: "status",
+      title: "Disqualified",
+      body: expect.stringContaining("no longer eligible"),
+    });
+    expect(reportAction(state)).toBeNull();
+  },
+);

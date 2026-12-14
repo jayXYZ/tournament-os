@@ -48,10 +48,12 @@ export function EnterResultDialog({
         tableNumber: match.tableNumber,
         saved,
         revision,
-        doubleLoss:
-          match.currentResultKind === 'no_show' &&
-          one.gameWins === 0 &&
-          two.gameWins === 0,
+        noShow:
+          match.currentResultKind === 'no_show'
+            ? one.gameWins === 0 && two.gameWins === 0
+              ? 'double'
+              : 'single'
+            : undefined,
       }}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}

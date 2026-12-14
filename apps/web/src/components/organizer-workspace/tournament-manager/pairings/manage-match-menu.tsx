@@ -86,7 +86,8 @@ export function ManageMatchMenu({
   // closes for good instead of reopening unasked when that changes back.
   if (
     (dialog === 'time' && !extensionAvailable) ||
-    (dialog === 'status' && !isPublishedLiveRound)
+    (dialog === 'status' && !isPublishedLiveRound) ||
+    ((dialog === 'forfeit' || dialog === 'no_show') && !canEnterResults)
   ) {
     closeDialog()
   }
@@ -104,12 +105,9 @@ export function ManageMatchMenu({
   async function handleBreakPairing() {
     try {
       await breakPairing({ matchId: row.match._id })
-      toast.success(
-        isBye
-          ? 'Bye removed — the player is waiting to be paired.'
-          : 'Pairing broken — both players are waiting to be paired.',
-        { description: 'Replace any printed sheets and slips for this round.' },
-      )
+      toast.success(isBye ? 'Bye removed.' : 'Pairing broken.', {
+        description: 'Replace any printed sheets and slips for this round.',
+      })
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not break the pairing.'))
     }
