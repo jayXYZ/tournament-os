@@ -747,7 +747,99 @@ The final Android rerun (`88bee2cc`) passed `20-scan-permission` and
 available after relaunch. The runner confirmed two legal Standard
 revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
-remains open.
+was [traced and fixed later that day](#android-debug-client-startup-crash-2026-12-13).
+
+## Android debug client startup crash, 2026-12-13
+
+The Pixel 8 emulator (Android 16, API 36, arm64) ran the debug client
+with Metro on port 8082 against `dev:perceptive-guanaco-394`. The
+"before" build is the rehearsal APK (SHA-256 prefix `76c633e9`). The
+"after" runs used arm64 debug builds of this fix: `70f37ec5` for the
+launch loops and `1b36f8bb` for the font and Maestro checks.
+
+**Evidence.** Both rehearsal tombstones were still on the emulator. Each
+faulted while executing heap memory, called from
+`MountingCoordinator::pullTransaction+524`. That instruction calls
+`shouldOverridePullTransaction` on the coordinator's only mount override
+delegate. The delegate's control block was a live
+`__shared_ptr_emplace<RNSScreenRemovalListener>` from `librnscreens`.
+The object pointer stored with it pointed to a different, freed
+allocation of the same size. The four crashes reproduced here without
+instrumentation showed the same pairing.
+
+**Cause.** `ScreensModule.initialize()` runs on the JS thread. It adds a
+lifecycle listener and calls `setupFabric()`. If the React context is
+already resumed, React Native immediately posts `onHostResume()` to the
+UI thread, which also calls `setupFabric()`. Both threads reach
+`NativeProxy::nativeAddMutationsListener` in react-native-screens 4.26.2,
+which checks and assigns `screenRemovalListener_` without a lock. Each
+thread can create a listener, and one assignment frees the other's
+listener while that thread copies the shared pointer into Fabric's
+delegate list. The copy can combine the freed object with the surviving
+control block, and the next mount on `mqt_v_js` calls through it. Expo
+SDK 56 pins react-native-screens `~4.26.0`. Upstream fixed the race in
+4.29.0 ([#4413](https://github.com/software-mansion/react-native-screens/pull/4413)).
+
+**Controlled reproduction.** A 4.26.2 build was instrumented to hold
+both callers until they met and to log each registration. All 6 starts
+from the development launcher showed calls on the main thread and
+`mqt_v_js` for the same proxy. In one, the registered pointer was
+47,968 bytes from its control block instead of 32, and that process
+crashed in `pullTransaction`. A run with GWP-ASan sampling crashed at
+the same frame but did not sample the freed listener.
+
+**Fix.** `patches/react-native-screens.patch` applies 4.29.0's
+`NativeProxy` and `RNSScreenRemovalListener` to 4.26.2. Installation
+takes a mutex, every coordinator receives one process-lifetime listener,
+and each module swaps that listener's callback instead of replacing it.
+
+| Cold start, repeated                      | Before          | After   |
+| ----------------------------------------- | --------------- | ------- |
+| Launcher, then Metro link, camera denied  | 2 of 20 crashed | 0 of 40 |
+| Metro link at launch                      | 0 of 25         | 0 of 25 |
+| Reinstall, launcher, then Metro link      | 0 of 12         | 0 of 10 |
+| Instrumented, both callers forced to meet | 1 of 6 crashed  | 0 of 12 |
+
+In the forced runs after the fix, both callers met on all 12 starts
+and every registration kept its pointer 32 bytes from its control block.
+Changing text size from 1.0 to 1.5 and back on the Deck tab kept the
+same process, the selected tab and an unsaved deck name. No
+`ClerkProvider` error appeared.
+
+**Regression coverage.** `apps/native/tests/screens-native-proxy.test.tsx`
+checks the installed react-native-screens source. The two original cases
+failed against unpatched 4.26.2. On Android, the Maestro flow
+`24-android-cold-start` repeats the crashing launch path ten times. At
+the measured rate of about 1 crash in 10 starts, one run of that flow
+would catch a regression roughly two times in three. Against the old
+APK it failed one of two runs (`c6d38c48`) on the same `pullTransaction`
+crash and passed the other (`fd5cd90d`). With the fix,
+`24-android-cold-start`, `20-scan-permission` and `22-deck` passed 3/3
+in 5m 5s (`2675c631`). The runner confirmed both Standard revisions
+were legal with enforcement on. Local `pnpm check` passed all 1,721
+tests.
+
+**Remaining risk.** Forty clean starts are strong evidence but not
+proof. At the old rate, a clean run of that length would happen by
+chance about 1.5% of the time. The forced runs are the stronger check.
+The race does not depend on debug builds. Release builds and hardware
+are untested. iOS compiles the patched listener but does not use it, and
+this change did not rebuild iOS. The separate 4.29.0 Kotlin guard for
+`setupFabric()` (#4699) is not included.
+
+**Review follow-up, 2026-12-14.** The backport now checks `javaPart_`
+under the installation mutex. If invalidation ran first, a late resume
+returns without replacing the active callback. A third source test
+checks this ordering. The cold-start flow now requires the development
+server list on every iteration before opening the Metro link. Other
+flows can still resume a bundle directly.
+
+On the Android 16 emulator, the rebuilt arm64 debug APK (`063471a2`)
+passed all ten cold starts. Maestro recorded ten launcher checks, ten
+Metro links and twenty home checks, one before and one after each wait.
+An earlier run stopped when the emulator went offline after the first
+start. Local `pnpm check` passed all 1,862 tests. Removing only the
+late-install guard in an isolated install failed the new test.
 
 ## F8 local verification, 2026-12-13
 
