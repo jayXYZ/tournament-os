@@ -1,6 +1,6 @@
 # Paper Pairings roadmap
 
-Milestone 1 reviewed against `main` at `410d271a` on 2026-12-12. The
+Reviewed through PR #76 on `main` at `9c1e7ec5` on 2026-12-14. The
 [repository audit](docs/repository-audit-2026-12-12.md) describes an earlier
 revision. All eleven numbered fixes have landed. The milestones below order
 the remaining work. Sections 0–10 retain their original numbers for links
@@ -37,13 +37,14 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [x] Reset the pre-production database for F4’s required policy and verdict
       fields. Deploy the backend and both clients together for decklists,
       drop confirmation and Overview counts. Verify the attendance index.
-- [ ] Verify a scheduled [Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
-      on the pilot deployment. The refresh is deployed (#71). Missing and
-      delayed feeds passed [isolated checks](docs/delivery-status.md#catalog-fallback).
+- [ ] Observe the Thursday 12:00 UTC [Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
+      on the pilot deployment. The [manual run](docs/delivery-status.md#automatic-card-refresh-2026-12-12)
+      on personal development and [isolated fallback checks](docs/delivery-status.md#catalog-fallback)
+      passed (#71).
 - [ ] Finish the [device and printer checks](docs/pilot-device-checks.md)
       in §8. The [iOS simulator](docs/delivery-status.md#ios-and-web) and
       [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
-      both saved two legal Standard revisions with enforcement on.
+      both saved two legal Standard revisions with enforcement on (#72).
 - [x] Rehearse a 17-player event on one identified build. Use Standard to
       exercise automatic legality checks. Include guests, check-in and an override,
       a deck correction, a bye, a draw, a withdrawal, a result correction
@@ -57,19 +58,25 @@ ranking fix. Physical printing and the broader device checks remain open.
 
 ### Milestone 2 — Competitive operations
 
-Add [judge tools](docs/plans/features/README.md#milestone-2--competitive-operations)
-to the existing web Pairings, Registrations and Overview screens. Players
-ask for help in person. Routine questions need no entry in Paper Pairings.
-Land F8 before F9 and rerun cut, rewind and ranking tests after each.
+**All four features have merged.** Local `pnpm check` passed at `9c1e7ec5`
+on 2026-12-14 (1,859 tests). The [browser checks](docs/delivery-status.md#f10-conduct-local-integration-checks-2026-12-13)
+used simulated responses. The merged build still needs rehearsal.
 
-- [ ] [F8 · Admit late entrants and score missed rounds](docs/plans/features/F8-late-entry.md) (§§1, 3).
-- [ ] [F9 · Adjudicate forfeits, no-shows, double losses and DQs](docs/plans/features/F9-adjudication.md) (§5).
-- [ ] [F10 · Record warnings, penalties and private conduct history](docs/plans/features/F10-conduct.md) (§5).
-      Apply result-changing penalties through F9.
-- [ ] [F11 · Show adjusted deadlines and flag empty tables with missing results](docs/plans/features/F11-table-tools.md) (§5).
+- [x] [F8 · Admit late entrants and score missed rounds](docs/plans/features/F8-late-entry.md) (#74, §§1, 3)
+- [x] [F9 · Adjudicate forfeits, no-shows, double losses and DQs](docs/plans/features/F9-adjudication.md) (#75, §5)
+- [x] [F10 · Record warnings, penalties and private conduct history](docs/plans/features/F10-conduct.md) (#76, §5)
+- [x] [F11 · Show adjusted deadlines and flag empty tables with missing results](docs/plans/features/F11-table-tools.md) (#73, §5)
+
+**Before using these tools at an event**
+
 - [ ] [Rehearse on the merged web build](docs/plans/features/README.md#milestone-2-rehearsal)
-      with Owner, Admin, Staff and player accounts. Record the outcome in
-      [delivery status](docs/delivery-status.md).
+      with Owner, Admin, two Staff accounts and separate players. Test live
+      access revocation, compare held printouts and final standings, and
+      record the build and outcome in [delivery status](docs/delivery-status.md).
+- [ ] Run the authenticated adjudication scenarios (§0) and check the new
+      player results on iOS and Android (§8).
+- [ ] Confirm who can see [private conduct history](docs/audit-policy.md#private-conduct-history)
+      and how long to keep it (§5). Use test data only until then.
 
 ### Milestone 3 — Publication and communications
 
@@ -91,7 +98,7 @@ Land F8 before F9 and rerun cut, rewind and ranking tests after each.
       row-level errors. Reuse the admission rules settled in F3 and F8 (§3).
 - [ ] F19 · Add named invitation lists, acceptance and ordered waitlist
       promotion. Reuse F15 delivery and existing capacity and payment rules (§3).
-- [ ] F20 · Assign tables manually and extend pairing controls after F9 (§1).
+- [ ] F20 · Assign tables manually and extend pairing controls using F9's award rules (§1).
       Preserve bracket structure and decide explicitly which published edits are safe.
 - [ ] Measure registration bursts, pairing, standings, cut and rewind at
       target field sizes before advertising supported capacity. Verify keyboard,
@@ -111,8 +118,7 @@ Land F8 before F9 and rerun cut, rewind and ranking tests after each.
 - [ ] Explore web deck checks from a pairing, with access to both submitted
       lists and the existing time extension control. Revisit a dedicated
       workspace only if a task needs more than the current screens provide.
-- [ ] Defer mobile judge tools until the corresponding web workflows have
-      merged and passed rehearsal.
+- [ ] Revisit mobile judge tools after the merged web workflows pass rehearsal.
 
 ### Parallel release work
 
@@ -128,13 +134,11 @@ Land F8 before F9 and rerun cut, rewind and ranking tests after each.
 Cross-cutting foundations are listed under "Completed foundations" below.
 The open work separates missing coverage from deployment verification.
 
-- [ ] Extend the browser E2E suite with no-show and forfeit scenarios once
-      the judge adjudication actions land (section 5; until then a forfeit
-      is covered by manually entering the match result). Already covered:
-      the organizer happy path, active-round corrections with audit trail,
-      pairing rewind, organizer drops, mid-round drop concession, invite
-      links and the join QR dialog (PR #51), and
-      organizer email enrollment claimed at sign-in (`apps/web/e2e/`)
+- [x] Add [organizer browser scenarios](apps/web/e2e/organizer-adjudication.spec.ts)
+      for a forfeit, a no-show followed by a correction, and a DQ (#75).
+- [ ] Run both scenarios against an authenticated deployment. Playwright
+      [discovered the tests](docs/delivery-status.md#f9-adjudication-local-integration-checks-2026-12-13)
+      locally. Verify the live journal, roster and final standings.
 - [ ] Verify web browser/SSR and native Sentry capture, with readable source
       locations, in the intended deployments/builds. Wiring is merged and a
       setup-script run was previously reported; event receipt and source-map
@@ -173,9 +177,8 @@ The open work separates missing coverage from deployment verification.
 
 ## 1. Result and adjudication foundation
 
-Build one result model and transition path before adding more result-entry
-surfaces. It should support played results, corrections, draws, forfeits,
-no-shows, and disqualifications without each workflow inventing its own rules.
+Player reports, staff corrections and judge awards share one result model.
+Staff make participation decisions separately from score corrections (§5).
 
 - [x] Add a match policy to each phase (best-of-1/3/5, default 3, pre-start
       editable — see CONTEXT.md "Match Structure"): `bestOf` on
@@ -209,12 +212,9 @@ no-shows, and disqualifications without each workflow inventing its own rules.
         registration, hashed from the tournament seed and the user's stable
         publicCode (player number for seeded test players) so same-seed
         pairings stay reproducible across reseeds
-  - [x] Distinguish played results, intentional draws, concessions, forfeits,
-        no-shows, byes, and DQs: the revision kind vocabulary and explicit
-        per-player outcomes exist (no intentional-draw kind by design — an ID
-        is an ordinary drawn match); `played`, `bye`, and `concession` (drop
-        concessions) have writers; forfeit/no-show/DQ writers land with
-        section 5's judge adjudication actions
+  - [x] Record played results, byes, drop concessions, forfeits, no-shows
+        and DQ losses with explicit per-player outcomes (#75). An intentional
+        draw is a played draw. A double no-show gives both players a loss.
   - [x] Keep immutable result revisions and identify the current result:
         append-only `matchResultRevisions` with `currentResultRevisionId` on
         the match and an optional organizer correction note; the match-player
@@ -255,18 +255,10 @@ no-shows, and disqualifications without each workflow inventing its own rules.
         opponent required-wins–0 as a "concession" revision (no
         per-tournament configuration) with a typed `match_conceded` audit
         event; a finished match is reported before the drop or fixed by
-        organizer override afterwards. Decided alongside (2026-08-12):
-        automatic results — byes and drop concessions — don't count as
-        "touching" a round for the rewind guard, since the pairing or drop
-        behind them survives the rewind; the denormalized
-        `currentResultKind` on matches keeps that check read-free
-        (CONTEXT.md "Rewind" updated; reset the dev DB for the new field)
-  - [x] Decide where the forfeit, no-show, and DQ workflows live
-        (2026-08-13). These decisions require explicit staff actions
-        separate from routine score entry (section 5). Until they
-        land, an organizer covers a forfeit by manually entering the match
-        result; the adjudication model here (revision kinds, awarded-result
-        rules) stays the foundation those actions build on
+        organizer override afterwards.
+  - [x] Block rewind for played results, forfeits and no-shows. Rewind can
+        remove automatic byes, drop concessions and DQ losses with the
+        pairing. Drops and DQs survive (#75, [Rewind](CONTEXT.md)).
   - [x] Replace bracket loser-revival with walkovers (see ADR 0001): bracket
         advancement is now by game winner regardless of participation status,
         and pairing the next round awards a departed seat-holder's scheduled
@@ -274,27 +266,26 @@ no-shows, and disqualifications without each workflow inventing its own rules.
         (`planSingleEliminationPairings`); walkovers chain — a seat pair with
         no live player advances nobody and a final can be won by walkover —
         and a bracket with no live players refuses another round, offering
-        tournament completion instead. Departed players keep the placement of
+        tournament completion instead. Dropped players keep the placement of
         the seat they reached: completing the walkover round stamps their
         elimination there (rewind clears and re-completion re-records it, and
         reinstates restore it), and bracket standings rank a walked-over
         seat-holder as eliminated in the round they were absent from
-- [ ] F8 · Add late entry once round one has been generated. Build on
-      organizer enrollment (§3). Players never self-join a started tournament.
-  - [ ] Admit a late player by organizer override during the first phase
-        only, with player capacity still applying
-  - [ ] Record an opponent-less missed-round loss (zero game wins, required
-        wins against) for every already-generated round, counting toward the
-        player's own match points and GWP but excluded when their percentages
-        feed opponents' tiebreakers (see CONTEXT.md "Missed Round")
-- [x] Let organizers break and manually re-pair pairings before they are
-      published to players (`model/manualPairing.ts`): break a generated
-      pairing (deleting automatic bye/concession results with it — the same
-      rule as Rewind — while entered results refuse the break), then pair a
-      freed player against any other unpaired active player or award them a
-      bye. Publishing pairings — and completing an unpublished round, which
-      publishes them — is blocked while any active player lacks an opponent
-      or a bye. Bracket rounds are excluded (pairings are structural).
+- [x] F8 · Admit late entrants after the opening Swiss phase's first pairing
+      and before its final pairing, including while pairings are held (#74, §3).
+  - [x] Give one loss for each generated round, including the open round.
+        Score it as zero wins against the phase's required wins. Count it in
+        the player's own record and GWP. Exclude it from both percentages
+        fed to opponents.
+  - [x] Keep existing pairings, slips and round count unchanged. A missed
+        round has no opponent, table or bye. The entrant plays from the
+        next pairing. Rewind keeps the seat and removes only the deleted
+        round's loss (see [Missed Round](CONTEXT.md)).
+- [x] Let organizers break and rebuild unpublished Swiss pairings. Automatic
+      results follow the rewind rule above. Staff can pair eligible players
+      or award a bye. Publication and completion wait until every eligible
+      player has an opponent or a bye. Late entrants cannot be paired in a
+      missed round (#74). Cancellation freezes pairing edits (#75).
 - [x] Expand tournament-engine invariant tests
   - [x] Cover rematch avoidance and unavoidable-rematch behavior with deterministic cases
   - [x] Cover distinct byes, max-capacity Swiss standings, drops, cutoffs, and bracket rewinds
@@ -324,6 +315,10 @@ Cuts and brackets per the 2026-08-09 domain-modeling session (see `CONTEXT.md`
 and `docs/adr/0001-bracket-walkover-to-scheduled-opponent.md`). Bracket
 walkover behavior itself landed with the adjudication model in section 1.
 
+- [x] Keep a held bracket printable and preserve its seats on reinstatement.
+      A player who dropped before seeding stays outside that bracket (#76).
+- [ ] Fix the “Missed cut” label for a player reinstated after a bracket
+      with no cut was seeded without them. Their placement is correct (#76).
 - [x] Decouple cuts from phase types (reset the dev DB: a phase feeding the
       playoff now stores its cut explicitly — validation defaults a missing
       one to top-8 — and a single-elimination phase stores a null round count
@@ -435,7 +430,7 @@ claimed by one.
 - [x] Preserve active membership roles on invitation acceptance (#54, H2).
 - [ ] Plan ownership transfer and offboarding while retaining an active
       owner. Defer custom roles and organization charts beyond F7.
-- [ ] Centralize registration and participation state transitions
+- [x] Centralize registration and participation state transitions
   - [x] Keep entry status separate from competitive participation status
   - [x] Reserve pending, waitlisted, confirmed, cancelled, and rejected entry states
   - [x] Reserve active, dropped, eliminated, and disqualified participation states
@@ -455,15 +450,21 @@ claimed by one.
         organizer endpoints; covered by entryTransitions.convex.spec.ts.
         The way in landed with the approval admission mode below
         (registerSelf files pending applications when
-        registrationRequiresApproval is on); the "disqualified" participation
-        state stays writer-less until section 5's judge DQ action by design
+        registrationRequiresApproval is on).
   - [x] Enforce seat capacity, cancellation, paid entry and refund guards.
         Webhook fulfillment controls purchased seats. Organizer enrollment
         has its own fee exemption.
   - [x] Keep decklist collection optional for admission and start (#60).
         A missing list is review work for staff. Submission has its own
         deadline and confirmed-entry check (§6).
-  - [ ] Integrate late entry and DQ transitions with these guards (§§1, 5).
+  - [x] F8 · Preview missed rounds and the first eligible pairing in
+        Registrations. Staff supply a name, optional claim email and reason.
+        Recheck capacity and use the enrollment fee exemption. Check-in
+        stays frozen and self-registration stays closed (#74, §1).
+  - [x] F9 · Keep a disqualified entrant's seat occupied even after rewind
+        to registration. Block re-entry and reinstatement (#75, §5).
+- [ ] Dismiss an open organizer drop confirmation if the player becomes
+      ineligible to drop (#76).
 - [ ] Add invite-only admission modes
   - [x] Support public, unlisted, and private tournament visibility
   - [x] Make event public codes random (2026-10-13, CONTEXT.md "Public
@@ -566,12 +567,12 @@ claimed by one.
         refuses applications at capacity instead of auto-waitlisting them)
 - [x] Enroll players as guests or by email without requiring an account
       (2026-10-27, CONTEXT.md "Enrollment", "Awaiting Player Details", ADR
-      0002 amendment): the Registrations tab offers two actions — "Enroll
+      0002 amendment): before play, Registrations offers two actions — "Enroll
       player" (email only) and "Add guest" (name only) — both seating a
       confirmed, capacity-counted entry exempt from in-app entry payment
       (`entryFeeExempt` persists through Claims and organizer
-      reinstatements). An email enrollment always seats the Guest keyed by
-      the address, never linking an existing account, so every email
+      reinstatements). Pre-start email enrollment seats the Guest keyed by
+      the address, never linking an existing account, so each such
       enrollment starts in one organizer-visible state, "Awaiting player
       details"; the Claim links the account and stamps the account's name
       onto the entry — it runs on every authenticated mutation, and both
@@ -693,39 +694,45 @@ never change a result or standings.
         controller and native match page timer pills, with a "+N min" marker)
   - [x] Audit edits or revocations instead of replacing the original action silently
   - [x] Allow all three roles to manage extensions and test audit attribution (#69).
-- [ ] F11 · Find a pairing by table or player. Show the adjusted deadline
-      alongside the extension marker in Pairings and Overview's outstanding tables.
-- [ ] F10 · Add structured player warnings and infractions
-  - [ ] Open the same formal warning or penalty form from Pairings and Registrations
-  - [ ] Anchor conduct records to the durable participant identity so history survives individual registrations
-  - [ ] Record the player, tournament, optional match/round/table, category, severity, penalty, notes, judge, and timestamp
-  - [ ] Support warnings that do not alter a result and penalties that flow through the normalized adjudication model
-  - [ ] Show authorized staff the player's history within the current event and across prior events
-  - [ ] Define the organization/convention boundary within which cross-event history may be viewed
-  - [ ] Add append-only corrections, privacy controls, retention rules, and access auditing for sensitive conduct history
-- [ ] F9 · Add no-show and forfeit actions to Pairings. Until they land an
-      organizer covers a forfeit by manually entering the match result.
-  - [ ] A no-show defaults to also dropping the absent player (staff can
-        keep them in); both players absent is a double match loss
-  - [ ] Record a bracket double no-show as a double match loss; the landed
-        walkover machinery (ADR 0001) then advances nobody from that seat
-        pair and offers completion when no live players remain
-- [ ] F9 · Complete the DQ workflow (MTR/IPG-aligned — see `CONTEXT.md`; moved
-      from section 1, 2026-08-13, alongside the other judge adjudications)
-  - [ ] Remove DQ'd players from standings entirely so every lower-ranked player advances one place (the old mask-as-drop machinery is already deleted; player surfaces report a disqualification as-is until this lands)
-  - [ ] Keep a DQ'd player's completed matches on record and feeding former opponents' tiebreakers, with the tournament staying on their profile without a placement
-  - [ ] Add an authorized DQ action and participation-state transition
-  - [ ] Record each DQ as a typed, staff-only audit event with the actor and affected player
-  - [ ] Apply the DQ's match consequence: the disqualified player loses
-        their current match when it is unresolved (IPG 1.1); an
-        already-reported result is never flipped, and the DQ action exists
-        only while the tournament is in progress
-- [ ] F11 · Let staff flag a ghost match when players leave without reporting
-  - [ ] Record the flag, staff member, time and optional note independently from the result
-  - [ ] Keep the match visible in Pairings and Overview's outstanding tables. Exclude it from active play counts and routine reminders.
-  - [ ] Keep the result unresolved and block ordinary round completion until staff report or adjudicate it; never invent a result or change standings from ghost status alone
-  - [ ] Let authorized staff reopen the table state or resolve the match through normal reporting, forfeit, no-show, or DQ adjudication
-- [ ] Add authorization and invariant tests for judge actions, cross-event history and ghost matches
+- [x] F9 · Award forfeits and no-shows in Pairings (#75).
+  - [x] Leave participation unchanged after a forfeit. A no-show drops
+        each absent player by default. Staff can keep either player in.
+        Correcting the result leaves participation unchanged.
+  - [x] Give both absent players a loss with no games played. Neither
+        advances in a bracket. A double loss in the final leaves no champion.
+- [x] F9 · Disqualify a confirmed entrant during play from Registrations.
+      Require a private reason and second confirmation. Audit the decision
+      and award a loss only for an unresolved current match (#75).
+  - [x] Remove the player's placement. Keep completed results, opponents'
+        tiebreakers and the event on the player's profile. Once a cutoff
+        meeting seats players or the bracket is paired, leave vacancies open.
+  - [x] Preserve the DQ through corrections and rewind, even if rewind
+        removes the automatic loss (§§1, 3).
+- [x] F10 · Record formal rulings from Pairings and Registrations (#76).
+  - [x] Keep warnings separate from scores. Save a penalty and its reviewed
+        F9 action together, or link an earlier decision once per affected player.
+  - [x] Keep history with the participant through guest claims. Audit each
+        history page and prior-event lookup. Append amendments and voids
+        without changing results or participation.
+  - [x] Restrict history to active staff in the owning organization, including
+        its convention events. Expire private records 12 months after completion
+        or cancellation. Preserve journal references and competitive results.
+- [ ] Confirm the [conduct policy](docs/audit-policy.md#private-conduct-history)
+      before using real records. Review organization scope, the 12-month
+      period and events left open indefinitely. Standalone DQ reasons stay
+      in the staff journal outside the private record expiry.
+- [x] F11 · Search the round by table or player. Show adjusted deadlines and
+      empty tables in Pairings and Overview's outstanding tables (#73).
+  - [x] Let staff mark or reopen a published, unresolved table. Record the
+        actor, time and optional note privately. An empty table leaves the
+        active play count but still needs a result and blocks completion.
+  - [x] Keep reporting open to both players and staff. Clear the flag on a
+        result, including an award, or on rewind or cancellation. Preserve
+        the staff journal. Reminder suppression remains part of §7.
+- [x] Test permissions, cross-event privacy, stale decisions, missed rounds
+      and flag clearing across judge actions (#73–#76). See the local
+      [adjudication](docs/delivery-status.md#f9-adjudication-local-integration-checks-2026-12-13)
+      and [conduct](docs/delivery-status.md#f10-conduct-local-integration-checks-2026-12-13) checks.
 
 ## 6. Publication, location, and discovery
 
@@ -783,6 +790,10 @@ separate concerns. Model them explicitly before adding more boolean settings.
   - [x] Ship [automated card checks](docs/decklist-legality.md) for all six
         Constructed formats (#71). Send unverified submissions to staff. For
         Draft and Sealed, check the 40-card minimum and review pools manually.
+  - [x] Cache the Scryfall catalog for local web and native previews (#71).
+  - [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
+        after a browser or app restart. The recorded restart tests used
+        simulated storage.
   - [ ] Apply the tournament's decklist publication policy (F12 and F14).
 
 ## 7. Domain events and communications
@@ -847,6 +858,12 @@ spreadsheet or reporting handoff.
   - [x] View, edit and resubmit both deck boards with F4 feedback. Keep
         drafts across tab changes and retries, and review newer revisions
         before replacing them.
+  - [x] Preserve the active tab and draft when Android text size changes.
+        Clear stale native drop warnings when the event changes or ends (#72).
+- [x] Show missed rounds, double losses and disqualification status to
+      players on web and native (#74, #75).
+- [ ] Check those outcomes on iOS and Android against the merged web build.
+      Compare history and standings before and after publication and rewind.
 - [ ] Run the [registered player rehearsal](apps/native/README.md#registered-player-rehearsal)
       on iOS and Android. Compare web and native standings, history, held
       drops and draw entry. Check drafts through policy changes, delayed
@@ -858,9 +875,10 @@ spreadsheet or reporting handoff.
         `22-deck`. [Both saves passed](docs/delivery-status.md#native-player-rehearsal-2026-12-12)
         automatic checks with enforcement on in the iOS simulator and
         [Android emulator](docs/delivery-status.md#android-font-changes-and-maestro).
-  - [x] Compare the registered player workflow with web on the
-        [iOS simulator](docs/delivery-status.md#ios-and-web) and
-        [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13).
+  - [x] Compare the registered player workflow with web. All 23 Maestro
+        flows passed on the [iOS simulator](docs/delivery-status.md#ios-and-web)
+        and across runs on the [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
+        (#72). Physical scanning and payment handoff remain open.
   - [ ] Finish the [physical phone checks](docs/pilot-device-checks.md#player-workflow)
         with VoiceOver and TalkBack.
 - [ ] Refine the native experience
@@ -1150,8 +1168,9 @@ in [the design guide](docs/design/README.md).
 
 ### Delivery guardrails
 
-- [x] Browser E2E suite: organizer happy path, corrections + rewind + drop,
-      mid-round drop concession, invite links (`apps/web/e2e/README.md`)
+- [x] Cover organizer progression, corrections, rewind, drops, mid-round
+      concessions, invite links, QR sharing, guest claims and adjudication
+      in the [browser suite](apps/web/e2e/) (§0).
 - [x] Sentry wired into the web and native apps behind optional DSN env vars
       (`docs/error-monitoring.md`)
 - [x] Per-identity rate limiting on the self-serve mutation surface,
