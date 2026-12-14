@@ -14,16 +14,20 @@ import { requireOrganizerAccess, type TournamentAccess } from "./tournaments";
 type Target = Pick<Doc<"conductSubjects">, "tournamentId" | "registrationId">;
 type Access = TournamentAccess & { entrant: Doc<"tournamentRegistrations"> };
 
-export async function requireSubject(
+// A rewind can reopen registration and allow cancellation. Keep the
+// original event's records correctable, without making an unconfirmed
+// application a way to look up a participant's other tournaments.
+async function requireSubject(
   ctx: MutationCtx,
   args: Target,
+  scope: "confirmed" | "eventHistory" = "confirmed",
 ): Promise<Access> {
   const access = await requireOrganizerAccess(ctx, args.tournamentId);
   const entrant = await ctx.db.get(args.registrationId);
   if (
     !entrant ||
     entrant.tournamentId !== args.tournamentId ||
-    entrant.entryStatus !== "confirmed"
+    (scope === "confirmed" && entrant.entryStatus !== "confirmed")
   ) {
     throw new Error("Invalid entrant");
   }
@@ -151,7 +155,7 @@ export async function correct(
   ctx: MutationCtx,
   args: Infer<typeof correction>,
 ) {
-  const access = await requireSubject(ctx, args);
+  const access = await requireSubject(ctx, args, "eventHistory");
   const previous = await ctx.db.get(args.previousId);
   if (
     !previous ||
@@ -222,8 +226,7 @@ export async function directory(
     const registration = await ctx.db.get(row.registrationId);
     if (
       registration?.participantId !== entrant.participantId ||
-      registration.tournamentId !== source._id ||
-      registration.entryStatus !== "confirmed"
+      registration.tournamentId !== source._id
     )
       continue;
     const expiresAt = await cutoff(ctx, source);
@@ -244,8 +247,14 @@ export async function history(
   args: Target & { prior?: Target; paginationOpts: PaginationOptions },
 ) {
   checkPage(args.paginationOpts);
-  const current = await requireSubject(ctx, args);
-  const access = args.prior ? await requireSubject(ctx, args.prior) : current;
+  const current = await requireSubject(
+    ctx,
+    args,
+    args.prior ? "confirmed" : "eventHistory",
+  );
+  const access = args.prior
+    ? await requireSubject(ctx, args.prior, "eventHistory")
+    : current;
   if (
     current.entrant.participantId !== access.entrant.participantId ||
     current.tournament.organizationId !== access.tournament.organizationId

@@ -81,10 +81,13 @@ async function existing(
   )
     throw mismatch();
   const auditEventId = row._id;
+  // Both absent entrants can have separate rulings for the same no-show.
   const linked = await ctx.db
     .query("conductEntries")
-    .withIndex("by_change_outcome_auditEventId", (q) =>
-      q.eq("change.outcome.auditEventId", auditEventId),
+    .withIndex("by_change_outcome_auditEventId_and_registrationId", (q) =>
+      q
+        .eq("change.outcome.auditEventId", auditEventId)
+        .eq("registrationId", entrant._id),
     )
     .first();
   if (linked) throw userError("That decision is already linked.");

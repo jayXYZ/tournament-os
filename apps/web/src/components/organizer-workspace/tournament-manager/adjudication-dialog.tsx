@@ -46,6 +46,19 @@ const titles = {
   no_show: 'Record no-show',
 }
 
+function playerLabel(
+  players: Review['players'],
+  player: Review['players'][number],
+) {
+  return players.some(
+    (other) =>
+      other.name === player.name &&
+      other.registrationId !== player.registrationId,
+  )
+    ? `${player.name} ${decklistTag(player.registrationId)}`
+    : player.name
+}
+
 function currentResult(review: Review) {
   const { kind, players, reporter } = review
   if (!kind)
@@ -59,19 +72,17 @@ function currentResult(review: Review) {
     first.draws,
     kind === 'no_show' && first.wins === 0 ? 'loss' : null,
   )
-  return `${label} · ${score}${reporter ? ' · Reported by ' + reporter : ''}`
+  const namedScore =
+    players.length === 2 && score !== 'Double loss'
+      ? `${playerLabel(players, first)} ${score} ${playerLabel(players, players[1])}`
+      : score
+  return `${label} · ${namedScore}${reporter ? ' · Reported by ' + reporter : ''}`
 }
 
 export function describeDecision(review: Review, decision: Decision) {
   const { players, bracket, bracketFinal, requiredWins } = review
   const label = (player: Review['players'][number]) =>
-    players.some(
-      (other) =>
-        other.name === player.name &&
-        other.registrationId !== player.registrationId,
-    )
-      ? `${player.name} ${decklistTag(player.registrationId)}`
-      : player.name
+    playerLabel(players, player)
   const dq = decision.kind === 'dq'
   const absent = decision.kind === 'no_show' ? decision.absent : []
   const winner = players.find((p) =>

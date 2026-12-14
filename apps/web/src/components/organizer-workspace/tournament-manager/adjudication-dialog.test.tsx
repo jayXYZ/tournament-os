@@ -81,7 +81,9 @@ test('a live report resets selection and requires review before an override', as
     ],
   })
   await show()
-  expect(document.body.textContent).toContain('Played · 2–1 · Reported by Pat')
+  expect(document.body.textContent).toContain(
+    'Played · Pat 2–1 Lee · Reported by Pat',
+  )
   await click('Review changes')
   expect(button('Record forfeit').disabled).toBe(true)
   await choose('second')

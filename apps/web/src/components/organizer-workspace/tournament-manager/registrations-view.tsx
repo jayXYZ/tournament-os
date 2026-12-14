@@ -926,13 +926,11 @@ function ManagePlayerMenu({
           }}
         >
           <DropdownMenuGroup>
-            {row.registration.entryStatus === 'confirmed' && (
-              <ConductItems
-                live={live}
-                disabled={disabled || busy}
-                open={setConduct}
-              />
-            )}
+            <ConductItems
+              live={live && row.registration.entryStatus === 'confirmed'}
+              disabled={disabled || busy}
+              open={setConduct}
+            />
             {/* Naming appears only while the server offers it: an entry
                 still awaiting player details, in an event still running. */}
             {row.nameEffect !== null ? (

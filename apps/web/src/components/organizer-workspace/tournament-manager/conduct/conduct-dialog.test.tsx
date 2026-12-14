@@ -49,6 +49,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement('div')))
   mocks.session.mockReturnValue({
     viewer: 'staff',
+    confirmed: true,
     live: true,
     name: 'Event',
     expiresAt: null,
@@ -251,6 +252,8 @@ test('a registration draft survives a round change and reviews only the new matc
   const session = { name: 'Event', live: true, viewer: 'staff' }
   mocks.session.mockReturnValue({ ...session, matchId: 'old', tableNumber: 7 })
   await render('record')
+  expect(document.body.textContent).toContain('Event only')
+  expect(document.body.textContent).not.toContain('Table 7')
   for (const [key, value] of Object.entries(facts)) fill(key, value)
   await choosePenalty('forfeit')
   mocks.session.mockReturnValue(session)
@@ -291,4 +294,19 @@ test('a registration draft survives a round change and reviews only the new matc
       },
     },
   })
+})
+
+test('an entry cancellation closes prior events and permits only local history', async () => {
+  await render('history')
+  mocks.session.mockReturnValue({
+    viewer: 'staff',
+    confirmed: false,
+    live: false,
+    name: 'Event',
+    expiresAt: null,
+  })
+  await render('history')
+  expect(document.body.textContent).not.toContain('Prior events')
+  expect(document.body.textContent).toContain('Private fixture')
+  expect(mocks.mutate).toHaveBeenCalledTimes(1)
 })

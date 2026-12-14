@@ -95,8 +95,6 @@ export function ConductDialog({
             {session && <>{session.name} · </>}
             {pairing?.match.tableNumber !== undefined ? (
               <>Table {pairing.match.tableNumber} · </>
-            ) : session?.tableNumber !== undefined && !pairing ? (
-              <>Table {session.tableNumber} · </>
             ) : null}
             {selected ? label(selected) : 'Select the player.'}
           </DialogDescription>
@@ -117,7 +115,11 @@ export function ConductDialog({
         ) : !session || expired ? (
           <p role="alert">This history is unavailable.</p>
         ) : mode === 'history' ? (
-          <ConductHistory key={session.viewer} subject={subject} />
+          <ConductHistory
+            key={session.viewer}
+            subject={subject}
+            allowPrior={session.confirmed}
+          />
         ) : session.live ? (
           <RecordForm
             key={session.viewer}

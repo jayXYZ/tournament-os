@@ -20,7 +20,13 @@ type Entry = FunctionReturnType<typeof conduct.history>['page'][number]
 type Prior = FunctionReturnType<typeof conduct.priorEvents>['page'][number]
 type Edit = { entry: Entry; voiding: boolean }
 
-export function ConductHistory({ subject }: { subject: Subject }) {
+export function ConductHistory({
+  subject,
+  allowPrior,
+}: {
+  subject: Subject
+  allowPrior: boolean
+}) {
   const [prior, setPrior] = useState<Prior>()
   const [directory, setDirectory] = useState(false)
   const source = useQuery(
@@ -45,28 +51,34 @@ export function ConductHistory({ subject }: { subject: Subject }) {
       <p className="text-muted-foreground">
         Private to this organization. Each page you open is logged.
       </p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={!prior && !directory}
-          onClick={() => show(false)}
-        >
-          This tournament
-        </Button>
-        <Button
-          variant="outline"
-          disabled={directory}
-          onClick={() => show(true)}
-        >
-          Prior events
-        </Button>
-      </div>
-      {prior && (
+      {(allowPrior || prior || directory) && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={!prior && !directory}
+            onClick={() => show(false)}
+          >
+            This tournament
+          </Button>
+          {allowPrior && (
+            <Button
+              variant="outline"
+              disabled={directory}
+              onClick={() => show(true)}
+            >
+              Prior events
+            </Button>
+          )}
+        </div>
+      )}
+      {allowPrior && prior && (
         <h3 className="font-medium">
           {prior.name} · {new Date(prior.startDate).toLocaleDateString()}
         </h3>
       )}
-      {prior && (expired || !source) ? (
+      {!allowPrior && (prior || directory) ? (
+        <p role="status">Prior events require a confirmed registration.</p>
+      ) : prior && (expired || !source) ? (
         <p role="status">
           {source === undefined ? 'Checking access…' : 'History unavailable.'}
         </p>

@@ -254,8 +254,16 @@ export function RecordForm({
             Include this match and round
           </label>
         )}
+        {!pairing &&
+          selection === 'forfeit' &&
+          canForfeit &&
+          session.tableNumber !== undefined && (
+            <p>Table {session.tableNumber}</p>
+          )}
         {selection === 'warning' ? (
-          <p>Scores and participation stay unchanged.</p>
+          <p>
+            {!attach && 'Event only. '}Scores and participation stay unchanged.
+          </p>
         ) : selection === 'forfeit' && !canForfeit ? (
           <p role="alert">This pairing is no longer available for a forfeit.</p>
         ) : selection === 'forfeit' && changedPairing ? (

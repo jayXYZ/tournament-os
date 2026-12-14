@@ -377,7 +377,9 @@ _Avoid_: loser revival, loser advancement
 During play, staff may permanently remove a confirmed entrant from
 competition and all placements, even after a drop or elimination. Everyone
 below moves up one place. Before a cut, the next eligible player can qualify.
-After a cut, an empty seat stays in the bracket for a Walkover.
+A cutoff Player Meeting fixes the field when seats are assigned. A DQ
+during that meeting reduces the field without backfilling it. Once the
+bracket is paired, an empty seat stays in place for a Walkover.
 
 A DQ awards a loss only in an unresolved current match with an opponent.
 Existing results stand and still contribute to opponents' tiebreakers.

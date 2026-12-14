@@ -1233,7 +1233,10 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_registrationId", ["registrationId"])
     .index("by_previousId", ["previousId"])
-    .index("by_change_outcome_auditEventId", ["change.outcome.auditEventId"]),
+    .index("by_change_outcome_auditEventId_and_registrationId", [
+      "change.outcome.auditEventId",
+      "registrationId",
+    ]),
 
   conductAccess: defineTable({
     ...subject,

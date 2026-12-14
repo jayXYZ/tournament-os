@@ -104,20 +104,23 @@ The conduct module records only explicit formal decisions. Its `record` and
 entry with the actor, time and an opaque revision reference. The general
 journal omits the subject, classification, ruling, remedy and correction
 reason. A void ends that revision chain. To change the subject, void the
-record and file another during play. A completed tournament accepts factual
-corrections only.
+record and file another during play. After completion or cancellation, staff can amend
+or void an inaccurate ruling with a reason, but cannot issue a new one.
 
 For a new match loss or DQ, the same mutation applies the reviewed
 adjudication and stores its journal ID and any result revision ID. The
 competitive journal uses a generic DQ reason for these decisions. Linking
 a standalone forfeit, no-show or DQ keeps the existing competitive history
 unchanged. The `awards` picker reads a bounded page of competitive activity.
-It omits reasons. A DQ and its optional automatic loss share one link. A
+It omits reasons. Each absent player in a double no-show can link the
+decision once. A DQ and its optional automatic loss share one link. A
 correction or void leaves the link in place. History compares the linked
 revision with the current score and keeps the original table after rewind.
 
-Active Owners, Admins and Staff open history through a confirmed registration
-in a tournament they manage. Each explicit `history` page and `priorEvents`
+Active Owners, Admins and Staff can review and correct a registration’s
+records in a tournament they manage even after cancellation following a
+rewind. Only a confirmed registration can open history from other events
+or receive new rulings. Each explicit `history` page and `priorEvents`
 directory lookup, even an empty page, appends a private `conductAccess` row
 with the actor, time, organization, Participant, event, registration and
 scope. The directory includes other tournaments of that organization,

@@ -287,6 +287,11 @@ test("Claim carries a guest's history once within the owning organization, inclu
   const account = t.withIdentity(identity);
   await account.mutation(api.users.upsertMe, {});
   await account.mutation(api.users.upsertMe, {});
+  // A prior tournament remains searchable after a rewind and cancellation.
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await owner.mutation(registrations.dropRegistration, {
+    registrationId: guest,
+  });
   const other = await owner.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Other" },
@@ -749,5 +754,80 @@ test("cancellation freezes held Swiss pairings and preserves a linked DQ loss", 
       tableRemoved: false,
       rewound: false,
     },
+  ]);
+});
+
+test("a double no-show links once per absent entrant through either alias", async () => {
+  const { t, owner, players, matchId, subject } = await penaltySetup();
+  const absent = players.map(({ playerId }) => ({
+    registrationId: playerId,
+    drop: true,
+  }));
+  const award = await adjudicate(owner, { kind: "no_show", matchId, absent });
+  const aliases = [
+    { auditEventId: award.auditEventId },
+    { revisionId: award.revisionId! },
+  ];
+  for (const [i, { registrationId }] of absent.entries()) {
+    const args = { ...subject, registrationId, facts };
+    await owner.mutation(conduct.record, { ...args, penalty: aliases[i] });
+    await expect(
+      owner.mutation(conduct.record, { ...args, penalty: aliases[1 - i] }),
+    ).rejects.toThrow(/already linked/);
+    expect(
+      (
+        await owner.mutation(conduct.history, {
+          ...subject,
+          registrationId,
+          paginationOpts,
+        })
+      ).page,
+    ).toMatchObject([{ outcome: { kind: "no_show", ...award } }]);
+  }
+  expect((await matchState(t, matchId)).revisions).toHaveLength(1);
+});
+
+test("after rewind and entry cancellation staff can correct this event without opening other events", async () => {
+  const { owner, subject, event, history, startRound } = await setup();
+  const previousId = await owner.mutation(conduct.record, {
+    ...subject,
+    facts,
+  });
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await owner.mutation(registrations.dropRegistration, {
+    registrationId: subject.registrationId,
+  });
+  await startRound();
+  expect(await owner.query(conduct.session, subject)).toMatchObject({
+    confirmed: false,
+    live: false,
+  });
+  await expect(
+    owner.mutation(conduct.record, { ...subject, facts }),
+  ).rejects.toThrow();
+  await expect(
+    owner.mutation(conduct.priorEvents, { ...subject, paginationOpts }),
+  ).rejects.toThrow();
+  await expect(
+    owner.mutation(conduct.history, {
+      ...subject,
+      paginationOpts,
+      prior: subject,
+    }),
+  ).rejects.toThrow();
+  const amended = await owner.mutation(conduct.correct, {
+    ...subject,
+    previousId,
+    change: amend,
+  });
+  await owner.mutation(conduct.correct, {
+    ...subject,
+    previousId: amended,
+    change: voided,
+  });
+  expect((await history()).page.map((entry) => entry.change.kind)).toEqual([
+    "voided",
+    "amended",
+    "issued",
   ]);
 });

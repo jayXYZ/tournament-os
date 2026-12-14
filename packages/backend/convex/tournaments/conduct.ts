@@ -42,6 +42,7 @@ export const session = query({
       viewer: v.id("users"),
       name: v.string(),
       live: v.boolean(),
+      confirmed: v.boolean(),
       matchId: v.optional(v.id("tournamentMatches")),
       tableNumber: v.optional(v.number()),
       canDisqualify: v.boolean(),
@@ -58,17 +59,11 @@ export const session = query({
     )
       return null;
     const entrant = await ctx.db.get(args.registrationId);
-    if (
-      entrant?.tournamentId !== args.tournamentId ||
-      entrant.entryStatus !== "confirmed"
-    )
-      return null;
+    if (entrant?.tournamentId !== args.tournamentId) return null;
+    const confirmed = entrant.entryStatus === "confirmed";
+    const live = confirmed && tournament.lifecycle === "in_progress";
     const expiresAt = await cutoff(ctx, tournament);
-    if (expiresAt !== null && expiresAt <= Date.now()) return null;
-    const phase =
-      tournament.lifecycle === "in_progress"
-        ? await requireCurrentPhase(ctx, tournament._id)
-        : null;
+    const phase = live ? await requireCurrentPhase(ctx, tournament._id) : null;
     const round =
       phase?.phaseCurrentRound && (await ctx.db.get(phase.phaseCurrentRound));
     const pair =
@@ -82,7 +77,8 @@ export const session = query({
         registrationDisqualifyEffect(tournament.lifecycle, entrant) !== null,
       viewer: user._id,
       name: tournament.name,
-      live: tournament.lifecycle === "in_progress",
+      live,
+      confirmed,
       expiresAt,
     };
   },
