@@ -1,10 +1,88 @@
-# First batch for the free Constructed pilot
+# Paper Pairings feature plans
 
-**Drafts for review · 12 December 2026 · Base `5c335bf0`**
+## Milestone 2 — Competitive operations
 
-The [roadmap](../../../TODO.md#next-priorities) has six active proposals.
-F2 remains available if an organizer needs a spreadsheet handoff. No
-implementation has started.
+**Drafts for review · 13 December 2026 · Base `73e2b2f9`**
+
+Players raise a hand and call for a judge at the table. Most questions end
+there. The [web tools](../../../TODO.md#milestone-2--competitive-operations)
+let staff act directly on a pairing or registration when something needs
+to change. Staff can grant time without filing an incident report.
+Formal warnings and penalties have a private record.
+
+| Feature                                 | What ships on the web                                                      | Depends on                                 |
+| --------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------ |
+| [F8 · Late entry](F8-late-entry.md)     | Admit a late player from Registrations and preview missed rounds.          | F3, F7                                     |
+| [F9 · Adjudication](F9-adjudication.md) | Award a loss from Pairings or disqualify a player from Registrations.      | F6, F7, merged F8                          |
+| [F10 · Conduct](F10-conduct.md)         | Record formal warnings and penalties from Pairings or Registrations.       | F7, F9                                     |
+| [F11 · Table tools](F11-table-tools.md) | Show adjusted deadlines and flag missing results in Pairings and Overview. | Existing timers and results, F9 for awards |
+
+### Decisions for review
+
+- **F8** proposes closing late entry when the last round of the first
+  Swiss phase is paired. Every admitted player then has a round left to play.
+- **F9** proposes that a DQ survives rewind and cannot be reversed. It can
+  apply to a confirmed entrant who has already dropped or been eliminated.
+- **F10** proposes limiting conduct history to the owning organization and
+  retaining private records for 12 months after event closure.
+
+### Shared decisions
+
+- Land F8 and F9 sequentially. Both change results, standings and progression.
+  Rerun ranking, cut, bracket, manual pairing and rewind tests after **each**.
+- Keep routine judging off the site. No player request button, dispatch
+  queue or dedicated Judge tab. Revisit navigation when a future tool
+  such as deck checks has a concrete need for its own screen.
+- Apply [F7](F7-permissions.md) to every staff read and write. Judge is a
+  job at the venue. Derive the owning organization from the target and
+  reject mismatched IDs. Test all three roles, pending invites, outsiders
+  and revocation during an open form.
+- Follow the [glossary](../../../CONTEXT.md), [audit policy](../../audit-policy.md)
+  and [design guide](../../design/README.md). Use bounded reads and explicit
+  return fields. Test player, public, print and staff views separately.
+  Keep held pairings and cuts private. Preserve existing native player
+  results and history. Defer mobile judge tools until the web workflows
+  merge and pass rehearsal.
+- For each feature add focused server and web tests, run `pnpm check` and
+  exercise the browser scenarios separately. Update the glossary and audit
+  policy as behavior lands. Document any required pre-production reset.
+
+### Milestone 2 rehearsal
+
+Use one merged build, a free best-of-three Swiss event with a cut, Owner,
+Admin, two Staff accounts and separate players. Use test identities and
+a second organization for access checks.
+
+1. Leave room under capacity. Admit a late guest during a held round.
+   Compare the printed pairings before and after. Verify the guest's
+   losses and check that players cannot see the held round.
+2. Publish. Answer a rules question at the table without touching the app.
+   Have Staff grant time from Pairings. Compare the adjusted deadline in
+   Overview and Player View. Confirm no score or conduct record was created.
+3. Issue a formal warning from Pairings and review it in Registrations.
+   Flag an empty table with a missing score. Verify completion waits, then
+   enter the recovered score. At another table record a no-show, correct
+   the result and check participation separately. Verify the late guest
+   plays the next round.
+4. Simulate loss of active membership with a penalty form and private history
+   open. Use an isolated test fixture while the staff UI only revokes pending
+   invitations. Check direct links, stale submissions and continued player
+   access. Verify a staff member from another organization cannot read the case.
+5. Rewind an untouched round, pair again and check for stale table flags.
+   Exercise a double loss in Swiss and a DQ after the cut. Compare the final
+   standings, printout, bracket and staff history with the saved round records.
+
+Record the revision, environment, browsers, expected and observed outcomes
+and gaps in [delivery status](../../delivery-status.md). Omit private notes,
+player data and credentials.
+
+## Milestone 1 — Event-day essentials
+
+**Original proposals · 12 December 2026 · Base `5c335bf0`**
+
+The six pilot features have merged. F2 remains optional. The original
+decisions and verification plan below are historical. See the
+[roadmap](../../../TODO.md#milestone-1--event-day-essentials) for current status.
 
 | Proposal                          | First release                                                                                         |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -16,12 +94,12 @@ implementation has started.
 | [F6 · Results](F6-results.md)     | Confirm intentional draws at 0–0, reject 0–0–0 and suggest an editable 1–1–1 in best-of-three Swiss.  |
 | [F7 · Staff](F7-permissions.md)   | Staff run all events. Admin also manages the organization. Only Owner can archive or delete it.       |
 
-## Remaining decision for review
+### Remaining decision for review
 
 - **F4** proposes blocking unverifiable submissions under enforcement.
   Staff can turn enforcement off to collect lists for manual review.
 
-## Shared decisions for parallel work
+### Shared decisions for parallel work
 
 - **F1** consumes ranked rows directly. F12 must preserve staff printing
   before release while keeping held pairings out of player and public views.
@@ -41,7 +119,7 @@ implementation has started.
   copy. F7 keeps the Admin and Staff choices for invitations issued by an
   Owner or Admin. Review organizer operations with all three roles.
 
-## Evidence expected for each proposal
+### Evidence expected for each proposal
 
 Use the [glossary](../../../CONTEXT.md) for tournament terms and the
 [design guide](../../design/README.md) for web interactions. Include keyboard,

@@ -159,7 +159,11 @@ function MatchLog({ tournamentId }: EventProps) {
       <View key={entry.roundNumber} accessible style={ui.card}>
         <Text style={ui.muted}>{entry.roundName}</Text>
         <Text style={ui.text}>
-          {entry.isBye ? "Bye" : displayPlayerName(entry.opponentName)}
+          {entry.missedRound
+            ? "Missed round"
+            : entry.isBye
+              ? "Bye"
+              : displayPlayerName(entry.opponentName)}
         </Text>
         <Text style={ui.text}>
           {entry.result === "pending"

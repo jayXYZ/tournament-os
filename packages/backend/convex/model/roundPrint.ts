@@ -47,7 +47,7 @@ export const roundPrint = v.union(
   }),
 );
 
-// The confirmed field is fixed while play is underway.
+// Late entries append in admission order, even on reused rows.
 // Keep the whole event's numbering, including departures and players outside
 // a later cut. The index groups by participation status, so restore creation
 // order before numbering. Only the selected round supplies display names.
@@ -56,7 +56,9 @@ function numberPlayers(registrations: Doc<"tournamentRegistrations">[]) {
     [...registrations]
       .sort(
         (a, b) =>
-          a._creationTime - b._creationTime || a._id.localeCompare(b._id),
+          (a.lateEntry?.seatNumber ?? 0) - (b.lateEntry?.seatNumber ?? 0) ||
+          a._creationTime - b._creationTime ||
+          a._id.localeCompare(b._id),
       )
       .map((row, index) => [row._id, index + 1]),
   );
@@ -126,6 +128,7 @@ export async function readRoundPrint(
     filterUnpaired(
       field.filter((r) => r.participationStatus === "active"),
       matches,
+      roundId,
     ).length
   ) {
     return null;

@@ -149,7 +149,11 @@ function MatchLog({
               {row.roundName}
             </TableCell>
             <TableCell>
-              {row.isBye ? 'Bye' : displayPlayerName(row.opponentName)}
+              {row.missedRound
+                ? 'Missed round'
+                : row.isBye
+                  ? 'Bye'
+                  : displayPlayerName(row.opponentName)}
             </TableCell>
             <TableCell className="tabular-nums">
               {row.myGameWins !== null && row.myGameLosses !== null

@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { AuditActorRole } from "./auditLog";
 import {
   auditPlayerRef,
@@ -931,7 +931,7 @@ export const MAX_ENROLLMENT_EMAIL_LENGTH = 254;
 // The name an organizer types for an entry ("Add guest", "Continue as
 // guest"): trimmed, present, and within the stamp's length — it is the
 // player-safe stamp every player-facing row will carry.
-function requireEnrollmentName(raw: string): string {
+export function requireEnrollmentName(raw: string): string {
   const displayName = presentText(raw);
   if (displayName === undefined) {
     throw userError("Enter the player's name");
@@ -986,7 +986,7 @@ function existingEntryBlocksEnrollment(
 // tournament, to be re-entered with its seat retaken, or null for a fresh
 // insert. Every other entry status refuses (existingEntryBlocksEnrollment).
 async function enrollmentRowFor(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   participantId: Id<"participants">,
 ): Promise<Doc<"tournamentRegistrations"> | null> {
@@ -996,6 +996,23 @@ async function enrollmentRowFor(
     participantId,
   );
   if (existing) {
+    if (tournament.lifecycle === "in_progress") {
+      // The review queue no longer accepts decisions during play.
+      if (existing.participationStatus === "dropped") {
+        throw userError(
+          "This player dropped. Reinstate their registration instead.",
+        );
+      }
+      if (
+        existing.entryStatus === "pending" ||
+        existing.entryStatus === "waitlisted" ||
+        existing.entryStatus === "rejected"
+      ) {
+        throw userError(
+          `A ${existing.entryStatus} registration cannot be admitted during play.`,
+        );
+      }
+    }
     const blockedBecause = existingEntryBlocksEnrollment(existing);
     if (blockedBecause !== null) {
       throw userError(blockedBecause);
@@ -1019,10 +1036,9 @@ function requireEnrollmentOpen(tournament: Doc<"tournaments">) {
 // decision, so the row is confirmed and active whatever the event's approval
 // mode, and the fee exemption rides on the row (schema entryFeeExempt) so a
 // later reinstatement or re-approval keeps the enrollment's payment
-// treatment whoever then holds the entry. A fresh row carries the stamps
-// and flags given; a re-entered cancelled row keeps the stamps it has — an
-// account's current ones, or the name an organizer already gave it here.
-async function seatEnrolledEntry(
+// treatment whoever then holds the entry. Ordinary re-entry retains an existing
+// stamp. Late entry always applies the name staff reviewed for this event.
+export async function seatEnrolledEntry(
   ctx: MutationCtx,
   args: {
     tournament: Doc<"tournaments">;
@@ -1036,6 +1052,10 @@ async function seatEnrolledEntry(
     // tiebreaker is reproducible across reseeds (model/random.ts).
     tiebreakKey: string;
     by: "email" | "name";
+    late?: {
+      reason: string;
+      missed: NonNullable<Doc<"tournamentRegistrations">["lateEntry"]>;
+    };
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const { tournament, actor, participant, existing, nameStamp } = args;
@@ -1050,6 +1070,7 @@ async function seatEnrolledEntry(
     registrationId = existing._id;
     await setRegistrationState(ctx, existing._id, {
       ...admission,
+      ...(args.late ? { ...nameStamp, organizerNamed: true as const } : {}),
       tournamentStartDate: tournament.startDate,
       updatedAt: now,
     });
@@ -1066,18 +1087,30 @@ async function seatEnrolledEntry(
       updatedAt: now,
     });
   }
+  if (args.late) {
+    await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
+  }
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
+  const player =
+    existing && !args.late
+      ? auditPlayerRef(existing)
+      : auditPlayerRefForStamp(registrationId, nameStamp);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
     actorRole: "organizer",
-    event: {
-      type: "player_enrolled",
-      player: existing
-        ? auditPlayerRef(existing)
-        : auditPlayerRefForStamp(registrationId, nameStamp),
-      by: args.by,
-    },
+    event: args.late
+      ? {
+          type: "player_admitted_late",
+          player,
+          by: args.by,
+          reason: args.late.reason,
+          missed: {
+            roundIds: args.late.missed.roundIds,
+            gameLossesPerRound: args.late.missed.gameLossesPerRound,
+          },
+        }
+      : { type: "player_enrolled", player, by: args.by },
   });
   return registrationId;
 }
@@ -1122,6 +1155,28 @@ export async function enrollPlayerByEmail(
     email: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
+  const email = requireEnrollmentEmail(rawEmail);
+  requireEnrollmentOpen(tournament);
+  const target = await resolveEnrollmentEmail(ctx, tournament, email);
+  const participant =
+    target.participant ??
+    (await requireParticipant(
+      ctx,
+      await createGuestParticipant(ctx, { contactEmail: email }),
+    ));
+  return await seatEnrolledEntry(ctx, {
+    tournament,
+    actor,
+    participant,
+    existing: target.existing,
+    nameStamp: registrationNameStamp({ email }),
+    organizerNamed: undefined,
+    tiebreakKey: String(participant._id),
+    by: "email",
+  });
+}
+
+export function requireEnrollmentEmail(rawEmail: string) {
   const presentEmail = presentText(rawEmail);
   if (presentEmail === undefined) {
     throw userError("Enter the player's email address");
@@ -1130,71 +1185,29 @@ export async function enrollPlayerByEmail(
   if (!email.includes("@") || email.length > MAX_ENROLLMENT_EMAIL_LENGTH) {
     throw userError("Enter a valid email address");
   }
-  requireEnrollmentOpen(tournament);
+  return email;
+}
 
+// Read-only so a late preview can use the same collision checks without
+// minting a Guest. Check both identities before reusing a cancelled row.
+export async function resolveEnrollmentEmail(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  email: string,
+) {
+  const guest = await guestParticipantForEmail(ctx, email);
+  const existing = guest
+    ? await enrollmentRowFor(ctx, tournament, guest._id)
+    : null;
   const holders = await usersHoldingEmail(ctx, email);
-  if (holders.length === 1) {
-    const [user] = holders;
-    const accountParticipant = await participantForUser(ctx, user._id);
-    const accountRow = accountParticipant
-      ? await enrollmentRowFor(ctx, tournament, accountParticipant._id)
-      : null;
-    if (accountParticipant && accountRow) {
-      return await seatEnrolledEntry(ctx, {
-        tournament,
-        actor,
-        participant: accountParticipant,
-        existing: accountRow,
-        nameStamp: registrationNameStamp(user),
-        organizerNamed: undefined,
-        tiebreakKey: String(user.publicCode),
-        by: "email",
-      });
-    }
-  } else if (holders.length > 1) {
-    // Two cached accounts still share the address, so its owner is unknown
-    // (userByEmail) and no account row can be re-entered. A live row either
-    // holds here still refuses — seating a Guest beside it would seat one
-    // person twice, and the Claim would then refuse that Guest for good —
-    // as namelessly as the single-holder refusals; a cancelled row is
-    // simply not acted on, and the Guest is seated.
-    for (const holder of holders) {
-      const holderParticipant = await participantForUser(ctx, holder._id);
-      const holderRow = holderParticipant
-        ? await registrationForParticipant(
-            ctx,
-            tournament._id,
-            holderParticipant._id,
-          )
-        : null;
-      const blockedBecause =
-        holderRow === null ? null : existingEntryBlocksEnrollment(holderRow);
-      if (blockedBecause !== null) {
-        throw userError(blockedBecause);
-      }
-    }
+  for (const holder of holders) {
+    const participant = await participantForUser(ctx, holder._id);
+    if (!participant) continue;
+    const row = await enrollmentRowFor(ctx, tournament, participant._id);
+    // Ambiguous cached addresses cannot safely revive an account seat.
+    if (row && holders.length === 1) return { participant, existing: row };
   }
-
-  const participant =
-    (await guestParticipantForEmail(ctx, email)) ??
-    (await requireParticipant(
-      ctx,
-      await createGuestParticipant(ctx, { contactEmail: email }),
-    ));
-  const existing = await enrollmentRowFor(ctx, tournament, participant._id);
-  return await seatEnrolledEntry(ctx, {
-    tournament,
-    actor,
-    participant,
-    existing,
-    // No name yet: the organizer label is the email, the player-safe stamp
-    // absent, so organizer surfaces can identify the entry and nothing
-    // player-facing ever shows the address.
-    nameStamp: registrationNameStamp({ email }),
-    organizerNamed: undefined,
-    tiebreakKey: String(participant._id),
-    by: "email",
-  });
+  return { participant: guest, existing };
 }
 
 // "Add guest": an organizer seats a player by name alone (CONTEXT.md

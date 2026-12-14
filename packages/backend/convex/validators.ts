@@ -573,11 +573,25 @@ export const matchTimeExtensionValidator = v.object({
   setAt: v.number(),
 });
 
+// The first Swiss phase has at most 16 rounds. Misses are always its
+// contiguous prefix, identified by round id so a replacement is never missed.
+export const missedRoundsValidator = v.object({
+  roundIds: v.array(v.id("tournamentRounds")),
+  gameLossesPerRound: v.number(),
+});
+
 // What happened, as a discriminated union so the log view renders each kind
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
 // joining back to rows that may since have changed.
 export const tournamentAuditEventValidator = v.union(
+  v.object({
+    type: v.literal("player_admitted_late"),
+    player: auditPlayerRefValidator,
+    by: v.union(v.literal("email"), v.literal("name")),
+    reason: v.string(),
+    missed: missedRoundsValidator,
+  }),
   v.object({
     type: v.literal("match_result_recorded"),
     matchId: v.id("tournamentMatches"),

@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
+import { LateEntryDialog } from './late-entry-dialog'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
@@ -21,13 +22,17 @@ import type {
 
 const mutations = vi.hoisted(() => ({
   calls: [] as Array<unknown>,
-  mutate: vi.fn((args: unknown) => {
+  preview: vi.fn(),
+  seats: vi.fn(() => 3),
+  mutate: vi.fn((args: unknown): Promise<unknown> => {
     mutations.calls.push(args)
     return Promise.resolve('registration-1')
   }),
 }))
 
 vi.mock('convex/react', () => ({
+  useConvex: () => ({ query: mutations.preview }),
+  useQuery: () => mutations.seats(),
   useMutation: () => mutations.mutate,
 }))
 
@@ -171,4 +176,149 @@ test('Continue as guest names one registration for this event', async () => {
     { registrationId: 'registration-1', displayName: 'Jordan Lee' },
   ])
   expect(onOpenChange).toHaveBeenCalledWith(false)
+})
+
+test.each([0, -1])(
+  'late entry stays closed with %i seats remaining',
+  async (seats) => {
+    mutations.seats.mockReturnValueOnce(seats)
+    await mount(
+      <LateEntryDialog
+        tournamentId={openTournament._id}
+        onAdmitted={vi.fn()}
+      />,
+    )
+    expect(triggerButton('Admit late player · Full').disabled).toBe(true)
+  },
+)
+
+const firstPreview = {
+  seatsRemaining: 3,
+  gameLossesPerRound: 2,
+  reviewDecklist: true,
+  rounds: [{ roundId: 'first', revision: 0, state: 'held' }],
+}
+
+async function reviewLate(onAdmitted: (name: string) => void) {
+  mutations.preview.mockResolvedValueOnce(firstPreview)
+  await mount(
+    <LateEntryDialog
+      tournamentId={openTournament._id}
+      onAdmitted={onAdmitted}
+    />,
+  )
+  await act(() => triggerButton('Admit late player').click())
+  const [name, email] = dialogInputs()
+  expect(name.required).toBe(true)
+  expect(email.required).toBe(false)
+  await typeInto(name, ' Late Guest ')
+  await typeInto(email, 'guest@example.test')
+  await act(() => dialogForm().requestSubmit())
+  expect(mutations.preview).toHaveBeenCalledWith(expect.anything(), {
+    tournamentId: openTournament._id,
+    player: { displayName: 'Late Guest', email: 'guest@example.test' },
+  })
+}
+
+test('late preview shows the held loss, first pairing and list review without taking a seat', async () => {
+  const onAdmitted = vi.fn()
+  await reviewLate(onAdmitted)
+  expect(document.body.textContent).toContain('3 seats left')
+  expect(document.body.textContent).toContain('Round 1 · held')
+  expect(document.body.textContent).toContain(
+    'First eligible pairing in round 2',
+  )
+  expect(document.body.textContent).toContain('Missing decklist')
+  const cancel = Array.from(dialogForm().querySelectorAll('button')).find(
+    (button) => button.textContent === 'Cancel',
+  )!
+  await act(() => cancel.click())
+  expect(mutations.calls).toEqual([])
+  expect(onAdmitted).not.toHaveBeenCalled()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+test('a changed pairing requires review, a new reason and explicit confirmation', async () => {
+  const onAdmitted = vi.fn()
+  await reviewLate(onAdmitted)
+  const refreshed = {
+    ...firstPreview,
+    rounds: [
+      { ...firstPreview.rounds[0], state: 'completed' },
+      { roundId: 'second', revision: 1, state: 'published' },
+    ],
+  }
+  mutations.mutate
+    .mockResolvedValueOnce({ kind: 'changed', preview: refreshed })
+    .mockResolvedValueOnce({
+      kind: 'admitted',
+      firstEligibleRound: 3,
+      registrationId: 'registered-1',
+    })
+  await typeInto(dialogInputs()[0], ' Delayed ')
+  await act(() => dialogForm().requestSubmit())
+  expect(mutations.mutate).toHaveBeenLastCalledWith({
+    tournamentId: openTournament._id,
+    player: { displayName: 'Late Guest', email: 'guest@example.test' },
+    expected: firstPreview,
+    reason: 'Delayed',
+  })
+  expect(onAdmitted).not.toHaveBeenCalled()
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    'event changed',
+  )
+  expect(document.body.textContent).toContain(
+    '0–2–0 · 0 match points · 4 game losses',
+  )
+  expect(document.body.textContent).toContain(
+    'First eligible pairing in round 3',
+  )
+  expect(dialogInputs()[0].value).toBe('')
+  expect(
+    dialogForm().querySelector<HTMLButtonElement>('button[type=submit]')
+      ?.disabled,
+  ).toBe(true)
+  await typeInto(dialogInputs()[0], 'Reviewed new pairing')
+  await act(() => dialogForm().requestSubmit())
+  expect(mutations.mutate).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      expected: refreshed,
+      reason: 'Reviewed new pairing',
+    }),
+  )
+  expect(onAdmitted).toHaveBeenCalledWith('registered-1')
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+test('a cancelled pending review cannot overwrite a new preview', async () => {
+  let finish!: (preview: typeof firstPreview) => void
+  mutations.preview.mockReturnValueOnce(
+    new Promise<typeof firstPreview>((resolve) => {
+      finish = resolve
+    }),
+  )
+  await mount(
+    <LateEntryDialog tournamentId={openTournament._id} onAdmitted={vi.fn()} />,
+  )
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'First guest')
+  await act(() => dialogForm().requestSubmit())
+  const cancel = Array.from(dialogForm().querySelectorAll('button')).find(
+    (button) => button.textContent === 'Cancel',
+  )!
+  await act(() => cancel.click())
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+  mutations.preview.mockResolvedValueOnce({
+    ...firstPreview,
+    reviewDecklist: false,
+  })
+  await act(() => triggerButton('Admit late player').click())
+  await typeInto(dialogInputs()[0], 'Second guest')
+  await act(() => dialogForm().requestSubmit())
+  await act(() => finish(firstPreview))
+  expect(document.body.textContent).toContain('Second guest')
+  expect(document.body.textContent).toContain('Round 1 · held')
+  expect(document.body.textContent).not.toContain('Missing decklist')
+  expect(mutations.calls).toEqual([])
 })

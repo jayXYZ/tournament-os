@@ -58,6 +58,7 @@ export type PlayerStats = {
   // their own game-win percentage keeps them.
   byeCount: number;
   byeGameWins: number;
+  missedRoundCount: number;
   tiebreakRandom: number;
 };
 
@@ -191,7 +192,7 @@ async function deleteStandingsForRound(
 // rows from the live registrations in the same transaction.
 export async function deleteStandingsForReopenedRound(
   ctx: MutationCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
   await deleteStandingsForRound(ctx, round._id);
@@ -203,7 +204,17 @@ export async function deleteStandingsForReopenedRound(
   if (standings.length === 0) {
     return;
   }
-  const nonActive = await nonActiveParticipationStatuses(ctx, tournamentId);
+  // A late admission updated the then-latest snapshot only. If this one
+  // predates it, rank the enlarged field before exposing it again. The
+  // confirmed field only grows during play because drops keep their seats.
+  if (standings.length < tournament.confirmedRegistrationCount) {
+    const phase = await requirePhase(ctx, promoted.tournamentPhaseId);
+    if (phase.phaseOrder === 1 && phase.phaseType === "swiss") {
+      await refreshSwissStandings(ctx, tournament, phase, promoted);
+      return;
+    }
+  }
+  const nonActive = await nonActiveParticipationStatuses(ctx, tournament._id);
   const now = Date.now();
   for (const standing of standings) {
     const participationStatus = nonActive.get(standing.playerId) ?? "active";
@@ -211,6 +222,20 @@ export async function deleteStandingsForReopenedRound(
       await ctx.db.patch(standing._id, { participationStatus, updatedAt: now });
     }
   }
+}
+
+// Invalidate standings previews only. Pairing sheets and slips keep
+// their own revision even when a late player changes the rankings.
+export async function refreshSwissStandings(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  phase: Doc<"tournamentPhases">,
+  round: Doc<"tournamentRounds">,
+) {
+  await replaceStandingsForRound(ctx, tournament, phase, round);
+  await ctx.db.patch(round._id, {
+    updatedAt: Math.max(round.updatedAt + 1, Date.now()),
+  });
 }
 
 // Rewrites the round's standings from cumulative stats through it, making it
@@ -458,6 +483,10 @@ async function cumulativeStatsThroughRound(
         playerStats.opponentIds = [...(standing.opponentIds ?? [])];
         playerStats.byeCount = standing.byeCount ?? 0;
         playerStats.byeGameWins = standing.byeGameWins ?? 0;
+        playerStats.missedRoundCount = Math.min(
+          registration.lateEntry?.roundIds.length ?? 0,
+          round.roundNumber - 1,
+        );
       } else {
         // Legacy standings row or a player without one (e.g. reinstated
         // after a drop): rebuild this player's totals from match history.
@@ -483,7 +512,19 @@ async function cumulativeStatsThroughRound(
     }
   }
 
+  for (const player of stats.values()) {
+    if (player.registration.lateEntry?.roundIds.includes(round._id)) {
+      applyMisses(player, 1);
+    }
+  }
   return stats;
+}
+
+function applyMisses(stats: PlayerStats, count: number) {
+  stats.missedRoundCount += count;
+  stats.matchLosses += count;
+  stats.gameLosses +=
+    count * (stats.registration.lateEntry?.gameLossesPerRound ?? 0);
 }
 
 // Full-history recompute for a single player. Round numbers are global across
@@ -496,6 +537,10 @@ export async function accumulatePlayerHistory(
   playerStats: PlayerStats,
   throughRoundNumber: number,
 ) {
+  const missed = playerStats.registration.lateEntry?.roundIds.length ?? 0;
+  applyMisses(playerStats, Math.min(missed, throughRoundNumber));
+  // A snapshot predating this entry has no matches for this player.
+  if (missed >= throughRoundNumber) return;
   const playerRows = await ctx.db
     .query("tournamentMatchPlayers")
     .withIndex("by_playerId", (q) =>
@@ -561,6 +606,7 @@ function emptyStats(registration: Doc<"tournamentRegistrations">): PlayerStats {
     opponentIds: [],
     byeCount: 0,
     byeGameWins: 0,
+    missedRoundCount: 0,
     tiebreakRandom: registration.tiebreakRandom,
   };
 }
@@ -616,7 +662,7 @@ export function comparableFromStats(
 // so drawn matches and drawn games count toward both sides of the division.
 // Each comes in two variants: the player's own tiebreaker keeps their byes
 // (a bye is an awarded win with awarded game points), while the value fed
-// into an opponent's OMW%/OGW% excludes them — an opponent-less round says
+// into an opponent's OMW%/OGW% excludes them and Missed Rounds — an opponent-less round says
 // nothing about the strength anyone actually faced. Own match-win percentage
 // has no own variant because it never ranks the player directly.
 //
@@ -637,7 +683,11 @@ function feedMatchWinPct(stats: PlayerStats | undefined): Fraction {
     return ZERO;
   }
   const matches =
-    stats.matchWins + stats.matchLosses + stats.matchDraws - stats.byeCount;
+    stats.matchWins +
+    stats.matchLosses +
+    stats.matchDraws -
+    stats.byeCount -
+    stats.missedRoundCount;
   if (matches <= 0) {
     return ZERO;
   }
@@ -663,7 +713,12 @@ function feedGameWinPct(stats: PlayerStats | undefined): Fraction {
     return ZERO;
   }
   const games =
-    stats.gameWins + stats.gameLosses + stats.gameDraws - stats.byeGameWins;
+    stats.gameWins +
+    stats.gameLosses +
+    stats.gameDraws -
+    stats.byeGameWins -
+    stats.missedRoundCount *
+      (stats.registration.lateEntry?.gameLossesPerRound ?? 0);
   if (games <= 0) {
     return ZERO;
   }

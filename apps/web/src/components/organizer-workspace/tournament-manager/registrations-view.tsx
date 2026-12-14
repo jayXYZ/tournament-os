@@ -18,6 +18,7 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { LateEntryDialog } from './late-entry-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
 import {
   DecklistReview,
@@ -90,6 +91,7 @@ type RegistrationRow = {
   // Whether that drop would concede the row's unfinished match in the open
   // round — the same predicate the drop applies, never re-derived here.
   dropWouldConcede: boolean
+  canReinstate: boolean
   // The entry-review actions available on this row (null when unavailable),
   // from the same projections the verbs enforce, so the menu offers exactly
   // what the server would accept. approveEffect is named by the state the
@@ -405,9 +407,23 @@ export function RegistrationsView({
           showPaymentColumn={(setup?.tournament.entryFeeCents ?? 0) > 0}
           actions={
             <>
-              <EnrollPlayerDialog tournament={setup?.tournament} />
-              <AddGuestDialog tournament={setup?.tournament} />
-              <RegistrationSettingsMenu tournament={setup?.tournament} />
+              {setup?.tournament.lifecycle === 'in_progress' ? (
+                <LateEntryDialog
+                  key={tournamentId}
+                  tournamentId={tournamentId}
+                  onAdmitted={(registrationId) => {
+                    setFilter(undefined)
+                    setPaymentLabels([])
+                    handleSearchTermChange(decklistTag(registrationId))
+                  }}
+                />
+              ) : (
+                <>
+                  <EnrollPlayerDialog tournament={setup?.tournament} />
+                  <AddGuestDialog tournament={setup?.tournament} />
+                  <RegistrationSettingsMenu tournament={setup?.tournament} />
+                </>
+              )}
             </>
           }
         />
@@ -439,7 +455,11 @@ function RegistrationSettingsMenu({
       ? 0
       : Math.max(tournament.playerCapacity - activeRegistrations, 0)
   const canGenerate =
-    tournament !== undefined && tournament.isTestEvent && remainingSeats > 0
+    tournament !== undefined &&
+    tournament.isTestEvent &&
+    (tournament.lifecycle === 'registration' ||
+      tournament.lifecycle === 'setup') &&
+    remainingSeats > 0
 
   async function handleGenerateTestUsers() {
     if (!tournament) {
@@ -541,6 +561,12 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.lateEntry ? (
+            <Badge variant="secondary">
+              Late entry · Eligible from round{' '}
+              {row.original.registration.lateEntry.roundIds.length + 1}
+            </Badge>
+          ) : null}
           {checkIn && row.original.registration.entryStatus === 'confirmed' ? (
             <span className="font-mono text-xs text-muted-foreground">
               {decklistTag(row.original.registration._id)}
@@ -612,7 +638,11 @@ function getRegistrationColumns({
       enableSorting: false,
       meta: { className: 'text-right' },
       cell: ({ row }) => (
-        <ManagePlayerMenu row={row.original} disabled={actionsDisabled} />
+        <ManagePlayerMenu
+          key={`${row.original.registration._id}:${row.original.canReinstate}`}
+          row={row.original}
+          disabled={actionsDisabled}
+        />
       ),
     },
   ]
@@ -805,6 +835,9 @@ function ManagePlayerMenu({
   const dropRegistration = useMutation(
     api.tournaments.registrations.dropRegistration,
   )
+  const reinstateRegistration = useMutation(
+    api.tournaments.registrations.reinstateRegistration,
+  )
   const approveRegistration = useMutation(
     api.tournaments.registrations.approveRegistration,
   )
@@ -816,6 +849,7 @@ function ManagePlayerMenu({
   )
   const { busy, run } = useBusyAction()
 
+  const [confirmingReinstate, setConfirmingReinstate] = useState(false)
   const [confirmingDrop, setConfirmingDrop] = useState(false)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -911,6 +945,15 @@ function ManagePlayerMenu({
                 Move to waitlist
               </DropdownMenuItem>
             ) : null}
+            {row.canReinstate ? (
+              <DropdownMenuItem
+                disabled={disabled || busy}
+                onSelect={() => setConfirmingReinstate(true)}
+              >
+                <UserCheck />
+                Reinstate player
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               variant="destructive"
               disabled={row.dropEffect === null || disabled || busy}
@@ -939,6 +982,25 @@ function ManagePlayerMenu({
           onOpenChange={setNaming}
           registrationId={row.registration._id}
           currentLabel={name}
+        />
+      ) : null}
+
+      {row.canReinstate ? (
+        <ConfirmActionDialog
+          open={confirmingReinstate}
+          onOpenChange={setConfirmingReinstate}
+          icon={<UserCheck />}
+          title={`Reinstate ${name}?`}
+          description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
+          actionLabel="Reinstate player"
+          failureMessage="Could not reinstate player."
+          onConfirm={async () => {
+            await reinstateRegistration({
+              registrationId: row.registration._id,
+              expectedEffect: 'reinstate',
+            })
+            toast.success(`${name} has been reinstated.`)
+          }}
         />
       ) : null}
 

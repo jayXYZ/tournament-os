@@ -749,6 +749,29 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## F8 local verification, 2026-12-13
+
+The late-entry branch `feat/m2-late-entry` started at `3c57828b`. The
+local verification used the `apps` tree `bdb9340d` and `packages` tree
+`7ac36c4c`. The optional registration field needs no database reset.
+Local `pnpm check` passed all 1,740 tests.
+
+- In-memory Convex tests covered admission with held and published pairings
+  and between rounds. The printed tables and slip data stayed unchanged.
+  Full-history rankings agreed with the stored Swiss standings after entry,
+  completion, rewind and replacement. In best-of-one, three and five, a
+  missed round and a sweep gave three points and 50% own GWP. The opponent
+  received 100% for both percentages.
+- An isolated T3 Code browser fixture used the Registrations dialog with
+  simulated responses. At 1280 × 800 in light mode, the email preview
+  showed both losses and Escape cancelled with focus back on the trigger.
+  At 375 × 667 in dark mode, a name-only preview changed from held to
+  published, cleared the reason and required a second confirmation.
+  The dialog returned to the fixture after that confirmation.
+- The browser exercise covered the form only. The authenticated roster,
+  end-to-end printing, live subscriptions and native devices still need
+  rehearsal on an integrated build. No deployment or shared data changed.
+
 ## Recording the next verification
 
 For each deployment exercise, append a dated record with:

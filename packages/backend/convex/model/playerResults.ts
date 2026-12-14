@@ -466,10 +466,29 @@ export async function matchLogForRegistration(
       };
     },
   );
-  const history = historyRows.filter(
-    (row): row is NonNullable<typeof row> => row !== null,
-  );
+  const history: Array<
+    NonNullable<(typeof historyRows)[number]> & { missedRound?: true }
+  > = historyRows.filter((row): row is NonNullable<typeof row> => row !== null);
 
+  const registration = await ctx.db.get(registrationId);
+  if (registration?.tournamentId === tournamentId && registration.lateEntry) {
+    for (const roundId of registration.lateEntry.roundIds) {
+      const round = await ctx.db.get(roundId);
+      if (!round || !isPairingsVisibleToPlayers(round)) continue;
+      history.push({
+        roundNumber: round.roundNumber,
+        roundName: round.roundName,
+        opponentName: null,
+        isBye: false,
+        missedRound: true,
+        myGameWins: 0,
+        myGameLosses: registration.lateEntry.gameLossesPerRound,
+        myGameDraws: 0,
+        resultKind: null,
+        result: "loss",
+      });
+    }
+  }
   // Round numbers are global across phases, so this orders the whole
   // tournament's history.
   history.sort((left, right) => left.roundNumber - right.roundNumber);

@@ -49,6 +49,7 @@ import {
 import {
   activeRegistrations,
   comparePlayersAlphabetically,
+  participantRegistrations,
   playersAwaitingDetailsReason,
   registrationHasUsableName,
   unnamedRegistrations,
@@ -314,8 +315,9 @@ export async function analyzeProgression(
       ? await activeRegistrations(ctx, tournament._id)
       : null;
   const unpairedActiveCount =
-    pairingsUnpublished && registrations !== null
-      ? filterUnpaired(registrations, matchesWithPlayers ?? []).length
+    pairingsUnpublished && round && registrations !== null
+      ? filterUnpaired(registrations, matchesWithPlayers ?? [], round._id)
+          .length
       : null;
   const playersAwaitingDetails =
     registrations !== null ? unnamedRegistrations(registrations) : null;
@@ -1343,6 +1345,23 @@ export async function rewindLatestRound(
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
   const previousRound = facts.previousRound;
   const now = Date.now();
+  // A miss belongs to one generated round. The reopened round keeps its
+  // loss, but the replacement pairs the entrant with the rest of the field.
+  if (phase.phaseOrder === 1 && phase.phaseType === SWISS_FORMAT) {
+    for (const registration of await participantRegistrations(
+      ctx,
+      tournament._id,
+    )) {
+      const late = registration.lateEntry;
+      if (late?.roundIds.at(-1) !== round._id) continue;
+      await ctx.db.patch(registration._id, {
+        lateEntry: previousRound
+          ? { ...late, roundIds: late.roundIds.slice(0, -1) }
+          : undefined,
+        updatedAt: now,
+      });
+    }
+  }
   // One operation owns the whole participation unwind — restoring the
   // eliminations these rounds recorded, deleting the reopened round's
   // standings, and repairing the round that promotes to latest completed —

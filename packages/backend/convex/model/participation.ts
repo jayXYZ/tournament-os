@@ -682,7 +682,7 @@ export async function restoreEliminationsForRewind(
   if (rounds.reopenedRound) {
     await deleteStandingsForReopenedRound(
       ctx,
-      tournament._id,
+      tournament,
       rounds.reopenedRound,
     );
   }
