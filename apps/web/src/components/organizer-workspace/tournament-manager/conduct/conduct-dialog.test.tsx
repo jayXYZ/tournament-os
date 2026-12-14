@@ -246,3 +246,49 @@ test('link an earlier decision without submitting another award', async () => {
     penalty: { auditEventId: 'award' },
   })
 })
+
+test('a registration draft survives a round change and reviews only the new match', async () => {
+  const session = { name: 'Event', live: true, viewer: 'staff' }
+  mocks.session.mockReturnValue({ ...session, matchId: 'old', tableNumber: 7 })
+  await render('record')
+  for (const [key, value] of Object.entries(facts)) fill(key, value)
+  await choosePenalty('forfeit')
+  mocks.session.mockReturnValue(session)
+  await render('record')
+  await click('Review penalty')
+  expect(document.body.textContent).toContain('no longer available')
+  mocks.session.mockReturnValue({
+    ...session,
+    matchId: 'new',
+    tableNumber: 3,
+    roundNumber: 2,
+    reviewToken: 'updated',
+    requiredWins: 2,
+    kind: null,
+    players: players.map((p) => ({
+      registrationId: p.id,
+      name: p.name,
+      status: 'active',
+    })),
+  })
+  await render('record')
+  expect(document.body.textContent).toContain('Table 3')
+  await click('Review new pairing')
+  expect(mocks.mutate).not.toHaveBeenCalled()
+  await click('Record forfeit')
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    ...subject,
+    facts,
+    matchId: 'new',
+    penalty: {
+      apply: {
+        expectedReviewToken: 'updated',
+        decision: {
+          kind: 'forfeit',
+          registrationId: subject.registrationId,
+          matchId: 'new',
+        },
+      },
+    },
+  })
+})

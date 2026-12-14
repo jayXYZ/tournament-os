@@ -145,8 +145,11 @@ export function RecordForm({
           playerId: Subject['registrationId']
         }
   }>()
-  // Keep the selected table fixed even if a new round starts while typing.
-  const [matchId] = useState(session.matchId)
+  // Registration follows the live table until review locks the target.
+  // A ruling opened from Pairings stays scoped to that specific match.
+  const [initialMatchId] = useState(session.matchId)
+  const matchId = session.matchId
+  const changedPairing = !pairing && initialMatchId !== matchId
   const contextId =
     attach || selection !== 'warning' ? pairing?.match._id : undefined
   const canForfeit = !!matchId && (!pairing || pairing.match._id === matchId)
@@ -228,7 +231,11 @@ export function RecordForm({
             }}
           >
             <option value="warning">Warning only</option>
-            {canForfeit && <option value="forfeit">{outcomes.forfeit}</option>}
+            {(canForfeit || selection === 'forfeit') && (
+              <option disabled={!canForfeit} value="forfeit">
+                {outcomes.forfeit}
+              </option>
+            )}
             {(session.canDisqualify || selection === 'dq') && (
               <option disabled={!session.canDisqualify} value="dq">
                 {outcomes.dq}
@@ -249,6 +256,12 @@ export function RecordForm({
         )}
         {selection === 'warning' ? (
           <p>Scores and participation stay unchanged.</p>
+        ) : selection === 'forfeit' && !canForfeit ? (
+          <p role="alert">This pairing is no longer available for a forfeit.</p>
+        ) : selection === 'forfeit' && changedPairing ? (
+          <p role="alert">
+            The pairing changed. Check the new opponent and table before saving.
+          </p>
         ) : link ? (
           <fieldset className="grid gap-2">
             <legend>Link once without applying the decision again.</legend>
@@ -322,6 +335,7 @@ export function RecordForm({
             disabled={
               busy ||
               (link && !existing) ||
+              (selection === 'forfeit' && !canForfeit) ||
               (selection === 'dq' && !session.canDisqualify)
             }
           >
@@ -329,7 +343,9 @@ export function RecordForm({
               ? 'Record warning'
               : link
                 ? 'Link decision'
-                : 'Review penalty'}
+                : selection === 'forfeit' && changedPairing && canForfeit
+                  ? 'Review new pairing'
+                  : 'Review penalty'}
           </Button>
         </DialogFooter>
       </form>
