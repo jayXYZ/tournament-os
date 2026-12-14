@@ -136,7 +136,13 @@ export function ScoreSlipResult({
   const kindLabel = matchResultKindLabel(row.resultKind)
 
   let summary: string
-  if (playerOneWins === playerTwoWins) {
+  if (
+    row.resultKind === 'no_show' &&
+    playerOneWins === 0 &&
+    playerTwoWins === 0
+  ) {
+    summary = 'Double loss'
+  } else if (playerOneWins === playerTwoWins) {
     summary = `Draw ${formatGameScoreline(playerOneWins, playerTwoWins, gameDraws)}`
   } else {
     const playerOneWon = playerOneWins > playerTwoWins

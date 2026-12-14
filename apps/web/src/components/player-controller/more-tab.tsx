@@ -197,6 +197,7 @@ function MatchHistoryCard({
                     entry.myGameWins ?? 0,
                     entry.myGameLosses ?? 0,
                     entry.myGameDraws ?? 0,
+                    entry.result,
                   )}
                 </span>
               ) : null}

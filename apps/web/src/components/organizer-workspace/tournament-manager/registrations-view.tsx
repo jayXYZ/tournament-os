@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import {
+  Ban,
   ClipboardList,
   FlaskConical,
   Hourglass,
@@ -19,6 +20,7 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { LateEntryDialog } from './late-entry-dialog'
+import { AdjudicationDialog } from './adjudication-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
 import {
   DecklistReview,
@@ -88,6 +90,7 @@ type RegistrationRow = {
   // Server-computed effect of dropRegistration on this row, null when the
   // action is unavailable; the client never re-derives the lifecycle rules.
   dropEffect: 'cancel' | 'drop' | null
+  disqualifyEffect: 'disqualify' | null
   // Whether that drop would concede the row's unfinished match in the open
   // round — the same predicate the drop applies, never re-derived here.
   dropWouldConcede: boolean
@@ -850,6 +853,8 @@ function ManagePlayerMenu({
   const { busy, run } = useBusyAction()
 
   const [confirmingReinstate, setConfirmingReinstate] = useState(false)
+  const dqTrigger = useRef<HTMLButtonElement>(null)
+  const [disqualifying, setDisqualifying] = useState(false)
   const [confirmingDrop, setConfirmingDrop] = useState(false)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -886,6 +891,7 @@ function ManagePlayerMenu({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={dqTrigger}
             type="button"
             variant="outline"
             size="icon"
@@ -894,7 +900,12 @@ function ManagePlayerMenu({
             {busy ? <Spinner /> : <MoreHorizontal />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (disqualifying) event.preventDefault()
+          }}
+        >
           <DropdownMenuGroup>
             {/* Naming appears only while the server offers it: an entry
                 still awaiting player details, in an event still running. */}
@@ -962,6 +973,16 @@ function ManagePlayerMenu({
               <UserMinus />
               Drop player
             </DropdownMenuItem>
+            {row.disqualifyEffect === 'disqualify' ? (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={disabled || busy}
+                onSelect={() => setDisqualifying(true)}
+              >
+                <Ban />
+                Disqualify player
+              </DropdownMenuItem>
+            ) : null}
             {row.rejectEffect !== null ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -976,6 +997,17 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {disqualifying && !disabled ? (
+        <AdjudicationDialog
+          key={row.registration._id}
+          target={{ kind: 'dq', registrationId: row.registration._id }}
+          onClose={() => setDisqualifying(false)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            dqTrigger.current?.focus()
+          }}
+        />
+      ) : null}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
           open={naming}

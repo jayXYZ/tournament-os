@@ -33,6 +33,18 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `Reported ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     case 'match_conceded':
       return `${displayPlayerName(event.player.playerName)} conceded by dropping: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
+    case 'match_forfeited':
+      return `${displayPlayerName(event.player.playerName)} forfeited: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
+    case 'match_no_show': {
+      const absent = event.players.map((player) =>
+        displayPlayerName(player.playerName),
+      )
+      // Both absent is a double match loss: nobody won, so there is no
+      // scoreline to quote.
+      return absent.length === 2
+        ? `${absent[0]} and ${absent[1]} were both no-shows · Double loss ${matchLocation(event)}`
+        : `${absent[0] ?? 'A player'} was a no-show: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
+    }
     case 'player_registered':
       return `${displayPlayerName(event.player.playerName)} registered for the event${compedSuffix(event)}`
     case 'registration_requested':
@@ -115,6 +127,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return row.actorRole === 'organizer'
         ? `Dropped ${displayPlayerName(event.player.playerName)} from the event${invalidated}`
         : `${displayPlayerName(event.player.playerName)} dropped from the event${invalidated}`
+    case 'player_disqualified':
+      return `Disqualified ${displayPlayerName(event.player.playerName)}: ${event.reason}${invalidated}`
+    case 'match_lost_to_disqualification':
+      return `${displayPlayerName(event.player.playerName)} lost by disqualification: ${formatAuditScoreline(event.result)} ${matchLocation(event)}`
     case 'player_reinstated':
       return `Reinstated ${displayPlayerName(event.player.playerName)}${compedSuffix(event)}`
     case 'tournament_published':
@@ -307,6 +323,10 @@ export function formatAuditScoreline(lines: Array<ResultLine>) {
   if (!first || !second) {
     return 'a match result'
   }
+  // A played 0–0–0 is invalid. In the staff journal the only such
+  // two-seat result is a double no-show, including a superseded award.
+  if (first.gameWins === 0 && second.gameWins === 0 && first.gameDraws === 0)
+    return 'Double loss'
   const scoreline = formatGameScoreline(
     first.gameWins,
     second.gameWins,

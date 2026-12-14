@@ -281,6 +281,14 @@ function Play({
           {current?.myRegistrationStatus === "dropped" && (
             <Text style={ui.muted}>You dropped from this event.</Text>
           )}
+          {current?.myRegistrationStatus === "disqualified" &&
+            (current.kind === "match" ||
+              current.tournament.lifecycle === "completed" ||
+              current.tournament.lifecycle === "cancelled") && (
+              <Text style={ui.muted}>
+                You were disqualified from this event.
+              </Text>
+            )}
           {review?.status === "pending" || review?.status === "submitted" ? (
             <Text accessibilityLiveRegion="polite" style={ui.muted}>
               Dropping from event…

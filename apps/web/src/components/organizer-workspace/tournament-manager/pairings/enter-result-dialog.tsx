@@ -44,7 +44,17 @@ export function EnterResultDialog({
       allowDraws={allowDraws}
       firstName={displayPlayerName(one.playerName)}
       secondName={displayPlayerName(two.playerName)}
-      staff={{ tableNumber: match.tableNumber, saved, revision }}
+      staff={{
+        tableNumber: match.tableNumber,
+        saved,
+        revision,
+        noShow:
+          match.currentResultKind === 'no_show'
+            ? one.gameWins === 0 && two.gameWins === 0
+              ? 'double'
+              : 'single'
+            : undefined,
+      }}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
       save={({ first, second, gameDraws }, note) =>

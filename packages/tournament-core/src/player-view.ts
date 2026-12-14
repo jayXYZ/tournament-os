@@ -71,6 +71,19 @@ export function describeCurrentMatch(
       body: "Released results are available in standings and match history.",
     };
   }
+  if (
+    currentMatch.myRegistrationStatus === "disqualified" &&
+    (currentMatch.kind === "not_started" ||
+      currentMatch.kind === "between_rounds" ||
+      currentMatch.kind === "pairings_pending")
+  ) {
+    return {
+      kind: "status",
+      icon: "swords",
+      title: "Disqualified",
+      body: "You are no longer eligible to play in this tournament. Your finished matches stay on record.",
+    };
+  }
   if (currentMatch.kind === "not_started") {
     return {
       kind: "status",
@@ -81,12 +94,21 @@ export function describeCurrentMatch(
   }
 
   if (currentMatch.kind === "player_meeting") {
-    if (currentMatch.myRegistrationStatus === "dropped") {
+    // A seat is for a player still in the event: one who dropped or was
+    // disqualified after the seating snapshot keeps the row but not the
+    // seat.
+    if (
+      currentMatch.myRegistrationStatus === "dropped" ||
+      currentMatch.myRegistrationStatus === "disqualified"
+    ) {
       return {
         kind: "status",
         icon: "swords",
         title: "No seat for the player meeting",
-        body: "You have dropped from this tournament, so you are no longer seated.",
+        body:
+          currentMatch.myRegistrationStatus === "dropped"
+            ? "You have dropped from this tournament, so you are no longer seated."
+            : "You have been disqualified from this tournament, so you are no longer seated.",
       };
     }
     return {
@@ -143,9 +165,11 @@ export function describeCurrentMatch(
       body:
         currentMatch.myRegistrationStatus === "dropped"
           ? "You have dropped from this tournament, so you are no longer paired."
-          : currentMatch.myRegistrationStatus === "eliminated"
-            ? "You have been eliminated. Standings show cuts only after pairings are published."
-            : "You are not paired this round.",
+          : currentMatch.myRegistrationStatus === "disqualified"
+            ? "You have been disqualified from this tournament, so you are no longer paired."
+            : currentMatch.myRegistrationStatus === "eliminated"
+              ? "You have been eliminated. Standings show cuts only after pairings are published."
+              : "You are not paired this round.",
     };
   }
 
@@ -231,6 +255,9 @@ export function describeHeaderBadge(
   }
   if (currentMatch.myRegistrationStatus === "dropped") {
     return { label: "Dropped", tone: "destructive" };
+  }
+  if (currentMatch.myRegistrationStatus === "disqualified") {
+    return { label: "Disqualified", tone: "destructive" };
   }
   if (currentMatch.tournament.lifecycle === "completed") {
     return { label: "Completed", tone: "secondary" };
@@ -321,6 +348,51 @@ function resultProvenance(currentMatch: MyActiveMatch): {
       note: "A drop during an unfinished match concedes it. Played to a result first? Find a judge or the tournament organizer.",
     };
   }
+  // A disqualification's match loss (CONTEXT.md "Disqualification (DQ)").
+  // The opponent learns only that the match was awarded; the reason is the
+  // organizer's.
+  if (match.currentResultKind === "dq") {
+    return {
+      badge: {
+        label:
+          me.outcome === "loss"
+            ? "You were disqualified"
+            : "Opponent disqualified",
+        tone: "secondary",
+      },
+      note:
+        me.outcome === "loss"
+          ? "Questions? Find the head judge or the tournament organizer."
+          : null,
+    };
+  }
+  // The adjudications (see CONTEXT.md "Forfeit" and "No-Show") are awarded
+  // by the organizer without play. A loss with no games against it is the
+  // double no-show: both players lost, so neither line names an opponent's
+  // win.
+  if (match.currentResultKind === "forfeit") {
+    return {
+      badge: {
+        label: me.outcome === "loss" ? "You forfeited" : "Opponent forfeited",
+        tone: "secondary",
+      },
+      note: AWARDED_RESULT_NOTE,
+    };
+  }
+  if (match.currentResultKind === "no_show") {
+    return {
+      badge: {
+        label:
+          me.outcome !== "loss"
+            ? "Opponent absent"
+            : isDoubleLossLine(me)
+              ? "Both players absent"
+              : "Marked absent",
+        tone: "secondary",
+      },
+      note: AWARDED_RESULT_NOTE,
+    };
+  }
   if (match.reportedByRegistrationId) {
     return {
       badge: {
@@ -339,9 +411,23 @@ function resultProvenance(currentMatch: MyActiveMatch): {
   };
 }
 
+const AWARDED_RESULT_NOTE =
+  "Awarded by the organizer without play. Not right? Find a judge or the tournament organizer.";
+
+// A stored loss with no games against it: the player's side of a double
+// match loss, where the opponent lost too.
+function isDoubleLossLine(me: MyActiveMatch["me"]) {
+  return (
+    me.outcome === "loss" &&
+    (me.gameWins ?? 0) === 0 &&
+    (me.gameLosses ?? 0) === 0
+  );
+}
+
 function scorelineForResult(me: MyActiveMatch["me"]): string {
   const wins = me.gameWins ?? 0;
   const losses = me.gameLosses ?? 0;
+  if (isDoubleLossLine(me)) return "Double loss";
   const scoreline = formatGameScoreline(wins, losses, me.gameDraws ?? 0);
   // The stored result line is authoritative — awarded results and double
   // losses are not derivable from game counts. The comparison is only a

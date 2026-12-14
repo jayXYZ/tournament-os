@@ -70,7 +70,7 @@ export async function logAuditEvent(
   } & AuditActorArgs,
 ) {
   const actor = "actor" in args ? args.actor : null;
-  await ctx.db.insert("tournamentAuditEvents", {
+  return await ctx.db.insert("tournamentAuditEvents", {
     tournamentId: args.tournamentId,
     actorUserId: actor?._id,
     actorName: actor ? auditUserLabel(actor) : null,

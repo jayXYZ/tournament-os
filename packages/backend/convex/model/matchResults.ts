@@ -12,7 +12,11 @@ import {
 } from "./auditLog";
 import { userError } from "./errors";
 import { currentPhaseOrNull, requireValidMatchResult } from "./phases";
-import { BYE_MATCH_POINTS, matchPointsForResult } from "./standings";
+import {
+  BYE_MATCH_POINTS,
+  MATCH_WIN_POINTS,
+  matchPointsForResult,
+} from "./standings";
 import {
   matchPlayers,
   playerMatchInRound,
@@ -31,7 +35,7 @@ export function resultRevisionsForMatch(
 }
 
 // Rewind and manual unpairing reject entered results, so only a single
-// automatic bye or concession can exist. Tournament deletion drains arbitrary
+// automatic bye, concession or DQ loss can exist. Tournament deletion drains arbitrary
 // correction histories in batches instead (model/deletion.ts).
 export async function deleteResultRevisionsForMatch(
   ctx: MutationCtx,
@@ -113,7 +117,7 @@ export async function applyMatchResult(
   if (policy.kind === "simulation" && match.matchStatus === "completed") {
     return "skipped";
   }
-  if (players.length !== 2 || players[0]._id === players[1]._id) {
+  if (players.length !== 2 || players[0].playerId === players[1].playerId) {
     throw new Error("Match result requires exactly two players");
   }
   requireValidMatchResult(
@@ -240,6 +244,119 @@ export async function applyMatchResult(
           : { type: "match_result_reported", ...eventBase },
   });
   return "applied";
+}
+
+// Award without play (CONTEXT.md "Forfeit", "No-Show", "Disqualification").
+// Only a double no-show awards two losses and zero games. The explicit
+// outcome on each line distinguishes that result from a draw. The caller
+// handles participation in the same transaction.
+export async function applyAwardedMatchLoss(
+  ctx: MutationCtx,
+  args: {
+    match: Doc<"tournamentMatches">;
+    phase: Doc<"tournamentPhases">;
+    round: Doc<"tournamentRounds">;
+    players: Doc<"tournamentMatchPlayers">[];
+    kind: "forfeit" | "no_show" | "dq";
+    // Registrations of the match taking the loss, resolved by the caller:
+    // exactly one for a forfeit or a disqualification, one or both for a
+    // no-show.
+    losers: Doc<"tournamentRegistrations">[];
+    actor: Doc<"users">;
+    dropped: Id<"tournamentRegistrations">[];
+  },
+) {
+  const { match, phase, players, losers } = args;
+  if (players.length !== 2 || players[0].playerId === players[1].playerId) {
+    throw new Error("Match result requires exactly two players");
+  }
+  const loserIds = new Set(losers.map((loser) => loser._id));
+  if (
+    (args.kind !== "no_show" && losers.length !== 1) ||
+    (args.kind === "dq" &&
+      (match.matchStatus !== "upcoming" || match.currentResultRevisionId)) ||
+    loserIds.size === 0 ||
+    loserIds.size !== losers.length ||
+    !losers.every((loser) =>
+      players.some((player) => player.playerId === loser._id),
+    )
+  ) {
+    throw new Error("Awarded losses must name players of the match");
+  }
+  const doubleLoss = loserIds.size === 2;
+  const required = requiredGameWins(phase.bestOf);
+  const now = Date.now();
+
+  const lineFor = (row: Doc<"tournamentMatchPlayers">): ResultLine => {
+    const lost = loserIds.has(row.playerId);
+    return {
+      registrationId: row.playerId,
+      outcome: lost ? "loss" : "win",
+      matchPointsEarned: lost ? 0 : MATCH_WIN_POINTS,
+      gameWins: lost ? 0 : required,
+      gameLosses: lost && !doubleLoss ? required : 0,
+      gameDraws: 0,
+    };
+  };
+  const seats = players.map((row) => ({
+    row,
+    line: lineFor(row),
+    ref: auditMatchPlayerRef(row),
+  }));
+  // Captured before the write below overwrites the rows.
+  const previousResult = existingResultLines(
+    match,
+    seats.map(({ row, ref }) => ({ row, player: ref })),
+  );
+  const revisionId = await recordCurrentResult(ctx, {
+    match,
+    kind: args.kind,
+    seats: seats.map(({ row, line }) => ({ rowId: row._id, line })),
+    actor: { actorUserId: args.actor._id, actorRole: "organizer" },
+
+    // Supersedes any player self-report, like every organizer result.
+    reportedByRegistrationId: undefined,
+    now,
+  });
+
+  const eventBase = {
+    matchId: match._id,
+    revisionId,
+    previousRevisionId: match.currentResultRevisionId ?? null,
+    previousReporterId: match.reportedByRegistrationId ?? null,
+    roundNumber: args.round.roundNumber,
+    tableNumber: match.tableNumber ?? null,
+    result: seats.map(({ line, ref }) =>
+      auditResultLine(ref, line.gameWins, line.gameLosses, line.gameDraws),
+    ),
+  };
+  const auditEventId = await logAuditEvent(ctx, {
+    tournamentId: match.tournamentId,
+    actor: args.actor,
+    actorRole: "organizer",
+    event:
+      args.kind === "dq"
+        ? {
+            type: "match_lost_to_disqualification",
+            ...eventBase,
+            player: auditPlayerRef(losers[0]),
+          }
+        : args.kind === "forfeit"
+          ? {
+              type: "match_forfeited",
+              ...eventBase,
+              previousResult,
+              player: auditPlayerRef(losers[0]),
+            }
+          : {
+              type: "match_no_show",
+              dropped: args.dropped,
+              ...eventBase,
+              previousResult,
+              players: losers.map((loser) => auditPlayerRef(loser)),
+            },
+  });
+  return { revisionId, auditEventId };
 }
 
 // One line of a result revision: a player's stored side of the outcome.

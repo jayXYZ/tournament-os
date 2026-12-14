@@ -39,7 +39,12 @@ type Props = {
   secondName: string
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: (event: Event) => void
-  staff?: { tableNumber?: number; saved?: GameScore; revision: string | null }
+  staff?: {
+    noShow?: 'single' | 'double'
+    tableNumber?: number
+    saved?: GameScore
+    revision: string | null
+  }
   save: (score: GameScore, note: string) => Promise<unknown>
 }
 
@@ -101,6 +106,14 @@ export function ScoreEntryDialog({
             {staff
               ? null
               : ' Results count immediately. An organizer can correct the score while the round is open.'}
+            {staff?.noShow && (
+              <>
+                {staff.noShow === 'double'
+                  ? ' Current result is Double loss.'
+                  : ' Current result is a no-show.'}
+                {' A correction does not reinstate dropped players.'}
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -216,9 +229,11 @@ export function ScoreEntryDialog({
               className="grid gap-2 rounded-md border border-border p-3"
             >
               <p>
-                A newer result arrived. The saved score is {staff.saved.first}–
-                {staff.saved.second}–{staff.saved.gameDraws}. Your edits are
-                still above.
+                A newer result arrived. The saved score is{' '}
+                {staff.noShow === 'double'
+                  ? 'Double loss'
+                  : `${staff.saved.first}–${staff.saved.second}–${staff.saved.gameDraws}`}
+                . Your edits are still above.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button

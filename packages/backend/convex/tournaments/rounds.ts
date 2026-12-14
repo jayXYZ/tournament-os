@@ -30,7 +30,7 @@ import {
   rewindLatestRound as rewindLatestRoundTransition,
   startTournament as startTournamentTransition,
 } from "../model/progression";
-import { standingsForDisplay } from "../model/standings";
+import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
   registrationOrganizerLabel,
@@ -548,7 +548,10 @@ export const listRoundStandings = query({
       ctx,
       round.tournamentId,
     );
-    return standings.map((standing) => ({
+    return rankedRows(
+      standings,
+      (id) => nonActiveStatuses.get(id) === "disqualified",
+    ).map((standing) => ({
       standing: project(managedStanding, standing),
       playerName: standing.playerName,
       registrationStatus:

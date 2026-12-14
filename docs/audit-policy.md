@@ -55,6 +55,16 @@ that still count. Each missed round is identified by its position starting
 at round one and its original round ID, even if the organizer pairs the
 same round number again. The reason stays in the organizer journal.
 
+Forfeits and no-shows record the award, affected players, result revision,
+prior result and original reporter when present. A no-show identifies each
+drop and the roster records it separately. A disqualification records the
+previous status, any cleared attendance, a required private reason and the
+current match and revision when available. Only a newly awarded loss adds
+a separate match event. The reason stays in the organizer journal, outside
+results, player history and print. Rewind preserves the journal even when
+it removes the automatic loss. Review, cancellation and rejected stale
+decisions write nothing. These actions require no separate conduct record.
+
 ## Tournament entry points
 
 | Module        | Mutations                                                                                                                           | Policy / owner                                                                                                                                                                                                                                      |
@@ -68,6 +78,7 @@ same round number again. The reason stays in the organizer journal.
 | rounds        | publishPairings                                                                                                                     | model/progression: `pairings_published` with actor and round number, once; publishing already-public pairings appends nothing.                                                                                                                      |
 | rounds        | breakPairing, pairPlayers, assignBye                                                                                                | model/manualPairing: `pairing_broken`, `pairing_created`.                                                                                                                                                                                           |
 | rounds        | setTableEmpty                                                                                                                       | model/tournaments: `table_status_changed` on each explicit mark or reopen.                                                                                                                                                                          |
+| adjudication  | record                                                                                                                              | model/adjudication and model/matchResults record `match_forfeited`, `match_no_show` (plus each `player_dropped`) or `player_disqualified` (plus `match_lost_to_disqualification` for an unresolved pairing).                                        |
 | rounds        | recordMatchResult                                                                                                                   | model/matchResults: `match_result_recorded` with the result it replaced.                                                                                                                                                                            |
 | registrations | setCheckInEnabled, setAttendance                                                                                                    | model/attendance records `check_in_setting_changed` and `attendance_changed` with the entrant, previous decision, new decision and override reasons. Cancellation, rejection and drop events identify any cleared check-in or override.             |
 | registrations | registerSelf                                                                                                                        | model/roster `registerEntry`: `player_registered` (with `compedByBadge`) or, under approval, `registration_requested`.                                                                                                                              |

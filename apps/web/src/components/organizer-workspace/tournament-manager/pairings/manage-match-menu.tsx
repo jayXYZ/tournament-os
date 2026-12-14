@@ -3,15 +3,18 @@ import { useMutation } from 'convex/react'
 import {
   ClipboardPen,
   Flag,
+  FlagOff,
   MoreHorizontal,
   RotateCcw,
   TimerReset,
   Unlink,
+  UserRoundX,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { AdjudicationDialog } from '../adjudication-dialog'
 import { EnterResultDialog } from './enter-result-dialog'
 import { TableStatusDialog } from './table-status-dialog'
 import { TimeExtensionDialog } from './time-extension-dialog'
@@ -44,9 +47,9 @@ export function ManageMatchMenu({
 }) {
   const isBye = row.players.some((player) => player.isBye)
   const trigger = useRef<HTMLButtonElement>(null)
-  const [dialog, setDialog] = useState<'result' | 'time' | 'status' | null>(
-    null,
-  )
+  const [dialog, setDialog] = useState<
+    'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
+  >(null)
   const canChangeStatus =
     isPublishedLiveRound &&
     !isBye &&
@@ -83,29 +86,28 @@ export function ManageMatchMenu({
   // closes for good instead of reopening unasked when that changes back.
   if (
     (dialog === 'time' && !extensionAvailable) ||
-    (dialog === 'status' && !isPublishedLiveRound)
+    (dialog === 'status' && !isPublishedLiveRound) ||
+    ((dialog === 'forfeit' || dialog === 'no_show') && !canEnterResults)
   ) {
     closeDialog()
   }
   const breakPairing = useMutation(api.tournaments.rounds.breakPairing)
 
   // Mirrors the backend gate (model/manualPairing.ts): automatic results —
-  // a bye's award, a drop's concession — are deleted with the pairing, but
+  // a bye, a drop's concession or an automatic DQ loss — are deleted with the pairing, but
   // an entered result refuses the break.
   const hasEnteredResult =
     row.match.matchStatus !== 'upcoming' &&
     row.match.currentResultKind !== 'bye' &&
-    row.match.currentResultKind !== 'concession'
+    row.match.currentResultKind !== 'concession' &&
+    row.match.currentResultKind !== 'dq'
 
   async function handleBreakPairing() {
     try {
       await breakPairing({ matchId: row.match._id })
-      toast.success(
-        isBye
-          ? 'Bye removed — the player is waiting to be paired.'
-          : 'Pairing broken — both players are waiting to be paired.',
-        { description: 'Replace any printed sheets and slips for this round.' },
-      )
+      toast.success(isBye ? 'Bye removed.' : 'Pairing broken.', {
+        description: 'Replace any printed sheets and slips for this round.',
+      })
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not break the pairing.'))
     }
@@ -144,6 +146,18 @@ export function ManageMatchMenu({
               <ClipboardPen />
               Enter result
             </DropdownMenuItem>
+            {canEnterResults && row.players.length === 2 && !isBye ? (
+              <>
+                <DropdownMenuItem onSelect={() => setDialog('forfeit')}>
+                  <FlagOff />
+                  Forfeit
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog('no_show')}>
+                  <UserRoundX />
+                  No-show
+                </DropdownMenuItem>
+              </>
+            ) : null}
             {isPublishedLiveRound ? (
               <DropdownMenuItem
                 disabled={!extensionAvailable}
@@ -173,6 +187,14 @@ export function ManageMatchMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {(dialog === 'forfeit' || dialog === 'no_show') && canEnterResults ? (
+        <AdjudicationDialog
+          key={row.match._id}
+          target={{ kind: dialog, matchId: row.match._id }}
+          onClose={closeDialog}
+          onCloseAutoFocus={focusTrigger}
+        />
+      ) : null}
       {dialog === 'status' && (
         <TableStatusDialog
           row={row}

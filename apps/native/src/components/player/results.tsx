@@ -114,6 +114,12 @@ export function History({
           You dropped from this event. Your results still count.
         </Text>
       )}
+      {current?.myRegistrationStatus === "disqualified" && (
+        <Text style={ui.muted}>
+          You were disqualified from this event. Your finished matches stay on
+          record.
+        </Text>
+      )}
       {/* A drop can concede this match. Wait for the live result or a
           refusal before the player can review that decision. */}
       {reporting ? (
@@ -154,6 +160,7 @@ function MatchLog({ tournamentId }: EventProps) {
       entry.myGameWins ?? 0,
       entry.myGameLosses ?? 0,
       entry.myGameDraws ?? 0,
+      entry.result,
     );
     return (
       <View key={entry.roundNumber} accessible style={ui.card}>
@@ -168,7 +175,9 @@ function MatchLog({ tournamentId }: EventProps) {
         <Text style={ui.text}>
           {entry.result === "pending"
             ? "Unreported"
-            : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
+            : score === "Double loss"
+              ? score
+              : `${{ win: "Win", loss: "Loss", draw: "Draw" }[entry.result]} · ${score}${kind ? " · " + kind : ""}`}
         </Text>
       </View>
     );
@@ -217,7 +226,11 @@ function Drop({
       );
     }
   }
-  if (current.myRegistrationStatus === "dropped") return null;
+  if (
+    current.myRegistrationStatus === "dropped" ||
+    current.myRegistrationStatus === "disqualified"
+  )
+    return null;
   return (
     <View style={ui.stack}>
       {review?.status === "refused" && review.token === token && (

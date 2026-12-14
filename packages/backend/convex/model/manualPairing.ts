@@ -11,6 +11,7 @@ import { SWISS_FORMAT, requirePhase } from "./phases";
 import { activeRegistrations } from "./registrations";
 import {
   isPairingsVisibleToPlayers,
+  matchHasEnteredResult,
   matchPlayers,
   playerMatchInRound,
   requireRound,
@@ -43,8 +44,9 @@ const PLAYER_NOT_ACTIVE = "Player is not active in this tournament";
 // in-progress checks are defensive (an unpublished round is always the
 // phase's current in-progress round), and the Swiss check keeps bracket
 // structure out of reach.
-export async function requireEditablePairings(
+async function requireEditablePairings(
   ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
   const phase = await requirePhase(ctx, round.tournamentPhaseId);
@@ -52,6 +54,8 @@ export async function requireEditablePairings(
     throw userError(PAIRINGS_LOCKED_AFTER_PUBLISH);
   }
   if (
+    tournament.lifecycle !== "in_progress" ||
+    round.tournamentId !== tournament._id ||
     round.roundStatus !== "in_progress" ||
     phase.phaseCurrentRound !== round._id
   ) {
@@ -90,12 +94,8 @@ export async function breakPairing(
 ): Promise<Id<"tournamentRounds">> {
   const { tournament, user, match } = args;
   const round = await requireRound(ctx, match.tournamentRoundId);
-  await requireEditablePairings(ctx, round);
-  if (
-    match.matchStatus !== "upcoming" &&
-    match.currentResultKind !== "bye" &&
-    match.currentResultKind !== "concession"
-  ) {
+  await requireEditablePairings(ctx, tournament, round);
+  if (matchHasEnteredResult(match)) {
     throw userError(MATCH_HAS_RECORDED_RESULT);
   }
 
@@ -141,7 +141,7 @@ export async function pairPlayersManually(
   if (args.playerOneRegistrationId === args.playerTwoRegistrationId) {
     throw userError("A player cannot be paired against themself");
   }
-  const phase = await requireEditablePairings(ctx, round);
+  const phase = await requireEditablePairings(ctx, tournament, round);
   const playerOne = await requireUnpairedActivePlayer(
     ctx,
     tournament,
@@ -196,7 +196,7 @@ export async function assignByeManually(
   },
 ): Promise<Id<"tournamentMatches">> {
   const { tournament, user, round } = args;
-  const phase = await requireEditablePairings(ctx, round);
+  const phase = await requireEditablePairings(ctx, tournament, round);
   const registration = await requireUnpairedActivePlayer(
     ctx,
     tournament,
