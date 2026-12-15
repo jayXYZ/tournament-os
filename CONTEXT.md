@@ -138,6 +138,12 @@ starting the clock. Resuming or restarting it does not start a new round.
 Rounds can run without a timer. Expiry never changes a result or blocks
 reporting.
 
+**Outstanding Result Reminder**:
+An optional prompt to report a still-unresolved match. Staff set a whole
+number of minutes after each table’s adjusted deadline. A paused clock or
+Ghost Match suspends reminders. Each recipient can receive one per channel
+for that match. The prompt has no scoring or participation effect.
+
 **Match Time Extension**:
 Extra whole minutes staff grant one match of the live round (after a judge
 call, a deck check), so its players' Round Timer runs that much past the

@@ -34,6 +34,15 @@ import { requireIdentity } from "./auth";
 const limits = {
   // Runs on every sign-in; each browser E2E test signs in afresh.
   upsertMe: { kind: "token bucket", rate: 120, period: HOUR, capacity: 60 },
+  // Devices refresh on every resume and token rotation. Keep preference
+  // changes independent so that disabling alerts is still available.
+  pushDevice: { kind: "token bucket", rate: 360, period: HOUR, capacity: 60 },
+  notifications: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 30,
+  },
   updateProfileSettings: {
     kind: "token bucket",
     rate: 60,

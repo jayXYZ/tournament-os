@@ -88,3 +88,34 @@ shell settings: `E2E_DEVICE` picks a booted simulator by UDID,
 Maestro binary other than `~/.maestro/bin/maestro`, and `JAVA_HOME` a JDK
 other than one under `~/.maestro/jdk/`. Usage and prerequisites:
 `apps/native/README.md`, "Device E2E (Maestro)".
+
+## Native push (F16)
+
+The default is capture. No provider is needed for the web app, Player View,
+or the [outbox rehearsal](outbox.md). Use separate Expo projects and
+Convex deployments for development and release.
+
+| Location      | Variable                       | Purpose                                                                             |
+| ------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
+| Native build  | `EXPO_PUBLIC_EAS_PROJECT_ID`   | EAS project UUID for Expo token registration                                        |
+| Native build  | `EXPO_PUBLIC_PUSH_ENVIRONMENT` | `development` (default) or `production`                                             |
+| Android build | `GOOGLE_SERVICES_FILE`         | Path to the Firebase project's google-services.json for com.paperpairings.app       |
+| Convex only   | `PUSH_ENVIRONMENT`             | Enable only the matching native environment                                         |
+| Convex only   | `EXPO_ACCESS_TOKEN`            | Bearer token for Expo's enhanced push security. Keep it out of app config and logs. |
+
+Follow [Expo SDK 56 notifications](https://docs.expo.dev/versions/v56.0.0/sdk/notifications/)
+and [credential setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
+Enable push for the iOS App ID, provision APNs and rebuild with the push
+entitlement. The notifications plugin uses the build's push environment
+for `aps-environment`. Verify the signed app and provisioning profile match
+before release. Configure FCM v1 credentials in EAS for Android. Enable
+enhanced push security on the Expo project. Use signed development builds
+on physical phones. Rebuild after adding the plugin or changing native
+configuration. Convention handoff uses `EXPO_PUBLIC_WEB_ORIGIN`.
+
+Only set **both** Convex variables after staging checks. Removing either
+stops new external handoffs. Existing accepted previews cannot be recalled.
+The server sends one HTTP request per device. Validate the one-minute
+budget with realistic scheduler latency before enabling a large event.
+An older deployment with F13 deliveries/attempts needs a pre-production
+reset for the new required delivery fields. Do not migrate fixtures.

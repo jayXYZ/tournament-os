@@ -111,6 +111,13 @@ export default function HomeScreen() {
         <UserButton />
       </View>
 
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.navigate("/notifications")}
+        style={{ paddingHorizontal: 20, paddingVertical: 14 }}
+      >
+        <Text style={{ color: palette.primary }}>Notifications</Text>
+      </Pressable>
       {status === "LoadingFirstPage" ? (
         <View style={styles.centered}>
           <ActivityIndicator color={palette.mutedForeground} />

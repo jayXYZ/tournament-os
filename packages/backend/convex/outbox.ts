@@ -1,3 +1,5 @@
+import * as provider from "./model/pushProvider";
+import { preview } from "./pushValues";
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import {
@@ -26,10 +28,14 @@ export const configureCapture = internalMutation({
     ),
 });
 export const checkDeadline = internalMutation({
-  args: { matchId: v.id("tournamentMatches") },
+  args: {
+    matchId: v.id("tournamentMatches"),
+    expected: v.optional(v.string()),
+  },
   returns: v.null(),
-  handler: async (ctx, { matchId }) => {
-    await delivery.checkDeadline(ctx, matchId);
+  handler: async (ctx, { matchId, expected }) => {
+    if (await delivery.checkDeadline(ctx, matchId, expected))
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
   },
 });
 export const fanOut = internalMutation({
@@ -60,6 +66,8 @@ export const sweep = internalMutation({
 const lease = { id: v.id("deliveries"), attempt: v.number() };
 const request = v.object({
   key: v.id("deliveries"),
+  token: v.optional(v.string()),
+  preview: v.optional(preview),
   round: v.number(),
   table: v.union(v.number(), v.null()),
   response: outcome,
@@ -71,7 +79,13 @@ export const begin = internalMutation({
   handler: (ctx, args) => delivery.handoff(ctx, args.id, args.attempt),
 });
 export const finish = internalMutation({
-  args: { ...lease, response: outcome, retryAfterMs: v.optional(v.number()) },
+  args: {
+    ...lease,
+    providerRef: v.optional(v.string()),
+    invalid: v.optional(v.boolean()),
+    response: outcome,
+    retryAfterMs: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     await delivery.finish(
@@ -80,6 +94,8 @@ export const finish = internalMutation({
       args.attempt,
       args.response,
       args.retryAfterMs,
+      args.providerRef,
+      args.invalid,
     );
   },
 });
@@ -109,19 +125,69 @@ export const dispatch = internalAction({
       args,
     );
     if (!next) return;
-    const result = capture(next);
+    const result =
+      next.token && next.preview
+        ? await provider.send(next.token, next.preview)
+        : { response: next.response, retryAfterMs: next.retryAfterMs };
     await ctx.runMutation(internal.outbox.finish, {
       ...args,
-      response: result.response,
-      retryAfterMs: result.retryAfterMs,
+      ...result,
     });
   },
 });
 export const receipt = internalMutation({
-  args: { ...lease, confirmation },
+  args: { ...lease, confirmation, invalid: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await delivery.reconcile(ctx, args.id, args.attempt, args.confirmation);
+    await delivery.reconcile(
+      ctx,
+      args.id,
+      args.attempt,
+      args.confirmation,
+      args.invalid,
+    );
+  },
+});
+export const pendingReceipt = internalQuery({
+  args: lease,
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { id, attempt }) => {
+    const d = await ctx.db.get(id);
+    if (
+      !d ||
+      d.simulated ||
+      d.state !== "accepted" ||
+      d.confirmation ||
+      d.attempt !== attempt
+    )
+      return null;
+    const owner = await ctx.db.get(d.ownerId);
+    if (!owner || owner.pendingCleanup) return null;
+    return (await delivery.currentAttempt(ctx, d))?.providerRef ?? null;
+  },
+});
+export const pollReceipt = internalAction({
+  args: { ...lease, poll: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { id, attempt, poll }): Promise<void> => {
+    const ref: string | null = await ctx.runQuery(
+      internal.outbox.pendingReceipt,
+      { id, attempt },
+    );
+    if (!ref) return;
+    const result = await provider.receipt(ref);
+    if (result)
+      await ctx.runMutation(internal.outbox.receipt, {
+        id,
+        attempt,
+        ...result,
+      });
+    else if (poll < 3)
+      await ctx.scheduler.runAfter(3600000, internal.outbox.pollReceipt, {
+        id,
+        attempt,
+        poll: poll + 1,
+      });
   },
 });
 export const retry = internalMutation({

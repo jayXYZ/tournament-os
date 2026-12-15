@@ -1,3 +1,4 @@
+import { alertBoundary } from "./outbox";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -385,6 +386,7 @@ async function moveRegistrationToClaimer(
   const { registration, claimer, stamp, now } = args;
   await ctx.db.patch(registration._id, {
     participantId: claimer._id,
+    alertsAfter: await alertBoundary(ctx, registration.tournamentId),
     updatedAt: now,
   });
   const subject = await ctx.db

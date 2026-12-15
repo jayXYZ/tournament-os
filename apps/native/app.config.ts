@@ -62,6 +62,7 @@ const withAndroidFontScale: ConfigPlugin = (config) =>
 // palette's `background` instead of restating the hex in three places.
 const config: ExpoConfig = {
   name: "Paper Pairings",
+  extra: { eas: { projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID } },
   slug: "paper-pairings-native",
   version: "0.1.0",
   orientation: "portrait",
@@ -74,6 +75,7 @@ const config: ExpoConfig = {
     bundleIdentifier: "com.paperpairings.app",
   },
   android: {
+    googleServicesFile: process.env.GOOGLE_SERVICES_FILE,
     package: "com.paperpairings.app",
     adaptiveIcon: {
       backgroundColor: palette.background,
@@ -89,6 +91,16 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    [
+      "expo-notifications",
+      {
+        defaultChannel: "tournaments",
+        mode:
+          process.env.EXPO_PUBLIC_PUSH_ENVIRONMENT === "production"
+            ? "production"
+            : "development",
+      },
+    ],
     [
       "expo-splash-screen",
       {

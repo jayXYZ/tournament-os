@@ -184,3 +184,10 @@ Add its row here. If it records an event: add the arm to the validator
 union, emit it from the model function that owns the write (handlers stay
 thin adapters), cover it in a behavioral spec, and handle the arm in the
 organizer UI (`audit-event-text.ts`, which the typecheck forces).
+
+## Result reminder schedule
+
+A changed schedule records `reminder_schedule_changed` with the staff actor
+and new minute offset (null when disabled). Saving the same value writes
+nothing. Player choices, installation details, payloads and delivery outcomes
+stay out of the organizer journal. See [delivery operations](outbox.md).

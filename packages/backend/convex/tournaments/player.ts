@@ -1,3 +1,5 @@
+import { choices } from "../model/push";
+import { schedule } from "../model/reminders";
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
@@ -35,11 +37,38 @@ export const getMyCurrentMatch = query({
   },
   returns: playerViewValidator,
   handler: async (ctx, args) => {
-    const { tournament, registration } = await requireRegisteredPlayer(
+    const { tournament, registration, user } = await requireRegisteredPlayer(
       ctx,
       args.tournamentId,
     );
-    return await currentMatchForPlayer(ctx, tournament, registration);
+    const view = await currentMatchForPlayer(ctx, tournament, registration);
+    const { settings, effective, configured, limits } = await choices(
+      ctx,
+      user._id,
+      tournament._id,
+    );
+    const match =
+      view.kind === "match" ? await ctx.db.get(view.match._id) : null;
+    const round = match && (await ctx.db.get(match.tournamentRoundId));
+    // A first-time opt-in must observe an already-started clock silently.
+    if (!configured && !limits && !round?.clockStarted) return view;
+    const plan = match && schedule(tournament, match);
+    const reminder =
+      !!plan &&
+      !!match?.inAppReminders?.some(
+        (row) =>
+          row.registrationId === registration._id && row.schedule === plan.key,
+      );
+    return {
+      ...view,
+      alerts: {
+        inApp: effective.inApp,
+        zone: settings.zone,
+        quiet: settings.quiet,
+        clockStarted: !!round?.clockStarted,
+        reminder,
+      },
+    };
   },
 });
 

@@ -145,6 +145,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return `Paired round ${event.roundNumber} with ${event.playerCount} players`
     case 'pairings_published':
       return `Published round ${event.roundNumber} pairings to players`
+    case 'reminder_schedule_changed':
+      return event.minutes === null
+        ? 'Disabled result reminders'
+        : `Set result reminders to ${event.minutes} minutes after each table’s deadline`
     case 'round_duration_changed':
       return event.previousDurationMs === null
         ? `Set the default round length to ${formatTimer(event.durationMs)}`

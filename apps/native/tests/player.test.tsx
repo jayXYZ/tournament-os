@@ -1,6 +1,7 @@
 // Exercise the actual route and editor with DOM-backed native primitives.
 // This checks state, labels and actions. Device geometry and gestures still
 // need the Maestro runs.
+import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { fixtureCatalog } from "../../../packages/shared/src/decklist.fixture";
@@ -8,7 +9,7 @@ import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import TournamentScreen from "@/app/tournaments/[code]";
+import TournamentScreen, { EventScreen } from "@/app/tournaments/[code]";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   appAuth: vi.fn(),
   connection: vi.fn(),
   announce: vi.fn(),
+  setOptions: vi.fn(),
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
@@ -55,7 +57,7 @@ vi.mock("expo-router", () => ({
   useIsFocused: () => true,
   useLocalSearchParams: mocks.params,
   useRouter: () => ({ setParams: mocks.setParams }),
-  useNavigation: () => ({ setOptions: vi.fn() }),
+  useNavigation: () => ({ setOptions: mocks.setOptions }),
 }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -802,6 +804,58 @@ test("deck sharing follows the server and an account switch removes the player t
   expect(document.body.textContent).not.toContain("Decklists stay private");
 });
 
+test("in-app opt-out leaves reporting available and starts and reminders never replay pairing", async () => {
+  const alerts = {
+    inApp: { pairing: false, round: true, reminder: true, tournament: true },
+    clockStarted: false,
+    reminder: false,
+    quiet: null,
+    zone: "UTC",
+  };
+  const current = {
+    ...match,
+    alerts,
+    match: { ...match.match, _id: "different", tableNumber: 7 },
+  };
+  mocks.current.mockReturnValue(current);
+  render();
+  expect(mocks.announce).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Either player can report");
+  mocks.current.mockReturnValue({
+    ...current,
+    alerts: { ...alerts, clockStarted: true },
+  });
+  render();
+  render();
+  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(
+    "The round clock has started.",
+  );
+  mocks.current.mockReturnValue({
+    ...current,
+    alerts: { ...alerts, clockStarted: true, reminder: true },
+  });
+  render();
+  render();
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+  expect(mocks.announce).toHaveBeenLastCalledWith(
+    "Your match still needs a result.",
+  );
+});
+
+test("leaving the authorized event clears its private navigation title", () => {
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      tournament: { ...access.event.tournament, name: "Private event" },
+    },
+  });
+  render();
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Private event" });
+  act(() => root.render(null));
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
+});
+
 test("shared lists show totals and disappear on rewind without replacing a private draft", async () => {
   await build();
   const published = {
@@ -934,4 +988,38 @@ test("signed-out spectators get the event reader only after release", () => {
   });
   render();
   expect(document.body.textContent).toContain("Join");
+});
+
+test("a notification opens only its resolved match, without inheriting a decklist link", () => {
+  mocks.params.mockReturnValue({
+    code: "OTHER",
+    invite: "other-invite",
+    decklist: "other-list",
+  });
+  const openNotice = () =>
+    act(() =>
+      root.render(
+        <EventScreen
+          code="ABC123"
+          expectedMatch={match.match._id as Id<"tournamentMatches">}
+        />,
+      ),
+    );
+  openNotice();
+  expect(mocks.access).toHaveBeenLastCalledWith(
+    "ABC123",
+    expect.anything(),
+    undefined,
+  );
+  expect(document.body.textContent).toContain(initialDraw);
+  expect(document.body.textContent).not.toContain(
+    "This decklist is unavailable",
+  );
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, _id: "replacement" },
+  });
+  openNotice();
+  expect(document.body.textContent).toContain("Checking this pairing");
+  expect(document.body.textContent).not.toContain(initialDraw);
 });

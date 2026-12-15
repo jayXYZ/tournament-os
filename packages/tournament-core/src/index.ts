@@ -1,3 +1,7 @@
+export {
+  useNotificationSettings,
+  type NotificationOwner,
+} from "./notifications";
 export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {

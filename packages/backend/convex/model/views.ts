@@ -72,6 +72,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "seed",
   "roundTimer",
   "roundDurationMs",
+  "reminderMinutes",
   "updatedAt",
 );
 const runningTimer = tournamentRoundTimerValidator.members[0].pick(
