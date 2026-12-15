@@ -8,6 +8,7 @@ import type {
   outcome,
   suppression,
 } from "../outboxValues";
+import { checkMail } from "./invitationMail";
 import { latestVersion, recordFact } from "./outbox";
 import { currentMatchForPlayer } from "./playerView";
 import { registrationForUser } from "./registrations";
@@ -71,7 +72,10 @@ export async function configureCapture(
   return ctx.db.insert("captureRoutes", route);
 }
 
-function routeFor(ctx: QueryCtx, registrationId: Delivery["registrationId"]) {
+function routeFor(
+  ctx: QueryCtx,
+  registrationId: Id<"tournamentRegistrations">,
+) {
   return ctx.db
     .query("captureRoutes")
     .withIndex("by_registrationId", (q) =>
@@ -281,7 +285,7 @@ export async function pump(ctx: MutationCtx) {
       continue;
     }
     const owner = await ctx.db.get(d.ownerId);
-    if (!owner || owner.pendingCleanup) {
+    if (!owner || ("pendingCleanup" in owner && owner.pendingCleanup)) {
       skipped = true;
       await ctx.db.patch(d._id, {
         state: "suppressed",
@@ -300,8 +304,8 @@ export async function pump(ctx: MutationCtx) {
       ownerId: d.ownerId,
       deliveryId: d._id,
       attempt,
-      installationId: d.installationId,
-      tokenVersion: d.tokenVersion,
+      installationId: d.channel === "push" ? d.installationId : undefined,
+      tokenVersion: d.channel === "push" ? d.tokenVersion : undefined,
       startedAt: now,
     });
     await ctx.scheduler.runAfter(0, internal.outbox.dispatch, {
@@ -317,7 +321,7 @@ export async function pump(ctx: MutationCtx) {
 type Suppression = Infer<typeof suppression>;
 async function check(
   ctx: QueryCtx,
-  d: Delivery,
+  d: Extract<Delivery, { channel: "push" }>,
 ): Promise<
   | Suppression
   | {
@@ -390,7 +394,8 @@ export async function handoff(
     return null;
   const row = await currentAttempt(ctx, d);
   if (!row) return null;
-  const result = await check(ctx, d);
+  const result =
+    d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
     await ctx.db.patch(id, {
       state: "suppressed",
@@ -411,7 +416,10 @@ export async function handoff(
   });
   await ctx.db.patch(row._id, {
     handoffAt: Date.now(),
-    capture: { round: result.round, table: result.table },
+    capture:
+      "round" in result
+        ? { round: result.round, table: result.table }
+        : undefined,
   });
   return { ...result, key: id };
 }
@@ -437,6 +445,7 @@ export async function finish(
   attempt: number,
   response: Outcome,
   retryAfterMs?: number,
+  providerRef?: string,
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -451,7 +460,13 @@ export async function finish(
   const now = Date.now();
   const dueAt =
     response === "temporary"
-      ? retryAt("pairing", d.handoffs, now, d.expiresAt, retryAfterMs)
+      ? retryAt(
+          d.channel === "email" ? "invitation" : "pairing",
+          d.handoffs,
+          now,
+          d.expiresAt,
+          retryAfterMs,
+        )
       : undefined;
   const state =
     response === "accepted"
@@ -464,7 +479,7 @@ export async function finish(
   await ctx.db.patch(row._id, {
     finishedAt: now,
     outcome: response,
-    providerRef: response === "accepted" ? id : undefined,
+    providerRef: response === "accepted" ? (providerRef ?? id) : undefined,
     retryAt: dueAt,
   });
   await ctx.db.patch(id, {
@@ -487,6 +502,7 @@ export async function reconcile(
   id: Delivery["_id"],
   attempt: number,
   confirmation: Infer<typeof confirmationValidator>,
+  providerRef?: string,
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -500,7 +516,7 @@ export async function reconcile(
   const row = await currentAttempt(ctx, d);
   if (!row || row.handoffAt === undefined) return;
   await ctx.db.patch(row._id, {
-    providerRef: id,
+    providerRef: providerRef ?? id,
     confirmation,
     finishedAt: row.finishedAt ?? Date.now(),
     outcome: row.outcome ?? "accepted",
@@ -513,7 +529,8 @@ export async function reconcile(
 export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
   const d = await ctx.db.get(id);
   if (!d || d.state !== "failed" || Date.now() >= d.expiresAt) return false;
-  const result = await check(ctx, d);
+  const result =
+    d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
     await ctx.db.patch(id, { state: "suppressed", suppression: result });
     return false;

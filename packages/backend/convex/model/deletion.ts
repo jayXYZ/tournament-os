@@ -114,6 +114,7 @@ async function drainOutbox(
       "deliveries",
       "deliveryAttempts",
       "captureRoutes",
+      "personalInvitations",
     ] as const) {
       const rows = await ctx.db
         .query(table)

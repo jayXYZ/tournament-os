@@ -15,6 +15,7 @@
     "@convex-dev/rate-limiter": "^0.3.2",
     "@paper-pairings/shared": "workspace:*",
     "convex": "catalog:",
+    "standardwebhooks": "1.0.0",
     "stripe": "^23.0.0"
   },
   "devDependencies": {

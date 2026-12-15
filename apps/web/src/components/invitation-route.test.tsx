@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, test, vi } from 'vitest'
+import {
+  omitInvitationLinks,
+  rememberInvitation,
+} from '@/lib/personal-invitation'
+
+const state = vi.hoisted(() => ({
+  viewer: 'signedOut',
+  resolve: vi.fn(),
+  read: vi.fn(),
+  signOut: vi.fn(),
+  refreshAuth: vi.fn(),
+}))
+vi.mock('convex/react', () => ({
+  useMutation: () => state.read,
+  useQuery: (_: unknown, args: unknown) =>
+    args === 'skip' ? undefined : state.resolve(args),
+}))
+vi.mock('@paper-pairings/core', () => ({
+  useViewerAuthGate: () => state.viewer,
+}))
+vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: () => state }))
+vi.mock('@/components/shared/site-shell', () => ({
+  SiteShell: ({ children }: { children: React.ReactNode }) => (
+    <main>{children}</main>
+  ),
+}))
+vi.mock('@/components/tournament-public-page', () => ({
+  TournamentPublicPage: ({ publicCode }: { publicCode: string }) => (
+    <div>{publicCode}</div>
+  ),
+  TournamentPublicPageContent: ({
+    publicCode,
+    invitation,
+  }: {
+    publicCode: string
+    invitation: { reference: string }
+  }) => <div data-grant={invitation.reference}>{publicCode}</div>,
+}))
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: unknown) => options,
+}))
+const { Route } = await import('@/routes/invitation')
+const Page = (Route as unknown as { component: () => React.ReactNode })
+  .component
+
+test('the reference stays in this tab across sign-in and account switch, outside redirect URLs', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const reference = crypto.randomUUID()
+  history.replaceState(null, '', '/invitation#' + reference)
+  rememberInvitation()
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    expect(location.href).toBe(location.origin + '/invitation')
+    await act(() => root.render(<Page />))
+    expect(state.resolve).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Sign in')
+    await act(() => container.querySelector('button')!.click())
+    expect(state.refreshAuth).toHaveBeenCalled()
+    state.viewer = 'ready'
+    state.resolve.mockReturnValue(null)
+    await act(() => root.render(<Page key="other" />))
+    expect(state.resolve).toHaveBeenCalledWith({ reference })
+    expect(container.textContent).toContain('Switch accounts')
+    expect(container.textContent).not.toContain('@')
+    await act(() => container.querySelector('button')!.click())
+    expect(state.signOut).toHaveBeenCalledWith({
+      redirectUrl: location.origin + '/invitation',
+    })
+    expect(state.read).not.toHaveBeenCalled()
+    state.read
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockResolvedValue({
+        event: { tournament: { publicCode: 'CUP123' } },
+        remainingMs: 60000,
+      })
+    state.resolve.mockReturnValue({ kind: 'check', revision: 'a' })
+    await act(() => root.render(<Page key="recipient" />))
+    expect(container.textContent).toContain('Try again')
+    expect(container.textContent).not.toContain('Switch accounts')
+    await act(() => container.querySelector('button')!.click())
+    expect(state.read).toHaveBeenLastCalledWith({ reference })
+    expect(container.textContent).toBe('CUP123')
+    expect(
+      container.querySelector('[data-grant]')?.getAttribute('data-grant'),
+    ).toBe(reference)
+    state.resolve.mockReturnValue({ kind: 'entry', publicCode: 'CUP123' })
+    await act(() => root.render(<Page key="recipient" />))
+    expect(container.textContent).toBe('CUP123')
+    expect(container.querySelector('[data-grant]')).toBeNull()
+    state.resolve.mockReturnValue(null)
+    await act(() => root.render(<Page key="recipient" />))
+    expect(container.textContent).not.toContain('CUP123')
+  } finally {
+    await act(() => root.unmount())
+    sessionStorage.clear()
+    history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
+  }
+})
+
+test.each([true, false])(
+  'bad links and storage failure have different recovery instructions (blocked %s)',
+  async (blocked) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    history.replaceState(null, '', '/invitation#broken')
+    if (blocked)
+      vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new Error('Storage blocked')
+      })
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      await act(() => root.render(<Page />))
+      expect(container.textContent).toContain(
+        blocked
+          ? 'Allow session storage'
+          : 'Reopen the link from your invitation email',
+      )
+    } finally {
+      await act(() => root.unmount())
+      vi.restoreAllMocks()
+      sessionStorage.clear()
+      history.replaceState(null, '', '/')
+      vi.unstubAllGlobals()
+    }
+  },
+)
+
+test('monitoring drops navigation breadcrumbs carrying an invitation in either direction', () => {
+  const ref = crypto.randomUUID()
+  const link = '/invitation#' + ref
+  for (const data of [
+    { from: '/', to: link },
+    { from: '/invitation', to: '#' + ref },
+    { from: location.origin + link, to: '/invitation' },
+  ]) {
+    expect(omitInvitationLinks({ category: 'navigation', data })).toBeNull()
+  }
+  const ordinary = {
+    category: 'navigation',
+    data: { from: '/invitation', to: '/' },
+  }
+  expect(omitInvitationLinks(ordinary)).toEqual(ordinary)
+})

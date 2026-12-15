@@ -61,6 +61,17 @@ export async function eventPublication(
   const access = await tournamentViewAccess(ctx, tournament, inviteCode);
   if (!access.allowed) return null;
 
+  return publicationForViewer(ctx, tournament, access);
+}
+
+export async function publicationForViewer(
+  ctx: QueryCtx,
+  tournament: Tournament,
+  access: Pick<
+    Awaited<ReturnType<typeof tournamentViewAccess>>,
+    "viewer" | "confirmed"
+  >,
+) {
   const released = await listsReleased(ctx, tournament);
   const unrestricted = resultsAudience(tournament, false);
   const needsSeat =

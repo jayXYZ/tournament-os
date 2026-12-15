@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
+import { htmlTreeAsString } from '@sentry/browser-utils'
+import { getFunctionName } from 'convex/server'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
+import { InviteByEmail } from './invite-by-email'
 import { LateEntryDialog } from './late-entry-dialog'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
   EnrollPlayerDialog,
 } from './enrollment-dialogs'
+import type { FunctionReference } from 'convex/server'
 import type {
   Doc,
   Id,
@@ -22,6 +26,7 @@ import type {
 
 const mutations = vi.hoisted(() => ({
   calls: [] as Array<unknown>,
+  canSend: true,
   preview: vi.fn(),
   seats: vi.fn(() => 3),
   mutate: vi.fn((args: unknown): Promise<unknown> => {
@@ -31,8 +36,24 @@ const mutations = vi.hoisted(() => ({
 }))
 
 vi.mock('convex/react', () => ({
+  usePaginatedQuery: () => ({
+    status: 'Exhausted',
+    results: [
+      {
+        _id: 'invite-1',
+        email: 'other@example.test',
+        version: 3,
+        status: 'pending',
+        delivery: 'failed',
+        expiresAt: Date.now(),
+      },
+    ],
+  }),
   useConvex: () => ({ query: mutations.preview }),
-  useQuery: () => mutations.seats(),
+  useQuery: (query: FunctionReference<'query'>) =>
+    getFunctionName(query) === 'personalInvitations:canSend'
+      ? mutations.canSend
+      : mutations.seats(),
   useMutation: () => mutations.mutate,
 }))
 
@@ -321,4 +342,56 @@ test('a cancelled pending review cannot overwrite a new preview', async () => {
   expect(document.body.textContent).toContain('Round 1 · held')
   expect(document.body.textContent).not.toContain('Missing decklist')
   expect(mutations.calls).toEqual([])
+})
+
+test('Invite by email explains enrollment separately and targets the displayed version', async () => {
+  await mount(<InviteByEmail tournamentId={openTournament._id} />)
+  await act(() => triggerButton('Invite by email').click())
+  expect(document.body.textContent).toContain('reserves no seat')
+  expect(document.body.textContent).toContain('Email failed')
+  await typeInto(dialogInputs()[0], 'invitee@example.test')
+  await act(() => dialogForm().requestSubmit())
+  for (const action of ['Resend', 'Revoke']) {
+    const button = document.querySelector<HTMLButtonElement>(
+      '[aria-label^="' + action + ' invitation"]',
+    )!
+    expect(htmlTreeAsString(button, { maxStringLength: 1000 })).not.toContain(
+      '@',
+    )
+    expect(
+      document.getElementById(button.getAttribute('aria-describedby')!)
+        ?.textContent,
+    ).toContain('other@example.test')
+    await act(() => button.click())
+  }
+  expect(mutations.calls).toEqual([
+    { tournamentId: 'tournament-1', email: 'invitee@example.test' },
+    { id: 'invite-1', version: 3 },
+    { id: 'invite-1', version: 3 },
+  ])
+})
+
+test('mail off explains unavailability before entry and keeps revoke available', async () => {
+  mutations.canSend = false
+  try {
+    await mount(<InviteByEmail tournamentId={openTournament._id} />)
+    await act(() => triggerButton('Invite by email').click())
+    expect(document.body.textContent).toContain(
+      'Invitation email is unavailable',
+    )
+    expect(document.querySelector('#personal-invite-email')).toBeNull()
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        '[aria-label="Resend invitation"]',
+      )?.disabled,
+    ).toBe(true)
+    await act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Revoke invitation"]')!
+        .click(),
+    )
+    expect(mutations.calls).toEqual([{ id: 'invite-1', version: 3 }])
+  } finally {
+    mutations.canSend = true
+  }
 })

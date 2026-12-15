@@ -647,6 +647,38 @@ export async function badgeChildEventAdmission(
   };
 }
 
+// Shared by the event page and personal invitation preview invalidation.
+// The badge warning applies even if a private convention must stay unnamed.
+// Registration and checkout enforce eligibility again at submission.
+export async function eventConventionDetails(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  viewer: Doc<"users"> | null,
+) {
+  const parent =
+    tournament.conventionId && (await ctx.db.get(tournament.conventionId));
+  if (!parent) return { convention: null, badgeGate: null };
+  const user = viewer ?? (await currentUserOrNull(ctx));
+  const badge = user ? await badgeForUser(ctx, parent._id, user._id) : null;
+  const admission = await badgeChildEventAdmission(ctx, tournament, badge);
+  const visible = await conventionVisibleTo(
+    ctx,
+    parent,
+    user?._id ?? null,
+    badge,
+  );
+  return {
+    convention: visible
+      ? {
+          name: parent.name,
+          publicCode: parent.publicCode,
+          myBadgeCompsThisEvent: admission.compsThisEvent,
+        }
+      : null,
+    badgeGate: childEventBadgeGate(parent, badge, admission.coversThisEvent),
+  };
+}
+
 // The participant shape of the comp check, for the approval verbs
 // (model/roster.ts) that decide entries by participant rather than user.
 export async function participantBadgeCompsChildEvent(

@@ -1365,3 +1365,77 @@ test("approval mode: a payment on a full event is refused before Checkout", asyn
   });
   expect(gatewayState.sessions).toHaveLength(2);
 });
+
+test.each([true, false])(
+  "personal access preserves checkout and approval (%s), then revocation leaves the order payable",
+  async (requiresApproval) => {
+    vi.useFakeTimers();
+    vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+    try {
+      const t = createConvexTest();
+      const { organizationId } = await seedOrganizer(t);
+      const tournamentId = await seedPaidTournament(t, organizationId, {
+        requiresApproval,
+      });
+      const owner = t.withIdentity(organizerIdentity);
+      const identity = { ...playerIdentity(1), emailVerified: true };
+      const player = t.withIdentity(identity);
+      await owner.mutation(
+        api.tournaments.lifecycle.updateTournamentVisibility,
+        { tournamentId, visibility: "private" },
+      );
+      await owner.mutation(api.personalInvitations.send, {
+        tournamentId,
+        email: identity.email,
+      });
+      const [invite] = await t.run((ctx) =>
+        ctx.db.query("personalInvitations").take(1),
+      );
+      const args = { tournamentId, personalInvitation: invite.reference! };
+      const checkout = api.payments.checkout.createEntryCheckout;
+      await expect(
+        t
+          .withIdentity({ ...playerIdentity(2), emailVerified: true })
+          .action(checkout, args),
+      ).rejects.toThrow("invitation is unavailable");
+      expect(
+        await t.run((ctx) => ctx.db.query("paymentOrders").take(1)),
+      ).toEqual([]);
+      if (requiresApproval) {
+        const registrationId = await player.mutation(
+          api.tournaments.registrations.registerSelf,
+          args,
+        );
+        await expect(player.action(checkout, args)).rejects.toThrow(
+          "pending organizer approval",
+        );
+        await owner.mutation(
+          api.tournaments.registrations.approveRegistration,
+          { registrationId },
+        );
+      }
+      expect(await player.action(checkout, args)).toMatchObject({
+        kind: "checkout",
+      });
+      expect(
+        (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+      ).toBe(0);
+      await owner.mutation(api.personalInvitations.revoke, {
+        id: invite._id,
+        version: invite.version,
+      });
+      await expect(player.action(checkout, args)).rejects.toThrow(
+        "invitation is unavailable",
+      );
+      expect(
+        await t.run((ctx) => ctx.db.query("paymentOrders").take(2)),
+      ).toHaveLength(1);
+      expect(
+        await t.run((ctx) => ctx.db.query("deliveries").take(2)),
+      ).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  },
+);

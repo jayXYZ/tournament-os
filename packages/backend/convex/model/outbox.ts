@@ -53,15 +53,17 @@ export async function recordFact(
   // Publications share the tournament stream so capture enrollment can
   // exclude everything through its last observed release atomically.
   const stream =
-    "registrationId" in fact
-      ? fact.registrationId
-      : "matchId" in fact
-        ? fact.matchId
-        : "roundId" in fact &&
-            fact.kind !== "pairings_published" &&
-            fact.kind !== "tournament_started"
-          ? fact.roundId
-          : ownerId;
+    "invitationId" in fact
+      ? fact.invitationId
+      : "registrationId" in fact
+        ? fact.registrationId
+        : "matchId" in fact
+          ? fact.matchId
+          : "roundId" in fact &&
+              fact.kind !== "pairings_published" &&
+              fact.kind !== "tournament_started"
+            ? fact.roundId
+            : ownerId;
   const version = 1 + (await latestVersion(ctx, stream));
   const occurredAt = Date.now();
   const eventId = await ctx.db.insert("domainEvents", {
@@ -73,6 +75,8 @@ export async function recordFact(
     correlationId: correlationId(ctx),
     fact,
   });
+
+  if (fact.kind === "invitation_requested") return eventId;
 
   // Only consumers with actual work need a cursor. Future channels get
   // their own rows and jobs; no other consumer waits on provider I/O.

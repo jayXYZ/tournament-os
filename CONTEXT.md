@@ -277,14 +277,22 @@ See the [private history policy](docs/audit-policy.md#private-conduct-history).
 **Invite Link**:
 A tournament's shared join code, minted and rotated by organizers. Anyone
 holding it can view the event page and register (or apply, under approval
-mode) whatever the event's visibility — it is the way into a Private event
-for players the event has never admitted. Rotating or disabling the link
+mode) whatever the event's visibility. Rotating or disabling the link
 kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
 nothing before publication.
 _Avoid_: invite code (as a distinct concept — the code is the link's
 URL-embedded, human-readable form)
+
+**Personal Invitation**:
+A link emailed to one address on an organizer's request during registration.
+Only a signed-in player with that verified address can open the event and
+follow its usual admission flow. Sending one takes no seat, grants no fee
+exemption and never changes a Guest or an entry decision. Resending replaces
+the link. Revocation, seven days or registration closing ends access through
+that link, even after rewind. Shared Invite Links and Join QR codes rotate
+independently.
 
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
@@ -466,7 +474,7 @@ convention's page. Random codes keep anyone from counting
 through unlisted events, but random guessing still finds them, so unlisted
 means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
-tournament, everyone else needs the Invite Link; a private convention has
+tournament, everyone else needs an Invite Link or Personal Invitation. A private convention has
 no invite, and admits only its organizing team and its badge holders.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.

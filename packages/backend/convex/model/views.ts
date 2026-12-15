@@ -13,9 +13,11 @@ import {
   tournamentParticipationStatusValidator,
 } from "../validators";
 
-// Convex 1.42 has no schema.doc(). All tables here have object validators.
+// Convex 1.42 has no schema.doc(). Only project object tables here.
 type Tables = typeof schema.tables;
-export function storedDoc<Table extends keyof Tables>(table: Table) {
+export function storedDoc<Table extends Exclude<keyof Tables, "deliveries">>(
+  table: Table,
+) {
   return v
     .object<
       Tables[Table]["validator"]["fields"]

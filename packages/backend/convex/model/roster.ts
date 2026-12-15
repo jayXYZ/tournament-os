@@ -17,6 +17,7 @@ import {
   resolveChildEventAdmission,
 } from "./conventions";
 import { userError } from "./errors";
+import { requirePersonal } from "./personalInvitations";
 import { inviteCodeGrantsAccess } from "./invites";
 import { concedeUnfinishedMatchOnDrop } from "./matchResults";
 import {
@@ -733,15 +734,19 @@ export async function registerEntry(
     tournament,
     user,
     inviteCode,
+    personalInvitation,
     claimedBySignIn,
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
     inviteCode?: string;
+    personalInvitation?: string;
     claimedBySignIn: Id<"tournamentRegistrations">[];
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
+  if (personalInvitation !== undefined)
+    await requirePersonal(ctx, tournament, personalInvitation);
   const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
     tournament,
     user,
@@ -751,20 +756,14 @@ export async function registerEntry(
   if (claimedHere && existing?.entryStatus === "confirmed") {
     return existing._id;
   }
-  // A private event takes no registrations off the public page. Two grants
-  // get past that: the event's invite code, which is the organizer's way of
-  // letting new players in at all — and an existing row, because a player
-  // who already holds one was admitted once and still resolves the event's
-  // code, so cancelling is not a one-way door out of an invite-only event:
-  // the cancelled row is the standing invitation that lets them back in.
-  // Nothing else slips through — every other entry status is rejected just
-  // below (the invite code included: it grants entry, it never overturns an
-  // entry decision such as a rejection), so a live row can only ever
-  // re-enter the event it belongs to.
+  // New players need a shared code or a verified personal invitation
+  // for a private event. A cancelled entry still grants re-entry. The
+  // ordinary entry decisions, badge and payment rules apply to all three.
   if (
     tournament.lifecycle !== "registration" ||
     (tournament.visibility === "private" &&
       existing === null &&
+      personalInvitation === undefined &&
       !(await inviteCodeGrantsAccess(ctx, tournament, inviteCode)))
   ) {
     throw userError("Tournament is not open for registration");

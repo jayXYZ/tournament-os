@@ -1051,6 +1051,34 @@ describe('RegistrationPanel actions', () => {
     expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
   })
 
+  test.each([true, false])(
+    'a personal invitation follows the normal payment decision (paid %s)',
+    async (paid) => {
+      setScenario({ paid })
+      state.registerSelf.mockResolvedValue('registration-1')
+      state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+      act(() =>
+        root.render(
+          <TournamentPublicPageContent
+            publicCode={publicCode}
+            invitation={{
+              reference: 'reference',
+              event: state.answers.event as Core.PlayerTournamentEvent,
+            }}
+          />,
+        ),
+      )
+      await click(paid ? 'Register — $16.52' : 'Register for this event')
+      expect(
+        paid ? state.createEntryCheckout : state.registerSelf,
+      ).toHaveBeenCalledWith({
+        tournamentId,
+        personalInvitation: 'reference',
+        inviteCode: undefined,
+      })
+    },
+  )
+
   test('a free registration calls registerSelf with the invite code', async () => {
     state.registerSelf.mockResolvedValue('registration-1')
     render({})

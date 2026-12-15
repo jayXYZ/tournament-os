@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -42,7 +43,12 @@ async function fixture(playerCount = 2, autoPublishPairings = true) {
       retryAfterMs,
     });
   const events = () => t.run((ctx) => ctx.db.query("domainEvents").take(100));
-  const deliveries = () => t.run((ctx) => ctx.db.query("deliveries").take(100));
+  const deliveries = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("deliveries").take(100)).filter(
+        (d) => d.channel === "push",
+      ),
+    );
   const attempts = () =>
     t.run((ctx) => ctx.db.query("deliveryAttempts").take(100));
   const pages = () => t.run((ctx) => ctx.db.query("outboxConsumers").take(10));
@@ -167,7 +173,8 @@ test("publication is the only pairing consumer, five minutes before the first cl
 });
 
 test("rollback, push off, automatic publication and held completion never enqueue email or historical alerts", async () => {
-  const { t, start, tournamentId, events, pages, deliveries } = await fixture();
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  const { t, start, tournamentId, events, pages } = await fixture();
   const before = await events();
   await expect(
     t.run(async (ctx) => {
@@ -184,7 +191,8 @@ test("rollback, push off, automatic publication and held completion never enqueu
     }),
   );
   expect(await pages()).toHaveLength(0);
-  expect(await deliveries()).toHaveLength(0);
+  // Inspect both channels, including invitation email, with capture enabled.
+  expect(await t.run((ctx) => ctx.db.query("deliveries").first())).toBeNull();
   const other = await fixture(2, false);
   await other.configure(0);
   await other.start();
@@ -196,6 +204,9 @@ test("rollback, push off, automatic publication and held completion never enqueu
     }),
   );
   expect(await other.pages()).toHaveLength(0);
+  expect(
+    await other.t.run((ctx) => ctx.db.query("deliveries").first()),
+  ).toBeNull();
 });
 
 test("interrupted pages resume with the original audience and no double claim", async () => {
@@ -248,7 +259,8 @@ test("a rewound round cannot send its retry to the replacement table", async () 
   const [d] = await deliveries();
   await t.run((ctx) => ctx.db.patch(d.matchId, { tableNumber: 7 }));
   const request = await t.mutation(jobs.begin, old);
-  expect(capture(request!).preview).toBe("Round 1 · Table 7");
+  if (!request || !("round" in request)) throw new Error("Expected pairing");
+  expect(capture(request).preview).toBe("Round 1 · Table 7");
   await t.mutation(jobs.finish, { ...old, response: "temporary" });
   await organizer.mutation(rounds.rewindLatestRound, { tournamentId });
   await configure(0);

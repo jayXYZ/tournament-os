@@ -11,6 +11,8 @@ The [delivery outbox](outbox.md) records separate facts in the same mutation.
 The journal's historical `round_started` marks pairing generation. In the
 outbox, `round_started` means the first clock start. Only a live publication
 can alert players. Provider attempts and diagnostics stay out of the journal.
+Staff and personal invitation changes are silent in the journal. The outbox
+stores invitation IDs and operations, never recipient addresses or links.
 
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.

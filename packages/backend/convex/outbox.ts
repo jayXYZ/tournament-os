@@ -5,6 +5,8 @@ import {
   internalQuery,
   internalAction,
 } from "./_generated/server";
+import { emailRequest } from "./model/invitationMail";
+import { sendEmail } from "./invitationEmail";
 import * as delivery from "./model/delivery";
 import { outcome, confirmation, state } from "./outboxValues";
 
@@ -67,11 +69,16 @@ const request = v.object({
 });
 export const begin = internalMutation({
   args: lease,
-  returns: v.union(v.null(), request),
+  returns: v.union(v.null(), request, emailRequest),
   handler: (ctx, args) => delivery.handoff(ctx, args.id, args.attempt),
 });
 export const finish = internalMutation({
-  args: { ...lease, response: outcome, retryAfterMs: v.optional(v.number()) },
+  args: {
+    ...lease,
+    response: outcome,
+    retryAfterMs: v.optional(v.number()),
+    providerRef: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     await delivery.finish(
@@ -80,6 +87,7 @@ export const finish = internalMutation({
       args.attempt,
       args.response,
       args.retryAfterMs,
+      args.providerRef,
     );
   },
 });
@@ -104,11 +112,14 @@ export const dispatch = internalAction({
   args: lease,
   returns: v.null(),
   handler: async (ctx, args): Promise<void> => {
-    const next: Infer<typeof request> | null = await ctx.runMutation(
-      internal.outbox.begin,
-      args,
-    );
+    const next: Infer<typeof request> | Infer<typeof emailRequest> | null =
+      await ctx.runMutation(internal.outbox.begin, args);
     if (!next) return;
+    if ("to" in next) {
+      const result = await sendEmail(next, args.attempt);
+      await ctx.runMutation(internal.outbox.finish, { ...args, ...result });
+      return;
+    }
     const result = capture(next);
     await ctx.runMutation(internal.outbox.finish, {
       ...args,
@@ -121,6 +132,7 @@ export const receipt = internalMutation({
   args: { ...lease, confirmation },
   returns: v.null(),
   handler: async (ctx, args) => {
+    if ((await ctx.db.get(args.id))?.channel !== "push") return;
     await delivery.reconcile(ctx, args.id, args.attempt, args.confirmation);
   },
 });
@@ -137,6 +149,7 @@ export const diagnostics = internalQuery({
     samples: v.array(
       v.object({
         state,
+        channel: v.union(v.literal("email"), v.literal("push")),
         id: v.id("deliveries"),
         attempt: v.number(),
         ageMs: v.number(),
@@ -164,6 +177,7 @@ export const diagnostics = internalQuery({
         .take(10)) {
         samples.push({
           id: d._id,
+          channel: d.channel,
           state,
           attempt: d.attempt,
           dueAt: d.dueAt,

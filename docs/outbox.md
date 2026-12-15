@@ -50,7 +50,7 @@ In a capture event, the deadline consumer records an outstanding-result
 fact at the adjusted clock deadline. It checks the live clock, extension,
 empty-table flag and score again. It sends no reminder. User preferences,
 configurable offsets and physical device delivery belong to F16. F15
-owns explicit invitation requests and email. Neither provider is installed.
+handles [explicit invitations](invitation-email.md) through the shared leases and attempt log. Email uses a separate adapter and never falls back from push.
 
 The sweep also runs when there are no routes. It reads bounded indexed
 ranges. Diagnostics report overdue page time only and show recent terminal

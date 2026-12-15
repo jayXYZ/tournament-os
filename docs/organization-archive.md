@@ -7,8 +7,8 @@ work first. A refusal leaves the workspace and registration rules unchanged.
 Archiving preserves memberships, event history and player records. It removes
 management access, including in open tabs. Existing permissions to view
 event pages by direct link and read player records still apply.
-If an invitee signs in while the workspace is archived, the invitation
-expires without granting access to private event history.
+Archiving expires pending staff invitations and stops pending email.
+A payment-related restoration cannot revive those invitations.
 
 - Finish or cancel each event, including private events, test events and
   convention children. Cancel or delete unused drafts. A convention can end

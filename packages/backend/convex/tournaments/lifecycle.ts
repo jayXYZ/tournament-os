@@ -1,13 +1,14 @@
-import { v, type Infer } from "convex/values";
+import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query } from "../_generated/server";
 import {
-  currentUserOrNull,
-  canOpenWorkspace,
-  requireActiveMembership,
-} from "../model/access";
+  internalMutation,
+  mutation,
+  query,
+  type QueryCtx,
+} from "../_generated/server";
+import { canOpenWorkspace, requireActiveMembership } from "../model/access";
 import {
   tournamentSearch,
   publicWindow,
@@ -16,13 +17,13 @@ import {
   publicTournaments,
   organizationTournaments,
 } from "../model/discovery";
+import { eventConventionDetails } from "../model/conventions";
+import { resolvePersonal } from "../model/personalInvitations";
 import {
-  badgeChildEventAdmission,
-  badgeForUser,
-  childEventBadgeGate,
-  conventionVisibleTo,
-} from "../model/conventions";
-import { eventPublication, publicationView } from "../model/publication";
+  eventPublication,
+  publicationForViewer,
+  publicationView,
+} from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
@@ -101,98 +102,58 @@ const parentConvention = v.union(
   }),
 );
 
-// Takes the code as a plain string because it arrives from a public URL; an
-// unrecognized or malformed code returns null instead of throwing, as does a
-// private event unless the caller is registered for it or presents the
-// event's invite code.
+const tournamentPageView = v.object({
+  tournament: publicTournament,
+  publication: publicationView,
+  ...eventSummaryFields,
+  convention: parentConvention,
+  badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
+});
+
 export const getPublicTournament = query({
   args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
-  returns: v.union(
-    v.null(),
-    v.object({
-      tournament: publicTournament,
-      publication: publicationView,
-      ...eventSummaryFields,
-      convention: parentConvention,
-      badgeGate: v.union(
-        v.null(),
-        v.literal("missing"),
-        v.literal("wrong_day"),
-      ),
-    }),
-  ),
+  returns: v.union(v.null(), tournamentPageView),
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
-    if (!access) return null;
-    const { tournament, publication } = access;
+    return access ? tournamentDetails(ctx, access) : null;
+  },
+});
 
-    const organization = await ctx.db.get(tournament.organizationId);
-
-    // The owning convention's summary, and — on a badge-gated child event
-    // — whether registering will be refused, so the public page can show
-    // "Part of {Convention}" and say up front what stands in the way
-    // (registerSelf/beginEntryCheckout enforce the gate authoritatively;
-    // this is the honest warning, not the gate). The summary is included
-    // only for viewers who could open the convention page themselves
-    // (conventionVisibleTo, getPublicConvention's rule: publicly viewable,
-    // organizing team, or a badge holder) — a private or unpublished parent
-    // must not leak its name and code through a public child event. The
-    // gate is not: a hidden parent still refuses the viewer, so the page
-    // says a badge is required without naming the convention.
-    let convention: Infer<typeof parentConvention> = null;
-    let badgeGate: "missing" | "wrong_day" | null = null;
-    if (tournament.conventionId !== undefined) {
-      const owningConvention = await ctx.db.get(tournament.conventionId);
-      if (owningConvention) {
-        // The viewer the access rule read, or — when it admitted the caller
-        // without consulting one — resolved here, once.
-        const user = access.viewer ?? (await currentUserOrNull(ctx));
-        const badge = user
-          ? await badgeForUser(ctx, owningConvention._id, user._id)
-          : null;
-        // Whether the viewer's confirmed badge comps this event (ADR 0004),
-        // so a paid event's page offers free direct registration instead
-        // of Checkout, and whether its pass admits the event's day, so a
-        // badge-gated page can warn a wrong-day pass holder before they
-        // click Register — registerSelf and beginEntryCheckout enforce both
-        // authoritatively; these only pick the UI.
-        const badgeAdmission = await badgeChildEventAdmission(
-          ctx,
-          tournament,
-          badge,
-        );
-        badgeGate = childEventBadgeGate(
-          owningConvention,
-          badge,
-          badgeAdmission.coversThisEvent,
-        );
-        if (
-          await conventionVisibleTo(
-            ctx,
-            owningConvention,
-            user?._id ?? null,
-            badge,
-          )
-        ) {
-          convention = {
-            name: owningConvention.name,
-            publicCode: owningConvention.publicCode,
-            myBadgeCompsThisEvent: badgeAdmission.compsThisEvent,
-          };
-        }
-      }
-    }
-
+export const openPersonalInvitation = mutation({
+  args: { reference: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ event: tournamentPageView, remainingMs: v.number() }),
+  ),
+  handler: async (ctx, { reference }) => {
+    const match = await resolvePersonal(ctx, reference);
+    if (!match) return null;
+    const access = await publicationForViewer(ctx, match.tournament, {
+      viewer: null,
+    });
     return {
-      tournament: publicTournamentView(tournament, publication.pairings),
-      publication,
-      organizationName: organization?.name ?? null,
-      registeredCount: tournament.confirmedRegistrationCount,
-      convention,
-      badgeGate,
+      event: await tournamentDetails(ctx, access),
+      remainingMs: match.invitation.expiresAt - Date.now(),
     };
   },
 });
+
+async function tournamentDetails(
+  ctx: QueryCtx,
+  access: Awaited<ReturnType<typeof publicationForViewer>>,
+) {
+  const { tournament, publication } = access;
+
+  const organization = await ctx.db.get(tournament.organizationId);
+
+  return {
+    tournament: publicTournamentView(tournament, publication.pairings),
+    publication,
+    organizationName: organization?.name ?? null,
+    registeredCount: tournament.confirmedRegistrationCount,
+    ...(await eventConventionDetails(ctx, tournament, access.viewer)),
+  };
+}
 
 // Unknown and inaccessible codes both close the managed route.
 export const getManagedTournament = query({
