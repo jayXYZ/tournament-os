@@ -37,6 +37,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -55,21 +56,36 @@ import { Standings, History, useDropReview } from "@/components/player/results";
 import { Deck } from "@/components/player/deck";
 
 export default function TournamentScreen() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+  const { code, invite, decklist } = useLocalSearchParams<{
+    code: string;
+    invite?: string;
+    decklist?: string;
+  }>();
   const { userId } = useAuth();
   return (
     <RetryBoundary key={userId}>
-      <EventScreen code={code} />
+      <EventScreen
+        code={code}
+        inviteCode={typeof invite === "string" ? invite : undefined}
+        decklist={typeof decklist === "string" ? decklist : undefined}
+      />
     </RetryBoundary>
   );
 }
 
 type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
-export function EventScreen({ code, ...focus }: Focus & { code: string }) {
+type EventLinks = { decklist?: string; inviteCode?: string };
+export function EventScreen({
+  code,
+  inviteCode,
+  decklist,
+  ...focus
+}: Focus & EventLinks & { code: string }) {
   // The shared access ladder needs the app's own auth signal; Convex
   // readiness alone cannot distinguish "signed out" from "token still
   // propagating" (see @paper-pairings/core player-access.ts).
-  const access = usePlayerTournamentAccess(code ?? "", useAppAuth());
+  const appAuth = useAppAuth();
+  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   // Update the header title once the event resolves. Done via setOptions
   // (not a <Stack.Screen> rendered inside the route) — rendering a navigator
@@ -96,6 +112,21 @@ export function EventScreen({ code, ...focus }: Focus & { code: string }) {
   }
 
   if (access.state === "notFound") {
+    // A private event and a missing event give the same answer until
+    // sign-in. Keep the route mounted so the original link can resolve.
+    if (decklist && !appAuth.user) {
+      return (
+        <SafeAreaView style={styles.container} edges={["bottom"]}>
+          <View style={styles.signedOut}>
+            <Text style={styles.signedOutTitle}>
+              Sign in to check this decklist
+            </Text>
+            <Text style={styles.muted}>This event may be private.</Text>
+            <SignInButton style={styles.signInButton} />
+          </View>
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={styles.container} edges={["bottom"]}>
         <View style={styles.content}>
@@ -107,6 +138,17 @@ export function EventScreen({ code, ...focus }: Focus & { code: string }) {
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
+    if (access.event.publication.decklists?.canView) {
+      return (
+        <JoinEventView
+          event={access.event}
+          signedIn={false}
+          registration={null}
+          inviteCode={inviteCode}
+          decklist={decklist}
+        />
+      );
+    }
     return (
       <SafeAreaView style={styles.container} edges={["bottom"]}>
         <View style={styles.signedOut}>
@@ -126,15 +168,15 @@ export function EventScreen({ code, ...focus }: Focus & { code: string }) {
     return <UnverifiedViewerShell />;
   }
 
-  // No confirmed seat: offer the join panel a /join link would, without an
-  // invite code (a private event only reaches this screen for viewers who
-  // hold a row). Once a registration takes a seat the ladder moves to
-  // `ready` and the match page replaces it.
+  // The join panel keeps any invite from a direct event link. A confirmed
+  // registration moves the access ladder to ready and opens Player View.
   if (access.state === "notRegistered") {
     return (
       <JoinEventView
         event={access.event}
         signedIn
+        inviteCode={inviteCode}
+        decklist={decklist}
         registration={access.registration}
       />
     );
@@ -144,6 +186,8 @@ export function EventScreen({ code, ...focus }: Focus & { code: string }) {
     <TournamentContent
       {...focus}
       key={access.registration._id}
+      decklist={decklist}
+      inviteCode={inviteCode}
       hasDeckRecord={!!access.registration.decklistRevision}
       registrationId={access.registration._id}
       event={access.event}
@@ -159,14 +203,17 @@ type Tab = "Match" | "Standings" | "History" | "Deck";
 function TournamentContent({
   round,
   expectedMatch,
+  decklist,
+  inviteCode,
   hasDeckRecord,
   event,
   registrationId,
-}: Focus & {
-  hasDeckRecord: boolean;
-  event: PlayerTournamentEvent;
-  registrationId: Id<"tournamentRegistrations">;
-}) {
+}: Focus &
+  EventLinks & {
+    hasDeckRecord: boolean;
+    event: PlayerTournamentEvent;
+    registrationId: Id<"tournamentRegistrations">;
+  }) {
   const tournamentId = event.tournament._id;
   // Query retries and tab changes may unmount the action surfaces. Keep
   // drafts and in-flight decisions until this registration is replaced.
@@ -263,6 +310,16 @@ function TournamentContent({
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       {tabBar}
+      {(event.publication.decklists?.canView || decklist) && (
+        <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
+          <PublicDecklists
+            canView={!!event.publication.decklists?.canView}
+            publicCode={event.tournament.publicCode}
+            inviteCode={inviteCode}
+            code={decklist}
+          />
+        </View>
+      )}
       {panels}
     </SafeAreaView>
   );
