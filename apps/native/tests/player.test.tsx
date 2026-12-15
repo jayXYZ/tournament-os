@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   connection: vi.fn(),
   announce: vi.fn(),
+  setOptions: vi.fn(),
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
   useLocalSearchParams: () => ({ code: "ABC123" }),
-  useNavigation: () => ({ setOptions: vi.fn() }),
+  useNavigation: () => ({ setOptions: mocks.setOptions }),
 }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -777,4 +778,56 @@ test("deck sharing follows the server and an account switch removes the player t
   expect(document.body.textContent).toContain("Join");
   expect(document.querySelector("[role=tab]")).toBeNull();
   expect(document.body.textContent).not.toContain("Decklists stay private");
+});
+
+test("in-app opt-out leaves reporting available and starts and reminders never replay pairing", async () => {
+  const alerts = {
+    inApp: { pairing: false, round: true, reminder: true, tournament: true },
+    clockStarted: false,
+    reminder: false,
+    quiet: null,
+    zone: "UTC",
+  };
+  const current = {
+    ...match,
+    alerts,
+    match: { ...match.match, _id: "different", tableNumber: 7 },
+  };
+  mocks.current.mockReturnValue(current);
+  render();
+  expect(mocks.announce).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Either player can report");
+  mocks.current.mockReturnValue({
+    ...current,
+    alerts: { ...alerts, clockStarted: true },
+  });
+  render();
+  render();
+  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(
+    "The round clock has started.",
+  );
+  mocks.current.mockReturnValue({
+    ...current,
+    alerts: { ...alerts, clockStarted: true, reminder: true },
+  });
+  render();
+  render();
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+  expect(mocks.announce).toHaveBeenLastCalledWith(
+    "Your match still needs a result.",
+  );
+});
+
+test("leaving the authorized event clears its private navigation title", () => {
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      tournament: { ...access.event.tournament, name: "Private event" },
+    },
+  });
+  render();
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Private event" });
+  act(() => root.render(null));
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
 });

@@ -1,0 +1,925 @@
+import { adjudicate } from "./adjudicationFixtures.runtime";
+import { slots } from "./model/delivery";
+import { MAX_TOURNAMENT_PLAYERS } from "./model/registrations";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import { defaults, quietAt } from "./model/push";
+import { message, send, receipt } from "./model/pushProvider";
+import { createConvexTest } from "./specHelpers.runtime";
+import {
+  organizerIdentity,
+  playerIdentity,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
+
+const push = api.push;
+const { rounds, timer } = api.tournaments;
+const jobs = internal.outbox;
+const device = {
+  installation: "12345678-abcd-4040-a111-123456789012",
+  permission: "allowed",
+  subject: "player-1",
+  token: "ExpoPushToken[controlA]",
+  platform: "ios",
+  environment: "development",
+  prefer: true,
+} as const;
+const second = {
+  ...device,
+  installation: "12345678-abcd-4040-a111-123456789013",
+  token: "ExpoPushToken[controlB]",
+};
+const all = { ...defaults.push, round: true, reminder: true };
+const settings = { ...defaults, enabled: true, push: all, inApp: all };
+const now = Date.parse("2026-05-08T14:59:00Z");
+const network = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "");
+  vi.stubEnv("PUSH_ENVIRONMENT", "");
+  network.mockReset();
+  vi.stubGlobal("fetch", network);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+async function fixture(autoPublishPairings = true, playerCount = 2) {
+  const t = createConvexTest(true);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Hidden event",
+    autoPublishPairings,
+    playerCount,
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const opponent = t.withIdentity(playerIdentity(2));
+  const event = { tournamentId };
+  const start = () => staff.mutation(rounds.startTournament, event);
+  const clock = () =>
+    staff.mutation(timer.startTimer, { ...event, durationMs: 60000 });
+  const schedule = (minutes: number | null) =>
+    staff.mutation(push.schedule, { ...event, minutes });
+  const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
+  const deliveries = () => t.run((ctx) => ctx.db.query("deliveries").take(100));
+  const devices = () => player.query(push.devices, {});
+  async function claim() {
+    const pages = await t.run((ctx) =>
+      ctx.db.query("outboxConsumers").take(24),
+    );
+    for (const page of pages) await t.mutation(jobs.fanOut, { id: page._id });
+    await t.mutation(jobs.pump, {});
+    const d = (await deliveries()).find((d) => d.state === "leased")!;
+    return { id: d._id, attempt: d.attempt };
+  }
+  const optIn = async () => {
+    await player.mutation(push.save, { settings });
+    await player.mutation(push.register, device);
+  };
+  return {
+    t,
+    staff,
+    player,
+    opponent,
+    tournamentId,
+    registrationIds,
+    event,
+    start,
+    clock,
+    schedule,
+    drain,
+    deliveries,
+    devices,
+    claim,
+    optIn,
+  };
+}
+
+test("permission recovery, reinstall, idempotent refresh and shared phone transfer never expose a token", async () => {
+  const { player, opponent, devices, t, optIn, start, claim, deliveries } =
+    await fixture();
+  expect((await player.query(push.settings, {}))?.settings.enabled).toBe(false);
+  await player.mutation(push.register, {
+    ...device,
+    permission: "denied",
+    token: undefined,
+  });
+  expect(await devices()).toMatchObject([{ available: false }]);
+  await optIn();
+  await player.mutation(push.register, device);
+  expect(await devices()).toHaveLength(1);
+  expect(JSON.stringify(await devices())).not.toContain(device.token);
+  await player.mutation(push.register, {
+    ...device,
+    installation: second.installation,
+  });
+  expect(await devices()).toHaveLength(1);
+  await start();
+  const lease = await claim();
+  await opponent.mutation(push.register, { ...device, subject: "player-2" });
+  expect(await devices()).toEqual([]);
+  expect(await t.mutation(jobs.begin, lease)).toBeNull();
+  expect(await deliveries()).toMatchObject([
+    { state: "suppressed", suppression: "destination" },
+  ]);
+  await expect(opponent.mutation(push.register, device)).rejects.toThrow(
+    "Account changed",
+  );
+  await t.mutation(push.detach, { installation: device.installation });
+  expect(await opponent.query(push.devices, {})).toEqual([]);
+});
+
+test("one preferred phone, rotation, stale receipts and account-bound taps through rewind", async () => {
+  const {
+    t,
+    staff,
+    player,
+    opponent,
+    devices,
+    optIn,
+    start,
+    claim,
+    deliveries,
+    event,
+  } = await fixture();
+  await optIn();
+  await player.mutation(push.register, second);
+  const [b, a] = await devices();
+  expect(b.preferred).toBe(true);
+  await start();
+  const lease = await claim();
+  await player.mutation(push.prefer, { id: a.id });
+  const request = await t.mutation(jobs.begin, lease);
+  expect(request?.preview?.body).toBe(
+    "Tournament started. Your pairing is ready.",
+  );
+  expect(request?.token).toBeUndefined();
+  expect((await deliveries())[0].installationId).toBe(a.id);
+  await t.mutation(jobs.finish, { ...lease, response: "accepted" });
+  await player.mutation(push.register, {
+    ...device,
+    token: "ExpoPushToken[controlC]",
+    prefer: false,
+  });
+  await t.mutation(jobs.receipt, {
+    ...lease,
+    confirmation: "undeliverable",
+    invalid: true,
+  });
+  expect((await devices()).find((d) => d.id === a.id)?.available).toBe(true);
+  expect(await t.mutation(jobs.retry, { id: lease.id })).toBe(false);
+  const target = { reference: request!.preview!.reference };
+  expect(await t.query(push.resolve, target)).toBeNull();
+  expect(await opponent.query(push.resolve, target)).toBeNull();
+  expect(await player.query(push.resolve, target)).toMatchObject({
+    kind: "match",
+  });
+  await staff.mutation(rounds.rewindLatestRound, event);
+  await start();
+  expect(await player.query(push.resolve, target)).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
+
+test("held start, release and first timer are distinct and defaults narrow per event", async () => {
+  const {
+    t,
+    player,
+    opponent,
+    staff,
+    tournamentId,
+    start,
+    clock,
+    drain,
+    deliveries,
+    event,
+    optIn,
+  } = await fixture(false);
+  await optIn();
+  await player.mutation(push.save, {
+    settings: { ...settings, detailed: true },
+  });
+  const roundId = await start();
+  await drain();
+  expect(await deliveries()).toMatchObject([
+    { notice: "tournament", state: "accepted" },
+  ]);
+  const reference = (await deliveries())[0].reference;
+  expect(await player.query(push.resolve, { reference })).toMatchObject({
+    kind: "tournament",
+  });
+  await staff.mutation(rounds.publishPairings, { roundId });
+  const [page] = await t.run((ctx) =>
+    ctx.db.query("outboxConsumers").order("desc").take(1),
+  );
+  await t.mutation(jobs.fanOut, { id: page._id });
+  await t.mutation(jobs.pump, {});
+  const d = (await deliveries())[1];
+  const lease = { id: d._id, attempt: d.attempt };
+  const next = await t.mutation(jobs.begin, lease);
+  expect(next?.preview?.body).toMatch(/^Table 1 · Player$/);
+  expect(JSON.stringify(next?.preview)).not.toMatch(/Hidden|@|controlA/);
+  await t.mutation(jobs.finish, { ...lease, response: "accepted" });
+  await clock();
+  await drain();
+  await staff.mutation(timer.pauseTimer, event);
+  await staff.mutation(timer.resumeTimer, event);
+  await clock();
+  await drain();
+  expect((await deliveries()).map((d) => d.notice)).toEqual([
+    "tournament",
+    "pairing",
+    "round",
+  ]);
+  const args = { ownerId: tournamentId };
+  await player.mutation(push.override, {
+    ...args,
+    channels: { push: { ...all, round: false }, inApp: all },
+  });
+  expect((await player.query(push.settings, args))?.effective.push.round).toBe(
+    false,
+  );
+  expect((await opponent.query(push.settings, args))?.limits).toBeUndefined();
+  await player.mutation(push.save, {
+    settings: { ...settings, enabled: false },
+  });
+  expect(
+    (await player.query(push.settings, args))?.effective.push.pairing,
+  ).toBe(false);
+  await player.mutation(push.override, { ...args, channels: null });
+  expect((await player.query(push.settings, args))?.limits).toBeUndefined();
+});
+
+test("quiet hours include both DST folds and skip the spring gap, with a fresh check at dispatch", async () => {
+  const quiet = {
+    ...settings,
+    zone: "America/New_York",
+    quiet: { from: "22:30", to: "02:30" },
+  };
+  for (const hour of ["05", "06"])
+    expect(quietAt(quiet, Date.parse(`2026-11-01T${hour}:30:00Z`))).toBe(true);
+  expect(quietAt(quiet, Date.parse("2026-03-08T07:00:00Z"))).toBe(false);
+  const { player, t, optIn, start, claim } = await fixture();
+  await expect(
+    player.mutation(push.save, { settings: { ...settings, zone: "invalid" } }),
+  ).rejects.toThrow("IANA");
+  await optIn();
+  await start();
+  const lease = await claim();
+  await player.mutation(push.save, {
+    settings: { ...settings, quiet: { from: "14:59", to: "16:00" } },
+  });
+  expect(await t.mutation(jobs.begin, lease)).toBeNull();
+});
+
+async function timed() {
+  const f = await fixture();
+  await f.optIn();
+  await f.opponent.mutation(push.save, { settings });
+  await f.opponent.mutation(push.register, { ...second, subject: "player-2" });
+  await f.schedule(2);
+  const roundId = await f.start();
+  await f.drain();
+  const matchId = (await f.deliveries())[0].matchId!;
+  await f.clock();
+  const check = () => f.t.mutation(jobs.checkDeadline, { matchId });
+  const reminders = async () =>
+    (await f.deliveries()).filter((d) => d.notice === "reminder");
+  return { ...f, roundId, matchId, check, reminders };
+}
+test("15:00 + five minutes + two minutes, pause, reopen and single delivery after restart", async () => {
+  const {
+    t,
+    staff,
+    event,
+    player,
+    matchId,
+    roundId,
+    check,
+    reminders,
+    drain,
+    clock,
+  } = await timed();
+  await staff.mutation(timer.setMatchTimeExtension, { matchId, minutes: 5 });
+  vi.setSystemTime(now + 480000 - 1);
+  await check();
+  expect(await reminders()).toEqual([]);
+  await staff.mutation(timer.pauseTimer, event);
+  vi.setSystemTime(now + 480000);
+  await check();
+  expect(await reminders()).toEqual([]);
+  await staff.mutation(timer.resumeTimer, event);
+  await staff.mutation(rounds.setTableEmpty, {
+    roundId,
+    matchId,
+    empty: true,
+    expectedRevision: 0,
+  });
+  vi.advanceTimersByTime(1);
+  await check();
+  expect(await reminders()).toEqual([]);
+  await staff.mutation(rounds.setTableEmpty, {
+    roundId,
+    matchId,
+    empty: false,
+    expectedRevision: 1,
+  });
+  await check();
+  expect(await reminders()).toHaveLength(2);
+  expect(
+    await player.query(api.tournaments.player.getMyCurrentMatch, event),
+  ).toMatchObject({ alerts: { reminder: true } });
+  await t.mutation(jobs.pump, {});
+  for (const d of await reminders())
+    await t.action(jobs.dispatch, { id: d._id, attempt: d.attempt });
+  expect(await reminders()).toMatchObject([
+    { state: "accepted" },
+    { state: "accepted" },
+  ]);
+  const reference = (await reminders())[0].reference;
+  const d = (await reminders())[0];
+  const viewer =
+    d.registrationId ===
+    (await player.query(api.tournaments.player.getMyCurrentMatch, event))
+      .myRegistrationId
+      ? player
+      : t.withIdentity(playerIdentity(2));
+  expect(await viewer.query(push.resolve, { reference })).toMatchObject({
+    kind: "report",
+    matchId,
+  });
+  await clock();
+  await drain();
+  expect(await reminders()).toMatchObject([{ handoffs: 1 }, { handoffs: 1 }]);
+});
+
+test("opponent report beats a retry, while opting out leaves the scoreboard intact", async () => {
+  const { t, player, opponent, matchId, check, reminders, event } =
+    await timed();
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const [a, b] = await reminders();
+  const lease = { id: a._id, attempt: a.attempt };
+  expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+  await t.mutation(jobs.finish, { ...lease, response: "temporary" });
+  await opponent.mutation(api.tournaments.player.reportMyMatchResult, {
+    matchId,
+    myGameWins: 2,
+    opponentGameWins: 1,
+  });
+  await t.action(jobs.dispatch, { id: b._id, attempt: b.attempt });
+  vi.setSystemTime(now + 190000);
+  await t.mutation(jobs.pump, {});
+  await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
+  expect(await reminders()).toMatchObject([
+    { state: "suppressed" },
+    { state: "suppressed" },
+  ]);
+  expect(
+    await player.query(api.tournaments.player.getMyCurrentMatch, event),
+  ).toMatchObject({ kind: "match", match: { matchStatus: "completed" } });
+});
+
+test("overtime extension, removal, schedule replacement, role checks and opt-out fence stale jobs", async () => {
+  const { t, player, staff, matchId, check, reminders, schedule, event } =
+    await timed();
+  await expect(
+    player.mutation(push.schedule, { ...event, minutes: 0 }),
+  ).rejects.toThrow();
+  for (const value of [-1, 0.5, Infinity])
+    await expect(schedule(value)).rejects.toThrow();
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const old = await reminders();
+  await staff.mutation(timer.setMatchTimeExtension, { matchId, minutes: 5 });
+  for (const d of old)
+    expect(
+      await t.mutation(jobs.begin, { id: d._id, attempt: d.attempt }),
+    ).toBeNull();
+  vi.setSystemTime(now + 480000);
+  await check();
+  expect((await reminders()).map((d) => d.state)).toEqual([
+    "suppressed",
+    "suppressed",
+  ]);
+  await staff.mutation(timer.clearMatchTimeExtension, { matchId });
+  await schedule(0);
+  await player.mutation(push.save, {
+    settings: { ...settings, enabled: false },
+  });
+  await check();
+  await t.mutation(jobs.pump, {});
+  const pending = (await reminders()).filter((d) => d.state === "leased");
+  expect(pending).toHaveLength(1);
+  await schedule(null);
+  expect(
+    await t.mutation(jobs.begin, {
+      id: pending[0]._id,
+      attempt: pending[0].attempt,
+    }),
+  ).toBeNull();
+});
+
+test("Expo tickets, ambiguous responses, provider delays and permanent token failures use safe fields", async () => {
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+  const alert = {
+    body: "Your pairing is ready.",
+    reference: crypto.randomUUID(),
+    expiresAt: now + 60000,
+  };
+  expect(message(device.token, alert).data).toEqual({
+    reference: alert.reference,
+  });
+  const sendOnce = () => send(device.token, alert);
+  network.mockResolvedValueOnce(
+    Response.json({ data: [{ status: "ok", id: "ticket" }] }),
+  );
+  expect(await sendOnce()).toEqual({
+    response: "accepted",
+    providerRef: "ticket",
+  });
+  network.mockResolvedValueOnce(
+    Response.json({
+      data: {
+        ticket: { status: "error", details: { error: "DeviceNotRegistered" } },
+      },
+    }),
+  );
+  expect(await receipt("ticket")).toEqual({
+    confirmation: "undeliverable",
+    invalid: true,
+  });
+  network.mockResolvedValueOnce(
+    new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
+  );
+  expect(await sendOnce()).toEqual({
+    response: "temporary",
+    retryAfterMs: 30000,
+  });
+  network.mockRejectedValueOnce(new Error(device.token));
+  expect(await sendOnce()).toEqual({ response: "uncertain" });
+  network.mockResolvedValueOnce(new Response(null, { status: 500 }));
+  expect(await sendOnce()).toEqual({ response: "uncertain" });
+});
+
+test("provider simulation at capacity with eight workers and 100ms ticket latency", async () => {
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+  let concurrent = 0,
+    peak = 0,
+    accepted = 0;
+  network.mockImplementation(async () => {
+    peak = Math.max(peak, ++concurrent);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    concurrent--;
+    return Response.json({ data: [{ status: "ok", id: "receipt" }] });
+  });
+  const workers = Array.from({ length: slots }, async (_, i) => {
+    for (let n = i; n < MAX_TOURNAMENT_PLAYERS; n += slots) {
+      const result = await send(device.token, {
+        body: "Your pairing is ready.",
+        reference: String(n),
+        expiresAt: now + 60000,
+      });
+      if (result.response === "accepted") accepted++;
+    }
+  });
+  await vi.runAllTimersAsync();
+  await Promise.all(workers);
+  expect({ accepted, peak, elapsed: Date.now() - now }).toEqual({
+    accepted: 2048,
+    peak: 8,
+    elapsed: 25600,
+  });
+});
+
+test("dispatch integrates an Expo ticket, invalid receipt and fallback on the next notice only", async () => {
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+  vi.stubEnv("PUSH_ENVIRONMENT", "development");
+  const { player, devices, optIn, start, drain, deliveries, clock } =
+    await fixture();
+  await optIn();
+  await player.mutation(push.register, second);
+  network
+    .mockResolvedValueOnce(
+      Response.json({ data: [{ status: "ok", id: "ref" }] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        data: {
+          ref: { status: "error", details: { error: "DeviceNotRegistered" } },
+        },
+      }),
+    );
+  await start();
+  await drain();
+  expect(await deliveries()).toMatchObject([
+    { state: "accepted", confirmation: "undeliverable", handoffs: 1 },
+  ]);
+  expect(network).toHaveBeenCalledTimes(2);
+  expect((await devices()).map((d) => d.available)).toEqual([false, true]);
+  network.mockRejectedValueOnce(new Error("uncertain"));
+  await clock();
+  await drain();
+  expect((await deliveries())[1]).toMatchObject({
+    state: "parked",
+    handoffs: 1,
+  });
+  expect(network).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(String(network.mock.calls[2][1]?.body))[0].to).toEqual(
+    device.token,
+  );
+});
+
+test("a bye has no invented table, completion opens only that released history row", async () => {
+  const { t, registrationIds, staff, start, claim, deliveries } = await fixture(
+    true,
+    3,
+  );
+  for (let i = 1; i <= 3; i++) {
+    const user = t.withIdentity(playerIdentity(i));
+    await user.mutation(push.save, { settings });
+    await user.mutation(push.register, {
+      ...device,
+      subject: playerIdentity(i).subject,
+      installation: crypto.randomUUID(),
+      token: `ExpoPushToken[control${i}]`,
+    });
+  }
+  const roundId = await start();
+  await claim();
+  const rows = await staff.query(rounds.listRoundPairings, { roundId });
+  const bye = rows.find((r) => r.players.length === 1)!;
+  const d = (await deliveries()).find((d) => d.matchId === bye.match._id)!;
+  const lease = { id: d._id, attempt: d.attempt };
+  const next = await t.mutation(jobs.begin, lease);
+  expect(next?.preview?.body).toEqual("Tournament started. You have a bye.");
+  const owner = t.withIdentity(
+    playerIdentity(registrationIds.indexOf(d.registrationId) + 1),
+  );
+  await t.mutation(jobs.finish, { ...lease, response: "accepted" });
+  expect(
+    await owner.query(push.resolve, { reference: d.reference }),
+  ).toMatchObject({ kind: "history", round: 1 });
+});
+
+test.each(["award", "empty", "cancel", "rewind", "staff score", "drop"])(
+  "%s beats an outstanding reminder and a retry",
+  async (change) => {
+    const {
+      t,
+      staff,
+      matchId,
+      roundId,
+      check,
+      reminders,
+      event,
+      registrationIds,
+    } = await timed();
+    vi.setSystemTime(now + 180000);
+    await check();
+    await t.mutation(jobs.pump, {});
+    const [a, b] = await reminders();
+    const lease = { id: a._id, attempt: a.attempt };
+    expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    await t.mutation(jobs.finish, { ...lease, response: "temporary" });
+    const registrationId = registrationIds[0];
+    switch (change) {
+      case "award":
+        await adjudicate(staff, { kind: "forfeit", matchId, registrationId });
+        break;
+      case "empty":
+        await staff.mutation(rounds.setTableEmpty, {
+          matchId,
+          roundId,
+          empty: true,
+          expectedRevision: 0,
+        });
+        break;
+      case "cancel":
+        await staff.mutation(api.tournaments.lifecycle.cancelTournament, event);
+        break;
+      case "rewind":
+        await staff.mutation(rounds.rewindLatestRound, event);
+        break;
+      case "drop":
+        await staff.mutation(api.tournaments.registrations.dropRegistration, {
+          registrationId,
+        });
+        break;
+      case "staff score": {
+        const score = {
+          matchId,
+          playerOneRegistrationId: registrationId,
+          playerTwoRegistrationId: registrationIds[1],
+          playerOneGameWins: 2,
+          playerTwoGameWins: 0,
+        };
+        await staff.mutation(rounds.recordMatchResult, score);
+        await staff.mutation(rounds.recordMatchResult, {
+          ...score,
+          playerTwoGameWins: 1,
+          note: "Correction",
+        });
+      }
+    }
+    await t.action(jobs.dispatch, { id: b._id, attempt: b.attempt });
+    vi.setSystemTime(now + 190000);
+    await t.mutation(jobs.pump, {});
+    await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
+    expect(await reminders()).toMatchObject([
+      { state: "suppressed" },
+      { state: "suppressed" },
+    ]);
+  },
+);
+
+test("rescheduling during a handoff preserves one retry and the other seat’s first in-app reminder", async () => {
+  const {
+    t,
+    staff,
+    matchId,
+    player,
+    opponent,
+    event,
+    check,
+    reminders,
+    schedule,
+  } = await timed();
+  await opponent.mutation(push.save, {
+    settings: { ...settings, inApp: { ...all, reminder: false } },
+  });
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const [a, b] = await reminders();
+  for (const d of [a, b])
+    expect(
+      await t.mutation(jobs.begin, { id: d._id, attempt: d.attempt }),
+    ).toBeTruthy();
+  const view = api.tournaments.player.getMyCurrentMatch;
+  expect((await player.query(view, event)).alerts?.reminder).toBe(true);
+  expect((await opponent.query(view, event)).alerts?.reminder).toBe(false);
+  await opponent.mutation(push.save, { settings });
+  await schedule(1);
+  await check();
+  expect((await player.query(view, event)).alerts?.reminder).toBe(false);
+  expect((await opponent.query(view, event)).alerts?.reminder).toBe(true);
+  await t.mutation(jobs.finish, {
+    id: a._id,
+    attempt: a.attempt,
+    response: "temporary",
+  });
+  await t.mutation(jobs.finish, {
+    id: b._id,
+    attempt: b.attempt,
+    response: "accepted",
+  });
+  vi.setSystemTime(now + 190000);
+  await t.mutation(jobs.pump, {});
+  await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
+  expect(await reminders()).toMatchObject([
+    { handoffs: 2, state: "accepted" },
+    { handoffs: 1, state: "accepted" },
+  ]);
+  expect(
+    (await staff.query(rounds.listRoundPairings, { roundId: a.roundId }))[0]
+      .match._id,
+  ).toBe(matchId);
+});
+
+test("a child delivery resolves the authorized convention from the reference alone", async () => {
+  const { t, player, staff, tournamentId, start, claim, optIn } =
+    await fixture();
+  const tournament = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const conventionId = await staff.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId: tournament.organizationId,
+      name: "Convention",
+      startDate: now,
+      endDate: now + 86400000,
+      playerCapacity: 50,
+    },
+  );
+  await staff.mutation(api.conventions.lifecycle.publishConvention, {
+    conventionId,
+  });
+  await staff.mutation(api.conventions.events.attachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  await optIn();
+  await start();
+  const lease = await claim();
+  const request = await t.mutation(jobs.begin, lease);
+  const payload = message(device.token, request!.preview!);
+  expect(JSON.stringify(payload)).not.toContain("Convention");
+  expect(await player.query(push.resolve, payload.data)).toMatchObject({
+    kind: "match",
+    convention: { kind: "convention" },
+  });
+});
+
+test("clock observation precedes first-time settings opt-in", async () => {
+  const { player, event, start, clock } = await fixture();
+  await start();
+  await clock();
+  const view = api.tournaments.player.getMyCurrentMatch;
+  expect((await player.query(view, event)).alerts).toMatchObject({
+    clockStarted: true,
+    inApp: { round: false },
+  });
+  await player.mutation(push.save, { settings });
+  expect((await player.query(view, event)).alerts).toMatchObject({
+    clockStarted: true,
+    inApp: { round: true },
+  });
+});
+
+test("late accepted tickets recover the receipt without resending, and device choice respects the environment", async () => {
+  vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+  vi.stubEnv("PUSH_ENVIRONMENT", "development");
+  const { t, player, devices, optIn, start, claim, deliveries } =
+    await fixture();
+  await optIn();
+  await player.mutation(push.register, {
+    ...second,
+    environment: "production",
+  });
+  const [other, preferred] = await devices();
+  expect(other.available).toBe(false);
+  expect(preferred.preferred).toBe(true);
+  await expect(player.mutation(push.prefer, { id: other.id })).rejects.toThrow(
+    "unavailable",
+  );
+  await start();
+  const lease = await claim();
+  const next = await t.mutation(jobs.begin, lease);
+  expect(message(device.token, next!.preview!).priority).toBe("high");
+  vi.setSystemTime(now + 16000);
+  await t.mutation(jobs.sweep, {});
+  expect((await deliveries())[0].state).toBe("parked");
+  await t.mutation(jobs.finish, {
+    ...lease,
+    response: "accepted",
+    providerRef: "late-ticket",
+  });
+  expect(await t.query(jobs.pendingReceipt, lease)).toBe("late-ticket");
+  expect(await t.mutation(jobs.retry, { id: lease.id })).toBe(false);
+});
+
+test("transferring a token at the device cap keeps the remaining phones", async () => {
+  const { player, devices, optIn } = await fixture();
+  await optIn();
+  for (let i = 0; i < 11; i++)
+    await player.mutation(push.register, {
+      ...device,
+      installation: crypto.randomUUID(),
+      token: `ExpoPushToken[capacity${i}]`,
+    });
+  await player.mutation(push.register, {
+    ...device,
+    installation: crypto.randomUUID(),
+  });
+  expect(await devices()).toHaveLength(12);
+});
+
+test.each([true, false])(
+  "first release records the category actually handed off when push pairing is %s",
+  async (pairing) => {
+    const { player, t, optIn, start, claim } = await fixture();
+    await optIn();
+    await start();
+    const lease = await claim();
+    await player.mutation(push.save, {
+      settings: {
+        ...settings,
+        push: { ...all, pairing, tournament: !pairing },
+      },
+    });
+    const request = await t.mutation(jobs.begin, lease);
+    expect(request?.preview?.body).toBe(
+      pairing ? "Your pairing is ready." : "Tournament started.",
+    );
+    const reference = request!.preview!.reference;
+    await player.mutation(push.save, { settings });
+    expect(await player.query(push.resolve, { reference })).toMatchObject({
+      foreground: { notice: pairing ? "pairing" : "tournament" },
+    });
+  },
+);
+
+test("publishing held pairings before fanout preserves a start-only subscription", async () => {
+  const { t, staff, player, optIn, start, claim, deliveries } =
+    await fixture(false);
+  await optIn();
+  await player.mutation(push.save, {
+    settings: { ...settings, push: { ...all, pairing: false } },
+  });
+  const roundId = await start();
+  await staff.mutation(rounds.publishPairings, { roundId });
+  const lease = await claim();
+  expect((await t.mutation(jobs.begin, lease))?.preview?.body).toBe(
+    "Tournament started.",
+  );
+  expect(await deliveries()).toMatchObject([{ notice: "tournament" }]);
+});
+
+test("a later deadline can absorb Retry-After but cannot revive a permanent refusal", async () => {
+  const { t, check, reminders, schedule } = await timed();
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const [a, b] = await reminders();
+  for (const d of [a, b]) {
+    const lease = { id: d._id, attempt: d.attempt };
+    expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    await t.mutation(jobs.finish, {
+      ...lease,
+      response: d === a ? "temporary" : "permanent",
+      retryAfterMs: 90000,
+    });
+  }
+  expect(await reminders()).toMatchObject([
+    { state: "failed" },
+    { state: "failed" },
+  ]);
+  await schedule(3);
+  vi.setSystemTime(now + 240000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  expect(await reminders()).toMatchObject([
+    { state: "ready", dueAt: now + 270000 },
+    { state: "failed" },
+  ]);
+  vi.setSystemTime(now + 270000);
+  await t.mutation(jobs.pump, {});
+  await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
+  expect(await reminders()).toMatchObject([
+    { state: "accepted", handoffs: 2 },
+    { state: "failed", handoffs: 1 },
+  ]);
+});
+
+test("an expired retry can use its last handoff on a new deadline while an uncertain send stays parked", async () => {
+  const { t, staff, matchId, check, reminders } = await timed();
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const [a, b] = await reminders();
+  for (const d of [a, b]) {
+    const lease = { id: d._id, attempt: d.attempt };
+    expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    await t.mutation(jobs.finish, {
+      ...lease,
+      response: d === a ? "temporary" : "uncertain",
+      retryAfterMs: 59000,
+    });
+  }
+  await staff.mutation(timer.setMatchTimeExtension, { matchId, minutes: 5 });
+  vi.setSystemTime(now + 241000);
+  await t.mutation(jobs.pump, {});
+  expect(await reminders()).toMatchObject([
+    { state: "suppressed", suppression: "expired", handoffs: 1 },
+    { state: "parked", handoffs: 1 },
+  ]);
+  // A five-minute grant in overtime starts at the grant, then add the offset.
+  vi.setSystemTime(now + 180000 + 300000 + 120000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  await t.action(jobs.dispatch, { id: a._id, attempt: a.attempt + 1 });
+  expect(await reminders()).toMatchObject([
+    { state: "accepted", handoffs: 2 },
+    { state: "parked", handoffs: 1 },
+  ]);
+});
+
+test("a denied operator retry during a pause preserves a permanent refusal through resume", async () => {
+  const { t, staff, event, check, reminders } = await timed();
+  vi.setSystemTime(now + 180000);
+  await check();
+  await t.mutation(jobs.pump, {});
+  const [a, b] = await reminders();
+  for (const d of [a, b]) {
+    const lease = { id: d._id, attempt: d.attempt };
+    expect(await t.mutation(jobs.begin, lease)).toBeTruthy();
+    await t.mutation(jobs.finish, {
+      ...lease,
+      response: d === a ? "permanent" : "accepted",
+    });
+  }
+  await staff.mutation(timer.pauseTimer, event);
+  expect(await t.mutation(jobs.retry, { id: a._id })).toBe(false);
+  vi.setSystemTime(now + 182000);
+  await staff.mutation(timer.resumeTimer, event);
+  await check();
+  await t.mutation(jobs.pump, {});
+  expect(await reminders()).toMatchObject([
+    { state: "failed", handoffs: 1, attempt: 1 },
+    { state: "accepted", handoffs: 1, attempt: 1 },
+  ]);
+});

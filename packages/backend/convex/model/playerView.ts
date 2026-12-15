@@ -1,3 +1,4 @@
+import { categories, preferences } from "../pushValues";
 import { v, type Infer } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
@@ -30,6 +31,15 @@ import {
 } from "../validators";
 
 const player = v.object({
+  alerts: v.optional(
+    v.object({
+      inApp: categories,
+      quiet: preferences.fields.quiet,
+      zone: v.string(),
+      clockStarted: v.boolean(),
+      reminder: v.boolean(),
+    }),
+  ),
   tournament: v.object({
     name: v.string(),
     lifecycle: tournamentLifecycleValidator,

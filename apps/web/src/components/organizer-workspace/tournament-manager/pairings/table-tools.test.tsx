@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { OverviewLedger } from '../overview-ledger'
 import { PairingsTable } from './pairings-table'
-import { TableClock } from './table-details'
+import { ReminderOffset, TableClock, TableDetails } from './table-details'
 import { TableStatusDialog } from './table-status-dialog'
 import type { ReactNode } from 'react'
 import type { RoundTimerState } from '@paper-pairings/shared/timer-utils'
@@ -261,4 +261,46 @@ test('an open form never flips its action or submits a stale revision', async ()
     note: 'Resumed',
   })
   expect(close).toHaveBeenCalledOnce()
+})
+
+test('reminder preview follows the adjusted live clock only', async () => {
+  const row = pairing(1)
+  const endsAt = new Date(2030, 1, 1, 15, 0).getTime()
+  const timer = {
+    roundId,
+    startedAt: 0,
+    kind: 'running' as const,
+    durationMs: 60000,
+    endsAt,
+  }
+  const local = (minutes: number) =>
+    new Intl.DateTimeFormat(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(endsAt + minutes * 60000)
+  const show = () =>
+    act(() =>
+      root.render(
+        <ReminderOffset value={2}>
+          <TableClock value={timer}>
+            <TableDetails match={row.match} />
+          </TableClock>
+        </ReminderOffset>,
+      ),
+    )
+  await show()
+  expect(container.textContent).toContain('Reminder · ' + local(2))
+  row.match.timeExtension = {
+    extensionMs: 300000,
+    overtimeCreditMs: 0,
+    setAt: 1,
+    setByUserId: 'staff' as NonNullable<
+      PairingRow['match']['timeExtension']
+    >['setByUserId'],
+  }
+  await show()
+  expect(container.textContent).toContain('Reminder · ' + local(7))
+  row.match.tableEmpty = true
+  await show()
+  expect(container.textContent).not.toContain('Reminder')
 })

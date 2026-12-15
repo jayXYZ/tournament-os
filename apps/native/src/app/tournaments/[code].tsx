@@ -1,3 +1,4 @@
+import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
@@ -15,7 +16,12 @@ import type {
   CurrentMatchDescription,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
+import {
+  router,
+  useLocalSearchParams,
+  useNavigation,
+  useIsFocused,
+} from "expo-router";
 import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
@@ -49,16 +55,17 @@ import { Standings, History, useDropReview } from "@/components/player/results";
 import { Deck } from "@/components/player/deck";
 
 export default function TournamentScreen() {
+  const { code } = useLocalSearchParams<{ code: string }>();
   const { userId } = useAuth();
   return (
     <RetryBoundary key={userId}>
-      <EventScreen />
+      <EventScreen code={code} />
     </RetryBoundary>
   );
 }
 
-function EventScreen() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
+export function EventScreen({ code, ...focus }: Focus & { code: string }) {
   // The shared access ladder needs the app's own auth signal; Convex
   // readiness alone cannot distinguish "signed out" from "token still
   // propagating" (see @paper-pairings/core player-access.ts).
@@ -75,6 +82,7 @@ function EventScreen() {
       : access.event.tournament.name;
   useEffect(() => {
     navigation.setOptions({ title: tournamentName ?? "Tournament" });
+    return () => navigation.setOptions({ title: "Tournament" });
   }, [navigation, tournamentName]);
 
   if (access.state === "loading") {
@@ -134,6 +142,7 @@ function EventScreen() {
 
   return (
     <TournamentContent
+      {...focus}
       key={access.registration._id}
       hasDeckRecord={!!access.registration.decklistRevision}
       registrationId={access.registration._id}
@@ -148,10 +157,12 @@ function EventScreen() {
 type Tab = "Match" | "Standings" | "History" | "Deck";
 
 function TournamentContent({
+  round,
+  expectedMatch,
   hasDeckRecord,
   event,
   registrationId,
-}: {
+}: Focus & {
   hasDeckRecord: boolean;
   event: PlayerTournamentEvent;
   registrationId: Id<"tournamentRegistrations">;
@@ -161,7 +172,9 @@ function TournamentContent({
   // drafts and in-flight decisions until this registration is replaced.
   const entry = useScoreEntry();
   const dropReview = useDropReview();
-  const [tab, setTab] = useState<Tab>("Match");
+  const [tab, setTab] = useState<Tab>(
+    round !== undefined ? "History" : "Match",
+  );
   const [visitedDeck, setVisitedDeck] = useState(false);
   const { fontScale, width } = useWindowDimensions();
   const collects = event.tournament.decklistRequired;
@@ -210,6 +223,8 @@ function TournamentContent({
     <View style={ui.fill}>
       <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
         <Play
+          round={round}
+          expectedMatch={expectedMatch}
           entry={entry}
           dropReview={dropReview}
           event={event}
@@ -274,7 +289,11 @@ function PairingAlert({
     );
     return () => subscription.remove();
   }, []);
-  const { alert, setFocused, setHovered } = usePairingAlert(
+  useEffect(() => {
+    if (current && connected && focused && active)
+      return observePlayerView(current);
+  }, [current, connected, focused, active]);
+  const { alert, setFocused, setHovered, dismiss } = usePairingAlert(
     current,
     connected && focused && active,
     tab === "Match",
@@ -289,7 +308,10 @@ function PairingAlert({
       <Pressable
         accessibilityRole="button"
         style={ui.button}
-        onPress={open}
+        onPress={() => {
+          dismiss();
+          open();
+        }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onHoverIn={() => setHovered(true)}
@@ -302,13 +324,15 @@ function PairingAlert({
 }
 
 function Play({
+  round,
+  expectedMatch,
   open,
   entry,
   dropReview,
   event,
   registrationId,
   tab,
-}: {
+}: Focus & {
   event: PlayerTournamentEvent;
   registrationId: Id<"tournamentRegistrations">;
   tab: Tab;
@@ -349,6 +373,11 @@ function Play({
     }
   }, [current, score, setScore, review, setReview]);
   if (view && view.myRegistrationId !== registrationId) return null;
+  if (
+    expectedMatch &&
+    (!view || view.kind !== "match" || view.match._id !== expectedMatch)
+  )
+    return <Text style={ui.muted}>Checking this pairing…</Text>;
   return (
     <>
       <PairingAlert
@@ -391,11 +420,24 @@ function Play({
                 onReported={() => show("Result reported.")}
               />
             )}
+            <Pressable
+              accessibilityRole="button"
+              style={ui.button}
+              onPress={() =>
+                router.push({
+                  pathname: "/notifications",
+                  params: { code: event.tournament.publicCode },
+                })
+              }
+            >
+              <Text style={ui.buttonText}>Notifications</Text>
+            </Pressable>
           </ScrollView>
           <Toast toast={toast} onDismiss={dismiss} />
         </View>
         {tab === "History" && (
           <History
+            round={round}
             reporting={!!score?.busy}
             dropReview={dropReview}
             tournamentId={tournamentId}

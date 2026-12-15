@@ -92,11 +92,13 @@ export function Standings({ tournamentId }: EventProps) {
 }
 
 export function History({
+  round,
   reporting,
   tournamentId,
   current,
   dropReview,
 }: EventProps & {
+  round?: number;
   reporting: boolean;
   current: MyCurrentMatch | undefined;
   dropReview: ReturnType<typeof useDropReview>;
@@ -107,7 +109,7 @@ export function History({
         Match history
       </Text>
       <RetryBoundary>
-        <MatchLog tournamentId={tournamentId} />
+        <MatchLog tournamentId={tournamentId} round={round} />
       </RetryBoundary>
       {current?.myRegistrationStatus === "dropped" && (
         <Text style={ui.muted}>
@@ -139,7 +141,7 @@ export function History({
   );
 }
 
-function MatchLog({ tournamentId }: EventProps) {
+function MatchLog({ tournamentId, round }: EventProps & { round?: number }) {
   const history = useMyMatchHistory(tournamentId);
   if (!history?.length)
     return (
@@ -149,7 +151,14 @@ function MatchLog({ tournamentId }: EventProps) {
           : "No released matches yet."}
       </Text>
     );
-  return history.map((entry) => {
+  const ordered =
+    round === undefined
+      ? history
+      : [
+          ...history.filter((e) => e.roundNumber === round),
+          ...history.filter((e) => e.roundNumber !== round),
+        ];
+  return ordered.map((entry) => {
     const kind =
       entry.resultKind === "concession"
         ? entry.result === "win"
@@ -164,7 +173,10 @@ function MatchLog({ tournamentId }: EventProps) {
     );
     return (
       <View key={entry.roundNumber} accessible style={ui.card}>
-        <Text style={ui.muted}>{entry.roundName}</Text>
+        <Text style={ui.muted}>
+          {entry.roundNumber === round ? "Selected · " : ""}
+          {entry.roundName}
+        </Text>
         <Text style={ui.text}>
           {entry.missedRound
             ? "Missed round"

@@ -26,8 +26,10 @@ import type { DataModel } from "./dataModel.js";
  */
 type Env = {
   readonly CLERK_JWT_ISSUER_DOMAIN: string;
+  readonly EXPO_ACCESS_TOKEN: string | undefined;
   readonly PLATFORM_FEE_PERCENT: string | undefined;
   readonly PROFILE_RESULTS_CURSOR_KEY: string | undefined;
+  readonly PUSH_ENVIRONMENT: string | undefined;
   readonly STRIPE_ACCOUNT_WEBHOOK_SECRET: string | undefined;
   readonly STRIPE_FEE_FIXED_CENTS: string | undefined;
   readonly STRIPE_FEE_PERCENT: string | undefined;

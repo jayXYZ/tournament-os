@@ -6,7 +6,7 @@ import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
-import { TableClock } from './table-details'
+import { ReminderOffset, TableClock } from './table-details'
 import { PairingsTable } from './pairings-table'
 import { UnpairedPlayersPanel } from './unpaired-players-panel'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -91,22 +91,24 @@ export function PairingsView({
               {canEditPairings ? (
                 <UnpairedPlayersPanel roundId={selectedRound._id} />
               ) : null}
-              <TableClock
-                value={
-                  isPublishedLiveRound
-                    ? (board.tournament.roundTimer ?? null)
-                    : undefined
-                }
-              >
-                <PairingsTable
-                  roundId={selectedRound._id}
-                  bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
-                  allowDraws={allowDraws}
-                  canEditPairings={canEditPairings}
-                  canEnterResults={canEnterResults}
-                  isPublishedLiveRound={isPublishedLiveRound}
-                />
-              </TableClock>
+              <ReminderOffset value={board.tournament.reminderMinutes}>
+                <TableClock
+                  value={
+                    isPublishedLiveRound
+                      ? (board.tournament.roundTimer ?? null)
+                      : undefined
+                  }
+                >
+                  <PairingsTable
+                    roundId={selectedRound._id}
+                    bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
+                    allowDraws={allowDraws}
+                    canEditPairings={canEditPairings}
+                    canEnterResults={canEnterResults}
+                    isPublishedLiveRound={isPublishedLiveRound}
+                  />
+                </TableClock>
+              </ReminderOffset>
             </>
           )}
         </div>

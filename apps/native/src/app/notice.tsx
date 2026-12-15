@@ -1,0 +1,66 @@
+import { useAuth } from "@clerk/expo";
+import { api } from "@paper-pairings/backend/convex/_generated/api";
+import { useViewerAuthGate } from "@paper-pairings/core";
+import { useQuery } from "convex/react";
+import { useLocalSearchParams } from "expo-router";
+import { Linking, Text, View } from "react-native";
+import { Action, ui, RetryBoundary } from "@/components/player/controls";
+import { SignInButton } from "@/components/sign-in-button";
+import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
+import { useAppAuth } from "@/lib/use-app-auth";
+import { webConventionUrl } from "@/lib/web-links";
+import { EventScreen } from "./tournaments/[code]";
+
+export default function Notice() {
+  const { reference } = useLocalSearchParams<{
+    reference: string;
+  }>();
+  const { userId } = useAuth();
+  const gate = useViewerAuthGate(useAppAuth());
+  if (gate === "unverified") return <UnverifiedViewerShell />;
+  if (gate === "signedOut")
+    return (
+      <View style={ui.content}>
+        <Text style={ui.text}>Sign in to open this notification.</Text>
+        <SignInButton />
+      </View>
+    );
+  if (gate !== "ready") return <Text style={ui.muted}>Loading…</Text>;
+  return (
+    <RetryBoundary key={userId + ":" + reference}>
+      <Destination reference={reference ?? ""} />
+    </RetryBoundary>
+  );
+}
+
+function Destination(args: { reference: string }) {
+  const target = useQuery(api.push.resolve, args);
+  if (target === undefined)
+    return <Text style={ui.muted}>Checking access…</Text>;
+  if (target) {
+    const url = target.convention && webConventionUrl(target.convention.code);
+    return (
+      <View style={ui.fill}>
+        {url && (
+          <Action
+            label="Open convention on the web"
+            onPress={() => void Linking.openURL(url)}
+          />
+        )}
+        <EventScreen
+          key={target.kind}
+          code={target.code}
+          round={target.kind === "history" ? target.round : undefined}
+          expectedMatch={"matchId" in target ? target.matchId : undefined}
+        />
+      </View>
+    );
+  }
+  return (
+    <View style={ui.content}>
+      <Text accessibilityRole="alert" style={ui.text}>
+        This notification is no longer available for this account.
+      </Text>
+    </View>
+  );
+}

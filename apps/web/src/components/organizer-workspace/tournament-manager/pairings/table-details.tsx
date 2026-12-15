@@ -16,6 +16,7 @@ export const TableClock = createContext<RoundTimerState | null | undefined>(
   undefined,
 )
 
+export const ReminderOffset = createContext<number | undefined>(undefined)
 const localTime = new Intl.DateTimeFormat(undefined, {
   hour: 'numeric',
   minute: '2-digit',
@@ -38,13 +39,25 @@ function deadline(timer: RoundTimerState | null | undefined) {
 export function TableDetails({ match }: { match: PairingRow['match'] }) {
   const timer = useContext(TableClock)
   const extension = match.timeExtension
-  if (!extension && !match.tableEmpty) return null
+  const offset = useContext(ReminderOffset)
+  const adjusted = extendRoundTimer(timer, extension)
   const live =
     match.matchStatus === 'upcoming' &&
     timer !== undefined &&
     (!timer || timer.roundId === match.tournamentRoundId)
+  const due =
+    live &&
+    !match.tableEmpty &&
+    adjusted?.kind === 'running' &&
+    offset !== undefined
+      ? adjusted.endsAt + offset * 60000
+      : null
+  if (!extension && !match.tableEmpty && due === null) return null
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      {due !== null && (
+        <span className="print:hidden">Reminder · {localTime.format(due)}</span>
+      )}
       {match.tableEmpty && (
         <Badge className="print:hidden" variant="brand">
           Empty · result missing
