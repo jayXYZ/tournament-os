@@ -184,6 +184,76 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("a live release reaches Standings once, opens Match and retires on account change", async () => {
+  expect(mocks.announce).not.toHaveBeenCalled();
+  await tap("Standings");
+  const published = {
+    ...match,
+    round: { roundNumber: 4, roundName: "Round 4" },
+    match: { ...match.match, _id: "new", tableNumber: 7 },
+  };
+  mocks.current.mockReturnValue({ ...published, kind: "pairings_pending" });
+  render();
+  expect(document.body.textContent).not.toContain("View match");
+  mocks.current.mockReturnValue(published);
+  render();
+  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith("Round 4 · Table 7");
+  expect(document.body.textContent).toContain("Round 4 · Table 7");
+  await tap("View match");
+  expect(document.body.textContent).not.toContain("No standings yet");
+  await tap("Standings");
+  expect(document.body.textContent).not.toContain("View match");
+  mocks.current.mockReturnValue({
+    ...published,
+    me: { isBye: true },
+    match: { ...published.match, _id: "bye", matchStatus: "completed" },
+  });
+  render();
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+  expect(mocks.announce).toHaveBeenLastCalledWith("Round 4 · You have a bye");
+  mocks.auth.mockReturnValue({ userId: "b" });
+  render();
+  expect(document.body.textContent).not.toContain("View match");
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+});
+
+test("a fresh observation after reconnect keeps the same score form and never replays an alert", async () => {
+  await enterWin();
+  const form = button("Hold to submit result");
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 2,
+  });
+  mocks.current.mockReturnValue(undefined);
+  render();
+  expect(button("Hold to submit result")).toBe(form);
+  mocks.current.mockReturnValue(match);
+  render();
+  expect(button("Hold to submit result")).toBe(form);
+  expect(document.body.textContent).toContain("1–0–0");
+  expect(mocks.announce).not.toHaveBeenCalled();
+});
+
+test("a failed match subscription leaves Standings in place and offers retry on Match", async () => {
+  await tap("Standings");
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.current.mockImplementation(() => {
+      throw new ConvexError("Refresh match");
+    });
+    render();
+    expect(document.body.textContent).toContain("No standings yet");
+    expect(document.body.textContent).not.toContain("Refresh match");
+    await tap("Match");
+    expect(document.body.textContent).toContain("Refresh match");
+    mocks.current.mockReturnValue(match);
+    await tap("Retry");
+    expect(document.body.textContent).toContain(initialDraw);
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
 test("tab changes preserve scores only for the same match and show released results", async () => {
   await enterWin();
   await tap("Standings");
@@ -659,74 +729,4 @@ test("a same-frame duplicate refusal cannot unlock the first pending save", asyn
   expect(input("Sideboard card 1 name").readOnly).toBe(true);
   await act(async () => finish());
   expect(document.body.textContent).toContain("Saving…");
-});
-
-test("a live release reaches Standings once, opens Match and retires on account change", async () => {
-  expect(mocks.announce).not.toHaveBeenCalled();
-  await tap("Standings");
-  const published = {
-    ...match,
-    round: { roundNumber: 4, roundName: "Round 4" },
-    match: { ...match.match, _id: "new", tableNumber: 7 },
-  };
-  mocks.current.mockReturnValue({ ...published, kind: "pairings_pending" });
-  render();
-  expect(document.body.textContent).not.toContain("View match");
-  mocks.current.mockReturnValue(published);
-  render();
-  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith("Round 4 · Table 7");
-  expect(document.body.textContent).toContain("Round 4 · Table 7");
-  await tap("View match");
-  expect(document.body.textContent).not.toContain("No standings yet");
-  await tap("Standings");
-  expect(document.body.textContent).not.toContain("View match");
-  mocks.current.mockReturnValue({
-    ...published,
-    me: { isBye: true },
-    match: { ...published.match, _id: "bye", matchStatus: "completed" },
-  });
-  render();
-  expect(mocks.announce).toHaveBeenCalledTimes(2);
-  expect(mocks.announce).toHaveBeenLastCalledWith("Round 4 · You have a bye");
-  mocks.auth.mockReturnValue({ userId: "b" });
-  render();
-  expect(document.body.textContent).not.toContain("View match");
-  expect(mocks.announce).toHaveBeenCalledTimes(2);
-});
-
-test("a fresh observation after reconnect keeps the same score form and never replays an alert", async () => {
-  await enterWin();
-  const form = button("Hold to submit result");
-  mocks.connection.mockReturnValue({
-    isWebSocketConnected: true,
-    connectionCount: 2,
-  });
-  mocks.current.mockReturnValue(undefined);
-  render();
-  expect(button("Hold to submit result")).toBe(form);
-  mocks.current.mockReturnValue(match);
-  render();
-  expect(button("Hold to submit result")).toBe(form);
-  expect(document.body.textContent).toContain("1–0–0");
-  expect(mocks.announce).not.toHaveBeenCalled();
-});
-
-test("a failed match subscription leaves Standings in place and offers retry on Match", async () => {
-  await tap("Standings");
-  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    mocks.current.mockImplementation(() => {
-      throw new ConvexError("Refresh match");
-    });
-    render();
-    expect(document.body.textContent).toContain("No standings yet");
-    expect(document.body.textContent).not.toContain("Refresh match");
-    await tap("Match");
-    expect(document.body.textContent).toContain("Refresh match");
-    mocks.current.mockReturnValue(match);
-    await tap("Retry");
-    expect(document.body.textContent).toContain(initialDraw);
-  } finally {
-    quiet.mockRestore();
-  }
 });

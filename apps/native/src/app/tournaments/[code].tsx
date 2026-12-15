@@ -167,72 +167,80 @@ function TournamentContent({
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
+  const tabBar = (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        paddingHorizontal: 8,
+        gap: 4,
+      }}
+    >
+      {tabs.map((name) => (
+        <Pressable
+          key={name}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: tab === name }}
+          onPress={() => {
+            Keyboard.dismiss();
+            if (name === "Deck") setVisitedDeck(true);
+            setTab(name);
+          }}
+          style={[
+            ui.button,
+            {
+              paddingHorizontal: 3,
+              flexGrow: 1,
+              flexBasis: width / fontScale < 375 ? "45%" : 0,
+            },
+            tab === name && ui.selected,
+          ]}
+        >
+          <Text style={[ui.buttonText, tab === name && ui.selectedText]}>
+            {name}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
+  const panels = (
+    <View style={ui.fill}>
+      <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
+        <Play
+          entry={entry}
+          dropReview={dropReview}
+          event={event}
+          registrationId={registrationId}
+          tab={tab}
+          open={() => {
+            Keyboard.dismiss();
+            setTab("Match");
+          }}
+        />
+      </RetryBoundary>
+      {tab === "Standings" && (
+        <RetryBoundary>
+          <Standings tournamentId={tournamentId} />
+        </RetryBoundary>
+      )}
+      {visitedDeck && (
+        <View style={tab === "Deck" ? ui.fill : styles.hidden}>
+          <Deck
+            tournamentId={tournamentId}
+            registrationId={registrationId}
+            collects={collects}
+          />
+        </View>
+      )}
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
-      <View
-        accessibilityRole="tablist"
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          paddingHorizontal: 8,
-          gap: 4,
-        }}
-      >
-        {tabs.map((name) => (
-          <Pressable
-            key={name}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === name }}
-            onPress={() => {
-              Keyboard.dismiss();
-              if (name === "Deck") setVisitedDeck(true);
-              setTab(name);
-            }}
-            style={[
-              ui.button,
-              {
-                paddingHorizontal: 3,
-                flexGrow: 1,
-                flexBasis: width / fontScale < 375 ? "45%" : 0,
-              },
-              tab === name && ui.selected,
-            ]}
-          >
-            <Text style={[ui.buttonText, tab === name && ui.selectedText]}>
-              {name}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={ui.fill}>
-        <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
-          <Play
-            entry={entry}
-            dropReview={dropReview}
-            event={event}
-            registrationId={registrationId}
-            tab={tab}
-            open={() => {
-              Keyboard.dismiss();
-              setTab("Match");
-            }}
-          />
-        </RetryBoundary>
-        {tab === "Standings" && (
-          <RetryBoundary>
-            <Standings tournamentId={tournamentId} />
-          </RetryBoundary>
-        )}
-        {visitedDeck && (
-          <View style={tab === "Deck" ? ui.fill : styles.hidden}>
-            <Deck
-              tournamentId={tournamentId}
-              registrationId={registrationId}
-              collects={collects}
-            />
-          </View>
-        )}
-      </View>
+      {tabBar}
+      {panels}
     </SafeAreaView>
   );
 }
