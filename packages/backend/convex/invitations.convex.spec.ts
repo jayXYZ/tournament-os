@@ -41,7 +41,7 @@ afterEach(() => {
 
 async function fixture(count = 0) {
   const t = createConvexTest();
-  const { tournamentId } = await seedTournamentWithPlayers(t, {
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Private <Cup>",
     playerCount: count,
   });
@@ -86,6 +86,7 @@ async function fixture(count = 0) {
     player,
     tournamentId,
     publicCode,
+    registrationIds,
     organizationId,
     list,
     read,
@@ -494,6 +495,56 @@ test.each(["revoke", "cancel"])(
   },
 );
 
+test("one pump leases a staff invitation and a pairing with independent retry schedules", async () => {
+  const { t, owner, tournamentId, organizationId, registrationIds } =
+    await fixture(2);
+  await owner.mutation(staff.inviteMember, {
+    organizationId,
+    email: address,
+    role: "staff",
+  });
+  await t.mutation(jobs.configureCapture, {
+    registrationId: registrationIds[0],
+    enabled: true,
+    response: "temporary",
+  });
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  const pages = await t.run((ctx) => ctx.db.query("outboxConsumers").take(5));
+  for (const page of pages) await t.mutation(jobs.fanOut, { id: page._id });
+  await t.mutation(jobs.pump, {});
+  const rows = () => t.run((ctx) => ctx.db.query("deliveries").take(3));
+  const [mail, push] = await rows();
+  expect(mail).toMatchObject({ channel: "email", state: "leased" });
+  expect(push).toMatchObject({ channel: "push", state: "leased" });
+  const lease = { id: mail._id, attempt: 1 };
+  expect(await t.mutation(jobs.begin, lease)).toMatchObject({ to: address });
+  await t.mutation(jobs.finish, {
+    ...lease,
+    response: "temporary",
+    retryAfterMs: 5000,
+  });
+  await t.action(jobs.dispatch, { id: push._id, attempt: 1 });
+  expect(await rows()).toMatchObject([
+    {
+      state: "ready",
+      dueAt: Date.now() + 60000,
+      retryNotBefore: Date.now() + 5000,
+    },
+    {
+      state: "ready",
+      dueAt: Date.now() + 10000,
+      retryNotBefore: Date.now() + 10000,
+    },
+  ]);
+  vi.setSystemTime(Date.now() + 10000);
+  await t.mutation(jobs.pump, {});
+  expect(await rows()).toMatchObject([
+    { state: "ready", attempt: 1 },
+    { state: "leased", attempt: 2 },
+  ]);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test.each(["map", "list"])(
   "simulated provider acceptance, signed permanent bounce and suppression with %s tags",
   async (shape) => {
@@ -510,6 +561,10 @@ test.each(["map", "list"])(
     await t.action(jobs.dispatch, { id, attempt: 1 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(await list()).toMatchObject([{ delivery: "accepted" }]);
+    // A Resend message ID must never reach the Expo receipt endpoint.
+    expect(await t.query(jobs.pendingReceipt, { id, attempt: 1 })).toBeNull();
+    await t.action(jobs.pollReceipt, { id, attempt: 1, poll: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await t.mutation(jobs.receipt, {
       id,
       attempt: 1,
@@ -551,6 +606,41 @@ test.each(["map", "list"])(
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(await list()).toMatchObject([{ delivery: "failed" }]);
+  },
+);
+
+test.each(["resend", "capture"] as const)(
+  "only provider acceptance resolves a parked %s invitation after lease expiry",
+  async (mode) => {
+    vi.stubEnv("INVITATION_MAIL_MODE", mode);
+    const { t, send, deliveries } = await fixture();
+    await send();
+    await t.mutation(jobs.pump, {});
+    const lease = { id: (await deliveries())[0]._id, attempt: 1 };
+    expect(await t.mutation(jobs.begin, lease)).toMatchObject({
+      mode,
+      to: address,
+    });
+    vi.setSystemTime(Date.now() + 16000);
+    await t.mutation(jobs.pump, {});
+    expect(await deliveries()).toMatchObject([{ state: "parked" }]);
+    await t.mutation(jobs.finish, { ...lease, response: "temporary" });
+    expect(await deliveries()).toMatchObject([{ state: "parked" }]);
+    await t.mutation(jobs.finish, {
+      ...lease,
+      response: "accepted",
+      providerRef: mode === "resend" ? "late-mail-id" : undefined,
+    });
+    expect(await deliveries()).toMatchObject([
+      { state: mode === "resend" ? "accepted" : "parked", attempt: 1 },
+    ]);
+    const scheduled = await t.run((ctx) =>
+      ctx.db.system.query("_scheduled_functions").take(50),
+    );
+    expect(scheduled.some((job) => job.name.endsWith("pollReceipt"))).toBe(
+      false,
+    );
+    expect(fetch).not.toHaveBeenCalled();
   },
 );
 

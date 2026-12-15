@@ -257,9 +257,9 @@ test("a rewound round cannot send its retry to the replacement table", async () 
   const roundId = await start();
   const old = await claim();
   const [d] = await deliveries();
-  await t.run((ctx) => ctx.db.patch(d.matchId, { tableNumber: 7 }));
+  await t.run((ctx) => ctx.db.patch(d.matchId!, { tableNumber: 7 }));
   const request = await t.mutation(jobs.begin, old);
-  if (!request || !("round" in request)) throw new Error("Expected pairing");
+  if (!request || "to" in request) throw new Error("Expected pairing");
   expect(capture(request).preview).toBe("Round 1 · Table 7");
   await t.mutation(jobs.finish, { ...old, response: "temporary" });
   await organizer.mutation(rounds.rewindLatestRound, { tournamentId });
@@ -302,7 +302,7 @@ test("the shared result revision retires both seats, corrections keep their actu
   await claim();
   const [d] = await deliveries();
   const args = {
-    matchId: d.matchId,
+    matchId: d.matchId!,
     playerOneRegistrationId: registrationIds[0],
     playerTwoRegistrationId: registrationIds[1],
     playerOneGameWins: 2,

@@ -17,6 +17,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { Notifications } from '@/components/settings/notifications'
 import { formatConventionDateRange } from '@/components/conventions/convention-display'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
@@ -328,6 +329,7 @@ function BadgePanel({
             ? `You're registered — ${heldTicketName}`
             : "You're registered for the convention"}
         </Badge>
+        <Notifications convention ownerId={convention._id} />
         {registrationOpen ? (
           <>
             <Button

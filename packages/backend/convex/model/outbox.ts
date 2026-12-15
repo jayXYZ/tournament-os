@@ -29,10 +29,22 @@ export async function latestVersion(ctx: QueryCtx, stream: string) {
 
 // A dropped player can keep a bye seat. Reinstatement restores access to it,
 // but cannot revive an alert from before the player became eligible again.
+export async function alertBoundary(ctx: QueryCtx, ownerId: Id<"tournaments">) {
+  return (
+    await ctx.db
+      .query("domainEvents")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
+      .order("desc")
+      .first()
+  )?._creationTime;
+}
 export async function renewCaptureEligibility(
   ctx: MutationCtx,
   registration: Doc<"tournamentRegistrations">,
 ) {
+  await ctx.db.patch(registration._id, {
+    alertsAfter: await alertBoundary(ctx, registration.tournamentId),
+  });
   const route = await ctx.db
     .query("captureRoutes")
     .withIndex("by_registrationId", (q) =>
@@ -60,6 +72,7 @@ export async function recordFact(
         : "matchId" in fact
           ? fact.matchId
           : "roundId" in fact &&
+              fact.roundId &&
               fact.kind !== "pairings_published" &&
               fact.kind !== "tournament_started"
             ? fact.roundId
@@ -82,39 +95,74 @@ export async function recordFact(
   // their own rows and jobs; no other consumer waits on provider I/O.
   const pairing =
     fact.kind === "pairings_published" && fact.release !== "completion";
-  const deadline =
-    fact.kind === "timer_changed" && fact.timer?.kind === "running"
-      ? fact.timer.endsAt
-      : null;
+  const clock =
+    fact.kind === "timer_changed" || fact.kind === "reminder_schedule_changed";
+  const table =
+    fact.kind === "extension_changed" || fact.kind === "table_reopened";
   if (
     !pairing &&
-    deadline === null &&
-    fact.kind !== "extension_changed" &&
-    fact.kind !== "table_reopened"
+    !clock &&
+    !table &&
+    fact.kind !== "tournament_started" &&
+    fact.kind !== "round_started"
   )
-    return;
+    return eventId;
   const tournamentId = ctx.db.normalizeId("tournaments", ownerId);
-  if (!tournamentId) throw new Error("Publication needs a tournament");
-  const route = await ctx.db
-    .query("captureRoutes")
-    .withIndex("by_ownerId", (q) => q.eq("ownerId", tournamentId))
-    .first();
-  if (!route) return;
-  if (fact.kind === "extension_changed" || fact.kind === "table_reopened") {
+  if (!tournamentId) throw new Error("Expected a tournament");
+  const tournament = await ctx.db.get(tournamentId);
+  if (!tournament || tournament.pendingCleanup) return eventId;
+  if (clock) await ctx.db.patch(tournamentId, { reminderClock: eventId });
+  const timer =
+    fact.kind === "timer_changed" ? fact.timer : tournament.roundTimer;
+  if ((clock || table) && timer?.kind !== "running") return eventId;
+  // Preserve F13's synthetic rehearsal without enabling player reminders.
+  if (
+    pairing ||
+    ((clock || table) && tournament.reminderMinutes === undefined)
+  ) {
+    const capture = await ctx.db
+      .query("captureRoutes")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", tournamentId))
+      .first();
+    if (!capture && !pairing) return eventId;
+    if (!capture && !(await ctx.db.query("pushDevices").first()))
+      return eventId;
+  }
+  if (table) {
     await ctx.scheduler.runAfter(0, internal.outbox.checkDeadline, {
       matchId: fact.matchId,
     });
-    return;
+    return eventId;
   }
-  const dueAt = deadline ?? occurredAt;
+  if (fact.kind === "tournament_started" && tournament.autoPublishPairings)
+    return eventId;
+  if (
+    (fact.kind === "tournament_started" || fact.kind === "round_started") &&
+    !(await ctx.db.query("pushDevices").first())
+  )
+    return eventId;
+  const dueAt =
+    clock && timer?.kind === "running"
+      ? Math.max(
+          occurredAt,
+          timer.endsAt + (tournament.reminderMinutes ?? 0) * 60000,
+        )
+      : occurredAt;
   const id = await ctx.db.insert("outboxConsumers", {
     ownerId: tournamentId,
     eventId,
-    consumer: pairing ? "pairing_push" : "result_deadline",
+    consumer: pairing
+      ? "pairing_push"
+      : clock
+        ? "result_deadline"
+        : fact.kind === "round_started"
+          ? "round_push"
+          : "start_push",
     cursor: null,
     dueAt,
   });
   await ctx.scheduler.runAt(dueAt, internal.outbox.fanOut, { id });
+  return eventId;
 }
 
 export async function recordPairing(

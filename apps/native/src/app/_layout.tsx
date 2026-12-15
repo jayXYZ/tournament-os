@@ -1,3 +1,4 @@
+import { NotificationBridge } from "@/components/notification-bridge";
 import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
 import {
@@ -95,6 +96,14 @@ function RootLayout() {
           >
             <Stack.Screen name="index" />
             <Stack.Screen
+              name="notifications"
+              options={{ headerShown: true, title: "Notifications" }}
+            />
+            <Stack.Screen
+              name="notice"
+              options={{ headerShown: true, title: "Notification" }}
+            />
+            <Stack.Screen
               name="tournaments/[code]"
               options={{
                 headerShown: true,
@@ -130,6 +139,7 @@ function RootLayout() {
               }}
             />
           </Stack>
+          <NotificationBridge />
         </ThemeProvider>
         <EnsureUserRow />
       </ConvexClerkAuthProvider>

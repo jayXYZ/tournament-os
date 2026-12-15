@@ -4,6 +4,8 @@ import rateLimiter from "@convex-dev/rate-limiter/convex.config";
 
 const app = defineApp({
   env: {
+    EXPO_ACCESS_TOKEN: v.optional(v.string()),
+    PUSH_ENVIRONMENT: v.optional(v.string()),
     // Clerk JWT issuer URL; auth.config.ts refuses to deploy without it.
     CLERK_JWT_ISSUER_DOMAIN: v.string(),
     // Encrypts profile-results pagination cursors. Optional because dev/test

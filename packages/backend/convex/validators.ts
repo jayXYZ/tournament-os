@@ -869,6 +869,10 @@ export const tournamentAuditEventValidator = v.union(
     roundNumber: v.number(),
   }),
   v.object({
+    type: v.literal("reminder_schedule_changed"),
+    minutes: v.union(v.number(), v.null()),
+  }),
+  v.object({
     // The default length new round timers start with changed. Null when the
     // event had never set one (the platform default applied).
     type: v.literal("round_duration_changed"),

@@ -171,7 +171,7 @@ export const receipt = internalMutation({
       d._id,
       d.attempt,
       args.delivered ? "confirmed" : "undeliverable",
-      args.providerRef,
+      { providerRef: args.providerRef },
     );
   },
 });

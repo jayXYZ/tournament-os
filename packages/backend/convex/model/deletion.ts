@@ -124,6 +124,12 @@ async function drainOutbox(
         return false;
     }
   }
+  const overrides = await ctx.db
+    .query("notificationOverrides")
+    .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
+    .take(pass.budget);
+  if (!(await drainPage(ctx, pass, overrides, pass.budget)) || !pass.budget)
+    return false;
   const events = await ctx.db
     .query("domainEvents")
     .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))

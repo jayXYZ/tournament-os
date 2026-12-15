@@ -1,4 +1,6 @@
-import { extendRoundTimer } from "@paper-pairings/shared/timer-utils";
+import { choices, preferred, quietAt, retire, liveEnvironment } from "./push";
+import { schedule } from "./reminders";
+import { resultsAudience } from "./publication";
 import type { Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -15,10 +17,11 @@ import { registrationForUser } from "./registrations";
 import { isPairingsVisibleToPlayers, matchPlayers } from "./tournaments";
 
 type Delivery = Doc<"deliveries">;
+type PushDelivery = Extract<Delivery, { channel: "push" }>;
 type Outcome = Infer<typeof outcome>;
 const minute = 60_000;
 const leaseMs = 15_000;
-const slots = 8;
+export const slots = 8;
 const pageSize = 16;
 
 // Capture has no provider deduplication guarantee. Its stable provider key is
@@ -84,42 +87,178 @@ function routeFor(
     .unique();
 }
 
-// Capture rehearsal only. Record the outstanding-result fact at the live
-// adjusted deadline. F16 owns offsets, recipient policy and reminder sends.
-// Rechecking from current anchors makes stale timer and extension jobs safe.
+type Event = Doc<"domainEvents">;
+type Tournament = Doc<"tournaments">;
+type Match = Doc<"tournamentMatches">;
+
+async function enqueue(
+  ctx: MutationCtx,
+  tournament: Tournament,
+  event: Event,
+  round: Doc<"tournamentRounds">,
+  registration: Doc<"tournamentRegistrations">,
+  notice: PushDelivery["notice"],
+  match?: Match,
+  key?: string,
+) {
+  const registrationId = registration._id;
+  const userId = (await ctx.db.get(registration.participantId))?.userId;
+  if (
+    !userId ||
+    registration.entryStatus !== "confirmed" ||
+    registration.tournamentId !== tournament._id ||
+    registration._creationTime > event._creationTime ||
+    (registration.alertsAfter ?? 0) >= event._creationTime ||
+    registration.lateEntry?.roundIds.includes(round._id)
+  )
+    return;
+  const capture =
+    notice === "pairing" ? await routeFor(ctx, registrationId) : null;
+  const combined =
+    notice === "pairing" &&
+    round.roundNumber === 1 &&
+    event.fact.kind === "pairings_published" &&
+    event.fact.release === "automatic";
+  const route = capture ?? (await preferred(ctx, userId, event._creationTime));
+  if (!route) return;
+  if (capture) {
+    if (
+      !capture.enabled ||
+      capture.afterPublication >= event.version ||
+      capture.userId !== userId
+    )
+      return;
+  } else {
+    if (registration.participationStatus !== "active") return;
+    const {
+      settings,
+      effective: { push },
+    } = await choices(ctx, userId, tournament._id);
+    if (
+      (!push[notice] && !(combined && push.tournament)) ||
+      quietAt(settings, event.occurredAt) ||
+      quietAt(settings, Date.now())
+    )
+      return;
+  }
+  const roundId = round._id;
+  const existing = await ctx.db
+    .query("deliveries")
+    .withIndex(
+      "by_roundId_and_registrationId_and_channel_and_notice_and_matchId",
+      (q) => {
+        const range = q
+          .eq("roundId", roundId)
+          .eq("registrationId", registrationId)
+          .eq("channel", "push")
+          .eq("notice", notice);
+        return notice === "reminder" ? range.eq("matchId", match?._id) : range;
+      },
+    )
+    .unique();
+  const values = {
+    ownerId: tournament._id,
+    eventId: event._id,
+    registrationId,
+    userId,
+    roundId,
+    matchId: match?._id,
+    installationId: route._id,
+    tokenVersion: route.tokenVersion,
+    notice,
+    combined,
+    simulated: !!capture || !liveEnvironment(),
+    schedule: key,
+    channel: "push" as const,
+    state: "ready" as const,
+    dueAt: event.occurredAt,
+    expiresAt: event.occurredAt + minute,
+    suppression: undefined,
+  };
+  if (existing) {
+    // Keep a single logical reminder across clock changes. A refusal can
+    // consume the remaining retry, but never reset the handoff budget.
+    if (
+      notice !== "reminder" ||
+      existing.channel !== "push" ||
+      existing.schedule === key ||
+      existing.userId !== userId ||
+      existing.handoffs >= 2 ||
+      !["ready", "leased", "suppressed", "sending", "failed"].includes(
+        existing.state,
+      ) ||
+      (existing.state === "failed" &&
+        (await currentAttempt(ctx, existing))?.outcome !== "temporary") ||
+      // Expiry is scoped to the old deadline just like a schedule mismatch.
+      (existing.state === "suppressed" &&
+        existing.suppression !== "schedule" &&
+        existing.suppression !== "expired")
+    )
+      return;
+    if (existing.state === "sending") {
+      // Preserve the active lease and its token. A definite refusal may use
+      // the new deadline. Accepted and uncertain outcomes still stop here.
+      await ctx.db.patch(existing._id, {
+        eventId: event._id,
+        schedule: key,
+        expiresAt: values.expiresAt,
+      });
+      return;
+    }
+    if (existing.state === "leased") {
+      const row = await currentAttempt(ctx, existing);
+      if (row)
+        await ctx.db.patch(row._id, {
+          outcome: "abandoned",
+          finishedAt: Date.now(),
+        });
+    }
+    const dueAt = Math.max(
+      values.dueAt,
+      existing.retryNotBefore ?? 0,
+      existing.dueAt && existing.state === "ready" ? existing.dueAt : 0,
+    );
+    if (dueAt >= values.expiresAt) return;
+    await ctx.db.patch(existing._id, { ...values, dueAt });
+    if (dueAt > Date.now()) {
+      await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {});
+      return;
+    }
+    return true;
+  }
+  await ctx.db.insert("deliveries", {
+    ...values,
+    reference: crypto.randomUUID(),
+    attempt: 0,
+    handoffs: 0,
+  });
+  return true;
+}
+
 export async function checkDeadline(
   ctx: MutationCtx,
   matchId: Id<"tournamentMatches">,
+  expected?: string,
 ) {
   const match = await ctx.db.get(matchId);
-  if (
-    !match ||
-    match.tableEmpty ||
-    match.matchStatus !== "upcoming" ||
-    match.currentResultRevisionId ||
-    match.tableNumber === undefined
-  )
-    return;
+  if (!match) return;
   const tournament = await ctx.db.get(match.tournamentId);
-  if (
-    !tournament ||
-    tournament.pendingCleanup ||
-    tournament.lifecycle !== "in_progress"
-  )
-    return;
-  const timer = extendRoundTimer(tournament.roundTimer, match.timeExtension);
+  if (!tournament) return;
+  const plan = schedule(tournament, match);
+  if (!plan || (expected && expected !== plan.key)) return;
   const roundId = match.tournamentRoundId;
-  if (timer?.kind !== "running" || timer.roundId !== roundId) return;
   const round = await ctx.db.get(roundId);
   if (
     !round ||
+    round.alertsRetired ||
     round.roundStatus !== "in_progress" ||
     !isPairingsVisibleToPlayers(round)
   )
     return;
-  if (timer.endsAt > Date.now()) {
-    await ctx.scheduler.runAt(timer.endsAt, internal.outbox.checkDeadline, {
+  if (plan.due > Date.now()) {
+    await ctx.scheduler.runAt(plan.due, internal.outbox.checkDeadline, {
       matchId,
+      expected: plan.key,
     });
     return;
   }
@@ -128,86 +267,143 @@ export async function checkDeadline(
     .withIndex("by_stream_and_fact_kind", (q) =>
       q.eq("stream", matchId).eq("fact.kind", "reminder_due"),
     )
-    .unique();
-  if (!prior)
-    await recordFact(ctx, match.tournamentId, {
-      kind: "reminder_due",
-      roundId,
-      matchId,
-      deadline: timer.endsAt,
+    .order("desc")
+    .first();
+  const rehearsal = tournament.reminderMinutes === undefined;
+  if (
+    prior?.fact.kind === "reminder_due" &&
+    (rehearsal || prior.fact.schedule === plan.key)
+  )
+    return;
+  const eventId = await recordFact(ctx, match.tournamentId, {
+    kind: "reminder_due",
+    roundId,
+    matchId,
+    deadline: plan.deadline,
+    schedule: plan.key,
+  });
+  if (rehearsal) return;
+  const event = await ctx.db.get(eventId);
+  if (!event) return;
+  const players = await matchPlayers(ctx, matchId);
+  if (
+    players.length !== 2 ||
+    players.some(
+      (p, i) => p.isBye || p.opponentPlayerId !== players[1 - i].playerId,
+    )
+  )
+    return;
+  let queued = false;
+  const recipients = [...(match.inAppReminders ?? [])];
+  for (const seat of players) {
+    const reg = await ctx.db.get(seat.playerId);
+    if (
+      !reg ||
+      reg.entryStatus !== "confirmed" ||
+      reg.participationStatus !== "active" ||
+      reg.lateEntry?.roundIds.includes(roundId)
+    )
+      continue;
+    const user = (await ctx.db.get(reg.participantId))?.userId;
+    if (!user) continue;
+    const { effective, settings } = await choices(ctx, user, tournament._id);
+    if (
+      !recipients.some((row) => row.registrationId === reg._id) &&
+      effective.inApp.reminder &&
+      !quietAt(settings, Date.now()) &&
+      !quietAt(settings, plan.due)
+    )
+      recipients.push({ registrationId: reg._id, schedule: plan.key });
+    if (effective.push.reminder && !quietAt(settings, plan.due)) {
+      const ready = await enqueue(
+        ctx,
+        tournament,
+        event,
+        round,
+        reg,
+        "reminder",
+        match,
+        plan.key,
+      );
+      if (ready) queued = true;
+    }
+  }
+  if (recipients.length !== (match.inAppReminders?.length ?? 0))
+    await ctx.db.patch(matchId, {
+      inAppReminders: recipients,
     });
+  return queued;
 }
 
-// Published matches have immutable seats. A Claim or an installation enabled
-// during the walk cannot join the publication's original audience.
 export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
   const job = await ctx.db.get(id);
   if (!job || job.dueAt === undefined || job.dueAt > Date.now()) return;
   const event = await ctx.db.get(job.eventId);
   const tournament = await ctx.db.get(job.ownerId);
+  const roundId = event && "roundId" in event.fact && event.fact.roundId;
+  const round = roundId && (await ctx.db.get(roundId));
   if (
     !event ||
     !tournament ||
     tournament.pendingCleanup ||
-    (event.fact.kind !== "pairings_published" &&
-      event.fact.kind !== "timer_changed") ||
-    (event.fact.kind === "timer_changed" &&
-      (tournament.roundTimer?.kind !== "running" ||
-        tournament.roundTimer.roundId !== event.fact.roundId ||
-        event.fact.timer?.kind !== "running" ||
-        tournament.roundTimer.endsAt !== event.fact.timer.endsAt))
+    !round ||
+    round.alertsRetired ||
+    round.roundStatus !== "in_progress" ||
+    tournament.lifecycle !== "in_progress" ||
+    (job.consumer === "result_deadline" &&
+      tournament.reminderClock !== event._id)
   ) {
     await ctx.db.patch(id, { dueAt: undefined });
     return;
   }
-  const roundId = event.fact.roundId;
-  const page = await ctx.db
-    .query("tournamentMatches")
-    .withIndex("by_tournamentRoundId", (q) =>
-      q.eq("tournamentRoundId", roundId),
-    )
-    .paginate({ cursor: job.cursor, numItems: pageSize });
-  for (const match of page.page) {
-    if (job.consumer === "result_deadline") {
-      await checkDeadline(ctx, match._id);
-      continue;
-    }
-    for (const { playerId: registrationId } of await matchPlayers(
-      ctx,
-      match._id,
-    )) {
-      const route = await routeFor(ctx, registrationId);
-      if (
-        !route?.enabled ||
-        route.ownerId !== job.ownerId ||
-        route.afterPublication >= event.version
-      )
-        continue;
-      const existing = await ctx.db
-        .query("deliveries")
-        .withIndex("by_roundId_and_registrationId_and_channel", (q) =>
+  const options = { cursor: job.cursor, numItems: pageSize };
+  // Held seats can still be broken and re-paired. Start targets the
+  // original active roster, never a provisional table.
+  let queued = false;
+  let page;
+  if (job.consumer === "start_push") {
+    page = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_tournamentId_and_entryStatus_and_participationStatus",
+        (q) =>
           q
-            .eq("roundId", roundId)
-            .eq("registrationId", registrationId)
-            .eq("channel", "push"),
+            .eq("tournamentId", job.ownerId)
+            .eq("entryStatus", "confirmed")
+            .eq("participationStatus", "active"),
+      )
+      .paginate(options);
+    for (const reg of page.page)
+      if (await enqueue(ctx, tournament, event, round, reg, "tournament"))
+        queued = true;
+  } else {
+    page = await ctx.db
+      .query("tournamentMatches")
+      .withIndex("by_tournamentRoundId", (q) =>
+        q.eq("tournamentRoundId", round._id),
+      )
+      .paginate(options);
+    for (const match of page.page) {
+      if (job.consumer === "result_deadline") {
+        if (await checkDeadline(ctx, match._id)) queued = true;
+        continue;
+      }
+      for (const seat of await matchPlayers(ctx, match._id)) {
+        const reg = await ctx.db.get(seat.playerId);
+        if (
+          reg &&
+          (await enqueue(
+            ctx,
+            tournament,
+            event,
+            round,
+            reg,
+            job.consumer === "round_push" ? "round" : "pairing",
+            match,
+          ))
         )
-        .unique();
-      if (existing) continue;
-      await ctx.db.insert("deliveries", {
-        ownerId: job.ownerId,
-        eventId: event._id,
-        registrationId,
-        roundId,
-        matchId: match._id,
-        installationId: route._id,
-        tokenVersion: route.tokenVersion,
-        channel: "push",
-        state: "ready",
-        attempt: 0,
-        handoffs: 0,
-        dueAt: event.occurredAt,
-        expiresAt: event.occurredAt + minute,
-      });
+          queued = true;
+      }
     }
   }
   await ctx.db.patch(id, {
@@ -216,8 +412,8 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
   });
   if (!page.isDone)
     await ctx.scheduler.runAfter(0, internal.outbox.fanOut, { id });
-  if (job.consumer === "pairing_push")
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+  // One wake-up per page with newly ready work, even at a shared deadline.
+  if (queued) await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
 }
 
 export function byState(ctx: QueryCtx, state: Delivery["state"]) {
@@ -319,18 +515,22 @@ export async function pump(ctx: MutationCtx) {
 }
 
 type Suppression = Infer<typeof suppression>;
+type Handoff = {
+  response: Outcome;
+  retryAfterMs?: number;
+  table: number | null;
+  round: number;
+  installationId: PushDelivery["installationId"];
+  tokenVersion: number;
+  token?: string;
+  renderedNotice?: PushDelivery["notice"];
+  preview?: { reference: string; body: string; expiresAt: number };
+};
+
 async function check(
   ctx: QueryCtx,
-  d: Extract<Delivery, { channel: "push" }>,
-): Promise<
-  | Suppression
-  | {
-      response: Outcome;
-      retryAfterMs?: number;
-      table: number | null;
-      round: number;
-    }
-> {
+  d: PushDelivery,
+): Promise<Suppression | Handoff> {
   if (Date.now() >= d.expiresAt) return "expired";
   const tournament = await ctx.db.get(d.ownerId);
   if (
@@ -339,43 +539,129 @@ async function check(
     tournament.lifecycle !== "in_progress"
   )
     return "access";
-  const route = await ctx.db.get(d.installationId);
+  const event = await ctx.db.get(d.eventId);
+  const registration = await registrationForUser(ctx, d.ownerId, d.userId);
   if (
-    !route?.enabled ||
-    route.registrationId !== d.registrationId ||
-    route.ownerId !== d.ownerId ||
-    route.tokenVersion !== d.tokenVersion
-  )
-    return "destination";
-  const publication = await ctx.db.get(d.eventId);
-  if (!publication || route.afterPublication >= publication.version)
-    return "access";
-  const registration = await registrationForUser(ctx, d.ownerId, route.userId);
-  if (
+    !event ||
     !registration ||
     registration._id !== d.registrationId ||
-    registration.participantId !== route.participantId ||
     registration.entryStatus !== "confirmed" ||
     registration.participationStatus !== "active" ||
-    !(await ctx.db.get(route.userId))
+    (registration.alertsAfter ?? 0) >= event._creationTime ||
+    !(await ctx.db.get(d.userId))
   )
     return "access";
   const round = await ctx.db.get(d.roundId);
-  if (!round || round.alertsRetired || round.tournamentId !== d.ownerId)
+  if (
+    !round ||
+    round.alertsRetired ||
+    round.roundStatus !== "in_progress" ||
+    round.tournamentId !== d.ownerId
+  )
     return "assignment";
-  // Use the same released view as the signed-in player. Never construct an
-  // alert from the organizer pairing sheet or the historical event.
+  const synthetic = ctx.db.normalizeId("captureRoutes", d.installationId);
+  const route = synthetic
+    ? await ctx.db.get(synthetic)
+    : await preferred(ctx, d.userId, event._creationTime);
+  if (!route || route.userId !== d.userId) return "destination";
+  if (
+    "response" in route &&
+    (!route.enabled ||
+      route.registrationId !== d.registrationId ||
+      route.participantId !== registration.participantId ||
+      route.tokenVersion !== d.tokenVersion ||
+      route.afterPublication >= event.version)
+  )
+    return "destination";
   const view = await currentMatchForPlayer(ctx, tournament, registration);
-  if (view.kind !== "match" || view.match._id !== d.matchId)
-    return "assignment";
-  if (!view.me.isBye && view.match.tableNumber === null) return "assignment";
-  if (!view.me.isBye && view.match.matchStatus !== "upcoming")
-    return "finished";
+  const assignment = view.kind === "match" ? view : null;
+  if (d.notice !== "tournament") {
+    if (
+      !resultsAudience(tournament, true).pairings ||
+      !assignment ||
+      assignment.match._id !== d.matchId ||
+      (!assignment.me.isBye && assignment.match.tableNumber === null)
+    )
+      return "assignment";
+    if (!assignment.me.isBye && assignment.match.matchStatus !== "upcoming")
+      return "finished";
+    if (
+      d.notice === "round" &&
+      (!round.clockStarted || tournament.roundTimer?.roundId !== round._id)
+    )
+      return "assignment";
+    if (d.notice === "reminder") {
+      const match = await ctx.db.get(assignment.match._id);
+      const plan = match && schedule(tournament, match);
+      if (
+        !plan ||
+        plan.key !== d.schedule ||
+        plan.due > Date.now() ||
+        tournament.reminderMinutes === undefined
+      )
+        return "schedule";
+      if (assignment.me.isBye || !assignment.opponent) return "assignment";
+      const seats = await matchPlayers(ctx, assignment.match._id);
+      if (
+        seats.length !== 2 ||
+        seats.some(
+          (seat, i) =>
+            seat.isBye || seat.opponentPlayerId !== seats[1 - i].playerId,
+        )
+      )
+        return "assignment";
+    }
+  }
+  const info = {
+    round: round.roundNumber,
+    table:
+      assignment && !assignment.me.isBye ? assignment.match.tableNumber : null,
+    installationId: route._id,
+    tokenVersion: route.tokenVersion,
+  };
+  if ("response" in route)
+    return {
+      ...info,
+      response: route.response,
+      retryAfterMs: route.retryAfterMs,
+    };
+  if (!d.simulated && !liveEnvironment()) return "destination";
+  const {
+    settings,
+    effective: { push },
+  } = await choices(ctx, d.userId, d.ownerId);
+  if (
+    (!push[d.notice] && !(d.combined && push.tournament)) ||
+    quietAt(settings, Date.now()) ||
+    quietAt(settings, event.occurredAt)
+  )
+    return "preferences";
+  let body = "Tournament started.";
+  if (d.notice === "tournament" && view.kind === "pairings_pending")
+    body += " Waiting for pairings.";
+  if (d.notice === "round") body = "The round clock has started.";
+  if (d.notice === "reminder") body = "Your match still needs a result.";
+  if (d.notice === "pairing" && push.pairing) {
+    const opponent = assignment?.opponent?.name
+      ?.trim()
+      .split(/\s+/)[0]
+      ?.slice(0, 40);
+    const seat =
+      info.table === null
+        ? "You have a bye."
+        : settings.detailed
+          ? `Table ${info.table}${opponent && !opponent.includes("@") ? ` · ${opponent}` : ""}`
+          : "Your pairing is ready.";
+    body = (d.combined && push.tournament ? "Tournament started. " : "") + seat;
+  }
   return {
-    response: route.response,
-    retryAfterMs: route.retryAfterMs,
-    table: view.me.isBye ? null : view.match.tableNumber,
-    round: view.round.roundNumber,
+    ...info,
+    // A combined publication can render as a start alone. When a pairing is
+    // included it owns the foreground toast, even if the start is also shown.
+    renderedNotice: d.combined && !push.pairing ? "tournament" : d.notice,
+    token: d.simulated ? undefined : route.token,
+    response: "accepted",
+    preview: { body, reference: d.reference, expiresAt: d.expiresAt },
   };
 }
 
@@ -409,19 +695,42 @@ export async function handoff(
     await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
     return null;
   }
-  await ctx.db.patch(id, {
-    state: "sending",
+  const sending = {
+    state: "sending" as const,
     handoffs: d.handoffs + 1,
     dueAt: Date.now() + leaseMs,
+  };
+  const handoffAt = Date.now();
+  if ("to" in result) {
+    await ctx.db.patch(id, sending);
+    await ctx.db.patch(row._id, { handoffAt });
+    return { ...result, key: id };
+  }
+  const { installationId, tokenVersion, renderedNotice } = result;
+  await ctx.db.patch(id, {
+    ...sending,
+    installationId,
+    tokenVersion,
+    renderedNotice,
   });
   await ctx.db.patch(row._id, {
-    handoffAt: Date.now(),
+    handoffAt,
+    installationId,
+    tokenVersion,
     capture:
-      "round" in result
+      d.channel === "push" && d.simulated
         ? { round: result.round, table: result.table }
         : undefined,
   });
-  return { ...result, key: id };
+  return {
+    key: id,
+    round: result.round,
+    table: result.table,
+    response: result.response,
+    retryAfterMs: result.retryAfterMs,
+    token: result.token,
+    preview: result.preview,
+  };
 }
 
 export function retryAt(
@@ -446,17 +755,25 @@ export async function finish(
   response: Outcome,
   retryAfterMs?: number,
   providerRef?: string,
+  invalid?: boolean,
 ) {
   const d = await ctx.db.get(id);
+  if (!d || d.attempt !== attempt) return;
+  // A late acceptance ticket can safely resolve this exact parked attempt.
+  // A late refusal must never release its lease or restart delivery.
+  const hasProviderTicket =
+    response === "accepted" &&
+    !!providerRef &&
+    (d.channel === "push" ? !d.simulated : d.mode === "resend");
   if (
-    !d ||
-    d.state !== "sending" ||
-    d.attempt !== attempt ||
-    d.dueAt! <= Date.now()
+    d.state === "parked"
+      ? !hasProviderTicket
+      : d.state !== "sending" || (d.dueAt! <= Date.now() && !hasProviderTicket)
   )
     return;
   const row = await currentAttempt(ctx, d);
   if (!row) return;
+  if (d.channel === "push" && invalid) await retire(ctx, row);
   const now = Date.now();
   const dueAt =
     response === "temporary"
@@ -482,14 +799,22 @@ export async function finish(
     providerRef: response === "accepted" ? (providerRef ?? id) : undefined,
     retryAt: dueAt,
   });
+  const retryFloorMs =
+    d.channel === "push" ? Math.max(10_000, retryAfterMs ?? 0) : retryAfterMs;
   await ctx.db.patch(id, {
     state,
     dueAt,
     retryNotBefore:
-      response === "temporary" && retryAfterMs !== undefined
-        ? now + retryAfterMs
+      response === "temporary" && retryFloorMs !== undefined
+        ? now + retryFloorMs
         : undefined,
   });
+  if (d.channel === "push" && hasProviderTicket)
+    await ctx.scheduler.runAfter(15 * minute, internal.outbox.pollReceipt, {
+      id,
+      attempt,
+      poll: 0,
+    });
   if (dueAt !== undefined)
     await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {});
   await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
@@ -502,7 +827,7 @@ export async function reconcile(
   id: Delivery["_id"],
   attempt: number,
   confirmation: Infer<typeof confirmationValidator>,
-  providerRef?: string,
+  { providerRef, invalid }: { providerRef?: string; invalid?: boolean } = {},
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -516,11 +841,12 @@ export async function reconcile(
   const row = await currentAttempt(ctx, d);
   if (!row || row.handoffAt === undefined) return;
   await ctx.db.patch(row._id, {
-    providerRef: providerRef ?? id,
+    providerRef: providerRef ?? row.providerRef ?? id,
     confirmation,
     finishedAt: row.finishedAt ?? Date.now(),
     outcome: row.outcome ?? "accepted",
   });
+  if (d.channel === "push" && invalid) await retire(ctx, row);
   await ctx.db.patch(id, { state: "accepted", confirmation, dueAt: undefined });
   if (d.state === "sending")
     await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
@@ -532,7 +858,9 @@ export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
   const result =
     d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
-    await ctx.db.patch(id, { state: "suppressed", suppression: result });
+    if (d.channel === "email")
+      await ctx.db.patch(id, { state: "suppressed", suppression: result });
+    // Leave a refused push failed so a clock change cannot re-arm it.
     return false;
   }
   if (d.retryNotBefore !== undefined && d.retryNotBefore > Date.now())

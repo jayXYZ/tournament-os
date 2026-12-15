@@ -26,10 +26,12 @@ import type { DataModel } from "./dataModel.js";
  */
 type Env = {
   readonly CLERK_JWT_ISSUER_DOMAIN: string;
+  readonly EXPO_ACCESS_TOKEN: string | undefined;
   readonly INVITATION_MAIL_FROM: string | undefined;
   readonly INVITATION_MAIL_MODE: string | undefined;
   readonly PLATFORM_FEE_PERCENT: string | undefined;
   readonly PROFILE_RESULTS_CURSOR_KEY: string | undefined;
+  readonly PUSH_ENVIRONMENT: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
   readonly RESEND_WEBHOOK_SECRET: string | undefined;
   readonly STRIPE_ACCOUNT_WEBHOOK_SECRET: string | undefined;

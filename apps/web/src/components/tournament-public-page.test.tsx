@@ -166,7 +166,7 @@ type Convention = {
 type BadgeGate = 'missing' | 'wrong_day' | null
 
 type Scenario = {
-  publication?: { pairings: boolean; standings: boolean }
+  publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
   paid?: boolean
   approval?: boolean
@@ -1267,4 +1267,61 @@ test('restricted results wait for viewer authentication to settle', () => {
   expect(container.textContent).not.toContain('Only registered players')
   render({ viewer: 'signedOut', publication })
   expect(container.textContent).toContain('Only registered players')
+})
+
+test('a private decklist selection waits for authorization and disappears with access', async () => {
+  function renderLink(
+    viewer: Gate,
+    canView: boolean,
+    lifecycle: Lifecycle = 'completed',
+  ) {
+    setScenario({
+      viewer,
+      lifecycle,
+      publication: {
+        pairings: false,
+        standings: false,
+        decklists: { timing: 'completion', audience: 'registered', canView },
+      },
+    })
+    act(() =>
+      root.render(
+        <TournamentPublicPageContent
+          publicCode={publicCode}
+          inviteCode={inviteCode}
+          decklist={{ code: 'one', select: vi.fn() }}
+        />,
+      ),
+    )
+  }
+  renderLink('pending', true)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  renderLink('ready', true)
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+    'Loading decklist…',
+  )
+  renderLink('unverified', true)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(container.textContent).toContain(
+    'Verify your account below to check this decklist.',
+  )
+  await click('Try again')
+  expect(state.restartAuth).toHaveBeenCalled()
+  for (const lifecycle of ['in_progress', 'cancelled'] as const) {
+    renderLink('signedOut', false, lifecycle)
+    expect(container.textContent).not.toContain(
+      'Sign in to check this decklist',
+    )
+    expect(container.textContent).toContain(
+      'This decklist is unavailable to you.',
+    )
+  }
+  renderLink('signedOut', false)
+  await click('Sign in to check this decklist')
+  expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
+  renderLink('ready', false)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(container.textContent).toContain(
+    'This decklist is unavailable to you.',
+  )
 })

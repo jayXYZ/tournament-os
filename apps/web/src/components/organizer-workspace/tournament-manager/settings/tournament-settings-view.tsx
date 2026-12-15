@@ -1,6 +1,7 @@
 import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { ResultReminders } from './result-reminders'
 import { DangerZoneCard } from './danger-zone-card'
 import { EntryFeeCard } from './entry-fee-card'
 import { EventDetailsCard } from './event-details-card'
@@ -60,6 +61,10 @@ export function TournamentSettingsView({
             />
             <PayoutCard tournament={setup.tournament} />
             <PairingsPublicationCard tournament={setup.tournament} />
+            <ResultReminders
+              key={setup.tournament.reminderMinutes ?? 'off'}
+              tournament={setup.tournament}
+            />
             <EventDetailsCard
               key={`${setup.tournament._id}-details`}
               tournament={setup.tournament}

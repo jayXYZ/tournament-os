@@ -24,22 +24,85 @@ export function usePairingAlert(
   // Keep the identity through a result or participation change. Restoring
   // eligibility on this same match is not another publication.
   const match = view?.kind === "match" ? view.match._id : undefined;
-  const [last, setLast] = useState({ registration, match });
-  const [alert, setAlert] = useState<{ text: string; toast: boolean } | null>(
-    null,
-  );
-  if (last.registration !== registration || last.match !== match) {
-    setLast({ registration, match });
-    if (assignment && last.registration === registration) {
-      const seat = assignment.me.isBye
+  const prefs = view?.alerts;
+  const live = view?.tournament.lifecycle === "in_progress";
+  const started = !!prefs?.clockStarted;
+  const due = !!prefs?.reminder;
+  const [last, setLast] = useState({ registration, match, live, started, due });
+  const [alert, setAlert] = useState<{
+    text: string;
+    toast: boolean;
+    kind: "tournament" | "round" | "reminder" | "pairing";
+  } | null>(null);
+  if (
+    last.registration !== registration ||
+    last.match !== match ||
+    last.live !== live ||
+    last.started !== started ||
+    last.due !== due
+  ) {
+    setLast({ registration, match, live, started, due });
+    const same = registration && registration === last.registration;
+    const start =
+      same &&
+      live &&
+      !last.live &&
+      view?.myRegistrationStatus === "active" &&
+      (prefs?.inApp.tournament ?? true);
+    const fresh = same && assignment && assignment.match._id !== last.match;
+    const pairing = fresh && (prefs?.inApp.pairing ?? true);
+    const reminder =
+      same && assignment && due && !last.due && prefs?.inApp.reminder;
+    const clock =
+      same && assignment && started && !last.started && prefs?.inApp.round;
+    if ((pairing || start || reminder || clock) && !quietNow(prefs)) {
+      const seat = assignment?.me.isBye
         ? "You have a bye"
-        : `Table ${assignment.match.tableNumber}`;
-      setAlert({
-        text: `Round ${assignment.round.roundNumber} · ${seat}`,
-        toast: !onMatch,
-      });
-    } else setAlert(null);
-  } else if (alert && (!assignment || (alert.toast && onMatch))) setAlert(null);
+        : `Table ${assignment?.match.tableNumber}`;
+      const toast = !onMatch;
+      if (pairing && assignment)
+        setAlert({
+          text: `${start ? "Tournament started. " : ""}Round ${assignment.round.roundNumber} · ${seat}`,
+          toast,
+          kind: "pairing",
+        });
+      else if (start)
+        setAlert({
+          text:
+            view?.kind === "pairings_pending"
+              ? "Tournament started. Waiting for pairings."
+              : "Tournament started.",
+          toast,
+          kind: "tournament",
+        });
+      else if (reminder)
+        setAlert({
+          text: "Your match still needs a result.",
+          toast: true,
+          kind: "reminder",
+        });
+      else
+        setAlert({
+          text: "The round clock has started.",
+          toast,
+          kind: "round",
+        });
+    } else if (
+      !same ||
+      last.match !== match ||
+      !live ||
+      (alert?.kind === "reminder" && !due)
+    )
+      setAlert(null);
+  } else if (
+    alert &&
+    (!registration ||
+      !live ||
+      prefs?.inApp[alert.kind] === false ||
+      (alert.kind !== "tournament" && !assignment) ||
+      (alert.kind !== "reminder" && alert.toast && onMatch))
+  )
+    setAlert(null);
 
   // A timed dismissal must not remove the action while someone is using
   // it. Access loss, a result or a new assignment still takes precedence.
@@ -76,4 +139,23 @@ export function useMatchDuringReconnect(
   if (last.connectionCount !== connectionCount || last.current !== current)
     setLast({ connectionCount, current });
   return current;
+}
+
+// Check at the foreground transition only. A quiet alert is never replayed.
+function quietNow(prefs: MyCurrentMatch["alerts"]) {
+  if (!prefs?.quiet) return false;
+  const { from, to } = prefs.quiet;
+  try {
+    const local = new Intl.DateTimeFormat("en-GB", {
+      timeZone: prefs.zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date());
+    return from < to
+      ? local >= from && local < to
+      : local >= from || local < to;
+  } catch {
+    return true;
+  }
 }

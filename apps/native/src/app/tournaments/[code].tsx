@@ -1,3 +1,4 @@
+import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
@@ -15,7 +16,12 @@ import type {
   CurrentMatchDescription,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
+import {
+  router,
+  useLocalSearchParams,
+  useNavigation,
+  useIsFocused,
+} from "expo-router";
 import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
@@ -31,6 +37,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -49,20 +56,36 @@ import { Standings, History, useDropReview } from "@/components/player/results";
 import { Deck } from "@/components/player/deck";
 
 export default function TournamentScreen() {
+  const { code, invite, decklist } = useLocalSearchParams<{
+    code: string;
+    invite?: string;
+    decklist?: string;
+  }>();
   const { userId } = useAuth();
   return (
     <RetryBoundary key={userId}>
-      <EventScreen />
+      <EventScreen
+        code={code}
+        inviteCode={typeof invite === "string" ? invite : undefined}
+        decklist={typeof decklist === "string" ? decklist : undefined}
+      />
     </RetryBoundary>
   );
 }
 
-function EventScreen() {
-  const { code } = useLocalSearchParams<{ code: string }>();
+type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
+type EventLinks = { decklist?: string; inviteCode?: string };
+export function EventScreen({
+  code,
+  inviteCode,
+  decklist,
+  ...focus
+}: Focus & EventLinks & { code: string }) {
   // The shared access ladder needs the app's own auth signal; Convex
   // readiness alone cannot distinguish "signed out" from "token still
   // propagating" (see @paper-pairings/core player-access.ts).
-  const access = usePlayerTournamentAccess(code ?? "", useAppAuth());
+  const appAuth = useAppAuth();
+  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   // Update the header title once the event resolves. Done via setOptions
   // (not a <Stack.Screen> rendered inside the route) — rendering a navigator
@@ -75,6 +98,7 @@ function EventScreen() {
       : access.event.tournament.name;
   useEffect(() => {
     navigation.setOptions({ title: tournamentName ?? "Tournament" });
+    return () => navigation.setOptions({ title: "Tournament" });
   }, [navigation, tournamentName]);
 
   if (access.state === "loading") {
@@ -88,6 +112,21 @@ function EventScreen() {
   }
 
   if (access.state === "notFound") {
+    // A private event and a missing event give the same answer until
+    // sign-in. Keep the route mounted so the original link can resolve.
+    if (decklist && !appAuth.user) {
+      return (
+        <SafeAreaView style={styles.container} edges={["bottom"]}>
+          <View style={styles.signedOut}>
+            <Text style={styles.signedOutTitle}>
+              Sign in to check this decklist
+            </Text>
+            <Text style={styles.muted}>This event may be private.</Text>
+            <SignInButton style={styles.signInButton} />
+          </View>
+        </SafeAreaView>
+      );
+    }
     return (
       <SafeAreaView style={styles.container} edges={["bottom"]}>
         <View style={styles.content}>
@@ -99,6 +138,17 @@ function EventScreen() {
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
+    if (access.event.publication.decklists?.canView) {
+      return (
+        <JoinEventView
+          event={access.event}
+          signedIn={false}
+          registration={null}
+          inviteCode={inviteCode}
+          decklist={decklist}
+        />
+      );
+    }
     return (
       <SafeAreaView style={styles.container} edges={["bottom"]}>
         <View style={styles.signedOut}>
@@ -118,15 +168,15 @@ function EventScreen() {
     return <UnverifiedViewerShell />;
   }
 
-  // No confirmed seat: offer the join panel a /join link would, without an
-  // invite code (a private event only reaches this screen for viewers who
-  // hold a row). Once a registration takes a seat the ladder moves to
-  // `ready` and the match page replaces it.
+  // The join panel keeps any invite from a direct event link. A confirmed
+  // registration moves the access ladder to ready and opens Player View.
   if (access.state === "notRegistered") {
     return (
       <JoinEventView
         event={access.event}
         signedIn
+        inviteCode={inviteCode}
+        decklist={decklist}
         registration={access.registration}
       />
     );
@@ -134,7 +184,10 @@ function EventScreen() {
 
   return (
     <TournamentContent
+      {...focus}
       key={access.registration._id}
+      decklist={decklist}
+      inviteCode={inviteCode}
       hasDeckRecord={!!access.registration.decklistRevision}
       registrationId={access.registration._id}
       event={access.event}
@@ -148,20 +201,27 @@ function EventScreen() {
 type Tab = "Match" | "Standings" | "History" | "Deck";
 
 function TournamentContent({
+  round,
+  expectedMatch,
+  decklist,
+  inviteCode,
   hasDeckRecord,
   event,
   registrationId,
-}: {
-  hasDeckRecord: boolean;
-  event: PlayerTournamentEvent;
-  registrationId: Id<"tournamentRegistrations">;
-}) {
+}: Focus &
+  EventLinks & {
+    hasDeckRecord: boolean;
+    event: PlayerTournamentEvent;
+    registrationId: Id<"tournamentRegistrations">;
+  }) {
   const tournamentId = event.tournament._id;
   // Query retries and tab changes may unmount the action surfaces. Keep
   // drafts and in-flight decisions until this registration is replaced.
   const entry = useScoreEntry();
   const dropReview = useDropReview();
-  const [tab, setTab] = useState<Tab>("Match");
+  const [tab, setTab] = useState<Tab>(
+    round !== undefined ? "History" : "Match",
+  );
   const [visitedDeck, setVisitedDeck] = useState(false);
   const { fontScale, width } = useWindowDimensions();
   const collects = event.tournament.decklistRequired;
@@ -210,6 +270,8 @@ function TournamentContent({
     <View style={ui.fill}>
       <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
         <Play
+          round={round}
+          expectedMatch={expectedMatch}
           entry={entry}
           dropReview={dropReview}
           event={event}
@@ -248,6 +310,16 @@ function TournamentContent({
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       {tabBar}
+      {(event.publication.decklists?.canView || decklist) && (
+        <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
+          <PublicDecklists
+            canView={!!event.publication.decklists?.canView}
+            publicCode={event.tournament.publicCode}
+            inviteCode={inviteCode}
+            code={decklist}
+          />
+        </View>
+      )}
       {panels}
     </SafeAreaView>
   );
@@ -274,7 +346,11 @@ function PairingAlert({
     );
     return () => subscription.remove();
   }, []);
-  const { alert, setFocused, setHovered } = usePairingAlert(
+  useEffect(() => {
+    if (current && connected && focused && active)
+      return observePlayerView(current);
+  }, [current, connected, focused, active]);
+  const { alert, setFocused, setHovered, dismiss } = usePairingAlert(
     current,
     connected && focused && active,
     tab === "Match",
@@ -289,7 +365,10 @@ function PairingAlert({
       <Pressable
         accessibilityRole="button"
         style={ui.button}
-        onPress={open}
+        onPress={() => {
+          dismiss();
+          open();
+        }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onHoverIn={() => setHovered(true)}
@@ -302,13 +381,15 @@ function PairingAlert({
 }
 
 function Play({
+  round,
+  expectedMatch,
   open,
   entry,
   dropReview,
   event,
   registrationId,
   tab,
-}: {
+}: Focus & {
   event: PlayerTournamentEvent;
   registrationId: Id<"tournamentRegistrations">;
   tab: Tab;
@@ -349,6 +430,11 @@ function Play({
     }
   }, [current, score, setScore, review, setReview]);
   if (view && view.myRegistrationId !== registrationId) return null;
+  if (
+    expectedMatch &&
+    (!view || view.kind !== "match" || view.match._id !== expectedMatch)
+  )
+    return <Text style={ui.muted}>Checking this pairing…</Text>;
   return (
     <>
       <PairingAlert
@@ -391,11 +477,24 @@ function Play({
                 onReported={() => show("Result reported.")}
               />
             )}
+            <Pressable
+              accessibilityRole="button"
+              style={ui.button}
+              onPress={() =>
+                router.push({
+                  pathname: "/notifications",
+                  params: { code: event.tournament.publicCode },
+                })
+              }
+            >
+              <Text style={ui.buttonText}>Notifications</Text>
+            </Pressable>
           </ScrollView>
           <Toast toast={toast} onDismiss={dismiss} />
         </View>
         {tab === "History" && (
           <History
+            round={round}
             reporting={!!score?.busy}
             dropReview={dropReview}
             tournamentId={tournamentId}

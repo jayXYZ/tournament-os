@@ -1,3 +1,4 @@
+import * as push from "./pushValues";
 import {
   ownerId,
   fact,
@@ -57,6 +58,11 @@ import {
   userProfileVisibilityValidator,
 } from "./validators";
 
+// Only the server supplies catalog spellings, never the editor or paste.
+const savedCardValidator = decklistCardEntryValidator.extend({
+  catalogName: v.optional(v.string()),
+});
+
 const decklistContents = {
   // Immutable for this revision. Reads also check against the current policy.
   verdict: decklistVerdict,
@@ -89,6 +95,29 @@ const deliveryFields = {
 };
 
 export default defineSchema({
+  notificationSettings: defineTable({
+    userId: v.id("users"),
+    preferences: push.preferences,
+  }).index("by_userId", ["userId"]),
+  notificationOverrides: defineTable({
+    userId: v.id("users"),
+    ownerId: push.ownerId,
+    channels: push.channels,
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_userId_and_ownerId", ["userId", "ownerId"]),
+  pushDevices: defineTable({
+    userId: v.id("users"),
+    installation: v.string(),
+    token: v.optional(v.string()),
+    ...push.device.fields,
+    tokenVersion: v.number(),
+    priority: v.number(),
+  })
+    .index("by_installation", ["installation"])
+    .index("by_token", ["token"])
+    .index("by_userId_and_priority", ["userId", "priority"]),
+
   // Immutable transition log. The stream is the affected registration, match,
   // round or event. Versions order recurring changes even in one millisecond.
   domainEvents: defineTable({
@@ -107,7 +136,12 @@ export default defineSchema({
   outboxConsumers: defineTable({
     ownerId: v.id("tournaments"),
     eventId: v.id("domainEvents"),
-    consumer: v.union(v.literal("pairing_push"), v.literal("result_deadline")),
+    consumer: v.union(
+      v.literal("pairing_push"),
+      v.literal("result_deadline"),
+      v.literal("start_push"),
+      v.literal("round_push"),
+    ),
     cursor: v.union(v.string(), v.null()),
     dueAt: v.optional(v.number()),
   })
@@ -135,10 +169,17 @@ export default defineSchema({
         ...deliveryFields,
         ownerId: v.id("tournaments"),
         channel: v.literal("push"),
+        notice: push.notice,
+        userId: v.id("users"),
+        reference: v.string(),
+        combined: v.optional(v.boolean()),
+        renderedNotice: v.optional(push.notice),
+        schedule: v.optional(v.string()),
+        simulated: v.boolean(),
         registrationId: v.id("tournamentRegistrations"),
         roundId: v.id("tournamentRounds"),
-        matchId: v.id("tournamentMatches"),
-        installationId: v.id("captureRoutes"),
+        matchId: v.optional(v.id("tournamentMatches")),
+        installationId: push.installationId,
         tokenVersion: v.number(),
       }),
       v.object({
@@ -150,17 +191,20 @@ export default defineSchema({
     ),
   )
     .index("by_ownerId", ["ownerId"])
-    .index("by_roundId_and_registrationId_and_channel", [
+    .index("by_reference", ["reference"])
+    .index("by_roundId_and_registrationId_and_channel_and_notice_and_matchId", [
       "roundId",
       "registrationId",
       "channel",
+      "notice",
+      "matchId",
     ])
     .index("by_state_and_dueAt", ["state", "dueAt"]),
   deliveryAttempts: defineTable({
     ownerId: v.union(v.id("tournaments"), v.id("organizations")),
     deliveryId: v.id("deliveries"),
     attempt: v.number(),
-    installationId: v.optional(v.id("captureRoutes")),
+    installationId: v.optional(push.installationId),
     tokenVersion: v.optional(v.number()),
     startedAt: v.number(),
     handoffAt: v.optional(v.number()),
@@ -819,6 +863,8 @@ export default defineSchema({
     roundTimer: v.optional(tournamentRoundTimerValidator),
     // Organizer default round length in ms, pre-filling the timer start
     // control. Absent means the app default (see timer-utils).
+    reminderMinutes: v.optional(v.number()),
+    reminderClock: v.optional(v.id("domainEvents")),
     roundDurationMs: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -904,6 +950,7 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    alertsAfter: v.optional(v.number()),
     tournamentId: v.id("tournaments"),
     participantId: v.id("participants"),
     // Denormalized from the tournament so a player's history can be indexed
@@ -968,6 +1015,10 @@ export default defineSchema({
     // deckName mirrors the list's optional name, so "has a decklist" must
     // key off decklistId — an unnamed list has no deckName here either.
     decklistId: v.optional(v.id("tournamentDecklists")),
+    // A public link key only for a recognized, non-illegal submission.
+    // Like decklistId, maintained atomically by submitDecklist. Audience
+    // and participation must still be checked on every read.
+    decklistCode: v.optional(v.string()),
     deckName: v.optional(v.string()),
     // A recorded exception stands in for a missing list until staff undo it.
     decklistException: v.optional(decklistExceptionValidator),
@@ -1018,6 +1069,7 @@ export default defineSchema({
       "tournamentId",
       "participantId",
     ])
+    .index("by_tournamentId_and_decklistCode", ["tournamentId", "decklistCode"])
     .index("by_tournamentId_and_entryStatus_and_participationStatus", [
       "tournamentId",
       "entryStatus",
@@ -1107,6 +1159,8 @@ export default defineSchema({
     // and a snapshot taken at submission time would go stale across the
     // cancel → rename → re-register path that keeps this row alive.
     ...decklistContents,
+    maindeck: v.array(savedCardValidator),
+    sideboard: v.array(savedCardValidator),
     // Set on a staff correction and cleared by the next player submission.
     corrected: v.optional(v.literal(true)),
     correctionReason: v.optional(v.string()),
@@ -1231,6 +1285,15 @@ export default defineSchema({
     timeExtensionRevision: v.optional(v.number()),
     // Staff-only Ghost Match. The revision survives reopening to reject
     // stale forms even after a mark/reopen cycle. Notes live in the journal.
+    // At most two seats. A clock change cannot notify a seat twice.
+    inAppReminders: v.optional(
+      v.array(
+        v.object({
+          schedule: v.string(),
+          registrationId: v.id("tournamentRegistrations"),
+        }),
+      ),
+    ),
     tableEmpty: v.optional(v.literal(true)),
     tableStatusRevision: v.optional(v.number()),
     updatedAt: v.number(),

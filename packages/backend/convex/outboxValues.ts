@@ -106,6 +106,11 @@ export const fact = v.union(
     ),
     timer: v.union(tournamentRoundTimerValidator, v.null()),
   }),
+  v.object({
+    kind: v.literal("reminder_schedule_changed"),
+    minutes: v.union(v.number(), v.null()),
+    roundId: v.optional(roundId),
+  }),
   v.object({ kind: v.literal("duration_changed"), durationMs: v.number() }),
   v.object({
     kind: v.literal("extension_changed"),
@@ -123,6 +128,7 @@ export const fact = v.union(
     roundId,
     matchId,
     deadline: v.number(),
+    schedule: v.optional(v.string()),
   }),
   v.object({
     kind: v.literal("result_recorded"),
@@ -150,6 +156,8 @@ export const suppression = v.union(
   v.literal("assignment"),
   v.literal("finished"),
   v.literal("destination"),
+  v.literal("preferences"),
+  v.literal("schedule"),
 );
 export const state = v.union(
   v.literal("ready"),

@@ -16,6 +16,8 @@ treated as a scarcity gate because any account can mint its own organization.
 | Bucket                                | Mutations                                                                |
 | ------------------------------------- | ------------------------------------------------------------------------ |
 | `upsertMe`                            | `users.upsertMe` (runs on every sign-in)                                 |
+| `pushDevice`                          | `push.register` and `push.prefer`                                        |
+| `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
 | `registerSelf` / `cancelRegistration` | registration churn pair                                                  |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
@@ -106,3 +108,8 @@ mutation. That helper performs runtime imports, so it must never be bundled
 as a deployment entry point; the extra dot in its filename is what excludes
 it (the Convex CLI skips entry-point basenames containing more than one
 dot, the same rule that excludes the spec files themselves).
+
+Device detachment can run after sign-out. It accepts only a private random
+installation capability, deletes at most one row, returns no device state
+and creates no rows. It stays outside authenticated buckets so exhausting
+a refresh budget cannot prevent revocation.

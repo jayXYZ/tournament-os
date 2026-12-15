@@ -59,7 +59,10 @@ test('held release announces once without stealing focus and the live tab remain
   const ready = {
     state: 'ready',
     registration: { _id: 'reg' },
-    event: { tournament: { _id: 'event', name: 'Tournament' } },
+    event: {
+      tournament: { _id: 'event', name: 'Tournament' },
+      publication: { pairings: true, standings: true },
+    },
   }
   mocks.access.mockReturnValue(ready)
   mocks.connection.mockReturnValue({

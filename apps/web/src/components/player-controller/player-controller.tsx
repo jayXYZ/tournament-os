@@ -26,6 +26,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
@@ -332,6 +333,11 @@ function ControllerReady({
                 aria-label="Tournament options"
                 className={tab === 'more' ? undefined : 'hidden lg:flex'}
               >
+                {event.publication.decklists?.canView && (
+                  <div>
+                    <PublicDecklists publicCode={publicCode} />
+                  </div>
+                )}
                 <MoreTab
                   tournamentId={typedTournamentId}
                   publicCode={publicCode}
