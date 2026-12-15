@@ -10,8 +10,17 @@ nodeLinker: hoisted
 # dependency is pinned exactly (in apps/native) and the entry is
 # version-qualified: bumping @clerk/expo must fail loudly here until the patch
 # is re-derived against the new version instead of silently (mis)applying.
+# react-native-screens 4.26.2 (Expo SDK 56 pins ~4.26) carries the Android
+# NativeProxy race fixed upstream in 4.29.0 (software-mansion/
+# react-native-screens#4413). ScreensModule.initialize() on the JS thread and
+# onHostResume() on the UI thread both install the screen removal listener;
+# the unsynchronized shared_ptr could leave Fabric a dangling delegate and
+# SIGSEGV in MountingCoordinator::pullTransaction. Backport 4.29.0's NativeProxy
+# and RNSScreenRemovalListener and reject installs after invalidateNative().
+# Recheck that extra guard when upgrading to 4.29+.
 patchedDependencies:
   "@clerk/expo@3.4.6": patches/@clerk__expo.patch
+  "react-native-screens@4.26.2": patches/react-native-screens.patch
 # Pin a single React version across the workspace. pnpm otherwise installs
 # multiple peer-instances of react/react-dom (and therefore convex), which
 # Metro loads as separate module copies, breaking React context (e.g.

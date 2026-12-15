@@ -971,9 +971,13 @@ spreadsheet or reporting handoff.
     - [x] Run the complete join and scanner matrix on Android. All 23
           flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
           across the full run and a camera-permission rerun.
-    - [ ] Investigate the intermittent [Android startup crash](docs/delivery-status.md#android-font-changes-and-maestro)
-          on a fresh install and scanner relaunch. Check a release build
-          on hardware before the pilot.
+    - [x] Fix the intermittent [Android startup crash](docs/delivery-status.md#android-debug-client-startup-crash-2026-12-13).
+          react-native-screens 4.26.2 installed its Fabric listener from
+          the JS and UI threads at once. The patch backports the 4.29.0
+          fix, and `24-android-cold-start` repeats the crashing launch.
+    - [ ] Check a release build on Android hardware before the pilot. The
+          race is not specific to debug builds, but only the emulator's
+          debug client has been tested.
     - [ ] Diagnose the intermittent sign-in failure: after the dev-only
           ticket link, home sometimes stays on the auth gate's unverified
           state ("We couldn't verify your account"), or signed out under a

@@ -1,0 +1,35 @@
+appId: com.paperpairings.app
+name: Android cold starts from the development launcher
+---
+# Each launch stops the app, waits for the development launcher and then
+# opens the Metro link while the React host is already resumed. That
+# timing raced react-native-screens' Fabric listener install on the JS and
+# UI threads and crashed about 1 in 10 starts before the patch in
+# patches/react-native-screens.patch. The crash came about a second after
+# the first render, so each start stays on home for a few seconds before
+# checking that the app is still there.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - repeat:
+          times: 10
+          commands:
+            - launchApp:
+                stopApp: true
+                permissions:
+                  all: allow
+            # Auto-opening the previous bundle bypasses the race we need.
+            - extendedWaitUntil:
+                visible: "DEVELOPMENT SERVERS"
+                timeout: 20000
+            - runFlow: subflows/open-bundle.yaml
+            - extendedWaitUntil:
+                visible: "Your tournaments|Sign in to follow your matches and standings live\\."
+                timeout: 120000
+            # Maestro has no plain pause. Wait for text that never appears.
+            - extendedWaitUntil:
+                visible: "Paper Pairings cold start settle marker"
+                timeout: 5000
+                optional: true
+            - assertVisible: "Your tournaments|Sign in to follow your matches and standings live\\."

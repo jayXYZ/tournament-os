@@ -22,25 +22,7 @@ appId: com.paperpairings.app
 - runFlow:
     when:
       notVisible: "Your tournaments|Sign in to follow your matches and standings live\\."
-    commands:
-      - runFlow:
-          file: open-link.yaml
-          env:
-            LINK: ${DEV_CLIENT_URL}
-      # The dev menu's first-run introduction, then the menu it leaves open.
-      - extendedWaitUntil:
-          visible: "Continue|Your tournaments|Sign in to follow your matches and standings live\\."
-          timeout: 120000
-      - runFlow:
-          when:
-            visible: "Continue"
-          commands:
-            - tapOn: "Continue"
-      - runFlow:
-          when:
-            visible: "Toggle element inspector"
-          commands:
-            - tapOn: "Close"
+    file: open-bundle.yaml
 - extendedWaitUntil:
     visible: "Your tournaments|Sign in to follow your matches and standings live\\."
     timeout: 120000
