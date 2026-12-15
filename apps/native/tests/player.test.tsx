@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
+  navigate: vi.fn(),
   setParams: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("react-native", async (original) => ({
 }));
 vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
+  router: { navigate: mocks.navigate },
   useIsFocused: () => true,
   useLocalSearchParams: mocks.params,
   useRouter: () => ({ setParams: mocks.setParams }),
@@ -120,6 +122,7 @@ const access = {
   event: {
     tournament: {
       _id: "event",
+      publicCode: "ABC123",
       decklistRequired: true,
       lifecycle: "registration",
     },
@@ -218,6 +221,14 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+test("Match opens the life tracker for this tournament", async () => {
+  await tap("Life tracker");
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    pathname: "/life-tracker",
+    params: { code: "ABC123" },
+  });
 });
 
 test("a live release reaches Standings once, opens Match and retires on account change", async () => {

@@ -28,11 +28,20 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const { results: tournaments, status, loadMore } = useMyTournaments();
+  const tracker = (
+    <Button
+      label="Life tracker"
+      style={viewer === "ready" ? styles.action : undefined}
+      variant="outline"
+      onPress={() => router.navigate("/life-tracker")}
+    />
+  );
 
   if (viewer === "pending") {
     return (
-      <View style={styles.centered}>
+      <View style={[styles.centered, { gap: 16 }]}>
         <ActivityIndicator color={palette.mutedForeground} />
+        {tracker}
       </View>
     );
   }
@@ -49,6 +58,7 @@ export default function HomeScreen() {
             Sign in to follow your matches and standings live.
           </Text>
           <SignInButton />
+          {tracker}
         </View>
       </SafeAreaView>
     );
@@ -71,6 +81,7 @@ export default function HomeScreen() {
             }
           </Text>
           <UnverifiedViewerActions />
+          {tracker}
         </View>
       </SafeAreaView>
     );
@@ -111,13 +122,15 @@ export default function HomeScreen() {
         <UserButton />
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.navigate("/notifications")}
-        style={{ paddingHorizontal: 20, paddingVertical: 14 }}
-      >
-        <Text style={{ color: palette.primary }}>Notifications</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        {tracker}
+        <Button
+          label="Notifications"
+          style={styles.action}
+          variant="outline"
+          onPress={() => router.navigate("/notifications")}
+        />
+      </View>
       {status === "LoadingFirstPage" ? (
         <View style={styles.centered}>
           <ActivityIndicator color={palette.mutedForeground} />
@@ -227,6 +240,14 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
   },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+  },
+  action: { flexBasis: 130, flexGrow: 1 },
   scanButton: {
     width: 40,
     height: 40,

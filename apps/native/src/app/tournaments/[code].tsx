@@ -51,7 +51,7 @@ import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
-import { RetryBoundary, ui } from "@/components/player/controls";
+import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { Standings, History, useDropReview } from "@/components/player/results";
 import { Deck } from "@/components/player/deck";
 
@@ -448,10 +448,24 @@ function Play({
       >
         <View style={tab === "Match" ? ui.fill : styles.hidden}>
           <ScrollView contentContainerStyle={styles.content}>
-            <RoundTimerPill
-              timer={current === undefined ? null : event.tournament.roundTimer}
-              extension={myMatchTimeExtension(current)}
-            />
+            <View style={styles.resultRow}>
+              <RoundTimerPill
+                timer={
+                  current === undefined ? null : event.tournament.roundTimer
+                }
+                extension={myMatchTimeExtension(current)}
+                style={{ alignSelf: "center" }}
+              />
+              <Action
+                label="Life tracker"
+                onPress={() =>
+                  router.navigate({
+                    pathname: "/life-tracker",
+                    params: { code: event.tournament.publicCode },
+                  })
+                }
+              />
+            </View>
             {current?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>
             )}
