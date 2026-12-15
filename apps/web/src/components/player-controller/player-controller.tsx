@@ -1,10 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useConvexConnectionState } from 'convex/react'
 import { Link } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
   myMatchTimeExtension,
+  useMatchDuringReconnect,
   useMyCurrentMatch,
   useMyDecklist,
+  usePairingAlert,
   useRoundTimer,
 } from '@paper-pairings/core'
 import {
@@ -31,6 +34,7 @@ import { decklistWindow } from '@/components/shared/decklist-window'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 
@@ -82,6 +86,8 @@ export function PlayerController({ publicCode }: { publicCode: string }) {
 
   return (
     <ControllerReady
+      key={access.registration._id}
+      registrationId={access.registration._id}
       publicCode={publicCode}
       event={access.event}
       eventPageAction={eventPageAction}
@@ -94,16 +100,27 @@ export function PlayerController({ publicCode }: { publicCode: string }) {
 // reject anything less (the server's requireRegisteredPlayer), and losing
 // the registration unmounts this subtree on the same client transition.
 function ControllerReady({
+  registrationId,
   publicCode,
   event,
   eventPageAction,
 }: {
   publicCode: string
   event: PlayerTournamentEvent
+  registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
   const typedTournamentId = event.tournament._id
-  const currentMatch = useMyCurrentMatch(typedTournamentId)
+  const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
+  const view = useMyCurrentMatch(
+    typedTournamentId,
+    Math.max(1, connectionCount),
+  )
+  const currentMatch = useMatchDuringReconnect(
+    view,
+    registrationId,
+    connectionCount,
+  )
   // The page's only getMyDecklist subscription — it feeds both the phone
   // decklist callout and the More tab's DecklistCard (passed down as a prop),
   // and it is skipped entirely while the event does not collect decklists.
@@ -123,6 +140,32 @@ function ControllerReady({
     () => new Set(['match']),
   )
   const isDesktop = useIsDesktop()
+  const [visible, setVisible] = useState(
+    () => typeof document !== 'undefined' && !document.hidden,
+  )
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  const matchPanel = useRef<HTMLElement>(null)
+  const [inView, setInView] = useState(true)
+  useEffect(() => {
+    const panel = matchPanel.current
+    if (!panel || !isDesktop || typeof IntersectionObserver === 'undefined')
+      return
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(entry.intersectionRatio >= 0.5),
+      { threshold: 0.5, rootMargin: '-60px 0px 0px 0px' },
+    )
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [isDesktop])
+  const { alert, setFocused, setHovered, dismiss } = usePairingAlert(
+    view?.myRegistrationId === registrationId ? view : undefined,
+    visible && isWebSocketConnected,
+    isDesktop ? inView : tab === 'match',
+  )
 
   useEffect(() => {
     if (!isDesktop) return
@@ -211,6 +254,32 @@ function ControllerReady({
           </nav>
         }
       >
+        <div role="status" className="sr-only" aria-atomic="true">
+          {alert?.text}
+        </div>
+        {alert?.toast && (
+          <div
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            className="fixed inset-x-4 bottom-20 z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
+          >
+            <span aria-hidden="true">{alert.text}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onClick={() => {
+                dismiss()
+                selectTab('match')
+                if (isDesktop)
+                  matchPanel.current?.scrollIntoView({ block: 'center' })
+              }}
+            >
+              View match
+            </Button>
+          </div>
+        )}
         <div className="hidden pt-8 lg:block">
           <WorkspacePageHeader title={event.tournament.name} />
         </div>
@@ -244,6 +313,7 @@ function ControllerReady({
             ) : null}
             {panelMounted('match') ? (
               <section
+                ref={matchPanel}
                 aria-label="Current match"
                 className={cn(
                   tab === 'match' ? 'grid gap-4' : 'hidden lg:grid',

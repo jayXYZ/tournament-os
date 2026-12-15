@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import {
   computeOrderBreakdown,
   validateEntryFeeCents,
@@ -630,6 +631,11 @@ export async function createEntryOrder(
     amountBreakdown: computeOrderBreakdown(entryFeeCents, feeConfigFromEnv()),
     status: "requires_payment",
     updatedAt: now,
+  });
+  await recordFact(ctx, registrationEventId, {
+    kind: "payment_requested",
+    registrationId: args.registration._id,
+    orderId,
   });
   const order = (await ctx.db.get(orderId))!;
   await syncRegistrationPaymentStatus(ctx, order);

@@ -405,6 +405,11 @@ standings mark their own row and use the stored names. Even that row
 follows the Public Results release rule for a cut.
 _Avoid_: current match (as a concept name), play surface
 
+A new live assignment appears on Match and is announced once. On another
+tab a temporary alert offers **View match**. Opening Player View or
+reconnecting shows the current state silently. A Bye has no table number.
+A Rewind can reopen a completed round without publishing it again.
+
 **Public Results**:
 By default everyone who can open the Event page can see published results.
 Before play, staff may separately limit pairings (including match results),

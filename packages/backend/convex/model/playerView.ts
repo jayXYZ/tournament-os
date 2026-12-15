@@ -82,6 +82,7 @@ export const playerViewValidator = v.union(
       _id: v.id("tournamentMatches"),
       tableNumber: v.union(v.number(), v.null()),
       matchStatus: tournamentMatchStatusValidator,
+      alertsRetired: v.optional(v.literal(true)),
       reportedByRegistrationId: v.union(
         v.id("tournamentRegistrations"),
         v.null(),
@@ -339,6 +340,7 @@ export async function currentMatchForPlayer(
       _id: match._id,
       tableNumber: match.tableNumber ?? null,
       matchStatus: match.matchStatus,
+      ...(round.alertsRetired ? { alertsRetired: true as const } : {}),
       reportedByRegistrationId: match.reportedByRegistrationId ?? null,
       // A concession from a mid-match drop completes the match with no
       // reporting player; without the kind, the client cannot tell it

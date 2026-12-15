@@ -1,3 +1,11 @@
+import {
+  ownerId,
+  fact,
+  state,
+  outcome,
+  suppression,
+  confirmation,
+} from "./outboxValues";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { subject, change } from "./conductValues";
@@ -69,6 +77,93 @@ const decklistContents = {
 };
 
 export default defineSchema({
+  // Immutable transition log. The stream is the affected registration, match,
+  // round or event. Versions order recurring changes even in one millisecond.
+  domainEvents: defineTable({
+    ownerId,
+    stream: v.string(),
+    version: v.number(),
+    occurredAt: v.number(),
+    schemaVersion: v.literal(1),
+    correlationId: v.string(),
+    fact,
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_stream_and_version", ["stream", "version"])
+    .index("by_stream_and_fact_kind", ["stream", "fact.kind"]),
+
+  outboxConsumers: defineTable({
+    ownerId: v.id("tournaments"),
+    eventId: v.id("domainEvents"),
+    consumer: v.union(v.literal("pairing_push"), v.literal("result_deadline")),
+    cursor: v.union(v.string(), v.null()),
+    dueAt: v.optional(v.number()),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_dueAt", ["dueAt"]),
+
+  // Synthetic, account-bound installations for capture only. No device tokens.
+  captureRoutes: defineTable({
+    ownerId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    userId: v.id("users"),
+    participantId: v.id("participants"),
+    tokenVersion: v.number(),
+    enabled: v.boolean(),
+    afterPublication: v.number(),
+    response: outcome,
+    retryAfterMs: v.optional(v.number()),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_registrationId", ["registrationId"]),
+
+  deliveries: defineTable({
+    ownerId: v.id("tournaments"),
+    eventId: v.id("domainEvents"),
+    channel: v.literal("push"),
+    registrationId: v.id("tournamentRegistrations"),
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    installationId: v.id("captureRoutes"),
+    tokenVersion: v.number(),
+    state,
+    handoffs: v.number(),
+    retryNotBefore: v.optional(v.number()),
+    dueAt: v.optional(v.number()),
+    expiresAt: v.number(),
+    attempt: v.number(),
+    suppression: v.optional(suppression),
+    confirmation: v.optional(confirmation),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_roundId_and_registrationId_and_channel", [
+      "roundId",
+      "registrationId",
+      "channel",
+    ])
+    .index("by_state_and_dueAt", ["state", "dueAt"]),
+  deliveryAttempts: defineTable({
+    ownerId: v.id("tournaments"),
+    deliveryId: v.id("deliveries"),
+    attempt: v.number(),
+    installationId: v.id("captureRoutes"),
+    tokenVersion: v.number(),
+    startedAt: v.number(),
+    handoffAt: v.optional(v.number()),
+    capture: v.optional(
+      v.object({ round: v.number(), table: v.union(v.number(), v.null()) }),
+    ),
+    finishedAt: v.optional(v.number()),
+    outcome: v.optional(
+      v.union(outcome, v.literal("abandoned"), v.literal("suppressed")),
+    ),
+    providerRef: v.optional(v.string()),
+    retryAt: v.optional(v.number()),
+    confirmation: v.optional(confirmation),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_deliveryId_and_attempt", ["deliveryId", "attempt"]),
+
   // One active release. Its bounded name buckets change in the same transaction.
   cardPreviews: defineTable({ contentHash: v.string(), gzip: v.bytes() }),
   cardReleases: defineTable({
@@ -1045,6 +1140,9 @@ export default defineSchema({
     // Set on the first manual edit. Release, results and clock changes leave
     // the generated pairing sheet valid.
     pairingRevision: v.optional(v.number()),
+    clockStarted: v.optional(v.literal(true)),
+    // Completion permanently retires publication alerts, even after rewind.
+    alertsRetired: v.optional(v.literal(true)),
     updatedAt: v.number(),
   })
     .index("by_tournamentPhaseId", ["tournamentPhaseId"])

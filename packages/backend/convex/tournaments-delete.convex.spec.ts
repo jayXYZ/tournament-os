@@ -406,6 +406,13 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
     organizationId,
     [129],
   );
+  const round = await organizer.query(api.tournaments.rounds.getCurrentRound, {
+    tournamentId,
+  });
+  await organizer.mutation(api.tournaments.rounds.publishPairings, {
+    roundId: round!._id,
+  });
+  await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   const cancel = () =>
     organizer.mutation(api.tournaments.lifecycle.cancelTournament, {
       tournamentId,
@@ -413,6 +420,9 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
   await organizer.mutation(api.tournaments.testing.resetTestTournament, {
     tournamentId,
   });
+  expect(
+    (await t.run((ctx) => ctx.db.get(tournamentId)))?.roundTimer,
+  ).toBeUndefined();
   await expect(cancel()).rejects.toThrow("reset to finish");
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 
@@ -424,6 +434,13 @@ test("cancellation waits for reset before archiving the rebuilt roster", async (
     true,
     true,
   ]);
+  const events = await t.run((ctx) =>
+    ctx.db
+      .query("domainEvents")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", tournamentId))
+      .take(10),
+  );
+  expect(events.map((e) => e.fact.kind)).toEqual(["tournament_cancelled"]);
   const audit = await t.run((ctx) =>
     ctx.db.query("tournamentAuditEvents").unique(),
   );

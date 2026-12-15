@@ -11,6 +11,8 @@ import TournamentScreen from "@/app/tournaments/[code]";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
+  connection: vi.fn(),
+  announce: vi.fn(),
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
@@ -22,8 +24,17 @@ const mocks = vi.hoisted(() => ({
   report: vi.fn(),
   clock: vi.fn(),
 }));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useConvexConnectionState: mocks.connection,
+}));
+vi.mock("react-native", async (original) => ({
+  ...(await original<typeof import("react-native")>()),
+  AccessibilityInfo: { announceForAccessibility: mocks.announce },
+}));
 vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({ code: "ABC123" }),
   useNavigation: () => ({ setOptions: vi.fn() }),
 }));
@@ -164,6 +175,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
+  mocks.connection.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: true,
+  });
   mocks.auth.mockReturnValue({ userId: "a" });
   mocks.access.mockReturnValue(access);
   mocks.current.mockReturnValue(match);
@@ -178,6 +193,76 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+test("a live release reaches Standings once, opens Match and retires on account change", async () => {
+  expect(mocks.announce).not.toHaveBeenCalled();
+  await tap("Standings");
+  const published = {
+    ...match,
+    round: { roundNumber: 4, roundName: "Round 4" },
+    match: { ...match.match, _id: "new", tableNumber: 7 },
+  };
+  mocks.current.mockReturnValue({ ...published, kind: "pairings_pending" });
+  render();
+  expect(document.body.textContent).not.toContain("View match");
+  mocks.current.mockReturnValue(published);
+  render();
+  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith("Round 4 · Table 7");
+  expect(document.body.textContent).toContain("Round 4 · Table 7");
+  await tap("View match");
+  expect(document.body.textContent).not.toContain("No standings yet");
+  await tap("Standings");
+  expect(document.body.textContent).not.toContain("View match");
+  mocks.current.mockReturnValue({
+    ...published,
+    me: { isBye: true },
+    match: { ...published.match, _id: "bye", matchStatus: "completed" },
+  });
+  render();
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+  expect(mocks.announce).toHaveBeenLastCalledWith("Round 4 · You have a bye");
+  mocks.auth.mockReturnValue({ userId: "b" });
+  render();
+  expect(document.body.textContent).not.toContain("View match");
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
+});
+
+test("a fresh observation after reconnect keeps the same score form and never replays an alert", async () => {
+  await enterWin();
+  const form = button("Hold to submit result");
+  mocks.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 2,
+  });
+  mocks.current.mockReturnValue(undefined);
+  render();
+  expect(button("Hold to submit result")).toBe(form);
+  mocks.current.mockReturnValue(match);
+  render();
+  expect(button("Hold to submit result")).toBe(form);
+  expect(document.body.textContent).toContain("1–0–0");
+  expect(mocks.announce).not.toHaveBeenCalled();
+});
+
+test("a failed match subscription leaves Standings in place and offers retry on Match", async () => {
+  await tap("Standings");
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.current.mockImplementation(() => {
+      throw new ConvexError("Refresh match");
+    });
+    render();
+    expect(document.body.textContent).toContain("No standings yet");
+    expect(document.body.textContent).not.toContain("Refresh match");
+    await tap("Match");
+    expect(document.body.textContent).toContain("Refresh match");
+    mocks.current.mockReturnValue(match);
+    await tap("Retry");
+    expect(document.body.textContent).toContain(initialDraw);
+  } finally {
+    quiet.mockRestore();
+  }
 });
 
 test("tab changes preserve scores only for the same match and show released results", async () => {

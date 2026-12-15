@@ -1,3 +1,4 @@
+export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
   useDropSelf,

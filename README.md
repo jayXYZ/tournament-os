@@ -61,5 +61,6 @@ backend. Neither builds nor unit tests establish deployment readiness.
 
 The main documentation entry points are the [environment contract](./docs/environment.md),
 [payments](./docs/payments.md), [refund recovery](./docs/refund-recovery.md),
+[pairing alerts and delivery capture](./docs/outbox.md),
 [monitoring](./docs/error-monitoring.md), and [web design conventions](./docs/design/README.md).
 The competitive vocabulary lives in [CONTEXT.md](./CONTEXT.md).

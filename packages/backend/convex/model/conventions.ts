@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { settleOrdersOnEntryExit } from "../payments/refunds";
@@ -274,8 +275,20 @@ export async function setBadgeEntryStatus(
     organizerLabel?: string;
     updatedAt: number;
   },
+  cancellationFact: "removed" | "withdrawn" | "checkout_closed" = "withdrawn",
 ) {
+  const badge = await ctx.db.get(badgeId);
+  if (!badge) throw new Error("Badge registration not found");
   await ctx.db.patch(badgeId, patch);
+  if (
+    badge.entryStatus !== patch.entryStatus &&
+    (patch.entryStatus === "confirmed" || patch.entryStatus === "cancelled")
+  ) {
+    await recordFact(ctx, badge.conventionId, {
+      kind: patch.entryStatus === "confirmed" ? "confirmed" : cancellationFact,
+      registrationId: badgeId,
+    });
+  }
 }
 
 // Why an existing badge row blocks a fresh registration or checkout, or null
@@ -345,6 +358,11 @@ export async function upsertBadgeRow(
     createdAt: now,
     updatedAt: now,
   });
+  if (args.entryStatus === "confirmed")
+    await recordFact(ctx, args.convention._id, {
+      kind: "confirmed",
+      registrationId: badgeId,
+    });
   return (await ctx.db.get(badgeId))!;
 }
 
@@ -402,10 +420,15 @@ async function exitBadge(
 ) {
   const now = Date.now();
   const heldSeat = args.badge.entryStatus === "confirmed";
-  await setBadgeEntryStatus(ctx, args.badge._id, {
-    entryStatus: "cancelled",
-    updatedAt: now,
-  });
+  await setBadgeEntryStatus(
+    ctx,
+    args.badge._id,
+    {
+      entryStatus: "cancelled",
+      updatedAt: now,
+    },
+    args.auditType === "badge_removed" ? "removed" : "withdrawn",
+  );
   if (heldSeat) {
     await adjustConfirmedRegistrationCount(ctx, args.convention, -1, now);
     // A confirmed badge held a seat in its type's capacity too.

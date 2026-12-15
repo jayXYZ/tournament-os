@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -168,6 +169,11 @@ export async function setTableEmpty(
     tableEmpty: args.empty ? true : undefined,
     tableStatusRevision: revision + 1,
     updatedAt: Date.now(),
+  });
+  await recordFact(ctx, tournament._id, {
+    kind: args.empty ? "table_empty" : "table_reopened",
+    matchId: match._id,
+    roundId: round._id,
   });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,

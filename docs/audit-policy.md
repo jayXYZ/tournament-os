@@ -7,6 +7,11 @@ money outcomes. The domain operation appends its event in the same mutation
 as the change. The write and its event always land together.
 Failed writes and idempotent no-ops append nothing.
 
+The [delivery outbox](outbox.md) records separate facts in the same mutation.
+The journal's historical `round_started` marks pairing generation. In the
+outbox, `round_started` means the first clock start. Only a live publication
+can alert players. Provider attempts and diagnostics stay out of the journal.
+
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.
 Registration payments and refunds issued under the event policy remain

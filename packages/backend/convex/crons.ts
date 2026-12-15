@@ -14,4 +14,10 @@ crons.interval(
   internal.tournaments.conduct.purgeExpired,
   {},
 );
+crons.interval(
+  "Recover outbox work",
+  { seconds: 15 },
+  internal.outbox.sweep,
+  {},
+);
 export default crons;

@@ -281,6 +281,9 @@ export const resetTestTournament = mutation({
     const config = await requireTestConfig(ctx, args.tournamentId);
     await ctx.db.patch(args.tournamentId, {
       lifecycle: "setup",
+      // This clock belongs to the run whose rounds and facts are being
+      // purged. It must not generate timer events against a deleted round.
+      roundTimer: undefined,
       pendingCleanup: { resetConfigId: config._id },
       updatedAt: Date.now(),
     });

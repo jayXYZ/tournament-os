@@ -943,6 +943,21 @@ test("approval mode: apply free, approval requests payment, payment seats", asyn
   expect(
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(0);
+  await asOwner.mutation(api.tournaments.registrations.approveRegistration, {
+    registrationId,
+  });
+  const facts = async () =>
+    (
+      await t.run((ctx) =>
+        ctx.db
+          .query("domainEvents")
+          .withIndex("by_stream_and_version", (q) =>
+            q.eq("stream", registrationId),
+          )
+          .take(8),
+      )
+    ).map((e) => e.fact.kind);
+  expect(await facts()).toEqual(["applied", "approved", "payment_requested"]);
   // Approval leaves the entry pending for its payment, but the decision is
   // made: the row leaves the queue, the badge, and the filtered search,
   // and the unfiltered history shows it with its payment state instead.
@@ -979,6 +994,12 @@ test("approval mode: apply free, approval requests payment, payment seats", asyn
   });
   order = await latestOrderFor(t, tournamentId, 1);
   await completePayment(t, order, "pa");
+  expect(await facts()).toEqual([
+    "applied",
+    "approved",
+    "payment_requested",
+    "confirmed",
+  ]);
 
   const seated = await t.run(
     async (ctx) => (await ctx.db.get(registrationId))!,
