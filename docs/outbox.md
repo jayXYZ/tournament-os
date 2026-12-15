@@ -50,17 +50,25 @@ Without a reminder schedule, a capture event still records its adjusted
 deadline fact without delivering reminders. To rehearse F16, register a
 test installation and opt in without configuring external dispatch.
 Captured attempts never contain provider tokens or rendered messages.
-F15 owns explicit invitation requests and email.
+
+F15 handles [explicit invitations](invitation-email.md) through the shared leases
+and attempt log. Email uses a separate adapter and never falls back from push.
 
 The sweep also runs when there are no routes. It reads bounded indexed
 ranges. Diagnostics report overdue page time only and show recent terminal
 rows first. An operator cannot extend a pairing's one-minute lifetime.
 Expired failures remain available for diagnosis.
 
-The eight worker slots are shared across tournaments. Capture uses the
-existing delivery leases for this limit to keep claiming, recovery and
-attempt fencing in one transaction without a second queue. A large event
-can delay another event's deliveries.
+The eight worker slots are shared across tournaments and channels. Workers
+claim deliveries in due-time order. An invitation can hold a slot for up to
+ten seconds while waiting for Resend. A backlog of slow invitations can
+delay a pairing alert past its one-minute expiry. In-app updates continue
+independently.
+
+Before enabling Resend and live push together, rehearse a pairing release
+with a backlog of invitations and simulated email timeouts. Measure the
+oldest pending push and count expired alerts. If alerts expire, reserve
+capacity for push before enabling both channels.
 
 ## Native push and result reminders
 

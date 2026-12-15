@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+export const ownerId = v.union(v.id("tournaments"), v.id("conventions"));
 export const categories = v.object({
   tournament: v.boolean(),
   pairing: v.boolean(),

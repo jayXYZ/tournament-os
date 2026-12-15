@@ -6,6 +6,7 @@ import {
 } from "@convex-dev/rate-limiter";
 
 import { components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { requireIdentity } from "./auth";
 
@@ -78,8 +79,13 @@ const limits = {
     period: DAY,
     capacity: 3,
   },
-  // Shared by inviteMember and revokeInvitation; becomes an email budget once
-  // transactional invite email lands.
+  // Shared staff and tournament invitation budget, including resends.
+  invitationRecipient: {
+    kind: "token bucket",
+    rate: 3,
+    period: HOUR,
+    capacity: 2,
+  },
   inviteMember: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   // Shared by generateProfileImageUploadUrl and updateProfileImage, so one
   // completed upload costs two tokens; the budget is really about upload URLs,
@@ -196,4 +202,19 @@ export async function enforceRateLimit(ctx: MutationCtx, name: RateLimitName) {
     key: identity.tokenIdentifier,
     throws: true,
   });
+}
+
+// Shared within one organization across senders and invitation kinds. Keep addresses
+// out of component arguments and rate-limit errors.
+export async function limitInvitationRecipient(
+  ctx: MutationCtx,
+  organizationId: Id<"organizations">,
+  email: string,
+) {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify([organizationId, email])),
+  );
+  const key = btoa(String.fromCharCode(...new Uint8Array(hash)));
+  await rateLimiter.limit(ctx, "invitationRecipient", { key, throws: true });
 }

@@ -22,9 +22,16 @@ import { userError } from "./model/errors";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "./model/pagination";
 import { cleanListingName } from "./model/tournaments";
 import { ensureCurrentUser, userByEmail } from "./model/users";
+import {
+  deliveryStatus,
+  mailStatus,
+  mailMode,
+  queueInvitation,
+  recipient,
+} from "./model/invitationMail";
+import { recordFact } from "./model/outbox";
 import { enforceRateLimit } from "./rateLimits";
 import {
-  normalizeEmail,
   organizerInviteRoleValidator,
   slugifyOrganizationName,
 } from "./validators";
@@ -164,9 +171,14 @@ export const listInvitations = query({
     organizationId: v.id("organizations"),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(invitationView),
+  returns: paginationResultValidator(
+    invitationView.extend({ delivery: mailStatus, canResend: v.boolean() }),
+  ),
   handler: async (ctx, args) => {
-    await requireInvitePermission(ctx, args.organizationId);
+    const { organization } = await requireInvitePermission(
+      ctx,
+      args.organizationId,
+    );
     requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
     const invitations = await ctx.db
       .query("organizationInvitations")
@@ -177,8 +189,22 @@ export const listInvitations = query({
       .paginate(args.paginationOpts);
     return {
       ...invitations,
-      page: invitations.page.map((invitation) =>
-        project(invitationView, invitation),
+      page: await mapAsyncInBatches(
+        invitations.page,
+        DATABASE_IO_BATCH_SIZE,
+        async (invitation) => ({
+          ...project(invitationView, invitation),
+          status:
+            invitation.status === "pending" &&
+            invitation.invitationEpoch !== organization.invitationEpoch
+              ? ("expired" as const)
+              : invitation.status,
+          delivery: await deliveryStatus(ctx, invitation.deliveryId),
+          canResend:
+            mailMode() !== "off" &&
+            invitation.status === "pending" &&
+            invitation.invitationEpoch === organization.invitationEpoch,
+        }),
       ),
     };
   },
@@ -229,10 +255,7 @@ export const inviteMember = mutation({
       args.organizationId,
     );
 
-    const email = normalizeEmail(args.email);
-    if (!email.includes("@")) {
-      throw userError("Enter a valid email address");
-    }
+    const email = recipient(args.email);
 
     // Sign-in updates the account's email and releases stale addresses.
     // A membership's original email can now belong to someone else. Only
@@ -262,8 +285,16 @@ export const inviteMember = mutation({
       )
       .unique();
 
-    if (pending) {
+    if (pending && pending.invitationEpoch !== organization.invitationEpoch) {
+      await ctx.db.patch(pending._id, { status: "expired", updatedAt: now });
+    } else if (pending) {
+      if (pending.role === args.role) return { invitationId: pending._id };
+      await recordFact(ctx, organization._id, {
+        kind: "invitation_role_changed",
+        invitationId: pending._id,
+      });
       await ctx.db.patch(pending._id, {
+        deliveryId: undefined,
         role: args.role,
         invitedBy: user._id,
         updatedAt: now,
@@ -275,12 +306,59 @@ export const inviteMember = mutation({
       organizationId: organization._id,
       email,
       role: args.role,
+      invitationEpoch: organization.invitationEpoch,
+      requiresVerifiedEmail: mailMode() !== "off",
       status: "pending",
       invitedBy: user._id,
       updatedAt: now,
     });
 
+    await ctx.db.patch(invitationId, {
+      deliveryId: await queueInvitation(
+        ctx,
+        organization,
+        invitationId,
+        email,
+        "issue",
+      ),
+    });
     return { invitationId };
+  },
+});
+
+export const resendInvitation = mutation({
+  args: {
+    invitationId: v.id("organizationInvitations"),
+    role: organizerInviteRoleValidator,
+  },
+  returns: v.null(),
+  handler: async (ctx, { invitationId, role }) => {
+    await enforceRateLimit(ctx, "inviteMember");
+    const row = await ctx.db.get(invitationId);
+    if (!row) throw new Error("Invitation not found");
+    const { organization } = await requireInvitePermission(
+      ctx,
+      row.organizationId,
+    );
+    if (
+      row.status !== "pending" ||
+      row.role !== role ||
+      row.invitationEpoch !== organization.invitationEpoch
+    )
+      throw userError("This invitation has changed.");
+    if (mailMode() === "off")
+      throw userError("Invitation email is not enabled.");
+    await ctx.db.patch(invitationId, {
+      requiresVerifiedEmail: true,
+      deliveryId: await queueInvitation(
+        ctx,
+        organization,
+        invitationId,
+        row.email,
+        "resend",
+      ),
+      updatedAt: Date.now(),
+    });
   },
 });
 
@@ -294,12 +372,22 @@ export const revokeInvitation = mutation({
       throw new Error("Invitation not found");
     }
 
-    await requireInvitePermission(ctx, invitation.organizationId);
+    const { organization } = await requireInvitePermission(
+      ctx,
+      invitation.organizationId,
+    );
 
-    if (invitation.status !== "pending") {
+    if (
+      invitation.status !== "pending" ||
+      invitation.invitationEpoch !== organization.invitationEpoch
+    ) {
       throw userError("Only pending invitations can be revoked");
     }
 
+    await recordFact(ctx, organization._id, {
+      kind: "invitation_revoked",
+      invitationId: invitation._id,
+    });
     await ctx.db.patch(invitation._id, {
       status: "revoked",
       updatedAt: Date.now(),
@@ -415,6 +503,7 @@ export const archiveOrganization = mutation({
     }
     await ctx.db.patch(args.organizationId, {
       status: "archived",
+      invitationEpoch: (organization.invitationEpoch ?? 0) + 1,
       updatedAt: Date.now(),
     });
 

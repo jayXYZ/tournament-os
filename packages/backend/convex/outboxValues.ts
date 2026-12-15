@@ -5,7 +5,11 @@ import {
   tournamentRoundTimerValidator,
 } from "./validators";
 
-export const ownerId = v.union(v.id("tournaments"), v.id("conventions"));
+export const ownerId = v.union(
+  v.id("tournaments"),
+  v.id("conventions"),
+  v.id("organizations"),
+);
 const entry = v.union(
   v.id("tournamentRegistrations"),
   v.id("conventionRegistrations"),
@@ -15,6 +19,28 @@ const matchId = v.id("tournamentMatches");
 
 // Allowlist only. Neither an audit payload nor a provider request belongs here.
 export const fact = v.union(
+  v.object({
+    kind: v.union(
+      v.literal("invitation_revoked"),
+      v.literal("invitation_role_changed"),
+    ),
+    invitationId: v.union(
+      v.id("organizationInvitations"),
+      v.id("personalInvitations"),
+    ),
+  }),
+  v.object({
+    kind: v.literal("invitation_requested"),
+    operation: v.union(
+      v.literal("issue"),
+      v.literal("resend"),
+      v.literal("replace"),
+    ),
+    invitationId: v.union(
+      v.id("organizationInvitations"),
+      v.id("personalInvitations"),
+    ),
+  }),
   v.object({
     kind: v.union(
       v.literal("applied"),

@@ -27,6 +27,7 @@ export async function nextUserPublicCode(ctx: MutationCtx, now = Date.now()) {
 export type UserIdentityFields = {
   tokenIdentifier: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
   avatarUrl?: string;
 };
@@ -177,13 +178,12 @@ export async function upsertUser(
   }
 
   await acceptPendingInvitations(ctx, {
+    verified: identity.emailVerified === true,
     userId,
     email,
     now,
   });
-  // Same sign-in trigger as invitations: guest participants whose contact
-  // email matches this verified email merge into the account holder's
-  // participant (CONTEXT.md "Claim", ADR 0002).
+  // Guest Claim retains its existing missing-flag policy (ADR 0002).
   const claimedRegistrationIds = await claimGuestParticipants(ctx, {
     userId,
     email,
@@ -206,6 +206,7 @@ export async function signInCurrentUser(
     tokenIdentifier: identity.tokenIdentifier,
     // Never activate an invitation or claim a guest for an address the
     // provider explicitly marks unverified.
+    emailVerified: identity.emailVerified,
     email: identity.emailVerified === false ? undefined : identity.email,
     name: identity.name,
     avatarUrl: identity.pictureUrl,
@@ -238,6 +239,7 @@ async function acceptPendingInvitations(
   args: {
     userId: Id<"users">;
     email?: string;
+    verified: boolean;
     now: number;
   },
 ) {
@@ -246,10 +248,15 @@ async function acceptPendingInvitations(
   }
 
   const email = normalizeEmail(args.email);
+  // Filter before the batch limit so pending email invitations cannot
+  // crowd out manual ones. Missing and false sort before true in the index.
   const pending = await ctx.db
     .query("organizationInvitations")
-    .withIndex("by_email_and_status", (q) =>
-      q.eq("email", email).eq("status", "pending"),
+    .withIndex("by_email_and_status_and_requiresVerifiedEmail", (q) =>
+      q
+        .eq("email", email)
+        .eq("status", "pending")
+        .lte("requiresVerifiedEmail", args.verified),
     )
     .take(64);
 
@@ -266,7 +273,11 @@ async function acceptPendingInvitations(
     // An archived workspace preserves existing access to private history.
     // Do not give a new invitee that access while managers cannot revoke it.
     const organization = await ctx.db.get(invitation.organizationId);
-    if (organization?.status !== "active" || existing?.status === "active") {
+    if (
+      organization?.status !== "active" ||
+      invitation.invitationEpoch !== organization.invitationEpoch ||
+      existing?.status === "active"
+    ) {
       await ctx.db.patch(invitation._id, {
         status: "expired",
         updatedAt: args.now,

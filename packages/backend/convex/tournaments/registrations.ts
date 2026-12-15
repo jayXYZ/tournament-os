@@ -190,6 +190,7 @@ export const registerSelf = mutation({
   args: {
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    personalInvitation: v.optional(v.string()),
   },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
@@ -200,6 +201,7 @@ export const registerSelf = mutation({
       tournament,
       user,
       inviteCode: args.inviteCode,
+      personalInvitation: args.personalInvitation,
       claimedBySignIn: claimedRegistrationIds,
     });
   },

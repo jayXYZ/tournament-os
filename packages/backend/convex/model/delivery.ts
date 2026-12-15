@@ -10,12 +10,14 @@ import type {
   outcome,
   suppression,
 } from "../outboxValues";
+import { checkMail } from "./invitationMail";
 import { latestVersion, recordFact } from "./outbox";
 import { currentMatchForPlayer } from "./playerView";
 import { registrationForUser } from "./registrations";
 import { isPairingsVisibleToPlayers, matchPlayers } from "./tournaments";
 
 type Delivery = Doc<"deliveries">;
+type PushDelivery = Extract<Delivery, { channel: "push" }>;
 type Outcome = Infer<typeof outcome>;
 const minute = 60_000;
 const leaseMs = 15_000;
@@ -73,7 +75,10 @@ export async function configureCapture(
   return ctx.db.insert("captureRoutes", route);
 }
 
-function routeFor(ctx: QueryCtx, registrationId: Delivery["registrationId"]) {
+function routeFor(
+  ctx: QueryCtx,
+  registrationId: Id<"tournamentRegistrations">,
+) {
   return ctx.db
     .query("captureRoutes")
     .withIndex("by_registrationId", (q) =>
@@ -92,7 +97,7 @@ async function enqueue(
   event: Event,
   round: Doc<"tournamentRounds">,
   registration: Doc<"tournamentRegistrations">,
-  notice: Delivery["notice"],
+  notice: PushDelivery["notice"],
   match?: Match,
   key?: string,
 ) {
@@ -175,6 +180,7 @@ async function enqueue(
     // consume the remaining retry, but never reset the handoff budget.
     if (
       notice !== "reminder" ||
+      existing.channel !== "push" ||
       existing.schedule === key ||
       existing.userId !== userId ||
       existing.handoffs >= 2 ||
@@ -475,7 +481,7 @@ export async function pump(ctx: MutationCtx) {
       continue;
     }
     const owner = await ctx.db.get(d.ownerId);
-    if (!owner || owner.pendingCleanup) {
+    if (!owner || ("pendingCleanup" in owner && owner.pendingCleanup)) {
       skipped = true;
       await ctx.db.patch(d._id, {
         state: "suppressed",
@@ -494,8 +500,8 @@ export async function pump(ctx: MutationCtx) {
       ownerId: d.ownerId,
       deliveryId: d._id,
       attempt,
-      installationId: d.installationId,
-      tokenVersion: d.tokenVersion,
+      installationId: d.channel === "push" ? d.installationId : undefined,
+      tokenVersion: d.channel === "push" ? d.tokenVersion : undefined,
       startedAt: now,
     });
     await ctx.scheduler.runAfter(0, internal.outbox.dispatch, {
@@ -514,16 +520,16 @@ type Handoff = {
   retryAfterMs?: number;
   table: number | null;
   round: number;
-  installationId: Delivery["installationId"];
+  installationId: PushDelivery["installationId"];
   tokenVersion: number;
   token?: string;
-  renderedNotice?: Delivery["notice"];
+  renderedNotice?: PushDelivery["notice"];
   preview?: { reference: string; body: string; expiresAt: number };
 };
 
 async function check(
   ctx: QueryCtx,
-  d: Delivery,
+  d: PushDelivery,
 ): Promise<Suppression | Handoff> {
   if (Date.now() >= d.expiresAt) return "expired";
   const tournament = await ctx.db.get(d.ownerId);
@@ -674,7 +680,8 @@ export async function handoff(
     return null;
   const row = await currentAttempt(ctx, d);
   if (!row) return null;
-  const result = await check(ctx, d);
+  const result =
+    d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
   if (typeof result === "string") {
     await ctx.db.patch(id, {
       state: "suppressed",
@@ -688,21 +695,32 @@ export async function handoff(
     await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
     return null;
   }
-  await ctx.db.patch(id, {
-    state: "sending",
-    installationId: result.installationId,
-    tokenVersion: result.tokenVersion,
+  const sending = {
+    state: "sending" as const,
     handoffs: d.handoffs + 1,
-    renderedNotice: result.renderedNotice,
     dueAt: Date.now() + leaseMs,
+  };
+  const handoffAt = Date.now();
+  if ("to" in result) {
+    await ctx.db.patch(id, sending);
+    await ctx.db.patch(row._id, { handoffAt });
+    return { ...result, key: id };
+  }
+  const { installationId, tokenVersion, renderedNotice } = result;
+  await ctx.db.patch(id, {
+    ...sending,
+    installationId,
+    tokenVersion,
+    renderedNotice,
   });
   await ctx.db.patch(row._id, {
-    handoffAt: Date.now(),
-    installationId: result.installationId,
-    tokenVersion: result.tokenVersion,
-    capture: d.simulated
-      ? { round: result.round, table: result.table }
-      : undefined,
+    handoffAt,
+    installationId,
+    tokenVersion,
+    capture:
+      d.channel === "push" && d.simulated
+        ? { round: result.round, table: result.table }
+        : undefined,
   });
   return {
     key: id,
@@ -743,20 +761,29 @@ export async function finish(
   if (!d || d.attempt !== attempt) return;
   // A late acceptance ticket can safely resolve this exact parked attempt.
   // A late refusal must never release its lease or restart delivery.
-  const lateTicket = response === "accepted" && !!providerRef && !d.simulated;
+  const hasProviderTicket =
+    response === "accepted" &&
+    !!providerRef &&
+    (d.channel === "push" ? !d.simulated : d.mode === "resend");
   if (
     d.state === "parked"
-      ? !lateTicket
-      : d.state !== "sending" || (d.dueAt! <= Date.now() && !lateTicket)
+      ? !hasProviderTicket
+      : d.state !== "sending" || (d.dueAt! <= Date.now() && !hasProviderTicket)
   )
     return;
   const row = await currentAttempt(ctx, d);
   if (!row) return;
-  if (invalid) await retire(ctx, row);
+  if (d.channel === "push" && invalid) await retire(ctx, row);
   const now = Date.now();
   const dueAt =
     response === "temporary"
-      ? retryAt("pairing", d.handoffs, now, d.expiresAt, retryAfterMs)
+      ? retryAt(
+          d.channel === "email" ? "invitation" : "pairing",
+          d.handoffs,
+          now,
+          d.expiresAt,
+          retryAfterMs,
+        )
       : undefined;
   const state =
     response === "accepted"
@@ -772,15 +799,17 @@ export async function finish(
     providerRef: response === "accepted" ? (providerRef ?? id) : undefined,
     retryAt: dueAt,
   });
+  const retryFloorMs =
+    d.channel === "push" ? Math.max(10_000, retryAfterMs ?? 0) : retryAfterMs;
   await ctx.db.patch(id, {
     state,
     dueAt,
     retryNotBefore:
-      response === "temporary"
-        ? now + Math.max(10_000, retryAfterMs ?? 0)
+      response === "temporary" && retryFloorMs !== undefined
+        ? now + retryFloorMs
         : undefined,
   });
-  if (providerRef && response === "accepted")
+  if (d.channel === "push" && hasProviderTicket)
     await ctx.scheduler.runAfter(15 * minute, internal.outbox.pollReceipt, {
       id,
       attempt,
@@ -798,7 +827,7 @@ export async function reconcile(
   id: Delivery["_id"],
   attempt: number,
   confirmation: Infer<typeof confirmationValidator>,
-  invalid?: boolean,
+  { providerRef, invalid }: { providerRef?: string; invalid?: boolean } = {},
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -812,12 +841,12 @@ export async function reconcile(
   const row = await currentAttempt(ctx, d);
   if (!row || row.handoffAt === undefined) return;
   await ctx.db.patch(row._id, {
-    providerRef: row.providerRef ?? id,
+    providerRef: providerRef ?? row.providerRef ?? id,
     confirmation,
     finishedAt: row.finishedAt ?? Date.now(),
     outcome: row.outcome ?? "accepted",
   });
-  if (invalid) await retire(ctx, row);
+  if (d.channel === "push" && invalid) await retire(ctx, row);
   await ctx.db.patch(id, { state: "accepted", confirmation, dueAt: undefined });
   if (d.state === "sending")
     await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
@@ -826,10 +855,14 @@ export async function reconcile(
 export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
   const d = await ctx.db.get(id);
   if (!d || d.state !== "failed" || Date.now() >= d.expiresAt) return false;
-  const result = await check(ctx, d);
-  // A denied operator retry must not convert a permanent refusal into a
-  // schedule suppression that the next clock change could re-arm.
-  if (typeof result === "string") return false;
+  const result =
+    d.channel === "email" ? await checkMail(ctx, d) : await check(ctx, d);
+  if (typeof result === "string") {
+    if (d.channel === "email")
+      await ctx.db.patch(id, { state: "suppressed", suppression: result });
+    // Leave a refused push failed so a clock change cannot re-arm it.
+    return false;
+  }
   if (d.retryNotBefore !== undefined && d.retryNotBefore > Date.now())
     return false;
   await ctx.db.patch(id, { state: "ready", dueAt: Date.now() });

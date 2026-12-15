@@ -16,6 +16,7 @@
     "@paper-pairings/shared": "workspace:*",
     "convex": "catalog:",
     "moment-timezone": "^0.6.6",
+    "standardwebhooks": "1.0.0",
     "stripe": "^23.0.0"
   },
   "devDependencies": {

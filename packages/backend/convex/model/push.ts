@@ -8,7 +8,7 @@ import { badgeForUser } from "./conventions";
 import { registrationForUser } from "./registrations";
 import { userError } from "./errors";
 
-type Owner = Doc<"domainEvents">["ownerId"];
+type Owner = Doc<"notificationOverrides">["ownerId"];
 type User = Id<"users">;
 type Choices = Infer<typeof channels>;
 type Settings = Infer<typeof preferences>;
@@ -272,6 +272,7 @@ export async function register(
   else await ctx.db.insert("pushDevices", value);
 }
 export async function retire(ctx: MutationCtx, row: Doc<"deliveryAttempts">) {
+  if (!row.installationId) return;
   const id = ctx.db.normalizeId("pushDevices", row.installationId);
   const current = id && (await ctx.db.get(id));
   if (current && current.tokenVersion === row.tokenVersion)

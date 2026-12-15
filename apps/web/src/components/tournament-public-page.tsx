@@ -92,16 +92,24 @@ type ConventionSummary = NonNullable<PlayerTournamentEvent['convention']>
 export function TournamentPublicPageContent({
   publicCode,
   inviteCode,
+  invitation,
   decklist,
 }: {
   decklist?: DecklistSelection
   publicCode: string
   inviteCode?: string
+  invitation?: { reference: string; event: PlayerTournamentEvent }
 }) {
-  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
-    publicCode,
-    inviteCode,
-  })
+  const standardEvent = useQuery(
+    api.tournaments.lifecycle.getPublicTournament,
+    invitation
+      ? 'skip'
+      : {
+          publicCode,
+          inviteCode,
+        },
+  )
+  const event = invitation?.event ?? standardEvent
   // A private event answers null to a viewer it doesn't admit, and to its
   // own players until Convex has verified them, so a null waits on the auth
   // gate (as the player access ladder does): a signed-out viewer is offered
@@ -136,6 +144,7 @@ export function TournamentPublicPageContent({
       convention={event.convention}
       badgeGate={event.badgeGate}
       inviteCode={inviteCode}
+      personalInvitation={invitation?.reference}
       decklist={decklist}
       viewer={viewer}
     />
@@ -150,6 +159,7 @@ function TournamentDetails({
   convention,
   badgeGate,
   inviteCode,
+  personalInvitation,
   decklist,
   viewer,
 }: {
@@ -168,6 +178,7 @@ function TournamentDetails({
   // reaches them.
   badgeGate: BadgeGate
   inviteCode?: string
+  personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
 }) {
@@ -299,6 +310,7 @@ function TournamentDetails({
           tournament={tournament}
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
+          personalInvitation={personalInvitation}
           badgeCompsThisEvent={convention?.myBadgeCompsThisEvent ?? false}
           badgeGate={badgeGate}
           viewer={viewer}
@@ -398,6 +410,7 @@ function RegistrationPanel({
   tournament,
   spotsLeft,
   inviteCode,
+  personalInvitation,
   badgeCompsThisEvent,
   badgeGate,
   viewer,
@@ -405,6 +418,7 @@ function RegistrationPanel({
   tournament: Tournament
   spotsLeft: number
   inviteCode?: string
+  personalInvitation?: string
   // The viewer's convention pass comps this paid event (ADR 0004): the
   // server-computed flag from getPublicTournament, which routes them to free
   // direct registration instead of Checkout.
@@ -508,6 +522,7 @@ function RegistrationPanel({
       const outcome = await createEntryCheckout({
         tournamentId: tournament._id,
         inviteCode,
+        personalInvitation,
       })
       if (outcome.kind === 'registered') {
         // The organizer had enrolled this player, and the Claim handed them
@@ -749,7 +764,11 @@ function RegistrationPanel({
             onClick={() =>
               void runAction(
                 () =>
-                  registerSelf({ tournamentId: tournament._id, inviteCode }),
+                  registerSelf({
+                    tournamentId: tournament._id,
+                    inviteCode,
+                    personalInvitation,
+                  }),
                 application
                   ? 'Registration submitted for organizer approval.'
                   : "You're registered. See you at the event!",

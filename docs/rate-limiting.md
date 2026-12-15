@@ -24,7 +24,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |
 | `createOrganization`                  | `organizations.createOrganizerOrganization` (strictest: 3 burst, 12/day) |
-| `inviteMember`                        | `inviteMember` + `revokeInvitation` (future email budget)                |
+| `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations       |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                          |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
@@ -33,6 +33,12 @@ treated as a scarcity gate because any account can mint its own organization.
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Stripe Checkout session creation                                         |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
+
+The `invitationRecipient` bucket also limits enabled staff and player sends
+and resends across organizers within one organization. It uses a digest
+of the organization ID and normalized address, allows a burst of two and
+refills at three per hour. Treat these digests as pseudonymous data.
+It is debited when a new email delivery is queued.
 
 The four Stripe buckets are debited inside `internalMutation`s fronted by
 public **actions** (`payments/connect.ts`, `payments/checkout.ts`, and

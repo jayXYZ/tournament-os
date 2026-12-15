@@ -28,6 +28,7 @@ import {
   FlaggedDecklists,
   MissingDecklists,
 } from './decklist-review'
+import { InviteByEmail } from './invite-by-email'
 import {
   AddGuestDialog,
   ContinueAsGuestDialog,
@@ -425,6 +426,12 @@ export function RegistrationsView({
                 />
               ) : (
                 <>
+                  {setup?.tournament.lifecycle === 'registration' && (
+                    <InviteByEmail
+                      key={tournamentId}
+                      tournamentId={tournamentId}
+                    />
+                  )}
                   <EnrollPlayerDialog tournament={setup?.tournament} />
                   <AddGuestDialog tournament={setup?.tournament} />
                   <RegistrationSettingsMenu tournament={setup?.tournament} />

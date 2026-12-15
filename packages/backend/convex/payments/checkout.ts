@@ -1,3 +1,4 @@
+import { requirePersonal } from "../model/personalInvitations";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -94,11 +95,14 @@ export const beginEntryCheckout = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    personalInvitation: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
     const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
+    if (args.personalInvitation !== undefined)
+      await requirePersonal(ctx, tournament, args.personalInvitation);
     if (!isPaidEvent(tournament)) {
       throw userError("This event has no entry fee");
     }
@@ -126,12 +130,13 @@ export const beginEntryCheckout = internalMutation({
       return { kind: "registered", registrationId: existing._id };
     }
     // Same admission gates as registerSelf: open lifecycle, and a private
-    // event admits a first-time payer only through its invite code — an
+    // event admits a first-time payer through either invitation. An
     // existing row is the standing re-admission for a player already let in.
     if (
       tournament.lifecycle !== "registration" ||
       (tournament.visibility === "private" &&
         existing === null &&
+        args.personalInvitation === undefined &&
         !(await inviteCodeGrantsAccess(ctx, tournament, args.inviteCode)))
     ) {
       throw userError("Tournament is not open for registration");
@@ -549,6 +554,7 @@ export const createEntryCheckout = action({
   args: {
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    personalInvitation: v.optional(v.string()),
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
@@ -561,6 +567,7 @@ export const createEntryCheckout = action({
       {
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
+        personalInvitation: args.personalInvitation,
       },
     );
     if (begin.kind === "registered") {

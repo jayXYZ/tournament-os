@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { canInviteMembers } from '@paper-pairings/shared/organizer-utils'
+import { MailStatus } from './mail-status'
 import { useOrganization } from './organization-context'
 import type { OrganizerInviteRole } from '@paper-pairings/shared/organizer-utils'
 import type { OrganizationRow } from './types'
@@ -62,6 +63,7 @@ export function StaffView() {
 function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
   const organizationId = workspace.organization._id
   const inviteMember = useMutation(api.organizations.inviteMember)
+  const resend = useMutation(api.organizations.resendInvitation)
   const revokeInvitation = useMutation(api.organizations.revokeInvitation)
   const {
     results: members,
@@ -166,7 +168,7 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
           <section className="flex flex-col gap-4">
             <SectionHeader
               title="Invite staff"
-              description="Owners and admins can invite an admin or staff member. Ask them to sign in with the invited address."
+              description="Invite an admin or staff member. New invitations send one email when delivery is enabled. They join at sign-in with the verified address. Entering a pending address updates the role without sending email."
             />
             <form onSubmit={handleInvite}>
               <FieldGroup>
@@ -213,8 +215,15 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
           <section className="flex flex-col gap-3">
             <SectionHeader title="Invitations" />
             {invitations.map((invitation) => (
-              <div key={invitation._id} className="border-b border-border pb-3">
-                <p className="truncate text-sm font-medium">
+              <div
+                data-sentry-block
+                key={invitation._id}
+                className="border-b border-border pb-3"
+              >
+                <p
+                  id={`staff-invitation-${invitation._id}`}
+                  className="wrap-anywhere text-sm font-medium"
+                >
                   {invitation.email}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -226,22 +235,50 @@ function ManageStaff({ workspace }: { workspace: OrganizationRow }) {
                   )}
                 </p>
                 {invitation.status === 'pending' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-2"
-                    aria-label={`Revoke invitation for ${invitation.email}`}
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await revokeInvitation({ invitationId: invitation._id })
-                        toast.success('Invitation revoked.')
-                      }, 'Could not revoke invitation.')
-                    }
-                  >
-                    Revoke invitation
-                  </Button>
+                  <>
+                    <MailStatus delivery={invitation.delivery} />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {invitation.canResend && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label="Resend invitation"
+                          aria-describedby={`staff-invitation-${invitation._id}`}
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await resend({
+                                invitationId: invitation._id,
+                                role: invitation.role,
+                              })
+                              toast.success('Resend requested.')
+                            }, 'Could not resend invitation.')
+                          }
+                        >
+                          Resend
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label="Revoke invitation"
+                        aria-describedby={`staff-invitation-${invitation._id}`}
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await revokeInvitation({
+                              invitationId: invitation._id,
+                            })
+                            toast.success('Invitation revoked.')
+                          }, 'Could not revoke invitation.')
+                        }
+                      >
+                        Revoke invitation
+                      </Button>
+                    </div>
+                  </>
                 )}
               </div>
             ))}

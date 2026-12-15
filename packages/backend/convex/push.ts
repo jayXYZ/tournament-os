@@ -1,15 +1,15 @@
 import { enforceRateLimit } from "./rateLimits";
-import { notice } from "./pushValues";
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import {
+  notice,
+  ownerId,
   channels,
   preferences,
   device,
   deviceRegistration,
 } from "./pushValues";
-import { ownerId } from "./outboxValues";
 import * as push from "./model/push";
 import { setSchedule } from "./model/reminders";
 import { currentUserOrNull } from "./model/access";
@@ -160,7 +160,7 @@ export const resolve = query({
       .withIndex("by_reference", (q) => q.eq("reference", reference))
       .unique();
     if (
-      !d ||
+      d?.channel !== "push" ||
       user._id !== d.userId ||
       !["sending", "accepted", "parked"].includes(d.state)
     )

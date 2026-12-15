@@ -82,6 +82,18 @@ const decklistContents = {
   updatedAt: v.number(),
 };
 
+const deliveryFields = {
+  eventId: v.id("domainEvents"),
+  state,
+  handoffs: v.number(),
+  retryNotBefore: v.optional(v.number()),
+  dueAt: v.optional(v.number()),
+  expiresAt: v.number(),
+  attempt: v.number(),
+  suppression: v.optional(suppression),
+  confirmation: v.optional(confirmation),
+};
+
 export default defineSchema({
   notificationSettings: defineTable({
     userId: v.id("users"),
@@ -89,7 +101,7 @@ export default defineSchema({
   }).index("by_userId", ["userId"]),
   notificationOverrides: defineTable({
     userId: v.id("users"),
-    ownerId,
+    ownerId: push.ownerId,
     channels: push.channels,
   })
     .index("by_ownerId", ["ownerId"])
@@ -151,31 +163,33 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_registrationId", ["registrationId"]),
 
-  deliveries: defineTable({
-    ownerId: v.id("tournaments"),
-    eventId: v.id("domainEvents"),
-    channel: v.literal("push"),
-    notice: push.notice,
-    userId: v.id("users"),
-    reference: v.string(),
-    combined: v.optional(v.boolean()),
-    renderedNotice: v.optional(push.notice),
-    schedule: v.optional(v.string()),
-    simulated: v.boolean(),
-    registrationId: v.id("tournamentRegistrations"),
-    roundId: v.id("tournamentRounds"),
-    matchId: v.optional(v.id("tournamentMatches")),
-    installationId: push.installationId,
-    tokenVersion: v.number(),
-    state,
-    handoffs: v.number(),
-    retryNotBefore: v.optional(v.number()),
-    dueAt: v.optional(v.number()),
-    expiresAt: v.number(),
-    attempt: v.number(),
-    suppression: v.optional(suppression),
-    confirmation: v.optional(confirmation),
-  })
+  deliveries: defineTable(
+    v.union(
+      v.object({
+        ...deliveryFields,
+        ownerId: v.id("tournaments"),
+        channel: v.literal("push"),
+        notice: push.notice,
+        userId: v.id("users"),
+        reference: v.string(),
+        combined: v.optional(v.boolean()),
+        renderedNotice: v.optional(push.notice),
+        schedule: v.optional(v.string()),
+        simulated: v.boolean(),
+        registrationId: v.id("tournamentRegistrations"),
+        roundId: v.id("tournamentRounds"),
+        matchId: v.optional(v.id("tournamentMatches")),
+        installationId: push.installationId,
+        tokenVersion: v.number(),
+      }),
+      v.object({
+        ...deliveryFields,
+        ownerId: v.union(v.id("tournaments"), v.id("organizations")),
+        channel: v.literal("email"),
+        mode: v.union(v.literal("capture"), v.literal("resend")),
+      }),
+    ),
+  )
     .index("by_ownerId", ["ownerId"])
     .index("by_reference", ["reference"])
     .index("by_roundId_and_registrationId_and_channel_and_notice_and_matchId", [
@@ -187,11 +201,11 @@ export default defineSchema({
     ])
     .index("by_state_and_dueAt", ["state", "dueAt"]),
   deliveryAttempts: defineTable({
-    ownerId: v.id("tournaments"),
+    ownerId: v.union(v.id("tournaments"), v.id("organizations")),
     deliveryId: v.id("deliveries"),
     attempt: v.number(),
-    installationId: push.installationId,
-    tokenVersion: v.number(),
+    installationId: v.optional(push.installationId),
+    tokenVersion: v.optional(v.number()),
     startedAt: v.number(),
     handoffAt: v.optional(v.number()),
     capture: v.optional(
@@ -264,6 +278,9 @@ export default defineSchema({
     profileImageStorageId: v.optional(v.id("_storage")),
     createdBy: v.id("users"),
     status: organizationStatusValidator,
+    // Restoring an archived workspace for payment recovery must not
+    // resurrect invitations or their pending email.
+    invitationEpoch: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_slug", ["slug"]),
 
@@ -293,16 +310,45 @@ export default defineSchema({
     ])
     .index("by_userId_and_status", ["userId", "status"]),
 
+  personalInvitations: defineTable({
+    ownerId: v.id("tournaments"),
+    email: v.string(),
+    reference: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("expired"),
+      v.literal("revoked"),
+    ),
+    expiresAt: v.number(),
+    version: v.number(),
+    lastStart: v.optional(v.id("domainEvents")),
+    deliveryId: v.optional(v.id("deliveries")),
+  })
+    .index("by_ownerId", ["ownerId"])
+    .index("by_ownerId_and_email", ["ownerId", "email"])
+    .index("by_reference", ["reference"]),
+
+  invitationSuppressions: defineTable({ email: v.string() }).index("by_email", [
+    "email",
+  ]),
+
   organizationInvitations: defineTable({
     organizationId: v.id("organizations"),
     email: v.string(),
+    invitationEpoch: v.optional(v.number()),
+    requiresVerifiedEmail: v.optional(v.boolean()),
     role: organizerInviteRoleValidator,
     status: invitationStatusValidator,
     invitedBy: v.id("users"),
+    deliveryId: v.optional(v.id("deliveries")),
     updatedAt: v.number(),
   })
     .index("by_organizationId", ["organizationId"])
-    .index("by_email_and_status", ["email", "status"])
+    .index("by_email_and_status_and_requiresVerifiedEmail", [
+      "email",
+      "status",
+      "requiresVerifiedEmail",
+    ])
     .index("by_organizationId_and_email_and_status", [
       "organizationId",
       "email",

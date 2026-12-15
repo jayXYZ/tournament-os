@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 
+import { webhook as invitationReceipt } from "./invitationEmail";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { getStripeGateway } from "./stripe/client";
@@ -10,6 +11,11 @@ import {
 } from "./stripe/config";
 
 const http = httpRouter();
+http.route({
+  path: "/invitations/receipts",
+  method: "POST",
+  handler: invitationReceipt,
+});
 
 // Stripe webhook endpoint (served on the deployment's .convex.site domain).
 // Fulfillment happens ONLY here — success pages just watch the order — so

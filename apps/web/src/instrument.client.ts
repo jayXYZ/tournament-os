@@ -1,5 +1,12 @@
 import * as Sentry from '@sentry/tanstackstart-react'
 
+import {
+  omitInvitationLinks,
+  rememberInvitation,
+} from './lib/personal-invitation'
+
+rememberInvitation()
+
 // No-ops when VITE_SENTRY_DSN is unset (local dev without monitoring).
 const dsn = (import.meta as any).env.VITE_SENTRY_DSN
 
@@ -8,5 +15,6 @@ if (dsn) {
     dsn,
     environment: (import.meta as any).env.MODE,
     tracesSampleRate: 1.0,
+    beforeBreadcrumb: omitInvitationLinks,
   })
 }

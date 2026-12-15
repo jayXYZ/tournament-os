@@ -64,7 +64,13 @@ async function fixture(autoPublishPairings = true, playerCount = 2) {
   const schedule = (minutes: number | null) =>
     staff.mutation(push.schedule, { ...event, minutes });
   const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
-  const deliveries = () => t.run((ctx) => ctx.db.query("deliveries").take(100));
+  const deliveries = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("deliveries").take(100)).map((d) => {
+        if (d.channel !== "push") throw new Error("Unexpected email");
+        return d;
+      }),
+    );
   const devices = () => player.query(push.devices, {});
   async function claim() {
     const pages = await t.run((ctx) =>

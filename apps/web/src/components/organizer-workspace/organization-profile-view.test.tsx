@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
+import { htmlTreeAsString } from '@sentry/browser-utils'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
@@ -105,6 +106,9 @@ vi.mock('convex/react', () => ({
         _id: status,
         email: status + '@example.test',
         role: 'admin',
+        delivery:
+          workspace.organizationId === 'organization-a' ? 'queued' : 'disabled',
+        canResend: workspace.organizationId === 'organization-a',
         status,
       })),
     }
@@ -249,6 +253,22 @@ test('an Admin can save and revoke, losing access clears open forms and subscrip
     expect(
       container.querySelectorAll('[aria-label^="Revoke invitation"]'),
     ).toHaveLength(1)
+    expect(container.textContent).toContain('Email queued')
+    for (const label of ['Resend', 'Revoke invitation']) {
+      const action = button(label)!
+      expect(htmlTreeAsString(action, { maxStringLength: 1000 })).not.toContain(
+        '@',
+      )
+      expect(
+        document.getElementById(action.getAttribute('aria-describedby')!)
+          ?.textContent,
+      ).toContain('pending@example.test')
+    }
+    await act(() => button('Resend')!.click())
+    expect(workspace.mutate).toHaveBeenCalledWith(
+      'organizations:resendInvitation',
+      { invitationId: 'pending', role: 'admin' },
+    )
     await act(() => button('Revoke invitation')!.click())
     expect(workspace.mutate).toHaveBeenCalledWith(
       'organizations:revokeInvitation',
@@ -258,6 +278,9 @@ test('an Admin can save and revoke, losing access clears open forms and subscrip
     email.value = 'draft@example.test'
     workspace.organizationId = 'organization-b'
     await render()
+    expect(button('Resend')).toBeUndefined()
+    expect(button('Revoke invitation')).toBeDefined()
+    expect(container.textContent).toContain('Email not enabled')
     expect(
       container.querySelector<HTMLInputElement>('#invite-email')?.value,
     ).toBe('')

@@ -12,6 +12,10 @@ const app = defineApp({
     // deployments fall back to a source-baked constant (see
     // model/playerResults.ts); production must set a real secret.
     PROFILE_RESULTS_CURSOR_KEY: v.optional(v.string()),
+    INVITATION_MAIL_MODE: v.optional(v.string()),
+    INVITATION_MAIL_FROM: v.optional(v.string()),
+    RESEND_API_KEY: v.optional(v.string()),
+    RESEND_WEBHOOK_SECRET: v.optional(v.string()),
     // Stripe payments: the platform's restricted secret key and the webhook
     // endpoint's signing secret. Optional so deployments without payments
     // still deploy; payment functions refuse with an actionable error when
