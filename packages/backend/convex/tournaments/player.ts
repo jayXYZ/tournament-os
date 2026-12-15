@@ -27,7 +27,12 @@ import { enforceRateLimit } from "../rateLimits";
 import { matchHistory, publicStanding } from "../model/views";
 
 export const getMyCurrentMatch = query({
-  args: { tournamentId: v.id("tournaments") },
+  // A new subscription on reconnect gets a fresh baseline even while
+  // Convex still has the prior connection's match cached.
+  args: {
+    tournamentId: v.id("tournaments"),
+    observation: v.optional(v.number()),
+  },
   returns: playerViewValidator,
   handler: async (ctx, args) => {
     const { tournament, registration } = await requireRegisteredPlayer(

@@ -100,6 +100,36 @@ async function drainPaidEventMoneyRows(
   return true;
 }
 
+// Remove producers of work before children so a late scheduled job can
+// never recreate a row after its table has drained.
+async function drainOutbox(
+  ctx: MutationCtx,
+  pass: DeletionPass,
+  ownerId: Id<"tournaments"> | Id<"conventions">,
+) {
+  const tournamentId = ctx.db.normalizeId("tournaments", ownerId);
+  if (tournamentId) {
+    for (const table of [
+      "outboxConsumers",
+      "deliveries",
+      "deliveryAttempts",
+      "captureRoutes",
+    ] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_ownerId", (q) => q.eq("ownerId", tournamentId))
+        .take(pass.budget);
+      if (!(await drainPage(ctx, pass, rows, pass.budget)) || !pass.budget)
+        return false;
+    }
+  }
+  const events = await ctx.db
+    .query("domainEvents")
+    .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
+    .take(pass.budget);
+  return (await drainPage(ctx, pass, events, pass.budget)) && pass.budget > 0;
+}
+
 // Deletes up to DELETE_BATCH_SIZE operational documents for a tournament:
 // phases with their rounds, matches, result revisions, match players, standings
 // and player-meeting seats, then decklists, payment history, registrations, test
@@ -272,7 +302,11 @@ export async function deleteTournamentOperationalDataBatch(
     return false;
   }
 
-  return !pass.sawFullPage;
+  return (
+    !pass.sawFullPage &&
+    pass.budget > 0 &&
+    (await drainOutbox(ctx, pass, tournamentId))
+  );
 }
 
 // Deletes up to DELETE_BATCH_SIZE operational documents for a convention:
@@ -285,6 +319,7 @@ export async function deleteConventionOperationalDataBatch(
 ): Promise<boolean> {
   const pass = newDeletionPass();
 
+  if (!(await drainOutbox(ctx, pass, conventionId))) return false;
   // Force-detach children first so no tournament ever points at a deleted
   // convention. Patches spend the same write budget as deletes.
   const children = await ctx.db

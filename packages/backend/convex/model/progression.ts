@@ -1,3 +1,4 @@
+import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -802,6 +803,7 @@ export async function pairFirstRoundOfTournament(
     updatedAt: Date.now(),
   });
   await startPhase(ctx, phase, roundId);
+  await recordPairing(ctx, tournament, roundId, true);
   return roundId;
 }
 
@@ -848,6 +850,11 @@ export async function publishPairings(
     pairingsPublishedAt: now,
     updatedAt: now,
   });
+  await recordFact(ctx, tournament._id, {
+    kind: "pairings_published",
+    roundId,
+    release: "manual",
+  });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -884,6 +891,21 @@ export async function completeRound(
   );
 }
 
+// Lifecycle transitions also clear the clock, without a separate staff
+// timer action in the journal.
+async function recordTimerClear(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (tournament.roundTimer)
+    await recordFact(ctx, tournament._id, {
+      kind: "timer_changed",
+      roundId: tournament.roundTimer.roundId,
+      operation: "cleared",
+      timer: null,
+    });
+}
+
 async function executeCompleteRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
@@ -916,14 +938,26 @@ async function executeCompleteRound(
   const now = Date.now();
   await ctx.db.patch(round._id, {
     roundStatus: "completed",
+    alertsRetired: true,
     // A completed round is part of the public tournament record. Publishing
     // here prevents organizer-entered results from becoming permanently
     // hidden once phaseCurrentRound advances past an unpublished round.
     pairingsPublishedAt: round.pairingsPublishedAt ?? now,
     updatedAt: now,
   });
+  if (round.pairingsPublishedAt === undefined)
+    await recordFact(ctx, tournament._id, {
+      kind: "pairings_published",
+      roundId: round._id,
+      release: "completion",
+    });
+  await recordFact(ctx, tournament._id, {
+    kind: "round_completed",
+    roundId: round._id,
+  });
   // The round is over, so its timer is too (patching undefined removes it).
   if (tournament.roundTimer?.roundId === round._id) {
+    await recordTimerClear(ctx, tournament);
     await ctx.db.patch(tournament._id, {
       roundTimer: undefined,
       updatedAt: now,
@@ -968,6 +1002,7 @@ async function executeGenerateNextRound(
   // Defensive: completeRound clears the finished round's timer, so this only
   // fires if a stale timer somehow survived; the new round starts without one.
   if (tournament.roundTimer) {
+    await recordTimerClear(ctx, tournament);
     await ctx.db.patch(tournament._id, {
       roundTimer: undefined,
       updatedAt: Date.now(),
@@ -977,6 +1012,7 @@ async function executeGenerateNextRound(
     step.mode === "continuePhase"
       ? await continuePhaseWithNextRound(ctx, tournament, step)
       : await startNextPhaseFirstRound(ctx, tournament, step);
+  await recordPairing(ctx, tournament, roundId, false);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -1162,6 +1198,7 @@ async function executeCompleteTournament(
     lifecycle: "completed",
     updatedAt: Date.now(),
   });
+  await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1219,6 +1256,8 @@ export async function cancelTournament(
       }
     }
   }
+  await recordTimerClear(ctx, tournament);
+  await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await ctx.db.patch(tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,
@@ -1386,6 +1425,12 @@ export async function rewindLatestRound(
     await deleteResultRevisionsForMatch(ctx, match._id);
     await ctx.db.delete(match._id);
   }
+  await recordTimerClear(ctx, tournament);
+  await recordFact(ctx, tournament._id, {
+    kind: "round_rewound",
+    roundId: round._id,
+    reopenedRoundId: previousRound?._id,
+  });
   await ctx.db.delete(round._id);
 
   if (previousRound) {

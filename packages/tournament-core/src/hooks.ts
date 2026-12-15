@@ -33,10 +33,13 @@ function useTournamentQueryArgs(tournamentId: Id<"tournaments"> | null) {
   return useAuthedQueryArgs(tournamentId ? { tournamentId } : null);
 }
 
-export function useMyCurrentMatch(tournamentId: Id<"tournaments"> | null) {
+export function useMyCurrentMatch(
+  tournamentId: Id<"tournaments"> | null,
+  observation?: number,
+) {
   return useQuery(
     api.tournaments.player.getMyCurrentMatch,
-    useTournamentQueryArgs(tournamentId),
+    useAuthedQueryArgs(tournamentId ? { tournamentId, observation } : null),
   );
 }
 

@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
@@ -76,6 +77,7 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
   // Set by organizer enrollment, cleared (explicit undefined) by a player's
   // own re-entry, untouched (absent) by every other transition. See the
   // schema field.
@@ -184,12 +186,12 @@ class ParticipationCountDelta {
 // Writes the registration-row half of a transition. Every operation in this
 // module funnels through here, so the transition contract (the union typing
 // above) is enforced in exactly one place; what varies per operation is only
-// how the standings copy is repaired afterwards. The row is read first so the
-// transition's effect on the tournament's tally is recorded from its real
-// prior state, not a Doc a caller may hold stale.
+// how the standings copy is repaired afterwards. Single transitions reload
+// the row. Cut and rewind batches already hold distinct fresh rows from a
+// single range read and must leave room for the event-version lookup.
 async function patchRegistrationRow(
   ctx: MutationCtx,
-  registrationId: Id<"tournamentRegistrations">,
+  existing: Doc<"tournamentRegistrations">,
   update: RegistrationStateArgs,
   delta: ParticipationCountDelta,
 ): Promise<{
@@ -200,14 +202,12 @@ async function patchRegistrationRow(
   // payment-status mirror reads (setRegistrationState resyncs it then).
   crossedConfirmed: boolean;
 }> {
-  const existing = await ctx.db.get(registrationId);
-  if (!existing) {
-    throw new Error("Registration not found");
-  }
+  const registrationId = existing._id;
   const {
     updatedAt = Date.now(),
     eliminatedByRoundId,
     awaitingReview,
+    cancellationFact,
     ...fields
   } = update;
   // A drop or disqualification that doesn't mention eliminatedByRoundId
@@ -246,6 +246,34 @@ async function patchRegistrationRow(
       : { eliminatedByRoundId: eliminatedByRoundId ?? undefined }),
     updatedAt,
   });
+  if (update.entryStatus === "confirmed") {
+    if (existing.entryStatus !== "confirmed")
+      await recordFact(ctx, existing.tournamentId, {
+        kind: "confirmed",
+        registrationId,
+      });
+    else if (
+      participationStatus &&
+      participationStatus !== existing.participationStatus
+    )
+      await recordFact(ctx, existing.tournamentId, {
+        kind: "participation_changed",
+        registrationId,
+        status: participationStatus,
+      });
+  } else if (update.entryStatus === "pending") {
+    if (awaitingReview && !existing.awaitingReview)
+      await recordFact(ctx, existing.tournamentId, {
+        kind: "applied",
+        registrationId,
+      });
+  } else if (update.entryStatus !== existing.entryStatus) {
+    const kind =
+      update.entryStatus === "cancelled"
+        ? (cancellationFact ?? "withdrawn")
+        : update.entryStatus;
+    await recordFact(ctx, existing.tournamentId, { kind, registrationId });
+  }
   delta.record(
     countedStatus(existing),
     countedStatus({ entryStatus: update.entryStatus, participationStatus }),
@@ -346,8 +374,10 @@ export async function setRegistrationState(
   update: RegistrationStateArgs,
 ) {
   const delta = new ParticipationCountDelta();
+  const registration = await ctx.db.get(registrationId);
+  if (!registration) throw new Error("Registration not found");
   const { participationStatus, updatedAt, tournamentId, crossedConfirmed } =
-    await patchRegistrationRow(ctx, registrationId, update, delta);
+    await patchRegistrationRow(ctx, registration, update, delta);
   if (participationStatus === "disqualified") {
     // More than a status stamp: the player gives up their place and
     // everyone below moves up one (CONTEXT.md "Disqualification (DQ)").
@@ -428,7 +458,7 @@ async function applyStateBatch(
     async (registration) => {
       const { participationStatus, updatedAt } = await patchRegistrationRow(
         ctx,
-        registration._id,
+        registration,
         update,
         delta,
       );
@@ -658,7 +688,7 @@ export async function restoreEliminationsForRewind(
     async (registration) =>
       await patchRegistrationRow(
         ctx,
-        registration._id,
+        registration,
         {
           entryStatus: "confirmed",
           participationStatus: "active",
@@ -673,7 +703,7 @@ export async function restoreEliminationsForRewind(
     async (registration) =>
       await patchRegistrationRow(
         ctx,
-        registration._id,
+        registration,
         {
           entryStatus: "confirmed",
           participationStatus:

@@ -42,7 +42,7 @@ export function Action({
 }
 
 export class RetryBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; hideFallback?: boolean },
   { message: string | null }
 > {
   state: { message: string | null } = { message: null };
@@ -55,6 +55,7 @@ export class RetryBoundary extends Component<
   }
   render() {
     if (!this.state.message) return this.props.children;
+    if (this.props.hideFallback) return null;
     return (
       <View style={ui.content}>
         <Text accessibilityRole="alert" style={ui.error}>

@@ -1,19 +1,24 @@
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
+import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
 import {
   describeCurrentMatch,
   myMatchTimeExtension,
   reportAction,
+  useMatchDuringReconnect,
   useMyCurrentMatch,
+  usePairingAlert,
   usePlayerTournamentAccess,
 } from "@paper-pairings/core";
 import type {
   CurrentMatchDescription,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import {
+  AccessibilityInfo,
+  AppState,
   ActivityIndicator,
   Keyboard,
   Pressable,
@@ -199,38 +204,89 @@ function TournamentContent({
           </Pressable>
         ))}
       </View>
-      <View
-        style={tab === "Match" || tab === "History" ? ui.fill : styles.hidden}
-      >
-        <RetryBoundary>
+      <View style={ui.fill}>
+        <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
           <Play
             entry={entry}
             dropReview={dropReview}
             event={event}
             registrationId={registrationId}
             tab={tab}
+            open={() => {
+              Keyboard.dismiss();
+              setTab("Match");
+            }}
           />
         </RetryBoundary>
+        {tab === "Standings" && (
+          <RetryBoundary>
+            <Standings tournamentId={tournamentId} />
+          </RetryBoundary>
+        )}
+        {visitedDeck && (
+          <View style={tab === "Deck" ? ui.fill : styles.hidden}>
+            <Deck
+              tournamentId={tournamentId}
+              registrationId={registrationId}
+              collects={collects}
+            />
+          </View>
+        )}
       </View>
-      {tab === "Standings" && (
-        <RetryBoundary>
-          <Standings tournamentId={tournamentId} />
-        </RetryBoundary>
-      )}
-      {visitedDeck && (
-        <View style={tab === "Deck" ? ui.fill : styles.hidden}>
-          <Deck
-            tournamentId={tournamentId}
-            registrationId={registrationId}
-            collects={collects}
-          />
-        </View>
-      )}
     </SafeAreaView>
   );
 }
 
+function PairingAlert({
+  current,
+  connected,
+  tab,
+  open,
+}: {
+  current: ReturnType<typeof useMyCurrentMatch>;
+  connected: boolean;
+  tab: Tab;
+  open: () => void;
+}) {
+  const focused = useIsFocused();
+  const [active, setActive] = useState(
+    () => AppState.currentState === "active",
+  );
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) =>
+      setActive(state === "active"),
+    );
+    return () => subscription.remove();
+  }, []);
+  const { alert, setFocused, setHovered } = usePairingAlert(
+    current,
+    connected && focused && active,
+    tab === "Match",
+  );
+  useEffect(() => {
+    if (alert) AccessibilityInfo.announceForAccessibility(alert.text);
+  }, [alert]);
+  if (!alert?.toast) return null;
+  return (
+    <View style={styles.pairingToast}>
+      <Text style={styles.pairingText}>{alert.text}</Text>
+      <Pressable
+        accessibilityRole="button"
+        style={ui.button}
+        onPress={open}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onHoverIn={() => setHovered(true)}
+        onHoverOut={() => setHovered(false)}
+      >
+        <Text style={ui.buttonText}>View match</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 function Play({
+  open,
   entry,
   dropReview,
   event,
@@ -240,11 +296,18 @@ function Play({
   event: PlayerTournamentEvent;
   registrationId: Id<"tournamentRegistrations">;
   tab: Tab;
+  open: () => void;
   entry: ReturnType<typeof useScoreEntry>;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
   const tournamentId = event.tournament._id;
-  const current = useMyCurrentMatch(tournamentId);
+  const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
+  const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
+  const current = useMatchDuringReconnect(
+    view,
+    registrationId,
+    connectionCount,
+  );
   const { toast, show, dismiss } = useToast();
   const [score, setScore] = entry;
   const [review, setReview] = dropReview;
@@ -269,51 +332,61 @@ function Play({
       );
     }
   }, [current, score, setScore, review, setReview]);
-  if (current && current.myRegistrationId !== registrationId) return null;
+  if (view && view.myRegistrationId !== registrationId) return null;
   return (
     <>
-      <View style={tab === "Match" ? ui.fill : styles.hidden}>
-        <ScrollView contentContainerStyle={styles.content}>
-          <RoundTimerPill
-            timer={current === undefined ? null : event.tournament.roundTimer}
-            extension={myMatchTimeExtension(current)}
-          />
-          {current?.myRegistrationStatus === "dropped" && (
-            <Text style={ui.muted}>You dropped from this event.</Text>
-          )}
-          {current?.myRegistrationStatus === "disqualified" &&
-            (current.kind === "match" ||
-              current.tournament.lifecycle === "completed" ||
-              current.tournament.lifecycle === "cancelled") && (
-              <Text style={ui.muted}>
-                You were disqualified from this event.
-              </Text>
-            )}
-          {review?.status === "pending" || review?.status === "submitted" ? (
-            <Text accessibilityLiveRegion="polite" style={ui.muted}>
-              Dropping from event…
-            </Text>
-          ) : (
-            <CurrentMatch
-              entry={entry}
-              visible={tab === "Match"}
-              current={current}
-              tournamentId={tournamentId}
-              registrationId={registrationId}
-              onReported={() => show("Result reported.")}
+      <PairingAlert
+        current={view}
+        connected={isWebSocketConnected}
+        tab={tab}
+        open={open}
+      />
+      <View
+        style={tab === "Match" || tab === "History" ? ui.fill : styles.hidden}
+      >
+        <View style={tab === "Match" ? ui.fill : styles.hidden}>
+          <ScrollView contentContainerStyle={styles.content}>
+            <RoundTimerPill
+              timer={current === undefined ? null : event.tournament.roundTimer}
+              extension={myMatchTimeExtension(current)}
             />
-          )}
-        </ScrollView>
-        <Toast toast={toast} onDismiss={dismiss} />
+            {current?.myRegistrationStatus === "dropped" && (
+              <Text style={ui.muted}>You dropped from this event.</Text>
+            )}
+            {current?.myRegistrationStatus === "disqualified" &&
+              (current.kind === "match" ||
+                current.tournament.lifecycle === "completed" ||
+                current.tournament.lifecycle === "cancelled") && (
+                <Text style={ui.muted}>
+                  You were disqualified from this event.
+                </Text>
+              )}
+            {review?.status === "pending" || review?.status === "submitted" ? (
+              <Text accessibilityLiveRegion="polite" style={ui.muted}>
+                Dropping from event…
+              </Text>
+            ) : (
+              <CurrentMatch
+                entry={entry}
+                visible={tab === "Match"}
+                current={current}
+                tournamentId={tournamentId}
+                registrationId={registrationId}
+                onReported={() => show("Result reported.")}
+              />
+            )}
+          </ScrollView>
+          <Toast toast={toast} onDismiss={dismiss} />
+        </View>
+        {tab === "History" && (
+          <History
+            reporting={!!score?.busy}
+            dropReview={dropReview}
+            tournamentId={tournamentId}
+            current={current}
+          />
+        )}
       </View>
-      {tab === "History" && (
-        <History
-          reporting={!!score?.busy}
-          dropReview={dropReview}
-          tournamentId={tournamentId}
-          current={current}
-        />
-      )}
     </>
   );
 }
@@ -415,6 +488,30 @@ function DescriptionCard({
 }
 
 const styles = StyleSheet.create({
+  pairingToast: {
+    position: "absolute",
+    top: 12,
+    left: 16,
+    right: 16,
+    zIndex: 10,
+    elevation: 6,
+    padding: 12,
+    backgroundColor: palette.card,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+  },
+  pairingText: {
+    color: palette.foreground,
+    fontWeight: "600",
+    fontSize: 16,
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
   content: { padding: 20, gap: 12 },

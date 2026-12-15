@@ -467,4 +467,14 @@ test("the organizer can remove a badge holder", async () => {
       paginationOpts: { numItems: 4, cursor: null },
     });
   expect(log.page[0]?.event.type).toBe("badge_removed");
+  const facts = await t.run((ctx) =>
+    ctx.db
+      .query("domainEvents")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", conventionId))
+      .take(3),
+  );
+  expect(facts.map((e) => e.fact)).toEqual([
+    { kind: "confirmed", registrationId: badgeId },
+    { kind: "removed", registrationId: badgeId },
+  ]);
 });

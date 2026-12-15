@@ -1,3 +1,4 @@
+import { recordFact, renewCaptureEligibility } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { AuditActorRole } from "./auditLog";
@@ -199,6 +200,7 @@ export async function reinstatePlayer(
           updatedAt: now,
         },
   );
+  if (!eliminatedByRoundId) await renewCaptureEligibility(ctx, registration);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor,
@@ -236,6 +238,7 @@ export async function cancelEntry(
   const now = Date.now();
   await setRegistrationState(ctx, registration._id, {
     entryStatus: "cancelled",
+    cancellationFact: actorRole === "organizer" ? "removed" : "withdrawn",
     updatedAt: now,
   });
   await dropOrganizerNameFromAccountEntry(ctx, registration, now);
@@ -446,6 +449,21 @@ export async function approveEntry(
     isPaidEvent(tournament) &&
     !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
+  // An approved entry can still be pending payment. Retrying that
+  // decision cannot create another approval or duplicate an open order.
+  const awaitingPayment =
+    registration.entryStatus === "pending" && !registration.awaitingReview;
+  if (
+    awaitingPayment &&
+    payable &&
+    (await openOrderForRegistration(ctx, registration._id))
+  )
+    return;
+  if (!awaitingPayment)
+    await recordFact(ctx, tournament._id, {
+      kind: "approved",
+      registrationId: registration._id,
+    });
   if (payable) {
     // The decision is made, so the row leaves the review queue even though
     // its entry status stays "pending" for the payment — the same write
@@ -854,6 +872,11 @@ export async function registerEntry(
       updatedAt: now,
     });
   }
+  if (!existing)
+    await recordFact(ctx, tournament._id, {
+      kind: requiresApproval ? "applied" : "confirmed",
+      registrationId,
+    });
   if (!requiresApproval) {
     await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   }
@@ -1086,8 +1109,17 @@ export async function seatEnrolledEntry(
       updatedAt: now,
     });
   }
+  if (!existing)
+    await recordFact(ctx, tournament._id, {
+      kind: "confirmed",
+      registrationId,
+    });
   if (args.late) {
     await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
+    await recordFact(ctx, tournament._id, {
+      kind: "late_entry",
+      registrationId,
+    });
   }
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   const player =

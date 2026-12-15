@@ -424,6 +424,16 @@ test("starting a paid tournament lapses open checkouts without touching paid sea
   // are untouched.
   const lapsed = await registrationForOrder(t, openOrder._id);
   expect(lapsed.entryStatus).toBe("cancelled");
+  const facts = await t.run((ctx) =>
+    ctx.db
+      .query("domainEvents")
+      .withIndex("by_stream_and_version", (q) => q.eq("stream", lapsed._id))
+      .take(10),
+  );
+  expect(facts.map((row) => row.fact.kind)).toEqual([
+    "payment_requested",
+    "checkout_closed",
+  ]);
   expect(lapsed.paymentStatus).toBe("canceled");
   expect(await paymentAuditEvents(t, tournamentId, lapsed._id)).toContain(
     "payment_expired",

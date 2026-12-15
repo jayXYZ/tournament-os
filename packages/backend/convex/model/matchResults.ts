@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
 import type { Doc, Id } from "../_generated/dataModel";
@@ -373,7 +374,10 @@ type ResultLine = Doc<"matchResultRevisions">["lines"][number];
 async function recordCurrentResult(
   ctx: MutationCtx,
   args: {
-    match: Pick<Doc<"tournamentMatches">, "_id" | "tournamentId">;
+    match: Pick<
+      Doc<"tournamentMatches">,
+      "_id" | "tournamentId" | "tournamentRoundId" | "currentResultRevisionId"
+    >;
     kind: Doc<"matchResultRevisions">["kind"];
     // One entry per seat, pairing each player row with its revision line;
     // the revision stores the lines in this order.
@@ -411,6 +415,14 @@ async function recordCurrentResult(
     currentResultKind: args.kind,
     reportedByRegistrationId: args.reportedByRegistrationId,
     updatedAt: args.now,
+  });
+  await recordFact(ctx, args.match.tournamentId, {
+    kind: "result_recorded",
+    roundId: args.match.tournamentRoundId,
+    matchId: args.match._id,
+    revisionId,
+    previousRevisionId: args.match.currentResultRevisionId,
+    resultKind: args.kind,
   });
   return revisionId;
 }
@@ -451,7 +463,11 @@ export async function materializeAwardedByeMatch(
   // Inserted bare and completed by the shared tail, so the bye's result
   // facts have the same single writer as every reported result.
   await recordCurrentResult(ctx, {
-    match: { _id: matchId, tournamentId: args.tournament._id },
+    match: {
+      _id: matchId,
+      tournamentId: args.tournament._id,
+      tournamentRoundId: args.roundId,
+    },
     kind: "bye",
     seats: [
       {

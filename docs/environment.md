@@ -8,6 +8,9 @@ This is a configuration contract, not an inventory of values already set.
 The 2026-10-28 audit checked repository configuration only; current deployment
 setup and workflow verification are tracked in [delivery status](delivery-status.md).
 
+The [delivery outbox](outbox.md) uses synthetic capture destinations only.
+It requires no provider credentials or additional environment variables.
+
 ## Web app (`apps/web`)
 
 Local: copy `apps/web/.env.example` to `apps/web/.env.local`.

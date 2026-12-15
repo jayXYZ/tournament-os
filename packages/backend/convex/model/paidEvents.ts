@@ -163,12 +163,18 @@ export async function withdrawPendingEntry(
   if (entry.kind === "tournament") {
     await setRegistrationState(ctx, entry.registration._id, {
       entryStatus: "cancelled",
+      cancellationFact: "checkout_closed",
       updatedAt: now,
     });
     return;
   }
-  await setBadgeEntryStatus(ctx, entry.registration._id, {
-    entryStatus: "cancelled",
-    updatedAt: now,
-  });
+  await setBadgeEntryStatus(
+    ctx,
+    entry.registration._id,
+    {
+      entryStatus: "cancelled",
+      updatedAt: now,
+    },
+    "checkout_closed",
+  );
 }

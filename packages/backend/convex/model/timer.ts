@@ -1,3 +1,4 @@
+import { recordFact } from "./outbox";
 import {
   DEFAULT_ROUND_DURATION_MS,
   MAX_MATCH_TIME_EXTENSION_MINUTES,
@@ -51,6 +52,13 @@ async function writeTimer(
 ) {
   // Patching undefined removes the field (clearTimer).
   await ctx.db.patch(tournament._id, { roundTimer, updatedAt: now });
+  const roundId = (roundTimer ?? tournament.roundTimer)!.roundId;
+  await recordFact(ctx, tournament._id, {
+    kind: "timer_changed",
+    roundId,
+    operation,
+    timer: roundTimer ?? null,
+  });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
@@ -93,6 +101,10 @@ export async function setRoundDuration(
       durationMs,
     },
   });
+  await recordFact(ctx, tournament._id, {
+    kind: "duration_changed",
+    durationMs,
+  });
   return tournament._id;
 }
 
@@ -122,6 +134,13 @@ export async function startTimer(
     },
     now,
   );
+  if (!round.clockStarted) {
+    await ctx.db.patch(round._id, { clockStarted: true });
+    await recordFact(ctx, tournament._id, {
+      kind: "round_started",
+      roundId: round._id,
+    });
+  }
   await resetOvertimeCredits(ctx, round, now);
   return tournament._id;
 }
@@ -379,6 +398,12 @@ async function logExtensionChange(
     reason: string | null;
   },
 ) {
+  await recordFact(ctx, tournament._id, {
+    kind: "extension_changed",
+    roundId: round._id,
+    matchId: match._id,
+    extensionMs: change.extensionMs,
+  });
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
