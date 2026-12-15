@@ -1,5 +1,54 @@
 # Paper Pairings feature plans
 
+## Milestone 3 — Publication and communications
+
+**Drafts for review · 14 December 2026 · Base `ad5a80a5`**
+
+Players can check the last round's standings while staff review the next
+pairings. A delayed notification must respect the same release decision
+as the screen it opens. The [roadmap](../../../TODO.md#milestone-3--publication-and-communications)
+tracks implementation separately from the rehearsal.
+
+| Feature                                                   | What ships                                                                             | Depends on                                 |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------ |
+| [F12 · Publication](F12-publication.md)                   | Choose who sees pairings, standings and decklists. Keep the existing round workflow.   | Existing round release, F1 and F7          |
+| [F13 · Durable events](F13-outbox.md)                     | Show a short pairing toast and retry external deliveries only while relevant.          | Can start alongside F12                    |
+| [F14 · Decklist publication](F14-decklist-publication.md) | Show collected lists at tournament completion by default, including staff corrections. | F4 and F12                                 |
+| [F15 · Transactional email](F15-email.md)                 | Send explicit staff and tournament invitations. Automatic emails remain undecided.     | F13, existing identity and admission rules |
+| [F16 · Native push](F16-push.md)                          | Route alerts to a device and schedule result reminders from adjusted deadlines.        | F12, F13 and F11                           |
+
+### Milestone 3 decisions for review
+
+- F12 keeps the current pairing and standings defaults. F14 proposes
+  sharing the latest saved list automatically, including unverified lists
+  with recognized cards that meet the other eligibility rules.
+- F13 uses a temporary pairing toast with no inbox or email. F15 leaves
+  registration confirmations and waitlist promotion emails open for review.
+  Named lists, acceptance tracking and ordered waitlists remain in F19.
+- F16 proposes one preferred device and opt-in reminders. F13 parks uncertain
+  sends when the provider cannot safely deduplicate them.
+
+### Integration and verification
+
+Use the existing [pairing release](../../../packages/backend/convex/model/progression.ts)
+to trigger assignment notices. F12 owns the server visibility decision.
+F13 owns transition recording, in-app notices and delivery attempts.
+Integrate both before enabling external sends. Keep provider choice open
+until retry and receipt behavior can be tested. Use capture adapters
+during development.
+
+Follow the [glossary](../../../CONTEXT.md), [audit policy](../../audit-policy.md),
+[web design guide](../../design/README.md) and [environment contract](../../environment.md).
+Update them as features land. Keep public responses explicit, reads bounded
+and provider credentials server-side. Cover role loss, account switching,
+keyboard focus, screen-reader announcements and narrow screens. Record
+required pre-production resets instead of migrating old fixtures.
+
+For each feature add focused model, Convex and client tests and run
+`pnpm check`. Run authenticated browser and device checks separately.
+On one merged build, [rehearse hold, release, retry and rewind](M3-rehearsal.md)
+and record results in [delivery status](../../delivery-status.md).
+
 ## Milestone 2 — Competitive operations
 
 **Drafts for review · 13 December 2026 · Base `73e2b2f9`**

@@ -132,8 +132,11 @@ rounds stand, cut fields are never recomputed after the fact, and a completed
 tournament is final.
 
 **Round Timer**:
-A shared informational clock for a round. It forces nothing: rounds can run
-without one, and expiry never changes a result or blocks reporting.
+A shared informational clock for a round. Staff can generate pairings,
+publish them so players can find their tables, then start the round by
+starting the clock. Resuming or restarting it does not start a new round.
+Rounds can run without a timer. Expiry never changes a result or blocks
+reporting.
 
 **Match Time Extension**:
 Extra whole minutes staff grant one match of the live round (after a judge
