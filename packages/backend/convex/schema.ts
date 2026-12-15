@@ -57,6 +57,11 @@ import {
   userProfileVisibilityValidator,
 } from "./validators";
 
+// Only the server supplies catalog spellings, never the editor or paste.
+const savedCardValidator = decklistCardEntryValidator.extend({
+  catalogName: v.optional(v.string()),
+});
+
 const decklistContents = {
   // Immutable for this revision. Reads also check against the current policy.
   verdict: decklistVerdict,
@@ -922,6 +927,10 @@ export default defineSchema({
     // deckName mirrors the list's optional name, so "has a decklist" must
     // key off decklistId — an unnamed list has no deckName here either.
     decklistId: v.optional(v.id("tournamentDecklists")),
+    // A public link key only for a recognized, non-illegal submission.
+    // Like decklistId, maintained atomically by submitDecklist. Audience
+    // and participation must still be checked on every read.
+    decklistCode: v.optional(v.string()),
     deckName: v.optional(v.string()),
     // A recorded exception stands in for a missing list until staff undo it.
     decklistException: v.optional(decklistExceptionValidator),
@@ -972,6 +981,7 @@ export default defineSchema({
       "tournamentId",
       "participantId",
     ])
+    .index("by_tournamentId_and_decklistCode", ["tournamentId", "decklistCode"])
     .index("by_tournamentId_and_entryStatus_and_participationStatus", [
       "tournamentId",
       "entryStatus",
@@ -1061,6 +1071,8 @@ export default defineSchema({
     // and a snapshot taken at submission time would go stale across the
     // cancel → rename → re-register path that keeps this row alive.
     ...decklistContents,
+    maindeck: v.array(savedCardValidator),
+    sideboard: v.array(savedCardValidator),
     // Set on a staff correction and cleared by the next player submission.
     corrected: v.optional(v.literal(true)),
     correctionReason: v.optional(v.string()),

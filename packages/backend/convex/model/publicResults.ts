@@ -2,6 +2,8 @@ import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { registrationByDecklistCode } from "./decklists";
+import { participantRegistrations } from "./registrations";
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
 import { standingsForDisplay, type DisplayStanding } from "./standings";
@@ -260,4 +262,72 @@ export async function publicRoundMatches(
       })),
     })),
   };
+}
+
+function decklistPlayer(row: Doc<"tournamentRegistrations">) {
+  if (
+    row.entryStatus !== "confirmed" ||
+    row.participationStatus === "disqualified" ||
+    row.decklistException ||
+    !row.decklistId ||
+    !row.decklistCode
+  )
+    return null;
+  return {
+    code: row.decklistCode,
+    name: publicPlayerName(row.playerName)?.trim() || "Unnamed player",
+  };
+}
+
+// The confirmed field is bounded by capacity. Search only what we display,
+// never the organizer label, free-form deck name or the raw name stamp.
+export async function publicDecklists(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  search: string,
+) {
+  if (search.length > 200) return [];
+  const field = await participantRegistrations(ctx, tournamentId);
+  const term = search.trim().toLowerCase();
+  return field
+    .flatMap((row) => {
+      const player = decklistPlayer(row);
+      return player?.name.toLowerCase().includes(term) ? [player] : [];
+    })
+    .sort(
+      (a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code),
+    );
+}
+
+// Distinct spellings on the private form can resolve to one card.
+function publicBoard(cards: Doc<"tournamentDecklists">["maindeck"]) {
+  const counts = new Map<string, number>();
+  for (const { catalogName, quantity } of cards) {
+    if (!catalogName) return null;
+    counts.set(catalogName, (counts.get(catalogName) ?? 0) + quantity);
+  }
+  return Array.from(counts, ([name, quantity]) => ({ name, quantity }));
+}
+
+export async function publicDecklist(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  code: string,
+) {
+  const row = await registrationByDecklistCode(ctx, tournamentId, code);
+  const player = row && decklistPlayer(row);
+  if (!player || !row?.decklistId) return null;
+  const list = await ctx.db.get(row.decklistId);
+  if (
+    !list ||
+    list.tournamentId !== tournamentId ||
+    list.registrationId !== row._id ||
+    list.verdict.revision !== row.decklistRevision ||
+    list.verdict.status === "illegal"
+  )
+    return null;
+  const maindeck = publicBoard(list.maindeck);
+  const sideboard = publicBoard(list.sideboard);
+  if (!maindeck || !sideboard) return null;
+  return { name: player.name, maindeck, sideboard };
 }

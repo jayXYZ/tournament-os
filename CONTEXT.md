@@ -424,6 +424,10 @@ choose tournament start, sharing begins when round one is paired, even
 during a hold. Rewinding that round ends access and can reopen edits.
 Players may already have seen other lists. Cancelling preserves only
 sharing that had begun. Pausing collection preserves the sharing settings.
+The directory shows the current [eligible submission](docs/decklist-legality.md#shared-lists)
+for each confirmed entrant except a disqualified player. A drop or
+elimination leaves the list visible. Staff corrections replace the shared
+boards without exposing the original or reason.
 
 Standings are the latest completed round's, ranked and tiebroken as
 in the Player View. Matches are listed per round, and only for rounds whose

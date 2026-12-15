@@ -7,7 +7,10 @@ export const Route = createFileRoute('/tournaments/$tournamentId/')({
   // passes it along to the event query and registration mutation. Anything
   // non-string is dropped rather than rejected — the page then just behaves
   // as if no invite were presented.
-  validateSearch: (search: Record<string, unknown>): { invite?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { invite?: string; decklist?: string } => ({
+    decklist: typeof search.decklist === 'string' ? search.decklist : undefined,
     invite: typeof search.invite === 'string' ? search.invite : undefined,
   }),
   component: RouteComponent,
@@ -15,6 +18,21 @@ export const Route = createFileRoute('/tournaments/$tournamentId/')({
 
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
-  const { invite } = Route.useSearch()
-  return <TournamentPublicPage publicCode={publicCode} inviteCode={invite} />
+  const { invite, decklist } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <TournamentPublicPage
+      publicCode={publicCode}
+      inviteCode={invite}
+      decklist={{
+        code: decklist,
+        select: (code) =>
+          void navigate({
+            search: { invite, decklist: code },
+            replace: true,
+            resetScroll: false,
+          }),
+      }}
+    />
+  )
 }

@@ -116,3 +116,7 @@ export {
 } from "./score-entry";
 export { beginDeckEntry, addCard, editCard, reviewBoard } from "./deck-entry";
 export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";
+export {
+  usePublicDecklists,
+  type DecklistReaderProps,
+} from "./public-decklists";

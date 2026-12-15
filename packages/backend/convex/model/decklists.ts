@@ -1,5 +1,6 @@
 import {
   boardCardCount,
+  cardNameKey,
   boardsEqual,
   normalizeBoard,
   parseDecklist,
@@ -17,6 +18,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { decklistCardEntryValidator, decklistVerdict } from "../validators";
+import { mintUniqueCode } from "./codes";
 import { requireParticipant } from "./participants";
 import {
   activeRegistrations,
@@ -81,6 +83,22 @@ export async function decklistForRegistration(
 
 type Registration = Doc<"tournamentRegistrations">;
 type Tournament = Doc<"tournaments">;
+
+const decklistCodeLength = 16;
+
+export async function registrationByDecklistCode(
+  ctx: QueryCtx,
+  tournamentId: Tournament["_id"],
+  code: string,
+) {
+  if (code.length !== decklistCodeLength) return null;
+  return await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_decklistCode", (q) =>
+      q.eq("tournamentId", tournamentId).eq("decklistCode", code),
+    )
+    .unique();
+}
 
 function activeEntry(registration: Registration) {
   return (
@@ -394,8 +412,6 @@ export async function submitDecklist(
       tournamentId,
       registrationId,
       deckName,
-      maindeck,
-      sideboard,
       rawText,
       verdict: originalVerdict,
       updatedAt,
@@ -404,8 +420,7 @@ export async function submitDecklist(
       tournamentId,
       registrationId,
       deckName,
-      maindeck,
-      sideboard,
+      ...projectedBoards(existing),
       rawText,
       verdict: originalVerdict,
       updatedAt,
@@ -414,6 +429,13 @@ export async function submitDecklist(
     const original = await originalForRegistration(ctx, registration._id);
     if (original) await ctx.db.delete(original._id);
   }
+  // Freeze recognition alongside the accepted verdict. Limited pool checks
+  // don't resolve names, and later catalog changes must never publish text
+  // that was unrecognized when the player (or staff) saved it.
+  function savedCard({ name, quantity }: DecklistCardEntry) {
+    const row = catalog?.cards.get(cardNameKey(name));
+    return { name, quantity, catalogName: row?.[3] ?? row?.[0] };
+  }
   const decklist = {
     verdict,
     correctionReason,
@@ -421,8 +443,8 @@ export async function submitDecklist(
     tournamentId: tournament._id,
     registrationId: registration._id,
     deckName,
-    maindeck,
-    sideboard,
+    maindeck: maindeck.map(savedCard),
+    sideboard: sideboard.map(savedCard),
     rawText: args.rawText,
     updatedAt: Date.now(),
   };
@@ -436,11 +458,26 @@ export async function submitDecklist(
   } else {
     decklistId = await ctx.db.insert("tournamentDecklists", decklist);
   }
+  const eligible =
+    verdict.status !== "illegal" &&
+    decklist.maindeck.every((card) => card.catalogName) &&
+    decklist.sideboard.every((card) => card.catalogName);
+  const decklistCode = eligible
+    ? (registration.decklistCode ??
+      (await mintUniqueCode(
+        decklistCodeLength,
+        async (code) =>
+          (await registrationByDecklistCode(ctx, tournament._id, code)) !==
+          null,
+      )))
+    : undefined;
+
   // Write the roster's denormalized copy through (see the schema comment on
   // tournamentRegistrations). deckName is patched even when undefined so a
   // resubmission that dropped the name clears the copy too.
   await ctx.db.patch(registration._id, {
     decklistId,
+    decklistCode,
     decklistRevision: args.expectedRevision + 1,
     deckName,
     updatedAt: decklist.updatedAt,
