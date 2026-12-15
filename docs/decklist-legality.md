@@ -28,6 +28,28 @@ A review flag never removes an accepted submission. Changes to format,
 policy or the active catalog recheck saved boards on read. The saved
 verdict still describes the list when it was accepted.
 
+## Shared lists
+
+The event page and Player View use the [publication policy](../CONTEXT.md#participation)
+for directory, search and direct links. Sharing starts at completion by
+default. An organizer can choose start instead, or keep lists private.
+A link opens the entry's current eligible list within that event. It stays
+the same across consecutive eligible saves and grants no access itself.
+An ineligible save revokes the link. A later eligible save gets a new link.
+
+The submission transaction resolves names on both boards, including for
+Draft and Sealed. Only a list with every name recognized and a saved
+verdict of legal or unverified can appear. A list saved without a catalog
+stays out until a new submission or correction resolves the names.
+A later catalog or policy change only affects the live review. It cannot
+publish or withdraw an existing revision.
+
+Confirmed entrants remain listed after a drop or elimination. Disqualified
+entrants, missing lists and paper or guest exceptions are excluded. Search
+uses the same redacted name as the directory. Readers see catalog spellings
+and quantities, with aliases combined within each board. The deck title,
+paste, verdict, player original and correction reason stay private.
+
 ## Coverage
 
 [Constructed formats](../packages/shared/src/decklist-coverage.ts) use

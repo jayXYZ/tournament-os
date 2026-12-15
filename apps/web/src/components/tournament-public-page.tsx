@@ -15,6 +15,7 @@ import { useAction, useQuery } from 'convex/react'
 import { Building2, CalendarDays, LogIn, Swords, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import type { DecklistSelection } from '@/components/public-decklists'
 import type {
   BadgeGate,
   PlayerTournamentEvent,
@@ -28,6 +29,7 @@ import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import { cancelOutcomeNote } from '@/components/shared/payment-return'
 import { RoundTimerIndicator } from '@/components/shared/round-timer-indicator'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
+import { PublicDecklists } from '@/components/public-decklists'
 import { TournamentPublicResults } from '@/components/tournament-public-results'
 import {
   TournamentLifecycleBadge,
@@ -54,7 +56,9 @@ type Tournament = PlayerTournamentEvent['tournament']
 export function TournamentPublicPage({
   publicCode,
   inviteCode,
+  decklist,
 }: {
+  decklist?: DecklistSelection
   publicCode: string
   inviteCode?: string
 }) {
@@ -68,6 +72,7 @@ export function TournamentPublicPage({
       <TournamentPublicPageContent
         publicCode={publicCode}
         inviteCode={inviteCode}
+        decklist={decklist}
       />
     </SiteShell>
   )
@@ -87,7 +92,9 @@ type ConventionSummary = NonNullable<PlayerTournamentEvent['convention']>
 export function TournamentPublicPageContent({
   publicCode,
   inviteCode,
+  decklist,
 }: {
+  decklist?: DecklistSelection
   publicCode: string
   inviteCode?: string
 }) {
@@ -129,6 +136,7 @@ export function TournamentPublicPageContent({
       convention={event.convention}
       badgeGate={event.badgeGate}
       inviteCode={inviteCode}
+      decklist={decklist}
       viewer={viewer}
     />
   )
@@ -142,8 +150,10 @@ function TournamentDetails({
   convention,
   badgeGate,
   inviteCode,
+  decklist,
   viewer,
 }: {
+  decklist?: DecklistSelection
   publication: PlayerTournamentEvent['publication']
   tournament: Tournament
   organizationName: string | null
@@ -274,6 +284,17 @@ function TournamentDetails({
             {decklistSharingLabel(publication.decklists, tournament.lifecycle)}
           </p>
         )}
+        {publication.decklists && viewer !== 'pending' && (
+          <EventDecklists
+            key={JSON.stringify([tournament.publicCode, inviteCode, viewer])}
+            publicCode={tournament.publicCode}
+            inviteCode={inviteCode}
+            selection={decklist}
+            policy={publication.decklists}
+            lifecycle={tournament.lifecycle}
+            viewer={viewer}
+          />
+        )}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}
@@ -314,6 +335,62 @@ function TournamentDetails({
         />
       )}
     </article>
+  )
+}
+
+function EventDecklists({
+  publicCode,
+  inviteCode,
+  selection,
+  policy,
+  lifecycle,
+  viewer,
+}: {
+  publicCode: string
+  inviteCode?: string
+  selection?: DecklistSelection
+  policy: NonNullable<PlayerTournamentEvent['publication']['decklists']>
+  lifecycle: Tournament['lifecycle']
+  viewer: Exclude<ViewerAuthGate, 'pending'>
+}) {
+  const { refreshAuth } = useAppAuth()
+  if (viewer !== 'unverified' && policy.canView) {
+    return (
+      <PublicDecklists
+        publicCode={publicCode}
+        inviteCode={inviteCode}
+        selection={selection}
+      />
+    )
+  }
+  if (!selection?.code) return null
+  // RegistrationPanel already provides sign-in during registration and
+  // handshake recovery whenever the signed-in session is unverified.
+  if (
+    viewer === 'signedOut' &&
+    policy.audience === 'registered' &&
+    policy.timing !== 'private' &&
+    (lifecycle === 'completed' ||
+      (policy.timing === 'start' &&
+        (lifecycle === 'in_progress' || lifecycle === 'cancelled')))
+  ) {
+    return (
+      <Button
+        type="button"
+        className="w-fit"
+        onClick={() => void refreshAuth({ ensureSignedIn: true })}
+      >
+        <LogIn data-icon="inline-start" />
+        Sign in to check this decklist
+      </Button>
+    )
+  }
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {viewer === 'unverified'
+        ? 'Verify your account below to check this decklist.'
+        : 'This decklist is unavailable to you.'}
+    </p>
   )
 }
 

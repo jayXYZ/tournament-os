@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -43,7 +44,9 @@ export function JoinEventView({
   registration,
   inviteCode,
   onOpenEvent,
+  decklist,
 }: {
+  decklist?: string;
   event: PlayerTournamentEvent;
   signedIn: boolean;
   // undefined while it loads; ignored when signed out.
@@ -199,6 +202,20 @@ export function JoinEventView({
           ) : null}
         </View>
 
+        {registration !== undefined &&
+          (event.publication.decklists?.canView || decklist) && (
+            <PublicDecklists
+              canView={!!event.publication.decklists?.canView}
+              publicCode={tournament.publicCode}
+              inviteCode={inviteCode}
+              code={decklist}
+            />
+          )}
+        {!signedIn &&
+          action.kind === "closed" &&
+          event.publication.decklists?.canView && (
+            <SignInButton label="Sign in as a player" />
+          )}
         <ActionSection
           action={action}
           busy={busy}

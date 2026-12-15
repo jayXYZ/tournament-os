@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { DecklistPage } from './player-controller/decklist/decklist-page'
+import { PublicDecklists } from './public-decklists'
+import type * as Convex from 'convex/react'
+import type * as Router from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+
+const { query, access, saved, mutate } = vi.hoisted(() => ({
+  query: vi.fn(),
+  access: vi.fn(),
+  saved: vi.fn(),
+  mutate: vi.fn(),
+}))
+vi.mock('./player-controller/use-player-tournament-access', () => ({
+  usePlayerTournamentAccess: access,
+}))
+vi.mock(import('@paper-pairings/core'), async (original) => ({
+  ...(await original()),
+  useMyDecklist: saved,
+  useCardCatalog: () => null,
+}))
+vi.mock('@/components/shared/site-shell', () => ({
+  SiteShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SiteShellBackLink: () => null,
+}))
+vi.mock('./player-controller/decklist/card-search-input', () => ({
+  CardSearchInput: () => null,
+}))
+vi.mock('convex/react', async (original) => ({
+  ...(await original<typeof Convex>()),
+  useQuery: query,
+  useMutation: () => mutate,
+}))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof Router>()),
+  useBlocker: vi.fn(),
+  Link: ({
+    children,
+    search,
+  }: {
+    children: ReactNode
+    search: Record<string, string>
+  }) => <a href={'?' + new URLSearchParams(search)}>{children}</a>,
+}))
+
+let root: ReturnType<typeof createRoot>
+const event = { publicCode: 'ABC123', inviteCode: 'invite' }
+function show(code?: string) {
+  act(() =>
+    root.render(
+      <PublicDecklists
+        {...event}
+        selection={code ? { code, select: vi.fn() } : undefined}
+      />,
+    ),
+  )
+}
+function click(label: string) {
+  const button = [...document.querySelectorAll('button')].find(
+    (item) => item.textContent.trim() === label,
+  )
+  if (!button) throw new Error('Missing ' + label)
+  act(() => button.click())
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  query.mockReset().mockImplementation((_, args) => {
+    if (args === 'skip') return undefined
+    if (args.code)
+      return {
+        name: 'Alex',
+        maindeck: [
+          { name: 'Island', quantity: 58 },
+          { name: 'Forest', quantity: 2 },
+        ],
+        sideboard: [{ name: 'Mountain', quantity: 1 }],
+      }
+    return [{ code: 'key', name: 'Alex' }]
+  })
+})
+afterEach(() => {
+  act(() => root.unmount())
+  document.body.replaceChildren()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+test('search and detail retain the invite, announce totals and restore search focus', () => {
+  show()
+  expect(query).not.toHaveBeenCalled()
+  click('Decklists')
+  const input = document.querySelector('input')!
+  expect(document.activeElement).toBe(input)
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, 'Alex')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(document.querySelector('[role=status]')?.textContent).toBe(
+    '1 decklist',
+  )
+  act(() => vi.advanceTimersByTime(200))
+  expect(query).toHaveBeenCalledWith(expect.anything(), {
+    ...event,
+    search: 'Alex',
+  })
+  click('Alex')
+  expect(query).toHaveBeenCalledWith(expect.anything(), {
+    ...event,
+    code: 'key',
+  })
+  expect(document.querySelector('[role=status]')?.textContent).toBe('Alex')
+  expect(document.body.textContent).toContain('Maindeck 60')
+  expect(document.body.textContent).toContain('Sideboard 1')
+  expect(document.querySelector('a')?.href).toContain('decklist=key')
+  click('All players')
+  expect(document.querySelector('input')?.value).toBe('Alex')
+  expect(document.activeElement).toBe(document.querySelector('input'))
+  click('Close')
+  act(() => vi.runOnlyPendingTimers())
+  expect(document.activeElement?.textContent.trim()).toBe('Decklists')
+})
+
+test('a direct link subscribes only to the selected list and removes refused data immediately', () => {
+  show('key')
+  expect(query.mock.calls.map(([, args]) => args)).toEqual([
+    'skip',
+    { ...event, code: 'key' },
+  ])
+  expect(document.body.textContent).toContain('Island')
+  query.mockImplementation((_, args) => (args === 'skip' ? undefined : null))
+  show('key')
+  expect(document.body.textContent).toContain('This decklist is unavailable.')
+  expect(document.body.textContent).not.toContain('Island')
+  expect(document.querySelector('a')).toBeNull()
+})
+
+test('the event page clears the direct selection on return and close, and replaces it for a new player', () => {
+  const select = vi.fn()
+  function render(code?: string) {
+    act(() =>
+      root.render(<PublicDecklists {...event} selection={{ code, select }} />),
+    )
+  }
+  render('first')
+  click('All players')
+  expect(select).toHaveBeenLastCalledWith(undefined)
+  render()
+  click('Alex')
+  expect(select).toHaveBeenLastCalledWith('key')
+  render('key')
+  expect(document.querySelector('a')?.href).toContain('decklist=key')
+  click('Close')
+  expect(select).toHaveBeenLastCalledWith(undefined)
+  render()
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+})
+
+test('the web editor preserves a private draft while reading another list and through rewind', () => {
+  function render(started: boolean) {
+    access.mockReturnValue({
+      state: 'ready',
+      event: {
+        tournament: {
+          _id: 'event',
+          name: 'Cup',
+          decklistRequired: true,
+          lifecycle: started ? 'in_progress' : 'registration',
+        },
+        publication: {
+          decklists: { canView: started, timing: 'start', audience: 'event' },
+        },
+      },
+    })
+    saved.mockReturnValue({
+      registrationId: 'registration',
+      revision: 1,
+      format: 'standard',
+      enforceDecklistLegality: true,
+      dataVersion: 'unavailable',
+      check: null,
+      submissionOpen: !started,
+      decklist: { maindeck: [{ name: 'Forest', quantity: 60 }], sideboard: [] },
+    })
+    act(() => root.render(<DecklistPage publicCode={event.publicCode} />))
+  }
+  render(false)
+  act(() =>
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Add one Forest"]')!
+      .click(),
+  )
+  render(true)
+  click('Decklists')
+  click('Alex')
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+    'Island',
+  )
+  render(false)
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(document.body.textContent).toContain('61')
+  expect(mutate).not.toHaveBeenCalled()
+})

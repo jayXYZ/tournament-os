@@ -12,6 +12,7 @@ import { usePlayerTournamentAccess } from '../use-player-tournament-access'
 import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { PlayerTournamentEvent } from '../use-player-tournament-access'
+import { PublicDecklists } from '@/components/public-decklists'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
@@ -134,6 +135,9 @@ function DecklistReady({
                 event.tournament.lifecycle,
               )}
             </p>
+          )}
+          {event.publication.decklists?.canView && (
+            <PublicDecklists publicCode={publicCode} />
           )}
           {editor}
         </DecklistFrame>
