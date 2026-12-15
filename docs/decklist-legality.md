@@ -11,10 +11,22 @@ exceptions, and submitted lists needing review.
 | Illegal    | Refuse the player save and keep the draft | Save for review |
 | Unverified | Save for review                           | Save for review |
 
-Staff can record a correction with a reason under either policy. A review
-flag never removes an accepted submission. Changes to format, policy or
-the active catalog recheck saved boards on read. The verdict at acceptance
-remains attached to the original revision.
+## Edits and corrections
+
+Each successful player resubmission replaces the [current list](../packages/backend/convex/model/decklists.ts)
+in place. The revision number prevents a stale draft from overwriting a
+newer save. Earlier player submissions are discarded. The journal records
+the submission and card counts without copying the boards.
+
+Player edits close at actual start or an earlier configured deadline.
+Staff can still correct an active player's submission during play with a
+reason. The first staff correction preserves one private copy of the
+player's submission. Further corrections replace the current list. A new
+permitted player submission clears that copy.
+
+A review flag never removes an accepted submission. Changes to format,
+policy or the active catalog recheck saved boards on read. The saved
+verdict still describes the list when it was accepted.
 
 ## Coverage
 

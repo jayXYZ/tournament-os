@@ -258,7 +258,7 @@ test("public and participant views keep organizer fields and new columns private
   expect(views.project(views.managedTournament, futureTournament)).toEqual(
     managed?.tournament,
   );
-  expect(views.publicTournamentView(futureTournament)).toEqual(
+  expect(views.publicTournamentView(futureTournament, true)).toEqual(
     page?.tournament,
   );
   expect(views.project(views.myRegistration, futureRegistration)).toEqual(mine);

@@ -5,7 +5,7 @@
 A player wants to paste a list from a deck builder, correct a few lines and
 submit before the deadline. Staff need to know which submissions require a
 manual check. [Collection and correction](../../../packages/backend/convex/tournaments/decklists.ts)
-already support deadlines, revisions, preserved originals and exceptions.
+already support deadlines, resubmissions, staff corrections and exceptions.
 
 ## Tournament setting
 
@@ -91,9 +91,10 @@ fixes and keep staff corrections distinct from player submissions.
 
 Record format, policy, data version and revision with the verdict. Log
 policy changes with actor and time. Recheck existing lists after a policy,
-format or data change. Retain prior submissions and flag affected ones for
-staff review without retroactively deleting them. Revalidate staff corrections
-and preserve the original and reason. A late verdict cannot replace a newer one.
+format or data change. Flag affected lists for staff review without deleting
+them. Each accepted player resubmission replaces the previous list in place.
+The revision number guards against stale saves. Revalidate staff corrections
+and preserve the player's original and the correction reason privately.
 
 Keep the missing-list queue separate from submitted lists needing review.
 All three [organization roles](F7-permissions.md) can inspect issues. Players see
@@ -111,7 +112,7 @@ only their own feedback. Public lists belong to F14.
       on web, native and direct requests. The same list can be submitted
       with warnings after Staff disables enforcement for that event alone.
 - [ ] Exercise each table cell on first submission and resubmission. Race a
-      policy change with a save. Preserve drafts and prior accepted revisions
+      policy change with a save. Preserve the draft and current submission
       on refusal. In both modes reject malformed, stale or late submissions
       and respect guest and paper exceptions.
 - [ ] A staff correction preserves the original and reason. A subsequent

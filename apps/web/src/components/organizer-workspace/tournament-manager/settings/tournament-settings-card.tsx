@@ -6,8 +6,10 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
+import { PublicationFields } from './publication-fields'
 import { PublishTournamentButton } from './publish-tournament-button'
 import { VisibilitySelect } from './visibility-select'
+import type { PublicationDraft } from './publication-fields'
 import type { FormEvent } from 'react'
 import type { TournamentFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -45,6 +47,25 @@ export function TournamentSettingsCard({
 }: {
   tournament: Doc<'tournaments'>
 }) {
+  // Starting play elsewhere closes this draft. A rewind must reopen the
+  // saved settings, including the actual collection and sharing choices.
+  const locked = isPreStartLocked(tournament)
+  return (
+    <SettingsForm
+      key={locked ? 'locked' : 'editable'}
+      tournament={tournament}
+      locked={locked}
+    />
+  )
+}
+
+function SettingsForm({
+  tournament,
+  locked,
+}: {
+  tournament: Doc<'tournaments'>
+  locked: boolean
+}) {
   const updateTournamentSetup = useMutation(
     api.tournaments.lifecycle.updateTournamentSetup,
   )
@@ -59,6 +80,7 @@ export function TournamentSettingsCard({
   const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
   // organizer's deadline change survives an open settings form.
+  const [publication, setPublication] = useState<PublicationDraft>({})
   const [collect, setCollect] = useState<boolean>()
   const decklistRequired = collect ?? tournament.decklistRequired
   const [deadline, setDeadline] = useState<string>()
@@ -70,7 +92,6 @@ export function TournamentSettingsCard({
     useState(tournament.registrationRequiresApproval)
   const { busy, run } = useBusyAction()
 
-  const locked = isPreStartLocked(tournament)
   const disabled = locked || busy
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -99,6 +120,15 @@ export function TournamentSettingsCard({
         format: nextFormat,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
+        pairingsAudience: publication.pairingsAudience,
+        standingsAudience: publication.standingsAudience,
+        decklistPublication: decklistRequired
+          ? publication.decklistPublication
+          : undefined,
+        decklistAudience:
+          decklistRequired && publication.decklistPublication !== 'private'
+            ? publication.decklistAudience
+            : undefined,
         decklistDeadline:
           !decklistRequired || deadline === undefined
             ? undefined
@@ -109,6 +139,7 @@ export function TournamentSettingsCard({
       })
       setFormat(undefined)
       setEnforce(undefined)
+      setPublication({})
       setCollect(undefined)
       setDeadline(undefined)
       toast.success('Tournament settings saved.')
@@ -177,7 +208,8 @@ export function TournamentSettingsCard({
                 </FieldLabel>
                 <FieldDescription>
                   Missing lists never block play. Turning collection off freezes
-                  existing lists and clears the deadline.
+                  existing lists and clears the deadline. Turning it back on
+                  restores the saved sharing settings.
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -238,6 +270,15 @@ export function TournamentSettingsCard({
                 aria-label="Require registration approval"
               />
             </Field>
+
+            <PublicationFields
+              settings={{ ...tournament, ...publication }}
+              collects={decklistRequired}
+              disabled={disabled}
+              change={(patch) =>
+                setPublication((draft) => ({ ...draft, ...patch }))
+              }
+            />
 
             <FieldSet>
               <FieldLegend>Coming soon</FieldLegend>

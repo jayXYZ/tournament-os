@@ -80,15 +80,18 @@ used simulated responses. The merged build still needs rehearsal.
 
 ### Milestone 3 — Publication and communications
 
-- [ ] F12 · Configure audiences and release timing independently for
-      pairings, standings and lists, including a standings embargo (§6).
-- [ ] F13 · Build the durable event outbox, delivery tracking and retry
-      handling in parallel with F12 (§7).
-- [ ] F14 · Publish eligible F4 decklists once F12 defines release rules (§6).
-- [ ] F15 · Deliver transactional email and personal invitation links after F13 (§§3, 7).
-- [ ] F16 · Deliver native push, reminders and preferences after F12 and F13 (§7).
-- [ ] Rehearse a held round, release, retry and rewind. Verify recipients,
-      duplicate suppression and absence of premature or stale disclosures.
+- [ ] [F12 · Set who can see pairings, standings and decklists](docs/plans/features/F12-publication.md)
+      and when collected lists appear (§6).
+- [ ] [F13 · Build the durable event outbox, delivery tracking and retry handling](docs/plans/features/F13-outbox.md)
+      in parallel with F12 (§7).
+- [ ] [F14 · Publish collected decklists](docs/plans/features/F14-decklist-publication.md)
+      at tournament completion by default, using F4 and F12 (§6).
+- [ ] [F15 · Deliver transactional email and personal invitation links](docs/plans/features/F15-email.md)
+      after F13 (§§3, 7).
+- [ ] [F16 · Deliver native push, reminders and preferences](docs/plans/features/F16-push.md)
+      after F12 and F13 (§7).
+- [ ] [Rehearse a held round, release, retry and rewind](docs/plans/features/M3-rehearsal.md).
+      Verify recipients, duplicate suppression and absence of premature or stale disclosures.
 
 ### Milestone 4 — Discovery and scale
 
@@ -736,16 +739,19 @@ never change a result or standings.
 
 ## 6. Publication, location, and discovery
 
-Tournament discoverability, participant release, and public publishing are
-separate concerns. Model them explicitly before adding more boolean settings.
+Keep event discovery separate from what visitors can see on the event page.
 
-- [ ] Add artifact publication policies per tournament
+- [ ] Add tournament publication settings
   - [x] Keep tournament visibility separate from lifecycle
   - [x] Store per-round pairing release state
   - [x] Support manual or automatic release of newly generated pairings to players
-  - [ ] Configure organizer-only, participant, or public audience per artifact
-  - [ ] Configure manual, during-event, after-event, or never timing for standings, pairings, and decklists
-  - [ ] Enforce publication policy consistently in public, player, and organizer queries
+  - [ ] Let organizers limit pairings, standings or decklists to confirmed
+        players. Keep showing the latest completed standings while new
+        pairings are held. Printing remains an optional backup.
+  - [ ] When collecting decklists, default to sharing at tournament completion.
+        Also offer sharing at tournament start or keeping lists private.
+  - [ ] Enforce the same audience rules on event pages, profiles and player
+        queries. Preserve staff access in management views.
   - [x] Publish released matches and the latest completed standings on the
         event page (#52). Public and registered standings reveal the cut
         together on release. Entrants retain their own eligibility and
@@ -768,7 +774,8 @@ separate concerns. Model them explicitly before adding more boolean settings.
   - [x] Date range (Start date chip under More filters)
   - [ ] Location
 - [ ] Finish decklist submission and publishing
-  - [x] Store one structured decklist per confirmed registration
+  - [x] Store one structured decklist per confirmed registration. Each
+        accepted player resubmission replaces the previous list in place.
   - [x] Provide player decklist create/edit/read flows
   - [x] Give staff a missing-list queue, inspection, corrections with
         reasons, preserved originals and reversible paper or guest exceptions (#60, M3).
@@ -803,20 +810,23 @@ organizer audit log as a delivery queue. Audit, in-app notifications, email,
 push, analytics, and monitoring should be independent consumers.
 
 - [ ] Add a durable domain-event/outbox model for important tournament transitions
-- [ ] Emit events for registration changes, event start, pairing publication, round start, timer start, outstanding-result reminders, result changes, and cancellation
+- [ ] Emit events for registration changes, tournament start, pairing generation
+      and publication, round start (when the clock starts), outstanding-result
+      reminders, result changes and cancellation
 - [ ] Add idempotent delivery state and retry handling for external providers
-- [ ] Add in-app player-controller notifications for event/round transitions and outstanding player actions
+- [ ] Show a temporary toast when a player's pairing is published. Keep
+      current actions on Match. No inbox or pairing emails.
 - [ ] Add transactional email
-  - [ ] Staff invite emails
-  - [ ] Tournament invitation emails (deferred with personal tournament
-        invitations, section 3; the shareable Invite Link stands in)
-  - [ ] Registration confirmation and status-change emails
-  - [ ] Cancellation and refund emails
+  - [ ] Send staff and personal tournament invitations on explicit request (§3).
+  - [ ] Decide whether to email confirmed registrations or waitlist promotions
+        (F19). Review event cancellations and refund outcomes separately.
+        Keep automatic emails off until decided.
 - [ ] Add native push notification infrastructure
   - [ ] Register installations and device tokens, handle permission state, and retire invalid tokens
   - [ ] Deep-link notifications to the relevant convention, tournament, round, match, or result-entry screen
   - [ ] Track delivery attempts separately from the domain event and make fan-out idempotent
-- [ ] Add native push notifications for event start, published round pairings, and round start
+- [ ] Add native push notifications for tournament start, pairing publication
+      and round start (when the clock starts). Never repeat a pairing alert.
   - [ ] Include the player's table and opponent in pairing notifications when publication policy permits it
 - [ ] Add configurable reminders for a player to submit an outstanding match result
   - [ ] Schedule reminders from the round/match policy rather than a hardcoded delay

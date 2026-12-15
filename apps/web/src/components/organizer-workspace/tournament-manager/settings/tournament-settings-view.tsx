@@ -43,7 +43,9 @@ export function TournamentSettingsView({
             <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
               {setup.tournament.lifecycle === 'cancelled'
                 ? 'This tournament has been cancelled. Its settings can no longer be changed.'
-                : 'Core and phase settings are locked after tournament play begins. Visibility, event details, and pairing publication preferences can still be changed.'}
+                : setup.tournament.lifecycle === 'completed'
+                  ? 'This tournament is complete. You can still change visibility and event details.'
+                  : 'Core settings, phases, audiences and decklist sharing are locked during play. You can still change visibility, event details and automatic release for future rounds.'}
             </p>
           ) : null}
           <SectionStack>

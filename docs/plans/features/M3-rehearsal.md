@@ -1,0 +1,64 @@
+# Milestone 3 rehearsal · Hold, release, retry and rewind
+
+**Draft acceptance exercise · Run after F12–F16 merge**
+
+Prove that the right players see the right round once. Compare what the
+server returns, what each screen displays and what a provider actually
+accepts. A clean screen alone cannot rule out an early delivery.
+
+## Set up one identified build
+
+- Record the revision, deployment, web build, iOS and Android builds, time
+  zone and test clock. Use an isolated environment, synthetic accounts and
+  a capture adapter that can pause work, fail a request before acceptance,
+  lose a response after acceptance and replay a receipt. Use only controlled
+  inboxes and devices for the separate provider check.
+- Open registration for a free, public, two-round Swiss event. Enable
+  Standard decklist collection. Use four players A–D, a signed-out spectator
+  and a signed-in non-entrant E. Have Staff operate the round and Admin
+  observe. Invite D by email. Let E try the forwarded link before D signs
+  in. E gets no invitation grant or seat. Register A–D. Verify one
+  invitation to D and no automatic registration emails.
+- Limit pairings to registered players. Leave all other publication defaults
+  in place. Submit three legal lists and record one paper exception.
+  Have A resubmit before play and verify only the replacement remains.
+  With round one held, verify A cannot edit but Staff can make a correction.
+- Enable in-app notices for A–D. Enable push and reminders for A and B only.
+  A has two devices with one selected. Turn quiet hours off. Set the
+  reminder offset to two minutes.
+
+## Exercise the live event
+
+| Step         | Action                                                                                                                                                                                              | Expected evidence                                                                                                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Hold      | Start the event. Print backup pairings and result slips. Open the event page, Player View, history and a direct round link.                                                                         | Staff can read and print. A–D see pending pairings. A and B each get one tournament start push. No payload, link or response outside management identifies a table, opponent or held match.                                                        |
+| 2. Release   | Leave C on Standings and D on Match. Publish twice. Fail B's first pairing push before acceptance. Reconnect A and allow the retry.                                                                 | C sees one toast. Let it fade and find the table on Match. D's match updates in place. Only A's preferred device and B receive a push, B after two attempts. No replay on reconnect. Spectators see no matches. No pairing emails.                 |
+| 3. Remind    | Five minutes after publication, start the clock. Extend A's match five minutes. Have staff enter the other score from a slip. Move to two minutes after the base deadline, then five minutes later. | No second pairing alert or early reminder. At the adjusted due time only push-enabled players seated at A's table receive one reminder each. Have A report and verify the action clears for both players. Replay the job and check no second send. |
+| 4. Advance   | Complete round one. Generate round two and leave it held.                                                                                                                                           | Players and spectators can still see round-one standings. Decklists remain private. No second-round pairing notice leaves the outbox. Player history contains only the released round.                                                             |
+| 5. Interrupt | Release round two. Let A's push succeed and retain its link. Force a definite transient failure for B and pause retries. Start the clock and flag an empty table. Enter no results.                 | A can open the correct match. B's attempt is retryable. The ghost table remains outstanding without a reminder. Save the round and match references for comparison.                                                                                |
+| 6. Rewind    | Rewind round two, then resume workers, replay its fan-out and advance beyond the old reminder deadline. Open A's old link.                                                                          | Round one reopens. B's retry and old reminders are suppressed. A's link cannot open a report form for the deleted match. No second acceptance for A. Old flags disappear. There is no completed round left to show in standings.                   |
+| 7. Replace   | Correct a round-one result, complete it again and generate a replacement round two. Check standings while the new round is held, then publish.                                                      | Everyone sees corrected round-one standings. The replacement has fresh IDs even where table numbers repeat. Only after release do A and B each receive one new assignment. No one inherits an old alert, score draft or ghost flag.                |
+| 8. Finish    | Report all remaining matches and close the round. Check that lists are still private, then complete the tournament. Compare the public page and participant history.                                | Public final ranks agree with staff. Pairings remain participant-only. Three lists appear automatically, including the corrected list. The paper exception stays private. No pending reminder can dispatch.                                        |
+
+## Prove failure handling
+
+- On a separate run lose the response after provider acceptance. Replay
+  the receipt twice. Verify one acceptance and reconciliation, or parked
+  work pending evidence. Repeat with a permanent invalid token. Retire
+  that version only. Cancel with pairings held. Verify the event shows
+  cancellation, pending alerts stop and no lists or matches are released.
+  Check the mail capture for the whole run. Only D's invitation should appear.
+- Repeat a release with physical iOS and Android devices and a controlled
+  inbox. Confirm foreground and cold-start behavior, sign-out, quiet hours
+  and the actual destination. Record simulated checks separately. Provider
+  acceptance alone cannot establish device receipt.
+
+## Pass criteria
+
+Record expected and observed recipients per channel, attempt and acceptance
+counts, suppression reasons, timings and discrepancies in
+[delivery status](../../delivery-status.md). Use aliases and redacted
+evidence. Omit addresses, tokens, invitation URLs and private content.
+Any premature disclosure, wrong recipient, duplicate acceptance, stale
+action or missing required notice fails the exercise. Identify untested
+paths explicitly and repeat failed steps on the fixed build.

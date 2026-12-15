@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ListOrdered, Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import type { PlayerTournamentEvent } from '@paper-pairings/core'
 import type { FunctionReturnType } from 'convex/server'
 import type {
   Doc,
@@ -35,7 +36,7 @@ type PublicRound = PublicMatches['phases'][number]['rounds'][number] & {
 }
 
 // Public Results (CONTEXT.md) on the event page: the released rounds'
-// matches and the latest standings, for every viewer the page itself admits.
+// matches and the latest standings, each for its own audience.
 // Both read reactive queries, so a result the organizer enters or a round
 // they complete shows here without a reload. The queries take the page's
 // public code and invite code and apply the page's own access rule
@@ -44,7 +45,9 @@ export function TournamentPublicResults({
   publicCode,
   inviteCode,
   lifecycle,
+  publication,
 }: {
+  publication: PlayerTournamentEvent['publication']
   publicCode: string
   inviteCode?: string
   lifecycle: Lifecycle
@@ -54,44 +57,72 @@ export function TournamentPublicResults({
   // between them keeps the choice.
   const [roundId, setRoundId] = useState<Id<'tournamentRounds'> | undefined>()
 
+  const { pairings, standings } = publication
+  if (!pairings && !standings) {
+    return (
+      <TableEmptyState
+        icon={Swords}
+        title="Pairings and standings"
+        description="Only registered players can see pairings, match results and standings."
+        className="min-h-40"
+      />
+    )
+  }
+  const restriction = !pairings
+    ? 'Only registered players can see pairings and match results.'
+    : !standings
+      ? 'Only registered players can see standings.'
+      : null
   if (lifecycle === 'setup' || lifecycle === 'registration') {
     return (
       <TableEmptyState
         icon={Swords}
         title="Pairings and standings"
-        description="They appear here once the event begins, and update live as results come in."
+        description={
+          restriction ??
+          'They appear here once the event begins, and update live as results come in.'
+        }
         className="min-h-40"
       />
     )
   }
 
+  const matchesView = (
+    <PublicMatchesView
+      publicCode={publicCode}
+      inviteCode={inviteCode}
+      roundId={roundId}
+      onSelectRound={setRoundId}
+      cancelled={lifecycle === 'cancelled'}
+    />
+  )
+  const standingsView = (
+    <PublicStandingsView
+      publicCode={publicCode}
+      inviteCode={inviteCode}
+      final={lifecycle === 'completed'}
+      cancelled={lifecycle === 'cancelled'}
+    />
+  )
   return (
     <section aria-label="Pairings and standings">
-      <Tabs
-        defaultValue={lifecycle === 'in_progress' ? 'matches' : 'standings'}
-      >
-        <TabsList className="w-fit">
-          <TabsTrigger value="matches">Matches</TabsTrigger>
-          <TabsTrigger value="standings">Standings</TabsTrigger>
-        </TabsList>
-        <TabsContent value="matches">
-          <PublicMatchesView
-            publicCode={publicCode}
-            inviteCode={inviteCode}
-            roundId={roundId}
-            onSelectRound={setRoundId}
-            cancelled={lifecycle === 'cancelled'}
-          />
-        </TabsContent>
-        <TabsContent value="standings">
-          <PublicStandingsView
-            publicCode={publicCode}
-            inviteCode={inviteCode}
-            final={lifecycle === 'completed'}
-            cancelled={lifecycle === 'cancelled'}
-          />
-        </TabsContent>
-      </Tabs>
+      {restriction ? (
+        <>
+          <p className="mb-3 text-sm text-muted-foreground">{restriction}</p>
+          {pairings ? matchesView : standingsView}
+        </>
+      ) : (
+        <Tabs
+          defaultValue={lifecycle === 'in_progress' ? 'matches' : 'standings'}
+        >
+          <TabsList className="w-fit">
+            <TabsTrigger value="matches">Matches</TabsTrigger>
+            <TabsTrigger value="standings">Standings</TabsTrigger>
+          </TabsList>
+          <TabsContent value="matches">{matchesView}</TabsContent>
+          <TabsContent value="standings">{standingsView}</TabsContent>
+        </Tabs>
+      )}
     </section>
   )
 }
@@ -115,8 +146,7 @@ function PublicStandingsView({
   if (result === undefined) {
     return <Skeleton className="h-56" />
   }
-  // Null only when the page's own query would refuse the viewer too; the
-  // page shows that state, so this section stays empty.
+  // The server independently rechecks both event and standings access.
   if (result === null) {
     return null
   }

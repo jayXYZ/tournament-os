@@ -1,3 +1,26 @@
+import type { PlayerTournamentEvent } from "./player-access";
+
+export function decklistSharingLabel(
+  policy: NonNullable<PlayerTournamentEvent["publication"]["decklists"]>,
+  lifecycle: PlayerTournamentEvent["tournament"]["lifecycle"],
+) {
+  if (lifecycle === "cancelled" && !policy.canView) {
+    return "This cancelled tournament has no shared decklists available to you.";
+  }
+  const notice =
+    lifecycle === "setup" || lifecycle === "registration"
+      ? " Organizers can change sharing before play starts."
+      : "";
+  if (policy.timing === "private")
+    return "Decklists stay private to each player and event staff." + notice;
+  const audience =
+    policy.audience === "registered"
+      ? "registered players"
+      : "event page visitors";
+  const timing = policy.timing === "start" ? "start" : "completion";
+  return `Decklists are shared with ${audience} at tournament ${timing}.${notice}`;
+}
+
 export function formatPercent(value: number) {
   return `${(value * 100).toFixed(1)}%`;
 }

@@ -5,10 +5,14 @@ import { env, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull, getActiveMembership } from "./access";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { storedOutcomeForPlayer } from "./matchResults";
-import { publicIdentityForRegistration } from "./participants";
+import {
+  participantForUser,
+  publicIdentityForRegistration,
+} from "./participants";
 import { MAX_MATCHES_PER_PLAYER, latestCompletedRound } from "./phases";
 import { parseUserPublicCode } from "./publicCodes";
-import { registrationForUser } from "./registrations";
+import { resultsAudience } from "./publication";
+import { registrationForParticipant } from "./registrations";
 import { isPairingsVisibleToPlayers, isPubliclyViewable } from "./tournaments";
 
 // The web UI currently asks for 10 results at a time, but pagination arguments
@@ -25,7 +29,7 @@ export const MAX_PROFILE_RESULTS_PAGE_SIZE = 50;
 // Hitting the cap with nothing visible returns an empty page with
 // isDone: false and a cursor advanced past every examined row, so each retry
 // makes budget-sized progress instead of dead-ending. Worst case per request:
-// ~3 cheap reads per raw row plus full enrichment for at most
+// up to 4 indexed reads per raw row plus full enrichment for at most
 // MAX_PROFILE_RESULTS_PAGE_SIZE visible rows — comfortably inside Convex's
 // 16k-document query read limit.
 export const PROFILE_RESULTS_RAW_READ_BUDGET = 300;
@@ -316,27 +320,44 @@ export function canViewHistory({
   return isOwner || user.historyVisibility !== "private";
 }
 
-// Stricter than getPublicTournament: unlisted events are link-only, and a
-// profile listing that named them would hand out the very link they hide
-// behind — so only "public" events show unconditionally, while unlisted and
-// private ones stay visible to the viewer's own registrations and org
-// memberships. The membership cache spans a results loop so several such
-// events from one organization cost a single membership read; it memoizes the
-// in-flight promise (set synchronously, before the first await) so gates
-// evaluated concurrently for one batch share that single read instead of
-// racing duplicate fetches.
-export async function viewerCanSeeTournament(
+// Share identity and membership lookups across every batch on one page.
+// The public/default path doesn't need either. Cache in-flight promises so
+// concurrent gates share the first read too.
+export function profileReader(viewer: Doc<"users"> | null) {
+  return {
+    viewer,
+    participant: undefined as ReturnType<typeof participantForUser> | undefined,
+    membershipCache: new Map<Id<"organizations">, Promise<boolean>>(),
+  };
+}
+
+// Profiles must not distribute unlisted codes. Private and unlisted events
+// require the viewer's own confirmed seat or an active org membership.
+// Only the seat grants registered-only results.
+async function profileAudience(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-  viewer: Doc<"users"> | null,
-  membershipCache: Map<Id<"organizations">, Promise<boolean>>,
+  reader: ReturnType<typeof profileReader>,
 ) {
-  if (tournament.visibility === "public" && isPubliclyViewable(tournament)) {
-    return true;
+  const { viewer, membershipCache } = reader;
+  const listed =
+    tournament.visibility === "public" && isPubliclyViewable(tournament);
+  const audience = resultsAudience(tournament, false);
+  if (listed && audience.pairings && audience.standings) return audience;
+  if (viewer) {
+    reader.participant ??= participantForUser(ctx, viewer._id);
+    const participant = await reader.participant;
+    if (
+      participant &&
+      (await registrationForParticipant(ctx, tournament._id, participant._id))
+        ?.entryStatus === "confirmed"
+    ) {
+      return resultsAudience(tournament, true);
+    }
   }
-  if (!viewer) {
-    return false;
-  }
+  if (!audience.pairings && !audience.standings) return null;
+  if (listed) return audience;
+  if (!viewer) return null;
 
   let isMember = membershipCache.get(tournament.organizationId);
   if (isMember === undefined) {
@@ -347,16 +368,7 @@ export async function viewerCanSeeTournament(
     ).then((membership) => membership !== null);
     membershipCache.set(tournament.organizationId, isMember);
   }
-  if (await isMember) {
-    return true;
-  }
-
-  const registration = await registrationForUser(
-    ctx,
-    tournament._id,
-    viewer._id,
-  );
-  return registration?.entryStatus === "confirmed";
+  return (await isMember) ? audience : null;
 }
 
 // A registration contributes to a profile's history only when its tournament
@@ -366,8 +378,7 @@ export async function viewerCanSeeTournament(
 export async function qualifyingCompletedTournament(
   ctx: QueryCtx,
   registration: Doc<"tournamentRegistrations">,
-  viewer: Doc<"users"> | null,
-  membershipCache: Map<Id<"organizations">, Promise<boolean>>,
+  reader: ReturnType<typeof profileReader>,
 ) {
   if (registration.entryStatus !== "confirmed") {
     return null;
@@ -376,12 +387,12 @@ export async function qualifyingCompletedTournament(
   if (
     !tournament ||
     tournament.lifecycle !== "completed" ||
-    tournament.isTestEvent ||
-    !(await viewerCanSeeTournament(ctx, tournament, viewer, membershipCache))
+    tournament.isTestEvent
   ) {
     return null;
   }
-  return tournament;
+  const audience = await profileAudience(ctx, tournament, reader);
+  return audience && { tournament, audience };
 }
 
 // Final placement for one player: the latest completed round's standings row.

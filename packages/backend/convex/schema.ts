@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { subject, change } from "./conductValues";
 
 import {
+  publicationSettings,
   missedRoundsValidator,
   attendanceDecisionValidator,
   attendanceTotalsValidator,
@@ -618,6 +619,8 @@ export default defineSchema({
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
     autoPublishPairings: v.boolean(),
+    // Unset audiences follow event access. Collected lists default to completion.
+    ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
     // A rewind reopens attendance review, but the first meeting or pairing
     // permanently closes configuration until a test event is reset.

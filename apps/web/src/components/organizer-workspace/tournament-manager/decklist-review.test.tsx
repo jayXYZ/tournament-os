@@ -215,3 +215,44 @@ test('an empty filtered page advances automatically and shows the verdict at sav
   )
   expect(loadMore).toHaveBeenCalledTimes(1)
 })
+
+test('publication defaults, private lists, collection off and a locked event', () => {
+  const show = (settings: Partial<Doc<'tournaments'>>) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard tournament={{ ...tournament, ...settings }} />,
+      ),
+    )
+  const field = (name: string) =>
+    container.querySelector<HTMLButtonElement>('#settings-' + name)
+  show({})
+  expect(field('pairings-audience')?.textContent).toBe('Event page visitors')
+  expect(field('standings-audience')?.textContent).toBe('Event page visitors')
+  expect(field('decklist-publication')?.textContent).toBe(
+    'At tournament completion',
+  )
+  expect(field('decklist-audience')?.textContent).toBe('Event page visitors')
+  show({ decklistPublication: 'private' })
+  expect(field('decklist-audience')).toBeNull()
+  show({ decklistRequired: false })
+  expect(field('decklist-publication')).toBeNull()
+  expect(field('decklist-audience')).toBeNull()
+  show({})
+  act(() => field('decklist-required')!.click())
+  expect(field('decklist-publication')).toBeNull()
+  show({
+    lifecycle: 'in_progress',
+    pairingsAudience: 'registered',
+    decklistPublication: 'start',
+  })
+  expect(field('decklist-required')?.getAttribute('aria-checked')).toBe('true')
+  expect(field('pairings-audience')?.textContent).toBe('Registered players')
+  expect(field('decklist-publication')?.textContent).toBe('At tournament start')
+  for (const name of [
+    'pairings-audience',
+    'standings-audience',
+    'decklist-publication',
+    'decklist-audience',
+  ])
+    expect(field(name)?.disabled).toBe(true)
+})

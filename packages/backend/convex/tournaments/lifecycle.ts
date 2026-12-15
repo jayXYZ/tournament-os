@@ -22,6 +22,7 @@ import {
   childEventBadgeGate,
   conventionVisibleTo,
 } from "../model/conventions";
+import { eventPublication, publicationView } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
@@ -47,12 +48,12 @@ import {
   requirePreStartEditable,
   requireTournamentDeletable,
   tournamentByPublicCode,
-  tournamentViewAccess,
   validCapacity,
   validDetailsMarkdown,
   validStartDate,
 } from "../model/tournaments";
 import {
+  publicationSettings,
   tournamentCreationArgs,
   tournamentFormatValidator,
   tournamentLifecycleValidator,
@@ -110,6 +111,7 @@ export const getPublicTournament = query({
     v.null(),
     v.object({
       tournament: publicTournament,
+      publication: publicationView,
       ...eventSummaryFields,
       convention: parentConvention,
       badgeGate: v.union(
@@ -120,14 +122,9 @@ export const getPublicTournament = query({
     }),
   ),
   handler: async (ctx, args) => {
-    const tournament = await tournamentByPublicCode(ctx, args.publicCode);
-    if (!tournament) {
-      return null;
-    }
-    const access = await tournamentViewAccess(ctx, tournament, args.inviteCode);
-    if (!access.allowed) {
-      return null;
-    }
+    const access = await eventPublication(ctx, args);
+    if (!access) return null;
+    const { tournament, publication } = access;
 
     const organization = await ctx.db.get(tournament.organizationId);
 
@@ -187,7 +184,8 @@ export const getPublicTournament = query({
     }
 
     return {
-      tournament: publicTournamentView(tournament),
+      tournament: publicTournamentView(tournament, publication.pairings),
+      publication,
       organizationName: organization?.name ?? null,
       registeredCount: tournament.confirmedRegistrationCount,
       convention,
@@ -305,6 +303,7 @@ export const updateTournamentSetup = mutation({
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
     enforceDecklistLegality: v.optional(v.boolean()),
+    ...publicationSettings.fields,
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
     registrationRequiresApproval: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
@@ -371,6 +370,24 @@ export const updateTournamentSetup = mutation({
       patch,
       await decklistSettingsPatch(ctx, tournament, user, args),
     );
+    if (args.pairingsAudience !== undefined)
+      patch.pairingsAudience = args.pairingsAudience;
+    if (args.standingsAudience !== undefined)
+      patch.standingsAudience = args.standingsAudience;
+    if (
+      args.decklistAudience !== undefined ||
+      args.decklistPublication !== undefined
+    ) {
+      if (!(args.decklistRequired ?? tournament.decklistRequired)) {
+        throw userError(
+          "Enable decklist collection before changing publication",
+        );
+      }
+      if (args.decklistAudience !== undefined)
+        patch.decklistAudience = args.decklistAudience;
+      if (args.decklistPublication !== undefined)
+        patch.decklistPublication = args.decklistPublication;
+    }
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
       // each pending/waitlisted row still awaits an organizer decision, so

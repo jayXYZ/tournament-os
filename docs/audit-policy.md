@@ -17,7 +17,8 @@ details of the dispute. Both views preserve the same timeline.
 This is an event history for organizers, not an organization security log:
 
 - **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,
-  auto-publish, ticket types, and invite-link administration change how an
+  publication audiences, decklist sharing time, automatic pairing release,
+  ticket types, and invite-link administration change how an
   event is set up, not what happened in it. Invite links are also secrets the
   journal must never copy.
 - **Hard deletion leaves no record.** Deleting an event purges its rows and

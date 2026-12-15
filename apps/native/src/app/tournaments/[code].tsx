@@ -1,6 +1,7 @@
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useAuth } from "@clerk/expo";
 import {
+  decklistSharingLabel,
   describeCurrentMatch,
   myMatchTimeExtension,
   reportAction,
@@ -223,6 +224,13 @@ function TournamentContent({
             tournamentId={tournamentId}
             registrationId={registrationId}
             collects={collects}
+            sharing={
+              event.publication.decklists &&
+              decklistSharingLabel(
+                event.publication.decklists,
+                event.tournament.lifecycle,
+              )
+            }
           />
         </View>
       )}

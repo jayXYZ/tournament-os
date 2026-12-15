@@ -201,8 +201,9 @@ export function CreateTournamentDialog({
                 </FieldLabel>
                 <FieldDescription>
                   Missing lists never block play. Submissions close when play
-                  starts. You can set an earlier deadline in tournament
-                  settings.
+                  starts. By default, event page visitors can see lists at
+                  tournament completion. Change sharing or set an earlier
+                  deadline in tournament settings.
                 </FieldDescription>
               </FieldContent>
             </Field>

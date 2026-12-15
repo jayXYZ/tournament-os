@@ -60,38 +60,46 @@ export function UserPublicTournamentCard({
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
-            {result.registrationStatus === 'dropped' ? (
-              <Badge variant="secondary">Dropped</Badge>
-            ) : null}
-            <Badge variant="secondary">
-              <Trophy aria-hidden="true" />
-              {result.finalRank !== null ? `#${result.finalRank}` : 'Unranked'}
-            </Badge>
-            <span className="text-sm tabular-nums text-muted-foreground">
-              {formatRecord(
-                result.matchWins,
-                result.matchLosses,
-                result.matchDraws,
-              )}
-              {' · '}
-              {result.matchPoints} pts
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setExpanded((value) => !value)}
-              aria-expanded={expanded}
-              aria-label={
-                expanded ? 'Hide round results' : 'Show round results'
-              }
-            >
-              {expanded ? <ChevronUp /> : <ChevronDown />}
-            </Button>
+            {result.registrationStatus !== null && (
+              <>
+                {result.registrationStatus === 'dropped' ? (
+                  <Badge variant="secondary">Dropped</Badge>
+                ) : null}
+                <Badge variant="secondary">
+                  <Trophy aria-hidden="true" />
+                  {result.finalRank !== null
+                    ? `#${result.finalRank}`
+                    : 'Unranked'}
+                </Badge>
+                <span className="text-sm tabular-nums text-muted-foreground">
+                  {formatRecord(
+                    result.matchWins,
+                    result.matchLosses,
+                    result.matchDraws,
+                  )}
+                  {' · '}
+                  {result.matchPoints} pts
+                </span>
+              </>
+            )}
+            {result.matchesVisible && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setExpanded((value) => !value)}
+                aria-expanded={expanded}
+                aria-label={
+                  expanded ? 'Hide round results' : 'Show round results'
+                }
+              >
+                {expanded ? <ChevronUp /> : <ChevronDown />}
+              </Button>
+            )}
           </div>
         </div>
       </CardHeader>
-      {expanded ? (
+      {expanded && result.matchesVisible ? (
         <CardContent className="grid gap-4">
           <Separator />
           <MatchLog

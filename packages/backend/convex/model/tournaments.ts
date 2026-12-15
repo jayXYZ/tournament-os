@@ -522,7 +522,11 @@ export async function tournamentViewAccess(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   inviteCode: string | undefined,
-): Promise<{ allowed: boolean; viewer: Doc<"users"> | null }> {
+): Promise<{
+  allowed: boolean;
+  viewer: Doc<"users"> | null;
+  confirmed?: boolean;
+}> {
   // Private events normally admit invite holders and registered players.
   // A deletion hides the event even while those rows await their batch.
   if (tournament.pendingCleanup === "delete") {
@@ -550,9 +554,15 @@ export async function tournamentViewAccess(
   // "Tournament not found" the moment they cancel — and registerSelf accepts
   // that same row as the invitation back in, which they could never act on
   // from a page they can no longer open.
+  // Reuse this lookup for any registered-only publication checks.
+  const registration = await registrationForUser(
+    ctx,
+    tournament._id,
+    viewer._id,
+  );
   return {
-    allowed:
-      (await registrationForUser(ctx, tournament._id, viewer._id)) !== null,
+    allowed: registration !== null,
+    confirmed: registration?.entryStatus === "confirmed",
     viewer,
   };
 }
