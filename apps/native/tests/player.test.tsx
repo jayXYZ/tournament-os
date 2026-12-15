@@ -83,7 +83,18 @@ let root: Root;
 const access = {
   state: "ready",
   registration: { _id: "reg" },
-  event: { tournament: { _id: "event", decklistRequired: true } },
+  event: {
+    tournament: {
+      _id: "event",
+      decklistRequired: true,
+      lifecycle: "registration",
+    },
+    publication: {
+      pairings: true,
+      standings: true,
+      decklists: { timing: "completion", audience: "event", canView: false },
+    },
+  },
 };
 const match = {
   kind: "match",
@@ -561,6 +572,7 @@ test("match retries keep the entry and lock through a delayed report, then clear
 test("past deck submissions stay readable after collection stops before the first visit", async () => {
   const event = {
     tournament: { ...access.event.tournament, decklistRequired: false },
+    publication: { pairings: true, standings: true },
   };
   mocks.access.mockReturnValue({ ...access, event });
   render();
@@ -644,4 +656,40 @@ test("a same-frame duplicate refusal cannot unlock the first pending save", asyn
   expect(input("Sideboard card 1 name").readOnly).toBe(true);
   await act(async () => finish());
   expect(document.body.textContent).toContain("Saving…");
+});
+
+test("deck sharing follows the server and an account switch removes the player tabs", async () => {
+  await tap("Deck");
+  expect(document.body.textContent).toContain(
+    "event page visitors at tournament completion",
+  );
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      publication: {
+        ...access.event.publication,
+        decklists: {
+          timing: "private",
+          audience: "registered",
+          canView: false,
+        },
+      },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Decklists stay private");
+  expect(document.body.textContent).toContain(
+    "Organizers can change sharing before play starts",
+  );
+  mocks.auth.mockReturnValue({ userId: "other" });
+  mocks.access.mockReturnValue({
+    ...access,
+    state: "notRegistered",
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).toContain("Join");
+  expect(document.querySelector("[role=tab]")).toBeNull();
+  expect(document.body.textContent).not.toContain("Decklists stay private");
 });

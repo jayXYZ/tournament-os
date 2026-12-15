@@ -1,4 +1,5 @@
 import {
+  decklistSharingLabel,
   deriveJoinAction,
   mutationErrorMessage,
   useCancelMyRegistration,
@@ -183,6 +184,14 @@ export function JoinEventView({
             value={`${registeredCount} of ${tournament.playerCapacity} registered`}
           />
           <Detail label="Entry" value={entry} />
+          {event.publication.decklists && (
+            <Text style={styles.muted}>
+              {decklistSharingLabel(
+                event.publication.decklists,
+                event.tournament.lifecycle,
+              )}
+            </Text>
+          )}
           {tournament.registrationRequiresApproval ? (
             <Text style={styles.muted}>
               The organizer approves each registration.

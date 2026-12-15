@@ -406,9 +406,21 @@ follows the Public Results release rule for a cut.
 _Avoid_: current match (as a concept name), play surface
 
 **Public Results**:
-The standings and matches an Event page shows to every viewer who may open
-that page — signed out on a public event, with the invite code on a private
-one. Standings are the latest completed round's, ranked and tiebroken as
+By default everyone who can open the Event page can see published results.
+Before play, staff may separately limit pairings (including match results),
+standings and collected decklists to registered players. Only a confirmed
+Entry Status qualifies, regardless of Participation Status. An Invite Link
+can open the page without granting those rights. Profiles respect both the
+profile's privacy settings and the tournament's audiences. A placement and
+record follow standings access, while a round log follows pairings access.
+
+Collected decklists default to sharing at tournament completion. If staff
+choose tournament start, sharing begins when round one is paired, even
+during a hold. Rewinding that round ends access and can reopen edits.
+Players may already have seen other lists. Cancelling preserves only
+sharing that had begun. Pausing collection preserves the sharing settings.
+
+Standings are the latest completed round's, ranked and tiebroken as
 in the Player View. Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
 organizer is absent, not shown as pending. Before play starts there is

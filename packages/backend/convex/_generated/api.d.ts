@@ -55,6 +55,7 @@ import type * as model_playerView from "../model/playerView.js";
 import type * as model_progression from "../model/progression.js";
 import type * as model_publicCodes from "../model/publicCodes.js";
 import type * as model_publicResults from "../model/publicResults.js";
+import type * as model_publication from "../model/publication.js";
 import type * as model_random from "../model/random.js";
 import type * as model_registrations from "../model/registrations.js";
 import type * as model_roster from "../model/roster.js";
@@ -151,6 +152,7 @@ declare const fullApi: ApiFromModules<{
   "model/progression": typeof model_progression;
   "model/publicCodes": typeof model_publicCodes;
   "model/publicResults": typeof model_publicResults;
+  "model/publication": typeof model_publication;
   "model/random": typeof model_random;
   "model/registrations": typeof model_registrations;
   "model/roster": typeof model_roster;

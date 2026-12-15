@@ -169,12 +169,14 @@ afterEach(() => {
 
 function render(
   lifecycle: 'registration' | 'in_progress' | 'completed' | 'cancelled',
+  publication = { pairings: true, standings: true },
 ) {
   act(() => {
     root.render(
       <TournamentPublicResults
         publicCode="7K3M9Q"
         inviteCode="ABCDEFGHJK"
+        publication={publication}
         lifecycle={lifecycle}
       />,
     )
@@ -345,4 +347,35 @@ describe('standings', () => {
     )
     expect(text()).not.toContain('No pairings yet')
   })
+})
+
+test('an account change drops the loaded matches and skips both restricted queries', () => {
+  state.matches = () => matchesFor(2)
+  render('in_progress')
+  expect(rows()).toHaveLength(3)
+  state.calls = []
+  render('in_progress', { pairings: false, standings: false })
+  expect(text()).toContain('Only registered players')
+  expect(rows()).toEqual([])
+  expect(state.calls).toEqual([])
+})
+
+test('restricted matches leave the last completed standings open', () => {
+  state.standings = standings
+  render('in_progress', { pairings: false, standings: true })
+  expect(text()).toContain('Only registered players can see pairings')
+  expect(text()).toContain('After Round')
+  expect(
+    state.calls.every((call) => call.name.endsWith('getPublicStandings')),
+  ).toBe(true)
+})
+
+test('a completed event with restricted standings opens on the matches', () => {
+  state.matches = () => matchesFor(2)
+  render('completed', { pairings: true, standings: false })
+  expect(text()).toContain('Only registered players can see standings')
+  expect(rows()).toHaveLength(3)
+  expect(
+    state.calls.every((call) => call.name.endsWith('getPublicMatches')),
+  ).toBe(true)
 })

@@ -56,6 +56,10 @@ export const managedTournament = storedDoc("tournaments").pick(
   "format",
   "isTestEvent",
   "autoPublishPairings",
+  "pairingsAudience",
+  "standingsAudience",
+  "decklistAudience",
+  "decklistPublication",
   "decklistRequired",
   "enforceDecklistLegality",
   "decklistDeadline",
@@ -106,10 +110,11 @@ export const publicTournament = tournamentDetails.extend({
 });
 export function publicTournamentView(
   tournament: Doc<"tournaments">,
+  showTimer: boolean,
 ): Infer<typeof publicTournament> {
   const details = project(tournamentDetails, tournament);
   const timer = tournament.roundTimer;
-  if (!timer) return details;
+  if (!timer || !showTimer) return details;
   return {
     ...details,
     roundTimer:

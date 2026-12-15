@@ -31,6 +31,24 @@ export function presentText(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+export const publicationAudience = v.union(
+  v.literal("event"),
+  v.literal("registered"),
+);
+export const decklistPublication = v.union(
+  v.literal("completion"),
+  v.literal("start"),
+  v.literal("private"),
+);
+export const publicationSettings = v
+  .object({
+    pairingsAudience: publicationAudience,
+    standingsAudience: publicationAudience,
+    decklistAudience: publicationAudience,
+    decklistPublication,
+  })
+  .partial();
+
 export const userProfileVisibilityValidator = v.union(
   v.literal("public"),
   v.literal("private"),

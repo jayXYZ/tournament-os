@@ -2,7 +2,7 @@
 
 // Public Results (CONTEXT.md, model/publicResults.ts): the event page's
 // standings and matches. The suite pins the boundary — who may read them
-// (exactly getPublicTournament's viewers), what a held round leaves visible
+// (by default, getPublicTournament's viewers), what a held round leaves visible
 // (nothing), and what the projection carries (no seed, no tiebreakRandom,
 // no organizer-only fields) — alongside the content itself for Swiss and
 // single-elimination play.
@@ -704,6 +704,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
     );
     expect(anonymous.children).toEqual([listing]);
     expect(anonymous.detail).toEqual({
+      publication: { pairings: true, standings: true },
       tournament: {
         ...summary,
         visibility: "public",

@@ -8,8 +8,6 @@ import { standingsForDisplay, type DisplayStanding } from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
-  tournamentByPublicCode,
-  tournamentViewAccess,
 } from "./tournaments";
 import {
   tournamentRoundStatusValidator,
@@ -19,7 +17,7 @@ import {
 } from "../validators";
 
 // Public Results (CONTEXT.md): the standings and the released rounds' matches
-// that the event page shows to every viewer who may open that page. The
+// shown to the respective audiences on the event page. The
 // reads here return projections built field by field, never documents: the
 // tournament's pairing seed, registrations' tiebreakRandom, standings rows'
 // opponent lists, and anything organizer-only stay behind the projection.
@@ -44,23 +42,6 @@ export function publicPlayerName(
   stamp: string | null | undefined,
 ): string | null {
   return stamp == null || EMAIL_SHAPED.test(stamp) ? null : stamp;
-}
-
-// The tournament behind a public code, when the caller may open its event
-// page: getPublicTournament's rule (tournamentViewAccess), so the results can
-// never be visible to a viewer the page itself refuses. Null for an unknown
-// code and for a refused viewer alike.
-export async function tournamentForPublicView(
-  ctx: QueryCtx,
-  publicCode: string,
-  inviteCode: string | undefined,
-): Promise<Doc<"tournaments"> | null> {
-  const tournament = await tournamentByPublicCode(ctx, publicCode);
-  if (!tournament) {
-    return null;
-  }
-  const access = await tournamentViewAccess(ctx, tournament, inviteCode);
-  return access.allowed ? tournament : null;
 }
 
 // Play has begun at some point: before that there are no rounds or standings

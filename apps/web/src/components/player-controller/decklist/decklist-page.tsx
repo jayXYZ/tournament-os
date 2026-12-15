@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMyDecklist } from '@paper-pairings/core'
+import { decklistSharingLabel, useMyDecklist } from '@paper-pairings/core'
 import { ChevronLeft, ScrollText } from 'lucide-react'
 
 import {
@@ -127,6 +127,14 @@ function DecklistReady({
           eventName={event.tournament.name}
           bottomBar={submitBar}
         >
+          {event.publication.decklists && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {decklistSharingLabel(
+                event.publication.decklists,
+                event.tournament.lifecycle,
+              )}
+            </p>
+          )}
           {editor}
         </DecklistFrame>
       )}

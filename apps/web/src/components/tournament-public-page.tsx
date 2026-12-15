@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
+  decklistSharingLabel,
   deriveRegistrationAction,
   mutationErrorMessage,
   useCancelMyRegistration,
@@ -44,6 +45,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { formatCents } from '@/lib/money'
 
@@ -121,6 +123,7 @@ export function TournamentPublicPageContent({
   ) : (
     <TournamentDetails
       tournament={event.tournament}
+      publication={event.publication}
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
       convention={event.convention}
@@ -132,6 +135,7 @@ export function TournamentPublicPageContent({
 }
 
 function TournamentDetails({
+  publication,
   tournament,
   organizationName,
   registeredCount,
@@ -140,6 +144,7 @@ function TournamentDetails({
   inviteCode,
   viewer,
 }: {
+  publication: PlayerTournamentEvent['publication']
   tournament: Tournament
   organizationName: string | null
   registeredCount: number
@@ -166,7 +171,9 @@ function TournamentDetails({
             {tournament.name}
           </h1>
           <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
-          <RoundTimerIndicator timer={tournament.roundTimer} />
+          {viewer !== 'pending' && (
+            <RoundTimerIndicator timer={tournament.roundTimer} />
+          )}
         </div>
         <p className="text-xs/relaxed text-muted-foreground">
           {tournament.isTestEvent
@@ -262,6 +269,11 @@ function TournamentDetails({
             )}
           </p>
         ) : null}
+        {publication.decklists && (
+          <p className="text-sm text-muted-foreground">
+            {decklistSharingLabel(publication.decklists, tournament.lifecycle)}
+          </p>
+        )}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}
@@ -284,12 +296,23 @@ function TournamentDetails({
           stopped.
         </p>
       ) : null}
-      <TournamentPublicResults
-        key={tournament.publicCode}
-        publicCode={tournament.publicCode}
-        inviteCode={inviteCode}
-        lifecycle={tournament.lifecycle}
-      />
+      {viewer === 'pending' ? (
+        <Skeleton className="h-56" aria-label="Checking results access" />
+      ) : (
+        <TournamentPublicResults
+          key={JSON.stringify([
+            tournament.publicCode,
+            inviteCode,
+            viewer,
+            publication.pairings,
+            publication.standings,
+          ])}
+          publication={publication}
+          publicCode={tournament.publicCode}
+          inviteCode={inviteCode}
+          lifecycle={tournament.lifecycle}
+        />
+      )}
     </article>
   )
 }

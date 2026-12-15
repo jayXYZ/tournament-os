@@ -26,6 +26,7 @@ import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
 
 type Seat = {
+  sharing: string | undefined;
   tournamentId: Id<"tournaments">;
   registrationId: Id<"tournamentRegistrations">;
 };
@@ -83,6 +84,7 @@ function DeckContent({
   tournamentId,
   registrationId,
   collects,
+  sharing,
   save,
   submit,
   editor,
@@ -132,6 +134,11 @@ function DeckContent({
             ? "Saved decklist"
             : "Decklist"}
       </Text>
+      {sharing && (
+        <Text style={ui.muted} accessibilityLiveRegion="polite">
+          {sharing}
+        </Text>
+      )}
       <Text style={ui.text}>
         {!collects
           ? "This event no longer collects decklists."

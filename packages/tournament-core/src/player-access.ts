@@ -60,9 +60,8 @@ export function usePlayerTournamentAccess(
   });
   const registration = useMyRegistration(event?.tournament._id ?? null);
 
-  // A resolved event never depends on Convex auth — getPublicTournament only
-  // consults the viewer for non-public events — so a defined result renders
-  // immediately. Only a `null` result is ambiguous: a private event resolves
+  // Public events resolve even while viewer-specific permissions settle.
+  // A null result is ambiguous: a private event resolves
   // null until Convex validates the viewer's token, so while the gate is
   // pending that null waits before notFound may claim it.
   if (event === undefined || (event === null && gate === "pending")) {

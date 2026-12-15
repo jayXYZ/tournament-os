@@ -166,6 +166,7 @@ type Convention = {
 type BadgeGate = 'missing' | 'wrong_day' | null
 
 type Scenario = {
+  publication?: { pairings: boolean; standings: boolean }
   lifecycle?: Lifecycle
   paid?: boolean
   approval?: boolean
@@ -210,6 +211,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
 function setScenario(scenario: Scenario) {
   state.answers.event = {
     tournament: tournament(scenario),
+    publication: scenario.publication ?? { pairings: true, standings: true },
     organizationName: null,
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
@@ -1226,4 +1228,15 @@ describe('RegistrationPanel actions', () => {
     await click('Try again')
     expect(state.restartAuth).toHaveBeenCalled()
   })
+})
+
+test('restricted results wait for viewer authentication to settle', () => {
+  const publication = { pairings: false, standings: false }
+  render({ viewer: 'pending', publication })
+  expect(
+    container.querySelector('[aria-label="Checking results access"]'),
+  ).not.toBeNull()
+  expect(container.textContent).not.toContain('Only registered players')
+  render({ viewer: 'signedOut', publication })
+  expect(container.textContent).toContain('Only registered players')
 })

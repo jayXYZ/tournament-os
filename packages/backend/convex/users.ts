@@ -17,6 +17,7 @@ import {
   encodeProfileResultsCursor,
   finalStandingForRegistration,
   matchLogForRegistration,
+  profileReader,
   qualifyingCompletedTournament,
   resolvePublicPlayer,
   takeConfirmedRegistrationsAfter,
@@ -158,6 +159,14 @@ export const getPublicPlayer = query({
   },
 });
 
+const profileEvent = v.object({
+  tournamentId: v.id("tournaments"),
+  tournamentPublicCode: v.string(),
+  tournamentName: v.string(),
+  startDate: v.number(),
+  format: tournamentFormatValidator,
+});
+
 // Past tournament results for a profile page. Rows the viewer can't see
 // (in-progress events, test events, private/unlisted tournaments without
 // their own access — see qualifyingCompletedTournament, whose rules this
@@ -190,19 +199,21 @@ export const getPublicPlayerResults = query({
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(
-    v.object({
-      tournamentId: v.id("tournaments"),
-      tournamentPublicCode: v.string(),
-      tournamentName: v.string(),
-      startDate: v.number(),
-      format: tournamentFormatValidator,
-      registrationStatus: tournamentParticipationStatusValidator,
-      finalRank: v.union(v.number(), v.null()),
-      matchPoints: v.number(),
-      matchWins: v.number(),
-      matchLosses: v.number(),
-      matchDraws: v.number(),
-    }),
+    v.union(
+      profileEvent.extend({
+        registrationStatus: v.null(),
+        matchesVisible: v.literal(true),
+      }),
+      profileEvent.extend({
+        matchesVisible: v.boolean(),
+        registrationStatus: tournamentParticipationStatusValidator,
+        finalRank: v.union(v.number(), v.null()),
+        matchPoints: v.number(),
+        matchWins: v.number(),
+        matchLosses: v.number(),
+        matchDraws: v.number(),
+      }),
+    ),
   ),
   handler: async (ctx, args) => {
     const resolved = await resolvePublicPlayer(ctx, args.publicCode);
@@ -236,7 +247,7 @@ export const getPublicPlayerResults = query({
       };
     }
 
-    const membershipCache = new Map<Id<"organizations">, Promise<boolean>>();
+    const reader = profileReader(viewer);
     const results = [];
     let rowsExamined = 0;
     let exhausted = false;
@@ -263,7 +274,7 @@ export const getPublicPlayerResults = query({
       // The visibility gate runs over the whole fetched batch concurrently:
       // per-row verdicts are independent, and concurrent misses on one
       // organization share a single membership read through the
-      // promise-memoizing membershipCache. Verdicts are consumed strictly in
+      // shared profile reader. Verdicts are consumed strictly in
       // index order below, so page contents, cursor placement, and budget
       // accounting match the previous row-at-a-time walk exactly; the only
       // extra work is gate reads for a batch tail past the fill point, which
@@ -272,23 +283,18 @@ export const getPublicPlayerResults = query({
         batch,
         DATABASE_IO_BATCH_SIZE,
         (registration) =>
-          qualifyingCompletedTournament(
-            ctx,
-            registration,
-            viewer,
-            membershipCache,
-          ),
+          qualifyingCompletedTournament(ctx, registration, reader),
       );
 
       const pageRows = [];
       let consumed = 0;
       for (let index = 0; index < batch.length; index += 1) {
         consumed = index + 1;
-        const tournament = verdicts[index];
-        if (!tournament) {
+        const result = verdicts[index];
+        if (!result) {
           continue;
         }
-        pageRows.push({ registration: batch[index], tournament });
+        pageRows.push({ registration: batch[index], ...result });
         if (results.length + pageRows.length >= numItems) {
           // Position sits on the last row consumed onto the page; the
           // unconsumed tail of this batch is re-read by the next page rather
@@ -312,18 +318,29 @@ export const getPublicPlayerResults = query({
         ...(await mapAsyncInBatches(
           pageRows,
           DATABASE_IO_BATCH_SIZE,
-          async ({ registration, tournament }) => {
+          async ({ registration, tournament, audience }) => {
+            const event = {
+              tournamentId: tournament._id,
+              tournamentPublicCode: tournament.publicCode,
+              tournamentName: tournament.name,
+              startDate: tournament.startDate,
+              format: tournament.format,
+            };
+            if (!audience.standings) {
+              return {
+                ...event,
+                registrationStatus: null,
+                matchesVisible: true as const,
+              };
+            }
             const standing = await finalStandingForRegistration(
               ctx,
               tournament._id,
               registration._id,
             );
             return {
-              tournamentId: tournament._id,
-              tournamentPublicCode: tournament.publicCode,
-              tournamentName: tournament.name,
-              startDate: tournament.startDate,
-              format: tournament.format,
+              ...event,
+              matchesVisible: audience.pairings,
               registrationStatus: registration.participationStatus ?? "active",
               finalRank: standing?.rank ?? null,
               matchPoints: standing?.matchPoints ?? 0,
@@ -374,19 +391,16 @@ export const getPublicPlayerTournamentLog = query({
     if (!registration) {
       return null;
     }
-    const tournament = await qualifyingCompletedTournament(
+    const result = await qualifyingCompletedTournament(
       ctx,
       registration,
-      viewer,
-      new Map(),
+      profileReader(viewer),
     );
-    if (!tournament) {
-      return null;
-    }
+    if (!result?.audience.pairings) return null;
 
     const history = await matchLogForRegistration(
       ctx,
-      tournament._id,
+      result.tournament._id,
       registration._id,
     );
     // The participant log can include an email typed as a guest name.
