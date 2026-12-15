@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Badge } from "@/components/badge";
+import { BottomMenu } from "@/components/bottom-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -21,6 +22,15 @@ import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
+  return (
+    <SafeAreaView style={styles.container}>
+      <HomeContent />
+      <BottomMenu current="/" />
+    </SafeAreaView>
+  );
+}
+
+function HomeContent() {
   // The shared viewer auth gate (see @paper-pairings/core auth-readiness.ts):
   // the list below reads authed queries, so it mounts only once Convex has
   // verified the viewer, and every other state gets its own screen.
@@ -28,20 +38,11 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const { results: tournaments, status, loadMore } = useMyTournaments();
-  const tracker = (
-    <Button
-      label="Life tracker"
-      style={viewer === "ready" ? styles.action : undefined}
-      variant="outline"
-      onPress={() => router.navigate("/life-tracker")}
-    />
-  );
 
   if (viewer === "pending") {
     return (
-      <View style={[styles.centered, { gap: 16 }]}>
+      <View style={styles.centered}>
         <ActivityIndicator color={palette.mutedForeground} />
-        {tracker}
       </View>
     );
   }
@@ -50,17 +51,14 @@ export default function HomeScreen() {
   // as signed out and AuthView completes (see SignInButton).
   if (viewer === "signedOut") {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.signedOut}>
-          <BrandMark size={72} />
-          <Text style={styles.brand}>Paper Pairings</Text>
-          <Text style={styles.tagline}>
-            Sign in to follow your matches and standings live.
-          </Text>
-          <SignInButton />
-          {tracker}
-        </View>
-      </SafeAreaView>
+      <View style={styles.signedOut}>
+        <BrandMark size={72} />
+        <Text style={styles.brand}>Paper Pairings</Text>
+        <Text style={styles.tagline}>
+          Sign in to follow your matches and standings live.
+        </Text>
+        <SignInButton />
+      </View>
     );
   }
 
@@ -68,22 +66,19 @@ export default function HomeScreen() {
   // the handshake or sign out, never the sign-in sheet.
   if (viewer === "unverified") {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.signedOut}>
-          <BrandMark size={72} />
-          <Text style={styles.brand}>Paper Pairings</Text>
-          <Text style={styles.unverifiedTitle}>
-            {"We couldn't verify your account"}
-          </Text>
-          <Text style={styles.tagline}>
-            {
-              "You're signed in, but the server couldn't confirm your session. Try again, or sign out and sign back in."
-            }
-          </Text>
-          <UnverifiedViewerActions />
-          {tracker}
-        </View>
-      </SafeAreaView>
+      <View style={styles.signedOut}>
+        <BrandMark size={72} />
+        <Text style={styles.brand}>Paper Pairings</Text>
+        <Text style={styles.unverifiedTitle}>
+          {"We couldn't verify your account"}
+        </Text>
+        <Text style={styles.tagline}>
+          {
+            "You're signed in, but the server couldn't confirm your session. Try again, or sign out and sign back in."
+          }
+        </Text>
+        <UnverifiedViewerActions />
+      </View>
     );
   }
 
@@ -91,14 +86,12 @@ export default function HomeScreen() {
   const openScanner = () => router.navigate("/scan");
 
   return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+    <>
       <View style={styles.header}>
         <BrandMark size={36} />
         <View style={styles.headerText}>
           <Text style={styles.greeting}>Your tournaments</Text>
-          <Text style={styles.subtitle}>
-            Active events you’re registered for
-          </Text>
+          <Text style={styles.subtitle}>Active registrations</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -122,15 +115,6 @@ export default function HomeScreen() {
         <UserButton />
       </View>
 
-      <View style={styles.actions}>
-        {tracker}
-        <Button
-          label="Notifications"
-          style={styles.action}
-          variant="outline"
-          onPress={() => router.navigate("/notifications")}
-        />
-      </View>
       {status === "LoadingFirstPage" ? (
         <View style={styles.centered}>
           <ActivityIndicator color={palette.mutedForeground} />
@@ -191,7 +175,7 @@ export default function HomeScreen() {
           )}
         />
       )}
-    </SafeAreaView>
+    </>
   );
 }
 
@@ -240,14 +224,6 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
   },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  action: { flexBasis: 130, flexGrow: 1 },
   scanButton: {
     width: 40,
     height: 40,

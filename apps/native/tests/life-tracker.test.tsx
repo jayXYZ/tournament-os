@@ -4,11 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import HomeScreen from "@/app/index";
 import LifeTrackerScreen from "@/app/life-tracker";
+import NotificationsScreen from "@/app/notifications";
 
 const mocks = vi.hoisted(() => ({
   file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   params: vi.fn(),
   navigate: vi.fn(),
+  dismissTo: vi.fn(),
   viewer: vi.fn(),
   alert: vi.fn(),
   tournaments: vi.fn(),
@@ -26,8 +28,10 @@ vi.mock("expo-file-system", () => ({
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
   useLocalSearchParams: mocks.params,
-  useRouter: () => ({ navigate: mocks.navigate }),
+  useRouter: () => ({ navigate: mocks.navigate, dismissTo: mocks.dismissTo }),
 }));
+vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: null }) }));
+vi.mock("@/lib/notification-device", () => ({}));
 vi.mock("@clerk/expo/native", () => ({ UserButton: () => null }));
 vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
 vi.mock("@/components/brand-mark", () => ({ BrandMark: () => null }));
@@ -94,14 +98,34 @@ afterEach(() => {
 });
 
 test.each(["pending", "signedOut", "unverified", "ready"])(
-  "Home opens the tracker without an event when auth is %s",
+  "Home opens both tools without an event when auth is %s",
   (state) => {
     mocks.viewer.mockReturnValue(state);
     act(() => root.render(<HomeScreen />));
     act(() => button("Life tracker").click());
     expect(mocks.navigate).toHaveBeenCalledWith("/life-tracker");
+    act(() => button("Notifications").click());
+    expect(mocks.navigate).toHaveBeenLastCalledWith("/notifications");
   },
 );
+
+test("Notifications keeps the tournament for the tracker and Home returns to the list", () => {
+  mocks.viewer.mockReturnValue("signedOut");
+  mocks.params.mockReturnValue({ code: "ABC123" });
+  act(() => root.render(<NotificationsScreen />));
+  expect(document.body.textContent).toContain(
+    "Sign in to manage notifications.",
+  );
+  act(() => button("Notifications").click());
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  act(() => button("Life tracker").click());
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    pathname: "/life-tracker",
+    params: { code: "ABC123" },
+  });
+  act(() => button("Home").click());
+  expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+});
 
 test("without an event, both sides count rapid taps, save locally and resume", () => {
   render();

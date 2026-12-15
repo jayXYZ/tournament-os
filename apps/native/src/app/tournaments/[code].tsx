@@ -16,12 +16,7 @@ import type {
   CurrentMatchDescription,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import {
-  router,
-  useLocalSearchParams,
-  useNavigation,
-  useIsFocused,
-} from "expo-router";
+import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
@@ -38,6 +33,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { PublicDecklists } from "@/components/public-decklists";
+import { BottomMenu } from "@/components/bottom-menu";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -51,7 +47,7 @@ import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
-import { Action, RetryBoundary, ui } from "@/components/player/controls";
+import { RetryBoundary, ui } from "@/components/player/controls";
 import { Standings, History, useDropReview } from "@/components/player/results";
 import { Deck } from "@/components/player/deck";
 
@@ -321,6 +317,7 @@ function TournamentContent({
         </View>
       )}
       {panels}
+      <BottomMenu code={event.tournament.publicCode} />
     </SafeAreaView>
   );
 }
@@ -448,24 +445,10 @@ function Play({
       >
         <View style={tab === "Match" ? ui.fill : styles.hidden}>
           <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.resultRow}>
-              <RoundTimerPill
-                timer={
-                  current === undefined ? null : event.tournament.roundTimer
-                }
-                extension={myMatchTimeExtension(current)}
-                style={{ alignSelf: "center" }}
-              />
-              <Action
-                label="Life tracker"
-                onPress={() =>
-                  router.navigate({
-                    pathname: "/life-tracker",
-                    params: { code: event.tournament.publicCode },
-                  })
-                }
-              />
-            </View>
+            <RoundTimerPill
+              timer={current === undefined ? null : event.tournament.roundTimer}
+              extension={myMatchTimeExtension(current)}
+            />
             {current?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>
             )}
@@ -491,18 +474,6 @@ function Play({
                 onReported={() => show("Result reported.")}
               />
             )}
-            <Pressable
-              accessibilityRole="button"
-              style={ui.button}
-              onPress={() =>
-                router.push({
-                  pathname: "/notifications",
-                  params: { code: event.tournament.publicCode },
-                })
-              }
-            >
-              <Text style={ui.buttonText}>Notifications</Text>
-            </Pressable>
           </ScrollView>
           <Toast toast={toast} onDismiss={dismiss} />
         </View>

@@ -22,24 +22,33 @@ import {
 import { useAppAuth } from "@/lib/use-app-auth";
 import { binding, permission, syncDevice } from "@/lib/notification-device";
 import { Action, RetryBoundary, ui } from "@/components/player/controls";
+import { BottomMenu } from "@/components/bottom-menu";
+import { SignInButton } from "@/components/sign-in-button";
+import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 
 export default function NotificationsScreen() {
   const { userId } = useAuth();
   const { code } = useLocalSearchParams<{ code?: string }>();
   const gate = useViewerAuthGate(useAppAuth());
   return (
-    <SafeAreaView style={ui.fill} edges={["bottom"]}>
+    <SafeAreaView style={ui.fill} edges={["left", "right", "bottom"]}>
       <ScrollView
         contentContainerStyle={ui.content}
         keyboardShouldPersistTaps="handled"
       >
         <RetryBoundary key={userId}>
-          {gate !== "ready" || !userId ? (
-            <Text style={ui.text}>
-              {gate === "pending"
-                ? "Loading…"
-                : "Sign in to manage notifications."}
-            </Text>
+          {gate === "signedOut" ? (
+            <>
+              <Text style={ui.text}>Sign in to manage notifications.</Text>
+              <SignInButton />
+            </>
+          ) : gate === "unverified" ? (
+            <>
+              <Text style={ui.text}>We couldn’t verify your account.</Text>
+              <UnverifiedViewerActions />
+            </>
+          ) : gate === "pending" || !userId ? (
+            <Text style={ui.text}>Loading…</Text>
           ) : code ? (
             <EventSettings code={code} />
           ) : (
@@ -50,6 +59,7 @@ export default function NotificationsScreen() {
           )}
         </RetryBoundary>
       </ScrollView>
+      <BottomMenu current="/notifications" code={code} />
     </SafeAreaView>
   );
 }
