@@ -9,7 +9,7 @@ Clerk instance.
 
 - **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
 - **Clerk** (`@clerk/expo`) for auth, using the **prebuilt native components**
-  (`<AuthView />`, `<UserButton />`) and a `SecureStore` token cache
+  (`<AuthView />` and, on iOS, `<UserProfileView />`) and a `SecureStore` token cache
 - **Convex** (`ConvexProviderWithClerk`) for realtime data
 - **Sentry** wired into the app (`_layout.tsx`) and Metro (`getSentryExpoConfig`)
 - Shared workspace packages: `@paper-pairings/backend`, `@paper-pairings/core`
@@ -20,7 +20,7 @@ Clerk instance.
 
 ## ⚠️ Requires a development build (not Expo Go)
 
-The Clerk native UI components (`<AuthView />`, `<UserButton />`) use native
+The Clerk native UI components use native
 modules and the `@clerk/expo` config plugin, so this app **cannot run in Expo
 Go**. You need to compile a development build once:
 
@@ -71,9 +71,12 @@ src/
   app/
     _layout.tsx          # Clerk + Convex providers, root Stack
     (tabs)/
-      _layout.tsx        # Native tabs with history for the tracker's Done action
+      _layout.tsx        # Native tabs with history for Return to app
       life-tracker.tsx   # Full-screen life totals and optional round timer
-      notifications.tsx  # Account defaults or the open tournament's settings
+      (settings)/
+        _layout.tsx      # Settings stack with native back navigation
+        settings.tsx     # Account, notification preferences and device permissions
+        notifications.tsx # Account defaults or the open tournament's settings
       (home)/
         _layout.tsx      # Home stack stays mounted across tab changes
         index.tsx        # Sign-in or active tournaments

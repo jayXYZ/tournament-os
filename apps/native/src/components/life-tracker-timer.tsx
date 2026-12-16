@@ -7,6 +7,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { RoundTimerPill } from "@/components/round-timer-pill";
+import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 // From Home, find the first active seat with a timer. Opening from Match
@@ -66,7 +67,13 @@ export function EventTimer({
     <RoundTimerPill
       timer={event.roundTimer}
       extension={myMatchTimeExtension(current)}
-      style={{ alignSelf: "center", flexShrink: 1 }}
+      style={{
+        alignSelf: "center",
+        backgroundColor: palette.background,
+        borderRadius: 18,
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+      }}
       textStyle={{ fontSize: 19, textAlign: "center" }}
     />
   );

@@ -1,9 +1,8 @@
-import type { NavigationProp } from "expo-router/react-navigation";
 import { useKeepAwake } from "expo-keep-awake";
-import { useIsFocused, useNavigation, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -16,90 +15,63 @@ import {
 } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { LifeTrackerSettings } from "@/components/life-tracker-settings";
 import { ActiveEventTimer, EventTimer } from "@/components/life-tracker-timer";
 import { RetryBoundary } from "@/components/player/controls";
-import {
-  changeLife,
-  resetLife,
-  useLifeTotals,
-  startingLife,
-  type LifeTotals,
-} from "@/lib/life-totals";
+import { changeLife, useLifeTotals, type LifeTotals } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
 import { useNumeralFont } from "@/lib/typography";
 
 export default function LifeTrackerScreen() {
   const code = useTabTournament();
-  const router = useRouter();
-  const navigation = useNavigation<NavigationProp<{ "(home)": undefined }>>();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { totals, saved, resetCount } = useLifeTotals();
-
-  function reset() {
-    Alert.alert(
-      "Reset life totals?",
-      `Both sides will start at ${startingLife} life.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Reset",
-          style: "destructive",
-          onPress: resetLife,
-        },
-      ],
-    );
-  }
+  const [settings, setSettings] = useState<keyof LifeTotals | null>(null);
+  if (!focused && settings) setSettings(null);
 
   return (
     <GestureHandlerRootView style={styles.screen}>
       {focused && <KeepAwake />}
-      <LifePanel
-        key={`top-${resetCount}`}
-        side="top"
-        inset={insets.top}
-        total={totals.top}
-      />
-      <View style={styles.toolbar}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() =>
-            router.canGoBack()
-              ? router.back()
-              : navigation.reset({ index: 0, routes: [{ name: "(home)" }] })
-          }
-          style={toolbarButton}
-        >
-          <Text style={styles.action}>Done</Text>
-        </Pressable>
-        {focused && (
-          <RetryBoundary hideFallback key={code}>
-            {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
-          </RetryBoundary>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          onPress={reset}
-          style={toolbarButton}
-        >
-          <Text style={styles.action}>Reset</Text>
-        </Pressable>
+      <View
+        style={styles.screen}
+        accessibilityElementsHidden={settings !== null}
+        importantForAccessibility={settings ? "no-hide-descendants" : "auto"}
+      >
+        <LifePanel
+          key={`top-${resetCount}`}
+          side="top"
+          inset={insets.top}
+          total={totals.top}
+          onSettings={() => setSettings("top")}
+        />
+        <LifePanel
+          key={`bottom-${resetCount}`}
+          side="bottom"
+          inset={insets.bottom}
+          total={totals.bottom}
+          onSettings={() => setSettings("bottom")}
+        />
+        <View pointerEvents="box-none" style={styles.status}>
+          {focused && (
+            <RetryBoundary hideFallback key={code}>
+              {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
+            </RetryBoundary>
+          )}
+          {!saved && (
+            <Text style={styles.warning} accessibilityRole="alert">
+              Couldn’t save totals on this device.
+            </Text>
+          )}
+        </View>
       </View>
-      <LifePanel
-        key={`bottom-${resetCount}`}
-        side="bottom"
-        inset={insets.bottom}
-        total={totals.bottom}
-      />
-      {!saved && (
-        <Text
-          pointerEvents="none"
-          style={styles.warning}
-          accessibilityRole="alert"
-        >
-          Couldn’t save totals on this device.
-        </Text>
+      {focused && settings && (
+        <LifeTrackerSettings
+          side={settings}
+          inset={insets[settings]}
+          onClose={() => setSettings(null)}
+        />
       )}
     </GestureHandlerRootView>
   );
@@ -114,10 +86,12 @@ function LifePanel({
   side,
   total,
   inset,
+  onSettings,
 }: {
   side: keyof LifeTotals;
   total: number;
   inset: number;
+  onSettings: () => void;
 }) {
   const numeral = useNumeralFont();
   const { width, height } = useWindowDimensions();
@@ -187,12 +161,23 @@ function LifePanel({
           </View>
         </RectButton>
       ))}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          side === "top" ? "Player 2 settings" : "Player 1 settings"
+        }
+        onPress={onSettings}
+        style={({ pressed }) => [styles.gear, pressed && styles.pressed]}
+      >
+        <SymbolView
+          name={{ ios: "gearshape.fill", android: "settings" }}
+          size={23}
+          tintColor={palette.foreground}
+          fallback={<Text style={styles.gearFallback}>⚙</Text>}
+        />
+      </Pressable>
     </View>
   );
-}
-
-function toolbarButton({ pressed }: { pressed: boolean }) {
-  return [styles.button, pressed && styles.pressed];
 }
 
 const styles = StyleSheet.create({
@@ -231,27 +216,31 @@ const styles = StyleSheet.create({
   },
   plus: { alignItems: "flex-end" },
   sign: { color: palette.foreground, opacity: 0.8, fontSize: 42 },
-  pressed: { backgroundColor: palette.secondary },
-  toolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  button: {
-    paddingHorizontal: 14,
-    minHeight: 48,
-    justifyContent: "center",
-    borderRadius: 24,
-  },
-  action: { color: palette.foreground, fontSize: 16, fontWeight: "600" },
-  warning: {
+  gear: {
     position: "absolute",
-    top: "50%",
-    marginTop: 28,
-    alignSelf: "center",
+    top: 12,
+    right: 12,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "rgba(0,0,0,0.22)",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  gearFallback: { fontSize: 23, color: palette.foreground },
+  pressed: { backgroundColor: "rgba(0,0,0,0.4)" },
+  status: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 64,
+    gap: 4,
+  },
+  warning: {
     backgroundColor: palette.background,
+    borderRadius: 10,
     padding: 8,
     textAlign: "center",
     color: palette.destructive,

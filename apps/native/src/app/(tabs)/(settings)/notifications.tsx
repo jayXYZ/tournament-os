@@ -1,7 +1,6 @@
 import { useAuth } from "@clerk/expo";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
-import { useIsFocused } from "expo-router";
 import {
   AppState,
   Linking,
@@ -20,43 +19,24 @@ import {
   type NotificationOwner,
 } from "@paper-pairings/core";
 import { useAppAuth } from "@/lib/use-app-auth";
-import { useTabTournament } from "@/lib/tab-tournament";
+import { useNotificationTournament } from "@/lib/tab-tournament";
 import { binding, permission, syncDevice } from "@/lib/notification-device";
 import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 
 export default function NotificationsScreen() {
-  const code = useTabTournament();
-  return <NotificationSettings key={code} code={code} />;
-}
-
-function NotificationSettings({ code }: { code?: string }) {
-  // Native tabs mount offscreen. Load settings on first visit, then keep
-  // unsaved edits while the player checks the life tracker.
-  const focused = useIsFocused();
-  const [visited, setVisited] = useState(focused);
-  if (focused && !visited) setVisited(true);
+  const code = useNotificationTournament();
   const { userId } = useAuth();
   const gate = useViewerAuthGate(useAppAuth());
-  if (!focused && !visited) return null;
   return (
-    <SafeAreaView style={ui.fill} edges={["top", "left", "right"]}>
-      <Text
-        accessibilityRole="header"
-        style={[
-          ui.title,
-          { paddingHorizontal: 16, paddingVertical: 12, fontSize: 24 },
-        ]}
-      >
-        Notifications
-      </Text>
+    <SafeAreaView style={ui.fill} edges={["left", "right"]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={ui.content}
         keyboardShouldPersistTaps="handled"
       >
-        <RetryBoundary key={userId}>
+        <RetryBoundary key={`${userId}:${code ?? "account"}`}>
           {gate === "signedOut" ? (
             <>
               <Text style={ui.text}>Sign in to manage notifications.</Text>

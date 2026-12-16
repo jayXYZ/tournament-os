@@ -38,7 +38,9 @@ export function RoundTimerPill({
 
   const overtime = remainingMs < 0;
   return (
-    <View style={[styles.pill, style]}>
+    // Gesture Handler on Android skips transparent wrappers. Hit-test the
+    // painted pill itself so taps here never reach a life button beneath it.
+    <View pointerEvents="box-only" style={[styles.pill, style]}>
       <Text
         style={[styles.text, textStyle, overtime && styles.overtime]}
         accessibilityLabel={`Round timer ${formatted}${
