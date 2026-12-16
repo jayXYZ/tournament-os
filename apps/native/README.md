@@ -70,15 +70,17 @@ Xcode 27 refuses pod targets below iOS 15, so `app.config.ts` lifts them to
 src/
   app/
     _layout.tsx          # Clerk + Convex providers, root Stack
-    index.tsx            # Auth gate: <AuthView> modal when signed out,
-                         #   <UserButton> + the player's active tournaments when in
-    tournaments/[code].tsx # The event page, keyed by the tournament's public
-                           #   code (shared core hooks): the join panel until
-                           #   the viewer holds a seat, then Match, Standings, History
-                           #   and Deck (for events collecting lists)
-    join/[code].tsx        # /join/<code> from a scanned QR, shared link, or
-                           #   typed code: resolves either code kind and shows
-                           #   the join panel
+    (tabs)/
+      _layout.tsx        # Native tabs with history for the tracker's Done action
+      life-tracker.tsx   # Full-screen life totals and optional round timer
+      notifications.tsx  # Account defaults or the open tournament's settings
+      (home)/
+        _layout.tsx      # Home stack stays mounted across tab changes
+        index.tsx        # Sign-in or active tournaments
+        tournaments/[code].tsx # Join panel or Match, Standings, History and Deck
+        notice.tsx       # Notification destination resolved for the viewer
+        scan.tsx         # Full-screen QR scanner and manual code entry
+        join/[code].tsx  # Scanned, typed and linked join codes
     dev/[action].tsx       # __DEV__-only session links for test runs
                            #   (see "Headless sign-in for test runs")
   components/
@@ -96,7 +98,7 @@ src/
     toast.tsx            # One-at-a-time bottom toast (sonner stand-in)
   lib/
     convex.ts            # ConvexReactClient singleton
-    palette.ts           # Dark-theme tokens mirrored from the web app.css
+    palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
 ```
 

@@ -9,14 +9,15 @@ import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import TournamentScreen, { EventScreen } from "@/app/tournaments/[code]";
+import TournamentScreen, {
+  EventScreen,
+} from "@/app/(tabs)/(home)/tournaments/[code]";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
-  navigate: vi.fn(),
-  dismissTo: vi.fn(),
+  publishTabTournament: vi.fn(),
   setParams: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
@@ -60,10 +61,11 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: mocks.params,
   useRouter: () => ({
     setParams: mocks.setParams,
-    navigate: mocks.navigate,
-    dismissTo: mocks.dismissTo,
   }),
   useNavigation: () => ({ setOptions: mocks.setOptions }),
+}));
+vi.mock("@/lib/tab-tournament", () => ({
+  usePublishTabTournament: mocks.publishTabTournament,
 }));
 vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
 vi.mock("react-native-safe-area-context", async () => ({
@@ -228,20 +230,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the bottom menu keeps the tournament on every tab and Home returns to the list", async () => {
-  await tap("Life tracker");
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    pathname: "/life-tracker",
-    params: { code: "ABC123" },
-  });
+test("all player panels share the registered tournament with native tabs", async () => {
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith("ABC123");
   await tap("Standings");
-  await tap("Notifications");
-  expect(mocks.navigate).toHaveBeenLastCalledWith({
-    pathname: "/notifications",
-    params: { code: "ABC123" },
-  });
-  await tap("Home");
-  expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith("ABC123");
+  mocks.access.mockReturnValue({ state: "notFound" });
+  render();
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
 });
 
 test("a live release reaches Standings once, opens Match and retires on account change", async () => {

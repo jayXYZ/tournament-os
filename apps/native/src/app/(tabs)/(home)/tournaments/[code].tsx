@@ -33,7 +33,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { PublicDecklists } from "@/components/public-decklists";
-import { BottomMenu } from "@/components/bottom-menu";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -46,6 +45,7 @@ import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
+import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useAppAuth } from "@/lib/use-app-auth";
 import { RetryBoundary, ui } from "@/components/player/controls";
 import { Standings, History, useDropReview } from "@/components/player/results";
@@ -82,6 +82,10 @@ export function EventScreen({
   // propagating" (see @paper-pairings/core player-access.ts).
   const appAuth = useAppAuth();
   const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
+
+  usePublishTabTournament(
+    access.state === "ready" ? access.event.tournament.publicCode : undefined,
+  );
 
   // Update the header title once the event resolves. Done via setOptions
   // (not a <Stack.Screen> rendered inside the route) — rendering a navigator
@@ -317,7 +321,6 @@ function TournamentContent({
         </View>
       )}
       {panels}
-      <BottomMenu code={event.tournament.publicCode} />
     </SafeAreaView>
   );
 }
