@@ -71,14 +71,14 @@ src/
   app/
     _layout.tsx          # Clerk + Convex providers, root Stack
     (tabs)/
-      _layout.tsx        # Native tabs with history for Return to app
+      _layout.tsx        # Player tabs with history for Return to app
       life-tracker.tsx   # Full-screen life totals and optional round timer
       (settings)/
         _layout.tsx      # Settings stack with native back navigation
         settings.tsx     # Account, notification preferences and device permissions
         notifications.tsx # Account defaults or the open tournament's settings
       (home)/
-        _layout.tsx      # Home stack stays mounted across tab changes
+        _layout.tsx      # Tournament tab keeps the list and event in one stack
         index.tsx        # Sign-in or active tournaments
         tournaments/[code].tsx # Join panel or Match, Standings, History and Deck
         notice.tsx       # Notification destination resolved for the viewer
@@ -87,6 +87,8 @@ src/
     dev/[action].tsx       # __DEV__-only session links for test runs
                            #   (see "Headless sign-in for test runs")
   components/
+    player-tabs.tsx      # Native iOS tabs
+    player-tabs.android.tsx # Floating tabs with live blur on Android 12+
     player/              # Standings, history, drop confirmation and deck editing
     report-result-scoreboard.tsx # Game-win counts stepped by tapping the
                                  #   upper/lower half of each numeral, draws
@@ -104,6 +106,12 @@ src/
     palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
 ```
+
+## Tournament tab
+
+Tournament opens the home list until the player selects an event. Switching
+tabs and returning to Tournament keeps the event and its selected page open.
+Tapping Tournament again stays in the event. Use Back to return to the list.
 
 ## Headless sign-in for test runs
 

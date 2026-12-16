@@ -68,12 +68,31 @@ vi.mock("expo-router", async () => {
 });
 vi.mock("expo-router/unstable-native-tabs", () => {
   const Trigger = Object.assign(
-    ({ name, children }: { name: string; children: ReactNode }) => (
-      <span data-route={name}>{children}</span>
-    ),
+    ({
+      name,
+      accessibilityLabel,
+      children,
+      disablePopToTop,
+    }: {
+      name: string;
+      accessibilityLabel: string;
+      children: ReactNode;
+      disablePopToTop?: boolean;
+    }) => {
+      return (
+        <button
+          data-route={name}
+          aria-label={accessibilityLabel}
+          data-disable-pop-to-top={disablePopToTop}
+        >
+          {children}
+        </button>
+      );
+    },
     {
       Icon: () => null,
-      Label: ({ children }: { children: string }) => children,
+      Label: ({ hidden, children }: { hidden?: boolean; children?: string }) =>
+        hidden ? null : (children ?? "Visible label"),
     },
   );
   return {
@@ -177,13 +196,24 @@ test.each([
   expect(
     Array.from(document.querySelectorAll<HTMLElement>("[data-route]"), (el) => [
       el.dataset.route,
-      el.textContent,
+      el.getAttribute("aria-label"),
     ]),
   ).toEqual([
-    ["(home)", "Home"],
+    ["(home)", "Tournament"],
     ["life-tracker", "Life tracker"],
     ["(settings)", "Settings"],
   ]);
+  expect(document.querySelector("nav")?.textContent).toBe("");
+});
+
+test("reselecting the native Tournament tab keeps the open event on its stack", () => {
+  mocks.path.mockReturnValue("/tournaments/ABC123");
+  act(() => root.render(<PlayerTabs />));
+  expect(
+    document
+      .querySelector('[data-route="(home)"]')
+      ?.getAttribute("data-disable-pop-to-top"),
+  ).toBe("true");
 });
 
 test.each(["/life-tracker", "/scan", "/join/ABC123"])(

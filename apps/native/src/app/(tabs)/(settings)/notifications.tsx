@@ -18,6 +18,7 @@ import {
   useViewerAuthGate,
   type NotificationOwner,
 } from "@paper-pairings/core";
+import { useTabScrollInset } from "@/lib/tab-spacing";
 import { useAppAuth } from "@/lib/use-app-auth";
 import { useNotificationTournament } from "@/lib/tab-tournament";
 import { binding, permission, syncDevice } from "@/lib/notification-device";
@@ -26,6 +27,7 @@ import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 
 export default function NotificationsScreen() {
+  const tabInset = useTabScrollInset();
   const code = useNotificationTournament();
   const { userId } = useAuth();
   const gate = useViewerAuthGate(useAppAuth());
@@ -33,7 +35,7 @@ export default function NotificationsScreen() {
     <SafeAreaView style={ui.fill} edges={["left", "right"]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={ui.content}
+        contentContainerStyle={[ui.content, { paddingBottom: 16 + tabInset }]}
         keyboardShouldPersistTaps="handled"
       >
         <RetryBoundary key={`${userId}:${code ?? "account"}`}>

@@ -1,0 +1,124 @@
+import { act, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { PlayerTabs } from "@/components/player-tabs.android";
+
+const navigation = vi.hoisted(() => ({
+  emit: vi.fn(),
+  navigate: vi.fn(),
+  selected: 0,
+  eventOpen: false,
+}));
+vi.mock("expo-router/js-tabs", () => ({
+  Tabs: Object.assign(
+    ({
+      children,
+      tabBar,
+    }: {
+      children: ReactElement<{ name: string }>[];
+      tabBar: (props: object) => ReactElement | null;
+    }) =>
+      tabBar({
+        state: {
+          index: navigation.selected,
+          routes: children.map(({ props: { name } }) => ({
+            name,
+            key: name + "-key",
+            state:
+              name === "(home)" && navigation.eventOpen
+                ? { index: 1 }
+                : undefined,
+          })),
+        },
+        insets: { top: 24, bottom: 48, left: 0, right: 0 },
+        navigation,
+      }),
+    { Screen: () => null },
+  ),
+}));
+vi.mock("expo-blur", () => ({
+  BlurTargetView: () => null,
+  BlurView: () => null,
+}));
+vi.mock("expo-symbols", () => ({
+  SymbolView: ({ name }: { name: { android: string } }) => (
+    <span data-icon={name.android} />
+  ),
+}));
+vi.mock("react-native-reanimated", async () => ({
+  default: { View: (await import("react-native")).View },
+  useAnimatedStyle: () => ({}),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ bottom: 48 }),
+}));
+
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.resetAllMocks();
+  navigation.selected = 0;
+  navigation.eventOpen = false;
+  navigation.emit.mockReturnValue({ defaultPrevented: false });
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(<PlayerTabs hidden={false} />));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+test("the Android bar exposes the selected tab and hides for full-screen routes", () => {
+  expect(
+    Array.from(document.querySelectorAll('[role="tab"]'), (el) => [
+      el.getAttribute("aria-label"),
+      el.getAttribute("aria-selected"),
+    ]),
+  ).toEqual([
+    ["Tournament", "true"],
+    ["Life tracker", "false"],
+    ["Settings", "false"],
+  ]);
+  expect(document.querySelector('[role="tablist"]')?.textContent).toBe("");
+  expect(
+    document.querySelector('[aria-label="Tournament"] [data-icon="swords"]'),
+  ).toBeTruthy();
+  act(() => root.render(<PlayerTabs hidden />));
+  expect(document.querySelector('[role="tablist"]')).toBeNull();
+});
+
+test("Tournament resumes the existing stack and reselecting it leaves the event open", () => {
+  navigation.eventOpen = true;
+  navigation.selected = 2;
+  const render = () => act(() => root.render(<PlayerTabs hidden={false} />));
+  render();
+  const tournament = document.querySelector<HTMLElement>(
+    '[aria-label="Tournament"]',
+  )!;
+  act(() => tournament.click());
+  expect(navigation.navigate).toHaveBeenCalledWith("(home)");
+  navigation.selected = 0;
+  render();
+  navigation.emit.mockClear();
+  act(() => tournament.click());
+  expect(navigation.emit).not.toHaveBeenCalled();
+  expect(navigation.navigate).toHaveBeenCalledOnce();
+});
+
+test("tab presses respect cancellation and allow reselection on the tournament list", () => {
+  const [tournament, tracker, settings] =
+    document.querySelectorAll<HTMLElement>('[role="tab"]');
+  act(() => tournament.click());
+  expect(navigation.emit).toHaveBeenCalledWith({
+    type: "tabPress",
+    target: "(home)-key",
+    canPreventDefault: true,
+  });
+  navigation.emit.mockReturnValueOnce({ defaultPrevented: true });
+  act(() => tracker.click());
+  expect(navigation.navigate).not.toHaveBeenCalled();
+  act(() => settings.click());
+  expect(navigation.navigate).toHaveBeenCalledWith("(settings)");
+});

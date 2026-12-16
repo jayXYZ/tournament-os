@@ -25,6 +25,7 @@
     "convex": "catalog:",
     "expo": "catalog:",
     "expo-auth-session": "~56.0.19",
+    "expo-blur": "~56.0.4",
     "expo-camera": "~56.0.8",
     "expo-constants": "~56.0.27",
     "expo-crypto": "~56.0.5",
