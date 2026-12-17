@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,6 +19,7 @@ import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
+import { useTabScrollInset } from "@/lib/tab-spacing";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
@@ -33,6 +35,7 @@ function HomeContent() {
   // The shared viewer auth gate (see @paper-pairings/core auth-readiness.ts):
   // the list below reads authed queries, so it mounts only once Convex has
   // verified the viewer, and every other state gets its own screen.
+  const tabInset = useTabScrollInset();
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
 
@@ -50,14 +53,17 @@ function HomeContent() {
   // as signed out and AuthView completes (see SignInButton).
   if (viewer === "signedOut") {
     return (
-      <View style={styles.signedOut}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.signedOut, { paddingBottom: tabInset }]}
+      >
         <BrandMark size={72} />
         <Text style={styles.brand}>Paper Pairings</Text>
         <Text style={styles.tagline}>
           Sign in to follow your matches and standings live.
         </Text>
         <SignInButton />
-      </View>
+      </ScrollView>
     );
   }
 
@@ -65,7 +71,10 @@ function HomeContent() {
   // the handshake or sign out, never the sign-in sheet.
   if (viewer === "unverified") {
     return (
-      <View style={styles.signedOut}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.signedOut, { paddingBottom: tabInset }]}
+      >
         <BrandMark size={72} />
         <Text style={styles.brand}>Paper Pairings</Text>
         <Text style={styles.unverifiedTitle}>
@@ -77,7 +86,7 @@ function HomeContent() {
           }
         </Text>
         <UnverifiedViewerActions />
-      </View>
+      </ScrollView>
     );
   }
 
@@ -122,7 +131,10 @@ function HomeContent() {
           contentInsetAdjustmentBehavior="automatic"
           data={tournaments}
           keyExtractor={(item) => item.tournament._id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: 24 + tabInset },
+          ]}
           ListFooterComponent={
             status === "CanLoadMore" ? (
               <Button label="Load more tournaments" onPress={loadMore} />
@@ -190,7 +202,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.background,
   },
   signedOut: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: "center",
     paddingHorizontal: 24,
     gap: 12,
@@ -250,7 +262,6 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: 20,
-    paddingBottom: 24,
     gap: 12,
   },
   card: {

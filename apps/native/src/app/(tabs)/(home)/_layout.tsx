@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import { tabClearance } from "@/lib/tab-spacing";
 import { palette } from "@/lib/palette";
 
 // Deep links to events and join codes still have a way back to the list.
@@ -15,13 +16,18 @@ export default function HomeStack() {
       <Stack.Screen name="index" options={{ title: "Home" }} />
       <Stack.Screen
         name="notice"
-        options={{ headerShown: true, title: "Notification" }}
+        options={{
+          headerShown: true,
+          title: "Notification",
+          contentStyle: { paddingBottom: tabClearance },
+        }}
       />
       <Stack.Screen
         name="tournaments/[code]"
         options={{
           headerShown: true,
           title: "Tournament",
+          contentStyle: { paddingBottom: tabClearance },
           headerStyle: { backgroundColor: palette.background },
           headerTintColor: palette.foreground,
         }}

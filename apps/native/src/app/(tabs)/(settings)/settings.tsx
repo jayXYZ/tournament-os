@@ -25,9 +25,11 @@ import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
+import { useTabScrollInset } from "@/lib/tab-spacing";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function SettingsScreen() {
+  const tabInset = useTabScrollInset();
   const router = useRouter();
   const code = useTabTournament();
   const version = Constants.expoConfig?.version;
@@ -36,7 +38,10 @@ export default function SettingsScreen() {
     <SafeAreaView style={ui.fill} edges={["top", "left", "right"]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 18 + tabInset },
+        ]}
       >
         <Text accessibilityRole="header" style={styles.title}>
           Settings
