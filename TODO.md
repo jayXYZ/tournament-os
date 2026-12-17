@@ -1,10 +1,11 @@
 # Paper Pairings roadmap
 
-Reviewed through PR #87 on `main` at `2a7fc710` on 2026-12-17. The
-[repository audit](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/repository-audit-2026-12-12.md) describes an earlier
-revision. All eleven numbered fixes have landed. The milestones below order
-the remaining work. Sections 0–10 retain their original numbers for links
-from code, decisions and runbooks.
+Priorities reviewed against `main` at `80f162cb` on 2026-12-17. A1–A8
+refer to the [17 December audit](docs/repository-audit-2026-12-17.md#findings).
+All eleven fixes from the
+[12 December audit](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/repository-audit-2026-12-12.md)
+have landed. Sections 0–10 retain their original numbers for links from
+code, decisions and runbooks.
 
 A checked implementation item means merged on `main`. Historical exercises
 apply only to their recorded builds. Record new environment, revision, date
@@ -13,9 +14,20 @@ pre-production.
 
 ## Next priorities
 
-The pilot is a free, independent, one-on-one Constructed event. F2 (standings CSV)
-remains optional. See the [archived acceptance scenarios](docs/archive/feature-checks.md)
-for the original test cases behind the merged features.
+1. **Run a free, independent, one-on-one Constructed pilot.** Pass the
+   [confirmation, pairing and accessibility checks](#before-the-pilot)
+   and rehearse on the intended equipment. Keep paper results available.
+2. **Make weekly events easy to repeat.** Start [Milestone 4](#milestone-4--discovery-and-scale)
+   with venue-local scheduling and cloning. Bring fixed seating forward
+   whenever the next event needs an accommodation.
+3. **Support outside organizers and competitive events.** Prioritize
+   event-specific staff, roster import and results export, judge deck
+   checks and standings review before [adding formats](#milestone-5--additional-formats).
+
+External messages, real payments and live convention badges each have
+[separate release checks](#parallel-release-work). See the
+[archived acceptance scenarios](docs/archive/feature-checks.md) for the
+original test cases behind the merged features.
 
 ### Milestone 1 — Event-day essentials
 
@@ -32,7 +44,29 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [x] F6 · Clarify draw entry, reported results and invitations (#67, §1)
 - [x] F7 · Define Owner, Admin and Staff access across the organization (#69, §5)
 
-**Before the pilot**
+#### Before the pilot
+
+- [ ] A1, A6 · Verify that two staff members can advance play without
+      confirming a changed action. Provide an accessible confirmation
+      path for anyone unable to sustain a hold ([§10](#10-design-system-and-platform-polish)).
+- [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation). Until the fix is proven,
+      hold every Swiss round for a scorekeeper to check and resolve
+      avoidable repeats before release. Record the review.
+- [ ] Repeat the 17-player Standard event and the [Milestone 2 rehearsal](docs/rehearsals.md#milestone-2-rehearsal)
+      on one release candidate. Include the last opportunity to correct
+      a result before later play blocks rewind. Compare ranks with an
+      independently calculated table. Assign one person to replace stale
+      printouts after edits or rewind. Record web, backend and mobile build
+      identifiers, devices, network and outcomes in [delivery status](docs/delivery-status.md#recording-the-next-verification).
+- [ ] Verify sign-in, monitoring and isolated recovery (§0). For QR entry,
+      scan the actual poster on iOS and Android. Until F17 ships, state
+      the venue and time zone explicitly in the event details (A7).
+- [ ] Finish the [device and printer checks](docs/pilot-device-checks.md)
+      in §8. The [iOS simulator](docs/delivery-status.md#ios-and-web) and
+      [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
+      both saved two legal Standard revisions with enforcement on (#72).
+
+**Earlier pilot checks**
 
 - [x] Reset the pre-production database for F4’s required policy and verdict
       fields. Deploy the backend and both clients together for decklists,
@@ -41,10 +75,6 @@ ranking fix. Physical printing and the broader device checks remain open.
       on the pilot deployment. The [scheduled run](docs/delivery-status.md#scheduled-scryfall-refresh-2026-12-17)
       passed on 2026-12-17, including preview integrity and six-format coverage.
       The [isolated fallback checks](docs/delivery-status.md#catalog-fallback) also passed (#71).
-- [ ] Finish the [device and printer checks](docs/pilot-device-checks.md)
-      in §8. The [iOS simulator](docs/delivery-status.md#ios-and-web) and
-      [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
-      both saved two legal Standard revisions with enforcement on (#72).
 - [x] Rehearse a 17-player event on one identified build. Use Standard to
       exercise automatic legality checks. Include guests, check-in and an override,
       a deck correction, a bye, a draw, a withdrawal, a result correction
@@ -104,48 +134,110 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       and bounce suppression. Check [native push](docs/environment.md#native-push-f16)
       on physical iOS and Android devices, including permissions, foreground
       alerts, background delivery and opening a notification from a cold start.
-- [ ] Measure [outbox throughput](docs/outbox.md#receipts-and-operations) at
-      capacity. Simulate slow invitation sends alongside pairing pushes and
-      check for alerts that expire in the shared queue.
+- [ ] A5 · Measure [outbox throughput](docs/outbox.md#receipts-and-operations)
+      at 17, 128, 512 and 2,048 devices with slow invitations and concurrent
+      events. Record publication-to-handoff time, expired alerts and receipts
+      separately. If alerts miss the one-minute window, test batching or
+      reserved push capacity before relying on delivery at that size.
+      Keep posted pairings authoritative.
 
 ### Milestone 4 — Discovery and scale
 
-- [ ] F17 · Add structured venues, timezones and location search (§6).
-      This can start independently.
-- [ ] F18 · Import entrants in bulk with preview, duplicate detection and
-      row-level errors. Reuse the admission rules settled in F3 and F8 (§3).
+**First for weekly stores and accessible seating**
+
+- [ ] F17 · Save reusable venues, schedule in the event time zone and
+      filter by location (§6, A7). Start this independently.
+- [ ] F21 · Clone one event to a new date with the same local start time
+      and settings (§6). Revisit recurring series after testing weekly use.
+- [ ] F20a · Keep a player at a fixed accessible table across rounds,
+      edits and rewinds (§1). Deliver before an event requiring this
+      accommodation, independently of F20b.
+
+**High priority for outside staff and competitive events**
+
+- [ ] F22 · Assign staff to one event before inviting visiting judges,
+      scorekeepers or coverage staff (§5).
+- [ ] F18 · Import an entrant CSV with preview, duplicate detection and
+      row-level errors (§3). Test alongside F2 with an organizer’s files.
+- [ ] F2 · Export Swiss, phase and final standings for the first organizer
+      who needs a prize or reporting handoff (§8). The free pilot can
+      proceed without an export.
+- [ ] F23 · Collect required publisher IDs, eligibility information and
+      sharing choices for qualifiers that need them. Map them in F18 (§3).
+- [ ] F24 · Let a judge open both submitted lists and grant time from a
+      pairing on the web (§5). Rehearse this before building native tools.
+- [ ] F25 · Review declared Companion restrictions as part of Constructed
+      legality checks (§6). Provide a staff review path first.
+- [ ] F26 · Let staff hold standings for review independently of pairing
+      publication (§6). Keep automatic publication as the default.
+
+**Next for larger fields**
+
 - [ ] F19 · Add named invitation lists, acceptance and ordered waitlist
       promotion. Reuse F15 delivery and existing capacity and payment rules (§3).
-- [ ] F20 · Assign tables manually and extend pairing controls using F9's award rules (§1).
-      Preserve bracket structure and decide explicitly which published edits are safe.
-- [ ] Measure registration bursts, pairing, standings, cut and rewind at
-      target field sizes before advertising supported capacity. Verify keyboard,
-      screen-reader and small-screen workflows at those sizes (§10).
+- [ ] F20b · Extend manual table and pairing controls. Decide which edits
+      are safe after release while preserving bracket structure (§1).
+- [ ] Measure registration bursts, pairing, concurrent result entry, live
+      updates, standings, cut and rewind at target field sizes before
+      advertising capacity. Include keyboard, screen-reader and small-screen
+      workflows at those sizes (§10).
+
+**Medium priority for open decklists, repeat play and registration**
+
+- [ ] F27 · Show the current opponent’s eligible deck from a released
+      match at open-list events (§6).
+- [ ] F28 · Reuse a previous deck as a new draft and validate it against
+      the new event’s rules (§6).
+- [ ] F29 · Support registration-only events with roster export and
+      closure without matches (§4).
 
 ### Milestone 5 — Additional formats
 
-- [ ] Choose a pilot audience and define its scoring, seating, advancement
-      and recovery rules before extending the engine. Evaluate draft pod
-      seating and pod-constrained pairings first. Treat multiplayer Commander
-      and team competition as separate proposals.
-- [ ] Scope advanced convention operations independently (§4). Keep the
-      existing correction boundary (§1) unless a separate decision reopens it.
+- [ ] Evaluate Draft first with a pilot organizer. Define scoring, pod
+      generation, draft seats, build seats, draft timer, printed pod sheets,
+      advancement, pairing and recovery together. Decide whether opponents
+      must stay within a pod for each stage. Rehearse a seating change and
+      rewind.
+- [ ] F30 · Evaluate mixed-format events with a Draft-to-Standard transition.
+      Define format, list, deadline, legality and publication per phase
+      before changing the one-list model (§2).
+- [ ] Keep multiplayer Commander and team competition as separate proposals.
+      A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
+      multiplayer reporting, advancement and finals before implementation.
+- [ ] Scope advanced convention operations independently (§4).
+
+Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
+across formats unless a separate decision reopens them.
 
 ### Later work — Judge tools
 
-- [ ] Explore web deck checks from a pairing, with access to both submitted
-      lists and the existing time extension control. Revisit a dedicated
-      workspace only if a task needs more than the current screens provide.
-- [ ] Revisit mobile judge tools after the merged web workflows pass rehearsal.
+- [ ] After F24 rehearsal, identify tasks that still require a dedicated
+      workspace or native judge app. Assess judge call assignment and a
+      featured-match queue separately with floor staff.
+
+### Deferred integrations
+
+- **Organizer API** — Revisit when a named integration needs more than
+  F18 and F2. Define authorized data, versioning and support first.
+- **MTG Arena** — Defer digital challenge IDs and match coordination
+  until an online event is selected.
+- **Wizards reporting** — Keep WPN reporting and Store & Event Locator
+  integration outside the independent pilot. Continue to use the Wizards
+  workflow for sanctioned reporting. F2 does not submit results to a publisher.
 
 ### Parallel release work
 
 - [ ] Verify the deployed build, authentication, QR flows, monitoring,
       dependency exposure and recovery (§0). Check the identity provider's
       verified-email contract before relying on automatic claims (§3).
-- [ ] Keep real-money registration closed pending settlement and recovery
-      exercises, charge-level reconciliation, an exception queue for Owners and Admins
-      and live configuration verification (§9). Free-event work can proceed.
+- [ ] Complete [Milestone 3](#milestone-3--publication-and-communications)
+      delivery checks, including A5, before enabling external messages.
+- [ ] Keep real-money registration and paid passes closed pending A3 and A4
+      regression tests, settlement and recovery exercises, charge-level
+      reconciliation, an exception queue for Owners and Admins and live
+      configuration verification (§9). Prioritize these over new markets.
+- [ ] A8 · Decide badge and journal retention before live convention
+      admission, including free badges (§4).
 
 ## 0. Delivery guardrails
 
@@ -174,11 +266,10 @@ The open work separates missing coverage from deployment verification.
 - [ ] Configure and verify the custom domain, including DNS, TLS, auth
       origins, and payment redirects. Account-side setup remains unverified;
       universal links in section 8 depend on a stable domain.
-  - [ ] Print join links and QR codes from the canonical domain: they are
-        built from `window.location.origin` today
-        (`tournament-manager/join-link.ts`), so a poster printed from a
-        Vercel preview stops working with the preview. Source the origin
-        from a public env var once the domain exists
+  - [ ] A7 · Use the canonical origin for printed join links and QR codes.
+        Configure it per environment instead of using `window.location.origin`
+        in `tournament-manager/join-link.ts`. Verify a poster printed from
+        a preview still works after the preview expires.
 - [x] Cover invite rotation and disabling, obsolete links, QR sharing and
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
 - [ ] Extend browser coverage for approval, waitlist, rejection and paid entry.
@@ -191,7 +282,16 @@ The open work separates missing coverage from deployment verification.
       Keep the export and field-leakage tests green for new functions.
 - [x] Drain match revisions in batches before deleting the parent match,
       including histories longer than 64 entries (#64, L1).
-- [ ] Rehearse recovery on an isolated copy and document the restore procedure.
+- [ ] Restore an isolated copy of the hosted deployment. Verify users,
+      competitive records, decklists, journal and queued work with external
+      delivery disabled. Document the procedure and time to recover.
+- [ ] On the next relevant maintenance pass, update the payout function
+      names in [audit policy](docs/audit-policy.md) and the native test
+      comment in [CI](.github/workflows/test.yml). Verify a native compile
+      when upgrading the patched Clerk Swift dependency.
+- [ ] Before refactoring progression, roster, refund or payout logic,
+      test the affected state transitions. Keep admission decisions shared
+      across clients as new registration modes are added.
 
 ## 1. Result and adjudication foundation
 
@@ -252,6 +352,16 @@ Staff make participation decisions separately from score corrections (§5).
       immediately. Staff must review a newer report before overriding it (#67).
 - [x] Show staff invitations as pending until sign-in with the invited
       address. Track email delivery separately in §7 (#67, #82).
+- [ ] A2 · Enforce [Rematch Avoidance](CONTEXT.md) across Swiss phases.
+      The bounded search at `80f162cb` can repeat opponents despite a
+      clean pairing. Minimize repeats before applying score-group and
+      power-pairing preferences. Keep the bye rule and deterministic output.
+  - [ ] Add the 16-player round 8 and 20-player round 10 counterexamples.
+        In each, the lower half have all met each other, the upper half
+        played opponents who dropped and the halves have never met. A
+        cross-group pairing has zero repeats. Compare small fields with
+        exhaustive minimums, including unavoidable repeats. Benchmark larger
+        fields and flag any unproven result for review before release.
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
@@ -304,6 +414,14 @@ Staff make participation decisions separately from score corrections (§5).
       or award a bye. Publication and completion wait until every eligible
       player has an opponent or a bye. Late entrants cannot be paired in a
       missed round (#74). Cancellation freezes pairing edits (#75).
+- [ ] F20a · Reserve an accessible table for a player across rounds.
+      Keep the assignment through re-pairing and rewind without changing
+      opponents or bracket seeds. Resolve conflicting requests before
+      printing or publication. Verify the table on paper and both clients.
+- [ ] F20b · Set a starting table number for shared halls and allow
+      manual table changes. Define permitted edits to released matches,
+      respecting F9 awards, byes and bracket seats. Invalidate stale
+      printouts and tell affected players when their assignment changes.
 - [x] Expand tournament-engine invariant tests
   - [x] Cover rematch avoidance and unavoidable-rematch behavior with deterministic cases
   - [x] Cover distinct byes, max-capacity Swiss standings, drops, cutoffs, and bracket rewinds
@@ -337,6 +455,11 @@ walkover behavior itself landed with the adjudication model in section 1.
       A player who dropped before seeding stays outside that bracket (#76).
 - [ ] Fix the “Missed cut” label for a player reinstated after a bracket
       with no cut was seeded without them. Their placement is correct (#76).
+      Assert the label and placement independently.
+- [ ] F30 · Decide how each phase selects a format and decklist. Test
+      Draft into Standard with distinct submissions and deadlines, the
+      correct legality and sharing policy for each, and a rewind across
+      the phase boundary that restores the right list and visibility.
 - [x] Decouple cuts from phase types (reset the dev DB: a phase feeding the
       playoff now stores its cut explicitly — validation defaults a missing
       one to top-8 — and a single-elimination phase stores a null round count
@@ -444,7 +567,14 @@ claimed by one.
   - [x] Audit decisions and reject stale edits. Claims retain attendance,
         leaving the field clears it and rewinding round one reopens review
         with valid decisions intact.
-- [ ] F18 · Preview and validate a bulk field before enrollment.
+- [ ] F18 · Publish a sample CSV header. Preview valid entrants, duplicates
+      and row errors before enrollment. Apply F3 attendance and F8 late-entry
+      rules, respect capacity and verify that importing the same file twice
+      does not duplicate seats.
+- [ ] F23 · Configure event-specific registration fields for publisher IDs
+      and eligibility. Define which fields are required, who can see them,
+      consent to sharing and retention. Map fields during F18 preview.
+      Exclude private answers from public results and F2.
 - [x] Preserve active membership roles on invitation acceptance (#54, H2).
 - [ ] Plan ownership transfer and offboarding while retaining an active
       owner. Defer custom roles and organization charts beyond F7.
@@ -484,6 +614,10 @@ claimed by one.
 - [ ] Dismiss an open organizer drop confirmation if the player becomes
       ineligible to drop (#76).
 - [ ] Add invite-only admission modes
+  - [ ] F19 · Specify when a named invitation reserves a seat, when it
+        expires and what happens at capacity. Track acceptance separately
+        from F15 delivery. Test competing acceptances and promotion after
+        expiry against the same capacity and payment rules.
   - [x] Support public, unlisted, and private tournament visibility
   - [x] Make event public codes random (2026-10-13, CONTEXT.md "Public
         Code"; PR #51): tournaments and conventions get a 6-character Crockford
@@ -688,10 +822,14 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
-- [ ] Decide whether convention deletion should preserve badge history as
-      tournament deletion now preserves player history. The current
-      convention delete checks settled payments and detaches children, but
-      does not apply the tournament's test-event/unpublished-empty gate.
+- [ ] A8 · Before issuing live badges, decide whether conventions with
+      admission history must be archived. Deletion currently checks
+      settlement and detaches children but can remove badge and journal
+      history. Test retention and staff access with a free badge, a settled
+      paid badge and a detached child event.
+- [ ] F29 · Let organizers collect a standalone roster, close registration
+      and export authorized fields without a convention, round, results or
+      final standings. Define who may download the roster and when.
 
 ## 5. Judge operations and player conduct
 
@@ -700,6 +838,15 @@ where they manage the table or player. Audit the action itself. There is no
 call queue, assignment step or separate Judge tab. Table status alone must
 never change a result or standings.
 
+- [ ] F22 · Let organizers assign and revoke judge, scorekeeper and
+      coverage access for one event without granting organization-wide
+      membership. Define permitted actions and private data for each.
+      Test sibling events, direct links, open tabs and revocation during
+      play. Preserve existing organization roles and audit attribution.
+- [ ] F24 · Open both submitted lists from a web pairing and grant a time
+      extension from the same workflow. Check staff permissions, missing
+      lists, paper exceptions, corrections and reassigned tables. Keep
+      private information out of the player view.
 - [x] F7 · All three active roles can run every event in their organization,
       including private tournaments, without individual assignments (#69).
       Direct links and open tabs respect loss of access.
@@ -784,15 +931,28 @@ Keep event discovery separate from what visitors can see on the event page.
 - [x] Page schedule, organizer history and player entries beyond previous
       caps. Distinguish upcoming events from open registration, including
       convention door sales (#62, M4).
-- [ ] Add structured paper-event location data
-  - [ ] Store venue name and structured address fields
-  - [ ] Store timezone and optional normalized place/coordinate data
-  - [ ] Show the location on public and player-facing event surfaces
-  - [ ] Add indexes/read models needed for later location filtering
+- [ ] F17 · Save venues for reuse across independent and convention events.
+  - [ ] Store name, structured address, IANA time zone and optional
+        normalized place or coordinates. Show venue and labeled local time
+        on public and player-facing screens.
+  - [ ] A7 · Schedule from another time zone. Verify local date and time
+        through daylight-saving transitions on web and native.
+  - [ ] Index venue data for location filtering.
 - [ ] Add upcoming-tournament filters
   - [x] Format (Format chip on the public schedule and organizer tables)
   - [x] Date range (Start date chip under More filters)
-  - [ ] Location
+  - [ ] F17 · Combine location, format and date filters across pages.
+- [ ] F21 · Copy a tournament’s settings and venue into a new draft.
+      Preserve local start time on the new date and review deadlines.
+      Start with fresh codes and links. Exclude entrants, submissions,
+      event-specific staff assignments, results and payments. Test two
+      weekly events on opposite sides of a daylight-saving change.
+- [ ] F26 · Add an optional staff review step between completing a round
+      and releasing standings. Today [Public Results](CONTEXT.md) shows
+      the latest completed standings. In review mode, retain the last
+      released snapshot across web, native, profiles and exports. Test
+      held cuts, rewind, cancellation and final publication. Update the
+      public results rule with the change.
 - [x] Finish decklist submission and publishing
   - [x] Store one structured decklist per confirmed registration. Each
         accepted player resubmission replaces the previous list in place.
@@ -826,6 +986,19 @@ Keep event discovery separate from what visitors can see on the event page.
 - [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
       after a browser or app restart. The recorded restart tests used
       simulated storage.
+- [ ] F25 · Record a declared Companion separately from ordinary sideboard
+      cards. Route its deck restriction to staff until the checker can
+      verify it. Test legal, illegal and unresolved cases on import, edit,
+      submission and correction. Document the limits in the
+      [legality guide](docs/decklist-legality.md).
+- [ ] F27 · Link from a released match to the opponent’s eligible
+      submission under F12 audience and timing rules. Test held pairings,
+      corrections, rewind and direct links. Keep the existing directory
+      policy separate from the match link.
+- [ ] F28 · Let a player copy a previous submission into a private draft.
+      Revalidate under the destination format and policy, require explicit
+      submission and leave the source unchanged. Evaluate a personal deck
+      library after testing reuse.
 
 ## 7. Domain events and communications
 
@@ -878,11 +1051,12 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
         and rewind invalidate previews. Publication alone keeps sheets valid.
 - [ ] Verify the system print dialog and physical output on Letter and A4.
       Isolated Chromium and WebKit rendering covered all four formats (#66).
-
-[Optional F2 · Standings CSV](docs/plans/features/F2-standings-csv.md)
-has no downstream dependency. Revisit if an organizer needs an external
-spreadsheet or reporting handoff.
-
+- [ ] [F2 · Standings CSV](docs/plans/features/F2-standings-csv.md) · Confirm
+      the recipient and required columns for the first Milestone 4 handoff.
+      Test F18 import through Swiss cut and final export. Compare complete
+      released snapshots with printed rankings, reject stale selections after
+      rewind and exclude private identifiers. Printing and recovery remain
+      independent of CSV.
 - [x] F5 · Complete the native player workflow (#68).
   - [x] Show current match and player meetings
   - [x] Display the round timer and applicable match extension above
@@ -1112,6 +1286,15 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       when safe, reconcile fee deductions and recover interrupted payout
       batches. Uncertain transfers require reconciliation before retry
       (#56, #57, H3–H4). See [payments](docs/payments.md).
+- [ ] A3 · Require a loaded refund outcome before cancelling a paid entry
+      or badge. Bind confirmation to the order and quoted outcome. Recheck
+      at cancellation and require fresh consent if the outcome worsens,
+      keeping the seat or badge intact. Test loading, stale clocks, clicks
+      at and just after the deadline, and repeat cancellation on both paths.
+- [ ] A4 · Retry every eligible transfer before finalizing a payout. Test
+      511, 512, 513 and multiple pages of exhausted failures with eligible
+      transfers at the start, middle and end. Preserve safeguards for
+      uncertain outcomes and verify that no transfer is sent twice.
 - [ ] Give Owners and Admins a consolidated exception queue for unresolved transfers,
       disputes and refunds with a recovery path for each state.
 - [ ] Verify the current release against a named Stripe sandbox and deployed
@@ -1167,6 +1350,16 @@ PR #34 the Radix-based component styling. The Figma ledger records design
 work, not deployment or accessibility verification. Current conventions are
 in [the design guide](docs/design/README.md).
 
+- [ ] A1 · Cancel a pending confirmation if its event, phase, round or
+      action changes. Check the reviewed target again on write. In two
+      staff sessions test generate → publish, publish → start timer and
+      complete round → finish event. The stale control must send no new
+      command and a fresh confirmation must succeed once.
+- [ ] A6 · Offer a single activation that opens a separate confirmation
+      naming the exact action and target. Verify keyboard, voice control,
+      screen reader, cancellation, focus return and a live update while
+      the confirmation is open. A single click must never execute the
+      consequential action.
 - [x] Establish the shared web design foundation
   - [x] Share player-facing site chrome through SiteShell
   - [x] Share workspace headers, table states, result badges, and common interaction components
