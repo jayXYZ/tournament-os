@@ -40,6 +40,22 @@ export function usePublishTabTournament(code?: string, enabled = true) {
 export function useTabTournament() {
   const { code } = useLocalSearchParams<{ code?: string }>();
   const tournament = useContext(TournamentCode);
+  useLinkedTournament(code);
+  return code || tournament;
+}
+
+// Keep an editor pinned to its route even if the tournament tab changes.
+// Only an external link (no scope) should select an event for other tabs.
+export function useNotificationTournament() {
+  const { code, scope } = useLocalSearchParams<{
+    code?: string;
+    scope?: string;
+  }>();
+  useLinkedTournament(scope ? undefined : code, true);
+  return scope === "account" ? undefined : code;
+}
+
+function useLinkedTournament(code?: string, pin = false) {
   const setCode = useContext(SetTournamentCode);
   const router = useRouter();
   // On cold links the root navigator may still be mounting. Expo waits
@@ -48,8 +64,7 @@ export function useTabTournament() {
     useCallback(() => {
       if (!code) return;
       setCode(code);
-      router.setParams({ code: undefined });
-    }, [code, setCode, router]),
+      router.setParams(pin ? { scope: "event" } : { code: undefined });
+    }, [code, setCode, router, pin]),
   );
-  return code || tournament;
 }

@@ -1,4 +1,3 @@
-import { UserButton } from "@clerk/expo/native";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -112,7 +111,6 @@ function HomeContent() {
             fallback={<Text style={styles.scanFallback}>Scan</Text>}
           />
         </Pressable>
-        <UserButton />
       </View>
 
       {status === "LoadingFirstPage" ? (

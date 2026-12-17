@@ -38,12 +38,12 @@ export default function PlayerTabs() {
           />
           <NativeTabs.Trigger.Label>Life tracker</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="notifications">
+        <NativeTabs.Trigger name="(settings)">
           <NativeTabs.Trigger.Icon
-            sf={{ default: "bell", selected: "bell.fill" }}
-            md="notifications"
+            sf={{ default: "gearshape", selected: "gearshape.fill" }}
+            md="settings"
           />
-          <NativeTabs.Trigger.Label>Notifications</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </TabTournamentProvider>
