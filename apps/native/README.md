@@ -87,6 +87,7 @@ src/
     dev/[action].tsx       # __DEV__-only session links for test runs
                            #   (see "Headless sign-in for test runs")
   components/
+    life-history.tsx     # Game ledger for each half of the tracker
     player-tabs.tsx      # Native iOS tabs
     player-tabs.android.tsx # Floating tabs with live blur on Android 12+
     player/              # Standings, history, drop confirmation and deck editing
@@ -102,6 +103,8 @@ src/
                          #   header lands (iOS 26 glass wraps header items)
     toast.tsx            # One-at-a-time bottom toast (sonner stand-in)
   lib/
+    life-history.ts      # Group taps and reconstruct both scores
+    life-totals.ts       # Shared on-device game and archived games
     convex.ts            # ConvexReactClient singleton
     palette.ts           # Native dark theme with a black background
     typography.ts        # Scoreboard numeral face (Geist), loaded without gating start
@@ -112,6 +115,21 @@ src/
 Tournament opens the home list until the player selects an event. Switching
 tabs and returning to Tournament keeps the event and its selected page open.
 Tapping Tournament again stays in the event. Use Back to return to the list.
+
+## Life history
+
+Choose **Life history** from either player's gear menu. The ledger opens on
+that player's half with their own score on the left and their opponent's on the
+right. The other player can keep counting or open their own copy of the ledger.
+
+Each player's taps count as one net change until two seconds pass after their
+last tap. The change amount fades over those two seconds. Each tap restores
+its brightness, including taps that correct an overshoot. Returning to the
+starting total within that window leaves no entry in the ledger.
+
+Reset starts a new game at 20–20 and archives the previous game if it had
+life changes or an imported score. Use the arrows in Life history to review
+previous games. Games stay on this device and work offline without signing in.
 
 ## Headless sign-in for test runs
 

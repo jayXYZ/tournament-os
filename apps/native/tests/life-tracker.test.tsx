@@ -1,7 +1,9 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Animated, Easing } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ledger } from "@/lib/life-history";
 import PlayerTabs from "@/app/(tabs)/_layout";
 import {
   TabTournamentProvider,
@@ -14,11 +16,14 @@ import SettingsScreen from "@/app/(tabs)/(settings)/settings";
 import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
 const mocks = vi.hoisted(() => ({
+  archives: new Map<string, string>(),
+  backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   params: vi.fn(),
   path: vi.fn(),
   focused: vi.fn(),
   ready: vi.fn(),
+  trackerBlur: vi.fn(),
   back: vi.fn(),
   canGoBack: vi.fn(),
   reset: vi.fn(),
@@ -40,7 +45,15 @@ vi.mock("@/app/(tabs)/(home)/tournaments/[code]", () => ({
 vi.mock("expo-file-system", () => ({
   Paths: { document: "documents" },
   File: class {
-    constructor() {
+    constructor(_directory: unknown, name: string) {
+      if (name === "life-totals-backup.json") return mocks.backup;
+      if (name !== "life-totals.json")
+        return {
+          exists: mocks.archives.has(name),
+          create: () => {},
+          textSync: () => mocks.archives.get(name),
+          write: (data: string) => mocks.archives.set(name, data),
+        };
       return mocks.file;
     }
   },
@@ -72,18 +85,23 @@ vi.mock("expo-router/unstable-native-tabs", () => {
       name,
       accessibilityLabel,
       children,
+      listeners,
       disablePopToTop,
     }: {
       name: string;
       accessibilityLabel: string;
       children: ReactNode;
+      listeners?: { tabPress: () => void; blur: () => void };
       disablePopToTop?: boolean;
     }) => {
+      if (name === "life-tracker" && listeners)
+        mocks.trackerBlur.mockImplementation(listeners.blur);
       return (
         <button
           data-route={name}
           aria-label={accessibilityLabel}
           data-disable-pop-to-top={disablePopToTop}
+          onClick={listeners?.tabPress}
         >
           {children}
         </button>
@@ -97,8 +115,12 @@ vi.mock("expo-router/unstable-native-tabs", () => {
   );
   return {
     NativeTabs: Object.assign(
-      ({ hidden, children }: { hidden: boolean; children: ReactNode }) =>
-        hidden ? null : <nav>{children}</nav>,
+      ({ hidden, children }: { hidden: boolean; children: ReactNode }) => (
+        <>
+          {mocks.path() === "/life-tracker" && <LifeTrackerScreen />}
+          {!hidden && <nav>{children}</nav>}
+        </>
+      ),
       { Trigger },
     ),
   };
@@ -140,9 +162,22 @@ vi.mock("@paper-pairings/core", async (original) => ({
   useMyCurrentMatch: mocks.current,
 }));
 
+function savedGame() {
+  const main = JSON.parse(mocks.file.textSync());
+  const backup = mocks.backup.exists && JSON.parse(mocks.backup.textSync());
+  return backup && backup.revision > (main.revision ?? 1)
+    ? backup.current
+    : main.current;
+}
+
+function savedTotals() {
+  return ledger(savedGame()).at(-1)!.totals;
+}
+
 let root: Root;
 function render() {
-  act(() => root.render(<LifeTrackerScreen />));
+  mocks.path.mockReturnValue("/life-tracker");
+  act(() => root.render(<PlayerTabs />));
 }
 // The top "+" control sits next to the bottom total in the DOM. Match
 // individual readouts so those two nodes can't look like a "+2" delta.
@@ -160,18 +195,26 @@ function button(label: string) {
   if (!el) throw new Error("Missing " + label);
   return el;
 }
+function openHistory(player: 1 | 2) {
+  act(() => button(`Player ${player} settings`).click());
+  act(() => button("Life history").click());
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  mocks.file.exists = false;
-  mocks.file.create.mockImplementation(() => {
-    mocks.file.exists = true;
-  });
-  mocks.file.write.mockImplementation((data) =>
-    mocks.file.textSync.mockReturnValue(data),
-  );
+  mocks.archives.clear();
+  for (const file of [mocks.file, mocks.backup]) {
+    file.exists = false;
+    file.create.mockImplementation(() => {
+      file.exists = true;
+    });
+    file.write.mockImplementation((data) =>
+      file.textSync.mockReturnValue(data),
+    );
+  }
   mocks.params.mockReturnValue({});
   mocks.ready.mockReturnValue(true);
   mocks.focused.mockReturnValue(true);
@@ -279,6 +322,7 @@ test.each([1, 2])(
     expect(document.body.textContent).not.toContain("Reset");
     act(() => button(`Player ${player} settings`).click());
     expect(document.body.textContent).toContain(`Player ${player}`);
+    expect(document.querySelectorAll("nav [aria-label]")).toHaveLength(3);
     act(() => button("Reset").click());
     expect(document.body.textContent).toContain(
       "Both players will start at 20 life.",
@@ -286,8 +330,36 @@ test.each([1, 2])(
     act(() => button("Cancel").click());
     expect(document.body.textContent).toContain("Return to app");
     act(() => button("Close settings").click());
+    expect(document.querySelector("nav")).toBeNull();
     expect(document.body.textContent).not.toContain("Reset");
     expect(mocks.file.write).not.toHaveBeenCalled();
+    expect(mocks.back).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["backdrop", "reselect", "blur"])(
+  "tracker %s dismisses the menu and tabs without changing life",
+  (action) => {
+    render();
+    act(() => button("Decrease top life").click());
+    act(() => button("Player 2 settings").click());
+    act(() => button("Reset").click());
+    expect(document.body.textContent).toContain("Reset both players");
+    act(() => {
+      if (action === "blur") mocks.trackerBlur();
+      else if (action === "reselect")
+        document
+          .querySelector<HTMLElement>('[data-route="life-tracker"]')!
+          .click();
+      else
+        document
+          .querySelector<HTMLElement>('[data-testid="tracker-menu-backdrop"]')!
+          .click();
+    });
+    expect(document.querySelector("nav")).toBeNull();
+    expect(document.body.textContent).not.toContain("Reset both players");
+    expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+    expect(mocks.file.write).toHaveBeenCalledOnce();
     expect(mocks.back).not.toHaveBeenCalled();
   },
 );
@@ -394,10 +466,10 @@ test("without an event, both sides count rapid taps, save locally and resume", (
   expect(document.body.textContent).toContain("21");
   act(() => button("Player 2 settings").click());
   act(() => button("Reset").click());
-  expect(JSON.parse(mocks.file.textSync())).toEqual({ top: 18, bottom: 21 });
+  expect(savedTotals()).toEqual({ top: 18, bottom: 21 });
   act(() => button("Reset both players").click());
   expect(document.body.textContent).not.toContain("Reset");
-  expect(JSON.parse(mocks.file.textSync())).toEqual({ top: 20, bottom: 20 });
+  expect(savedTotals()).toEqual({ top: 20, bottom: 20 });
   expect(hasDelta("+2")).toBe(false);
   expect(hasDelta("-1")).toBe(false);
 });
@@ -416,7 +488,7 @@ test("returning to a tracker under another screen keeps both players' latest tap
   act(() => second.unmount());
   expect(document.body.textContent).toContain("21");
   act(() => button("Decrease top life").click());
-  expect(JSON.parse(mocks.file.textSync())).toEqual({ top: 18, bottom: 21 });
+  expect(savedTotals()).toEqual({ top: 18, bottom: 21 });
 });
 
 test("a corrupt save or failed write leaves counting usable", () => {
@@ -431,7 +503,7 @@ test("a corrupt save or failed write leaves counting usable", () => {
   expect(document.body.textContent).toContain("Couldn’t save");
   act(() => button("Increase top life").click());
   expect(document.body.textContent).not.toContain("Couldn’t save");
-  expect(JSON.parse(mocks.file.textSync())).toEqual({ top: 21, bottom: 19 });
+  expect(savedTotals()).toEqual({ top: 21, bottom: 19 });
 });
 
 test("Home looks past an idle first page and stops at the first active clock", () => {
@@ -536,4 +608,389 @@ test("Match follows its specific event and updates through overtime", () => {
     vi.advanceTimersByTime(3000);
   });
   expect(document.body.textContent).toContain("+0:01");
+});
+
+test("a correction restarts the two-second window and survives a reload as one change", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Decrease bottom life");
+  tap("Decrease bottom life");
+  tap("Decrease bottom life");
+  act(() => vi.advanceTimersByTime(1999));
+  tap("Increase bottom life");
+  expect(hasDelta("-2")).toBe(true);
+  act(() => vi.advanceTimersByTime(1999));
+  expect(hasDelta("-2")).toBe(true);
+  act(() => vi.advanceTimersByTime(1));
+  expect(hasDelta("-2")).toBe(false);
+  tap("Increase bottom life");
+  const { changes } = savedGame();
+  expect(changes).toMatchObject([
+    { side: "bottom", delta: -2, directions: [-1, -1, -1, 1] },
+    { side: "bottom", delta: 1 },
+  ]);
+  expect(changes[0].taps[3] - changes[0].taps[0]).toBe(1999);
+  expect(document.body.textContent).not.toContain("→");
+  expect(document.body.textContent).not.toContain("Life history");
+  act(() => root.render(null));
+  render();
+  openHistory(1);
+  expect(
+    document.querySelector('[aria-label*="Player 1 -2, Player 1 at 18"]'),
+  ).toBeTruthy();
+  expect(
+    document.querySelector('[aria-label*="Player 1 +1, Player 1 at 19"]'),
+  ).toBeTruthy();
+});
+
+test("the fade restarts on correction and resumes with only the time left after review", ({
+  onTestFinished,
+}) => {
+  // React Native Web jumps to the final frame in tests.
+  const timing = vi.spyOn(Animated, "timing");
+  onTestFinished(() => {
+    timing.mockRestore();
+  });
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Decrease bottom life");
+  tap("Decrease bottom life");
+  act(() => vi.advanceTimersByTime(1000));
+  timing.mockClear();
+  tap("Increase bottom life");
+  expect(timing).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      toValue: 0,
+      duration: 2000,
+      easing: Easing.linear,
+      useNativeDriver: true,
+    }),
+  );
+  openHistory(1);
+  act(() => vi.advanceTimersByTime(1500));
+  tap("Close life history");
+  expect(timing).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ duration: 500 }),
+  );
+  expect(hasDelta("-1")).toBe(true);
+  act(() => vi.advanceTimersByTime(500));
+  expect(hasDelta("-1")).toBe(false);
+});
+
+test("each player's batch has its own timeout when taps overlap", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Decrease bottom life");
+  act(() => vi.advanceTimersByTime(500));
+  tap("Increase top life");
+  tap("Increase top life");
+  act(() => vi.advanceTimersByTime(500));
+  tap("Decrease bottom life");
+  tap("Decrease bottom life");
+  act(() => vi.advanceTimersByTime(1500));
+  expect(hasDelta("+2")).toBe(false);
+  expect(hasDelta("-3")).toBe(true);
+  tap("Decrease top life");
+  tap("Increase bottom life");
+  expect(savedGame().changes).toMatchObject([
+    { side: "bottom", delta: -2 },
+    { side: "top", delta: 2 },
+    { side: "top", delta: -1 },
+  ]);
+  expect(savedTotals()).toEqual({ top: 21, bottom: 18 });
+});
+
+test("canceling a change hides the row and supports crossing zero in the same batch", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Increase top life");
+  tap("Decrease top life");
+  expect(hasDelta("+1")).toBe(false);
+  openHistory(1);
+  expect(document.body.textContent).toContain("Life changes will appear here");
+  expect(ledger(savedGame())).toHaveLength(1);
+  tap("Decrease top life");
+  expect(savedGame().changes).toMatchObject([
+    { side: "top", delta: -1, directions: [1, -1, -1] },
+  ]);
+  expect(document.body.textContent).not.toContain(
+    "Life changes will appear here",
+  );
+  expect(hasDelta("-1")).toBe(true);
+});
+
+test.each([
+  [1, "bottom", "top"],
+  [2, "top", "bottom"],
+] as const)(
+  "Player %i can review changes while the other player keeps counting",
+  (player, side, other) => {
+    render();
+    openHistory(player);
+    expect(document.querySelector("nav")).toBeNull();
+    expect(
+      document.querySelector(`[aria-label="Decrease ${side} life"]`),
+    ).toBeNull();
+    act(() => button(`Decrease ${other} life`).click());
+    const opponent = player === 1 ? 2 : 1;
+    expect(
+      document.querySelector(
+        `[aria-label*="Player ${player} at 20, Player ${opponent} at 19"]`,
+      ),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('[role="button"][aria-label^="Undo"]'),
+    ).toBeNull();
+    expect(savedTotals()).toMatchObject({ [side]: 20, [other]: 19 });
+    openHistory(opponent);
+    expect(
+      document.querySelectorAll('[aria-label="Close life history"]'),
+    ).toHaveLength(2);
+    act(() => button("Close life history").click());
+    expect(button("Player 2 settings")).toBeTruthy();
+    expect(button("Close life history")).toBeTruthy();
+    act(() => button("Close life history").click());
+    expect(button("Player 1 settings")).toBeTruthy();
+    expect(mocks.file.write).toHaveBeenCalledOnce();
+  },
+);
+
+test("reset from one half closes the other player's history", () => {
+  render();
+  openHistory(2);
+  act(() => button("Player 1 settings").click());
+  act(() => button("Reset").click());
+  act(() => button("Reset both players").click());
+  expect(document.body.textContent).not.toContain("Life history");
+  expect(mocks.archives.size).toBe(0);
+  expect(button("Player 1 settings")).toBeTruthy();
+  expect(button("Player 2 settings")).toBeTruthy();
+});
+
+test("history shows the viewer first in the header, totals, changes and spoken labels", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Decrease bottom life");
+  tap("Increase top life");
+  const rows = () =>
+    Array.from(
+      document.querySelectorAll('[aria-label*="Player 1 at"]'),
+      (row) => row.getAttribute("aria-label"),
+    );
+  openHistory(1);
+  expect(document.body.textContent).toContain("ElapsedPlayer 1Player 2");
+  expect(rows()).toEqual([
+    "Start, Player 1 at 20, Player 2 at 20",
+    "00:00, Player 1 -1, Player 1 at 19, Player 2 at 20",
+    "00:00, Player 2 +1, Player 1 at 19, Player 2 at 21",
+  ]);
+  expect(
+    document.querySelector('[aria-label*="Player 2 +1"]')?.textContent,
+  ).toBe("00:001921+1");
+  tap("Close life history");
+  openHistory(2);
+  expect(document.body.textContent).toContain("ElapsedPlayer 2Player 1");
+  expect(rows()).toEqual([
+    "Start, Player 2 at 20, Player 1 at 20",
+    "00:00, Player 1 -1, Player 2 at 20, Player 1 at 19",
+    "00:00, Player 2 +1, Player 2 at 21, Player 1 at 19",
+  ]);
+  expect(
+    document.querySelector('[aria-label*="Player 2 +1"]')?.textContent,
+  ).toBe("00:0021+119");
+});
+
+test("opening history does not interrupt a pending correction", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Decrease top life");
+  openHistory(2);
+  tap("Close life history");
+  tap("Decrease top life");
+  tap("Decrease top life");
+  tap("Increase top life");
+  expect(savedGame().changes).toMatchObject([
+    { side: "top", delta: -2, directions: [-1, -1, -1, 1] },
+  ]);
+  expect(savedTotals()).toEqual({ top: 18, bottom: 20 });
+});
+
+test("previously saved reversals remain readable in the read-only log", () => {
+  mocks.file.exists = true;
+  mocks.file.textSync.mockReturnValue(
+    JSON.stringify({
+      current: {
+        opening: { top: 20, bottom: 20 },
+        startedAt: 0,
+        changes: [
+          { side: "top", delta: -2, taps: [1000, 1100] },
+          { side: "top", delta: 2, taps: [2000], undo: true },
+        ],
+      },
+      archives: [],
+    }),
+  );
+  render();
+  openHistory(2);
+  expect(
+    document.querySelector(
+      '[aria-label="00:02, Undo, Player 2 +2, Player 2 at 20, Player 1 at 20"]',
+    ),
+  ).toBeTruthy();
+  expect(
+    document.querySelector('[role="button"][aria-label^="Undo"]'),
+  ).toBeNull();
+});
+
+test("reset archives the ledger and either player can review it after a restart", () => {
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Increase bottom life");
+  tap("Player 1 settings");
+  tap("Reset");
+  tap("Reset both players");
+  expect(mocks.archives.size).toBe(1);
+  tap("Decrease top life");
+  act(() => root.render(null));
+  render();
+  tap("Player 2 settings");
+  tap("Life history");
+  expect(document.querySelector("nav")).toBeNull();
+  expect(document.body.textContent).toContain("Game 2 · Current");
+  tap("Previous game");
+  expect(document.body.textContent).toContain("Game 1 · Archived");
+  expect(
+    document.querySelector('[aria-label*="Player 2 at 20, Player 1 at 21"]'),
+  ).toBeTruthy();
+  tap("Back to current game");
+  expect(
+    document.querySelector('[aria-label*="Player 2 at 19, Player 1 at 20"]'),
+  ).toBeTruthy();
+  expect(savedTotals()).toEqual({ top: 19, bottom: 20 });
+});
+
+test("old local totals form the opening row without inventing earlier changes", () => {
+  mocks.file.exists = true;
+  mocks.file.textSync.mockReturnValue('{"top":-1,"bottom":30}');
+  render();
+  act(() => button("Increase top life").click());
+  expect(savedGame().opening).toEqual({ top: -1, bottom: 30 });
+  expect(savedGame().changes).toHaveLength(1);
+  expect(savedTotals()).toEqual({ top: 0, bottom: 30 });
+});
+
+test("a failed archive write keeps the game readable and retries on the next tap", () => {
+  const tap = (label: string) => act(() => button(label).click());
+  render();
+  tap("Decrease bottom life");
+  tap("Player 1 settings");
+  tap("Reset");
+  const write = vi.spyOn(mocks.archives, "set").mockImplementationOnce(() => {
+    throw new Error("Out of storage");
+  });
+  tap("Reset both players");
+  write.mockRestore();
+  expect(mocks.archives.size).toBe(0);
+  expect(document.body.textContent).toContain("Couldn’t save");
+  openHistory(1);
+  tap("Previous game");
+  expect(document.body.textContent).toContain("19");
+  tap("Close life history");
+  tap("Increase top life");
+  expect(mocks.archives.size).toBe(1);
+  expect(document.body.textContent).not.toContain("Couldn’t save");
+  expect(savedTotals()).toEqual({ top: 21, bottom: 20 });
+  act(() => root.render(null));
+  render();
+  openHistory(1);
+  tap("Previous game");
+  expect(document.body.textContent).toContain("19");
+});
+
+test("a truncated write preserves the last good score and archive index across restart", () => {
+  const tap = (label: string) => act(() => button(label).click());
+  render();
+  tap("Decrease bottom life");
+  tap("Player 1 settings");
+  tap("Reset");
+  tap("Reset both players");
+  tap("Increase top life");
+  mocks.backup.write.mockImplementationOnce(() => {
+    mocks.backup.textSync.mockReturnValue('{"current":');
+    throw new Error("interrupted");
+  });
+  tap("Increase top life");
+  expect(document.body.textContent).toContain("Couldn’t save");
+  // A second attempt must retry the damaged slot, never the good one.
+  mocks.backup.write.mockImplementationOnce(() => {
+    throw new Error("interrupted");
+  });
+  tap("Increase top life");
+  expect(mocks.file.write).toHaveBeenCalledTimes(2);
+  // Simulate process termination by remounting with the same files after a
+  // write that's reported as successful but truncated on disk.
+  tap("Increase top life");
+  mocks.backup.textSync.mockReturnValue('{"current":');
+  act(() => root.render(null));
+  render();
+  openHistory(2);
+  expect(document.body.textContent).toContain("Game 2 · Current");
+  expect(
+    document.querySelector('[aria-label*="Player 2 at 21, Player 1 at 20"]'),
+  ).toBeTruthy();
+  tap("Previous game");
+  expect(
+    document.querySelector('[aria-label*="Player 2 at 20, Player 1 at 19"]'),
+  ).toBeTruthy();
+});
+
+test("reset archives an imported score even before the first new tap", () => {
+  mocks.file.exists = true;
+  mocks.file.textSync.mockReturnValue('{"top":17,"bottom":13}');
+  render();
+  const tap = (label: string) => act(() => button(label).click());
+  tap("Player 1 settings");
+  tap("Reset");
+  tap("Reset both players");
+  openHistory(1);
+  tap("Previous game");
+  expect(
+    document.querySelector(
+      '[aria-label="Start, Player 1 at 13, Player 2 at 17"]',
+    ),
+  ).toBeTruthy();
+});
+
+test("a silently truncated archive stays pending until the file is verified", () => {
+  const tap = (label: string) => act(() => button(label).click());
+  render();
+  tap("Decrease bottom life");
+  tap("Player 1 settings");
+  tap("Reset");
+  const write = vi
+    .spyOn(mocks.archives, "set")
+    .mockImplementationOnce((name) =>
+      Map.prototype.set.call(mocks.archives, name, '{"opening":'),
+    );
+  tap("Reset both players");
+  write.mockRestore();
+  expect(document.body.textContent).toContain("Couldn’t save");
+  expect(mocks.backup.write).not.toHaveBeenCalled();
+  openHistory(1);
+  tap("Previous game");
+  expect(
+    document.querySelector('[aria-label*="Player 1 at 19, Player 2 at 20"]'),
+  ).toBeTruthy();
+  tap("Close life history");
+  tap("Increase top life");
+  expect(document.body.textContent).not.toContain("Couldn’t save");
+  act(() => root.render(null));
+  render();
+  openHistory(1);
+  tap("Previous game");
+  expect(
+    document.querySelector('[aria-label*="Player 1 at 19, Player 2 at 20"]'),
+  ).toBeTruthy();
 });

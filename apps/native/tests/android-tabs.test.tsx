@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { PlayerTabs } from "@/components/player-tabs.android";
 
+const trackerListeners = { tabPress: vi.fn(), blur: vi.fn() };
 const navigation = vi.hoisted(() => ({
   emit: vi.fn(),
   navigate: vi.fn(),
@@ -62,7 +63,11 @@ beforeEach(() => {
   navigation.eventOpen = false;
   navigation.emit.mockReturnValue({ defaultPrevented: false });
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() => root.render(<PlayerTabs hidden={false} />));
+  act(() =>
+    root.render(
+      <PlayerTabs hidden={false} trackerListeners={trackerListeners} />,
+    ),
+  );
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -85,14 +90,21 @@ test("the Android bar exposes the selected tab and hides for full-screen routes"
   expect(
     document.querySelector('[aria-label="Tournament"] [data-icon="swords"]'),
   ).toBeTruthy();
-  act(() => root.render(<PlayerTabs hidden />));
+  act(() =>
+    root.render(<PlayerTabs hidden trackerListeners={trackerListeners} />),
+  );
   expect(document.querySelector('[role="tablist"]')).toBeNull();
 });
 
 test("Tournament resumes the existing stack and reselecting it leaves the event open", () => {
   navigation.eventOpen = true;
   navigation.selected = 2;
-  const render = () => act(() => root.render(<PlayerTabs hidden={false} />));
+  const render = () =>
+    act(() =>
+      root.render(
+        <PlayerTabs hidden={false} trackerListeners={trackerListeners} />,
+      ),
+    );
   render();
   const tournament = document.querySelector<HTMLElement>(
     '[aria-label="Tournament"]',

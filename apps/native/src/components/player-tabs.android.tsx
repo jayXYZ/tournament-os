@@ -11,11 +11,13 @@ import {
   View,
 } from "react-native";
 import Animated, {
+  FadeInDown,
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
 
 import { palette } from "@/lib/palette";
+import type { PlayerTabsProps } from "@/lib/tracker-menu";
 import { tabGap, tabHeight } from "@/lib/tab-spacing";
 
 const hasBlur = Number(Platform.Version) >= 31;
@@ -26,18 +28,22 @@ const tabs = [
   { name: "(settings)", label: "Settings", icon: "settings" },
 ] as const;
 
-export function PlayerTabs({ hidden }: { hidden: boolean }) {
+export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
   // Each stack stays mounted. Sample only the active one and keep the
-  // floating bar outside both targets so it never blurs itself.
+  // floating bar outside the targets so it never blurs itself.
   const home = useRef<View>(null);
   const settings = useRef<View>(null);
-  const target = (name: string) => (name === "(settings)" ? settings : home);
+  const tracker = useRef<View>(null);
+  function target(name: string) {
+    if (name === "life-tracker") return tracker;
+    return name === "(settings)" ? settings : home;
+  }
   return (
     <Tabs
       backBehavior="history"
       screenOptions={{ headerShown: false }}
       screenLayout={({ children, route }) =>
-        !hasBlur || route.name === "life-tracker" ? (
+        !hasBlur ? (
           children
         ) : (
           <BlurTargetView ref={target(route.name)} style={styles.screen}>
@@ -55,7 +61,12 @@ export function PlayerTabs({ hidden }: { hidden: boolean }) {
       }
     >
       {tabs.map(({ name, label }) => (
-        <Tabs.Screen key={name} name={name} options={{ title: label }} />
+        <Tabs.Screen
+          key={name}
+          name={name}
+          listeners={name === "life-tracker" ? trackerListeners : undefined}
+          options={{ title: label }}
+        />
       ))}
     </Tabs>
   );
@@ -97,7 +108,12 @@ function GlassBar({
 
   if (typing) return null;
   return (
-    <View
+    <Animated.View
+      entering={
+        state.routes[index].name === "life-tracker"
+          ? FadeInDown.duration(180)
+          : undefined
+      }
       style={[
         styles.overlay,
         {
@@ -170,7 +186,7 @@ function GlassBar({
           );
         })}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

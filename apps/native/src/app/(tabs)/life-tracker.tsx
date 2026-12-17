@@ -1,8 +1,18 @@
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useState } from "react";
 import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  Animated,
+  BackHandler,
+  Easing,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -15,44 +25,86 @@ import {
 } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { LifeHistory } from "@/components/life-history";
 import { LifeTrackerSettings } from "@/components/life-tracker-settings";
 import { ActiveEventTimer, EventTimer } from "@/components/life-tracker-timer";
 import { RetryBoundary } from "@/components/player/controls";
-import { changeLife, useLifeTotals, type LifeTotals } from "@/lib/life-totals";
+import {
+  groupWindow,
+  ledger,
+  remainingWindow,
+  type LifeChange,
+  type LifeGame,
+  type Side,
+} from "@/lib/life-history";
+import { changeLife, useLifeTotals } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
+import { TrackerMenuContext } from "@/lib/tracker-menu";
 import { useNumeralFont } from "@/lib/typography";
 
 export default function LifeTrackerScreen() {
+  const { current, saved, resetCount } = useLifeTotals();
+  return <Tracker key={resetCount} current={current} saved={saved} />;
+}
+
+function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
   const code = useTabTournament();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
-  const { totals, saved, resetCount } = useLifeTotals();
-  const [settings, setSettings] = useState<keyof LifeTotals | null>(null);
-  if (!focused && settings) setSettings(null);
+  const totals = useMemo(() => ledger(current).at(-1)!.totals, [current]);
+  const [histories, setHistories] = useState<Side[]>([]);
+  if (!focused && histories.length) setHistories([]);
+  const { side: settings, select: setSettings } =
+    useContext(TrackerMenuContext);
 
+  // Android Back dismisses the most recently opened ledger first.
+  useEffect(() => {
+    if (Platform.OS !== "android" || settings || !histories.length) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      setHistories((open) => open.slice(0, -1));
+      return true;
+    });
+    return () => back.remove();
+  }, [settings, histories.length]);
+
+  function openHistory(side: Side) {
+    setSettings(null);
+    setHistories((open) => [...open, side]);
+  }
+
+  const covered = settings !== null;
   return (
     <GestureHandlerRootView style={styles.screen}>
       {focused && <KeepAwake />}
       <View
-        style={styles.screen}
-        accessibilityElementsHidden={settings !== null}
-        importantForAccessibility={settings ? "no-hide-descendants" : "auto"}
+        style={[styles.screen, covered && styles.inactive]}
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
       >
-        <LifePanel
-          key={`top-${resetCount}`}
-          side="top"
-          inset={insets.top}
-          total={totals.top}
-          onSettings={() => setSettings("top")}
-        />
-        <LifePanel
-          key={`bottom-${resetCount}`}
-          side="bottom"
-          inset={insets.bottom}
-          total={totals.bottom}
-          onSettings={() => setSettings("bottom")}
-        />
+        {(["top", "bottom"] as const).map((side) => (
+          <View key={side} style={[styles.half, styles[side]]}>
+            {histories.includes(side) ? (
+              <LifeHistory
+                side={side}
+                inset={insets[side]}
+                onClose={() =>
+                  setHistories((open) => open.filter((s) => s !== side))
+                }
+              />
+            ) : (
+              <LifePanel
+                side={side}
+                inset={insets[side]}
+                total={totals[side]}
+                change={current.changes.findLast(
+                  (entry) => entry.side === side,
+                )}
+                onSettings={() => setSettings(side)}
+              />
+            )}
+          </View>
+        ))}
         <View pointerEvents="box-none" style={styles.status}>
           {focused && (
             <RetryBoundary hideFallback key={code}>
@@ -70,6 +122,7 @@ export default function LifeTrackerScreen() {
         <LifeTrackerSettings
           side={settings}
           inset={insets[settings]}
+          onHistory={() => openHistory(settings)}
           onClose={() => setSettings(null)}
         />
       )}
@@ -82,51 +135,63 @@ function KeepAwake() {
   return null;
 }
 
+function FadingDelta({ change }: { change: LifeChange }) {
+  const [opacity] = useState(
+    () => new Animated.Value(remainingWindow(change) / groupWindow),
+  );
+  const [expired, setExpired] = useState<LifeChange | undefined>(() =>
+    remainingWindow(change) ? undefined : change,
+  );
+
+  useLayoutEffect(() => {
+    const remaining = remainingWindow(change);
+    if (!remaining) return;
+    opacity.setValue(remaining / groupWindow);
+    const fade = Animated.timing(opacity, {
+      toValue: 0,
+      duration: remaining,
+      easing: Easing.linear,
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    fade.start();
+    const timeout = setTimeout(() => setExpired(change), remaining);
+    return () => {
+      clearTimeout(timeout);
+      fade.stop();
+    };
+  }, [change, opacity]);
+
+  if (change === expired) return null;
+  return (
+    <Animated.View style={[styles.deltaPill, { opacity }]}>
+      <Text style={styles.delta} allowFontScaling={false}>
+        {change.delta > 0 ? "+" : ""}
+        {change.delta}
+      </Text>
+    </Animated.View>
+  );
+}
+
 function LifePanel({
   side,
   total,
+  change,
   inset,
   onSettings,
 }: {
-  side: keyof LifeTotals;
+  side: Side;
   total: number;
+  change?: LifeChange;
   inset: number;
   onSettings: () => void;
 }) {
   const numeral = useNumeralFont();
   const { width, height } = useWindowDimensions();
   const fontSize = Math.min(width * 0.4, height * 0.21);
-  const [baseline, setBaseline] = useState(total);
-  const delta = total - baseline;
-  useEffect(() => {
-    if (!delta) return;
-    const timeout = setTimeout(() => setBaseline(total), 2000);
-    return () => clearTimeout(timeout);
-  }, [total, delta]);
 
   return (
-    <View style={[styles.panel, styles[side]]}>
-      <View
-        style={[styles.readout, { marginBottom: inset }]}
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <Text
-          adjustsFontSizeToFit
-          allowFontScaling={false}
-          numberOfLines={1}
-          style={[styles.total, numeral, { fontSize }]}
-        >
-          {total}
-        </Text>
-        {delta !== 0 && (
-          <Text style={styles.delta} allowFontScaling={false}>
-            {delta > 0 ? "+" : ""}
-            {delta}
-          </Text>
-        )}
-      </View>
+    <View style={styles.panel}>
       {/* Either player can tap while the other still has a finger down. */}
       {([-1, 1] as const).map((amount) => (
         <RectButton
@@ -161,6 +226,22 @@ function LifePanel({
           </View>
         </RectButton>
       ))}
+      <View
+        style={[styles.readout, { marginBottom: inset }]}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Text
+          adjustsFontSizeToFit
+          allowFontScaling={false}
+          numberOfLines={1}
+          style={[styles.total, numeral, { fontSize }]}
+        >
+          {total}
+        </Text>
+        {change && change.delta !== 0 && <FadingDelta change={change} />}
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
@@ -182,6 +263,8 @@ function LifePanel({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.background },
+  inactive: { pointerEvents: "none" },
+  half: { flex: 1, overflow: "hidden" },
   panel: { flex: 1, flexDirection: "row" },
   top: {
     backgroundColor: palette.lifeTopBackground,
@@ -200,11 +283,23 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     includeFontPadding: false,
   },
-  delta: {
+  deltaPill: {
     position: "absolute",
-    bottom: "6%",
-    fontSize: 26,
-    fontWeight: "600",
+    top: 22,
+    minWidth: 68,
+    minHeight: 42,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    backgroundColor: "rgba(0,0,0,0.56)",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: palette.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  delta: {
+    fontSize: 24,
+    fontWeight: "700",
+    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
     color: palette.foreground,
   },

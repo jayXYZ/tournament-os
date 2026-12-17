@@ -1,8 +1,9 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import swords from "../../assets/images/tabIcons/swords.png";
 import { palette } from "@/lib/palette";
+import type { PlayerTabsProps } from "@/lib/tracker-menu";
 
-export function PlayerTabs({ hidden }: { hidden: boolean }) {
+export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
   return (
     <NativeTabs
       hidden={hidden}
@@ -20,6 +21,8 @@ export function PlayerTabs({ hidden }: { hidden: boolean }) {
       <NativeTabs.Trigger
         name="life-tracker"
         accessibilityLabel="Life tracker"
+        listeners={trackerListeners}
+        disableScrollToTop
         disableAutomaticContentInsets
       >
         <NativeTabs.Trigger.Icon

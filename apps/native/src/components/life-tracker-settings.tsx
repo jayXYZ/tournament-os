@@ -1,9 +1,10 @@
 import type { NavigationProp } from "expo-router/react-navigation";
 import { useNavigation, useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Modal,
+  BackHandler,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,15 +12,19 @@ import {
   View,
 } from "react-native";
 
-import { resetLife, startingLife, type LifeTotals } from "@/lib/life-totals";
+import { startingLife, type Side } from "@/lib/life-history";
+import { resetLife } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
+import { tabClearance } from "@/lib/tab-spacing";
 
 export function LifeTrackerSettings({
   side,
   inset,
   onClose,
+  onHistory,
 }: {
-  side: keyof LifeTotals;
+  side: Side;
+  onHistory: () => void;
   inset: number;
   onClose: () => void;
 }) {
@@ -28,6 +33,15 @@ export function LifeTrackerSettings({
   const [confirming, setConfirming] = useState(false);
 
   const player = side === "top" ? "Player 2" : "Player 1";
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => back.remove();
+  }, [onClose]);
 
   function confirmReset() {
     resetLife();
@@ -40,93 +54,90 @@ export function LifeTrackerSettings({
     else navigation.reset({ index: 0, routes: [{ name: "(home)" }] });
   }
 
-  // A native alert would always face Player 1. Keep the entire interaction,
-  // including the reset confirmation, in the opening player's orientation.
+  // Stay inside the tab screen so the platform bar remains interactive.
+  // Only Player 1 shares an edge with the bar. Player 2 faces the other end.
+  const menuInset = side === "bottom" ? inset + tabClearance : inset;
   return (
-    <Modal
-      transparent
-      statusBarTranslucent
-      navigationBarTranslucent
-      animationType="fade"
-      onRequestClose={onClose}
+    <View
+      style={[styles.overlay, side === "top" && styles.rotated]}
+      onAccessibilityEscape={onClose}
     >
-      <View
-        style={[styles.overlay, side === "top" && styles.rotated]}
-        onAccessibilityEscape={onClose}
-      >
-        <Pressable
-          accessible={false}
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-        />
-        <View
-          pointerEvents="box-none"
-          style={[styles.anchor, { bottom: inset + 12 }]}
-        >
-          <View style={styles.menu} accessibilityViewIsModal>
-            <ScrollView bounces={false}>
-              <View style={styles.header}>
-                <Text accessibilityRole="header" style={styles.title}>
-                  {confirming ? "Reset life totals?" : player}
+      <Pressable
+        testID="tracker-menu-backdrop"
+        accessible={false}
+        style={StyleSheet.absoluteFill}
+        onPress={onClose}
+      />
+      <View style={[styles.anchor, { bottom: menuInset + 12 }]}>
+        <View style={styles.menu}>
+          <ScrollView bounces={false}>
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {confirming ? "Reset life totals?" : player}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close settings"
+                style={({ pressed }) => [
+                  styles.close,
+                  pressed && styles.pressed,
+                ]}
+                onPress={onClose}
+              >
+                <SymbolView
+                  name={{ ios: "xmark", android: "close" }}
+                  size={17}
+                  tintColor={palette.mutedForeground}
+                  fallback={<Text style={styles.label}>×</Text>}
+                />
+              </Pressable>
+            </View>
+            {confirming ? (
+              <>
+                <Text style={styles.description}>
+                  Both players will start at {startingLife} life. Games with
+                  life changes are saved in life history.
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close settings"
-                  style={({ pressed }) => [
-                    styles.close,
-                    pressed && styles.pressed,
-                  ]}
-                  onPress={onClose}
-                >
-                  <SymbolView
-                    name={{ ios: "xmark", android: "close" }}
-                    size={17}
-                    tintColor={palette.mutedForeground}
-                    fallback={<Text style={styles.label}>×</Text>}
-                  />
-                </Pressable>
-              </View>
-              {confirming ? (
-                <>
-                  <Text style={styles.description}>
-                    Both players will start at {startingLife} life.
-                  </Text>
-                  <MenuAction
-                    label="Cancel"
-                    onPress={() => setConfirming(false)}
-                  />
-                  <MenuAction
-                    label="Reset both players"
-                    danger
-                    onPress={confirmReset}
-                  />
-                </>
-              ) : (
-                <>
-                  <MenuAction
-                    label="Return to app"
-                    icon={{
-                      ios: "arrow.uturn.backward",
-                      android: "arrow_back",
-                    }}
-                    onPress={returnToApp}
-                  />
-                  <MenuAction
-                    label="Reset"
-                    icon={{
-                      ios: "arrow.counterclockwise",
-                      android: "restart_alt",
-                    }}
-                    danger
-                    onPress={() => setConfirming(true)}
-                  />
-                </>
-              )}
-            </ScrollView>
-          </View>
+                <MenuAction
+                  label="Cancel"
+                  onPress={() => setConfirming(false)}
+                />
+                <MenuAction
+                  label="Reset both players"
+                  danger
+                  onPress={confirmReset}
+                />
+              </>
+            ) : (
+              <>
+                <MenuAction
+                  label="Return to app"
+                  icon={{
+                    ios: "arrow.uturn.backward",
+                    android: "arrow_back",
+                  }}
+                  onPress={returnToApp}
+                />
+                <MenuAction
+                  label="Life history"
+                  icon={{ ios: "clock.arrow.circlepath", android: "history" }}
+                  onPress={onHistory}
+                />
+                <MenuAction
+                  label="Reset"
+                  icon={{
+                    ios: "arrow.counterclockwise",
+                    android: "restart_alt",
+                  }}
+                  danger
+                  onPress={() => setConfirming(true)}
+                />
+              </>
+            )}
+          </ScrollView>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
@@ -156,9 +167,10 @@ function MenuAction({
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)" },
+  overlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.35)" },
   rotated: { transform: [{ rotate: "180deg" }] },
   anchor: {
+    pointerEvents: "box-none",
     position: "absolute",
     top: "50%",
     left: 12,
