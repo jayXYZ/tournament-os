@@ -1,3 +1,4 @@
+import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
 import {
   computeOrderBreakdown,
@@ -254,11 +255,11 @@ export async function refundsReturningForOrder(
   );
 }
 
-// Whether the registration's entry is still paid for: an order in "paid"
+// The purchase that can restore a registration: an order in "paid"
 // status with no refund queued or settled against its charge. restoreEntry
 // routes on this — a cancelled row whose money left (or is leaving) must go
 // back through payment rather than retake a seat.
-export async function registrationHoldsPaidOrder(
+export async function restorablePaidOrder(
   ctx: QueryCtx,
   registrationId: AnyEntryRegistrationId,
 ) {
@@ -268,10 +269,10 @@ export async function registrationHoldsPaidOrder(
       continue;
     }
     if ((await refundsReturningForOrder(ctx, order._id)).length === 0) {
-      return true;
+      return order;
     }
   }
-  return false;
+  return null;
 }
 
 // Whether a player cancellation still earns the automatic refund
@@ -317,6 +318,66 @@ export async function hasPriorPlayerCancelFullRefund(
       refund.kind === "full" &&
       refund.status !== "failed",
   );
+}
+
+export const cancellationOutcome = v.union(
+  v.literal("full_refund"),
+  v.literal("entry_only_refund"),
+  v.literal("no_refund"),
+);
+export const expectedCancellation = v.optional(
+  v.object({
+    orderId: v.id("paymentOrders"),
+    outcome: cancellationOutcome,
+  }),
+);
+
+// Paid and free admissions reuse the same registration. A prior charge
+// may still be paid, even when the current admission cost nothing.
+export async function seatOrder(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+) {
+  if (!registration.seatOrderId) return null;
+  const order = await ctx.db.get(registration.seatOrderId);
+  if (!order || order.registrationId !== registration._id)
+    throw new Error("Seat order and registration disagree");
+  return order;
+}
+
+// The query's clock is advisory. Re-evaluate against the transaction clock
+// used for settlement, before changing the seat, counts or audit trail.
+// Omitting a quote asserts that there is no paid order (including when
+// checkout finishes while a player is withdrawing a pending application).
+export async function requireCancellationQuote(
+  ctx: MutationCtx,
+  owner: PaidEventRef,
+  registration: AnyEntryRegistration,
+  expected: Infer<typeof expectedCancellation>,
+) {
+  const order = await seatOrder(ctx, registration);
+  const outcome =
+    order &&
+    (await paidEntryCancelOutcome(
+      ctx,
+      owner,
+      order,
+      registration.participantId,
+      Date.now(),
+    ));
+  // Return the authoritative terms only for the exact purchase the
+  // player reviewed. A skewed clock could otherwise repeat the stale
+  // quote on every retry. A changed purchase needs a fresh subscription.
+  if (order && outcome && expected?.orderId === order._id) {
+    if (expected.outcome !== outcome)
+      throw new ConvexError({ kind: "CancellationChanged", outcome });
+    return;
+  }
+  if (outcome || expected) {
+    throw userError(
+      "Payment or refund terms changed. Please review the updated cancellation before trying again.",
+    );
+  }
 }
 
 // What cancelling the entry right now would do to its paid order — the same

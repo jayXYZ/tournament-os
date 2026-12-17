@@ -54,7 +54,12 @@ had one; second byes exist only once every player in the field has had one.
 **Rematch Avoidance**:
 No two players are paired against each other twice across all of a
 tournament's Swiss rounds, in any phase; unavoidable rematches are minimized,
-never a pairing failure. Pod-play phases (draft pods, not Swiss) are exempt.
+never a pairing failure. After assigning any Bye, automatic pairing maximizes
+the number of fresh opponents before considering score proximity. It tries
+opponents in bracket order and repairs pairings from the lower tables first.
+It then brings opponents closer in that order where a two-table swap
+preserves the minimum and keeps both pairings free of repeats.
+Pod-play phases (draft pods, not Swiss) are exempt.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
@@ -129,6 +134,14 @@ the previous round after a Rewind reopens it (including re-drawing a cut by
 rewinding the next phase's first round). Mistakes buried under completed
 rounds stand, cut fields are never recomputed after the fact, and a completed
 tournament is final.
+
+**Advancing play**:
+Staff hold the progress button for the displayed action. A change of event,
+phase, round or action cancels the hold. This includes switching automatic
+publication on or off during generation. If another organizer advances play
+before the command arrives, review the new step and hold again. Rewinding a
+round or resetting its timer invalidates the earlier confirmation even when
+the same action becomes available again.
 
 **Round Timer**:
 A shared informational clock for a round. Staff can generate pairings,

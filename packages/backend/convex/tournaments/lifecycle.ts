@@ -468,6 +468,7 @@ export const updatePairingsAutoPublish = mutation({
     }
     await ctx.db.patch(tournament._id, {
       autoPublishPairings: args.autoPublishPairings,
+      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       updatedAt: Date.now(),
     });
     return tournament._id;
@@ -525,7 +526,11 @@ export const updateTournamentPhases = mutation({
       args.phases,
       now,
     );
-    await ctx.db.patch(args.tournamentId, { updatedAt: now });
+    // A phase can change format or round count without changing its id.
+    await ctx.db.patch(args.tournamentId, {
+      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+      updatedAt: now,
+    });
     return orderedPhaseIds;
   },
 });

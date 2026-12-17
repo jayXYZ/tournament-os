@@ -10,8 +10,10 @@ import { currentUserOrNull } from "../model/access";
 import { badgeForUser } from "../model/conventions";
 import type { AnyEntryRegistration, PaidEventRef } from "../model/payments";
 import {
+  cancellationOutcome,
   hasPriorPlayerCancelFullRefund,
   latestOrderForRegistration,
+  seatOrder,
   paidEntryCancelOutcome,
 } from "../model/payments";
 import { registrationForUser } from "../model/registrations";
@@ -36,12 +38,8 @@ const entryOrder = v.union(
     status: paymentOrderStatusValidator,
     purpose: paymentOrderPurposeValidator,
     amountBreakdown: priceBreakdown,
-    cancelOutcome: v.union(
-      v.literal("full_refund"),
-      v.literal("entry_only_refund"),
-      v.literal("no_refund"),
-      v.null(),
-    ),
+    orderId: v.id("paymentOrders"),
+    cancelOutcome: v.union(cancellationOutcome, v.null()),
   }),
 );
 const refundFlag = v.object({ repeatDropFeesKept: v.boolean() });
@@ -64,7 +62,7 @@ export const getFeePreview = query({
   },
 });
 
-// The registration's newest order shaped for the payment panels, with the
+// The seat purchase or latest checkout attempt for the payment panels, with the
 // server-computed consequence of cancelling right now (the same rules
 // settleOrdersOnEntryExit applies — paidEntryCancelOutcome), so the cancel
 // button's warning can never drift from what confirming it does. Shared by
@@ -78,21 +76,30 @@ async function entryOrderView(
   registration: AnyEntryRegistration,
   now: number,
 ) {
-  const order = await latestOrderForRegistration(ctx, registration._id);
+  const order =
+    registration.entryStatus === "confirmed"
+      ? await seatOrder(ctx, registration)
+      : await latestOrderForRegistration(ctx, registration._id);
   if (!order) {
     return null;
   }
   return {
+    orderId: order._id,
     status: order.status,
     purpose: order.purpose,
     amountBreakdown: project(priceBreakdown, order.amountBreakdown),
-    cancelOutcome: await paidEntryCancelOutcome(
-      ctx,
-      owner,
-      order,
-      registration.participantId,
-      now,
-    ),
+    // The latest checkout may belong to an earlier admission. Only the
+    // current seat purchase can be part of a cancellation confirmation.
+    cancelOutcome:
+      registration.seatOrderId === order._id
+        ? await paidEntryCancelOutcome(
+            ctx,
+            owner,
+            order,
+            registration.participantId,
+            now,
+          )
+        : null,
   };
 }
 

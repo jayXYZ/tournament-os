@@ -11,7 +11,7 @@ import {
   overtimeCreditAt,
 } from "@paper-pairings/shared/timer-utils";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   auditMatchPlayerRef,
@@ -50,8 +50,13 @@ async function writeTimer(
   roundTimer: Doc<"tournaments">["roundTimer"],
   now: number,
 ) {
-  // Patching undefined removes the field (clearTimer).
-  await ctx.db.patch(tournament._id, { roundTimer, updatedAt: now });
+  // Patching undefined removes the field (clearTimer). Even an adjustment
+  // invalidates a pending reset or round completion that would erase it.
+  await ctx.db.patch(tournament._id, {
+    roundTimer,
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: now,
+  });
   const roundId = (roundTimer ?? tournament.roundTimer)!.roundId;
   await recordFact(ctx, tournament._id, {
     kind: "timer_changed",
@@ -89,6 +94,7 @@ export async function setRoundDuration(
   }
   await ctx.db.patch(tournament._id, {
     roundDurationMs: durationMs,
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
   await logAuditEvent(ctx, {
@@ -108,15 +114,27 @@ export async function setRoundDuration(
   return tournament._id;
 }
 
+type ReviewedTimer = { roundId: Id<"tournamentRounds">; revision: number };
+
 // Starting overwrites any existing timer (restart semantics); the UI gates
 // restarting a live timer behind a hold-to-confirm control.
 export async function startTimer(
   ctx: MutationCtx,
   access: TournamentAccess,
-  args: { durationMs?: number },
+  args: { durationMs?: number; expectedTimer?: ReviewedTimer },
 ) {
   const { tournament } = access;
   const round = await requirePublishedCurrentRound(ctx, tournament);
+  if (
+    args.expectedTimer &&
+    (round._id !== args.expectedTimer.roundId ||
+      tournament.roundTimer ||
+      args.expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+  ) {
+    throw userError(
+      "The round or timer changed. Review the timer before starting it.",
+    );
+  }
   const durationMs = validDurationMs(
     args.durationMs ?? tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS,
   );
@@ -240,8 +258,19 @@ export async function adjustTimer(
   return tournament._id;
 }
 
-export async function clearTimer(ctx: MutationCtx, access: TournamentAccess) {
+export async function clearTimer(
+  ctx: MutationCtx,
+  access: TournamentAccess,
+  expectedTimer?: ReviewedTimer,
+) {
   const { tournament } = access;
+  if (
+    expectedTimer &&
+    (expectedTimer.roundId !== tournament.roundTimer?.roundId ||
+      expectedTimer.revision !== (tournament.progressionRevision ?? 0))
+  ) {
+    throw userError("The timer changed. Review the timer before resetting it.");
+  }
   // Idempotent: clearing an absent timer is a no-op, not an error, and
   // appends nothing.
   if (tournament.roundTimer) {

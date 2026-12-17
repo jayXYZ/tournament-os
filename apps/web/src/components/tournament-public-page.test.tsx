@@ -2,6 +2,7 @@
 
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { FunctionReference } from 'convex/server'
@@ -154,6 +155,7 @@ type Row = Pick<
   'entryStatus' | 'participationStatus' | 'awaitingReview'
 >
 type Order = {
+  orderId: string
   status: string
   purpose: 'registration' | 'post_approval'
   cancelOutcome: 'full_refund' | 'entry_only_refund' | 'no_refund' | null
@@ -242,7 +244,12 @@ const order = (
   orderStatus: string,
   purpose: Order['purpose'],
   cancelOutcome: Order['cancelOutcome'] = null,
-): Order => ({ status: orderStatus, purpose, cancelOutcome })
+): Order => ({
+  orderId: 'order-1',
+  status: orderStatus,
+  purpose,
+  cancelOutcome,
+})
 
 // The convention summary and the server's badge-gate verdict, as
 // getPublicTournament ships them (model/conventions.ts childEventBadgeGate
@@ -481,7 +488,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   [
     'active on a paid event while the order loads',
     { paid: true, registration: confirmed('active'), order: undefined },
-    [registered, cancel],
+    [registered, 'button(disabled): Checking refund terms'],
   ],
   [
     'active on a comped paid event (no order)',
@@ -1199,6 +1206,74 @@ describe('RegistrationPanel actions', () => {
       inviteCode,
     })
     expect(assign).toHaveBeenCalledWith('https://checkout.stripe.test/session')
+  })
+
+  test('paid cancellation waits for the quote and confirms the displayed order and outcome', async () => {
+    render({ paid: true, registration: confirmed('active'), order: undefined })
+    expect(button('Checking refund terms').disabled).toBe(true)
+    render({
+      paid: true,
+      registration: confirmed('active'),
+      order: order('paid', 'registration', 'full_refund'),
+    })
+    const prior = button('Cancel registration')
+    render({
+      paid: true,
+      registration: confirmed('active'),
+      order: order('paid', 'registration', 'no_refund'),
+    })
+    expect(prior.isConnected).toBe(false)
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+    try {
+      await click('Cancel registration')
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringContaining('will not refund'),
+      )
+      expect(state.cancelMyRegistration).not.toHaveBeenCalled()
+      await click('Cancel registration')
+      expect(state.cancelMyRegistration).toHaveBeenCalledWith({
+        tournamentId,
+        expectedCancellation: { orderId: 'order-1', outcome: 'no_refund' },
+      })
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+
+  test('a slow clock cannot trap a player in a stale refund quote', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      state.cancelMyRegistration
+        .mockRejectedValueOnce(
+          new ConvexError({
+            kind: 'CancellationChanged',
+            outcome: 'no_refund',
+          }),
+        )
+        .mockResolvedValueOnce(null)
+      render({
+        paid: true,
+        registration: confirmed('active'),
+        order: order('paid', 'registration', 'full_refund'),
+      })
+      await click('Cancel registration')
+      expect(state.cancelMyRegistration).toHaveBeenCalledTimes(1)
+      expect(state.toast.success).not.toHaveBeenCalled()
+      expect(panel()).toContain(noRefundNote)
+      await click('Cancel registration')
+      expect(confirm).toHaveBeenLastCalledWith(
+        expect.stringContaining('will not refund'),
+      )
+      expect(state.cancelMyRegistration).toHaveBeenLastCalledWith({
+        tournamentId,
+        expectedCancellation: { orderId: 'order-1', outcome: 'no_refund' },
+      })
+    } finally {
+      confirm.mockRestore()
+    }
   })
 
   test('cancelling a seat calls cancelMyRegistration', async () => {

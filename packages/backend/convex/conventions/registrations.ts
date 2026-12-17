@@ -20,7 +20,11 @@ import {
 } from "../model/conventions";
 import { userError } from "../model/errors";
 import { ORGANIZER_LIST_PAGE_SIZE, clampPageSize } from "../model/pagination";
-import { latestOrderForRegistration } from "../model/payments";
+import {
+  expectedCancellation,
+  requireCancellationQuote,
+  latestOrderForRegistration,
+} from "../model/payments";
 import { registrationOrganizerLabel } from "../model/registrations";
 import {
   isPaidTicketType,
@@ -137,7 +141,7 @@ export const registerSelfForConvention = mutation({
 });
 
 export const cancelMyBadge = mutation({
-  args: { conventionId: v.id("conventions") },
+  args: { conventionId: v.id("conventions"), expectedCancellation },
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
@@ -147,6 +151,12 @@ export const cancelMyBadge = mutation({
     if (!badge) {
       throw userError("No active convention registration found");
     }
+    await requireCancellationQuote(
+      ctx,
+      { kind: "convention", event: convention },
+      badge,
+      args.expectedCancellation,
+    );
     await cancelBadge(ctx, { convention, badge, actor: user });
     return badge._id;
   },

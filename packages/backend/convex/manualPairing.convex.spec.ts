@@ -48,6 +48,10 @@ test("breaking a pairing frees its players and blocks publish until re-paired", 
   const t = createConvexTest();
   const { organizer, tournamentId, roundId } = await seedUnpublishedRoundOne(t);
 
+  const reviewed = await organizer.query(
+    api.tournaments.rounds.getPairingsBoard,
+    { tournamentId },
+  );
   const before = await pairings(organizer, roundId);
   expect(before).toHaveLength(2);
   const broken = before[0];
@@ -104,8 +108,16 @@ test("breaking a pairing frees its players and blocks publish until re-paired", 
     reason: null,
     roundId,
   });
-  await organizer.mutation(api.tournaments.rounds.publishPairings, {
-    roundId,
+  // Both snapshots offer publication, but the reviewed tables changed.
+  await expect(
+    organizer.mutation(api.tournaments.rounds.advance, {
+      tournamentId,
+      expectedTarget: reviewed.advanceTarget,
+    }),
+  ).rejects.toThrow("tournament changed");
+  await organizer.mutation(api.tournaments.rounds.advance, {
+    tournamentId,
+    expectedTarget: readyBoard.advanceTarget,
   });
 
   // Both edits are on the audit trail.

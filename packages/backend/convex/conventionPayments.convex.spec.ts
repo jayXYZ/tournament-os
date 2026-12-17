@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  cancelBadgeAsPlayer,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -335,9 +336,7 @@ async function repeatBadgeCancellation() {
   await buyBadge(t, conventionId, ticketTypeId, 1, "first");
   const player = t.withIdentity(playerIdentity(1));
 
-  await player.mutation(api.conventions.registrations.cancelMyBadge, {
-    conventionId,
-  });
+  await cancelBadgeAsPlayer(player, conventionId);
   await drainScheduler(t);
   const firstOrder = await latestBadgeOrder(t, conventionId, 1);
   expect(firstOrder.status).toBe("refunded");
@@ -356,9 +355,7 @@ async function repeatBadgeCancellation() {
     await latestBadgeOrder(t, conventionId, 1),
     "second",
   );
-  await player.mutation(api.conventions.registrations.cancelMyBadge, {
-    conventionId,
-  });
+  await cancelBadgeAsPlayer(player, conventionId);
   await drainScheduler(t);
   const secondOrder = await latestBadgeOrder(t, conventionId, 1);
   expect(secondOrder.status).toBe("partially_refunded");
@@ -420,9 +417,7 @@ test("the badge refund default anchors to the convention start: the panel promis
       now: Date.now(),
     }))!.cancelOutcome,
   ).toBe("no_refund");
-  await player.mutation(api.conventions.registrations.cancelMyBadge, {
-    conventionId,
-  });
+  await cancelBadgeAsPlayer(player, conventionId);
   await drainScheduler(t);
   expect(gatewayState.refunds).toHaveLength(0);
   expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("paid");
@@ -954,11 +949,10 @@ test.each([
       // Two absorbed processing fees cover the entire remaining badge.
       for (const n of [2, 3]) {
         await buyBadge(t, conventionId, ticketTypeId, n, `prior_${n}`);
-        await t
-          .withIdentity(playerIdentity(n))
-          .mutation(api.conventions.registrations.cancelMyBadge, {
-            conventionId,
-          });
+        await cancelBadgeAsPlayer(
+          t.withIdentity(playerIdentity(n)),
+          conventionId,
+        );
       }
       await drainScheduler(t);
     }
@@ -968,9 +962,7 @@ test.each([
       gatewayState.refusedCharge = "ch_badge";
     }
     const order = await buyBadge(t, conventionId, ticketTypeId, 1, "badge");
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
+    await cancelBadgeAsPlayer(t.withIdentity(playerIdentity(1)), conventionId);
     const refund = await t.run((ctx) =>
       ctx.db
         .query("paymentRefunds")
@@ -1076,9 +1068,7 @@ test("direct deletion of a live convention preserves a failed stray refund until
     organizationId,
   );
   const order = await buyBadge(t, conventionId, ticketTypeId, 1, "original");
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.conventions.registrations.cancelMyBadge, { conventionId });
+  await cancelBadgeAsPlayer(t.withIdentity(playerIdentity(1)), conventionId);
   await drainScheduler(t);
   expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("refunded");
 
@@ -1154,9 +1144,7 @@ test("a full refund on another attempt clears the failed primary refund obligati
     });
   await checkout();
   const order = await latestBadgeOrder(t, conventionId, 1);
-  await player.mutation(api.conventions.registrations.cancelMyBadge, {
-    conventionId,
-  });
+  await cancelBadgeAsPlayer(player, conventionId);
   await completePayment(t, order, "late");
   const refund = await t.run((ctx) =>
     ctx.db
@@ -1255,3 +1243,120 @@ test("a late charge during deletion cannot turn completed convention fees into a
     confirmationName: "Test Org",
   });
 });
+
+test.each([0, 1])(
+  "at deadline + %i ms a delayed badge cancellation cannot forfeit the quoted refund",
+  async (offset) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const { conventionId, ticketTypeId } = await seedPaidConvention(
+      t,
+      organizationId,
+    );
+    await buyBadge(t, conventionId, ticketTypeId, 1, "late");
+    const player = t.withIdentity(playerIdentity(1));
+    vi.setSystemTime(START - 1000);
+    const quote = await player.query(api.payments.queries.getMyBadgeOrder, {
+      conventionId,
+      now: Math.ceil(Date.now() / 60000) * 60000,
+    });
+    expect(quote?.cancelOutcome).toBe("full_refund");
+    vi.setSystemTime(START + offset);
+    await expect(
+      player.mutation(api.conventions.registrations.cancelMyBadge, {
+        conventionId,
+      }),
+    ).rejects.toThrow("review");
+    const expectedCancellation = {
+      orderId: quote!.orderId,
+      outcome: "full_refund" as const,
+    };
+    const cancel = () =>
+      player.mutation(api.conventions.registrations.cancelMyBadge, {
+        conventionId,
+        expectedCancellation,
+      });
+    if (offset === 0) {
+      await cancel();
+      await expect(cancel()).rejects.toThrow();
+      await drainScheduler(t);
+      expect(gatewayState.refunds).toHaveLength(1);
+      return;
+    }
+    await expect(cancel()).rejects.toMatchObject({
+      data: { kind: "CancellationChanged", outcome: "no_refund" },
+    });
+    expect(
+      (
+        await player.query(api.conventions.registrations.getMyBadge, {
+          conventionId,
+        })
+      )?.entryStatus,
+    ).toBe("confirmed");
+    await player.mutation(api.conventions.registrations.cancelMyBadge, {
+      conventionId,
+      expectedCancellation: { ...expectedCancellation, outcome: "no_refund" },
+    });
+    expect(
+      (
+        await player.query(api.conventions.registrations.getMyBadge, {
+          conventionId,
+        })
+      )?.entryStatus,
+    ).toBe("cancelled");
+    await drainScheduler(t);
+    expect(gatewayState.refunds).toHaveLength(0);
+  },
+);
+
+test.each(["paid", "free"])(
+  "a replacement %s pass never refunds a previous purchase after the deadline moves",
+  async (replacement) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const { conventionId, ticketTypeId } = await seedPaidConvention(
+      t,
+      organizationId,
+    );
+    const owner = t.withIdentity(organizerIdentity);
+    const player = t.withIdentity(playerIdentity(1));
+    const update = (refundDeadline: number | null) =>
+      owner.mutation(api.conventions.lifecycle.updateConventionSetup, {
+        conventionId,
+        refundDeadline,
+      });
+    await update(Date.now() - 1000);
+    const first = await buyBadge(t, conventionId, ticketTypeId, 1, "old");
+    await cancelBadgeAsPlayer(player, conventionId);
+    if (replacement === "paid") {
+      await player.action(api.payments.checkout.createBadgeCheckout, {
+        conventionId,
+        ticketTypeId,
+      });
+      await completePayment(
+        t,
+        await latestBadgeOrder(t, conventionId, 1),
+        "new",
+      );
+    } else {
+      const freeId = await owner.mutation(
+        api.conventions.ticketTypes.createTicketType,
+        { conventionId, name: "Free pass", priceCents: 0 },
+      );
+      await player.mutation(
+        api.conventions.registrations.registerSelfForConvention,
+        { conventionId, ticketTypeId: freeId },
+      );
+    }
+    await update(null);
+    const quote = await player.query(api.payments.queries.getMyBadgeOrder, {
+      conventionId,
+      now: Date.now(),
+    });
+    if (replacement === "free") expect(quote).toBeNull();
+    await cancelBadgeAsPlayer(player, conventionId);
+    await drainScheduler(t);
+    expect((await t.run((ctx) => ctx.db.get(first._id)))?.status).toBe("paid");
+    expect(gatewayState.refunds).toHaveLength(replacement === "paid" ? 1 : 0);
+  },
+);

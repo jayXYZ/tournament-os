@@ -419,3 +419,39 @@ export async function reviewAndDrop(
     expectedDropToken: review.dropToken,
   });
 }
+
+// Exercise the same quote → confirmation protocol as the payment panels.
+export async function cancelRegistrationAsPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  tournamentId: Id<"tournaments">,
+) {
+  const order = await player.query(api.payments.queries.getMyEntryOrder, {
+    tournamentId,
+    now: Date.now(),
+  });
+  return await player.mutation(
+    api.tournaments.registrations.cancelMyRegistration,
+    {
+      tournamentId,
+      expectedCancellation: order?.cancelOutcome
+        ? { orderId: order.orderId, outcome: order.cancelOutcome }
+        : undefined,
+    },
+  );
+}
+
+export async function cancelBadgeAsPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  conventionId: Id<"conventions">,
+) {
+  const order = await player.query(api.payments.queries.getMyBadgeOrder, {
+    conventionId,
+    now: Date.now(),
+  });
+  return await player.mutation(api.conventions.registrations.cancelMyBadge, {
+    conventionId,
+    expectedCancellation: order?.cancelOutcome
+      ? { orderId: order.orderId, outcome: order.cancelOutcome }
+      : undefined,
+  });
+}

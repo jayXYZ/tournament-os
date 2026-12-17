@@ -382,6 +382,18 @@ describe('advanceAction', () => {
     },
   )
 
+  test.each(['startTournament', 'generateNextRound'] as const)(
+    '%s shows when generation will also publish',
+    (kind) => {
+      const current = board(step(kind, true), phases)
+      current.tournament.autoPublishPairings = true
+      expect(advanceAction(current, 'compact')).toMatchObject({
+        label: 'Hold to generate and publish pairings',
+        successLabel: 'Pairings published',
+      })
+    },
+  )
+
   test('a blocked step keeps its verb expanded, where the band shows the hint', () => {
     const blocked = step('generateNextRound', false)
     expect(advanceAction(board(blocked, phases), 'expanded')).toMatchObject({

@@ -33,7 +33,11 @@ import {
 } from "../model/lateEntry";
 import { registrationsConcededByDrop } from "../model/matchResults";
 import { ORGANIZER_LIST_PAGE_SIZE, requirePageSize } from "../model/pagination";
-import { isPaidEvent } from "../model/payments";
+import {
+  expectedCancellation,
+  requireCancellationQuote,
+  isPaidEvent,
+} from "../model/payments";
 import {
   activeRegistrations,
   entryReviewActions,
@@ -326,7 +330,7 @@ export const continueAsGuest = mutation({
 });
 
 export const cancelMyRegistration = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), expectedCancellation },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
@@ -340,6 +344,12 @@ export const cancelMyRegistration = mutation({
     if (!registration) {
       throw userError("Active registration not found");
     }
+    await requireCancellationQuote(
+      ctx,
+      { kind: "tournament", event: tournament },
+      registration,
+      args.expectedCancellation,
+    );
     await cancelEntry(ctx, {
       tournament,
       registration,

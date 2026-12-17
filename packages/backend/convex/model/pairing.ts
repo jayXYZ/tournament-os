@@ -435,127 +435,159 @@ function orderForPairing(
   return ordered;
 }
 
-// Bounds the backtracking search so a pathological field can never hang round
-// generation; if exhausted we fall back to the greedy first-valid pass.
-const MAX_PAIRING_STEPS = 200000;
-
-// Pairs an even-sized, bracket-ordered list. Prefers a rematch-free pairing;
-// when none exists, returns the pairing with the fewest unavoidable rematches
-// rather than failing, so a round always generates.
+// Maximize the number of fresh edges. Every two vertices left unmatched
+// must have played each other (otherwise we could add that edge). Pairing
+// them in order therefore achieves the minimum possible number of repeats.
 function matchPairings(players: RankedRegistration[]): RankedMatch[] {
-  if (players.length === 0) {
-    return [];
-  }
-  const strict = strictBacktrack(players, { steps: 0 });
-  if (strict) {
-    return strict;
-  }
-  return minimizeRematches(players);
-}
+  const n = players.length;
+  const mate = new Int32Array(n).fill(-1);
+  const fresh = (i: number, j: number) =>
+    !players[i].opponentIds.has(players[j].registration._id) &&
+    !players[j].opponentIds.has(players[i].registration._id);
 
-// Tier 1: first rematch-free perfect matching, or null. Because the list is
-// bracket-ordered, the first valid opponent is the closest in standings, so
-// Swiss float-down behavior is preserved.
-function strictBacktrack(
-  remaining: RankedRegistration[],
-  budget: { steps: number },
-): RankedMatch[] | null {
-  if (remaining.length === 0) {
-    return [];
-  }
-  budget.steps += 1;
-  if (budget.steps > MAX_PAIRING_STEPS) {
-    return null;
-  }
-
-  const [first, ...rest] = remaining;
-  for (let index = 0; index < rest.length; index += 1) {
-    const opponent = rest[index];
-    if (first.opponentIds.has(opponent.registration._id)) {
-      continue;
-    }
-    const sub = strictBacktrack(withoutIndex(rest, index), budget);
-    if (sub) {
-      return [{ playerOne: first, playerTwo: opponent }, ...sub];
-    }
-  }
-  return null;
-}
-
-// Tier 2: branch-and-bound minimizing the number of repeat pairings. Cheap
-// (new-opponent) candidates are tried first so a strong bound is found early
-// and most rematch branches get pruned.
-function minimizeRematches(players: RankedRegistration[]): RankedMatch[] {
-  let best: RankedMatch[] | null = null;
-  let bestCost = Number.POSITIVE_INFINITY;
-  const budget = { steps: 0 };
-
-  const recurse = (
-    remaining: RankedRegistration[],
-    current: RankedMatch[],
-    cost: number,
-  ) => {
-    if (cost >= bestCost || budget.steps > MAX_PAIRING_STEPS) {
-      return;
-    }
-    if (remaining.length === 0) {
-      best = [...current];
-      bestCost = cost;
-      return;
-    }
-    budget.steps += 1;
-
-    const [first, ...rest] = remaining;
-    const candidates = rest
-      .map((opponent, index) => ({
-        index,
-        rematch: first.opponentIds.has(opponent.registration._id) ? 1 : 0,
-      }))
-      .sort((a, b) => a.rematch - b.rematch);
-
-    for (const candidate of candidates) {
-      if (cost + candidate.rematch >= bestCost) {
-        continue;
-      }
-      current.push({ playerOne: first, playerTwo: rest[candidate.index] });
-      recurse(
-        withoutIndex(rest, candidate.index),
-        current,
-        cost + candidate.rematch,
-      );
-      current.pop();
-    }
-  };
-
-  recurse(players, [], 0);
-  return best ?? greedyFallback(players);
-}
-
-// Last-resort greedy first-valid pass (allows a rematch when cornered). Only
-// reached if both backtracking tiers exhaust the step budget.
-function greedyFallback(players: RankedRegistration[]): RankedMatch[] {
-  const remaining = [...players];
-  const matches: RankedMatch[] = [];
-  while (remaining.length > 1) {
-    const first = remaining.shift();
-    if (!first) {
-      break;
-    }
-    let opponentIndex = 0;
-    for (let index = 0; index < remaining.length; index += 1) {
-      if (!first.opponentIds.has(remaining[index].registration._id)) {
-        opponentIndex = index;
+  // Seed with the first available opponent in bracket order. A perfect
+  // greedy matching already proves optimality, including in large fields.
+  for (let i = 0; i < n; i++) {
+    if (mate[i] !== -1) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (mate[j] === -1 && fresh(i, j)) {
+        mate[i] = j;
+        mate[j] = i;
         break;
       }
     }
-    const opponent = remaining.splice(opponentIndex, 1)[0];
-    matches.push({ playerOne: first, playerTwo: opponent });
+  }
+  for (let i = 0; i < n; i++) {
+    if (mate[i] === -1) augment(mate, i, fresh);
+  }
+
+  const matches: RankedMatch[] = [];
+  let leftover = -1;
+  for (let i = 0; i < n; i++) {
+    if (mate[i] === -1) {
+      if (leftover === -1) {
+        leftover = i;
+        continue;
+      }
+      mate[leftover] = i;
+      mate[i] = leftover;
+      leftover = -1;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const opponent = mate[i];
+    if (opponent < i) continue;
+    // An augmenting path can float a player farther than needed. In
+    // bracket order, try the first closer opponent whose partner can
+    // take ours. Never disturb a higher table or introduce a repeat.
+    // With i < j < opponent this cannot increase the total points gap.
+    for (let j = i + 1; j < opponent; j++) {
+      const other = mate[j];
+      if (other < i || !fresh(i, j) || !fresh(opponent, other)) continue;
+      mate[i] = j;
+      mate[j] = i;
+      mate[opponent] = other;
+      mate[other] = opponent;
+      break;
+    }
+    matches.push({ playerOne: players[i], playerTwo: players[mate[i]] });
   }
   return matches;
 }
 
-function withoutIndex<T>(items: T[], index: number): T[] {
-  return items.filter((_, current) => current !== index);
+// Edmonds' alternating-tree search in a general graph. Only even-depth
+// vertices enter the queue. Contracting odd cycles (blossoms) lets the
+// search leave through any vertex of the cycle. Parent links are redirected
+// as we contract so the final flip also expands nested blossoms.
+// O(n^3) worst case across roots, O(n) space with implicit adjacency.
+function augment(
+  mate: Int32Array,
+  root: number,
+  fresh: (i: number, j: number) => boolean,
+) {
+  const n = mate.length;
+  // A short alternating path usually suffices in dense Swiss fields.
+  // Try the lowest-ranked pair first and avoid contracting an entire
+  // field of triangles just to fix the last table.
+  for (let end = n - 1; end >= 0; end--) {
+    if (mate[end] !== -1 || end === root) continue;
+    for (let b = n - 1; b >= 0; b--) {
+      const a = mate[b];
+      if (a === -1 || !fresh(root, a) || !fresh(end, b)) continue;
+      mate[root] = a;
+      mate[a] = root;
+      mate[end] = b;
+      mate[b] = end;
+      return;
+    }
+  }
+  const base = Int32Array.from({ length: n }, (_, i) => i);
+  const parent = new Int32Array(n).fill(-1);
+  const even = new Uint8Array(n);
+  const queue = [root];
+  even[root] = 1;
+
+  function commonBase(a: number, b: number) {
+    const ancestors = new Uint8Array(n);
+    for (let v = base[a]; ; v = base[parent[mate[v]]]) {
+      ancestors[v] = 1;
+      if (v === root) break;
+    }
+    let v = base[b];
+    while (!ancestors[v]) v = base[parent[mate[v]]];
+    return v;
+  }
+
+  function contract(a: number, b: number) {
+    const join = commonBase(a, b);
+    const cycle = new Uint8Array(n);
+    function markPath(v: number, child: number) {
+      while (base[v] !== join) {
+        cycle[base[v]] = cycle[base[mate[v]]] = 1;
+        parent[v] = child;
+        child = mate[v];
+        v = parent[child];
+      }
+    }
+    markPath(a, b);
+    markPath(b, a);
+    for (let i = 0; i < n; i++) {
+      if (!cycle[base[i]]) continue;
+      base[i] = join;
+      if (!even[i]) {
+        even[i] = 1;
+        queue.push(i);
+      }
+    }
+  }
+
+  for (let head = 0; head < queue.length; head++) {
+    const v = queue[head];
+    // Try to disturb the lowest-ranked pairs first. Look for a free
+    // endpoint before spending work on any further blossom contractions.
+    for (let u = n - 1; u >= 0; u--) {
+      if (mate[u] !== -1 || u === root || !fresh(v, u)) continue;
+      parent[u] = v;
+      while (u !== -1) {
+        const previous = parent[u];
+        const next = mate[previous];
+        mate[previous] = u;
+        mate[u] = previous;
+        u = next;
+      }
+      return;
+    }
+    for (let u = n - 1; u >= 0; u--) {
+      if (base[u] === base[v] || mate[v] === u || !fresh(v, u)) continue;
+      if (even[u]) {
+        contract(v, u);
+      } else if (parent[u] === -1) {
+        parent[u] = v;
+        even[mate[u]] = 1;
+        queue.push(mate[u]);
+      }
+    }
+  }
 }
 
 // Fallback for registrations whose previous-round standings row predates the

@@ -36,7 +36,7 @@ import {
   ensurePostApprovalOrder,
   isPaidEvent,
   openOrderForRegistration,
-  registrationHoldsPaidOrder,
+  restorablePaidOrder,
 } from "./payments";
 import {
   type RegistrationNameStamp,
@@ -334,15 +334,15 @@ export async function restoreEntry(
   }
   requireCapacityAvailable(tournament);
   const now = Date.now();
-  const holdsPaidOrder =
-    isPaidEvent(tournament) &&
-    (await registrationHoldsPaidOrder(ctx, registration._id));
+  const paidOrder = isPaidEvent(tournament)
+    ? await restorablePaidOrder(ctx, registration._id)
+    : null;
   // A pass that comps this event reseats the entry free (ADR 0004), audited
   // as a comped entry; an entry whose own paid order still stands is a paid
   // reseat, not a comp.
   const compedByBadge =
     isPaidEvent(tournament) &&
-    !holdsPaidOrder &&
+    !paidOrder &&
     (await participantBadgeCompsChildEvent(
       ctx,
       tournament,
@@ -355,7 +355,7 @@ export async function restoreEntry(
   // guest's entry — a test player's included — takes the free arm too.
   const payable =
     isPaidEvent(tournament) &&
-    !holdsPaidOrder &&
+    !paidOrder &&
     !compedByBadge &&
     !(await entrySettlesFeeOutsideApp(ctx, registration));
   if (payable) {
@@ -392,6 +392,7 @@ export async function restoreEntry(
   await setRegistrationState(ctx, registration._id, {
     entryStatus: "confirmed",
     participationStatus: "active",
+    seatOrderId: paidOrder?._id,
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });

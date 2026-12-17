@@ -42,6 +42,7 @@ function HoldButton({
   variant = 'default',
   size = 'default',
   holdDuration = 800,
+  holdTarget,
   successLabel,
   onConfirm,
   disabled,
@@ -52,6 +53,8 @@ function HoldButton({
   size?: VariantProps<typeof buttonVariants>['size']
   /** Milliseconds the button must be held before the action fires. */
   holdDuration?: number
+  /** A change cancels the current gesture but preserves any success flash. */
+  holdTarget: string
   /** Shown on the button and announced once `onConfirm` resolves. */
   successLabel: string
   onConfirm: () => Promise<unknown> | unknown
@@ -71,12 +74,8 @@ function HoldButton({
   // flash must describe the action that actually ran.
   const [confirmedLabel, setConfirmedLabel] = React.useState('')
 
-  // Keep latest callbacks/props readable from stable rAF callbacks.
-  const onConfirmRef = React.useRef(onConfirm)
-  onConfirmRef.current = onConfirm
-  const successLabelRef = React.useRef(successLabel)
-  successLabelRef.current = successLabel
-
+  // The animation loop closes over the callback and label from the press.
+  // Release synchronously if the reviewed target changes during the hold.
   function setPhase(next: HoldPhase) {
     phaseRef.current = next
     setPhaseState(next)
@@ -149,10 +148,10 @@ function HoldButton({
     heldRef.current = false
     stopLoop()
     setProgress(1)
-    setConfirmedLabel(successLabelRef.current)
+    setConfirmedLabel(successLabel)
     setPhase('pending')
     Promise.resolve()
-      .then(() => onConfirmRef.current())
+      .then(() => (mountedRef.current ? onConfirm() : undefined))
       .then(
         () => {
           if (!mountedRef.current) return
@@ -176,7 +175,7 @@ function HoldButton({
     startLoop()
   }
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
@@ -185,7 +184,15 @@ function HoldButton({
     }
   }, [])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (phaseRef.current !== 'holding') return
+    heldRef.current = false
+    stopLoop()
+    setProgress(0)
+    setPhase('idle')
+  }, [holdTarget])
+
+  React.useLayoutEffect(() => {
     if (disabled) release()
   }, [disabled])
 
