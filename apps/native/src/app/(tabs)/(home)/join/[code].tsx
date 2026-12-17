@@ -79,7 +79,7 @@ function JoinEvent({
   // this screen does that. From the scanner ([index, scan, join]) a replace
   // would leave the scanner under the event, so dismissTo pops back to
   // home first and the event is pushed onto it; expo-router's routing queue
-  // dispatches the two in order against the root stack.
+  // dispatches the two in order against the Home stack.
   const openEvent = () => {
     const event = {
       pathname: "/tournaments/[code]",

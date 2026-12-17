@@ -7,6 +7,7 @@ import { Linking, Text, View } from "react-native";
 import { Action, ui, RetryBoundary } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
+import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useAppAuth } from "@/lib/use-app-auth";
 import { webConventionUrl } from "@/lib/web-links";
 import { EventScreen } from "./tournaments/[code]";
@@ -17,6 +18,7 @@ export default function Notice() {
   }>();
   const { userId } = useAuth();
   const gate = useViewerAuthGate(useAppAuth());
+  usePublishTabTournament(undefined, gate !== "ready");
   if (gate === "unverified") return <UnverifiedViewerShell />;
   if (gate === "signedOut")
     return (
@@ -35,6 +37,7 @@ export default function Notice() {
 
 function Destination(args: { reference: string }) {
   const target = useQuery(api.push.resolve, args);
+  usePublishTabTournament(undefined, !target);
   if (target === undefined)
     return <Text style={ui.muted}>Checking access…</Text>;
   if (target) {

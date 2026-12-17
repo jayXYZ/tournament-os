@@ -1,21 +1,39 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import HomeScreen from "@/app/index";
-import LifeTrackerScreen from "@/app/life-tracker";
-import NotificationsScreen from "@/app/notifications";
+import PlayerTabs from "@/app/(tabs)/_layout";
+import {
+  TabTournamentProvider,
+  usePublishTabTournament,
+} from "@/lib/tab-tournament";
+import Notice from "@/app/(tabs)/(home)/notice";
+import HomeScreen from "@/app/(tabs)/(home)/index";
+import LifeTrackerScreen from "@/app/(tabs)/life-tracker";
+import NotificationsScreen from "@/app/(tabs)/notifications";
 
 const mocks = vi.hoisted(() => ({
   file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   params: vi.fn(),
-  navigate: vi.fn(),
-  dismissTo: vi.fn(),
+  path: vi.fn(),
+  focused: vi.fn(),
+  ready: vi.fn(),
+  back: vi.fn(),
+  canGoBack: vi.fn(),
+  reset: vi.fn(),
+  setParams: vi.fn(),
   viewer: vi.fn(),
   alert: vi.fn(),
   tournaments: vi.fn(),
   access: vi.fn(),
   current: vi.fn(),
+}));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useQuery: () => null,
+}));
+vi.mock("@/app/(tabs)/(home)/tournaments/[code]", () => ({
+  EventScreen: () => null,
 }));
 vi.mock("expo-file-system", () => ({
   Paths: { document: "documents" },
@@ -25,11 +43,44 @@ vi.mock("expo-file-system", () => ({
     }
   },
 }));
-vi.mock("expo-router", () => ({
-  useIsFocused: () => true,
-  useLocalSearchParams: mocks.params,
-  useRouter: () => ({ navigate: mocks.navigate, dismissTo: mocks.dismissTo }),
-}));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useFocusEffect(effect: () => void) {
+      const active = mocks.ready() && mocks.focused();
+      useEffect(() => {
+        if (active) effect();
+      }, [active, effect]);
+    },
+    useIsFocused: mocks.focused,
+    usePathname: mocks.path,
+    useLocalSearchParams: mocks.params,
+    useNavigation: () => ({ reset: mocks.reset }),
+    useRouter: () => ({
+      canGoBack: mocks.canGoBack,
+      back: mocks.back,
+      setParams: mocks.setParams,
+    }),
+  };
+});
+vi.mock("expo-router/unstable-native-tabs", () => {
+  const Trigger = Object.assign(
+    ({ name, children }: { name: string; children: ReactNode }) => (
+      <span data-route={name}>{children}</span>
+    ),
+    {
+      Icon: () => null,
+      Label: ({ children }: { children: string }) => children,
+    },
+  );
+  return {
+    NativeTabs: Object.assign(
+      ({ hidden, children }: { hidden: boolean; children: ReactNode }) =>
+        hidden ? null : <nav>{children}</nav>,
+      { Trigger },
+    ),
+  };
+});
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: null }) }));
 vi.mock("@/lib/notification-device", () => ({}));
 vi.mock("@clerk/expo/native", () => ({ UserButton: () => null }));
@@ -88,6 +139,8 @@ beforeEach(() => {
     mocks.file.textSync.mockReturnValue(data),
   );
   mocks.params.mockReturnValue({});
+  mocks.ready.mockReturnValue(true);
+  mocks.focused.mockReturnValue(true);
   mocks.tournaments.mockReturnValue({ results: [] });
 });
 afterEach(() => {
@@ -97,34 +150,119 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test.each(["pending", "signedOut", "unverified", "ready"])(
-  "Home opens both tools without an event when auth is %s",
-  (state) => {
-    mocks.viewer.mockReturnValue(state);
-    act(() => root.render(<HomeScreen />));
-    act(() => button("Life tracker").click());
-    expect(mocks.navigate).toHaveBeenCalledWith("/life-tracker");
-    act(() => button("Notifications").click());
-    expect(mocks.navigate).toHaveBeenLastCalledWith("/notifications");
+test.each(["/", "/notifications", "/tournaments/ABC123", "/notice"])(
+  "native tabs are available on %s",
+  (path) => {
+    mocks.path.mockReturnValue(path);
+    act(() => root.render(<PlayerTabs />));
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLElement>("[data-route]"),
+        (el) => [el.dataset.route, el.textContent],
+      ),
+    ).toEqual([
+      ["(home)", "Home"],
+      ["life-tracker", "Life tracker"],
+      ["notifications", "Notifications"],
+    ]);
   },
 );
 
-test("Notifications keeps the tournament for the tracker and Home returns to the list", () => {
+test.each(["/life-tracker", "/scan", "/join/ABC123"])(
+  "native tabs stay out of the full-screen flow on %s",
+  (path) => {
+    mocks.path.mockReturnValue(path);
+    act(() => root.render(<PlayerTabs />));
+    expect(document.querySelector("nav")).toBeNull();
+  },
+);
+
+test("Notifications waits until selected and handles a signed-out player", () => {
   mocks.viewer.mockReturnValue("signedOut");
-  mocks.params.mockReturnValue({ code: "ABC123" });
+  mocks.focused.mockReturnValue(false);
+  act(() => root.render(<NotificationsScreen />));
+  expect(document.body.textContent).toBe("");
+  mocks.focused.mockReturnValue(true);
   act(() => root.render(<NotificationsScreen />));
   expect(document.body.textContent).toContain(
     "Sign in to manage notifications.",
   );
-  act(() => button("Notifications").click());
-  expect(mocks.navigate).not.toHaveBeenCalled();
-  act(() => button("Life tracker").click());
-  expect(mocks.navigate).toHaveBeenCalledWith({
-    pathname: "/life-tracker",
-    params: { code: "ABC123" },
+});
+
+test("Done follows tab history and falls back to Home on a direct link", () => {
+  mocks.canGoBack.mockReturnValue(true);
+  render();
+  act(() => button("Done").click());
+  expect(mocks.back).toHaveBeenCalledOnce();
+  mocks.canGoBack.mockReturnValue(false);
+  act(() => button("Done").click());
+  expect(mocks.reset).toHaveBeenCalledWith({
+    index: 0,
+    routes: [{ name: "(home)" }],
   });
-  act(() => button("Home").click());
-  expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+});
+
+test("cold links show the requested event before navigation is ready to consume the code", () => {
+  mocks.params.mockReturnValue({ code: "ABC123" });
+  mocks.access.mockReturnValue({ state: "loading" });
+  mocks.ready.mockReturnValue(false);
+  const show = () =>
+    act(() =>
+      root.render(
+        <TabTournamentProvider>
+          <LifeTrackerScreen />
+        </TabTournamentProvider>,
+      ),
+    );
+  show();
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.setParams).not.toHaveBeenCalled();
+  mocks.ready.mockReturnValue(true);
+  show();
+  expect(mocks.setParams).toHaveBeenCalledWith({ code: undefined });
+  mocks.params.mockReturnValue({});
+  mocks.access.mockClear();
+  show();
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+});
+
+test("the tracker uses the open tournament until the list regains focus", () => {
+  function Event() {
+    usePublishTabTournament("ABC123");
+    return null;
+  }
+  function show(screen: ReactNode) {
+    act(() =>
+      root.render(<TabTournamentProvider>{screen}</TabTournamentProvider>),
+    );
+  }
+  mocks.viewer.mockReturnValue("signedOut");
+  mocks.access.mockReturnValue({ state: "loading" });
+  show(<Event />);
+  show(<NotificationsScreen />);
+  show(<LifeTrackerScreen />);
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  mocks.params.mockReturnValue({ code: "DEF456" });
+  show(<NotificationsScreen />);
+  expect(mocks.setParams).toHaveBeenCalledWith({ code: undefined });
+  mocks.params.mockReturnValue({});
+  show(<LifeTrackerScreen />);
+  expect(mocks.access).toHaveBeenLastCalledWith("DEF456", {});
+  mocks.viewer.mockReturnValue("ready");
+  show(<Notice />);
+  expect(document.body.textContent).toContain("no longer available");
+  mocks.access.mockClear();
+  show(<LifeTrackerScreen />);
+  expect(mocks.access).not.toHaveBeenCalled();
+  show(<Event />);
+  mocks.viewer.mockReturnValue("signedOut");
+  show(<HomeScreen />);
+  mocks.access.mockClear();
+  show(<LifeTrackerScreen />);
+  expect(mocks.access).not.toHaveBeenCalled();
+  expect(mocks.tournaments).toHaveBeenCalledWith({
+    lifecycles: ["in_progress"],
+  });
 });
 
 test("without an event, both sides count rapid taps, save locally and resume", () => {

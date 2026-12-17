@@ -13,19 +13,19 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Badge } from "@/components/badge";
-import { BottomMenu } from "@/components/bottom-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
+import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
+  usePublishTabTournament();
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       <HomeContent />
-      <BottomMenu current="/" />
     </SafeAreaView>
   );
 }
@@ -121,6 +121,7 @@ function HomeContent() {
         </View>
       ) : (
         <FlatList
+          contentInsetAdjustmentBehavior="automatic"
           data={tournaments}
           keyExtractor={(item) => item.tournament._id}
           contentContainerStyle={styles.list}

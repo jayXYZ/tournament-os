@@ -1,5 +1,6 @@
+import type { NavigationProp } from "expo-router/react-navigation";
 import { useKeepAwake } from "expo-keep-awake";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useNavigation, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -25,11 +26,13 @@ import {
   type LifeTotals,
 } from "@/lib/life-totals";
 import { palette } from "@/lib/palette";
+import { useTabTournament } from "@/lib/tab-tournament";
 import { useNumeralFont } from "@/lib/typography";
 
 export default function LifeTrackerScreen() {
-  const { code } = useLocalSearchParams<{ code?: string }>();
+  const code = useTabTournament();
   const router = useRouter();
+  const navigation = useNavigation<NavigationProp<{ "(home)": undefined }>>();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { totals, saved, resetCount } = useLifeTotals();
@@ -61,7 +64,11 @@ export default function LifeTrackerScreen() {
       <View style={styles.toolbar}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.back()}
+          onPress={() =>
+            router.canGoBack()
+              ? router.back()
+              : navigation.reset({ index: 0, routes: [{ name: "(home)" }] })
+          }
           style={toolbarButton}
         >
           <Text style={styles.action}>Done</Text>
@@ -124,7 +131,7 @@ function LifePanel({
   }, [total, delta]);
 
   return (
-    <View style={[styles.panel, side === "top" ? styles.top : styles.bottom]}>
+    <View style={[styles.panel, styles[side]]}>
       <View
         style={[styles.readout, { marginBottom: inset }]}
         pointerEvents="none"
@@ -191,8 +198,11 @@ function toolbarButton({ pressed }: { pressed: boolean }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: palette.background },
   panel: { flex: 1, flexDirection: "row" },
-  top: { backgroundColor: "#244D69", transform: [{ rotate: "180deg" }] },
-  bottom: { backgroundColor: "#803B43" },
+  top: {
+    backgroundColor: palette.lifeTopBackground,
+    transform: [{ rotate: "180deg" }],
+  },
+  bottom: { backgroundColor: palette.lifeBottomBackground },
   readout: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",
@@ -221,7 +231,7 @@ const styles = StyleSheet.create({
   },
   plus: { alignItems: "flex-end" },
   sign: { color: palette.foreground, opacity: 0.8, fontSize: 42 },
-  pressed: { backgroundColor: "rgba(0,0,0,0.16)" },
+  pressed: { backgroundColor: palette.secondary },
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
@@ -229,7 +239,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 4,
   },
-  button: { paddingHorizontal: 14, minHeight: 48, justifyContent: "center" },
+  button: {
+    paddingHorizontal: 14,
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: 24,
+  },
   action: { color: palette.foreground, fontSize: 16, fontWeight: "600" },
   warning: {
     position: "absolute",

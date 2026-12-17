@@ -45,11 +45,8 @@ const navigationTheme = {
   },
 };
 
-// Puts home under any deep-linked screen (a scanned /join link, say), so it
-// opens with a back arrow instead of as the only screen in the stack.
-export const unstable_settings = {
-  anchor: "index",
-};
+// Keep the main navigator under development session links.
+export const unstable_settings = { anchor: "(tabs)" };
 
 const envPublishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
 
@@ -86,65 +83,8 @@ function RootLayout() {
       <ConvexClerkAuthProvider client={convex} useAuth={useAuth}>
         <ThemeProvider value={navigationTheme}>
           <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              // Belt-and-suspenders for the screen interiors; the theme above
-              // is what actually covers the swipe-back area and the seam.
-              contentStyle: { backgroundColor: palette.background },
-            }}
-          >
-            <Stack.Screen name="index" />
-            <Stack.Screen
-              name="life-tracker"
-              options={{
-                animation: "slide_from_bottom",
-                gestureEnabled: false,
-              }}
-            />
-            <Stack.Screen
-              name="notifications"
-              options={{ headerShown: true, title: "Notifications" }}
-            />
-            <Stack.Screen
-              name="notice"
-              options={{ headerShown: true, title: "Notification" }}
-            />
-            <Stack.Screen
-              name="tournaments/[code]"
-              options={{
-                headerShown: true,
-                title: "Tournament",
-                headerStyle: { backgroundColor: palette.background },
-                headerTintColor: palette.foreground,
-              }}
-            />
-            {/* Full screen over home, sliding up like a modal, and closed
-                only by its own button. It is a card rather than a
-                `fullScreenModal` because the native stack presents every
-                screen pushed after a modal as a modal too: the join screen
-                a code opens would come up as a sheet with no back arrow.
-                As a card, the join screen pushes above the scanner the way
-                it does above home, and its back arrow returns to the
-                scanner. */}
-            <Stack.Screen
-              name="scan"
-              options={{
-                // The join screen's back button reads it.
-                title: "Scan",
-                animation: "slide_from_bottom",
-                gestureEnabled: false,
-              }}
-            />
-            <Stack.Screen
-              name="join/[code]"
-              options={{
-                headerShown: true,
-                title: "Join event",
-                headerStyle: { backgroundColor: palette.background },
-                headerTintColor: palette.foreground,
-              }}
-            />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
           </Stack>
           <NotificationBridge />
         </ThemeProvider>
