@@ -1,6 +1,6 @@
 # Paper Pairings roadmap
 
-Reviewed through PR #76 on `main` at `9c1e7ec5` on 2026-12-14. The
+Reviewed through PR #87 on `main` at `2a7fc710` on 2026-12-17. The
 [repository audit](docs/repository-audit-2026-12-12.md) describes an earlier
 revision. All eleven numbered fixes have landed. The milestones below order
 the remaining work. Sections 0–10 retain their original numbers for links
@@ -37,10 +37,10 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [x] Reset the pre-production database for F4’s required policy and verdict
       fields. Deploy the backend and both clients together for decklists,
       drop confirmation and Overview counts. Verify the attendance index.
-- [ ] Observe the Thursday 12:00 UTC [Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
-      on the pilot deployment. The [manual run](docs/delivery-status.md#automatic-card-refresh-2026-12-12)
-      on personal development and [isolated fallback checks](docs/delivery-status.md#catalog-fallback)
-      passed (#71).
+- [x] Observe the Thursday 12:00 UTC [Scryfall refresh](docs/decklist-legality.md#refresh-and-fallback)
+      on the pilot deployment. The [scheduled run](docs/delivery-status.md#scheduled-scryfall-refresh-2026-12-17)
+      passed on 2026-12-17, including preview integrity and six-format coverage.
+      The [isolated fallback checks](docs/delivery-status.md#catalog-fallback) also passed (#71).
 - [ ] Finish the [device and printer checks](docs/pilot-device-checks.md)
       in §8. The [iOS simulator](docs/delivery-status.md#ios-and-web) and
       [Android emulator](docs/delivery-status.md#android-and-web-2026-12-13)
@@ -80,18 +80,33 @@ used simulated responses. The merged build still needs rehearsal.
 
 ### Milestone 3 — Publication and communications
 
-- [ ] [F12 · Set who can see pairings, standings and decklists](docs/plans/features/F12-publication.md)
-      and when collected lists appear (§6).
-- [ ] [F13 · Build the durable event outbox, delivery tracking and retry handling](docs/plans/features/F13-outbox.md)
-      in parallel with F12 (§7).
-- [ ] [F14 · Publish collected decklists](docs/plans/features/F14-decklist-publication.md)
-      at tournament completion by default, using F4 and F12 (§6).
-- [ ] [F15 · Deliver transactional email and personal invitation links](docs/plans/features/F15-email.md)
-      after F13 (§§3, 7).
-- [ ] [F16 · Deliver native push, reminders and preferences](docs/plans/features/F16-push.md)
-      after F12 and F13 (§7).
-- [ ] [Rehearse a held round, release, retry and rewind](docs/plans/features/M3-rehearsal.md).
-      Verify recipients, duplicate suppression and absence of premature or stale disclosures.
+**All five features have merged.** Local `pnpm check` passed at `fab88d01`
+on 2026-12-15 (1,992 tests). The tests simulated provider responses.
+The merged build still needs rehearsal with controlled inboxes and physical devices.
+
+- [x] [F12 · Set publication audiences and decklist timing](docs/plans/features/F12-publication.md) (#78, §6)
+- [x] [F13 · Record tournament events, show pairing alerts and track delivery retries](docs/plans/features/F13-outbox.md) (#79, §7)
+- [x] [F14 · Publish eligible decklists at tournament completion by default](docs/plans/features/F14-decklist-publication.md) (#80, §6)
+- [x] [F15 · Email staff invitations and personal tournament links on request](docs/plans/features/F15-email.md) (#82, §§3, 7)
+- [x] [F16 · Add opt-in native push, result reminders and notification preferences](docs/plans/features/F16-push.md) (#81, §7)
+
+**Before enabling external delivery**
+
+- [ ] Reset any pre-production database with older F13 delivery rows before
+      deploying F16 (#81). Reseed or resubmit older decklists with the card
+      catalog available so F14 can record recognized cards and list codes (#80).
+- [ ] [Rehearse a held round, release, retry and rewind](docs/plans/features/M3-rehearsal.md)
+      on one merged build. Check recipients, duplicate suppression, stale links
+      and when results and lists appear. Record capture and provider outcomes
+      separately in [delivery status](docs/delivery-status.md).
+- [ ] Verify [invitation email](docs/invitation-email.md#rehearsal) with both
+      Clerk token paths, account switching, a controlled inbox, signed receipts
+      and bounce suppression. Check [native push](docs/environment.md#native-push-f16)
+      on physical iOS and Android devices, including permissions, foreground
+      alerts, background delivery and opening a notification from a cold start.
+- [ ] Measure [outbox throughput](docs/outbox.md#receipts-and-operations) at
+      capacity. Simulate slow invitation sends alongside pairing pushes and
+      check for alerts that expire in the shared queue.
 
 ### Milestone 4 — Discovery and scale
 
@@ -236,7 +251,7 @@ Staff make participation decisions separately from score corrections (§5).
 - [x] Show who reported each result in Overview and explain that it counts
       immediately. Staff must review a newer report before overriding it (#67).
 - [x] Show staff invitations as pending until sign-in with the invited
-      address. Email delivery remains open in §7 (#67).
+      address. Track email delivery separately in §7 (#67, #82).
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
@@ -604,15 +619,21 @@ claimed by one.
       `guestEnrollment.convex.spec.ts`, the names gate in
       `tournaments-player-identity.convex.spec.ts`, and the web dialogs in
       `enrollment-dialogs.test.tsx`
-- [ ] Personal tournament invitations — an emailed invite a player accepts,
-      or a pay-later enrollment — are deliberately deferred and are not part
-      of the enrollment feature above; organizers share the tournament's
-      Invite Link themselves. Revisit only with the transactional-email
-      layer in section 7
+- [x] F15 · Let staff send, resend or revoke a personal tournament link
+      during registration (#82). Only the matching verified address can use
+      it. Opening the link reserves no seat and leaves approval, capacity,
+      badge, Guest Claim and payment rules intact. Links expire after seven
+      days or when registration closes, whichever comes first. Resending
+      replaces the link. Rewinding round one never restores it.
+- [ ] Revisit pay-later enrollment separately. Named lists, invitation
+      acceptance tracking and ordered waitlist promotion remain in F19.
 - [x] Ignore explicitly unverified email addresses for guest claims,
       invitation acceptance and `hasUnclaimedGuest` (#69).
-- [ ] Verify the Clerk JWT template supplies `identity.emailVerified` before
-      requiring an explicit true value. A missing flag is still accepted.
+- [ ] Verify both [Clerk token paths](docs/invitation-email.md#rehearsal)
+      supply `identity.emailVerified` on web and native. Personal links and
+      staff invitations issued or resent with email enabled require `true`.
+      Guest Claim and manual staff invitations issued with email off still
+      accept a missing flag.
 - [ ] Return the existing registration when Register or checkout follows
       a successful claim at sign-in. Skip the sign-in update to the user
       record when nothing changed (enrollment review, 2026-11-04).
@@ -731,7 +752,7 @@ never change a result or standings.
         active play count but still needs a result and blocks completion.
   - [x] Keep reporting open to both players and staff. Clear the flag on a
         result, including an award, or on rewind or cancellation. Preserve
-        the staff journal. Reminder suppression remains part of §7.
+        the staff journal. F16 suppresses reminders at empty tables (§7).
 - [x] Test permissions, cross-event privacy, stale decisions, missed rounds
       and flag clearing across judge actions (#73–#76). See the local
       [adjudication](docs/delivery-status.md#f9-adjudication-local-integration-checks-2026-12-13)
@@ -741,16 +762,16 @@ never change a result or standings.
 
 Keep event discovery separate from what visitors can see on the event page.
 
-- [ ] Add tournament publication settings
+- [x] F12 · Add tournament publication settings (#78).
   - [x] Keep tournament visibility separate from lifecycle
   - [x] Store per-round pairing release state
   - [x] Support manual or automatic release of newly generated pairings to players
-  - [ ] Let organizers limit pairings, standings or decklists to confirmed
-        players. Keep showing the latest completed standings while new
-        pairings are held. Printing remains an optional backup.
-  - [ ] When collecting decklists, default to sharing at tournament completion.
+  - [x] Let organizers restrict pairings, standings and decklists independently
+        to confirmed players, including dropped and eliminated entrants.
+        Keep the latest completed standings visible while new pairings are held.
+  - [x] When collecting decklists, default to sharing at tournament completion.
         Also offer sharing at tournament start or keeping lists private.
-  - [ ] Enforce the same audience rules on event pages, profiles and player
+  - [x] Enforce the same audience rules on event pages, profiles and player
         queries. Preserve staff access in management views.
   - [x] Publish released matches and the latest completed standings on the
         event page (#52). Public and registered standings reveal the cut
@@ -758,9 +779,9 @@ Keep event discovery separate from what visitors can see on the event page.
         concession information. Organizers can see held pairings (#59, M1).
   - [x] Project schedule, detail, child-event and personal reads explicitly.
         Keep private ranking inputs out of public results (#59, #61).
-  - [ ] Check email-shaped names in registered standings separately from
-        public redaction. Check rename behavior after rewind and measure
-        match-player read costs at capacity.
+- [ ] Check email-shaped names in registered standings separately from
+      public redaction. Check rename behavior after rewind and measure
+      match-player read costs at capacity.
 - [x] Page schedule, organizer history and player entries beyond previous
       caps. Distinguish upcoming events from open registration, including
       convention door sales (#62, M4).
@@ -773,7 +794,7 @@ Keep event discovery separate from what visitors can see on the event page.
   - [x] Format (Format chip on the public schedule and organizer tables)
   - [x] Date range (Start date chip under More filters)
   - [ ] Location
-- [ ] Finish decklist submission and publishing
+- [x] Finish decklist submission and publishing
   - [x] Store one structured decklist per confirmed registration. Each
         accepted player resubmission replaces the previous list in place.
   - [x] Provide player decklist create/edit/read flows
@@ -798,42 +819,53 @@ Keep event discovery separate from what visitors can see on the event page.
         Constructed formats (#71). Send unverified submissions to staff. For
         Draft and Sealed, check the 40-card minimum and review pools manually.
   - [x] Cache the Scryfall catalog for local web and native previews (#71).
-  - [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
-        after a browser or app restart. The recorded restart tests used
-        simulated storage.
-  - [ ] Apply the tournament's decklist publication policy (F12 and F14).
+  - [x] F14 · Show searchable, read-only lists on web and native under
+        F12's audience and timing rules (#80). Search and direct links
+        show only eligible current submissions, including staff corrections.
+        Exclude disqualified players, exceptions, missing or illegal lists
+        and unresolved card names. Keep originals and correction reasons private.
+- [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
+      after a browser or app restart. The recorded restart tests used
+      simulated storage.
 
 ## 7. Domain events and communications
 
-Use a durable, idempotent domain-event/outbox layer rather than treating the
-organizer audit log as a delivery queue. Audit, in-app notifications, email,
-push, analytics, and monitoring should be independent consumers.
+Keep audit, in-app notices, email, push, analytics and monitoring independent.
 
-- [ ] Add a durable domain-event/outbox model for important tournament transitions
-- [ ] Emit events for registration changes, tournament start, pairing generation
-      and publication, round start (when the clock starts), outstanding-result
-      reminders, result changes and cancellation
-- [ ] Add idempotent delivery state and retry handling for external providers
-- [ ] Show a temporary toast when a player's pairing is published. Keep
-      current actions on Match. No inbox or pairing emails.
-- [ ] Add transactional email
-  - [ ] Send staff and personal tournament invitations on explicit request (§3).
-  - [ ] Decide whether to email confirmed registrations or waitlist promotions
-        (F19). Review event cancellations and refund outcomes separately.
-        Keep automatic emails off until decided.
-- [ ] Add native push notification infrastructure
-  - [ ] Register installations and device tokens, handle permission state, and retire invalid tokens
-  - [ ] Deep-link notifications to the relevant convention, tournament, round, match, or result-entry screen
-  - [ ] Track delivery attempts separately from the domain event and make fan-out idempotent
-- [ ] Add native push notifications for tournament start, pairing publication
-      and round start (when the clock starts). Never repeat a pairing alert.
-  - [ ] Include the player's table and opponent in pairing notifications when publication policy permits it
-- [ ] Add configurable reminders for a player to submit an outstanding match result
-  - [ ] Schedule reminders from the round/match policy rather than a hardcoded delay
-  - [ ] Cancel or suppress reminders when the result is reported, the match is adjudicated, or the match is marked as a ghost match
-  - [ ] Prevent duplicate and stale notifications across retries, corrections, round rewinds, and device installations
-- [ ] Add per-user, per-event notification preferences and delivery-channel controls
-  - [ ] Respect timezone, quiet-hours, and opt-out settings for reminders while preserving required operational notices
+- [x] F13 · Record versioned events in a [durable outbox](docs/outbox.md)
+      alongside each change. Keep the organizer journal separate (#79).
+  - [x] Cover registration changes, tournament start, pairing generation
+        and publication, clock changes, reminders, results, rewind,
+        completion and cancellation.
+  - [x] Resume interrupted delivery batches, track attempts and receipts
+        separately and recheck eligibility before retrying. Park uncertain
+        sends for reconciliation.
+  - [x] Announce a newly published pairing on web and native. Show a brief
+        toast outside Match and keep reporting on Match. No inbox or pairing emails.
+- [x] F15 · Send [invitation email](docs/invitation-email.md) only when an
+      organizer sends or resends a staff or personal invitation (§3, #82).
+      Track provider acceptance and delivery separately. Suppress revoked
+      or superseded invitations and block further mail after permanent bounces.
+- [ ] Decide whether to email confirmed registrations or waitlist promotions
+      (F19). Review event cancellations and refund outcomes separately.
+      Keep automatic emails off until decided.
+- [x] F16 · Add opt-in [native push and result reminders](docs/outbox.md#native-push-and-result-reminders)
+      (#81).
+  - [x] Manage permissions, token rotation and one preferred device. Retire
+        only the invalid token version.
+  - [x] Recheck access on tap before opening the tournament, match, result
+        form or round history. Offer a web link to the parent convention
+        when the player can view it.
+  - [x] Notify players at tournament start, pairing publication and optionally
+        the first clock start. Combine start and automatic first-round release.
+        Show table and opponent details only for released pairings with
+        detailed previews enabled.
+  - [x] Schedule opt-in reminders from each table's adjusted deadline plus
+        the organizer's offset. Suppress them for paused clocks, empty tables,
+        reported or adjudicated matches, cancellations and rewinds. Allow
+        one reminder per player, match and channel across schedule changes.
+  - [x] Apply account preferences, event overrides, time zone and quiet hours
+        to optional notices. Keep live status and reporting available after opt-out.
 
 ## 8. Event-day outputs and client parity
 
@@ -891,9 +923,33 @@ spreadsheet or reporting handoff.
         (#72). Physical scanning and payment handoff remain open.
   - [ ] Finish the [physical phone checks](docs/pilot-device-checks.md#player-workflow)
         with VoiceOver and TalkBack.
+- [x] Let two players track life on one phone, even offline or signed out
+      (#83). The counters face opposite sides of the table, start at 20
+      and resume on the same device. During a tournament, show the round
+      clock with pauses, overtime and the player's time extension.
+  - [x] Give each player a gear menu to confirm a reset or return to the
+        app. Tapping the clock leaves both totals unchanged (#85).
+  - [x] Let either player review [life history](apps/native/README.md#life-history)
+        while the other keeps counting (#87). Group each player's taps
+        until two seconds of inactivity, omit changes that cancel out and
+        archive games with score changes on the device at reset.
+- [ ] Check simultaneous taps on both halves of a physical phone. Verify
+      the tracker clock and event notification settings against a live
+      round on the merged build. The Android emulator used a test clock.
 - [ ] Refine the native experience
   - [x] Handle authentication and primary loading states
   - [x] Respect native safe areas
+  - [x] Use a black background for OLED screens and preserve tournament
+        selection across tabs and deep links (#84).
+  - [x] Put account controls and notification preferences in Settings.
+        Keep account defaults separate from event overrides. An open editor
+        stays with its original event when the player switches tabs (#85).
+  - [x] Return to the open event and its selected page from the
+        [Tournament tab](apps/native/README.md#tournament-tab). Back returns
+        to the list. Use native tabs on iOS and a floating bar on Android
+        with blur on Android 12 and newer (#86).
+  - [ ] Rebuild existing Android development clients for `expo-blur` before
+        the next device rehearsal (#86).
   - [ ] Complete the visual/design pass
   - [ ] Add robust error and empty states across every workflow
   - [ ] Define and implement offline/read-cache tolerance

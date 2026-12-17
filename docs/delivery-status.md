@@ -862,3 +862,31 @@ still need review before real data is used.
 - Local web build and native iOS and Android exports passed. The authenticated
   deployment rehearsal with live subscriptions and native device checks
   remain open. No shared data or deployment changed.
+
+## Scheduled Scryfall refresh, 2026-12-17
+
+**Passed on the pilot** `dev:perceptive-guanaco-394`
+(`https://perceptive-guanaco-394.convex.cloud`). Convex execution logs
+identified `Cron` as the caller of `catalogRefresh:refresh` for Thursday's
+12:00 UTC schedule. The action started at 12:00:31.016 UTC and completed
+at 12:01:28.510 UTC. Request `14986135a726f32d` linked the action to
+`cardCatalog:latest` and `cardCatalog:publish` through parent execution
+`30def20d-d59c-44fa-b1b2-7709b1f34e9f`. All three completed without
+errors or retries. The logs did not identify the deployed Git SHA.
+
+At 12:11:05 UTC, `pnpm cards:status` returned
+`scryfall-1797501978319-3cc790826d4e65cc` from the
+[Default Cards export](https://data.scryfall.io/default-cards/default-cards-20261217100618.jsonl.gz)
+dated 10:06:18.319 UTC. The export was 2h 4m 47s old, within the nine-day
+freshness window. The `delayed` failure flag was absent.
+
+The public `cardCatalog:preview` query returned 311,348 gzip bytes.
+Decompression yielded 1,252,753 bytes of JSON. Its SHA-256 matched
+`contentHash` exactly at
+`f9047915e6de3744ea195add62d8f3e9651468391d507407c84bef09dbb2049a`.
+Metadata stayed unchanged across the read. Of 36,696 rows, 34,935 were
+canonical names. Counting legal canonical cards independently reproduced
+all six reported totals — Standard 5,459, Modern 23,003, Pioneer 15,371,
+Legacy 32,427, Vintage 32,445 and Premodern 5,375.
+
+Verification was read-only. No manual refresh, deployment or reset ran.
