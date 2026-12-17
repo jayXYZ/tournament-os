@@ -96,6 +96,13 @@ function RootLayout() {
           >
             <Stack.Screen name="index" />
             <Stack.Screen
+              name="life-tracker"
+              options={{
+                animation: "slide_from_bottom",
+                gestureEnabled: false,
+              }}
+            />
+            <Stack.Screen
               name="notifications"
               options={{ headerShown: true, title: "Notifications" }}
             />

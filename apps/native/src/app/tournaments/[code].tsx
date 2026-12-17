@@ -16,12 +16,7 @@ import type {
   CurrentMatchDescription,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
-import {
-  router,
-  useLocalSearchParams,
-  useNavigation,
-  useIsFocused,
-} from "expo-router";
+import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
@@ -38,6 +33,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { PublicDecklists } from "@/components/public-decklists";
+import { BottomMenu } from "@/components/bottom-menu";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -321,6 +317,7 @@ function TournamentContent({
         </View>
       )}
       {panels}
+      <BottomMenu code={event.tournament.publicCode} />
     </SafeAreaView>
   );
 }
@@ -477,18 +474,6 @@ function Play({
                 onReported={() => show("Result reported.")}
               />
             )}
-            <Pressable
-              accessibilityRole="button"
-              style={ui.button}
-              onPress={() =>
-                router.push({
-                  pathname: "/notifications",
-                  params: { code: event.tournament.publicCode },
-                })
-              }
-            >
-              <Text style={ui.buttonText}>Notifications</Text>
-            </Pressable>
           </ScrollView>
           <Toast toast={toast} onDismiss={dismiss} />
         </View>

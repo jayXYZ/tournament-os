@@ -3,7 +3,7 @@ import type { RoundTimer } from "@paper-pairings/core";
 import { formatTimeExtension } from "@paper-pairings/shared/timer-utils";
 import type { MatchTimeExtension } from "@paper-pairings/shared/timer-utils";
 import { StyleSheet, Text, View } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, TextStyle, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
 
@@ -21,10 +21,12 @@ export function RoundTimerPill({
   timer,
   extension,
   style,
+  textStyle,
 }: {
   timer: RoundTimer | null | undefined;
   extension?: MatchTimeExtension | null;
   style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
 }) {
   const { phase, remainingMs, formatted, extensionMs } = useRoundTimer(
     timer,
@@ -38,7 +40,7 @@ export function RoundTimerPill({
   return (
     <View style={[styles.pill, style]}>
       <Text
-        style={[styles.text, overtime && styles.overtime]}
+        style={[styles.text, textStyle, overtime && styles.overtime]}
         accessibilityLabel={`Round timer ${formatted}${
           phase === "paused" ? ", paused" : ""
         }${

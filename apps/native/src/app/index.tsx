@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Badge } from "@/components/badge";
+import { BottomMenu } from "@/components/bottom-menu";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -21,6 +22,15 @@ import { palette } from "@/lib/palette";
 import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
+  return (
+    <SafeAreaView style={styles.container}>
+      <HomeContent />
+      <BottomMenu current="/" />
+    </SafeAreaView>
+  );
+}
+
+function HomeContent() {
   // The shared viewer auth gate (see @paper-pairings/core auth-readiness.ts):
   // the list below reads authed queries, so it mounts only once Convex has
   // verified the viewer, and every other state gets its own screen.
@@ -41,16 +51,14 @@ export default function HomeScreen() {
   // as signed out and AuthView completes (see SignInButton).
   if (viewer === "signedOut") {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.signedOut}>
-          <BrandMark size={72} />
-          <Text style={styles.brand}>Paper Pairings</Text>
-          <Text style={styles.tagline}>
-            Sign in to follow your matches and standings live.
-          </Text>
-          <SignInButton />
-        </View>
-      </SafeAreaView>
+      <View style={styles.signedOut}>
+        <BrandMark size={72} />
+        <Text style={styles.brand}>Paper Pairings</Text>
+        <Text style={styles.tagline}>
+          Sign in to follow your matches and standings live.
+        </Text>
+        <SignInButton />
+      </View>
     );
   }
 
@@ -58,21 +66,19 @@ export default function HomeScreen() {
   // the handshake or sign out, never the sign-in sheet.
   if (viewer === "unverified") {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.signedOut}>
-          <BrandMark size={72} />
-          <Text style={styles.brand}>Paper Pairings</Text>
-          <Text style={styles.unverifiedTitle}>
-            {"We couldn't verify your account"}
-          </Text>
-          <Text style={styles.tagline}>
-            {
-              "You're signed in, but the server couldn't confirm your session. Try again, or sign out and sign back in."
-            }
-          </Text>
-          <UnverifiedViewerActions />
-        </View>
-      </SafeAreaView>
+      <View style={styles.signedOut}>
+        <BrandMark size={72} />
+        <Text style={styles.brand}>Paper Pairings</Text>
+        <Text style={styles.unverifiedTitle}>
+          {"We couldn't verify your account"}
+        </Text>
+        <Text style={styles.tagline}>
+          {
+            "You're signed in, but the server couldn't confirm your session. Try again, or sign out and sign back in."
+          }
+        </Text>
+        <UnverifiedViewerActions />
+      </View>
     );
   }
 
@@ -80,14 +86,12 @@ export default function HomeScreen() {
   const openScanner = () => router.navigate("/scan");
 
   return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+    <>
       <View style={styles.header}>
         <BrandMark size={36} />
         <View style={styles.headerText}>
           <Text style={styles.greeting}>Your tournaments</Text>
-          <Text style={styles.subtitle}>
-            Active events you’re registered for
-          </Text>
+          <Text style={styles.subtitle}>Active registrations</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -111,13 +115,6 @@ export default function HomeScreen() {
         <UserButton />
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.navigate("/notifications")}
-        style={{ paddingHorizontal: 20, paddingVertical: 14 }}
-      >
-        <Text style={{ color: palette.primary }}>Notifications</Text>
-      </Pressable>
       {status === "LoadingFirstPage" ? (
         <View style={styles.centered}>
           <ActivityIndicator color={palette.mutedForeground} />
@@ -178,7 +175,7 @@ export default function HomeScreen() {
           )}
         />
       )}
-    </SafeAreaView>
+    </>
   );
 }
 

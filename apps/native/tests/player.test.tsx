@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
+  navigate: vi.fn(),
+  dismissTo: vi.fn(),
   setParams: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
@@ -56,9 +58,14 @@ vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
   useLocalSearchParams: mocks.params,
-  useRouter: () => ({ setParams: mocks.setParams }),
+  useRouter: () => ({
+    setParams: mocks.setParams,
+    navigate: mocks.navigate,
+    dismissTo: mocks.dismissTo,
+  }),
   useNavigation: () => ({ setOptions: mocks.setOptions }),
 }));
+vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
 }));
@@ -120,6 +127,7 @@ const access = {
   event: {
     tournament: {
       _id: "event",
+      publicCode: "ABC123",
       decklistRequired: true,
       lifecycle: "registration",
     },
@@ -218,6 +226,22 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+test("the bottom menu keeps the tournament on every tab and Home returns to the list", async () => {
+  await tap("Life tracker");
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    pathname: "/life-tracker",
+    params: { code: "ABC123" },
+  });
+  await tap("Standings");
+  await tap("Notifications");
+  expect(mocks.navigate).toHaveBeenLastCalledWith({
+    pathname: "/notifications",
+    params: { code: "ABC123" },
+  });
+  await tap("Home");
+  expect(mocks.dismissTo).toHaveBeenCalledWith("/");
 });
 
 test("a live release reaches Standings once, opens Match and retires on account change", async () => {
