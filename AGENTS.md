@@ -40,6 +40,17 @@ npm/npx/yarn/bun are denied in this repo; always use pnpm.
   public function adapters beside it. Seed backend `*.convex.spec.ts` tests
   through `specHelpers.ts`.
 
+## Before opening a pull request
+
+Orchestrators must complete a review with the `council` skill before opening
+any PR, even when the user doesn't explicitly request a review. Unless the
+user specifies otherwise, use **Astra, Fable, and Opus**, each with **high**
+reasoning effort. This lineup overrides the skill's three-provider rule.
+
+If a reviewer is unavailable, report the blocker and keep the PR unopened.
+After applying fixes, request a fresh review as the skill directs. Include
+each round's scores in the PR description.
+
 ## Project status: pre-production
 
 This app is **pre-production** — there is no real/production data to protect. The
