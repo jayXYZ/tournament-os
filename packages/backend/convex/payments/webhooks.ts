@@ -188,7 +188,13 @@ export const handleCheckoutCompleted = internalMutation({
     // type selling out counts the same as the whole convention).
     if (!lateSuccess && (await isEntrySeatable(ctx, owner, entry))) {
       const payer = await ctx.db.get(order.userId);
-      await confirmPaidEntry(ctx, { owner, entry, payer, now });
+      await confirmPaidEntry(ctx, {
+        owner,
+        entry,
+        payer,
+        now,
+        orderId: order._id,
+      });
       return null;
     }
 

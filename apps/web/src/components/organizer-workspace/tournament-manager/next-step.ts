@@ -40,6 +40,15 @@ export type NextStepDescription = {
 export function describeNextStep(board: PairingsBoard): NextStepDescription {
   const { nextStep: step, tournament, field, liveRound } = board
   const roundHeadline = describeCurrentRound(board)
+  const generation = tournament.autoPublishPairings
+    ? {
+        actionLabel: 'Hold to generate and publish pairings',
+        successLabel: 'Pairings published',
+      }
+    : {
+        actionLabel: 'Hold to generate pairings',
+        successLabel: 'Pairings generated',
+      }
 
   switch (step.kind) {
     case 'publishTournament':
@@ -76,8 +85,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
           tournament.lifecycle === 'registration'
             ? `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`
             : 'Ready to pair round 1',
-        actionLabel: 'Hold to generate pairings',
-        successLabel: 'Pairings generated',
+        ...generation,
         hint: step.ready
           ? `Pairs round 1 for ${field.active} ${field.active === 1 ? 'player' : 'players'} and starts the event.`
           : step.reason,
@@ -118,8 +126,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'generateNextRound':
       return {
         headline: `${roundHeadline} complete`,
-        actionLabel: 'Hold to generate pairings',
-        successLabel: 'Pairings generated',
+        ...generation,
         hint: step.ready
           ? 'Pairs the next round from the posted standings.'
           : step.reason,

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { ConvexError } from 'convex/values'
+import { toast } from 'sonner'
 import { useViewerAuthGate } from '@paper-pairings/core'
 import {
   BadgeCheck,
@@ -7,7 +10,10 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import type { FunctionArgs, FunctionReturnType } from 'convex/server'
+import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useBusyAction } from '@/hooks/use-busy-action'
 import { useAppAuth } from '@/lib/use-app-auth'
 import { Button } from '@/components/ui/button'
 import {
@@ -72,6 +78,98 @@ export function cancelOutcomeNote(
     case 'no_refund':
       return 'The refund deadline has passed, so cancelling will not refund your payment.'
   }
+}
+
+type CancellationProps = {
+  order:
+    | FunctionReturnType<typeof api.payments.queries.getMyEntryOrder>
+    | undefined
+  pending: boolean
+  onCancel: (
+    expectedCancellation: FunctionArgs<
+      typeof api.tournaments.registrations.cancelMyRegistration
+    >['expectedCancellation'],
+  ) => Promise<unknown>
+  entryOnlyNote: string
+  successMessage: string
+}
+
+// A new purchase or a refreshed outcome discards any previous correction.
+export function CancelRegistrationButton(props: CancellationProps) {
+  const { order } = props
+  return (
+    <Cancellation
+      key={
+        order ? JSON.stringify([order.orderId, order.cancelOutcome]) : 'unpaid'
+      }
+      {...props}
+    />
+  )
+}
+
+function Cancellation({
+  order,
+  pending,
+  onCancel,
+  entryOnlyNote,
+  successMessage,
+}: CancellationProps) {
+  const { busy, run } = useBusyAction()
+  const [correction, setCorrection] =
+    useState<NonNullable<typeof order>['cancelOutcome']>(null)
+  const outcome = correction ?? order?.cancelOutcome
+  const quote =
+    order && outcome ? { orderId: order.orderId, outcome } : undefined
+  const loading = order === undefined || (order?.status === 'paid' && !quote)
+  const note = quote && cancelOutcomeNote(quote.outcome, entryOnlyNote)
+  async function cancel() {
+    try {
+      await onCancel(quote)
+      toast.success(successMessage)
+    } catch (error) {
+      // A live query uses the client clock. After a refusal, let the
+      // player reconsider the server's actual terms even with clock skew.
+      const data: unknown = error instanceof ConvexError ? error.data : null
+      if (
+        quote &&
+        typeof data === 'object' &&
+        data !== null &&
+        'kind' in data &&
+        data.kind === 'CancellationChanged' &&
+        'outcome' in data &&
+        (data.outcome === 'full_refund' ||
+          data.outcome === 'entry_only_refund' ||
+          data.outcome === 'no_refund')
+      ) {
+        setCorrection(data.outcome)
+        toast.error(
+          'Refund terms changed. Review the updated terms before cancelling.',
+        )
+        return
+      }
+      throw error
+    }
+  }
+  return (
+    <>
+      <Button
+        key={outcome}
+        type="button"
+        variant="outline"
+        disabled={pending || busy || loading}
+        onClick={() => {
+          if (note && !window.confirm('Cancel registration? ' + note)) return
+          void run(cancel, 'Could not cancel your registration.')
+        }}
+      >
+        {pending || busy || loading ? <Spinner /> : null}
+        {loading ? 'Checking refund terms' : 'Cancel registration'}
+      </Button>
+      {note ? (
+        <p className="w-full text-sm text-muted-foreground">{note}</p>
+      ) : null}
+    </>
+  )
 }
 
 export function PaymentPendingCard({

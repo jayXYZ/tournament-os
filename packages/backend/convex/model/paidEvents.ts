@@ -99,6 +99,7 @@ export async function confirmPaidEntry(
   args: {
     owner: PaidEventRef;
     entry: PaidEntryRef;
+    orderId: Id<"paymentOrders">;
     payer: Doc<"users"> | null;
     now: number;
   },
@@ -109,6 +110,7 @@ export async function confirmPaidEntry(
   if (args.owner.kind === "tournament" && args.entry.kind === "tournament") {
     await setRegistrationState(ctx, args.entry.registration._id, {
       entryStatus: "confirmed",
+      seatOrderId: args.orderId,
       participationStatus: "active",
       tournamentStartDate: args.owner.event.startDate,
       updatedAt: args.now,
@@ -127,6 +129,7 @@ export async function confirmPaidEntry(
   if (args.owner.kind === "convention" && args.entry.kind === "convention") {
     await setBadgeEntryStatus(ctx, args.entry.registration._id, {
       entryStatus: "confirmed",
+      seatOrderId: args.orderId,
       updatedAt: args.now,
     });
     await adjustConfirmedRegistrationCount(ctx, args.owner.event, 1, args.now);

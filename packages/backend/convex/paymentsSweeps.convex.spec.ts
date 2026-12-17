@@ -3,7 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { organizerIdentity, rawSeed, seedOrganizer } from "./specHelpers";
+import {
+  cancelRegistrationAsPlayer,
+  organizerIdentity,
+  rawSeed,
+  seedOrganizer,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
@@ -266,18 +271,16 @@ test("cancelling a paid tournament refunds everyone, including a repeat-dropper'
 
   // Player 1: repeat dropper — full refund, re-pay, entry-only refund.
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await drainScheduler(t);
   const repeatOrderId = await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await drainScheduler(t);
   expect((await orderById(t, repeatOrderId)).status).toBe("partially_refunded");
 
@@ -335,27 +338,24 @@ test("the cancel sweep counts refunds already in flight instead of double-refund
   // or the two refunds together would exceed the charge and the second
   // would fail at Stripe, stranding the fees.
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await drainScheduler(t);
   const repeatOrderId = await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
 
   // Player 2: a full player-cancel refund also still pending — the sweep
   // must queue nothing (everything is already coming back).
   const fullPendingOrderId = await payAsPlayer(t, tournamentId, 2);
-  await t
-    .withIdentity(playerIdentity(2))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(2)),
+    tournamentId,
+  );
 
   // Both cancel refunds are queued but unexecuted (no drain): the sweep
   // observes them as pending, exactly the webhook-vs-sweep race.

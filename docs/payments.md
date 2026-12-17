@@ -104,6 +104,18 @@ organization, after all events close and payments settle.
   tournament refunds everyone, withheld repeat-drop fees included (no payout
   exists, so the platform absorbs the processing fees). Mid-event drops
   never refund.
+  For paid tournament seats and badges, the player waits for the order
+  and confirms the displayed refund terms. The cancellation checks the
+  order ID and outcome again using server time in the same transaction.
+  The deadline itself is inclusive. If the order or terms change, the
+  player keeps the seat and must review the current terms and confirm again.
+  When the client clock is wrong, a refusal for the same purchase returns
+  the server’s current refund outcome to display before the next attempt.
+  The webhook records the purchase on the confirmed seat (`seatOrderId`).
+  Player cancellation settles only that purchase. Reusing a registration
+  for a new purchase, free pass or comp leaves previous charges alone.
+  Reset pre-production fixtures with existing paid seats before testing
+  this version so the webhook can record the purchase when it seats each player.
 - **Payout** — completion schedules a sweep: one transfer per paid order
   (`source_transaction` = the order's charge, per-row idempotency keys),
   greedily reduced by the organizer-absorbed refund fees. One payout per
@@ -142,7 +154,10 @@ organization, after all events close and payments settle.
   recorded by the batch itself. Either way the claimed rows become failed
   attempts with `outcomeUnknown` set and the chain resumes a minute later,
   until `MAX_SEND_INTERRUPTIONS` interruptions in a row block the payout
-  with the last diagnostic, which a manual retry accepts. The sender uses
+  with the last diagnostic, which a manual retry accepts.
+  When the queue empties, the sender reads up to 512 failed transfers
+  in ascending attempt count. It requeues rows below five attempts
+  before deciding whether the payout can finish. The sender uses
   `transfer:<row id>:<amount in cents>` as the idempotency key and stamps
   `metadata.payoutTransferId` on its transfer. A row with an unknown outcome
   is replayed under that key only within `TRANSFER_REPLAY_WINDOW_MS` (six

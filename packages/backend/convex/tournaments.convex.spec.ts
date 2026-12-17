@@ -19,6 +19,7 @@ import {
   rawSeed,
   registerPlayers,
   seedOrganizer,
+  seedTournamentWithPlayers,
   specPublicCode,
   reviewAndDrop,
 } from "./specHelpers";
@@ -5999,3 +6000,230 @@ async function seedPairedQuarterfinals(t: ReturnType<typeof createConvexTest>) {
   );
   return { authed, tournamentId, quarterfinalId, quarterfinal };
 }
+
+async function sharedOrganizerBoard() {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Shared board",
+    playerCount: 4,
+    autoPublishPairings: false,
+  });
+  const owner = t.withIdentity(organizerIdentity);
+  const staffIdentity = {
+    ...organizerIdentity,
+    subject: "second",
+    tokenIdentifier: "https://convex.test|second",
+    email: "second@example.test",
+  };
+  await rawSeed(
+    t,
+    "A second staff session without the invitation flow",
+    async (ctx) => {
+      const updatedAt = Date.now();
+      const userId = await ctx.db.insert("users", {
+        tokenIdentifier: staffIdentity.tokenIdentifier,
+        email: staffIdentity.email,
+        name: "Staff",
+        publicCode: 99,
+        updatedAt,
+      });
+      await ctx.db.insert("organizationMemberships", {
+        organizationId: (await ctx.db.get(tournamentId))!.organizationId,
+        userId,
+        email: staffIdentity.email,
+        role: "staff",
+        status: "active",
+        updatedAt,
+      });
+    },
+  );
+  const staff = t.withIdentity(staffIdentity);
+  const board = () =>
+    staff.query(api.tournaments.rounds.getPairingsBoard, { tournamentId });
+  return { t, tournamentId, owner, staff, board };
+}
+
+test.each(["rewind", "timer reset"])(
+  "two organizers cannot replay an advance after %s returns to the same step",
+  async (operation) => {
+    const { tournamentId, owner, staff, board } = await sharedOrganizerBoard();
+    const { advance, rewindLatestRound } = api.tournaments.rounds;
+    const advanceOnce = async () =>
+      owner.mutation(advance, {
+        tournamentId,
+        expectedTarget: (await board()).advanceTarget,
+      });
+    if (operation === "timer reset") {
+      await advanceOnce();
+      await advanceOnce();
+    }
+    const before = await board();
+    await advanceOnce();
+    if (operation === "rewind") {
+      await owner.mutation(rewindLatestRound, { tournamentId });
+    } else {
+      const running = (await board()).tournament;
+      await owner.mutation(api.tournaments.timer.clearTimer, { tournamentId });
+      const roundId = running.roundTimer!.roundId;
+      await expect(
+        staff.mutation(api.tournaments.timer.startTimer, {
+          tournamentId,
+          expectedTimer: {
+            roundId,
+            revision: before.tournament.progressionRevision ?? 0,
+          },
+        }),
+      ).rejects.toThrow("timer changed");
+    }
+    const restored = await board();
+    expect(restored.nextStep.kind).toBe(before.nextStep.kind);
+    await expect(
+      staff.mutation(advance, {
+        tournamentId,
+        expectedTarget: before.advanceTarget,
+      }),
+    ).rejects.toThrow("tournament changed");
+    await staff.mutation(advance, {
+      tournamentId,
+      expectedTarget: restored.advanceTarget,
+    });
+  },
+);
+
+test("a staff start command cannot outlive an edit to the same phase", async () => {
+  const { tournamentId, owner, staff, board } = await sharedOrganizerBoard();
+  const before = await board();
+  expect(before.nextStep.kind).toBe("startTournament");
+  const phaseId = before.phases[0].phase._id;
+  await owner.mutation(api.tournaments.lifecycle.updateTournamentPhases, {
+    tournamentId,
+    phases: [
+      {
+        phaseId,
+        phaseOrder: 1,
+        phaseType: "swiss",
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: before.phases[0].phase.phaseTotalRounds === 2 ? 3 : 2,
+      },
+    ],
+  });
+  const after = await board();
+  expect(after.phases[0].phase._id).toBe(phaseId);
+  expect(after.nextStep.kind).toBe("startTournament");
+  await expect(
+    staff.mutation(api.tournaments.rounds.advance, {
+      tournamentId,
+      expectedTarget: before.advanceTarget,
+    }),
+  ).rejects.toThrow("tournament changed");
+  await staff.mutation(api.tournaments.rounds.advance, {
+    tournamentId,
+    expectedTarget: after.advanceTarget,
+  });
+});
+
+test("two organizers cannot advance a stale board or restart another round's timer", async () => {
+  const { t, tournamentId, owner, staff, board } = await sharedOrganizerBoard();
+  const run = async (kind: string) => {
+    const snapshot = await board();
+    expect(snapshot.nextStep).toMatchObject({ kind, ready: true });
+    const command = { tournamentId, expectedTarget: snapshot.advanceTarget };
+    await owner.mutation(api.tournaments.rounds.advance, command);
+    await expect(
+      staff.mutation(api.tournaments.rounds.advance, command),
+    ).rejects.toThrow("tournament changed");
+    return command;
+  };
+  await run("startTournament");
+  await run("publishPairings");
+  const timer = await run("startTimer");
+  const first = (await board()).tournament;
+  const firstTimer = {
+    roundId: first.roundTimer!.roundId,
+    revision: first.progressionRevision ?? 0,
+  };
+  await playOutCurrentRound(t, tournamentId);
+  const generate = await run("generateNextRound");
+  await run("publishPairings");
+  await expect(
+    staff.mutation(api.tournaments.rounds.advance, timer),
+  ).rejects.toThrow("tournament changed");
+  await run("startTimer");
+  await expect(
+    staff.mutation(api.tournaments.timer.clearTimer, {
+      tournamentId,
+      expectedTimer: firstTimer,
+    }),
+  ).rejects.toThrow("timer changed");
+  await expect(
+    staff.mutation(api.tournaments.timer.startTimer, {
+      tournamentId,
+      expectedTimer: firstTimer,
+    }),
+  ).rejects.toThrow("timer changed");
+  await playOutCurrentRound(t, tournamentId);
+  await expect(
+    staff.mutation(api.tournaments.rounds.advance, generate),
+  ).rejects.toThrow("tournament changed");
+  await run("generateNextRound");
+  await run("publishPairings");
+  const roundId = (await board()).liveRound!.roundId;
+  const matches = await owner.query(api.tournaments.rounds.listRoundPairings, {
+    roundId,
+  });
+  for (const { match, players } of matches) {
+    await owner.mutation(api.tournaments.rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: players[0].playerId,
+      playerTwoRegistrationId: players[1].playerId,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+  }
+  await run("completeRound");
+  expect((await board()).tournament.lifecycle).toBe("in_progress");
+  await run("completeTournament");
+  expect((await board()).tournament.lifecycle).toBe("completed");
+});
+
+test.each([false, true])(
+  "changing automatic publication invalidates a generation hold (started %s)",
+  async (started) => {
+    const t = createConvexTest();
+    const { tournamentId } = await seedTournamentWithPlayers(t, {
+      name: "Hold publication",
+      playerCount: 4,
+      autoPublishPairings: false,
+    });
+    const owner = t.withIdentity(organizerIdentity);
+    if (started) {
+      await owner.mutation(api.tournaments.rounds.startTournament, {
+        tournamentId,
+      });
+      await playOutCurrentRound(t, tournamentId);
+    }
+    const board = () =>
+      owner.query(api.tournaments.rounds.getPairingsBoard, { tournamentId });
+    const before = await board();
+    expect(before.nextStep.kind).toBe(
+      started ? "generateNextRound" : "startTournament",
+    );
+    await owner.mutation(api.tournaments.lifecycle.updatePairingsAutoPublish, {
+      tournamentId,
+      autoPublishPairings: true,
+    });
+    await expect(
+      owner.mutation(api.tournaments.rounds.advance, {
+        tournamentId,
+        expectedTarget: before.advanceTarget,
+      }),
+    ).rejects.toThrow("tournament changed");
+    const after = await board();
+    expect(after.advanceTarget).not.toBe(before.advanceTarget);
+    await owner.mutation(api.tournaments.rounds.advance, {
+      tournamentId,
+      expectedTarget: after.advanceTarget,
+    });
+    expect((await board()).nextStep.kind).toBe("startTimer");
+  },
+);

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  cancelRegistrationAsPlayer,
+  rawSeed,
   organizerIdentity,
   playOutCurrentRound,
   seedOrganizer,
@@ -290,11 +292,10 @@ test("payout transfers entry fees minus the absorbed refund fees, greedily deduc
   // Player 1 pays then cancels (full refund; organizer absorbs the 94¢
   // estimate); players 2 and 3 stay paid.
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await payAsPlayer(t, tournamentId, 2);
   await payAsPlayer(t, tournamentId, 3);
   await drainScheduler(t); // executes the queued refund
@@ -343,11 +344,10 @@ test.each(["owner", "admin"] as const)(
 
     const orderId = await payAsPlayer(t, tournamentId, 1);
     await payAsPlayer(t, tournamentId, 2);
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.registrations.cancelMyRegistration, {
-        tournamentId,
-      });
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
     // Deliberately do NOT drain the scheduler: the refund stays pending.
     await markCompleted(t, tournamentId);
     await t.mutation(internal.payments.payouts.startPayoutSweep, {
@@ -404,11 +404,10 @@ test("a refund that exhausted its retries blocks the payout with a specific reas
     const orderId = await payAsPlayer(t, tournamentId, 1);
     await payAsPlayer(t, tournamentId, 2);
     gatewayState.createRefundError = new Error("socket hang up");
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.registrations.cancelMyRegistration, {
-        tournamentId,
-      });
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
     await drainScheduler(t);
     const refund = await t.run(async (ctx) =>
       (
@@ -1017,3 +1016,91 @@ test("a late stray charge restores access through a parked refund and the owner'
   ).toEqual({ result: "settled", status: "succeeded" });
   await archive();
 });
+
+test.each([
+  [511, 0, 1],
+  [512, 0, 1],
+  [513, 0, 1],
+  [512, 513, 513],
+  [1025, 0, 1],
+  [0, 1025, 1],
+])(
+  "retry selection across %i exhausted before and %i after %i eligible transfers",
+  async (before, after, count) => {
+    const t = createConvexTest(true);
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
+    const orderId = await payAsPlayer(t, tournamentId, 1);
+    const payoutId = await rawSeed(
+      t,
+      "Synthetic failures share an order. Finish reads only transfer rows and never dispatches.",
+      async (ctx) => {
+        const updatedAt = Date.now();
+        const id = await ctx.db.insert("eventPayouts", {
+          tournamentId,
+          organizationId,
+          stripeAccountId: "acct_test_ready",
+          status: "sending",
+          sendEpoch: 1,
+          totalEntryCents: 2000 * (before + after + count),
+          netCents: 2000 * (before + after + count),
+          remainingDeductionCents: 0,
+          absorbedFeeCents: 0,
+          updatedAt,
+        });
+        for (let i = 0; i < before + after + count; i++) {
+          const stripeChargeId = "ch_retry_" + i;
+          const eligible = i >= before && i < before + count;
+          await ctx.db.insert("payoutTransfers", {
+            payoutId: id,
+            tournamentId,
+            orderId,
+            stripeChargeId,
+            entryFeeCents: 2000,
+            amountCents: 2000,
+            status: "failed",
+            attemptCount: eligible ? 1 : 5,
+            outcomeUnknown: true,
+            firstRequestAt: updatedAt,
+            updatedAt,
+          });
+        }
+        return id;
+      },
+    );
+    let remaining = count;
+    let sendEpoch = 1;
+    while (remaining > 0) {
+      await t.mutation(internal.payments.payouts.finishSendBatch, {
+        payoutId,
+        sendEpoch,
+      });
+      const payout = await payoutDoc(t, tournamentId);
+      expect(payout.status).toBe("sending");
+      sendEpoch = payout.sendEpoch!;
+      const queued = await t.run(async (ctx) => {
+        const rows = await ctx.db
+          .query("payoutTransfers")
+          .withIndex("by_payoutId_and_status", (q) =>
+            q.eq("payoutId", payoutId).eq("status", "queued"),
+          )
+          .take(513);
+        for (const row of rows) await ctx.db.patch(row._id, { status: "sent" });
+        return rows;
+      });
+      expect(queued).toHaveLength(Math.min(512, remaining));
+      expect(
+        queued.every(
+          (row) =>
+            row.attemptCount === 1 && row.outcomeUnknown && row.firstRequestAt,
+        ),
+      ).toBe(true);
+      remaining -= queued.length;
+    }
+    await t.mutation(internal.payments.payouts.finishSendBatch, {
+      payoutId,
+      sendEpoch,
+    });
+    expect((await payoutDoc(t, tournamentId)).status).toBe("failed");
+  },
+);

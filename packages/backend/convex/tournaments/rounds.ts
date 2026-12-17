@@ -21,6 +21,8 @@ import {
 } from "../model/phases";
 import { ZERO_PARTICIPATION_COUNTS } from "../model/participation";
 import {
+  advanceReviewedStep as advanceTransition,
+  advanceTarget,
   analyzeProgression,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
@@ -58,6 +60,16 @@ import {
 
 // Every mutation here is an adapter: auth + args + one call into
 // model/progression, which owns the sequencing and the readiness rules.
+
+export const advance = mutation({
+  args: { tournamentId: v.id("tournaments"), expectedTarget: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await advanceTransition(ctx, access, args.expectedTarget);
+    return null;
+  },
+});
 
 export const startTournament = mutation({
   args: { tournamentId: v.id("tournaments") },
@@ -402,6 +414,7 @@ export const getPairingsBoard = query({
       }),
     ),
     nextStep: pairingsNextStepValidator,
+    advanceTarget: v.string(),
     rewind: v.object({
       eligible: v.boolean(),
       reason: v.union(v.string(), v.null()),
@@ -435,12 +448,9 @@ export const getPairingsBoard = query({
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     const phaseBoards = await loadPhaseBoards(ctx, args.tournamentId);
-    const { facts, nextStep, actions } = await analyzeProgression(
-      ctx,
-      tournament,
-      { phaseBoards },
-    );
+    const analysis = await analyzeProgression(ctx, tournament, { phaseBoards });
 
+    const { facts, nextStep, actions } = analysis;
     // Who is still playing. Both counts are denormalized on the tournament
     // row this query already holds (the participation module keeps the
     // tally current), so the overview's "31 playing, 1 dropped" line costs
@@ -478,6 +488,7 @@ export const getPairingsBoard = query({
         timeline: timelines[index],
       })),
       nextStep,
+      advanceTarget: advanceTarget(analysis),
       rewind: actions.rewind,
       liveRound: liveRoundSummary(facts),
       field,

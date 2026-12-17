@@ -587,6 +587,11 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_payoutId_and_status", ["payoutId", "status"])
+    .index("by_payoutId_and_status_and_attemptCount", [
+      "payoutId",
+      "status",
+      "attemptCount",
+    ])
     .index("by_orderId", ["orderId"]),
 
   // Processed Stripe webhook event ids. Every webhook internalMutation
@@ -721,6 +726,9 @@ export default defineSchema({
   // the tournament validator, but v1 badge flows only write
   // pending/confirmed/cancelled (no approval or waitlist for badges yet).
   conventionRegistrations: defineTable({
+    // Only the purchase that seated this entry. The row may be reused
+    // for a new checkout, a free pass or a comp while old orders stay paid.
+    seatOrderId: v.optional(v.id("paymentOrders")),
     conventionId: v.id("conventions"),
     participantId: v.id("participants"),
     // Which pass this badge is (ADR 0004). One badge per participant stays
@@ -803,6 +811,8 @@ export default defineSchema({
     ),
     // When enabled, newly generated rounds are immediately visible on player
     // surfaces. Disabled by default so organizers can review pairings first.
+    // Distinguish a return to the same step after a rewind or timer reset.
+    progressionRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
@@ -950,6 +960,9 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    // Only the purchase that seated this entry. The row may be reused
+    // for a new checkout, a free pass or a comp while old orders stay paid.
+    seatOrderId: v.optional(v.id("paymentOrders")),
     alertsAfter: v.optional(v.number()),
     tournamentId: v.id("tournaments"),
     participantId: v.id("participants"),

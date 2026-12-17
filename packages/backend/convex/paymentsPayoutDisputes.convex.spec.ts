@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -400,11 +401,10 @@ test("an excluded row hands its absorbed-fee deduction to the rows still queued,
   // Player 1 pays then cancels: the organizer absorbs a 94c refund fee,
   // which enumeration deducts greedily from player 2's row.
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   const disputedOrderId = await payAsPlayer(t, tournamentId, 2);
   const keptOrderId = await payAsPlayer(t, tournamentId, 3);
   await drainScheduler(t);
@@ -455,11 +455,10 @@ test.each(["during", "after"] as const)(
     const { organizationId } = await seedOrganizer(t);
     const tournamentId = await seedPaidTournament(t, organizationId);
     await payAsPlayer(t, tournamentId, 1);
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.registrations.cancelMyRegistration, {
-        tournamentId,
-      });
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
     const refusedOrder = await payAsPlayer(t, tournamentId, 2);
     await payAsPlayer(t, tournamentId, 3);
     await payAsPlayer(t, tournamentId, 4);
@@ -507,11 +506,10 @@ test("a definitively refused transfer can absorb a returned fee on retry with a 
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await payAsPlayer(t, tournamentId, 2);
   await payAsPlayer(t, tournamentId, 3);
   await drainScheduler(t);
@@ -546,11 +544,10 @@ test.each(["direct", "capability blocked"] as const)(
     const { organizationId } = await seedOrganizer(t);
     const tournamentId = await seedPaidTournament(t, organizationId);
     await payAsPlayer(t, tournamentId, 1);
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.registrations.cancelMyRegistration, {
-        tournamentId,
-      });
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
     await payAsPlayer(t, tournamentId, 2);
     const payable = await payAsPlayer(t, tournamentId, 3);
     const uncertain = await payAsPlayer(t, tournamentId, 4);
@@ -638,11 +635,10 @@ test.each(["failed", "queued"] as const)(
     const { organizationId } = await seedOrganizer(t);
     const tournamentId = await seedPaidTournament(t, organizationId, 128);
     await payAsPlayer(t, tournamentId, 1);
-    await t
-      .withIdentity(playerIdentity(1))
-      .mutation(api.tournaments.registrations.cancelMyRegistration, {
-        tournamentId,
-      });
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
     for (let n = 2; n < 66; n++) await payAsPlayer(t, tournamentId, n);
     const last = await payAsPlayer(t, tournamentId, 66);
     await drainScheduler(t);
@@ -734,11 +730,10 @@ test("an uncertain amount stays lookup-only even after another row absorbs the r
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
   await payAsPlayer(t, tournamentId, 1);
-  await t
-    .withIdentity(playerIdentity(1))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(1)),
+    tournamentId,
+  );
   await payAsPlayer(t, tournamentId, 2);
   const uncertainOrder = await payAsPlayer(t, tournamentId, 3);
   await payAsPlayer(t, tournamentId, 4);

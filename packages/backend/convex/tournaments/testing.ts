@@ -284,6 +284,7 @@ export const resetTestTournament = mutation({
       // This clock belongs to the run whose rounds and facts are being
       // purged. It must not generate timer events against a deleted round.
       roundTimer: undefined,
+      progressionRevision: (tournament.progressionRevision ?? 0) + 1,
       pendingCleanup: { resetConfigId: config._id },
       updatedAt: Date.now(),
     });

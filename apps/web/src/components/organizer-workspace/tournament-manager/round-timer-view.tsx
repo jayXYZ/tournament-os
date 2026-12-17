@@ -72,6 +72,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   const currentRound = inProgressRound(board) ?? null
   const pairingsPublished = currentRound?.pairingsPublishedAt !== undefined
   const timer = activeRoundTimer(board)
+  const revision = board.tournament.progressionRevision ?? 0
   const { phase, remainingMs, formatted } = useRoundTimer(timer)
   const overtime = remainingMs < 0
 
@@ -97,7 +98,11 @@ function TimerCard({ board }: { board: PairingsBoard }) {
   // Rethrow so HoldButton skips its success state on failure (see hold-button).
   async function handleReset() {
     try {
-      await clearTimer({ tournamentId })
+      if (!timer) return
+      await clearTimer({
+        tournamentId,
+        expectedTimer: { roundId: timer.roundId, revision },
+      })
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not reset the timer.'))
       throw error
@@ -170,6 +175,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
                   () =>
                     startTimer({
                       tournamentId,
+                      expectedTimer: { roundId: currentRound!._id, revision },
                       durationMs: minutesToDurationMs(parsedMinutes),
                     }),
                   'Could not start the timer.',
@@ -225,6 +231,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
               />
             ))}
             <HoldButton
+              holdTarget={JSON.stringify([timer?.roundId, revision])}
               variant="destructive"
               disabled={disabled}
               onConfirm={handleReset}

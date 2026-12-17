@@ -280,23 +280,7 @@ function AdvanceStepButton({
   density: ProgressBarDensity
   onAdvanced: () => void
 }) {
-  const startPlayerMeeting = useMutation(
-    api.tournaments.playerMeeting.startPlayerMeeting,
-  )
-  const publishTournament = useMutation(
-    api.tournaments.lifecycle.publishTournament,
-  )
-  const startTournament = useMutation(api.tournaments.rounds.startTournament)
-  const publishPairings = useMutation(api.tournaments.rounds.publishPairings)
-  const startTimer = useMutation(api.tournaments.timer.startTimer)
-  const generateNextRound = useMutation(
-    api.tournaments.rounds.generateNextRound,
-  )
-  const completeRound = useMutation(api.tournaments.rounds.completeRound)
-  const completeTournament = useMutation(
-    api.tournaments.lifecycle.completeTournament,
-  )
-
+  const advance = useMutation(api.tournaments.rounds.advance)
   const action = advanceAction(board, density)
   if (action.kind === 'tournamentCancelled') {
     return <Badge variant="destructive">Tournament cancelled</Badge>
@@ -313,61 +297,24 @@ function AdvanceStepButton({
   const { step } = action
   const tournamentId = board.tournament._id
 
-  // The label, success flash, and hint come from advanceAction. Only the
-  // icon and the mutation are chosen here.
-  function advanceCommand(advanceStep: AdvanceStep) {
-    switch (advanceStep.kind) {
-      case 'publishTournament':
-        return {
-          icon: <Globe />,
-          run: () => publishTournament({ tournamentId }),
-        }
-      case 'startPlayerMeeting':
-        return {
-          icon: <Users />,
-          run: () => startPlayerMeeting({ phaseId: advanceStep.phaseId }),
-        }
-      case 'startTournament':
-        return {
-          icon: <Swords />,
-          run: () => startTournament({ tournamentId }),
-        }
-      case 'publishPairings':
-        return {
-          icon: <Send />,
-          run: () => publishPairings({ roundId: advanceStep.roundId }),
-        }
-      case 'startTimer':
-        return {
-          icon: <TimerIcon />,
-          run: () => startTimer({ tournamentId }),
-        }
-      case 'completeRound':
-        return {
-          icon: <ListOrdered />,
-          run: () => completeRound({ roundId: advanceStep.roundId }),
-        }
-      case 'generateNextRound':
-        return {
-          icon: <Swords />,
-          run: () => generateNextRound({ tournamentId }),
-        }
-      case 'completeTournament':
-        return {
-          icon: <Trophy />,
-          run: () => completeTournament({ tournamentId }),
-        }
-    }
-  }
-
-  const command = advanceCommand(step)
+  const icons = {
+    publishTournament: Globe,
+    startPlayerMeeting: Users,
+    startTournament: Swords,
+    publishPairings: Send,
+    startTimer: TimerIcon,
+    completeRound: ListOrdered,
+    generateNextRound: Swords,
+    completeTournament: Trophy,
+  } satisfies Record<AdvanceStep['kind'], typeof Globe>
+  const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
   // The hold button confirms success on its own face; errors still toast.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
     try {
-      await command.run()
+      await advance({ tournamentId, expectedTarget: board.advanceTarget })
       if (resetsRoundSelection) {
         onAdvanced()
       }
@@ -385,6 +332,7 @@ function AdvanceStepButton({
       data-attention={step.ready || undefined}
     >
       <HoldButton
+        holdTarget={board.advanceTarget}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}
@@ -392,7 +340,7 @@ function AdvanceStepButton({
         size={density === 'expanded' ? 'lg' : 'default'}
         title={action.title}
       >
-        {command.icon}
+        <StepIcon />
         {action.label}
       </HoldButton>
     </div>

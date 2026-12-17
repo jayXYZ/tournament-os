@@ -9,6 +9,7 @@ import {
   registrationNameStamp,
 } from "./model/registrations";
 import {
+  cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -283,11 +284,10 @@ test("every order write keeps the registration's payment mirror equal to its new
     2: "expired",
     3: "paid",
   });
-  await t
-    .withIdentity(playerIdentity(3))
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(
+    t.withIdentity(playerIdentity(3)),
+    tournamentId,
+  );
   const [refund] = await t.run(
     async (ctx) =>
       await ctx.db

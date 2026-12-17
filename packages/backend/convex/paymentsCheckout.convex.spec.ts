@@ -7,6 +7,7 @@ import { patchOrder } from "./model/payments";
 import { ACCOUNT_NAME_REQUIRED } from "./model/users";
 import type { EntryCheckoutOutcome } from "./payments/checkout";
 import {
+  cancelRegistrationAsPlayer,
   insertLinkedParticipant,
   organizerIdentity,
   rawSeed,
@@ -354,6 +355,7 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   expect(
     await asPlayer.query(api.payments.queries.getMyEntryOrder, args),
   ).toEqual({
+    orderId: order._id,
     status: "paid",
     purpose: "registration",
     cancelOutcome: "full_refund",
@@ -1255,9 +1257,7 @@ test("paying back into an entry an organizer once named files it under the accou
   });
   const asPlayer = t.withIdentity(playerIdentity(1));
   // Cancelling claims the entry first; the organizer's label ends with it.
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
 
   const begin = await beginCheckout(asPlayer, { tournamentId });
   expect(begin.totalCents).toBeGreaterThan(0);
@@ -1286,9 +1286,7 @@ test("an enrolled seat over a cancelled checkout reads as owing nothing", async 
   await asPlayer.action(api.payments.checkout.createEntryCheckout, {
     tournamentId,
   });
-  await asPlayer.mutation(api.tournaments.registrations.cancelMyRegistration, {
-    tournamentId,
-  });
+  await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   const cancelled = await latestOrderFor(t, tournamentId, 1);
   expect(cancelled.status).toBe("canceled");
   const cancelledRow = await t.run(

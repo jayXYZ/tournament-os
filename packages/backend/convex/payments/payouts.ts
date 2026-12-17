@@ -544,9 +544,11 @@ async function interruptSendBatch(
 // (a transfer exhausted its retries) or blocks (a transfer's outcome could
 // not be confirmed, which only Stripe's record or a person can settle).
 async function finishSendStage(ctx: MutationCtx, payout: Doc<"eventPayouts">) {
+  // Lowest attempt counts first, so an exhausted page can never hide
+  // eligible work. Requeued rows leave the range until their next failure.
   const failed = await ctx.db
     .query("payoutTransfers")
-    .withIndex("by_payoutId_and_status", (q) =>
+    .withIndex("by_payoutId_and_status_and_attemptCount", (q) =>
       q.eq("payoutId", payout._id).eq("status", "failed"),
     )
     .take(512);

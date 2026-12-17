@@ -77,6 +77,7 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
   // Set by organizer enrollment, cleared (explicit undefined) by a player's
   // own re-entry, untouched (absent) by every other transition. See the
@@ -226,6 +227,9 @@ async function patchRegistrationRow(
     update.entryStatus === "confirmed" ? update.participationStatus : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
+    // Competitive status changes keep the same seat. Leaving it drops
+    // its purchase, so a new admission cannot inherit an old payment.
+    ...(update.entryStatus !== "confirmed" ? { seatOrderId: undefined } : {}),
     // A reused row is a different seat. Invalidate even an unresolved
     // revision so a delayed check-in cannot apply to the replacement.
     ...(existing.participationStatus === "active" &&

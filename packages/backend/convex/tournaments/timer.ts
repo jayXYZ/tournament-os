@@ -17,10 +17,15 @@ export const setRoundDuration = mutation({
   },
 });
 
+const expectedTimer = v.optional(
+  v.object({ roundId: v.id("tournamentRounds"), revision: v.number() }),
+);
+
 export const startTimer = mutation({
   args: {
     tournamentId: v.id("tournaments"),
     durationMs: v.optional(v.number()),
+    expectedTimer,
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
@@ -57,11 +62,14 @@ export const adjustTimer = mutation({
 });
 
 export const clearTimer = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: {
+    tournamentId: v.id("tournaments"),
+    expectedTimer,
+  },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
-    return await timer.clearTimer(ctx, access);
+    return await timer.clearTimer(ctx, access, args.expectedTimer);
   },
 });
 

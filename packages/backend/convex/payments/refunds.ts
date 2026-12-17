@@ -37,11 +37,11 @@ import type {
   PaidEventRef,
 } from "../model/payments";
 import {
-  hasPriorPlayerCancelFullRefund,
+  paidEntryCancelOutcome,
+  seatOrder,
   isOpenOrderStatus,
   OPEN_ORDER_STATUSES,
   ordersForRegistration,
-  paidEntryRefundWindowOpen,
   patchOrder,
   REFUNDS_NEEDING_ATTENTION_PAGE,
   refundsNeedingAttentionPage,
@@ -183,9 +183,15 @@ export async function settleOrdersOnEntryExit(
   },
 ) {
   await closeOpenOrdersForRegistration(ctx, args.registration._id);
-  const orders = await ordersForRegistration(ctx, args.registration._id);
+  // Callers pass the registration as it stood before releasing the seat.
+  // A player only confirmed the current seat purchase. Organizer removal
+  // still covers all outstanding payments on the registration.
+  const orders =
+    args.actorRole === "player"
+      ? [await seatOrder(ctx, args.registration)]
+      : await ordersForRegistration(ctx, args.registration._id);
   for (const order of orders) {
-    if (order.status !== "paid") {
+    if (order?.status !== "paid") {
       continue;
     }
     // An order stays "paid" until its refund settles, so a second exit on
@@ -196,14 +202,15 @@ export async function settleOrdersOnEntryExit(
     }
 
     if (args.actorRole === "player") {
-      if (!paidEntryRefundWindowOpen(args.owner, Date.now())) {
-        continue;
-      }
-      const repeatDrop = await hasPriorPlayerCancelFullRefund(
+      const outcome = await paidEntryCancelOutcome(
         ctx,
         args.owner,
+        order,
         args.registration.participantId,
+        Date.now(),
       );
+      if (!outcome || outcome === "no_refund") continue;
+      const repeatDrop = outcome === "entry_only_refund";
       await queueRefund(ctx, {
         order,
         registration: args.registration,

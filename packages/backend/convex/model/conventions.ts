@@ -269,6 +269,7 @@ export async function setBadgeEntryStatus(
   badgeId: Id<"conventionRegistrations">,
   patch: {
     entryStatus: Doc<"conventionRegistrations">["entryStatus"];
+    seatOrderId?: Id<"paymentOrders">;
     // A revived row may switch passes (upsertBadgeRow re-stamps it).
     ticketTypeId?: Id<"conventionTicketTypes">;
     playerName?: string;
@@ -279,7 +280,7 @@ export async function setBadgeEntryStatus(
 ) {
   const badge = await ctx.db.get(badgeId);
   if (!badge) throw new Error("Badge registration not found");
-  await ctx.db.patch(badgeId, patch);
+  await ctx.db.patch(badgeId, { ...patch, seatOrderId: patch.seatOrderId });
   if (
     badge.entryStatus !== patch.entryStatus &&
     (patch.entryStatus === "confirmed" || patch.entryStatus === "cancelled")

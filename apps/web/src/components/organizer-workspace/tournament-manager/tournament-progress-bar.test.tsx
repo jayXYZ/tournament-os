@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
+import { expect, test, vi } from 'vitest'
+import type { FunctionReference } from 'convex/server'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+
+const state = vi.hoisted(() => ({ board: {}, send: vi.fn() }))
+vi.mock('convex/react', () => ({
+  useQuery: () => state.board,
+  useMutation: (ref: FunctionReference<'mutation'>) => (args: unknown) =>
+    state.send(getFunctionName(ref), args),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  useLocation: () => ({ pathname: '/overview' }),
+  useSearch: () => ({}),
+  useNavigate: () => vi.fn(),
+  Link: 'a',
+}))
+vi.mock('@/components/tournaments', () => ({
+  parseRoundSelectionSearch: () => ({}),
+  useTournamentRoundNavigation: () => ({}),
+}))
+vi.mock('./round-timer-chip', () => ({ RoundTimerChip: () => null }))
+vi.mock('./attendance', () => ({}))
+vi.mock('./live-status-band', () => ({}))
+const { TournamentProgressBar } = await import('./tournament-progress-bar')
+
+test.each([
+  ['generateNextRound', 'publishPairings'],
+  ['publishPairings', 'startTimer'],
+  ['completeRound', 'completeTournament'],
+  ['startTimer', 'startTimer'],
+  ['startPlayerMeeting', 'startPlayerMeeting'],
+  ['startTournament', 'startTournament'],
+])(
+  'another staff update during a hold from %s to %s needs a fresh press',
+  async (from, to) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    state.send.mockClear()
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    const render = (kind: string, index: number) => {
+      const _id = (
+        kind === 'startTournament' ? 'event' + index : 'event'
+      ) as Id<'tournaments'>
+      state.board = {
+        tournament: { _id, lifecycle: 'in_progress' },
+        field: { active: 4 },
+        phases: [],
+        nextStep: {
+          kind,
+          ready: true,
+          reason: null,
+          roundId: 'r' + index,
+          phaseId: 'p' + index,
+        },
+        advanceTarget: kind + index,
+      }
+      act(() =>
+        root.render(
+          <TournamentProgressBar tournamentId={_id} publicCode="T" />,
+        ),
+      )
+    }
+    const press = () =>
+      act(() => {
+        host
+          .querySelector('button')!
+          .dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+          )
+      })
+    const tick = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    try {
+      render(from, 1)
+      press()
+      await tick(400)
+      render(to, 2)
+      await tick(450)
+      expect(state.send).not.toHaveBeenCalled()
+      press()
+      await tick(850)
+      expect(state.send).toHaveBeenCalledTimes(1)
+      expect(state.send).toHaveBeenCalledWith('tournaments/rounds:advance', {
+        tournamentId: to === 'startTournament' ? 'event2' : 'event',
+        expectedTarget: to + 2,
+      })
+    } finally {
+      act(() => root.unmount())
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  },
+)

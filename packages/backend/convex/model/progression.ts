@@ -1,3 +1,4 @@
+import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
 import { internal } from "../_generated/api";
@@ -69,6 +70,7 @@ import {
   replaceStandingsForRound,
 } from "./standings";
 import {
+  type TournamentAccess,
   PAIRINGS_REWIND_RECORDED_RESULT_REASON,
   isPairingsVisibleToPlayers,
   requireRound,
@@ -696,6 +698,98 @@ type ProgressionActor = {
   user: Doc<"users">;
 };
 
+// Compare the board the organizer reviewed with the live target in the
+// write transaction. Include the source round even for event-wide commands
+// (e.g. two consecutive generate steps) and the destination across a cut.
+// A changing count or unrelated edit need not interrupt a hold.
+export function advanceTarget({
+  facts,
+  nextStep,
+  actions,
+}: ProgressionAnalysis) {
+  const generate = actions.generateNextRound;
+  return JSON.stringify([
+    facts.tournament._id,
+    facts.tournament.progressionRevision ?? 0,
+    nextStep.kind,
+    nextStep.kind === "publishPairings"
+      ? (facts.round?.pairingRevision ?? 0)
+      : null,
+    "ready" in nextStep && nextStep.ready,
+    facts.phase?._id,
+    facts.round?._id,
+    "phaseId" in nextStep ? nextStep.phaseId : null,
+    nextStep.kind === "generateNextRound" &&
+    generate.allowed &&
+    generate.mode === "startNextPhase"
+      ? generate.nextPhase._id
+      : null,
+    nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
+      ? facts.tournament.autoPublishPairings
+      : null,
+    nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
+  ]);
+}
+
+export async function advanceReviewedStep(
+  ctx: MutationCtx,
+  access: TournamentAccess,
+  expectedTarget: string,
+) {
+  const { tournament, user } = access;
+  const analysis = await analyzeProgression(ctx, tournament);
+  const { actions, nextStep } = analysis;
+  if (
+    !("ready" in nextStep) ||
+    !nextStep.ready ||
+    advanceTarget(analysis) !== expectedTarget
+  ) {
+    throw userError(
+      "The tournament changed. Review the next step and hold again.",
+    );
+  }
+  switch (nextStep.kind) {
+    case "publishTournament":
+      return await publishTournament(ctx, access);
+    case "startPlayerMeeting":
+      return await startPlayerMeeting(
+        ctx,
+        access,
+        await requirePhase(ctx, nextStep.phaseId),
+      );
+    case "startTournament":
+      return await executeStartTournament(ctx, access, actions.startTournament);
+    case "publishPairings":
+      return await publishPairings(ctx, access, nextStep.roundId);
+    case "startTimer":
+      return await startTimer(ctx, access, {});
+    case "completeRound":
+      requireAllowed(actions.completeRound);
+      return await executeCompleteRound(
+        ctx,
+        tournament,
+        user,
+        actions.completeRound,
+      );
+    case "generateNextRound":
+      requireAllowed(actions.generateNextRound);
+      return await executeGenerateNextRound(
+        ctx,
+        tournament,
+        user,
+        actions.generateNextRound,
+      );
+    case "completeTournament":
+      requireAllowed(actions.completeTournament);
+      return await executeCompleteTournament(
+        ctx,
+        tournament,
+        user,
+        actions.completeTournament,
+      );
+  }
+}
+
 // Publishing opens registration: the draft leaves setup with its phases in
 // place, and the audit trail starts.
 export async function publishTournament(
@@ -722,8 +816,20 @@ export async function startTournament(
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournamentRounds">> {
   const { actions } = await analyzeProgression(ctx, tournament);
-  requireAllowed(actions.startTournament);
-  const { phase, registrations } = actions.startTournament;
+  return await executeStartTournament(
+    ctx,
+    { tournament, user },
+    actions.startTournament,
+  );
+}
+
+async function executeStartTournament(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+  step: ProgressionActions["startTournament"],
+) {
+  requireAllowed(step);
+  const { phase, registrations } = step;
 
   const roundId = await pairFirstRoundOfTournament(ctx, {
     tournament,
@@ -1448,21 +1554,20 @@ export async function rewindLatestRound(
       // crossed a phase boundary and the current phase's start unwinds too.
       await unwindPhaseStart(ctx, phase);
     }
-    await ctx.db.patch(tournament._id, {
-      roundTimer: undefined,
-      updatedAt: now,
-    });
   } else {
     // Round one rewound: no round remains, so the phase's start unwinds and
     // the tournament reopens registration.
     await unwindPhaseStart(ctx, phase);
-    await ctx.db.patch(tournament._id, {
-      lifecycle: "registration",
-      attendanceAtStart: undefined,
-      roundTimer: undefined,
-      updatedAt: now,
-    });
   }
+  await ctx.db.patch(tournament._id, {
+    ...(!previousRound && {
+      lifecycle: "registration" as const,
+      attendanceAtStart: undefined,
+    }),
+    roundTimer: undefined,
+    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    updatedAt: now,
+  });
 
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,

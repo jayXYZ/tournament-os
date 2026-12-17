@@ -24,7 +24,7 @@ import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
-import { cancelOutcomeNote } from '@/components/shared/payment-return'
+import { CancelRegistrationButton } from '@/components/shared/payment-return'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import {
   TournamentLifecycleBadge,
@@ -253,15 +253,6 @@ function BadgePanel({
       {badgesLeft === 1 ? '1 badge left' : `${badgesLeft} badges left`}
     </p>
   )
-  const cancelNote = myOrder?.cancelOutcome ? (
-    <p className="w-full text-sm text-muted-foreground">
-      {cancelOutcomeNote(
-        myOrder.cancelOutcome,
-        'Cancelling refunds the badge cost only — fees are not refunded on a repeat cancellation.',
-      )}
-    </p>
-  ) : null
-
   const startCheckout = async (ticketTypeId: Id<'conventionTicketTypes'>) => {
     setCheckoutPending(true)
     try {
@@ -331,23 +322,18 @@ function BadgePanel({
         </Badge>
         <Notifications convention ownerId={convention._id} />
         {registrationOpen ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              onClick={() =>
-                void run(async () => {
-                  await cancelBadge({ conventionId: convention._id })
-                  toast.success('Your convention registration was cancelled.')
-                }, 'Could not cancel your registration.')
-              }
-            >
-              {pending ? <Spinner /> : null}
-              Cancel registration
-            </Button>
-            {cancelNote}
-          </>
+          <CancelRegistrationButton
+            order={myOrder}
+            pending={pending}
+            entryOnlyNote="Cancelling refunds the badge cost only — fees are not refunded on a repeat cancellation."
+            successMessage="Your convention registration was cancelled."
+            onCancel={(expectedCancellation) =>
+              cancelBadge({
+                conventionId: convention._id,
+                expectedCancellation,
+              })
+            }
+          />
         ) : (
           <p className="text-sm text-muted-foreground">
             See you at the convention.

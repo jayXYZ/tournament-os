@@ -26,7 +26,7 @@ import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
-import { cancelOutcomeNote } from '@/components/shared/payment-return'
+import { CancelRegistrationButton } from '@/components/shared/payment-return'
 import { RoundTimerIndicator } from '@/components/shared/round-timer-indicator'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { PublicDecklists } from '@/components/public-decklists'
@@ -495,7 +495,7 @@ function RegistrationPanel({
   const spotsLeftNote = (
     <p className="text-sm text-muted-foreground">{spotsLeftText}</p>
   )
-  const cancelButton = (label: string, successMessage: string) => (
+  const withdrawButton = (
     <Button
       type="button"
       variant="outline"
@@ -503,17 +503,13 @@ function RegistrationPanel({
       onClick={() =>
         void runAction(
           () => cancelRegistration({ tournamentId: tournament._id }),
-          successMessage,
+          'Your registration has been withdrawn.',
         )
       }
     >
       {pending ? <Spinner /> : null}
-      {label}
+      Withdraw registration
     </Button>
-  )
-  const withdrawButton = cancelButton(
-    'Withdraw registration',
-    'Your registration has been withdrawn.',
   )
 
   const startCheckout = async () => {
@@ -598,23 +594,18 @@ function RegistrationPanel({
             </Badge>
           )}
           {next.kind === 'cancel' ? (
-            <>
-              {cancelButton(
-                'Cancel registration',
-                'Your registration has been cancelled.',
-              )}
-              {/* On a paid event, what happens to the player's money when
-                  they release the seat (refund issued, or fees kept under
-                  the repeat-drop rule). */}
-              {next.cancelOutcome ? (
-                <p className="w-full text-sm text-muted-foreground">
-                  {cancelOutcomeNote(
-                    next.cancelOutcome,
-                    'Cancelling refunds the entry cost only — fees are not refunded on a repeat drop.',
-                  )}
-                </p>
-              ) : null}
-            </>
+            <CancelRegistrationButton
+              order={isPaid ? myOrder : null}
+              pending={pending}
+              entryOnlyNote="Cancelling refunds the entry cost only — fees are not refunded on a repeat drop."
+              successMessage="Your registration has been cancelled."
+              onCancel={(expectedCancellation) =>
+                cancelRegistration({
+                  tournamentId: tournament._id,
+                  expectedCancellation,
+                })
+              }
+            />
           ) : next.kind === 'openPlayerView' ? (
             <>
               <Button asChild type="button">

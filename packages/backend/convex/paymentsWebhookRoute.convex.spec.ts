@@ -3,7 +3,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import {
+  cancelRegistrationAsPlayer,
+  organizerIdentity,
+  seedOrganizer,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
@@ -223,11 +227,7 @@ async function cancelPaidEntry(
   tournamentId: Id<"tournaments">,
   orderId: Id<"paymentOrders">,
 ) {
-  await t
-    .withIdentity(playerOne)
-    .mutation(api.tournaments.registrations.cancelMyRegistration, {
-      tournamentId,
-    });
+  await cancelRegistrationAsPlayer(t.withIdentity(playerOne), tournamentId);
   const refund = await t.run(
     async (ctx) =>
       await ctx.db
