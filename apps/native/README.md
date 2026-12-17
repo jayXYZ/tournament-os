@@ -283,9 +283,10 @@ for the remaining accessibility, keyboard and hardware checks.
 
 Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)
-are merged through PR #51. The scanner has run only on a simulator, never
-on a phone. The native payment return flow and universal links remain
-planned (`docs/plans/qr-join.md`, PR 4 and PR 5).
+merged in PR #51. The [iOS simulator](../../docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04)
+and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-maestro)
+exercised scanner flows. Physical camera checks remain open, as do the
+[native payment return flow and universal links](../../docs/plans/qr-join.md).
 
 The native build script and CI export iOS and Android bundles only. The web
 target remains an open fix-or-remove task. Exporting bundles does not verify

@@ -31,9 +31,10 @@ preserves the record and defines the evidence needed for the next pass.
 
 Current-release sandbox verification and live-mode readiness remain open in
 roadmap section 9. The setup instructions below describe required
-configuration, not completed dashboard work. Native free/approval joining
-with a web payment handoff exists only on `feat/qr-codes`; an integrated
-native Checkout return/cancel flow is still planned.
+configuration. Native players can join free events and apply for approval
+in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
+opens the web event page for payment. Returning directly to the app after
+Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
 
 ## Organization permissions
 

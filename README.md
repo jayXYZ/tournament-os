@@ -49,18 +49,27 @@ pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 - `pnpm format` / `pnpm format:check` — prettier over the whole repo
 - `pnpm db:wipe` — reset the dev Convex deployment (pre-production; safe)
 
-## Roadmap
+## Roadmap and verification
 
 See [TODO.md](./TODO.md) for priorities and open work, and
 [delivery status](./docs/delivery-status.md) for the distinction between
 branch implementation, merge to main, and deployment verification.
+Use the [pilot checklist](docs/pilot-device-checks.md) for hardware checks
+and [event rehearsals](docs/rehearsals.md) for competitive operations and
+communications.
 
 CI adds a production web build and an iOS/Android bundle export to the checks
 in `pnpm check`. Browser E2E runs separately against the configured development
 backend. Neither builds nor unit tests establish deployment readiness.
 
-The main documentation entry points are the [environment contract](./docs/environment.md),
-[payments](./docs/payments.md), [refund recovery](./docs/refund-recovery.md),
-[pairing alerts and delivery capture](./docs/outbox.md),
-[monitoring](./docs/error-monitoring.md), and [web design conventions](./docs/design/README.md).
-The competitive vocabulary lives in [CONTEXT.md](./CONTEXT.md).
+## Reference
+
+- [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
+  and [audit policy](docs/audit-policy.md)
+- [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
+  [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
+- [Payments](docs/payments.md), [refund recovery](docs/refund-recovery.md)
+  and [organization archival](docs/organization-archive.md)
+- [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
+- [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
+  and [refactor records](docs/refactors/README.md)

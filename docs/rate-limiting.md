@@ -19,7 +19,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `pushDevice`                          | `push.register` and `push.prefer`                                        |
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
-| `registerSelf` / `cancelRegistration` | registration churn pair                                                  |
+| `registerSelf` / `cancelRegistration` | Tournament entries and convention badges share these two budgets         |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |
@@ -27,11 +27,12 @@ treated as a scarcity gate because any account can mint its own organization.
 | `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations       |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                          |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
+| `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
-| `enrollPlayer`                        | organizer enrollment (one guest participant + registration per call)     |
+| `enrollPlayer`                        | `enrollPlayer`, `addGuest` and `admitLatePlayer`                         |
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
-| `createCheckout`                      | Stripe Checkout session creation                                         |
+| `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
 
 The `invitationRecipient` bucket also limits enabled staff and player sends
@@ -48,7 +49,7 @@ once per check, in the mutation that also authorizes it; the check's later
 re-read of the row (reporting a webhook that settled it mid-lookup) is a
 plain query and costs nothing more.
 
-Keys are the identity's `tokenIdentifier`, so one abusive account cannot
+Per-identity keys use `tokenIdentifier`, so one abusive account cannot
 starve anyone else, and the key exists before the `users` row does. The
 numbers are deliberately generous: they are sized so no human workflow —
 including repeated browser-E2E runs, which reuse one persistent
@@ -59,7 +60,7 @@ legitimate play. Tune them in `rateLimits.ts`; nothing else needs to change.
 ## What is deliberately not limited
 
 - **Organizer event-day operations** (pairing, timers, result entry, round
-  completion, roster management): they run in bursts on event day and their
+  completion, roster changes other than the enrollment operations above): they run in bursts on event day and their
   blast radius is confined to the organizer's own events.
 - **Invite-link management** (`createInviteLink`, `regenerateInviteLink`,
   `disableInviteLink`): organizer-gated and bounded at one `tournamentInvites`

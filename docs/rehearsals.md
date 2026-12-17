@@ -1,12 +1,46 @@
-# Milestone 3 rehearsal · Hold, release, retry and rewind
+# Event rehearsals
 
-**Draft acceptance exercise · Run after F12–F16 merge**
+Use the [roadmap](../TODO.md#next-priorities) to choose an exercise.
+Record each run in [delivery status](delivery-status.md#recording-the-next-verification).
+The [pilot checklist](pilot-device-checks.md) covers phones and physical printing.
 
-Prove that the right players see the right round once. Compare what the
-server returns, what each screen displays and what a provider actually
-accepts. A clean screen alone cannot rule out an early delivery.
+## Milestone 2 rehearsal
 
-## Set up one identified build
+Use one merged build, a free best-of-three Swiss event with a cut, Owner,
+Admin, two Staff accounts and separate players. Use test identities and
+a second organization for access checks.
+
+1. Leave room under capacity. Admit a late guest during a held round.
+   Compare the printed pairings before and after. Verify the guest's
+   losses and check that players cannot see the held round.
+2. Publish. Answer a rules question at the table without touching the app.
+   Have Staff grant time from Pairings. Compare the adjusted deadline in
+   Overview and Player View. Confirm no score or conduct record was created.
+3. Issue a formal warning from Pairings and review it in Registrations.
+   Flag an empty table with a missing score. Verify completion waits, then
+   enter the recovered score. At another table record a no-show, correct
+   the result and check participation separately. Verify the late guest
+   plays the next round.
+4. Simulate loss of active membership with a penalty form and private history
+   open. Use an isolated test fixture while the staff UI only revokes pending
+   invitations. Check direct links, stale submissions and continued player
+   access. Verify a staff member from another organization cannot read the case.
+5. Rewind an untouched round, pair again and check for stale table flags.
+   Exercise a double loss in Swiss and a DQ after the cut. Compare the final
+   standings, printout, bracket and staff history with the saved round records.
+
+Record the revision, environment, browsers, expected and observed outcomes
+and gaps in [delivery status](delivery-status.md). Omit private notes,
+player data and credentials.
+
+## Milestone 3 rehearsal
+
+Hold, release, retry and rewind a round. Check who sees each assignment
+and when. Compare server responses, screens and provider receipts to catch
+early or duplicate delivery. See [outbox capture](outbox.md#rehearse-without-sending)
+and [invitation email](invitation-email.md#rehearsal) for setup.
+
+### Set up one identified build
 
 - Record the revision, deployment, web build, iOS and Android builds, time
   zone and test clock. Use an isolated environment, synthetic accounts and
@@ -27,7 +61,7 @@ accepts. A clean screen alone cannot rule out an early delivery.
   A has two devices with one selected. Turn quiet hours off. Set the
   reminder offset to two minutes.
 
-## Exercise the live event
+### Exercise the live event
 
 | Step         | Action                                                                                                                                                                                              | Expected evidence                                                                                                                                                                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,7 +74,7 @@ accepts. A clean screen alone cannot rule out an early delivery.
 | 7. Replace   | Correct a round-one result, complete it again and generate a replacement round two. Check standings while the new round is held, then publish.                                                      | Everyone sees corrected round-one standings. The replacement has fresh IDs even where table numbers repeat. Only after release do A and B each receive one new assignment. No one inherits an old alert, score draft or ghost flag.                |
 | 8. Finish    | Report all remaining matches and close the round. Check that lists are still private, then complete the tournament. Compare the public page and participant history.                                | Public final ranks agree with staff. Pairings remain participant-only. Three lists appear automatically, including the corrected list. The paper exception stays private. No pending reminder can dispatch.                                        |
 
-## Prove failure handling
+### Prove failure handling
 
 - On a separate run lose the response after provider acceptance. Replay
   the receipt twice. Verify one acceptance and reconciliation, or parked
@@ -53,11 +87,11 @@ accepts. A clean screen alone cannot rule out an early delivery.
   and the actual destination. Record simulated checks separately. Provider
   acceptance alone cannot establish device receipt.
 
-## Pass criteria
+### Pass criteria
 
 Record expected and observed recipients per channel, attempt and acceptance
 counts, suppression reasons, timings and discrepancies in
-[delivery status](../../delivery-status.md). Use aliases and redacted
+[delivery status](delivery-status.md). Use aliases and redacted
 evidence. Omit addresses, tokens, invitation URLs and private content.
 Any premature disclosure, wrong recipient, duplicate acceptance, stale
 action or missing required notice fails the exercise. Identify untested

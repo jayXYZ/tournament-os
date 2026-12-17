@@ -6,12 +6,11 @@ they hold). The Magic: The Gathering Tournament Rules (MTR) are the normative
 standard — where this glossary does not record a deliberate deviation, MTR
 behavior is the intended behavior.
 
-Scope: the competitive engine only. Payments, organizations, and decklists
-are separate domains — see `docs/payments.md` and the schema. Entries marked
-_Planned_ describe designed-but-unbuilt rules that currently have no writer
-in code; everything else describes behavior implemented on `main`, unless
-explicitly qualified. Deployment verification is recorded separately in
-[delivery status](docs/delivery-status.md).
+This glossary defines the intended competitive rules. For payment mechanics,
+organization permissions and decklist validation, see [payments](docs/payments.md),
+[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
+[decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
+for checks on specific builds.
 
 ## Language
 
@@ -75,7 +74,7 @@ _Avoid_: confirmed result
 
 **Awarded Result**:
 A match outcome recorded without play: Byes, Walkovers, Concessions,
-Forfeits, No-Shows, DQ losses, and Missed Rounds. The winning side is
+Forfeits, No-Shows, Double Losses, DQ losses, and Missed Rounds. The winning side is
 recorded with the Match Structure's required game wins and zero losses (2–0
 in best-of-3); a double loss records zero wins for both players.
 
@@ -162,7 +161,7 @@ _Avoid_: match timer, time adjustment (that moves the whole round's clock)
 An unresolved two-player pairing that staff mark empty when both players
 leave without reporting. Only a published table in the live round can be
 marked or reopened. It still needs a result and blocks round completion,
-but is excluded from active play counts and any future routine reminders.
+but is excluded from active play counts and Outstanding Result Reminders.
 Both players and staff retain reporting rights. The flag changes no clock, score,
 standings or participation and is never evidence of a No-Show or misconduct.
 A result (including a drop Concession), Rewind or cancellation retires the
@@ -272,7 +271,7 @@ labels a Guest's entry: it ends when an account holder's entry is cancelled
 or re-entered by the player, and a cancelled entry handed to an account
 takes the account's name — organizers name guests, not account holders.
 
-**Formal Ruling** (F10, draft for review)
+**Formal Ruling**:
 A staff decision to issue a warning or penalty during play. A warning has
 no competitive effect. A ruling belongs to one Participant through the
 source registration. Claim moves that registration's history with it. A
@@ -308,7 +307,7 @@ event's encodes its Invite Link. An event gets
 one only while registration is open: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
 Revoking one depends on which code it carries: going private revokes a
-public poster, and rotating the invite revokes a private one.
+public poster, and rotating or disabling the invite revokes a private one.
 
 **Entry Status**:
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
@@ -343,21 +342,21 @@ records the concession immediately — a player who actually finished their
 match reports the real result before dropping, and an organizer override
 fixes it afterwards otherwise.
 
-**Forfeit** (_F9 branch_):
+**Forfeit**:
 Staff award a match loss without play. The opponent earns three points and
 the required game wins to zero. Both players keep their participation status.
 
-**No-Show** (_F9 branch_):
+**No-Show**:
 Staff award a loss to an absent player. The opponent wins as for a Forfeit.
 Each absent player drops by default, with an explicit option to stay in.
 Correcting the result does not reinstate a dropped player.
 
-**Double Loss** (_F9 branch_):
+**Double Loss**:
 Both players are absent. Each takes a match loss with zero points and no
 games played. Neither advances in a bracket. Their seat stays empty, or
 the final ends without a winner.
 
-**Late Entry** (_F8 branch_):
+**Late Entry**:
 An organizer admits a named entrant after round one is paired and before
 the final round of the first Swiss phase is paired. The window includes
 held pairings and the interval between rounds. A bracket or a later phase
@@ -370,7 +369,7 @@ even with an email and confirm the losses with a reason. Check-in stays
 frozen. A missing decklist goes to staff review under the existing deadline.
 A dropped player returns through reinstatement.
 
-**Missed Round** (_F8 branch_):
+**Missed Round**:
 A Late Entry receives one loss for each already generated round, including
 an open round. Each loss carries zero match points, zero games won or drawn,
 and the phase's required game wins against. It counts toward the player's
@@ -393,7 +392,7 @@ player keeps the placement of the seat they reached. Reinstatement after
 a Walkover is paired leaves that Bye in place, even before publication.
 _Avoid_: loser revival, loser advancement
 
-**Disqualification (DQ)** (_F9 branch_):
+**Disqualification (DQ)**:
 During play, staff may permanently remove a confirmed entrant from
 competition and all placements, even after a drop or elimination. Everyone
 below moves up one place. Before a cut, the next eligible player can qualify.

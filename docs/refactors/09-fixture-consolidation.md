@@ -40,12 +40,11 @@ directly. By default it takes the organizer's code from the production
 allocator, so accounts that `upsertMe` or `registerSelf` create later never
 share it.
 
-## What is still raw, and why
+## Choosing a fixture
 
-Inline `t.run` seeds remain in per-spec engine and reader tests that build
-isolated row-level states with no public path, or only a very long one: guest
-registrations (no public guest writer yet), review-flow applications in
-`entryTransitions`, thousand-row payment and roster budgets, cross-tournament
-registration history in `users-profile`, private live events, and a seat in a
-setup-stage event. When you touch one of these, convert it to a scenario if a
-public path exists. Otherwise wrap it in `rawSeed` with its reason.
+Use the [registration mutations](../../packages/backend/convex/tournaments/registrations.ts)
+for guest scenarios. Call `addGuest` for a name, `enrollPlayer` for an email
+or `admitLatePlayer` during the late-entry window. Prefer the public path
+when revisiting inline seeds. Reserve `rawSeed` for cases such as a seat
+in a setup-stage event or a deliberately oversized fixture, and explain
+why the scenario needs it.

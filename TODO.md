@@ -1,7 +1,7 @@
 # Paper Pairings roadmap
 
 Reviewed through PR #87 on `main` at `2a7fc710` on 2026-12-17. The
-[repository audit](docs/repository-audit-2026-12-12.md) describes an earlier
+[repository audit](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/repository-audit-2026-12-12.md) describes an earlier
 revision. All eleven numbered fixes have landed. The milestones below order
 the remaining work. Sections 0–10 retain their original numbers for links
 from code, decisions and runbooks.
@@ -13,9 +13,9 @@ pre-production.
 
 ## Next priorities
 
-The pilot is a free, independent, one-on-one Constructed event. The
-[first-batch plans](docs/plans/features/README.md#milestone-1--event-day-essentials) describe the original
-proposals. F2 (standings CSV) remains optional.
+The pilot is a free, independent, one-on-one Constructed event. F2 (standings CSV)
+remains optional. See the [archived acceptance scenarios](docs/archive/feature-checks.md)
+for the original test cases behind the merged features.
 
 ### Milestone 1 — Event-day essentials
 
@@ -25,12 +25,12 @@ drill](docs/delivery-status.md#milestone-1-rehearsal-2026-12-12) ran at
 `9137b4da` with PDF output. A follow-up replay verified the missed-cut
 ranking fix. Physical printing and the broader device checks remain open.
 
-- [x] [F1 · Print pairings, result slips and standings](docs/plans/features/F1-print.md) (#66, §8)
-- [x] [F3 · Check in arrivals and reconcile the field before pairing](docs/plans/features/F3-check-in.md) (#65, §3)
-- [x] [F4 · Import decklists and enforce Standard legality by default](docs/plans/features/F4-decklists.md) (#70, §6)
-- [x] [F5 · Complete the native player workflow](docs/plans/features/F5-native.md) (#68, §8)
-- [x] [F6 · Clarify draw entry, reported results and invitations](docs/plans/features/F6-results.md) (#67, §1)
-- [x] [F7 · Define Owner, Admin and Staff access across the organization](docs/plans/features/F7-permissions.md) (#69, §5)
+- [x] F1 · Print pairings, result slips and standings (#66, §8)
+- [x] F3 · Check in arrivals and reconcile the field before pairing (#65, §3)
+- [x] F4 · Import decklists and enforce Standard legality by default (#70, §6)
+- [x] F5 · Complete the native player workflow (#68, §8)
+- [x] F6 · Clarify draw entry, reported results and invitations (#67, §1)
+- [x] F7 · Define Owner, Admin and Staff access across the organization (#69, §5)
 
 **Before the pilot**
 
@@ -62,14 +62,14 @@ ranking fix. Physical printing and the broader device checks remain open.
 on 2026-12-14 (1,859 tests). The [browser checks](docs/delivery-status.md#f10-conduct-local-integration-checks-2026-12-13)
 used simulated responses. The merged build still needs rehearsal.
 
-- [x] [F8 · Admit late entrants and score missed rounds](docs/plans/features/F8-late-entry.md) (#74, §§1, 3)
-- [x] [F9 · Adjudicate forfeits, no-shows, double losses and DQs](docs/plans/features/F9-adjudication.md) (#75, §5)
-- [x] [F10 · Record warnings, penalties and private conduct history](docs/plans/features/F10-conduct.md) (#76, §5)
-- [x] [F11 · Show adjusted deadlines and flag empty tables with missing results](docs/plans/features/F11-table-tools.md) (#73, §5)
+- [x] F8 · Admit late entrants and score missed rounds (#74, §§1, 3)
+- [x] F9 · Adjudicate forfeits, no-shows, double losses and DQs (#75, §5)
+- [x] F10 · Record warnings, penalties and private conduct history (#76, §5)
+- [x] F11 · Show adjusted deadlines and flag empty tables with missing results (#73, §5)
 
 **Before using these tools at an event**
 
-- [ ] [Rehearse on the merged web build](docs/plans/features/README.md#milestone-2-rehearsal)
+- [ ] [Rehearse on the merged web build](docs/rehearsals.md#milestone-2-rehearsal)
       with Owner, Admin, two Staff accounts and separate players. Test live
       access revocation, compare held printouts and final standings, and
       record the build and outcome in [delivery status](docs/delivery-status.md).
@@ -84,18 +84,18 @@ used simulated responses. The merged build still needs rehearsal.
 on 2026-12-15 (1,992 tests). The tests simulated provider responses.
 The merged build still needs rehearsal with controlled inboxes and physical devices.
 
-- [x] [F12 · Set publication audiences and decklist timing](docs/plans/features/F12-publication.md) (#78, §6)
-- [x] [F13 · Record tournament events, show pairing alerts and track delivery retries](docs/plans/features/F13-outbox.md) (#79, §7)
-- [x] [F14 · Publish eligible decklists at tournament completion by default](docs/plans/features/F14-decklist-publication.md) (#80, §6)
-- [x] [F15 · Email staff invitations and personal tournament links on request](docs/plans/features/F15-email.md) (#82, §§3, 7)
-- [x] [F16 · Add opt-in native push, result reminders and notification preferences](docs/plans/features/F16-push.md) (#81, §7)
+- [x] F12 · Set publication audiences and decklist timing (#78, §6)
+- [x] F13 · Record tournament events, show pairing alerts and track delivery retries (#79, §7)
+- [x] F14 · Publish eligible decklists at tournament completion by default (#80, §6)
+- [x] F15 · Email staff invitations and personal tournament links on request (#82, §§3, 7)
+- [x] F16 · Add opt-in native push, result reminders and notification preferences (#81, §7)
 
 **Before enabling external delivery**
 
 - [ ] Reset any pre-production database with older F13 delivery rows before
       deploying F16 (#81). Reseed or resubmit older decklists with the card
       catalog available so F14 can record recognized cards and list codes (#80).
-- [ ] [Rehearse a held round, release, retry and rewind](docs/plans/features/M3-rehearsal.md)
+- [ ] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
       on one merged build. Check recipients, duplicate suppression, stale links
       and when results and lists appear. Record capture and provider outcomes
       separately in [delivery status](docs/delivery-status.md).
@@ -660,8 +660,7 @@ registration, the organizer convention workspace, and the public landing page.
         umbrella-event kind discriminator is deferred; pre-production makes
         adding one later free)
   - [x] Store the container's name, description, date range, visibility, and
-        lifecycle (timezone deferred — nothing app-wide is timezone-aware
-        yet; epoch ms rendered browser-local, same as tournaments)
+        lifecycle (event time zones deferred, dates rendered browser-local)
   - [x] Allow a tournament to belong to zero or one umbrella event
   - [x] Define cancellation and deletion behavior without silently changing
         completed child events (cancel leaves children attached and running;
@@ -957,30 +956,11 @@ spreadsheet or reporting handoff.
         fails in the router's static render (`requireNativeComponent` is not
         a function), so the native build script and the CI smoke check export
         ios+android only
-- [ ] Join events from the native app (`docs/plans/qr-join.md`; its PR 0,
-      PR 1, and PR 2a labels are plan stages, not GitHub PR numbers)
-  - [x] Add the native join screen for free and approval-mode events
-        (2026-10-13; PR #51): `/join/<code>` resolves either code kind
-        (`useJoinCode`), shows the event summary and the one action
-        `deriveJoinAction` picks, and registers or files the application in
-        the app; paid entry hands off to the web event page
-        (`EXPO_PUBLIC_WEB_ORIGIN`). The event page's not-registered dead
-        end now renders the same panel, and the native event route is
-        `tournaments/[code]` to match the web. `@paper-pairings/shared/app-links`
-        parses join URLs and bare codes for the scanner, and the client
-        clock and `useStableQuery` moved into core
-  - [x] Add the native QR scanner (`expo-camera`; needed a dev-client
-        rebuild; the camera itself still needs physical devices). PR #51:
-        `/scan`, opened from home's header and its empty state,
-        with the viewfinder, torch, camera permission states, haptics, and
-        "Type a code instead", all through one pure intake
-        (`@paper-pairings/shared/scan-intake`) that never opens a foreign
-        URL. Its simulator-reachable paths passed in the Maestro suite at
-        `ba289b1` against the personal dev deployment, 2026-11-04, on the
-        third full run (the first two each lost one flow to the sign-in
-        failure below, and each such flow passed on rerun)
-        ([record](docs/delivery-status.md)); the camera itself is
-        unverified until the physical runs below
+- [ ] Finish [native join and payment follow-ups](docs/plans/qr-join.md)
+  - [x] Support free entry and approval requests at `/join/<code>`. Paid
+        entry opens the web event page when `EXPO_PUBLIC_WEB_ORIGIN` is set (#51).
+  - [x] Scan or type a code from Home. The scanner accepts join links
+        and bare codes without opening foreign URLs (#51).
   - [ ] Offer the targeted Claim from the join panel: when a Guest under the
         viewer's email holds the seat but the viewer's own row is absent and
         the event is full, closed, or badge-gated, both panels show the gate
@@ -995,17 +975,8 @@ spreadsheet or reporting handoff.
         flag as derivation inputs so the panel reads "invite required"
         instead. Organizer-only, and the server already refuses clearly, so
         deferred from the third council review
-  - [x] Move the web registration panel onto the shared join-state
-        derivation, preserving coverage for each registration and payment
-        state (the plan's PR 3). PR #51:
-        `deriveRegistrationAction` in core decides the web panel,
-        `deriveJoinAction` is its native projection, and
-        `tournament-public-page.test.tsx` pins every panel branch as a
-        characterization row. At `ed73394`, against the personal dev
-        deployment on 2026-11-04, the registration e2e specs passed and the
-        native Maestro suite passed on rerun (the first run was 16/17, one
-        flow lost to the sign-in failure below)
-        ([record](docs/delivery-status.md))
+  - [x] Share [registration decisions](packages/tournament-core/src/join-action.ts)
+        across web and native (#51). See the [web registration checks](docs/delivery-status.md#web-registration-panel-on-the-shared-derivation-2026-11-04).
   - [ ] Offer "Open in the app" on the mobile web event page reached
         through `/join`, until universal links exist
   - [ ] Pay in the app: Stripe Checkout in `expo-web-browser`, returning
@@ -1013,17 +984,11 @@ spreadsheet or reporting handoff.
         dispatch shared from core
   - [ ] Claim `/join/*` as universal links (blocked on the custom domain,
         the Apple Team ID, and the Android signing cert)
-  - [ ] Run device E2E with Maestro (EAS Workflows supports it), so the
-        scanner and payment device matrix stops being manual. Partial, in
-        PR #51: `apps/native/e2e/` runs the PR 2a deep-link matrix and the
-        scanner's simulator-reachable paths, seeded on the dev deployment
-        and signed in through a dev-only ticket link
-    - [x] iOS simulator deep-link matrix: passed 17/17 on an iPhone 17 Pro
-          simulator (iOS 26.5) at `2b3d36a` against the personal dev
-          deployment, 2026-11-04, and again at `5a6cf8e` (the third council
-          round's fixes, PR #51), 2026-11-08, across a full run and reruns of
-          the flows the sign-in failure below took
-          ([record](docs/delivery-status.md))
+  - [ ] Extend [Maestro coverage](apps/native/e2e/) to the remaining scanner
+        and payment cases.
+    - [x] Run the [iOS simulator join matrix](docs/delivery-status.md#native-join-on-the-ios-simulator-2026-11-04).
+          The [follow-up run](docs/delivery-status.md#native-maestro-suite-after-the-third-review-round-2026-11-08)
+          needed sign-in retries.
     - [x] Run the complete join and scanner matrix on Android. All 23
           flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
           across the full run and a camera-permission rerun.
@@ -1051,25 +1016,16 @@ spreadsheet or reporting handoff.
           before the link screen is pushed, so a flow can run on during the
           session switch; a marker the dev route leaves on home would close
           that
-    - [x] iOS simulator scanner flows (PR 2b): the entry points, the
-          permission explainer and refused-state copy, and typed codes
-          (a foreign link's toast, a Public Code, a dashed invite, back to
-          the scanner) passed with the 17 join flows, 21/21 on an iPhone 17
-          Pro simulator (iOS 26.5) at `ba289b1` on `qr/native-scanner`,
-          2026-11-04, and again at `5a6cf8e` (PR #51), 2026-11-08, across a
-          full run and reruns of the flows the sign-in failure took. After
-          the fourth round's runner changes (`39be9c9`; the scanner screen
-          changed only in a comment) flows 18 to 20 passed again, and
-          `21-scan-typed` passed once its flow waited for the keyboard
-          layout before tapping the field — the tap had been landing on the
-          keyboard and typing a stray "T"
-          ([record](docs/delivery-status.md))
+    - [x] Exercise permissions, typed codes, foreign links and back navigation
+          in the [iOS simulator](docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04).
+          The [scanner reruns](docs/delivery-status.md#scanner-flows-after-the-fourth-round-39be9c9)
+          included a keyboard timing fix.
     - [ ] Physical iPhone and Android runs, adding what a simulator can't
           reach: scanning a real Join QR and a foreign QR code, the scan
           lock and re-arm, the camera and torch going off under the join
           screen, the torch, haptics, and granting camera access in
-          Settings after a refusal (PR 2b), and the payment round trip
-          (PR 4)
+          Settings after a refusal. Test the payment round trip once the
+          [native return flow](docs/plans/qr-join.md#native-payment-return) lands
     - [ ] Extend `10-private-invite` through registration and assert the
           seated event to catch a dropped `inviteCode`. The new `22-deck`
           covers public registration only. Also test signed-out access via
@@ -1201,7 +1157,7 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
 - [ ] Let `createEntryCheckout` return to the native app: a
       `returnTo: 'app'` enum that points Checkout's success and cancel URLs
       at a web bounce page linking back into the app
-      (`docs/plans/qr-join.md` PR 4)
+      ([native payment proposal](docs/plans/qr-join.md#native-payment-return))
 
 ## 10. Design system and platform polish
 

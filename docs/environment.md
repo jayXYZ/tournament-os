@@ -1,12 +1,11 @@
 # Environment variables
 
-Each surface has a committed `.env.example` documenting its local file; this
-page is the full contract, including where each variable lives in production.
+The web and native apps each have a committed `.env.example`. Convex writes
+its local deployment settings when you first link the backend.
 `.env.local` files are gitignored and hold real values.
 
-This is a configuration contract, not an inventory of values already set.
-The 2026-10-28 audit checked repository configuration only; current deployment
-setup and workflow verification are tracked in [delivery status](delivery-status.md).
+Use this guide to configure each environment. Check [delivery records](delivery-status.md)
+for the workflows verified on a particular deployment.
 
 The [delivery outbox](outbox.md) supports synthetic capture. Invitation email
 defaults to off. See [invitation delivery](invitation-email.md) for the

@@ -1,11 +1,9 @@
 # F2 · Export standings as CSV
 
-**Optional proposal · Outside the pilot · Audit workflow 28**
+**Optional proposal · Outside the pilot**
 
-No current feature depends on a standings CSV. [Printing](F1-print.md)
-reads ranked rows directly, F18 imports entrants, and recovery needs the
-underlying round records. The shared requirement is accurate standings.
-CSV is one possible delivery format.
+Printing reads ranked rows directly, and recovery needs the underlying
+round records. Both workflows can proceed without a CSV export.
 
 **Recommendation** — Defer implementation until an organizer identifies a
 concrete use, such as a prize spreadsheet or an external reporting system.
@@ -56,13 +54,13 @@ event,phase,round,scope,rank,player,match_wins,match_losses,match_draws,match_po
   four decimal places. For example, 0.625 becomes `62.5000`.
 - Use the round's stored display name with public-style email redaction.
   Use “Unnamed player” when absent. For ambiguous labels, add an event-local
-  disambiguator consistent across [F1](F1-print.md) sheets and this export.
+  disambiguator consistent across printed sheets and this export.
   Never print a raw database ID. Omit live registration state, opponent IDs,
   seed, sort keys and cut decisions made in a later round.
 - Quote and escape commas, quotes and line breaks. Neutralize formula-like
   text in all user-controlled fields, including leading whitespace or control
   characters before `=`, `+`, `-` or `@`. Keep numbers numeric.
-- Restrict the download to [authorized staff](F7-permissions.md). No public
+- Restrict the download to [authorized staff](../../../TODO.md#5-judge-operations-and-player-conduct). No public
   file hosting, custom column builder, database backup or publisher submission.
 
 ## Acceptance tests
