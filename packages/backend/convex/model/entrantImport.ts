@@ -1,6 +1,8 @@
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { RegistrationAnswers } from "../registrationValues";
+import { validateAnswers } from "./registrationFields";
 import { enforceRateLimit } from "../rateLimits";
 import { parseEntrants, type CsvRecord } from "./entrantCsv";
 import { UserError, userError } from "./errors";
@@ -41,12 +43,16 @@ const row = v.object({
 });
 export const importPreview = v.object({
   token: v.string(),
+  columns: v.array(
+    v.union(v.literal("publisher_id"), v.literal("eligibility")),
+  ),
   seatsRemaining: v.number(),
   checkIn: v.boolean(),
   late: v.union(v.null(), latePreview.pick("gameLossesPerRound", "rounds")),
   rows: v.array(row),
 });
 type Admission = {
+  answers: RegistrationAnswers;
   name: string;
   email: string;
   emailKey?: string;
@@ -101,7 +107,10 @@ export async function reviewImport(
     tournament.lifecycle !== "in_progress"
   )
     throw userError("CSV import is closed for this tournament.");
-  const records = parseEntrants(csv);
+  const { records, columns } = parseEntrants(
+    csv,
+    tournament.registrationFields,
+  );
   const window =
     tournament.lifecycle === "registration"
       ? null
@@ -133,14 +142,17 @@ export async function reviewImport(
   }
   const fileEmails = new Map<string, number>();
   const fileNames = new Map<string, number>();
+  const filePublisherIds = new Map<string, number>();
   const rows: Infer<typeof row>[] = [];
   const admissions: Admission[] = [];
   for (const record of records) {
     const { line } = record;
-    const input = { line, name: record.name, email: record.email };
+    const input = { line, name: "", email: "" };
     try {
       const { name, email } = validate(record, !!window);
+      input.name = name;
       input.email = email;
+      const answers = validateAnswers(tournament, record.answers);
       const key = nameKey(name);
       const first = fileEmails.get(email) ?? fileNames.get(key);
       if (email && !fileEmails.has(email)) fileEmails.set(email, line);
@@ -151,7 +163,7 @@ export async function reviewImport(
         ? await reviewLateEntry(
             ctx,
             tournament,
-            { displayName: name, email: email || undefined },
+            { displayName: name, email: email || undefined, answers },
             window,
           )
         : undefined;
@@ -189,7 +201,17 @@ export async function reviewImport(
         throw userError(
           "No seat available. Reduce the file or increase capacity.",
         );
-      admissions.push({ name, email, emailKey, existing, late });
+      // Flag conflicting ready rows in this file only. Matching against
+      // stored private answers would disclose them through preview.
+      if (answers.publisherId) {
+        const priorLine = filePublisherIds.get(answers.publisherId);
+        if (priorLine)
+          throw userError(
+            `Publisher ID repeats line ${priorLine}. Check both entrants.`,
+          );
+        filePublisherIds.set(answers.publisherId, line);
+      }
+      admissions.push({ name, email, emailKey, existing, late, answers });
       const details = [
         existing ? "Reuse cancelled registration." : "",
         !name && !existing?.playerName ? "Awaiting player details." : "",
@@ -210,6 +232,7 @@ export async function reviewImport(
     }
   }
   const summary = {
+    columns,
     rows,
     seatsRemaining,
     checkIn: !!tournament.checkInEnabled,
@@ -220,6 +243,7 @@ export async function reviewImport(
   const token = await digest([
     tournament._id,
     user._id,
+    tournament.registrationFields,
     csv,
     summary,
     // Re-admission followed by another cancellation can restore the same
@@ -252,12 +276,17 @@ export async function confirmImport(
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
   const tournament = { ...access.tournament };
   const actor = access.user;
-  for (const { name, email, emailKey, late } of admissions) {
+  for (const { name, email, emailKey, late, answers } of admissions) {
     const registrationId = late
       ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
       : email
-        ? await enrollPlayerByEmail(ctx, { tournament, actor, email })
-        : await addGuest(ctx, { tournament, actor, displayName: name });
+        ? await enrollPlayerByEmail(ctx, { tournament, actor, email, answers })
+        : await addGuest(ctx, {
+            tournament,
+            actor,
+            displayName: name,
+            answers,
+          });
     if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
     if (!late && name && email) {
       const registration = await requireRegistration(ctx, registrationId);

@@ -278,11 +278,14 @@ organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
 
 **CSV import** batches Enrollment for one tournament. Before play, a row
-with both fields enrolls by email and immediately names the entry for this
+with both a name and an email enrolls by email and names the entry for this
 event through Continue as guest if it needs a name. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
-individual review. A matching name alone never links identities. See the
+individual review. A matching name alone never links identities. Optional
+and required qualifier columns follow the same rules as individual Enrollment.
+Preview maps columns without displaying private answers. Neither import
+nor a subsequent Claim grants sharing permission. See the
 [organizer instructions](docs/entrant-import.md).
 
 _Avoid_: guest registration (a Guest is who, Enrollment is how), manual
@@ -414,6 +417,17 @@ public poster, and rotating or disabling the invite revokes a private one.
 **Entry Status**:
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
 rejected). Independent of competitive state.
+
+**Registration fields**:
+A tournament may collect a publisher ID and an eligibility confirmation.
+Both default off and can be optional or required. The draft locks these
+settings at publication or first enrollment. Admission checks required
+answers once per filing, including staff and late entry. A Claim, approval,
+waitlist promotion or payment retry continues that filing. Cancellation
+and rejection erase it. Restoring or re-entering requires a new filing.
+Only the account holding the entry can choose to share answers with the
+organization's owners. Sharing is always optional and starts off. See
+[qualifier intake and deletion](docs/registration-fields.md).
 
 **Approval Mode**:
 An event setting (`registrationRequiresApproval`) under which registering

@@ -108,3 +108,42 @@ test.each(["closed", "full", "badge"])(
     expect(open).toHaveBeenCalledOnce();
   },
 );
+
+test("a guest seat replaces a qualifier form without carrying its draft into Claim or a later entry", async () => {
+  const ready: PlayerTournamentEvent = {
+    ...event,
+    tournament: {
+      ...event.tournament,
+      detailsMarkdown: "Only invited finalists may enter.",
+      registrationFields: { publisher: "required", eligibility: "required" },
+    },
+    joinAccess: { invited: true, canClaim: false },
+  };
+  render(ready);
+  expect(document.body.textContent).toContain(
+    "Only invited finalists may enter.",
+  );
+  const checkbox = () =>
+    document.querySelector<HTMLElement>('[role="checkbox"]');
+  act(() => checkbox()!.click());
+  expect(checkbox()?.textContent).toContain("☑");
+  const claim = render({
+    ...ready,
+    joinAccess: { invited: true, canClaim: true },
+  });
+  expect(document.querySelector("input")).toBeNull();
+  expect(checkbox()).toBeNull();
+  expect(claim?.textContent).toBe("Claim your seat");
+  await act(async () => claim!.click());
+  expect(register.mock.calls).toEqual([
+    [
+      {
+        tournamentId: "event",
+        inviteCode: "ABCDEFGHJK",
+        claimOnly: true,
+      },
+    ],
+  ]);
+  render(ready);
+  expect(checkbox()?.textContent).toContain("☐");
+});

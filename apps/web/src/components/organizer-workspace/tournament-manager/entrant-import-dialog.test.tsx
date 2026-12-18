@@ -5,7 +5,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import { unmountDialogRoot } from '../../../test/unmount-dialog-root'
 import { EntrantImportDialog } from './entrant-import-dialog'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const { query, confirmImport } = vi.hoisted(() => ({
   query: vi.fn(),
@@ -49,7 +52,10 @@ function button(label: string) {
   if (!found) throw new Error(`Missing button ${label}`)
   return found
 }
-async function open(inProgress = false) {
+async function open(
+  inProgress = false,
+  fields?: Doc<'tournaments'>['registrationFields'],
+) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(() =>
@@ -57,6 +63,7 @@ async function open(inProgress = false) {
       <EntrantImportDialog
         tournamentId={tournamentId}
         inProgress={inProgress}
+        fields={fields}
       />,
     ),
   )
@@ -64,9 +71,12 @@ async function open(inProgress = false) {
   expect(
     document.querySelector('[role="dialog"][data-sentry-block]'),
   ).toBeTruthy()
-  expect(document.querySelector('a[download]')?.getAttribute('href')).toBe(
-    '/entrants.csv',
-  )
+  const href = document.querySelector('a[download]')?.getAttribute('href')
+  if (fields)
+    expect(decodeURIComponent(href ?? '')).toBe(
+      'data:text/csv;charset=utf-8,name,email,publisher_id,eligibility\r\n',
+    )
+  else expect(href).toBe('/entrants.csv')
 }
 async function choose(contents: string) {
   const input = document.querySelector<HTMLInputElement>('input[type=file]')!
@@ -146,14 +156,7 @@ test('late entry requires explicit loss confirmation and a reason', async () => 
   expect(document.body.textContent).toContain('Round 1 (held) · 0–2')
   const label = 'Confirm losses and import (1)'
   expect(button(label).disabled).toBe(true)
-  const input = document.querySelector<HTMLInputElement>('#import-reason')!
-  await act(() => {
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      'value',
-    )?.set?.call(input, ' Train delay ')
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
+  await enterReason()
   confirmImport.mockResolvedValueOnce(1)
   await click(label)
   expect(confirmImport).toHaveBeenCalledWith({
@@ -163,6 +166,75 @@ test('late entry requires explicit loss confirmation and a reason', async () => 
     reason: 'Train delay',
   })
 })
+
+async function enterReason() {
+  const input = document.querySelector<HTMLInputElement>('#import-reason')!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set?.call(input, ' Train delay ')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+test.each([false, true])(
+  'review configured columns without displaying answers, correct errors and import, late=%s',
+  async (late) => {
+    await open(late, { publisher: 'required', eligibility: 'optional' })
+    const valid =
+      'name,email,eligibility,publisher_id\nAda,,yes,SYN-CSV\nAda,,,SYN-SKIP'
+    const terms = late
+      ? { gameLossesPerRound: 2, rounds: [{ state: 'held' }] }
+      : null
+    query
+      .mockResolvedValueOnce({
+        ...review,
+        columns: [],
+        late: terms,
+        rows: [
+          {
+            line: 2,
+            name: 'Ada',
+            email: '',
+            status: 'error',
+            detail: 'Enter the publisher ID.',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...review,
+        columns: ['eligibility', 'publisher_id'],
+        late: terms,
+      })
+    await choose('name,email\nAda,')
+    await click('Preview CSV')
+    const label = late ? 'Confirm losses and import' : 'Confirm import'
+    expect(document.body.textContent).toContain('No column')
+    expect(document.body.textContent).toContain('Enter the publisher ID.')
+    expect(button(label + ' (0)').disabled).toBe(true)
+    await choose(valid)
+    await click('Preview CSV')
+    expect(document.body.textContent).toContain(
+      'Column 4 (publisher_id) · required',
+    )
+    expect(document.body.textContent).toContain(
+      'Column 3 (eligibility) · optional',
+    )
+    expect(document.body.textContent).toContain('1 ready · 1 duplicate')
+    expect(document.body.innerHTML).not.toMatch(/SYN-CSV|SYN-SKIP/)
+    if (late) await enterReason()
+    confirmImport.mockResolvedValueOnce(1)
+    await click(label + ' (1)')
+    expect(confirmImport).toHaveBeenCalledExactlyOnceWith({
+      tournamentId,
+      csv: valid,
+      token: review.token,
+      ...(late ? { reason: 'Train delay' } : {}),
+    })
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+  },
+)
 
 test('a late response cannot restore the preview after reopening the file picker', async () => {
   await open()

@@ -1,3 +1,4 @@
+import { registrationAnswers } from "../registrationValues";
 import {
   canSetFixedTable,
   setFixedTable as reserveTable,
@@ -125,6 +126,7 @@ const registrationRow = v.object({
   dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
+  filingVersion: v.optional(v.number()),
   approveEffect: v.union(
     v.literal("pending"),
     v.literal("rejected"),
@@ -188,6 +190,13 @@ async function registrationRows(
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
     dropToken: dropTokens[index],
+    // Rejected and cancelled rows can accept a fresh staff filing. Bind
+    // it to this occurrence of the status, even across a rapid reversal.
+    ...(tournament.registrationFields &&
+    (registration.entryStatus === "rejected" ||
+      registration.entryStatus === "cancelled")
+      ? { filingVersion: registration.factVersion ?? 0 }
+      : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
     canReinstate:
       registrationReinstateEffect(tournament.lifecycle, registration) ===
@@ -212,6 +221,7 @@ async function registrationRows(
 // seat counter, and the audit event.
 export const registerSelf = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
@@ -223,6 +233,7 @@ export const registerSelf = mutation({
     const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     return await registerEntry(ctx, {
+      answers: args.answers,
       tournament,
       user,
       inviteCode: args.inviteCode,
@@ -284,6 +295,7 @@ export const admitLatePlayer = mutation({
 // player details until the player signs in or the organizer names them.
 export const enrollPlayer = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     email: v.string(),
   },
@@ -295,6 +307,7 @@ export const enrollPlayer = mutation({
       args.tournamentId,
     );
     return await enrollPlayerByEmail(ctx, {
+      answers: args.answers,
       tournament,
       actor: user,
       email: args.email,
@@ -307,6 +320,7 @@ export const enrollPlayer = mutation({
 // addGuest. The guest is confirmed, seated, and ready to play.
 export const addGuest = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     displayName: v.string(),
   },
@@ -318,6 +332,7 @@ export const addGuest = mutation({
       args.tournamentId,
     );
     return await addGuestEntry(ctx, {
+      answers: args.answers,
       tournament,
       actor: user,
       displayName: args.displayName,
@@ -542,7 +557,11 @@ const entryReviewMutation = (
   verb: (ctx: MutationCtx, args: RosterTransitionArgs) => Promise<void>,
 ) =>
   mutation({
-    args: { registrationId: v.id("tournamentRegistrations") },
+    args: {
+      registrationId: v.id("tournamentRegistrations"),
+      answers: v.optional(registrationAnswers),
+      filingVersion: v.optional(v.number()),
+    },
     returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
       const registration = await requireRegistration(ctx, args.registrationId);
@@ -550,7 +569,14 @@ const entryReviewMutation = (
         ctx,
         registration.tournamentId,
       );
+      if (
+        (args.answers || args.filingVersion !== undefined) &&
+        verb !== approveEntry
+      )
+        throw userError("This action does not collect registration fields.");
       await verb(ctx, {
+        answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
@@ -566,7 +592,9 @@ export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     registrationId: v.id("tournamentRegistrations"),
+    filingVersion: v.optional(v.number()),
     // A stale drop action must never retake a cancelled seat or open an order.
     expectedEffect: v.optional(v.literal("reinstate")),
   },
@@ -589,12 +617,16 @@ export const reinstateRegistration = mutation({
     }
     if (reinstateEffect === "restore") {
       await restoreEntry(ctx, {
+        answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
         actorRole: "organizer",
       });
     } else {
+      if (args.answers || args.filingVersion !== undefined)
+        throw userError("This action does not collect registration fields.");
       await reinstatePlayer(ctx, {
         tournament,
         registration,

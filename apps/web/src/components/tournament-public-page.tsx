@@ -23,6 +23,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import {
+  MyRegistrationDetails,
+  useRegistrationInputs,
+} from './registration-fields'
 import type { DecklistSelection } from '@/components/public-decklists'
 import type {
   BadgeGate,
@@ -131,7 +135,7 @@ export function TournamentPublicPageContent({
   // handshake may still turn the null into the event (useJoinCode reads the
   // same null the same way). The native app's "Complete payment" hand-off
   // lands here without a session.
-  const { user, loading } = useAppAuth()
+  const { user, userId, loading } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
 
   return event === undefined || (event === null && viewer === 'pending') ? (
@@ -150,6 +154,11 @@ export function TournamentPublicPageContent({
     />
   ) : (
     <TournamentDetails
+      key={
+        event.tournament.registrationFields
+          ? JSON.stringify([event.tournament._id, viewer, userId])
+          : undefined
+      }
       tournament={event.tournament}
       joinCode={joinCode}
       publication={event.publication}
@@ -556,6 +565,28 @@ function RegistrationPanel({
     spotsLeft,
   })
 
+  const fresh = !registration || registration.entryStatus === 'cancelled'
+  // Guest enrollment can replace an open form with Claim while the player
+  // is typing. Discard the draft when the form stops accepting a new entry.
+  const entering =
+    fresh &&
+    (action.kind === 'register' ||
+      action.kind === 'requestToRegister' ||
+      action.kind === 'pay')
+  const { inputs, answers } = useRegistrationInputs(
+    entering ? tournament.registrationFields : undefined,
+    pending,
+  )
+  const details =
+    tournament.registrationFields &&
+    registration &&
+    viewer === 'ready' &&
+    !fresh ? (
+      <MyRegistrationDetails
+        key={registration._id}
+        registrationId={registration._id}
+      />
+    ) : null
   const runAction = (work: () => Promise<unknown>, successMessage: string) =>
     run(async () => {
       await work()
@@ -608,6 +639,7 @@ function RegistrationPanel({
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
+        answers,
       })
       if (outcome.kind === 'registered') {
         // The organizer had enrolled this player, and the Claim handed them
@@ -671,6 +703,7 @@ function RegistrationPanel({
       const { participation, next } = action
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {details}
           {participation === 'active' ? (
             <Badge>You&apos;re registered</Badge>
           ) : (
@@ -737,6 +770,7 @@ function RegistrationPanel({
     case 'completePayment':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {details}
           <Badge variant="outline">
             {action.purpose === 'post_approval'
               ? 'Application approved — payment required'
@@ -768,6 +802,7 @@ function RegistrationPanel({
     case 'waitlisted':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {details}
           <Badge variant="outline">
             {action.kind === 'waitlisted'
               ? "You're on the waitlist"
@@ -833,6 +868,8 @@ function RegistrationPanel({
     case 'pay':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {inputs}
+          {details}
           <Button
             type="button"
             disabled={pending}
@@ -868,6 +905,8 @@ function RegistrationPanel({
       const application = action.kind === 'requestToRegister'
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {inputs}
+          {details}
           <Button
             type="button"
             disabled={pending}
@@ -878,6 +917,7 @@ function RegistrationPanel({
                     tournamentId: tournament._id,
                     inviteCode,
                     personalInvitation,
+                    answers,
                   }),
                 application
                   ? 'Registration submitted for organizer approval.'

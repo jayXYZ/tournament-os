@@ -24,6 +24,7 @@ const policies = storedDoc("tournaments").pick(
   "startingTable",
   "checkInEnabled",
   "registrationRequiresApproval",
+  "registrationFields",
   "pairingsAudience",
   "standingsAudience",
   "reviewStandings",
@@ -122,6 +123,7 @@ function resolveWallTime(value: string, zone: string, label: string) {
 }
 
 const preview = storedDoc("tournaments").pick(
+  "registrationFields",
   "startingTable",
   "name",
   "timeZone",

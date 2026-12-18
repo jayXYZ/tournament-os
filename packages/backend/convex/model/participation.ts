@@ -1,3 +1,4 @@
+import { eraseAnswers } from "./registrationFields";
 import { latestStandingsRowFor } from "./latestStanding";
 import { recordFact, recordParticipationChange } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -206,6 +207,10 @@ async function patchRegistrationRow(
   crossedConfirmed: boolean;
 }> {
   const registrationId = existing._id;
+  const endFiling =
+    existing.intakeChecked &&
+    (update.entryStatus === "cancelled" || update.entryStatus === "rejected");
+  if (endFiling) await eraseAnswers(ctx, registrationId);
   const {
     updatedAt = Date.now(),
     eliminatedByRoundId,
@@ -236,6 +241,9 @@ async function patchRegistrationRow(
   await ctx.db.patch(registrationId, {
     ...fields,
     ...(factVersion === undefined ? {} : { factVersion }),
+    ...(endFiling
+      ? { intakeChecked: undefined, staffFilingToken: undefined }
+      : {}),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed"

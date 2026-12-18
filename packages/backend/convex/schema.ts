@@ -1,3 +1,4 @@
+import { registrationAnswers, registrationFields } from "./registrationValues";
 import * as push from "./pushValues";
 import {
   ownerId,
@@ -932,6 +933,7 @@ export default defineSchema({
     // registrations directly but leaves already-filed applications awaiting
     // review.
     registrationRequiresApproval: v.boolean(),
+    registrationFields: v.optional(registrationFields),
     // Entry fee in integer USD cents; absent means the event is free and the
     // whole paid-registration flow keys off its presence. Setting it requires
     // the organization's Stripe account to be payouts-ready, and it freezes
@@ -1068,7 +1070,21 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
+  registrationAnswers: defineTable({
+    registrationId: v.id("tournamentRegistrations"),
+    tournamentId: v.id("tournaments"),
+    answers: registrationAnswers,
+    staffFiled: v.boolean(),
+    shared: v.boolean(),
+    revision: v.number(),
+  })
+    .index("by_registrationId", ["registrationId"])
+    .index("by_tournamentId", ["tournamentId"]),
+
   tournamentRegistrations: defineTable({
+    intakeChecked: v.optional(v.literal(true)),
+    // Independent of whether staff supplied answers or a player erased them.
+    staffFilingToken: v.optional(v.string()),
     // Last domain event on this entry's stream. No facts yet means zero.
     factVersion: v.optional(v.number()),
     // Staff-only request. Player and paper views use the actual match table.

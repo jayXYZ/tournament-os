@@ -201,6 +201,13 @@ function CopyForm({
           Starting table {source.startingTable ?? 1}. Fixed requests and table
           moves stay with the original.
         </span>
+        {source.registrationFields && (
+          <span>
+            Publisher ID {source.registrationFields.publisher} · Eligibility{' '}
+            {source.registrationFields.eligibility}. The copy excludes answers
+            and sharing choices.
+          </span>
+        )}
         {source.venue && <span>{formatVenue(source.venue)}</span>}
         {source.conventionId && <span>Stays in the same convention.</span>}
       </div>
