@@ -189,3 +189,67 @@ test.each([17, 2048])(
   },
   120000,
 );
+
+test("a full opening bracket can be completed again after rewinding round two", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Bracket first",
+    playerCount: 2048,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const event = { tournamentId };
+  const roundId = await owner.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, tournamentId);
+
+  async function snapshot() {
+    const rows = await owner.query(rounds.listRoundStandings, { roundId });
+    expect(rows).toHaveLength(2048);
+    return rows.map(({ standing, registrationStatus }, index) => {
+      const status = index < 1024 ? "active" : "eliminated";
+      expect(registrationStatus).toBe(status);
+      expect(standing.participationStatus).toBe(status);
+      expect(standing.playoffStatus).toBe(status);
+      expect(standing.eliminatedBeforeRound).toBe(false);
+      return standing.playerId;
+    });
+  }
+  const original = await snapshot();
+  await owner.mutation(rounds.generateNextRound, event);
+  expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(roundId);
+  expect((await owner.query(rounds.getPairingsBoard, event)).field.active).toBe(
+    2048,
+  );
+  expect(await owner.query(rounds.listRoundStandings, { roundId })).toEqual([]);
+  // convex-test does not charge for every patch or delete. Also check
+  // the bound on outstanding deletes before the 1,024 departures recur.
+  const retainedCount = () =>
+    t.run(
+      async (ctx) =>
+        (
+          await ctx.db
+            .query("roundStandings")
+            .withIndex("by_tournamentRoundId_and_rank", (q) =>
+              q.eq("tournamentRoundId", roundId),
+            )
+            .take(2049)
+        ).length,
+    );
+  expect(await retainedCount()).toBe(1536);
+  await owner.mutation(rounds.completeRound, { roundId });
+  expect(await snapshot()).toEqual(original);
+  expect(await retainedCount()).toBe(2048);
+  expect(
+    (await t.run((ctx) => ctx.db.get(roundId)))?.retainedStandings,
+  ).toBeUndefined();
+  await owner.mutation(rounds.generateNextRound, event);
+  expect((await owner.query(rounds.getCurrentRound, event))?.roundNumber).toBe(
+    2,
+  );
+}, 120000);

@@ -231,10 +231,10 @@ async function patchRegistrationRow(
     participationStatus &&
     participationStatus !== existing.participationStatus
       ? await recordParticipationChange(ctx, existing, participationStatus)
-      : existing.factVersion;
+      : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
-    factVersion,
+    ...(factVersion === undefined ? {} : { factVersion }),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed" ? { seatOrderId: undefined } : {}),
@@ -385,40 +385,9 @@ function standingsRowsByPlayer(
   );
 }
 
-// One row lookup per affected player. Right for the bracket-sized batches
-// (fewer reads than a whole standings range); wrong for cut-sized ones,
-// which go through eliminateNonQualifiers and cover the field in one range.
-async function lookupStandingsRowsFor(
-  ctx: MutationCtx,
-  registrations: Doc<"tournamentRegistrations">[],
-  roundId: Id<"tournamentRounds">,
-): Promise<Map<Id<"tournamentRegistrations">, StandingsRowRef>> {
-  const rows = new Map<Id<"tournamentRegistrations">, StandingsRowRef>();
-  await mapAsyncInBatches(
-    registrations,
-    DATABASE_IO_BATCH_SIZE,
-    async (registration) => {
-      const row = await ctx.db
-        .query("roundStandings")
-        .withIndex("by_tournamentRoundId_and_playerId", (q) =>
-          q.eq("tournamentRoundId", roundId).eq("playerId", registration._id),
-        )
-        .unique();
-      if (row) {
-        rows.set(registration._id, {
-          _id: row._id,
-          participationStatus: row.participationStatus,
-        });
-      }
-    },
-  );
-  return rows;
-}
-
 // Applies one transition to a batch of registrations, repairing each player's
-// standings copy from the held rows. A player absent from the map has no row
-// in the latest completed round — exactly what the per-player lookup finds
-// for a player with no standings at all. The tally change lands on the
+// standings copy from the held rows. An absent row needs no repair (the
+// bracket insert or the cut snapshot has handled it). The tally lands on the
 // tournament once, after the batch.
 async function applyStateBatch(
   ctx: MutationCtx,
@@ -505,17 +474,9 @@ async function applyEliminations(
   );
 }
 
-// Records a round's eliminations: the active players its results remove from
-// play, and the already-dropped players whose elimination it also has to
-// record (a dropped player who lost on games — their drop stands, the
-// stamp keeps the loss on record).
-//
-// `byRoundId` must be the tournament's latest completed round. Both producers
-// of eliminations satisfy that by construction — a bracket round's losers are
-// recorded the moment the round completes — and it is what lands the
-// standings-status repair on that round's rows. Each exit needs one row
-// lookup, including drops before an opening no-cut bracket. A cut's
-// field-sized batch goes through eliminateNonQualifiers instead.
+// The bracket standings insertion already stamped these departures. Reuse
+// its partition and skip per-loser row lookups and repair patches, leaving
+// room to replace an invalidated snapshot on recompletion.
 export async function eliminatePlayers(
   ctx: MutationCtx,
   args: {
@@ -524,17 +485,11 @@ export async function eliminatePlayers(
     byRoundId: Id<"tournamentRounds">;
   },
 ) {
-  const droppedToStamp = unstampedDrops(args.dropped);
-  const rows = await lookupStandingsRowsFor(
-    ctx,
-    [...args.active, ...droppedToStamp],
-    args.byRoundId,
-  );
   await applyEliminations(ctx, {
     active: args.active,
-    droppedToStamp,
+    droppedToStamp: args.dropped,
     byRoundId: args.byRoundId,
-    rows,
+    rows: new Map(),
   });
 }
 

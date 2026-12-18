@@ -298,6 +298,21 @@ export async function invalidateReopenedStandings(
   // Invalidate large snapshots atomically. Deleting all 2,048 rows on
   // top of the registration or seat writes cannot fit in one rewind.
   if (tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2) {
+    // In a bracket, recompletion must also stamp every departing registration
+    // (potentially both players at a table). Leave at most 1,536 deletes
+    // for that mutation so even 2,048 departures leave 512 queries for
+    // progression, access and audit. Swiss has no such departure batch.
+    const phase = await requirePhase(ctx, round.tournamentPhaseId);
+    if (phase.phaseType === "single_elimination") {
+      const tail = await ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_rank", (q) =>
+          q.eq("tournamentRoundId", round._id),
+        )
+        .order("desc")
+        .take(MAX_TOURNAMENT_PLAYERS / 4);
+      for (const row of tail) await ctx.db.delete(row._id);
+    }
     await ctx.db.patch(round._id, { retainedStandings: true });
   } else {
     await deleteStandingsForRound(ctx, round._id);
@@ -345,15 +360,15 @@ export async function refreshSwissStandings(
 // Rewrites the round's standings from cumulative stats through it, making it
 // the tournament's latest completed round — the round whose rows the
 // participation module keeps in step with every later status change (see
-// model/participation.ts). Reuse the full roster from this pass to resolve
-// bracket departures without fetching registrations a second time.
+// model/participation.ts). Return exactly the bracket departures stamped
+// below so the same transaction can update the registrations and facts.
 export async function replaceStandingsForRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
-): Promise<MapIterator<PlayerStats>> {
+) {
   await deleteStandingsForRound(ctx, round._id);
   if (round.retainedStandings)
     await ctx.db.patch(round._id, { retainedStandings: undefined });
@@ -388,10 +403,26 @@ export async function replaceStandingsForRound(
   ];
   const now = Date.now();
 
+  const active: Doc<"tournamentRegistrations">[] = [];
+  const dropped: Doc<"tournamentRegistrations">[] = [];
   for (let index = 0; index < ranked.length; index += 1) {
     const { playerStats, playoffStatus, eliminatedInRoundNumber } =
       ranked[index];
     const comparable = keys.get(playerStats)!;
+    const { registration } = playerStats;
+    let status = registration.participationStatus;
+    // Only the winners (including byes) advance. This also covers a
+    // reinstatement after a walkover, a player absent at seeding and
+    // both players in a double loss. Preserve the pre-round elimination
+    // marker independently of the status this round just earned.
+    if (playoffStatus !== "not_started" && playoffStatus !== "active") {
+      if (status === "active") {
+        active.push(registration);
+        status = "eliminated";
+      } else if (status === "dropped" && !registration.eliminatedByRoundId) {
+        dropped.push(registration);
+      }
+    }
     await ctx.db.insert("roundStandings", {
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
@@ -423,12 +454,12 @@ export async function replaceStandingsForRound(
       // non-active registration. The participation module keeps it current
       // for status changes that land after this round's standings are
       // written.
-      participationStatus: playerStats.registration.participationStatus,
+      participationStatus: status,
       sortKey: index + 1,
       updatedAt: now,
     });
   }
-  return stats.values();
+  return { active, dropped };
 }
 
 // The game-winner of a completed bracket match: a bye's lone player (a

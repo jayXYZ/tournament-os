@@ -48,6 +48,7 @@ import {
 } from "./phases";
 import {
   eliminateNonQualifiers,
+  eliminatePlayers,
   restoreEliminationsForRewind,
 } from "./participation";
 import {
@@ -60,7 +61,6 @@ import {
 } from "./registrations";
 import {
   allSeatWinnersDeparted,
-  eliminateSingleEliminationLosers,
   planSingleEliminationPairings,
   singleEliminationRoundName,
   singleEliminationSeatWinners,
@@ -1040,7 +1040,7 @@ async function executeCompleteRound(
   ) {
     throw userError(TABLE_CONFLICT);
   }
-  const participants = await replaceStandingsForRound(
+  const departures = await replaceStandingsForRound(
     ctx,
     tournament,
     phase,
@@ -1048,14 +1048,7 @@ async function executeCompleteRound(
     matchesWithPlayers,
   );
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
-    // The rewrite above just made this the latest completed round, which is
-    // where the elimination batch lands its standings-status repair.
-    await eliminateSingleEliminationLosers(
-      ctx,
-      round,
-      matchesWithPlayers,
-      participants,
-    );
+    await eliminatePlayers(ctx, { ...departures, byRoundId: round._id });
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {
