@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `11bfe1ce`. Local
-`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
+The dev branch includes the following work through `4a1cd56d`. Local
+`pnpm check` passed all 2,356 tests at `4a1cd56d` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -95,6 +95,20 @@ until they pass on the intended build and equipment.
   100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
   covered invalid rows, duplicate replay and stale confirmations. Test an
   organizer's own file before the handoff.
+- [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
+  (#117). Paced local runs reached 2,048 players, including a regenerated
+  Top 8 and bracket recompletion. Hosted capacity and full-field rewind
+  after a disqualification or late entry remain unverified. Reset and
+  reseed older pre-production databases for seat round IDs and
+  registration version counters before deploying.
+- [F28 private deck reuse](docs/delivery-status.md#f28-with-companion-and-opponent-access-2026-12-18)
+  (#118). Web and native players can copy an earlier list into a private
+  draft. Submission checks the destination event's rules. Verify with
+  signed-in players on the intended devices.
+- [Checkout return messages](docs/payments.md#web-checkout-return) (#119).
+  Tournament and badge pages avoid promising a refund when the order and
+  registration cannot establish one. A partial refund does not identify
+  which fees or entry costs were returned.
 
 ## Next priorities
 
