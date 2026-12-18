@@ -172,7 +172,16 @@ async function exercise(page, session, [path, , role, name], id) {
   }
   if (path.endsWith('/decklist')) {
     ax('combobox', 'Add cards to maindeck')
-    await tabTo(page, key, button('Paste list'))
+    const previous = button('Use a previous decklist')
+    await tabTo(page, key, previous)
+    await page.keyboard.press('Enter')
+    await page.getByText('No previous submissions.').waitFor()
+    assert.equal(await previous.getAttribute('aria-expanded'), 'true')
+    await audit(page, id + ' previous decklists')
+    await button('Cancel').press('Enter')
+    assert(await previous.evaluate((el) => el === document.activeElement))
+    assert.equal(await previous.getAttribute('aria-expanded'), 'false')
+    await tabTo(page, previous, button('Paste list'))
     await page.keyboard.press('Enter')
     const paste = page.getByRole('textbox', { name: 'Paste list' })
     await paste.fill('0 Island')
