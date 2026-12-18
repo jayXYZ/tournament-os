@@ -27,8 +27,10 @@ and say what is unknown rather than treating it as a release check.
 and twelve web tests passed with synthetic data, along with the Chromium
 accessibility audit in both themes. The [favorites guide](organizer-favorites.md)
 records the individual browser, privacy, search and field checks by revision,
-including an earlier workspace test timeout. No shared deployment, real
-account, payment or external delivery was exercised.
+including an earlier workspace test timeout. At `666154ac`, the interaction
+serializer regression passed with 34 focused web tests. Chromium repeated
+the popup audit and both Chromium and WebKit passed the layout run. No
+shared deployment, real account, payment or external delivery was exercised.
 
 ## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
 

@@ -5,7 +5,8 @@ player. A filled star marks a favorite. Select it again to remove the star
 across this organization's tournaments. Each star button's accessible
 name includes a short registration reference to distinguish players who
 share a name. The web client omits interactions with these private controls
-from monitoring breadcrumbs.
+from monitoring breadcrumbs and masks their labels in browser performance
+traces.
 
 Use **My favorites** in Registrations, Pairings or Standings. Select it
 again to clear just that filter. The buttons work with Space or Enter.

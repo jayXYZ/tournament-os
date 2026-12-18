@@ -381,8 +381,9 @@ test('monitoring omits favorite interactions and keeps accessible player labels'
   const star = host.querySelector(
     `button[aria-label="Favorite ${name} #seat"]`,
   )!
+  const manage = host.querySelector(`button[aria-label="Manage ${name}"]`)!
   // Performance traces serialize the interaction separately from breadcrumbs.
-  for (const control of [star, button('My favorites')]) {
+  for (const control of [star, manage, button('My favorites')]) {
     for (const target of [control, control.querySelector('svg')!]) {
       const trace = htmlTreeAsString(target, { maxStringLength: 1000 })
       expect(trace).not.toMatch(/favorite|private@example|#seat/i)
@@ -399,6 +400,7 @@ test('monitoring omits favorite interactions and keeps accessible player labels'
   })
   expect(clientBreadcrumb(crumb, { event: click })).toBeNull()
   expect(clientBreadcrumb(crumb, { event: star })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: manage })).toBeNull()
   expect(clientBreadcrumb(crumb, { event: button('My favorites') })).toBeNull()
   expect(clientBreadcrumb(crumb)).toBeNull()
   const ordinary = { category: 'ui.click', message: 'button' }
