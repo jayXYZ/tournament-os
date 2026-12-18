@@ -1355,6 +1355,16 @@ attribution. A mounted web component test used simulated query updates
 to check removal of unsaved inputs and table data. See the
 [role matrix and operating steps](event-staff.md).
 
+After integrating pilot base `489c36aa`, `pnpm check` (2,166 tests) and
+`pnpm build:web` passed at `6cdbc19b`. The 32 focused backend and 13 web
+tests covered fixed-table privacy, blocked publication and completion,
+stale advancement and deferral of indistinguishable player names to an
+organizer. Regenerated the API types on isolated Convex. In a repeat of
+the two-client check both clients saw released table 37. Changing the
+private request to 94 left both views unchanged. The server refused a
+visiting scorekeeper's seating edit, an organizer's stale advance and
+a score submitted after revocation.
+
 No Clerk browser rehearsal, shared deployment, real invitations, payments
 or external delivery were involved. This checks connected clients. An
 offline tab can retain data it received until it reconnects.
