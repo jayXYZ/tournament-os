@@ -1294,6 +1294,33 @@ both clients. Check that the declaration survives without adding a second
 sideboard copy, that removing the card clears the declaration and that
 submission uses the destination's legality and staff review rules.
 
+## F28 with Companion and opponent access, 2026-12-18
+
+At `95e57406` on `feat/pilot-deck-reuse`, including pilot readiness
+through `55fb219a` (#110), `VITEST_MAX_WORKERS=2 pnpm check` passed
+2,266 tests. Focused runs passed 68 backend, 41 core, 38 web and 42 native
+tests. An isolated local Convex backend (`precompiled-2026-12-17-eff3605`)
+loaded the functions with a dummy issuer.
+
+- In-memory Convex tests followed a corrected private declaration through
+  a paper exception, a new catalog, a Standard refusal and Modern staff
+  review. The copied declaration counted once within the sideboard. In a
+  released match, both the opponent and directory readers followed the
+  destination correction. An ineligible revision revoked both links.
+  The private source, original paste and correction reason stayed unchanged.
+- DOM tests exercised explicit replacement and submission, refused edits,
+  account changes and loss of access. Removing an earlier native row kept
+  the declaration on the right card. Removing that card cleared it.
+- The first scratch comparison used pre-integration F27 at `6e284be6`
+  with a local adjustment for the Companion label. All six combined web
+  reader tests then passed with the unmodified reader at `58c1cbc0` and
+  again after #110 merged. The integrated reader and test file matched
+  the second scratch run byte for byte.
+
+These checks used synthetic data and simulated client subscriptions.
+No authenticated browser, native device, shared deployment or external
+delivery was exercised.
+
 ## Android and web, 2026-12-13
 
 The [Pixel 8 emulator](#android-emulator) ran the debug client with Metro on
