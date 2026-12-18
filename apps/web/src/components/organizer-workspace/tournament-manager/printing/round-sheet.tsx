@@ -123,11 +123,11 @@ function pairingRows(data: Pairings, format: Format) {
   }
   return byName(data).map(({ player, opponent, table }) => (
     <tr key={player.number}>
-      <td>
+      <th scope="row">
         <Name player={player} />
-      </td>
+      </th>
       <td>{opponent && <Name player={opponent} />}</td>
-      <th scope="row">{table ?? data.byeLabel}</th>
+      <td>{table ?? data.byeLabel}</td>
     </tr>
   ))
 }
