@@ -115,9 +115,11 @@ function ChargeList({ organizationId, configured }: Props) {
               )
             )}
             {notice?.orderId === orderId &&
-              (!verified ||
-                notice.result === 'mismatch' ||
-                notice.result === 'recorded') && (
+              (notice.result === 'mismatch' ||
+                (estimatedCents !== null &&
+                  (verified
+                    ? notice.result === 'recorded'
+                    : notice.result !== 'recorded'))) && (
                 <p role="status">{messages[notice.result]}</p>
               )}
           </li>
