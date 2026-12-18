@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -173,7 +173,8 @@ export async function isolated(run, { instrument } = {}) {
       cwd + "/node_modules",
     );
     function cli(...args) {
-      return execFileSync(resolve("node_modules/.bin/convex"), args, {
+      const result = spawnSync(resolve("node_modules/.bin/convex"), args, {
+        encoding: "utf8",
         cwd,
         env: {
           ...env,
@@ -185,6 +186,17 @@ export async function isolated(run, { instrument } = {}) {
         maxBuffer: 8 * 1024 * 1024,
         stdio: "pipe",
       });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw Error(result.stderr);
+      // Convex data writes only a diagnostic for an empty table, even
+      // with JSON requested. Require that diagnostic before accepting [].
+      if (
+        args[0] === "data" &&
+        !result.stdout.trim() &&
+        result.stderr.includes("There are no documents in this table.")
+      )
+        return "[]";
+      return result.stdout;
     }
     cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
     cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
