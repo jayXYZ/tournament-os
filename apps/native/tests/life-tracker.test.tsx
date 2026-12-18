@@ -298,9 +298,16 @@ test("an open iOS profile survives a same-session refresh and closes on disconne
       subject: "a",
       status: "checking",
     });
+    mocks.viewer.mockReturnValue("unverified");
     show();
     expect(profile()).toBe(sheet);
-    expect(document.body.textContent).not.toContain("Manage account");
+    expect(document.body.textContent).toContain(
+      "Checking connection and access",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /Manage account|couldn’t verify your account/,
+    );
+    mocks.viewer.mockReturnValue("ready");
     mocks.network.mockReturnValue({
       live: true,
       scope: "test-session",

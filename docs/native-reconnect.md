@@ -22,6 +22,9 @@ A system prompt that briefly makes iOS inactive leaves the current view
 alone. On return from the background, an open iOS Clerk profile can continue
 verification while the same connected session refreshes. A disconnect or
 account change closes it. Android details close when live access ends.
+The sign-in sheet belongs to the live signed-out screen. If a disconnect
+closes it during sign-in, reopen **Sign in** after reconnecting to continue
+any pending Clerk steps.
 
 The previous-deck picker closes on disconnect. A copy already made into
 the open editor follows the local draft rules above. A registration-only

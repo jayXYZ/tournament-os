@@ -2,13 +2,11 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
 import { UserProfileView } from "@clerk/expo/native";
-import { useViewerAuthGate } from "@paper-pairings/core";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -24,20 +22,19 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Action, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
-import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
 import { useTabScrollInset } from "@/lib/tab-spacing";
-import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function SettingsScreen() {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const code = useTabTournament();
-  const { live, scope, status } = usePlayerConnection();
+  const { live, scope, subject, status } = usePlayerConnection();
   // A connected same-session refresh must not interrupt Clerk's email
   // verification sheet when the player returns from their mail app.
-  const keepProfile = Platform.OS === "ios" && scope && status === "checking";
+  const keepProfile =
+    Platform.OS === "ios" && scope && subject && status === "checking";
   const version = Constants.expoConfig?.version;
 
   return (
@@ -53,7 +50,8 @@ export default function SettingsScreen() {
           Settings
         </Text>
         {!live && <ConnectionStatus />}
-        {(live || keepProfile) && <Account key={scope} />}
+        {(live || keepProfile) &&
+          (subject ? <AccountButton key={scope} /> : <SignInButton />)}
         <View style={styles.group}>
           {live && (
             <SettingsRow
@@ -106,22 +104,6 @@ export default function SettingsScreen() {
       </ScrollView>
     </SafeAreaView>
   );
-}
-
-function Account() {
-  const gate = useViewerAuthGate(useAppAuth());
-
-  if (gate === "signedOut") return <SignInButton />;
-  if (gate === "unverified")
-    return (
-      <View style={ui.card}>
-        <Text style={ui.text}>We couldn’t verify your account.</Text>
-        <UnverifiedViewerActions />
-      </View>
-    );
-  if (gate === "pending")
-    return <ActivityIndicator color={palette.mutedForeground} />;
-  return <AccountButton />;
 }
 
 function AccountButton() {
