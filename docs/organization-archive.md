@@ -52,6 +52,8 @@ an in-app override, so a disputed order can block archive
 indefinitely, even after external resolution. A successful refund alone
 does not prove a dispute closed. There is no manual unarchive.
 
+For planned team changes, see the [ownership transfer and offboarding proposal](plans/ownership-offboarding.md).
+
 ## Implementation
 
 The archive mutation checks organization and lifecycle indexes and an
