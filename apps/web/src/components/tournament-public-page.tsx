@@ -17,7 +17,14 @@ import {
   useViewerAuthGate,
 } from '@paper-pairings/core'
 import { useAction, useQuery } from 'convex/react'
-import { Building2, CalendarDays, LogIn, Swords, Users } from 'lucide-react'
+import {
+  Building2,
+  CalendarDays,
+  LogIn,
+  Smartphone,
+  Swords,
+  Users,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { DecklistSelection } from '@/components/public-decklists'
@@ -60,11 +67,13 @@ type Tournament = PlayerTournamentEvent['tournament']
 
 export function TournamentPublicPage({
   publicCode,
+  joinCode,
   inviteCode,
   decklist,
 }: {
   decklist?: DecklistSelection
   publicCode: string
+  joinCode?: string
   inviteCode?: string
 }) {
   return (
@@ -76,6 +85,7 @@ export function TournamentPublicPage({
     >
       <TournamentPublicPageContent
         publicCode={publicCode}
+        joinCode={joinCode}
         inviteCode={inviteCode}
         decklist={decklist}
       />
@@ -96,12 +106,14 @@ type ConventionSummary = NonNullable<PlayerTournamentEvent['convention']>
 
 export function TournamentPublicPageContent({
   publicCode,
+  joinCode,
   inviteCode,
   invitation,
   decklist,
 }: {
   decklist?: DecklistSelection
   publicCode: string
+  joinCode?: string
   inviteCode?: string
   invitation?: { reference: string; event: PlayerTournamentEvent }
 }) {
@@ -144,6 +156,7 @@ export function TournamentPublicPageContent({
     <TournamentDetails
       key={JSON.stringify([event.tournament._id, viewer, user?.email])}
       tournament={event.tournament}
+      joinCode={joinCode}
       publication={event.publication}
       organizationName={event.organizationName}
       registeredCount={event.registeredCount}
@@ -157,7 +170,40 @@ export function TournamentPublicPageContent({
   )
 }
 
+// Event access can survive a revoked invite (e.g. after registration).
+// Keep the original join resolution live and require both identifiers to
+// match. Never build the scheme URL from the event page's search params.
+function OpenInApp({
+  code,
+  publicCode,
+  inviteCode,
+}: {
+  code: string
+  publicCode: string
+  inviteCode?: string
+}) {
+  const resolved = useQuery(api.tournaments.invites.resolveJoinCode, { code })
+  if (
+    !resolved ||
+    resolved.publicCode !== publicCode ||
+    resolved.inviteCode !== inviteCode
+  )
+    return null
+
+  return (
+    <Button asChild variant="outline" size="lg" className="mt-3">
+      <a
+        href={`paperpairings://join/${resolved.inviteCode ?? resolved.publicCode}`}
+      >
+        <Smartphone aria-hidden="true" />
+        Open in the app
+      </a>
+    </Button>
+  )
+}
+
 function TournamentDetails({
+  joinCode,
   publication,
   tournament,
   organizationName,
@@ -172,6 +218,7 @@ function TournamentDetails({
   decklist?: DecklistSelection
   publication: PlayerTournamentEvent['publication']
   tournament: Tournament
+  joinCode?: string
   organizationName: string | null
   registeredCount: number
   // Null for a standalone event, and for a convention the viewer may not
@@ -222,6 +269,13 @@ function TournamentDetails({
             </>
           ) : null}
         </p>
+        {joinCode && (
+          <OpenInApp
+            code={joinCode}
+            publicCode={tournament.publicCode}
+            inviteCode={inviteCode}
+          />
+        )}
       </header>
       <Separator />
       <div className="grid gap-4">

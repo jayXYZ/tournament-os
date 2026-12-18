@@ -14,7 +14,7 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `8f065ed9`. Local
+The dev branch includes the following work through `5d3a1099`. Local
 `pnpm check` passed all 2,254 tests at `2b252a38` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
@@ -75,6 +75,10 @@ until they pass on the intended build and equipment.
 - [Native preview restart](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
   (#111). The iOS simulator and Android emulator reused a synthetic catalog
   after a process restart. Physical devices and cache eviction remain untested.
+- [Mobile web join handoff](docs/delivery-status.md#mobile-web-join-handoff-2026-12-18)
+  (#112). After a valid join, visitors can tap **Open in the app** or stay
+  on the web. Verify live sign-in redirects and phone behavior with and
+  without the app installed.
 
 ## Next priorities
 
@@ -1216,7 +1220,7 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [x] Share [registration decisions](packages/tournament-core/src/join-action.ts)
         across web and native (#51). See the [web registration checks](docs/delivery-status.md#web-registration-panel-on-the-shared-derivation-2026-11-04).
   - [ ] Offer "Open in the app" on the mobile web event page reached
-        through `/join`, until universal links exist
+        through `/join`, until universal links exist (#112 on the dev branch).
   - [ ] Pay in the app: Stripe Checkout in `expo-web-browser`, returning
         through a `paperpairings://` deep link, with the payment-status
         dispatch shared from core
