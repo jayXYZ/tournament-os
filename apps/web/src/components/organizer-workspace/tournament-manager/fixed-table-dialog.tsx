@@ -51,6 +51,7 @@ export function FixedTableDialog({
         expectedTable,
         table,
       })
+      notices?.report(null)
       if (!clearOnly && expectedTable !== null)
         notices?.remind(decklistTag(registration._id))
       toast.success(

@@ -193,7 +193,9 @@ test('manual pairing conflicts stay inside the staff event across tabs', async (
         <FixedTableNotices key="event">Registrations</FixedTableNotices>,
       ),
     )
-    expect(host.querySelector('[role=alert]')?.textContent).toBe(message)
+    expect(host.querySelector('[role=alert]')?.textContent).toBe(
+      `Last pairing attempt failed. ${message}`,
+    )
     await act(() =>
       root.render(
         <FixedTableNotices key="other">Other event</FixedTableNotices>,

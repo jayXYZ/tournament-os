@@ -25,7 +25,7 @@ export function FixedTableNotices({ children }: { children: ReactNode }) {
           <div className="max-h-32 overflow-y-auto">
             {conflict ? (
               <p role="alert" className="text-destructive">
-                {conflict}
+                Last pairing attempt failed. {conflict}
               </p>
             ) : null}
             {tags.length ? (
