@@ -1,6 +1,6 @@
 import { userErrorMessage } from "@paper-pairings/core";
 import { Component, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { palette } from "@/lib/palette";
 
 export function Action({
@@ -47,6 +47,7 @@ export class RetryBoundary extends Component<
   {
     children: ReactNode;
     hideFallback?: boolean;
+    scrollable?: boolean;
     onFailure?: () => void;
     fallback?: (retry: () => void) => ReactNode;
     message?: string;
@@ -67,7 +68,7 @@ export class RetryBoundary extends Component<
     if (this.props.hideFallback) return null;
     const retry = () => this.setState({ failure: null });
     if (this.props.fallback) return this.props.fallback(retry);
-    return (
+    const content = (
       <View style={ui.content}>
         <Text accessibilityRole="alert" style={ui.error}>
           {this.state.failure.message ??
@@ -76,6 +77,11 @@ export class RetryBoundary extends Component<
         </Text>
         <Action label="Retry" onPress={retry} />
       </View>
+    );
+    return this.props.scrollable ? (
+      <ScrollView style={ui.fill}>{content}</ScrollView>
+    ) : (
+      content
     );
   }
 }

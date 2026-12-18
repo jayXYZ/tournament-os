@@ -75,7 +75,10 @@ export function Deck(props: Seat & { collects: boolean }) {
     });
   }
   return (
-    <RetryBoundary message="Couldn’t load your decklist. Check the saved version before submitting.">
+    <RetryBoundary
+      scrollable
+      message="Couldn’t load your decklist. Check the saved version before submitting."
+    >
       <DeckContent
         {...props}
         editor={editor}

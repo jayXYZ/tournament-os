@@ -1307,6 +1307,12 @@ test("a notification opens only its resolved match, without inheriting a decklis
     "This pairing is no longer available",
   );
   expect(document.body.textContent).not.toContain(initialDraw);
+  await tap("History");
+  expect(document.body.textContent).toContain("Match history");
+  expect(document.body.textContent).not.toMatch(
+    /Drop from event|This pairing is no longer available/,
+  );
+  await tap("Match");
   await tap("Back to tournaments");
   expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");
   await tap("Standings");

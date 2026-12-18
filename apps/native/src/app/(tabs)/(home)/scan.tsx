@@ -197,39 +197,54 @@ export default function ScanScreen() {
         </RetryBoundary>
       ) : null}
 
-      <ScrollView
+      {/* Edge-to-edge Android also needs keyboard avoidance. Use the
+          screen height to measure overlap. The preview gives up space first,
+          then manual entry can scroll even at large font sizes. */}
+      <KeyboardAvoidingView
+        behavior="padding"
         style={{ flex: 1, marginTop: insets.top + 64 }}
-        contentContainerStyle={styles.body}
       >
-        {permission === "failed" ? (
-          <View style={styles.prompt}>
-            <Text accessibilityRole="alert" style={styles.promptTitle}>
-              The camera couldn’t start. Type the code instead.
-            </Text>
-            <Button label="Retry camera" onPress={() => retryCamera(false)} />
-          </View>
-        ) : permission === null ? (
-          <ActivityIndicator
-            accessibilityLabel="Checking camera access"
-            color={palette.mutedForeground}
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
+          {permission === "failed" ? (
+            <View style={styles.prompt}>
+              <Text accessibilityRole="alert" style={styles.promptTitle}>
+                The camera couldn’t start. Type the code instead.
+              </Text>
+              <Button label="Retry camera" onPress={() => retryCamera(false)} />
+            </View>
+          ) : permission === null ? (
+            <ActivityIndicator
+              accessibilityLabel="Checking camera access"
+              color={palette.mutedForeground}
+            />
+          ) : permission.granted ? (
+            <Viewfinder />
+          ) : (
+            <PermissionPrompt
+              permission={permission}
+              onRequest={() => retryCamera(true)}
+              onSettings={() =>
+                void Linking.openSettings().catch(() =>
+                  show(
+                    "Couldn’t open Settings. Type the code instead.",
+                    "destructive",
+                  ),
+                )
+              }
+            />
+          )}
+        </ScrollView>
+
+        <ScrollView
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <TypedCode
+            bottomInset={insets.bottom}
+            onSubmit={(text) => intake({ source: "typed", text })}
           />
-        ) : permission.granted ? (
-          <Viewfinder />
-        ) : (
-          <PermissionPrompt
-            permission={permission}
-            onRequest={() => retryCamera(true)}
-            onSettings={() =>
-              void Linking.openSettings().catch(() =>
-                show(
-                  "Couldn’t open Settings. Type the code instead.",
-                  "destructive",
-                ),
-              )
-            }
-          />
-        )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <View
         style={[
@@ -259,23 +274,6 @@ export default function ScanScreen() {
           />
         ) : null}
       </View>
-
-      {/* "padding" on Android too: the app draws edge to edge, so the
-          window is not resized for the keyboard (adjustResize) and the
-          typed-code field would sit under it. The field keeps TypedCode's
-          bottom-inset padding above the keyboard as well (inset + 16
-          rather than 16). Taking the inset back out with
-          keyboardVerticalOffset={-insets.bottom} was tried while Maestro's
-          typed-code flow was failing for an unrelated reason (its tap on
-          the field landed on the rising keyboard) and has not been
-          retested since that flow was fixed, so the wider gap stays for
-          now. */}
-      <KeyboardAvoidingView behavior="padding">
-        <TypedCode
-          bottomInset={insets.bottom}
-          onSubmit={(text) => intake({ source: "typed", text })}
-        />
-      </KeyboardAvoidingView>
 
       <View
         pointerEvents="box-none"

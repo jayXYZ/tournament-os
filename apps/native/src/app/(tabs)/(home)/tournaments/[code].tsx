@@ -318,6 +318,7 @@ function TournamentContent({
   const panels = (
     <View style={ui.fill}>
       <RetryBoundary
+        scrollable
         onFailure={() =>
           dropReview[1]((review) =>
             review?.status === "confirming" ? null : review,
@@ -341,7 +342,7 @@ function TournamentContent({
         />
       </RetryBoundary>
       {live && tab === "Standings" && (
-        <RetryBoundary message="Couldn’t load standings.">
+        <RetryBoundary scrollable message="Couldn’t load standings.">
           <Standings tournamentId={tournamentId} />
         </RetryBoundary>
       )}
@@ -530,6 +531,18 @@ function Play({
   }
   if (changedSeat || changedPairing || (expectedMatch && !view)) {
     if (tab !== "Match" && tab !== "History") return null;
+    // An obsolete notification doesn't revoke access to the match log.
+    // Keep drop actions unavailable until the player reopens the event.
+    if (tab === "History" && !changedSeat && view)
+      return (
+        <History
+          round={round}
+          reporting={!!score?.busy}
+          dropReview={dropReview}
+          tournamentId={tournamentId}
+          current={undefined}
+        />
+      );
     if (!view)
       return (
         <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>

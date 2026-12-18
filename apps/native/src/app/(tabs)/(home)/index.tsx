@@ -1,6 +1,6 @@
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { RetryBoundary } from "@/components/player/controls";
+import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
@@ -103,39 +103,51 @@ function HomeContent() {
   // navigate, not push: a fast double tap would stack a second scanner.
   const openScanner = () => router.navigate("/scan");
 
-  return (
-    <>
-      <View style={styles.header}>
-        <BrandMark size={36} />
-        <View style={styles.headerText}>
-          <Text style={styles.greeting}>Your tournaments</Text>
-          <Text style={styles.subtitle}>Active registrations</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Scan a QR code"
-          hitSlop={8}
-          onPress={openScanner}
-          style={({ pressed }) => [
-            styles.scanButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          {/* SF Symbols on iOS, Material Symbols on Android; the label
-              covers any platform with neither. */}
-          <SymbolView
-            name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
-            size={22}
-            tintColor={palette.foreground}
-            fallback={<Text style={styles.scanFallback}>Scan</Text>}
-          />
-        </Pressable>
+  const header = (
+    <View style={styles.header}>
+      <BrandMark size={36} />
+      <View style={styles.headerText}>
+        <Text style={styles.greeting}>Your tournaments</Text>
+        <Text style={styles.subtitle}>Active registrations</Text>
       </View>
-
-      <RetryBoundary message="Couldn’t load your tournaments. You can still scan an event code.">
-        <TournamentList openScanner={openScanner} />
-      </RetryBoundary>
-    </>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Scan a QR code"
+        hitSlop={8}
+        onPress={openScanner}
+        style={({ pressed }) => [styles.scanButton, pressed && styles.pressed]}
+      >
+        {/* SF Symbols on iOS, Material Symbols on Android; the label
+              covers any platform with neither. */}
+        <SymbolView
+          name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
+          size={22}
+          tintColor={palette.foreground}
+          fallback={<Text style={styles.scanFallback}>Scan</Text>}
+        />
+      </Pressable>
+    </View>
+  );
+  return (
+    <RetryBoundary
+      fallback={(retry) => (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ paddingBottom: tabInset }}
+        >
+          {header}
+          <View style={ui.content}>
+            <Text accessibilityRole="alert" style={ui.error}>
+              Couldn’t load your tournaments. You can still scan an event code.
+            </Text>
+            <Action label="Retry" onPress={retry} />
+          </View>
+        </ScrollView>
+      )}
+    >
+      {header}
+      <TournamentList openScanner={openScanner} />
+    </RetryBoundary>
   );
 }
 

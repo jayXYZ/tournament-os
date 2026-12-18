@@ -168,7 +168,9 @@ function Devices({ subject }: { subject: string }) {
       )}
       {!devices?.length && (
         <Text accessibilityLiveRegion="polite" style={ui.muted}>
-          {devices === undefined ? "Loading devices…" : "No devices connected."}
+          {devices === undefined
+            ? "Loading devices…"
+            : "No devices connected to this account."}
         </Text>
       )}
       {devices?.map((device, i) => {

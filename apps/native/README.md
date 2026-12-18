@@ -299,8 +299,8 @@ until the screen closes or access changes.
 Use **Retry** to reload a failed panel. After an interrupted submission,
 check the current registration, result or saved deck before submitting again.
 **Retry account setup** runs the sign-in check and can claim an enrollment.
-If you dismiss that warning and registrations are missing, reopen the app
-to check again. **Back to tournaments** leaves the event and any scanner
+If you dismiss that warning, switch away from the app and return to see
+the retry option again. **Back to tournaments** leaves the event and any scanner
 under it. Leaving an editor can discard local changes.
 
 **Check saved answers** reloads private registration details with sharing

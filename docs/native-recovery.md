@@ -5,26 +5,29 @@ native controls in [the native tests](../apps/native/tests). Run them with
 `VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/native test`. See also
 [what the app retains while offline](native-reconnect.md).
 
-| Workflow              | Cases checked locally                                                                                                                                                                        | Test file                                |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Home and navigation   | Failed list keeps Scan available. Sparse and loading pages stay distinct from an exhausted list. Lost event access clears the tab selection.                                                 | `life-tracker`, `player`                 |
-| Sign-in               | A mismatched identity needs fresh verification. A failed sign-in sheet can close or retry. A failed enrollment check leaves navigation mounted and waits for explicit setup retry.           | `player-connection`                      |
-| Scanner               | Failed permission checks, requests, preview mounting and Settings handoff. Late grants lose to a newer denial. Typed codes still open Join.                                                  | `scanner`                                |
-| Join                  | Pending resolution, missing code, cancelled registration, failed access and a different code. Retrying a lookup never registers the player.                                                  | `offline-actions`                        |
-| Registration privacy  | Lost access, a failed read or a session change closes private answers and deletion prompts. A late sharing refusal cannot update the next session.                                           | `offline-actions`, `registration-fields` |
-| Payment returns       | Interrupted return, failed status check, pending lookup, missing order, unavailable event and late checkout response. Checking status never launches checkout.                               | `payment-return`                         |
-| Event and Match       | Private link sign-in, failed access, a changed seat and a replaced notification pairing. A failed match read cancels drop confirmation. Pending submissions stay locked through panel retry. | `player`                                 |
-| Standings and History | Loading, failed reads, no released round, an empty round and an empty match log. Retry reloads the affected panel.                                                                           | `player`                                 |
-| Deck                  | Pending, no submission, unavailable seat, draft retention on failed reads, pending saves and shared list revocation. A failed previous list lookup leaves the current deck usable.           | `player`                                 |
-| Notifications         | Failed, pending and empty device lists leave account edits intact. Lost registration clears event edits.                                                                                     | `offline-actions`                        |
+| Workflow              | Cases checked locally                                                                                                                                                                                               | Test file                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Home and navigation   | Failed list keeps Scan available. Sparse and loading pages stay distinct from an exhausted list. Lost event access clears the tab selection.                                                                        | `life-tracker`, `player`                 |
+| Sign-in               | A mismatched identity needs fresh verification. A failed sign-in sheet can close or retry. A failed enrollment check leaves navigation mounted and offers retry again after dismissal and foreground return.        | `player-connection`                      |
+| Scanner               | Failed permission checks, requests, preview mounting and Settings handoff. Late grants lose to a newer denial. Manual entry can open Join or return to scanning.                                                    | `scanner`                                |
+| Join                  | Pending resolution, missing code, cancelled registration, failed access and a different code. Retrying a lookup never registers the player.                                                                         | `offline-actions`                        |
+| Registration privacy  | Lost access, a failed read or a session change closes private answers and deletion prompts. A late sharing refusal cannot update the next session.                                                                  | `offline-actions`, `registration-fields` |
+| Payment returns       | Interrupted return, failed status check, pending lookup, missing order, unavailable event and late checkout response. Checking status never launches checkout.                                                      | `payment-return`                         |
+| Event and Match       | Private link sign-in, failed access, a changed seat and a replaced notification pairing with read-only history. A failed match read cancels drop confirmation. Pending submissions stay locked through panel retry. | `player`                                 |
+| Standings and History | Loading, failed reads, no released round, an empty round and an empty match log. Retry reloads the affected panel.                                                                                                  | `player`                                 |
+| Deck                  | Pending, no submission, unavailable seat, draft retention on failed reads, pending saves and shared list revocation. A failed previous list lookup leaves the current deck usable.                                  | `player`                                 |
+| Notifications         | Failed, pending and empty device lists leave account edits intact. Lost registration clears event edits.                                                                                                            | `offline-actions`                        |
 
 ## Remaining checks
 
 Verify on isolated iOS and Android builds that large text, screen readers,
 keyboard movement, safe areas, camera permissions and stack dismissal work
-together. Exercise Clerk’s native sign-in and iOS profile sheets, real socket
-timing and notification links on those builds. React error boundaries can
-handle render failures but cannot recover from a native process crash.
+together. Check Continue and Scan instead with the keyboard open on a short
+screen, and Retry above Android’s floating tabs. Return from Join and from
+Settings to check the camera permission refresh. Exercise Clerk’s native
+sign-in and iOS profile sheets, real socket timing and notification links on
+those builds. React error boundaries can handle render failures but cannot
+recover from a native process crash.
 The [sandbox and hardware checkout checks](pilot-device-checks.md#native-tournament-checkout)
 remain open. No device, hosted service, payment or push delivery was used
 for this record.
@@ -52,4 +55,5 @@ measure performance or enable native checkout in any build or deployment.
 
 On that same implementation, `VITEST_MAX_WORKERS=2 pnpm check` passed the
 dependency, formatting, type and lint checks and all 2,619 tests (174 shared,
-1,209 backend, 522 core, 166 native and 548 web).
+1,209 backend, 522 core, 166 native and 548 web). Commit `805f63e5` added
+only documentation to that implementation.

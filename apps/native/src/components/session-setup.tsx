@@ -1,6 +1,6 @@
 import { useEnsureUserRow, useLivePlayerWrite } from "@paper-pairings/core";
-import { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AppState, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { palette } from "@/lib/palette";
 import { usePlayerConnection } from "@/lib/player-connection";
@@ -55,6 +55,15 @@ function SetupFailure({
 }) {
   const insets = useSafeAreaInsets();
   const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (!dismissed) return;
+    // Show the action again after a foreground return. Only the player
+    // can remount the enrollment check and trigger another Claim attempt.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") setDismissed(false);
+    });
+    return () => subscription.remove();
+  }, [dismissed]);
   if (dismissed) return null;
   return (
     <ScrollView
@@ -72,11 +81,7 @@ function SetupFailure({
       }}
       contentContainerStyle={ui.content}
     >
-      <Text
-        accessibilityRole="alert"
-        accessibilityLiveRegion="polite"
-        style={ui.error}
-      >
+      <Text accessibilityRole="alert" style={ui.error}>
         {message}
       </Text>
       <View style={ui.row}>

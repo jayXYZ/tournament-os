@@ -260,6 +260,15 @@ test("the account setup query can fail without removing navigation or automatica
     tap("Dismiss");
     expect(document.body.textContent).toBe("Navigation");
     expect(mocks.write).toHaveBeenCalledOnce();
+    mocks.guest.mockReturnValue(true);
+    act(() => {
+      for (const [, listener] of mocks.state.mock.calls) listener("active");
+    });
+    expect(document.body.textContent).toContain("Retry account setup");
+    expect(mocks.write).toHaveBeenCalledOnce();
+    tap("Retry account setup");
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toBe("Navigation");
   } finally {
     quiet.mockRestore();
   }
