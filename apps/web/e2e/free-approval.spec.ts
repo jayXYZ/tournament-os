@@ -3,7 +3,6 @@ import { signInWithTicket } from './clerk-ticket'
 import { openDevPage } from './dev-deployment'
 import {
   ORGANIZATION_NAME,
-  advanceStep,
   clickMenuItem,
   createTestTournament,
   ensureOrganization,
@@ -56,9 +55,12 @@ const test = base.extend<{ manager: string; eventPath: string }>({
       .getByRole('button', { name: 'Save settings', exact: true })
       .click()
     await expect(page.getByText('Tournament settings saved.')).toBeVisible()
-    await section(page, 'Overview').click()
-    await advanceStep(page, 'Hold to publish and open registration')
-    await expect(page.getByText('Open for registration').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page
+      .getByRole('alertdialog', { name: /^Publish E2E Free Approval/ })
+      .getByRole('button', { name: 'Publish', exact: true })
+      .click()
+    await expect(page.getByText('Tournament published.')).toBeVisible()
     await section(page, 'Registrations').click()
     await use(`/tournaments/${manager.split('/').at(-1)}`)
   },
