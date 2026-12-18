@@ -34,8 +34,9 @@ export function DangerZoneCard({
             <div className="grid gap-1 text-sm">
               <p className="font-medium">Cancel this event</p>
               <p className="text-muted-foreground">
-                Ends the event immediately. Players keep their results, but no
-                further rounds can be played.
+                {tournament.format === 'registration only'
+                  ? 'Ends registration and disables roster downloads. To keep downloads available, close registration from Overview instead.'
+                  : 'Ends the event immediately. Players keep their results, but no further rounds can be played.'}
               </p>
             </div>
             <CancelTournamentButton tournament={tournament} />
@@ -47,8 +48,9 @@ export function DangerZoneCard({
             <div className="grid gap-1 text-sm">
               <p className="font-medium">Delete this event</p>
               <p className="text-muted-foreground">
-                Permanently removes the event with all registrations, pairings,
-                and standings.
+                {tournament.format === 'registration only'
+                  ? 'Permanently removes this draft.'
+                  : 'Permanently removes the event with all registrations, pairings, and standings.'}
               </p>
             </div>
             <DeleteTournamentButton tournament={tournament} />

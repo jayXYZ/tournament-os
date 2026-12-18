@@ -1,3 +1,5 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
 import { useAuth } from "@clerk/expo";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { useViewerAuthGate } from "@paper-pairings/core";
@@ -17,8 +19,10 @@ export default function Notice() {
     reference: string;
   }>();
   const { userId } = useAuth();
+  const { scope, live } = usePlayerConnection();
   const gate = useViewerAuthGate(useAppAuth());
   usePublishTabTournament(undefined, gate !== "ready");
+  if (!scope || (!live && gate !== "ready")) return <ConnectionStatus />;
   if (gate === "unverified") return <UnverifiedViewerShell />;
   if (gate === "signedOut")
     return (
@@ -29,22 +33,24 @@ export default function Notice() {
     );
   if (gate !== "ready") return <Text style={ui.muted}>Loading…</Text>;
   return (
-    <RetryBoundary key={userId + ":" + reference}>
+    <RetryBoundary key={scope + userId + ":" + reference}>
       <Destination reference={reference ?? ""} />
     </RetryBoundary>
   );
 }
 
 function Destination(args: { reference: string }) {
+  const { live } = usePlayerConnection();
   const target = useQuery(api.push.resolve, args);
   usePublishTabTournament(undefined, !target);
+  if (!target && !live) return <ConnectionStatus />;
   if (target === undefined)
     return <Text style={ui.muted}>Checking access…</Text>;
   if (target) {
     const url = target.convention && webConventionUrl(target.convention.code);
     return (
       <View style={ui.fill}>
-        {url && (
+        {live && url && (
           <Action
             label="Open convention on the web"
             onPress={() => void Linking.openURL(url)}

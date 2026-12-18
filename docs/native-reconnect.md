@@ -1,0 +1,116 @@
+# Native player connectivity
+
+Use Life Tracker while the phone reconnects. The totals and history stay on
+the device, including after sign-out. Check with staff before acting on an
+old table assignment. If a submission was interrupted, check the current
+result, registration or saved version before trying again. A request might
+have reached the server even when the phone lost its response.
+
+## What stays available
+
+| Surface                    | During a connection gap                                                                                                                                                                                                                                                                       |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cold start, Home and links | Show connection status instead of an empty roster or a missing event. The tab navigator stays mounted. Convex reconnects automatically. After eight seconds checking a session, offer a retry and instructions to reopen the app if account loading stalls.                                   |
+| Open tournament            | A previously verified active player may see a **Last seen** round and table for an upcoming match. Hide the opponent, results, standings, history, shared lists, notification handoffs and tournament clock. A hold or Bye provides no table.                                                 |
+| Report and drop            | Keep counts in memory for the same seat, pairing and match structure. Require a fresh match before reporting or dropping. Discard open confirmations. The live result confirms the score.                                                                                                     |
+| Deck                       | An already open draft can use locally available card previews and the last known editing window. Hide saved versions, exceptions, deadline claims and submission controls. A known closed window stays closed. On return check the current revision, deadline and legality before submitting. |
+| Join and payment           | Wait for current access, registration and order data. No offline registration, withdrawal, Claim or payment handoff. Checkout remains on the web.                                                                                                                                             |
+| Settings                   | Hide account details, device records and notification controls. Keep mounted notification drafts for the same account or event registration. Device permissions remain in system settings.                                                                                                    |
+
+The previous-deck picker closes on disconnect. A copy already made into
+the open editor follows the local draft rules above. A registration-only
+event stays on the roster screen. Hide seat status, ticket numbers, payment
+offers and saved answers until access is live again. Reopen registration
+details or start cancellation again to review the current record.
+[Convention schedule warnings](convention-schedules.md) and parent links
+stay hidden until the current viewer has live access again.
+
+Unsubmitted registration answers can survive a gap in the mounted form
+for the same session, event, invite, field configuration and admission
+revision. The fields are hidden during the gap. Discard them on loss of
+access, a new admission or a switch to Claim. A Claim sends only the seat
+request with the applicable invite and revision. It never submits form
+answers or falls back to ordinary registration. Personal invitations still
+require the web flow.
+
+Only the existing active subscriptions and mounted editors supply private
+data. There is no private disk snapshot or new queue. Leaving an editor,
+losing registration or changing accounts or sessions can discard work.
+A sign-out or session mismatch clears access to the prior viewer's reads.
+A server-side revocation made while disconnected cannot be observed until
+communication resumes. The device-local life ledger and public card preview
+cache follow their existing retention rules.
+
+## How the app resumes
+
+The installed Convex 1.42 client can retain subscription results through a
+disconnect. Its socket becomes connected and increments its connection count
+before server updates arrive. The app requests a new `users.viewerSubject`
+observation on that same socket at startup, on reconnect, on return to the
+foreground while signed in and when rechecking the session. It waits for
+the authenticated subject to match Clerk, or for an anonymous answer when
+signed out. The counter changes the subscription key and grants no access.
+Each query still enforces its own permissions.
+Ship the query with the backend before using this native build.
+
+The Player View rules in [CONTEXT.md](../CONTEXT.md) still apply. A fresh
+match observation establishes the pairing alert baseline silently.
+`useMatchDuringReconnect` can retain an old score form while that
+observation is pending. Only the raw observation enables reporting,
+opponent access, dropping or the clock. A new assignment during normal
+connected play can still announce once.
+
+Report, drop and deck submission use the existing authenticated HTTP
+preflight and server transaction. Registration, withdrawal, Claim,
+sharing or withdrawing consent, deleting answers and notification preference
+changes also use bounded HTTP on native. They verify the caller
+and wait for a new socket read after acceptance. A lost response, a timeout
+or a change of connection during preflight never schedules a replay.
+The existing push installation binding, refresh and detachment lifecycle
+still uses Convex realtime mutations and may finish after reconnection.
+External checkout and OS permission prompts have their own lifetimes.
+
+These signals describe the app's connection to Convex. A radio outage can
+precede socket failure detection. The app cannot guarantee immediate
+revocation, payment completion or delivery of a request already in flight.
+
+## Local verification on 2026-12-18
+
+Implementation `d8e058a749cff14e268b462f01f200dbd3ceebe0` was tested on
+pilot base `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type and
+lint checks and all 2,342 tests (174 shared, 1,081 backend, 505 core,
+109 native and 473 web).
+
+The native tests use DOM-backed controls, simulated Clerk and Convex observations and local
+fixtures. They cover cold startup, the retry deadline, foreground return,
+sign-out and account swaps, a stale table, loss of access, report locks,
+draft recovery, notification edits and payment handoff visibility. Core
+tests use stubbed HTTP responses and a simulated subscription refresh.
+The isolated Convex test checks anonymous and distinct signed-in observations
+without creating user profiles.
+
+The fixtures do not exercise real socket timing, device suspension, native
+screen readers, payment processing or push delivery. No simulator, hosted
+backend, credentials or deployment were used for these checks.
+
+### Combined registration and reconnect checks on 2026-12-18
+
+Tested merge `fe855980317588b7edc36d5e0aeebba56630aa35` combines native
+`f424bbe958eb65750c765bf76361350b0bb4e827` with the pinned registration-only
+revision `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07`. Pilot base
+`67c47fb3025d67c3c857b62e0b312193c93a6046` was already present.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependencies, formatting, types,
+lint and all 2,492 tests (174 shared, 1,169 backend, 510 core, 125 native
+and 514 web). Focused runs also passed the 125 native tests, 374 core
+join-action and player-write tests and 158 backend tests for registration,
+invitations, waitlists, guest enrollment, decklists and viewer identity.
+
+Synthetic fixtures exercised an offline viewer switch, a mismatched subject
+on resume, a changed admission revision, a revoked Claim, private answer
+replacement and loss of access, cancellation review, previous-deck selection
+and local Life Tracker use. HTTP tests blocked a sharing decision while
+offline and rejected the prior viewer’s decision on reconnect. The local
+fixture limits above apply to this revision too. These checks do not establish
+deployment or real-device behavior.

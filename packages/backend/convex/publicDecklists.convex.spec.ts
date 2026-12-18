@@ -26,6 +26,7 @@ const boards = (name: string, quantity = 60) => ({
 async function field(
   settings: {
     decklistPublication?: "start" | "private";
+    reviewStandings?: boolean;
     decklistAudience?: "registered" | "event";
     format?: "sealed" | "modern";
     enforceDecklistLegality?: boolean;
@@ -439,6 +440,33 @@ test.each(["event", "registered"] as const)(
   },
 );
 
+test("a standings hold neither delays the directory nor extends match access", async () => {
+  const { staff, viewer, event, args, t, release, link, match } = await pair({
+    decklistPublication: "start",
+    reviewStandings: true,
+  });
+  const lists = await t.query(directory, event);
+  expect(lists).toHaveLength(1);
+  expect(await link()).toBeUndefined();
+  const seat = (await release())!;
+  expect(await viewer.query(readOpponent, seat)).not.toBeNull();
+  await playOutCurrentRound(t, args.tournamentId);
+  const standings = () =>
+    viewer.query(api.tournaments.player.getLatestStandings, args);
+  expect(await standings()).toBeNull();
+  expect(await viewer.query(readOpponent, seat)).toBeNull();
+  expect(await t.query(directory, event)).toEqual(lists);
+  const roundId = match.tournamentRoundId;
+  const approval = await staff.query(rounds.previewStandings, { roundId });
+  await staff.mutation(rounds.releaseStandings, {
+    roundId,
+    expectedToken: approval!.token,
+  });
+  expect((await standings())?.roundNumber).toBe(1);
+  expect(await viewer.query(readOpponent, seat)).toBeNull();
+  expect(await t.query(directory, event)).toEqual(lists);
+});
+
 test("eligible corrections update the match reader, stale forms fail and loss of eligibility retires the link", async () => {
   const { staff, args, registrationIds, viewer, release, link, player } =
     await pair({
@@ -700,6 +728,134 @@ test("only the eligible current Companion is shared, using the saved catalog spe
   expect((await pairedReader(0)).grant).toBeUndefined();
   expect(await reader.query(detail, link)).toBeNull();
   expect(await reader.query(directory, event)).toEqual([]);
+});
+
+test("a reused Companion follows only destination corrections and loses both reader links when ineligible", async () => {
+  const { t, staff, player, args, event, registrationIds } = await field(
+    {
+      format: "modern",
+      decklistPublication: "start",
+      decklistAudience: "registered",
+    },
+    4,
+  );
+  const { tournament } = await staff.query(lifecycle.getTournamentSetup, args);
+  const tournamentId = await staff.mutation(lifecycle.createTournament, {
+    organizationId: tournament.organizationId,
+    name: "Private source",
+    startDate: Date.now(),
+    playerCapacity: 8,
+    format: "modern",
+    decklistRequired: true,
+  });
+  await staff.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId,
+    decklistPublication: "private",
+  });
+  await staff.mutation(lifecycle.publishTournament, { tournamentId });
+  const entrant = player(1);
+  const sourceId = await entrant.mutation(
+    api.tournaments.registrations.registerSelf,
+    { tournamentId },
+  );
+  const first = "Gyruda, Doom of Depths";
+  const second = "Keruga, the Macrosage";
+  const cards = {
+    ...boards("Island"),
+    sideboard: [
+      { name: first, quantity: 1 },
+      { name: second, quantity: 2 },
+    ],
+  };
+  await entrant.mutation(decklists.submitMyDecklist, {
+    tournamentId,
+    expectedRevision: 0,
+    ...cards,
+    companion: first,
+    rawText: `Companion
+1 ${first}
+Deck
+60 Island
+Sideboard
+1 ${first}
+2 ${second}`,
+  });
+  await staff.mutation(decklists.correctDecklist, {
+    registrationId: sourceId,
+    expectedRevision: 1,
+    ...cards,
+    companion: second,
+    reason: "Private source correction",
+    deckName: "Private title",
+  });
+  const inspectSource = () =>
+    staff.query(decklists.getDecklistForRegistration, {
+      registrationId: sourceId,
+      now: Date.now(),
+    });
+  const before = await inspectSource();
+  const registrationId = registrationIds[0];
+  const copy = await entrant.query(decklists.getMyPreviousDecklist, {
+    destinationId: registrationId,
+    sourceId,
+    now: Date.now(),
+  });
+  expect(copy).toEqual({
+    ...cards,
+    companion: second,
+    deckName: "Private title",
+    corrected: true,
+  });
+  if (!copy) throw new Error("Missing source");
+  const { maindeck, sideboard, companion, deckName } = copy;
+  await entrant.mutation(decklists.submitMyDecklist, {
+    ...args,
+    expectedRevision: 0,
+    expectedRegistrationId: registrationId,
+    maindeck,
+    sideboard,
+    companion,
+    deckName,
+  });
+  const roundId = await staff.mutation(rounds.startTournament, args);
+  await staff.mutation(rounds.publishPairings, { roundId });
+  const match = await matchForPlayer(t, args.tournamentId, 1, registrationId);
+  const viewer = player(
+    await opponentNumber(t, match._id, registrationId, registrationIds),
+  );
+  const view = await viewer.query(current, args);
+  if (view.kind !== "match" || !view.opponent?.decklist)
+    throw new Error("Missing opponent link");
+  const grant = view.opponent.decklist;
+  const [row] = (await viewer.query(directory, event))!;
+  const read = () =>
+    Promise.all([
+      viewer.query(readOpponent, grant),
+      viewer.query(detail, { ...event, code: row.code }),
+    ]);
+  const publicList = { name: "Player 1", ...cards, companion: second };
+  expect(await read()).toEqual([publicList, publicList]);
+  const correction = {
+    registrationId,
+    reason: "Private destination correction",
+    ...cards,
+  };
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    expectedRevision: 1,
+    companion: first,
+  });
+  const corrected = { ...publicList, companion: first };
+  expect(await read()).toEqual([corrected, corrected]);
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    expectedRevision: 2,
+    sideboard: [{ name: "Island", quantity: 1 }],
+    companion: "Island",
+  });
+  expect(await read()).toEqual([null, null]);
+  expect(await viewer.query(directory, event)).toEqual([]);
+  expect(await inspectSource()).toEqual(before);
 });
 
 test("both readers use saved recognition and verdict when Companion review changes after a delay", async () => {

@@ -62,7 +62,7 @@ export function Standings({ tournamentId }: EventProps) {
       <Text style={[ui.content, ui.muted]}>
         {data === undefined
           ? "Loading standings…"
-          : "No standings yet. Check back after the first round is complete."}
+          : "No standings yet. Check back when results are released."}
       </Text>
     );
   const me = data.rows.find((row) => row.isMe);

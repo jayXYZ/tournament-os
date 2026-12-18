@@ -1,3 +1,6 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RetryBoundary } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
@@ -26,9 +29,16 @@ import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
   usePublishTabTournament();
+  const { live, scope } = usePlayerConnection();
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <HomeContent />
+      {live ? (
+        <RetryBoundary key={scope}>
+          <HomeContent />
+        </RetryBoundary>
+      ) : (
+        <ConnectionStatus />
+      )}
     </SafeAreaView>
   );
 }

@@ -29,6 +29,7 @@ type Env = {
   readonly EXPO_ACCESS_TOKEN: string | undefined;
   readonly INVITATION_MAIL_FROM: string | undefined;
   readonly INVITATION_MAIL_MODE: string | undefined;
+  readonly NATIVE_ENTRY_CHECKOUT: string | undefined;
   readonly PLATFORM_FEE_PERCENT: string | undefined;
   readonly PROFILE_RESULTS_CURSOR_KEY: string | undefined;
   readonly PUSH_ENVIRONMENT: string | undefined;

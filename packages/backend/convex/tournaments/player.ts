@@ -27,6 +27,7 @@ import {
   requireMatch,
   requireRegisteredPlayer,
   requireRound,
+  requireCompetition,
   requireTournament,
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
@@ -211,6 +212,7 @@ async function requireMatchParticipant(
   }
 
   const tournament = await requireTournament(ctx, match.tournamentId);
+  requireCompetition(tournament);
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }

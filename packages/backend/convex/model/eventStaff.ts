@@ -66,6 +66,7 @@ export async function expireStaff(
 
 function open(tournament: Doc<"tournaments">) {
   return (
+    tournament.format !== "registration only" &&
     !tournament.pendingCleanup &&
     tournament.lifecycle !== "completed" &&
     tournament.lifecycle !== "cancelled"

@@ -27,6 +27,7 @@ const workspace = vi.hoisted(() => ({
   mutate: vi.fn(),
   refresh: vi.fn(),
   read: vi.fn(),
+  fees: [] as Array<unknown>,
   exceptions: new Map<string, Array<unknown>>(),
   more: vi.fn(),
   next: '',
@@ -102,7 +103,8 @@ vi.mock('./organization-context', () => ({
 vi.mock('convex/react', () => ({
   useAction: (query: FunctionReference<'action'>) => {
     const name = getFunctionName(query)
-    return name === 'payments/refunds:checkRefundStatus' ||
+    return name === 'payments/fees:checkChargeFee' ||
+      name === 'payments/refunds:checkRefundStatus' ||
       name === 'payments/payouts:retryPayout'
       ? (args: unknown) => workspace.action(name, args)
       : workspace.refresh
@@ -111,6 +113,14 @@ vi.mock('convex/react', () => ({
     query: FunctionReference<'query'>,
     args: { organizationId: string; section: string },
   ) => {
+    if (getFunctionName(query) === 'payments/fees:listChargeFees') {
+      workspace.read(getFunctionName(query), args)
+      return {
+        status: 'CanLoadMore',
+        results: workspace.fees,
+        loadMore: workspace.more,
+      }
+    }
     if (getFunctionName(query) === 'payments/queries:listPaymentExceptions') {
       workspace.read(getFunctionName(query), args)
       return {
@@ -621,6 +631,87 @@ test('the payment queue keeps checks, whole-payout retries and operator cases se
     workspace.next = ''
     workspace.stripeConfigured = true
     workspace.exceptions.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('processing fees load on request, identify the order, and stay within the selected organization', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  workspace.organizationId = 'organization-a'
+  workspace.role = 'admin'
+  workspace.read.mockClear()
+  workspace.action.mockClear()
+  const entry = {
+    orderId: 'entry',
+    name: 'Cup',
+    kind: 'tournament',
+    estimatedCents: 85,
+    verified: null,
+  }
+  workspace.fees = [
+    entry,
+    {
+      orderId: 'pass',
+      name: 'Expo',
+      kind: 'convention',
+      estimatedCents: 95,
+      verified: { actualCents: 90, varianceCents: -5, checkedAt: 42 },
+    },
+  ]
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = () => act(() => root.render(<OrganizationProfileView />))
+  const button = (text: string) =>
+    Array.from(container.querySelectorAll('button')).find(
+      (el) => el.textContent === text,
+    )
+  try {
+    await render()
+    expect(workspace.read).not.toHaveBeenCalledWith(
+      'payments/fees:listChargeFees',
+      expect.anything(),
+    )
+    await act(() => button('Review processing fees')!.click())
+    expect(workspace.read).toHaveBeenCalledWith(
+      'payments/fees:listChargeFees',
+      { organizationId: 'organization-a' },
+    )
+    expect(container.textContent).toContain('Expo · Badge')
+    expect(container.textContent).toContain(
+      'Actual $0.90 · $0.05 below estimate',
+    )
+    workspace.action.mockResolvedValueOnce('pending')
+    await act(() => button('Check fee')!.click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/fees:checkChargeFee',
+      { organizationId: 'organization-a', orderId: 'entry' },
+    )
+    expect(container.textContent).toContain('Check again later')
+    await act(() => button('Load more charges')!.click())
+    expect(workspace.more).toHaveBeenCalledWith(8)
+    workspace.action.mockResolvedValueOnce('recorded')
+    await act(() => button('Check fee')!.click())
+    workspace.fees = [
+      {
+        ...entry,
+        verified: { actualCents: 97, varianceCents: 12, checkedAt: 42 },
+      },
+    ]
+    await render()
+    expect(button('Check fee')).toBeUndefined()
+    expect(container.textContent).toContain('$0.12 above estimate')
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(container.textContent).not.toContain('above estimate')
+    expect(container.textContent).not.toContain('Fee recorded')
+    workspace.role = 'staff'
+    await render()
+    expect(button('Review processing fees')).toBeUndefined()
+  } finally {
+    await act(() => root.unmount())
+    workspace.role = 'owner'
+    workspace.fees = []
+    workspace.organizationId = 'organization-a'
     vi.unstubAllGlobals()
   }
 })

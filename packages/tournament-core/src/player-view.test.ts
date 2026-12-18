@@ -100,7 +100,7 @@ test("between rounds copy sends the final round to standings", () => {
     }),
   );
   expect(final).toMatchObject({
-    body: "That was the final round. Check the standings tab for the final results.",
+    body: "That was the final round. Check Standings for released results.",
   });
 });
 

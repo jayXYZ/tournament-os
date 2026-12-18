@@ -1,58 +1,10 @@
-// Build the actual route tree with local service adapters. Playwright fulfills
-// all requests in memory. No web server, env file, deployment or auth state.
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { build } from 'vite'
-import tailwind from '@tailwindcss/vite'
 import { chromium, webkit } from '@playwright/test'
+import { originalViewport, resize, serve } from './harness.mjs'
+import { checkMotion } from './motion.mjs'
 
-const stubs = [
-  'convex/react',
-  '@clerk/tanstack-react-start/server',
-  '@clerk/tanstack-react-start',
-  '@tanstack/react-start/server',
-  '@tanstack/react-start',
-  '@tanstack/react-router-devtools',
-]
-// Reproduce the pre-cover audit on the same checkout. The only application
-// difference is the root meta value in the in-memory browser bundle.
-const originalViewport = process.argv.includes('--original-viewport')
-const bundle = await build({
-  configFile: false,
-  envFile: false,
-  logLevel: 'error',
-  plugins: [
-    tailwind(),
-    originalViewport && {
-      name: 'original-viewport',
-      enforce: 'pre',
-      transform(code, id) {
-        if (id.endsWith('/routes/__root.tsx'))
-          return code.replace(', viewport-fit=cover', '')
-      },
-    },
-  ],
-  resolve: {
-    alias: {
-      '@': resolve('src'),
-      ...Object.fromEntries(
-        stubs.map((name) => [name, resolve('e2e-layout/fixtures.tsx')]),
-      ),
-    },
-  },
-  define: { 'import.meta.env.DEV': 'true' },
-  build: {
-    write: false,
-    rollupOptions: {
-      input: 'e2e-layout/main.tsx',
-      output: { entryFileNames: 'main.js' },
-    },
-  },
-})
-const assets = new Map(
-  bundle.output.map((item) => ['/' + item.fileName, item.code ?? item.source]),
-)
+const motion = process.argv.includes('--motion')
 
 const cases = {
   '/': 'Event schedule',
@@ -87,6 +39,8 @@ const cases = {
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
   '/admin/tournaments/LOCAL/standings': 'Player 24',
+  '/admin/tournaments/LOCAL/standings?review': 'Review standings',
+  '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
   '/?guest': 'Sign in',
   '/admin?guest': 'Sign in to manage',
@@ -130,41 +84,6 @@ const sizes = [
   [1024, 768, 0, 0, 0, 0],
   [1280, 800, 0, 0, 0, 0],
 ]
-
-async function serve(route) {
-  const url = new URL(route.request().url())
-  if (url.hostname !== 'layout.test') return route.abort()
-  if (route.request().isNavigationRequest())
-    return route.fulfill({
-      contentType: 'text/html',
-      body: '<!doctype html><script type="module" src="/main.js"></script>',
-    })
-  const body = assets.get(url.pathname)
-  if (!body) return route.fulfill({ status: 204 })
-  return route.fulfill({
-    contentType: url.pathname.endsWith('.css')
-      ? 'text/css'
-      : url.pathname.endsWith('.js')
-        ? 'text/javascript'
-        : 'application/octet-stream',
-    body: typeof body === 'string' ? body : Buffer.from(body),
-  })
-}
-
-async function resize(page, [width, height, ...insets]) {
-  await page.setViewportSize({ width, height })
-  await page.evaluate(async (values) => {
-    const root = document.documentElement
-    for (const [i, side] of ['top', 'right', 'bottom', 'left'].entries())
-      root.style.setProperty('--safe-' + side, values[i] + 'px')
-    window.dispatchEvent(new Event('resize'))
-    window.scrollTo(0, 0)
-    await document.fonts.ready
-    await new Promise((done) =>
-      requestAnimationFrame(() => requestAnimationFrame(done)),
-    )
-  }, insets)
-}
 
 function checkLayout([width, height, top, right, bottom, left]) {
   const problems = []
@@ -321,16 +240,18 @@ function checkLayout([width, height, top, right, bottom, left]) {
   return problems
 }
 
+async function openPage(page, size, path) {
+  await page.goto('http://layout.test' + path)
+  await page.waitForFunction(
+    (text) => document.body?.innerText.includes(text),
+    cases[path],
+  )
+  await resize(page, size)
+}
+
 async function exercise(page, size, engine) {
   const [width, height, top, right, bottom, left] = size
-  async function open(path) {
-    await page.goto('http://layout.test' + path)
-    await page.waitForFunction(
-      (text) => document.body?.innerText.includes(text),
-      cases[path],
-    )
-    await resize(page, size)
-  }
+  const open = (path) => openPage(page, size, path)
   async function overlay(trigger, selector) {
     await trigger.focus()
     await trigger.press('Enter')
@@ -415,13 +336,24 @@ async function exercise(page, size, engine) {
     '[role=alertdialog]',
   )
   await open('/tournaments/LOCAL/play')
-  if (width < 1024) {
-    await button('Standings').click()
-  }
   const rows = page.locator('section[aria-label=Standings] button')
+  const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
+  const backTab = 'Shift+' + tab
+  const focusedOn = (locator) =>
+    locator.evaluate((el) => el === document.activeElement)
+  if (width < 1024) {
+    await button('Standings').focus()
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(button('Match')), 'reverse to Match navigation')
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.first()), 'one reverse stop for standings')
+  }
   await rows.last().waitFor()
   // Advance from a visible row to one immediately behind the footer.
   await rows.nth(11).evaluate((el) => {
+    el.focus({ preventScroll: true })
     const footer = document
       .querySelector('[data-site-footer]')
       .getBoundingClientRect()
@@ -431,13 +363,9 @@ async function exercise(page, size, engine) {
         (footer.height ? footer.top : innerHeight) +
         4,
     )
-    el.focus({ preventScroll: true })
   })
-  await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab')
-  assert(
-    await rows.nth(12).evaluate((el) => el === document.activeElement),
-    'tab to next standing',
-  )
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(12)), 'arrow to next standing')
   const focused = await rows.nth(12).boundingBox()
   const bar = await page.locator('[data-site-footer]').boundingBox()
   assert(
@@ -455,15 +383,15 @@ async function exercise(page, size, engine) {
         4,
     )
   })
-  await page.keyboard.press(engine === webkit ? 'Shift+Alt+Tab' : 'Shift+Tab')
-  assert(
-    await rows.nth(11).evaluate((el) => el === document.activeElement),
-    'tab to previous standing',
-  )
+  await page.keyboard.press('ArrowUp')
+  assert(await focusedOn(rows.nth(11)), 'arrow to previous standing')
   const previous = await rows.nth(11).boundingBox()
   const header = await page.locator('[data-site-sticky]:visible').boundingBox()
   assert(previous.y >= header.y + header.height - 1, 'focus behind status')
-  await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+  await page.keyboard.press('End')
+  assert(await focusedOn(rows.last()), 'end to last standing')
+  await page.keyboard.press('Enter')
+  assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
   const sticky = page.locator('[data-site-sticky]:visible')
   const pinned = await sticky.boundingBox()
   assert(pinned && Math.abs(pinned.y) < 1, 'sticky status')
@@ -472,9 +400,27 @@ async function exercise(page, size, engine) {
     last.y + last.height <= (bar?.y ?? height - bottom) + 1,
     'last standing',
   )
+  assert(
+    last.x >= left && last.x + last.width <= width - right,
+    'standing insets',
+  )
   if (width < 1024) {
-    await button('More').click()
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('Match')), 'tab to fixed navigation')
+    await page.keyboard.press(tab)
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('More')), 'tab to More')
+    await page.keyboard.press('Enter')
     await page.locator('[aria-label="Tournament options"]').waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.last()), 'return to last focused rank')
+    assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
+    const restored = await rows.last().boundingBox()
+    assert(restored.y + restored.height <= bar.y + 1, 'return behind footer')
   }
   await open('/tournaments/LOCAL/decklist')
   // Grow the footer without changing the viewport (e.g. text zoom).
@@ -523,6 +469,12 @@ async function run(engine) {
     console.error(message)
   }
   try {
+    if (process.argv.includes('--focus')) {
+      const { checkFocus } = await import('./focus.mjs')
+      await checkFocus(browser, [sizes[0], sizes[2], sizes[7]], serve, resize)
+      console.log(engine.name(), browser.version(), 'focus checks passed')
+      return
+    }
     const page = await browser.newPage({
       reducedMotion: 'reduce',
       serviceWorkers: 'block',
@@ -530,9 +482,19 @@ async function run(engine) {
     page.setDefaultTimeout(4500)
     page.on('pageerror', (err) => fail(page.url() + ' ' + err.message))
     await page.route('**/*', serve)
+    if (motion) {
+      await checkMotion(page, [sizes[0], sizes[2], sizes[7]], openPage)
+      assert.deepEqual(errors, [])
+      console.log(engine.name(), browser.version(), 'motion checks passed')
+      return
+    }
     for (const [path, label] of Object.entries(cases)) {
       try {
-        await page.goto('http://layout.test' + path)
+        await page.goto(
+          (path.endsWith('?review') ? 'https' : 'http') +
+            '://layout.test' +
+            path,
+        )
         await page.waitForFunction(
           (text) => document.body?.innerText.includes(text),
           label,
@@ -549,6 +511,94 @@ async function run(engine) {
             (theme) => document.documentElement.classList.contains(theme),
             colorScheme,
           )
+          if (
+            /^\/admin\/tournaments\/LOCAL\/(registrations|pairings|standings)(\?(review|roster))?$/.test(
+              path,
+            )
+          ) {
+            const filter = page.getByRole('button', {
+              name: 'My favorites',
+              exact: true,
+            })
+            await filter.press('Space')
+            assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+            if (path.endsWith('?roster')) {
+              assert.equal(await page.locator('tbody tr').count(), 1)
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Casey Player/,
+              )
+              assert.equal(
+                await page
+                  .getByRole('button', {
+                    name: 'Download confirmed roster (CSV)',
+                  })
+                  .count(),
+                1,
+              )
+              const sections = page.getByRole('navigation', {
+                name: 'Tournament sections',
+              })
+              assert.equal(await sections.getByRole('link').count(), 4)
+              assert.equal(
+                await sections
+                  .getByLabel('2 registrations awaiting review')
+                  .count(),
+                1,
+              )
+              assert.equal(
+                await sections
+                  .getByRole('link', { name: /^(Pairings|Timer|Standings)$/ })
+                  .count(),
+                0,
+              )
+            }
+            if (path.endsWith('?review')) {
+              assert.equal(await page.locator('tbody tr').count(), 1)
+              const dialog = page.getByRole('dialog')
+              for (const name of ['Review standings', 'Print']) {
+                await page
+                  .getByRole('button', { name, exact: true })
+                  .press('Enter')
+                await dialog.waitFor()
+                const review = name === 'Review standings'
+                const entries = dialog.locator(
+                  review ? 'ol li button' : 'tbody tr',
+                )
+                assert.equal(await entries.count(), 24)
+                assert.doesNotMatch(await dialog.innerHTML(), /favorite/i)
+                if (review) {
+                  await entries.first().press('End')
+                  assert(
+                    await entries
+                      .last()
+                      .evaluate((el) => el === document.activeElement),
+                  )
+                  await entries.last().press('Space')
+                  assert.equal(
+                    await entries.last().getAttribute('aria-expanded'),
+                    'true',
+                  )
+                }
+                await page.keyboard.press('Escape')
+                await dialog.waitFor({ state: 'hidden' })
+              }
+            }
+            if (path.endsWith('standings'))
+              assert.equal(await page.locator('tbody tr').count(), 1)
+            if (path.endsWith('pairings'))
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Avery Player/,
+              )
+            await filter.press('Enter')
+            assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+            if (path.endsWith('?roster'))
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Waitlist ticket 9/,
+              )
+          }
           for (const size of sizes) {
             await resize(page, size)
             const issues = await page.evaluate(checkLayout, size)
@@ -602,4 +652,6 @@ async function run(engine) {
     'sizes × 2 themes passed',
   )
 }
-await Promise.all([chromium, webkit].map(run))
+if (motion) {
+  for (const engine of [chromium, webkit]) await run(engine)
+} else await Promise.all([chromium, webkit].map(run))

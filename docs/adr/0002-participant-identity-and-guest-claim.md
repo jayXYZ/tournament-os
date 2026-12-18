@@ -155,3 +155,20 @@ remain the guard. The scheduled walk keeps to the same rule across its
 pages: each page re-establishes that its claimer still holds the Guest's
 email, and one that no longer does moves nothing and hands the walk to the
 address's current holder (`continueGuestClaimWalk`).
+
+### Sign-in retries and join panels, 2026-12-17
+
+The root sign-in, scheduled walk or a previous click can finish the Claim
+before Register or checkout runs. Each path stamps `claimedGuestSeat` on
+the confirmed seat it moves. Register returns the same registration and
+checkout answers `registered` without an order or payment session. Releasing
+the seat clears the stamp. An organizer can also exempt an already linked
+player from payment, so `entryFeeExempt` alone cannot establish a Claim.
+An unchanged sign-in skips the account patch and still checks invitations
+and Guest entries.
+
+The web and native join panels offer the Claim only after page access
+and only for a matching confirmed seat when the viewer holds no row.
+The Claim button uses `registerSelf` with `claimOnly` so a stale view
+cannot file a fresh entry. The server checks invitations independently
+of the viewer's permission to open the event page.

@@ -15,7 +15,7 @@ export type ConstructedFormat = (typeof constructedFormats)[number];
 export function isConstructed(
   format: TournamentFormat,
 ): format is ConstructedFormat {
-  return format !== "sealed" && format !== "draft";
+  return constructedFormats.some((candidate) => candidate === format);
 }
 
 // After the format flags, C indicates Companion, - indicates no Companion.
