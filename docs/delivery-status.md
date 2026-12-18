@@ -1627,6 +1627,21 @@ visiting judge role has no private decklist access. These tests did not
 include F22 assignments, its timer changes, a browser rehearsal or a
 deployment. The earlier Chromium results predate the Companion display.
 
+## F24 with event staff, isolated tests (2026-12-18)
+
+Tested `a4e45c93c206` with dev through `8f065ed9`. Convex fixtures denied
+all three visiting roles access to private boards even with the correct
+match and registration IDs. A visiting judge could grant initial time
+with a reason. That grant invalidated an open organizer form. Tests
+covered edits and removal by an organization member, the visitor limits
+and revoked assignments. A visiting judge needs active organization
+membership to inspect private submissions.
+
+The focused backend and web suites also covered changed Companions,
+manual re-pairing, guest exceptions and checks retired after a result.
+These were local automated tests. The Chromium runs above predate the
+event staff and Companion integrations.
+
 ## F9 adjudication, local integration checks (2026-12-13)
 
 Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
