@@ -67,12 +67,14 @@ mounted event and drafts while authenticated queries are skipped. If token
 refresh fails before the socket detects an outage, the app checks the
 subject on that socket. Convex can clear authentication itself on token
 failure, so an anonymous reply can mean the socket survived the outage.
-The app keeps the form while the probe is pending. It restarts authentication
-once on an anonymous reply or when a new socket opens, allowing eight
-seconds for the handshake. A different viewer, session change, failed
-probe or recovery timeout discards the retained state. Live controls still
-require a fresh matching identity and current event access. A resolved
-denial takes effect immediately.
+The app keeps the form while the probe is pending. An anonymous reply
+allows one eight-second authentication attempt on the original socket.
+If the original socket drops, the first replacement needing authentication
+gets one final eight-second attempt. Further socket changes and a token
+without a matching viewer cannot extend that deadline, even offline.
+A different viewer, session change, failed probe or recovery timeout
+discards the retained state. Live controls still require a fresh matching
+identity and current event access. A resolved denial takes effect immediately.
 
 The Player View rules in [CONTEXT.md](../CONTEXT.md) still apply. A fresh
 match observation establishes the pairing alert baseline silently.

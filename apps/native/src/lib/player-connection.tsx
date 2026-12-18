@@ -111,36 +111,46 @@ export function PlayerConnectionProvider({
     (identity !== null || probing) &&
     result.status === "success" &&
     result.data !== subject;
-  // Convex clears auth itself on a failed refresh. An anonymous reply
-  // proves this socket still works. Restart once on that reply or when
-  // a new socket opens. Further probes keep the same deadline.
-  const [attempt, setAttempt] = useState<number>();
-  const [expired, setExpired] = useState(false);
-  const probeFailed =
-    probing &&
-    (result.status === "error" || (mismatch && result.data !== null));
-  const recovering =
-    needsAuth &&
+  // Convex clears auth on refresh failure and can replace sockets during
+  // token rejection. Allow one attempt on the original socket after an
+  // anonymous probe, then one final attempt across all replacement sockets.
+  // A ready token alone cannot reset the budget before the subject matches.
+  type Attempt = "original" | "replacement";
+  const [attempt, setAttempt] = useState<Attempt>();
+  const [expired, setExpired] = useState<Attempt>();
+  const matched =
     isWebSocketConnected &&
-    !probeFailed &&
-    (!probing ||
-      attempt === connectionCount ||
-      (result.status === "success" && result.data === null));
-  const socket = recovering ? connectionCount : undefined;
-  if (attempt !== socket) {
-    setAttempt(socket);
-    setExpired(false);
+    identity !== null &&
+    result.status === "success" &&
+    !mismatch;
+  const denied =
+    (probing || identity !== null) &&
+    (result.status === "error" ||
+      (mismatch && (!probing || result.data !== null)));
+  let recovery = attempt;
+  if (!sameSession || matched || denied) recovery = undefined;
+  else if (!isWebSocketConnected && attempt === "original")
+    recovery = undefined;
+  else if (needsAuth && isWebSocketConnected) {
+    if (!probing) recovery = "replacement";
+    else if (result.status === "success" && result.data === null)
+      recovery = "original";
+  }
+  if (attempt !== recovery) {
+    setAttempt(recovery);
+    setExpired(undefined);
   }
   useEffect(() => {
-    if (socket === undefined) return;
+    if (!recovery) return;
     restart();
-    const timer = setTimeout(() => setExpired(true), 8000);
+    const timer = setTimeout(() => setExpired(recovery), 8000);
     return () => clearTimeout(timer);
-  }, [socket, restart]);
+  }, [recovery, restart]);
+  const timedOut = recovery !== undefined && expired === recovery;
   let status: Connection["status"];
   if (!isWebSocketConnected)
     status = connectionCount ? "offline" : "connecting";
-  else if (recovering) status = expired ? "unverified" : "checking";
+  else if (recovery) status = timedOut ? "unverified" : "checking";
   else if (probing && result.status === "pending") status = "checking";
   else if (gate === "unverified" || (subject && mismatch))
     status = "unverified";
@@ -152,6 +162,7 @@ export function PlayerConnectionProvider({
 
   const live = status === "live";
   const retain =
+    !timedOut &&
     (status === "checking" || status === "offline") &&
     (identity === verified?.scope || sameSession);
   const scope = live ? identity : retain ? (verified?.scope ?? null) : null;
@@ -164,7 +175,7 @@ export function PlayerConnectionProvider({
   else if (!scope && verified) setVerified(null);
   function retry() {
     setWake((n) => n + 1);
-    if (!probing && !recovering && (!identity || mismatch)) restart();
+    if (!probing && !recovery && (!identity || mismatch)) restart();
   }
   return (
     <PlayerConnection value={{ live, scope, subject, status, retry }}>
