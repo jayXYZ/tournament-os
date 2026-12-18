@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `af02f5dd`. Local
-`pnpm check` passed all 2,390 tests at `af02f5dd` on 2026-12-18. Keep
+The dev branch includes the following work through `87cf31a0`. Local
+`pnpm check` passed all 2,405 tests at `87cf31a0` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -139,6 +139,14 @@ until they pass on the intended build and equipment.
   (#127). Chromium and WebKit covered switching preferences as dialogs
   close, focus return and hover movement. Verify gestures and spoken
   announcements on physical devices.
+- [Processing fee checks](docs/payments.md#processing-fee-checks) (#128).
+  Owners and Admins can compare a charge's processing fee with the original
+  estimate without changing prices, refunds or payouts. Rehearse with a
+  named Stripe sandbox before relying on provider results.
+- [Standings keyboard navigation](docs/delivery-status.md#standings-focus-during-a-live-cut-2026-12-18)
+  (#129). At `87cf31a0`, Chromium passed eight cases across player and
+  public views, both themes and fields of 17 and 2,048. Check spoken
+  labels and navigation with a screen reader on the intended equipment.
 
 ## Next priorities
 
