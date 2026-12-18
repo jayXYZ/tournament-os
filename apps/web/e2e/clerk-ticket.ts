@@ -1,3 +1,4 @@
+import { openDevPage } from './dev-deployment'
 import type { Page } from '@playwright/test'
 
 // The app signs in with Google OAuth only, which cannot be driven headlessly.
@@ -41,10 +42,22 @@ export async function signInWithTicket(
   name: { firstName: string; lastName: string },
 ) {
   const secretKey = process.env.CLERK_SECRET_KEY
-  if (!secretKey) {
-    throw new Error(
-      'CLERK_SECRET_KEY is not set — the E2E suite reads it from apps/web/.env.local.',
-    )
+  const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY
+  if (
+    !secretKey?.startsWith('sk_test_') ||
+    !publishableKey?.startsWith('pk_test_')
+  ) {
+    throw new Error('Browser E2E requires Clerk development keys')
+  }
+
+  // Vite may already be running from another checkout. Check the signed-out
+  // page before creating a Clerk user, requesting a ticket or starting a session.
+  await openDevPage(page, '/')
+  await page.waitForFunction(() => window.Clerk?.loaded === true)
+  if (
+    (await page.evaluate(() => window.Clerk!.publishableKey)) !== publishableKey
+  ) {
+    throw new Error('Browser and test Clerk instances differ')
   }
 
   const existing = await clerkApi<Array<ClerkUser>>(
@@ -69,8 +82,6 @@ export async function signInWithTicket(
     { method: 'POST', body: { user_id: user.id } },
   )
 
-  await page.goto('/')
-  await page.waitForFunction(() => window.Clerk?.loaded === true)
   await page.evaluate(async (token) => {
     const clerk = window.Clerk!
     const result = await clerk.client!.signIn.create({

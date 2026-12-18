@@ -17,11 +17,17 @@ deployment matches the working tree.
 
 Requirements:
 
-- `apps/web/.env.local` with `VITE_CONVEX_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
-  and `CLERK_SECRET_KEY`
+- `apps/web/.env.local` with `VITE_CONVEX_URL` and Clerk development keys
+  `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
+- `packages/backend/.env.local` with `CONVEX_DEPLOYMENT=dev:…` matching
+  the web URL
 - Chromium installed for Playwright (`pnpm exec playwright install chromium`)
 
 ## How auth works
+
+Before requesting a ticket or creating an account, the signed-out browser
+must connect to the configured Convex dev deployment and load the expected
+Clerk development instance. This also checks a reused Vite server.
 
 Sign-in is Google OAuth only, which can't be automated headlessly. The
 `auth.setup.ts` project instead uses the Clerk Backend API to find or create
@@ -31,16 +37,14 @@ session through `window.Clerk`, and saves the browser storage state to
 
 ## Two staff advancing play
 
-Run `pnpm test:e2e organizer-two-staff --trace off` from the root. Use Clerk
-test keys and set `CONVEX_DEPLOYMENT=dev:…` in `packages/backend/.env.local`
-to match the web URL. If Vite is already on port 3000, check its revision
-and deployment first.
+Run `pnpm test:e2e organizer-two-staff --trace off` from the root. If Vite
+is already on port 3000, check its revision first.
 
-On first use, the organizer needs permission to invite staff in **E2E Test
-Organization**. The test uses the Convex CLI to check that
+The organizer must be an active Owner of **E2E Test Organization**.
+On first use the test uses the Convex CLI to check that
 `INVITATION_MAIL_MODE` is unset before creating an in-app Staff invitation
 for `e2e-scorekeeper@example.com`. It signs that account in with its own
-Clerk ticket in an empty browser context. Subsequent runs reuse membership.
+Clerk ticket in an empty browser context. Each run checks active Staff membership.
 If mail is configured, use an existing membership or a separate dev deployment
 with mail disabled.
 

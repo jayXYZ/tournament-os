@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from './clerk-ticket'
-import { devDeployment } from './dev-deployment'
+import { devDeployment, openDevPage } from './dev-deployment'
 import {
   ORGANIZATION_NAME,
   advanceButton,
@@ -15,17 +15,7 @@ import type { Page } from '@playwright/test'
 const staffEmail = 'e2e-scorekeeper@example.com'
 
 async function prepareStaff(owner: Page, staff: Page) {
-  const { cli } = devDeployment()
-  expect(process.env.CLERK_SECRET_KEY?.startsWith('sk_test_')).toBe(true)
-  // A reused Vite server can point at a different backend than the CLI.
-  const host = new URL(process.env.VITE_CONVEX_URL!).host
-  await Promise.all([
-    owner.waitForEvent('websocket', {
-      predicate: (socket) => new URL(socket.url()).host === host,
-      timeout: 20_000,
-    }),
-    owner.goto('/admin'),
-  ])
+  await openDevPage(owner, '/admin')
   await ensureOrganization(owner)
   await owner.goto('/admin/staff')
   await expect(
@@ -34,13 +24,16 @@ async function prepareStaff(owner: Page, staff: Page) {
   const members = owner
     .locator('section')
     .filter({ has: owner.getByRole('heading', { name: 'Members' }) })
-  await expect(
-    members.getByText('e2e-organizer@example.com', { exact: true }),
-  ).toBeVisible()
+  async function expectMembership(email: string, role: 'owner' | 'staff') {
+    const row = members.getByText(email, { exact: true }).locator('..')
+    await expect(row.getByText(role, { exact: true })).toBeVisible()
+    await expect(row.getByText('active', { exact: true })).toBeVisible()
+  }
+  await expectMembership('e2e-organizer@example.com', 'owner')
   const member = members.getByText(staffEmail, { exact: true })
   if (!(await member.isVisible())) {
     // Never create an invitation on a deployment configured to send mail.
-    const names = await cli('env', 'list', '--names-only')
+    const names = await devDeployment().cli('env', 'list', '--names-only')
     if (names.split(/\s+/).includes('INVITATION_MAIL_MODE')) {
       throw new Error(
         'Use a dev workspace with invitation mail unset or an existing E2E scorekeeper membership.',
@@ -54,9 +47,8 @@ async function prepareStaff(owner: Page, staff: Page) {
     firstName: 'E2E',
     lastName: 'Scorekeeper',
   })
-  await expect(member).toBeVisible()
-  const userId = (page: Page) =>
-    page.evaluate(() => (window.Clerk!.user as { id: string }).id)
+  await expectMembership(staffEmail, 'staff')
+  const userId = (page: Page) => page.evaluate(() => window.Clerk!.user?.id)
   const identities = await Promise.all([userId(owner), userId(staff)])
   expect(identities).toEqual([expect.any(String), expect.any(String)])
   expect(identities[0]).not.toBe(identities[1])

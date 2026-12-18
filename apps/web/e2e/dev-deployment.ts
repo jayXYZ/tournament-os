@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseEnv, promisify } from 'node:util'
+import type { Page } from '@playwright/test'
 
 const backend = fileURLToPath(
   new URL('../../../packages/backend/', import.meta.url),
@@ -40,5 +41,28 @@ export function devDeployment() {
   const env = (name: string) => cli('env', 'get', name)
   const query = async <T>(source: string): Promise<T> =>
     JSON.parse(await cli('run', '--inline-query', source))
-  return { cli, env, query, site: `https://${host}.convex.site` }
+  return {
+    cli,
+    env,
+    query,
+    host: `${host}.convex.cloud`,
+    site: `https://${host}.convex.site`,
+  }
+}
+
+// Check the browser's actual sync connection, including when storage state
+// is reused to open the organizer workspace.
+export async function openDevPage(page: Page, path: string) {
+  const { host } = devDeployment()
+  const [socket] = await Promise.all([
+    page.waitForEvent('websocket', {
+      predicate: (candidate) =>
+        new URL(candidate.url()).pathname.endsWith('/sync'),
+      timeout: 20_000,
+    }),
+    page.goto(path),
+  ])
+  if (new URL(socket.url()).origin !== `wss://${host}`) {
+    throw new Error('Browser and CLI Convex deployments differ')
+  }
 }
