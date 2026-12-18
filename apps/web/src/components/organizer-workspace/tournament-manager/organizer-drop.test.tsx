@@ -7,12 +7,15 @@ import { RegistrationsView } from './registrations-view'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const drop = vi.hoisted(() => vi.fn())
+const refundReview = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => drop,
   useConvex: () => ({}),
-  useQuery: (ref: Parameters<typeof getFunctionName>[0]) => {
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === 'skip') return undefined
     const name = getFunctionName(ref)
+    if (name.endsWith('getDropCancellationReview')) return refundReview(args)
     if (name.endsWith('getTournamentSetup'))
       return { tournament: { lifecycle: 'in_progress' } }
     if (name.endsWith('conduct:session'))
@@ -59,6 +62,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   drop.mockReset()
+  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
 })
 afterEach(async () => {
   await act(() => root.unmount())
@@ -143,7 +147,8 @@ test.each([
     )
     expect(drop).toHaveBeenCalledExactlyOnceWith({
       registrationId: seat._id,
-      expectedDropToken: before.dropToken,
+      expectedDropToken:
+        before.dropEffect === 'cancel' ? 'no-refunds' : before.dropToken,
     })
   },
 )
@@ -158,4 +163,37 @@ test('a changed drop review preserves the same entry’s private ruling draft an
   expect(ruling().value).toBe('Unsubmitted ruling')
   expect(host.textContent).toContain('Fixed table 37')
   expect(drop).not.toHaveBeenCalled()
+})
+
+test('waits for refundable orders and dismisses a changed refund on the same seat', async () => {
+  const button = () =>
+    dialog()!.querySelector<HTMLButtonElement>(
+      '[data-slot=alert-dialog-action]',
+    )!
+  refundReview.mockReturnValue(undefined)
+  await render(cancel)
+  await selectAction('Drop player')
+  expect(button().disabled).toBe(true)
+  expect(refundReview).toHaveBeenCalledWith({
+    registrationId: seat._id,
+    expectedDropToken: cancel.dropToken,
+  })
+  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
+  await render(cancel)
+  expect(button().disabled).toBe(false)
+  refundReview.mockReturnValue({ dropToken: 'older-order', refundCount: 1 })
+  await render(cancel)
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Drop player')
+  expect(dialog()?.textContent).toContain('full refund')
+  refundReview.mockReturnValue({ dropToken: 'another-order', refundCount: 1 })
+  await render(cancel)
+  expect(dialog()).toBeNull()
+  await selectAction('Drop player')
+  await act(() => button().click())
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedDropToken: 'another-order',
+  })
 })

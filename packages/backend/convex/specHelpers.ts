@@ -425,8 +425,16 @@ export async function reviewOrganizerDrop(
     const row = page.page.find(
       (entry) => entry.registration._id === registrationId,
     );
-    if (row?.dropToken)
-      return { registrationId, expectedDropToken: row.dropToken };
+    if (row?.dropToken) {
+      const args = { registrationId, expectedDropToken: row.dropToken };
+      if (row.dropEffect === "drop") return args;
+      const review = await organizer.query(
+        api.tournaments.registrations.getDropCancellationReview,
+        args,
+      );
+      if (!review) throw new Error("Organizer cancellation unavailable");
+      return { registrationId, expectedDropToken: review.dropToken };
+    }
     if (row || page.isDone) break;
     cursor = page.continueCursor;
   } while (cursor);

@@ -21,6 +21,7 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
+import { OrganizerDropDialog } from './organizer-drop-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
 import { AdjudicationDialog } from './adjudication-dialog'
@@ -867,9 +868,6 @@ function ManagePlayerMenu({
   // thinks they're looking at, so destructive actions are held off.
   disabled: boolean
 }) {
-  const dropRegistration = useMutation(
-    api.tournaments.registrations.dropRegistration,
-  )
   const reinstateRegistration = useMutation(
     api.tournaments.registrations.reinstateRegistration,
   )
@@ -1122,37 +1120,19 @@ function ManagePlayerMenu({
       ) : null}
 
       {reviewedDrop && reviewedDrop === dropToken ? (
-        <ConfirmActionDialog
+        <OrganizerDropDialog
           key={reviewedDrop}
-          open
-          onOpenChange={(open) => {
-            if (!open) setReviewedDrop(null)
-          }}
-          icon={<UserMinus />}
-          destructive
-          title={`Drop ${name}?`}
-          description={
-            cancelsEntry
-              ? row.paymentStatus === 'paid'
-                ? 'Their entry will be cancelled, their seat freed and a refund requested for their payment.'
-                : 'Their entry will be cancelled and their seat freed, so it does not count as tournament participation.'
-              : row.dropWouldConcede
-                ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
-                : 'This player will be removed from future pairings. An elimination already on record is kept.'
+          registrationId={row.registration._id}
+          name={name}
+          dropToken={reviewedDrop}
+          action={
+            cancelsEntry ? 'cancel' : row.dropWouldConcede ? 'concede' : 'drop'
           }
-          actionLabel="Drop player"
-          failureMessage="Could not drop player."
-          onConfirm={async () => {
-            await dropRegistration({
-              registrationId: row.registration._id,
-              expectedDropToken: reviewedDrop,
-            })
-            toast.success(
-              cancelsEntry
-                ? `${name}'s registration has been cancelled.`
-                : `${name} has been dropped.`,
+          close={() =>
+            setReviewedDrop((current) =>
+              current === reviewedDrop ? null : current,
             )
-          }}
+          }
         />
       ) : null}
 

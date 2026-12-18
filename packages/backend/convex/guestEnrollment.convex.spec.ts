@@ -540,15 +540,24 @@ test("play waits for every entrant's name: the board lists who, and naming or re
     ready: false,
     reason: "1 player needs a name before play can start",
   });
-  const remove = (registrationId: Id<"tournamentRegistrations">) =>
-    organizer.mutation(api.tournaments.registrations.dropRegistration, {
+  const remove = async (registrationId: Id<"tournamentRegistrations">) => {
+    const review = await organizer.query(
+      api.tournaments.registrations.getDropCancellationReview,
+      {
+        registrationId,
+        expectedDropToken: blocked.playersAwaitingDetails.find(
+          (entry) => entry.registrationId === registrationId,
+        )!.dropToken!,
+      },
+    );
+    if (!review) return null;
+    return organizer.mutation(api.tournaments.registrations.dropRegistration, {
       registrationId,
-      expectedDropToken: blocked.playersAwaitingDetails.find(
-        (entry) => entry.registrationId === registrationId,
-      )!.dropToken!,
+      expectedDropToken: review.dropToken,
     });
-  await expect(remove(xId)).rejects.toThrow("changed");
-  await remove(yId);
+  };
+  expect(await remove(xId)).toBeNull();
+  expect(await remove(yId)).toBe(yId);
   const ready = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });

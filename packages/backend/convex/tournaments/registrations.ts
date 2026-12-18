@@ -64,6 +64,7 @@ import {
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
   dropReviewedRegistration,
+  organizerCancellationReview,
   enrollPlayerByEmail,
   registerEntry,
   reinstatePlayer,
@@ -476,6 +477,33 @@ export const searchRegistrations = query({
     );
 
     return await registrationRows(ctx, tournament, matches);
+  },
+});
+
+// The roster (or unnamed-entry shortcut) identifies the selected seat.
+// Keep the live refund review scoped to that selection.
+export const getDropCancellationReview = query({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedDropToken: v.string(),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({ dropToken: v.string(), refundCount: v.number() }),
+  ),
+  handler: async (ctx, args) => {
+    const registration = await ctx.db.get(args.registrationId);
+    if (!registration) return null;
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    if (
+      args.expectedDropToken !==
+      (await organizerDropToken(tournament, registration))
+    )
+      return null;
+    return organizerCancellationReview(ctx, tournament, registration);
   },
 });
 

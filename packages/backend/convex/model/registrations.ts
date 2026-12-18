@@ -250,6 +250,7 @@ export async function organizerDropToken(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
   concessionMatchId?: Id<"tournamentMatches">,
+  refundOrderIds?: Id<"paymentOrders">[],
 ) {
   const effect = registrationDropEffect(tournament.lifecycle, registration);
   if (!effect) return null;
@@ -266,6 +267,7 @@ export async function organizerDropToken(
       effect === "cancel" ? registration.paymentStatus : null,
       effect === "cancel" ? registration.seatOrderId : null,
       concessionMatchId,
+      refundOrderIds,
     ]),
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);

@@ -39,6 +39,7 @@ import {
   ensurePostApprovalOrder,
   isPaidEvent,
   openOrderForRegistration,
+  refundableOrdersOnExit,
   restorablePaidOrder,
 } from "./payments";
 import {
@@ -101,6 +102,25 @@ export type RosterTransitionArgs = {
   actorRole: AuditActorRole;
 };
 
+// Load payment history for the selected entry only. Even an empty list
+// is explicit so a roster token alone cannot authorize cancellation.
+export async function organizerCancellationReview(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+) {
+  if (registrationDropEffect(tournament.lifecycle, registration) !== "cancel")
+    return null;
+  const orders = await refundableOrdersOnExit(ctx, registration, "organizer");
+  const dropToken = await organizerDropToken(
+    tournament,
+    registration,
+    undefined,
+    orders.map((order) => order._id),
+  );
+  return dropToken ? { dropToken, refundCount: orders.length } : null;
+}
+
 // The roster and the unnamed-entry shortcut both require a fresh review.
 // A no-show has its own reviewed adjudication and already recorded result.
 export async function dropReviewedRegistration(
@@ -125,11 +145,15 @@ export async function dropReviewedRegistration(
     effect === "drop"
       ? await unfinishedMatchForDrop(ctx, tournament, registration)
       : null;
-  const token = await organizerDropToken(
-    tournament,
-    registration,
-    concession?.match._id,
-  );
+  const token =
+    effect === "cancel"
+      ? (await organizerCancellationReview(ctx, tournament, registration))
+          ?.dropToken
+      : await organizerDropToken(
+          tournament,
+          registration,
+          concession?.match._id,
+        );
   if (args.expectedDropToken !== token) {
     throw userError(
       "The entry or pairing changed. Review the player before dropping.",
