@@ -1952,3 +1952,34 @@ paste. The player response omitted the original and correction reason.
 No shared deployment, bulk refresh, authenticated browser or device run
 was performed. Staff still verify the starting deck restriction manually.
 The separate F24 pairing view was outside this check.
+
+## Native tournament Checkout preparation, 2026-12-18
+
+Local checks on `feat/pilot-native-checkout-return` at `9e03cb6e`, based
+on `dev/pilot-readiness` at `67c47fb3`. `VITEST_MAX_WORKERS=2 pnpm check`
+passed all 2,358 tests. Expo SDK 56 exported the iOS and Android bundles
+offline with two workers and the build switch set to `sandbox`. Neither
+bundle was installed or connected to a deployment.
+
+- The targeted Convex checkout, refund and convention suites passed
+  106 tests with synthetic records and a mocked Stripe gateway. Checks
+  included unchanged default URLs, private entry, approval, a completed
+  session racing a retry, withdrawal, duplicate delivery and viewer
+  isolation. The native read returned paid without a confirmed seat both
+  after a late cancellation with no refund and before a failed seat's
+  full refund settled. Only the latter changed to refunded.
+- The ten core tests and 14 web return and auth tests passed. Both app
+  links rendered without a web sign-in. The 15 native DOM-backed tests
+  covered dismissal, foreground and link ordering, duplicate and late
+  returns, account and event changes, Back, retry and listener removal.
+- A read-only comparison included Claim at `6f87334a`, registration fields
+  at `68a70fa3`, invitations and waitlist at `13694d53`, native reconnect
+  at `f424bbe9` and web outcome copy at `418f82e2`. No combined build was
+  tested. Integration must preserve claim handling, intake answers, offer
+  and revision checks, reconnect gating, and the separate web copy fixes.
+  The web route fixtures will need search and shared status support.
+
+Both [switches](payments.md#native-tournament-checkout) remain off by
+default. No live provider, Stripe sandbox, wallet, signed delivery or
+hardware exercise took place. The [physical checks](pilot-device-checks.md#native-tournament-checkout)
+and current-release payment verification remain open.
