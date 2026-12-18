@@ -56,7 +56,7 @@ function oracle(roster, history) {
 export async function recovery({
   probe,
   pendingData,
-  extra,
+  client,
   roster,
   ids,
   entrants,
@@ -108,6 +108,7 @@ export async function recovery({
         assert.equal(r.opponentGameWinPct, s.omw / 100);
         assert.equal(r.gameWinPct, s.gwp / 100);
       }
+      assert.equal(staff[i].playerName, s.name);
       assert.equal(visible.rows[i].name, s.name);
       for (const r of [staff[i], visible.rows[i]])
         assert.equal(
@@ -280,7 +281,7 @@ export async function recovery({
     );
   } else {
     await assert.rejects(
-      extra.mutation(registrations.registerSelf, event),
+      client("Extra").mutation(registrations.registerSelf, event),
       /not open for registration/,
     );
     const args = { ...event, player: { displayName: "Late Guest" } };
@@ -315,10 +316,32 @@ export async function recovery({
       /at capacity/,
     );
   }
+  // Rename a continuing player after round one stopped being latest.
+  // The promoted standings must use the new name, but the old draws must not.
+  const releaseTarget = (await board()).advanceTarget;
+  const index = ids.findIndex((id) => id !== dq);
+  const renamed = field.find((r) => r._id === ids[index]);
+  const original = renamed.playerName;
+  renamed.playerName = "Renamed";
+  await client(original, renamed.playerName).mutation(api.users.upsertMe, {});
+  assert.equal((await board()).advanceTarget, releaseTarget);
+  assert.equal(
+    (await standings(roundIds[0])).find(
+      (r) => r.standing.playerId === renamed._id,
+    ).playerName,
+    original,
+  );
   history.push(await seats(held));
   checkSeats(history[2], ids, ids[0]);
   await verify(2);
   if (!(await rewind(3))) return;
+  const promoted = await entrants[index].query(
+    player.getLatestStandings,
+    event,
+  );
+  assert.equal(promoted.roundNumber, 1);
+  assert.equal(promoted.rows.find((r) => r.isMe).name, renamed.playerName);
+  assert.deepEqual(await seats(roundIds[1]), history[1]);
   if (late)
     assert.deepEqual(
       roster().find((r) => r._id === late).lateEntry.roundIds,
@@ -331,6 +354,10 @@ export async function recovery({
   ranking = await verify(2);
   const regenerated = await advance("regenerate");
   assert.notEqual(regenerated, held);
+  await assert.rejects(
+    owner.mutation(rounds.advance, { ...event, expectedTarget: releaseTarget }),
+    /tournament changed/i,
+  );
   const rows = await seats(regenerated);
   checkSeats(
     rows,
@@ -349,7 +376,7 @@ export async function recovery({
     else assert.equal(a.playerId, ranking.findLast((s) => !s.byes).id);
   }
   await verify(2);
-  const entrant = entrants[ids.findIndex((id) => id !== dq)];
+  const entrant = entrants[index];
   assert.equal(
     (await entrant.query(player.getMyCurrentMatch, event)).kind,
     "pairings_pending",
@@ -374,6 +401,17 @@ export async function recovery({
     );
   const published = await spectator.query(publicResults.getPublicMatches, page);
   assert.equal(published.round.roundId, roundIds[1]);
+  const historicalNames = published.matches.flatMap((m) =>
+    m.players.map((p) => p.name),
+  );
+  assert(historicalNames.includes(original));
+  assert(!historicalNames.includes(renamed.playerName));
+  assert.equal(
+    rows.flatMap((r) => r.players).find((p) => p.playerId === renamed._id)
+      .playerName,
+    renamed.playerName,
+  );
+  console.log("verified renamed standings and historical pairings");
   await checkCleanup();
   assert.deepEqual(await seats(regenerated), rows);
   console.log("regeneration verified", probe, ranking.length);

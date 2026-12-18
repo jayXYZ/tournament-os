@@ -276,7 +276,7 @@ async function rehearse(
     return recovery({
       probe,
       pendingData,
-      extra: client("Extra"),
+      client,
       roster,
       ids,
       entrants,
