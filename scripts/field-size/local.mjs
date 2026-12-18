@@ -161,7 +161,7 @@ export async function isolated(run, { instrument } = {}) {
       const path = cwd + "/convex/model/progression.ts";
       const source = readFileSync(path, "utf8");
       const delayed = source.replace(
-        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundSeats,)/,
+        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundRows,)/,
         "runAfter(30000,$1",
       );
       if (source === delayed) throw Error("Missing cleanup schedule");

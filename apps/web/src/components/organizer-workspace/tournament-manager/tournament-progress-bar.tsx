@@ -567,7 +567,7 @@ function PlayerMeetingNode({
             'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             completed
               ? completedNodeClassName
-              : 'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
+              : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
             isCurrent && viewingNodeClassName,
           )}
         >
@@ -729,17 +729,17 @@ function InertNode({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          aria-label={tooltip.replaceAll(' · ', ', ')}
           aria-current={isBetweenRounds ? 'step' : undefined}
           className={cn(
             nodeClassName,
             upcomingNodeClassName,
             dashed && 'border-dashed',
             pill && 'px-2',
-            isBetweenRounds && 'relative',
+            'relative',
           )}
         >
-          {label}
+          <span aria-hidden>{label}</span>
+          <span className="sr-only">{tooltip.replaceAll(' · ', ', ')}</span>
           {isBetweenRounds ? (
             <span
               aria-hidden
