@@ -2600,6 +2600,138 @@ FIELD_PORT=45161 pnpm exec node scripts/field-size/reads.mjs 16 --metrics
 VITEST_MAX_WORKERS=2 pnpm check
 ```
 
+### Full-field Swiss recovery, 2026-12-18
+
+**Reproduction.** At `2869ead0` (runner only on `e8714755`), all three
+2,048-player runs below hit the local 4,096-query limit. Each failed
+rewind left the same round and pairings, including their results. The
+runner rechecked all visible ranks or the absence of completed standings.
+
+- The DQ removed the round-two leader, sixth in round one, from 2,048
+  places. Rewinding held round three failed after 400 ms.
+- With 2,047 starters, an organizer admitted one guest during held round
+  three of four. Admission took 2,138 queries. The guest had three misses
+  and ranked with two completed losses. Rewind failed after 619 ms.
+- One self-drop per table produced 1,024 concessions. Rewinding held
+  round two succeeded (1,609 queries, 267 ms). Rewinding the reopened
+  first round without recompleting failed after 1,067 ms.
+
+Use `FIELD_BACKEND` from the [loopback runbook](rehearsals.md#milestone-4-local-field-sizes)
+with `precompiled-2026-12-17-eff3605`, Node 26.13.1 and pnpm 11.9.0.
+Reproduce each failure separately at `2869ead0` with these commands.
+
+```sh
+pnpm exec node scripts/field-size/run.mjs 2048 --dq --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --late --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --automatic --paced --metrics
+```
+
+**Recovery.** The [recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+ran one event at a time, with waves of up to eight requests. At 17,
+rewind used 135 queries for the DQ and 135 for late admission. The
+consecutive rewinds used 106 then 115. All three controls passed without
+retries (`74b9b7d5` for DQ and admission, `4360bb96` for concessions).
+At 2,048, the runner added `--delay-cleanup` to each command above at
+`4360bb96`. The automatic probe ran at `9b4fa2cc`, whose backend and
+runner were identical to `4360bb96`. Client milliseconds exclude pacing and cleanup.
+Transaction counts include access, audit and scheduling. Each scheduled
+job is a separate transaction outside these totals.
+
+| Operation                     |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------------- | --: | ------: | -----------------------: | --------------------: |
+| DQ, disqualify                | 335 |   2,137 |            4,129 / 2,060 | 3,058,289 / 1,529,074 |
+| DQ, rewind R3                 | 532 |   3,147 |           12,310 / 3,079 | 5,636,022 / 1,456,518 |
+| DQ, complete R2 again         | 786 |   2,121 |           11,281 / 4,100 | 6,443,626 / 1,524,962 |
+| DQ, redraw R3                 | 541 |      71 |           10,250 / 3,079 |   5,329,876 / 919,873 |
+| Late entry, admit             | 633 |   2,138 |           11,277 / 4,106 | 6,441,039 / 1,527,734 |
+| Late entry, rewind R3         | 742 |   3,151 |           19,475 / 5,128 | 9,024,557 / 1,457,218 |
+| Late entry, complete R2 again | 653 |   2,121 |           11,280 / 4,100 | 6,442,855 / 1,524,820 |
+| Late entry, redraw R3         | 481 |      70 |           10,251 / 3,076 |   5,330,623 / 918,815 |
+| Concessions, rewind R2        | 143 |     585 |              6,163 / 519 |     2,185,761 / 2,432 |
+| Concessions, rewind R1        | 322 |   3,145 |           11,276 / 3,077 |     5,668,117 / 1,621 |
+
+With the DQ, both prior ranks were first. The remaining 2,047 players
+kept their order. With the guest, rewind removed just the third miss
+and the new draw included all 2,048 players. After each redraw the
+discarded matches were gone but 2,048 or 2,047 seats and one automatic
+revision remained. Four scheduled jobs per rewind removed them. The new
+pairings did not change.
+
+Both consecutive rewinds committed and restored registration. This
+runner then failed to parse an empty match table. It exited nonzero
+without verifying the pending or drained rows for that case. The next
+run recognizes the CLI's explicit empty-table diagnostic.
+
+**Registration conflicts.** At `2869ead0`, three DQ registrations,
+one late-field starter and one automatic-field registration exhausted
+optimistic concurrency retries. Serial recovery took 49, 18 and 22 ms
+respectively. At `4360bb96`, three DQ registrations needed serial recovery
+(55 ms). The other fields had no retries. Each recovered run exited
+nonzero. These were write conflicts, distinct from the expected capacity
+refusal on an extra registration. No conflict occurred during scoring.
+
+#### With standings name repair from #126
+
+At `d28e9ffc` (including `96481e0c`), the same probes used
+`FIELD_PORT=45861` and renamed one continuing entrant while the third
+round was held in each DQ and late-entry event. The 17-player controls
+passed without retries. DQ and late-entry rewind used 136 and 135
+queries. Consecutive rewinds used 106 and 115.
+
+| Operation                     |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------------- | --: | ------: | -----------------------: | --------------------: |
+| DQ, disqualify                | 267 |   2,137 |            4,129 / 2,060 | 3,058,289 / 1,529,074 |
+| DQ, rewind R3                 | 415 |   3,136 |           12,299 / 3,070 | 5,628,810 / 1,450,125 |
+| DQ, complete R2 again         | 573 |   2,121 |           11,281 / 4,100 | 6,443,611 / 1,524,959 |
+| DQ, redraw R3                 | 434 |      71 |           10,250 / 3,079 |   5,329,852 / 919,870 |
+| Late entry, admit             | 561 |   2,138 |           11,277 / 4,106 | 6,441,039 / 1,527,734 |
+| Late entry, rewind R3         | 631 |   3,148 |           19,475 / 5,128 | 9,024,539 / 1,457,215 |
+| Late entry, complete R2 again | 611 |   2,121 |           11,280 / 4,100 | 6,442,840 / 1,524,817 |
+| Late entry, redraw R3         | 509 |      70 |           10,251 / 3,076 |   5,330,599 / 918,812 |
+| Concessions, rewind R2        | 152 |     584 |              5,139 / 519 |     1,776,141 / 2,432 |
+| Concessions, rewind R1        | 309 |   3,144 |           10,252 / 3,077 |     5,258,517 / 1,621 |
+
+The first two full fields used `d28e9ffc`. The automatic field used
+`5b4b9a34`, including #128 and #129. The full-field rewinds left at
+least 948 queries unused. The DQ removed the round-two leader, tenth
+after round one. All 2,047 remaining ranks and all 2,048 ranks in the
+guest event matched an independent calculation from the stored random
+tiebreaks and scheduled 2–0 results, including byes and misses. Staff
+and public standings matched through promotion, recompletion and redraw.
+Registered standings identified the renamed player on promotion. The
+first standings kept the original name until promoted. The second
+round's public and staff pairings kept it afterward. The new draw used
+the new name. Renaming preserved the release target. Reusing that
+target on the replacement was refused and the draw stayed held.
+
+Both redraws passed while 2,048 and 2,047 old seats respectively and
+one revision each were pending. The consecutive rewinds returned to
+registration with 1,024 active players. A continuing and a dropped
+entrant each saw no history. There were zero old matches, 3,072 old
+seats and 1,024 concession revisions pending across six jobs. All
+three probes checked the drain to zero. The highest sampled disk usage
+across these runs was 146,260 KiB. All disposable instances were removed.
+
+One DQ-field registration (24 ms serial recovery) and one self-drop
+(35 ms) exhausted conflict retries. Both runs exited nonzero despite
+successful recovery. Late entry passed on the first attempt. Some runs
+overlapped local checks. These timings do not establish capacity.
+
+The focused command passed 152 tests at `d28e9ffc`. The workspace
+check passed 2,407 tests at `5b4b9a34`, including registration approval.
+The full fields used free, open registration. Neither F26 standings
+approval nor browser rendering was exercised. Unmeasured cases include
+mixed or bulk roster changes, later rounds with longer histories, maximum
+name lengths, a combined retained snapshot deletion and mass rank repair,
+cleanup job failure and normal scheduler timing at 2,048. The probes
+used impersonated identities on loopback. They exercised no hosted load,
+real JWTs, external delivery or payments.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts disqualification.convex.spec.ts lateEntry.convex.spec.ts drops.convex.spec.ts publicResults.convex.spec.ts swiss.convex.spec.ts standingsNames.convex.spec.ts adjudicationReview.convex.spec.ts entryTransitions.convex.spec.ts guestEnrollment.convex.spec.ts roundPrint.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
