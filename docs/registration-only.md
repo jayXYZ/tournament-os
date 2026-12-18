@@ -108,3 +108,36 @@ Convex CLI 1.42.0 loaded the schema and functions on an isolated anonymous
 local instance with a dummy issuer. The UI tests used a DOM environment
 with mocks. This check did not exercise a live browser, a native device,
 external delivery, real payments or a shared deployment.
+
+## Integration preparation, 2026-12-18
+
+Tested `fb3e4ff67f6d144f336bfc3ce369740fd86ce65c` against pilot readiness
+through `56576f9e9d8645359228301ed9ccb240155e6c58` (#112). The focused
+suites used `VITEST_MAX_WORKERS=2`, synthetic Convex fixtures and mocked UI
+clients. All 416 tests passed.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly cloneTournament drops eventStaff publicDecklists decklists publication paymentsPayouts returnContracts guestEnrollment registrationsPaymentFilter attendance`
+  passed 182 tests. Checks included stale cancellation reviews, empty copies
+  with fresh codes, refusals for visiting roles and decklists, the public
+  results boundary and a payout sweep that produced no payout.
+- `pnpm --filter @paper-pairings/web test registration-controls copy-tournament-dialog organizer-drop enrollment-dialogs tournament-public-page player-controller.test join-route event-staff-board attendance fixed-table-dialog`
+  passed 193 tests. These included the mobile join prompt, direct links,
+  settings, copying, reviewed cancellation and ordinary tournament controls.
+- `pnpm --filter @paper-pairings/native test player.test` passed 41 tests in
+  the DOM environment, including closed rosters and opponent decklist access
+  in competitive events.
+- Backend, web and native TypeScript checks passed. Prettier and targeted
+  web and backend ESLint checks passed for the integration edits.
+
+An incognito browser loaded a disposable loopback fixture with the actual
+registration controls, organizer drop dialog and copy dialog from
+`a503056d4e497baf9e137b652f8ca5451d7d79bc`. Those components were unchanged
+at the tested revision. The fixture mocked queries, mutations and navigation.
+After a reviewed removal the count fell from two to one. Copy requested a
+draft seven days later with both deadlines null. Confirming closure removed
+the close button. The browser completed a 39-byte synthetic CSV download
+after closure. Backend tests separately checked authorization and CSV contents.
+
+This preparation did not run a full signed-in browser flow, device checks,
+deployment, external delivery or real payments. Full verification and review
+remain pending the import, F20b, F26 and claim integrations.
