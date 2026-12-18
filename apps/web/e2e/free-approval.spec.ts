@@ -1,0 +1,199 @@
+import { test as base, expect } from '@playwright/test'
+import { signInWithTicket } from './clerk-ticket'
+import { openDevPage } from './dev-deployment'
+import {
+  ORGANIZATION_NAME,
+  advanceStep,
+  clickMenuItem,
+  createTestTournament,
+  ensureOrganization,
+} from './helpers'
+import type { Browser, Page } from '@playwright/test'
+
+const test = base.extend<{ manager: string; eventPath: string }>({
+  manager: async ({ page }, use) => {
+    await openDevPage(page, '/admin')
+    await ensureOrganization(page)
+    await expect(
+      page.getByRole('button', { name: ORGANIZATION_NAME }),
+    ).toBeVisible()
+    const manager = await createTestTournament(page, {
+      name: `E2E Free Approval ${Date.now()}`,
+      playerCount: 2,
+      roundCount: 1,
+    })
+    await use(manager)
+
+    await page.goto(`${manager}/settings`)
+    await page.getByRole('button', { name: 'Cancel event' }).click()
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Cancel event' })
+      .click()
+    await expect(page.getByText('Tournament cancelled.')).toBeVisible()
+  },
+  eventPath: async ({ page, manager }, use) => {
+    await page.goto(`${manager}/settings`)
+    await page
+      .getByRole('switch', { name: 'Require registration approval' })
+      .click()
+    await page
+      .getByRole('button', { name: 'Save settings', exact: true })
+      .click()
+    await expect(page.getByText('Tournament settings saved.')).toBeVisible()
+    await page.goto(manager)
+    await advanceStep(page, 'Hold to publish and open registration')
+    await expect(page.getByText('Open for registration').first()).toBeVisible()
+    await page.goto(`${manager}/registrations`)
+    await use(`/tournaments/${manager.split('/').at(-1)}`)
+  },
+})
+
+// Each applicant signs in by ticket inside the test.
+test.use({ trace: 'off' })
+
+async function applicant(
+  browser: Browser,
+  organizer: Page,
+  path: string,
+  firstName: string,
+) {
+  const context = await browser.newContext({
+    baseURL: new URL(organizer.url()).origin,
+    storageState: { cookies: [], origins: [] },
+  })
+  const player = await context.newPage()
+  await signInWithTicket(
+    player,
+    `e2e-approval-${firstName.toLowerCase()}@example.com`,
+    {
+      firstName,
+      lastName: 'Applicant',
+    },
+  )
+  await player.goto(path)
+  const manage = organizer.getByRole('button', {
+    name: `Manage ${firstName} Applicant`,
+    exact: true,
+  })
+  const row = organizer.getByRole('row').filter({ has: manage })
+  const request = player.getByRole('button', { name: 'Request to register' })
+  const withdraw = player.getByRole('button', { name: 'Withdraw registration' })
+  const status = (value: string) =>
+    expect(row.getByText(value, { exact: true })).toBeVisible()
+  async function apply() {
+    await request.click()
+    await expect(
+      player.getByText('Registration pending organizer approval'),
+    ).toBeVisible()
+    await expect(withdraw).toBeEnabled()
+    await status('pending')
+    await expect(
+      organizer.getByLabel('1 registrations awaiting review'),
+    ).toBeVisible()
+  }
+  async function approve() {
+    await manage.click()
+    await clickMenuItem(organizer, 'Approve registration')
+    await status('active')
+    await expect(
+      organizer.getByLabel(/registrations awaiting review/),
+    ).toHaveCount(0)
+    await expect(
+      player.getByText("You're registered", { exact: true }),
+    ).toBeVisible()
+  }
+  return { player, manage, request, withdraw, status, apply, approve }
+}
+
+test('a free approval takes a seat and waitlist promotion needs a vacancy', async ({
+  page,
+  browser,
+  eventPath,
+}) => {
+  const waiting = await applicant(browser, page, eventPath, 'Wendy')
+  await waiting.apply()
+  await waiting.manage.click()
+  await clickMenuItem(page, 'Move to waitlist')
+  await waiting.status('waitlisted')
+  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
+  await expect(waiting.player.getByText("You're on the waitlist")).toBeVisible()
+  await expect(waiting.withdraw).toBeEnabled()
+
+  const admitted = await applicant(browser, page, eventPath, 'Avery')
+  await admitted.apply()
+  await expect(waiting.player.getByText('0 of 2 registered')).toBeVisible()
+  await admitted.approve()
+  await expect(waiting.player.getByText('1 of 2 registered')).toBeVisible()
+
+  // Fill only the remaining seat with a generated guest.
+  await page.getByRole('button', { name: 'Registration settings' }).click()
+  await clickMenuItem(page, 'Generate Test Users')
+  await expect(
+    page
+      .getByRole('row', { name: /Test Player 1/ })
+      .getByText('active', { exact: true }),
+  ).toBeVisible()
+  await expect(waiting.player.getByText('2 of 2 registered')).toBeVisible()
+  await waiting.manage.click()
+  await expect(
+    page.getByRole('menuitem', { name: 'Reject registration' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', { name: 'Approve registration' }),
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await admitted.player
+    .getByRole('button', { name: 'Cancel registration' })
+    .click()
+  await admitted.status('cancelled')
+  await expect(admitted.request).toBeEnabled()
+  await expect(waiting.player.getByText('1 of 2 registered')).toBeVisible()
+  await waiting.status('waitlisted')
+  await waiting.approve()
+  await expect(admitted.player.getByText('2 of 2 registered')).toBeVisible()
+  await expect(
+    admitted.player.getByRole('button', { name: 'Tournament is full' }),
+  ).toBeDisabled()
+  await expect(admitted.request).toHaveCount(0)
+  await expect(
+    admitted.player.getByRole('button', { name: 'Register for this event' }),
+  ).toHaveCount(0)
+})
+
+test('only the organizer can reverse a rejected application', async ({
+  page,
+  browser,
+  eventPath,
+}) => {
+  const declined = await applicant(browser, page, eventPath, 'Riley')
+  await declined.apply()
+  await declined.withdraw.click()
+  await declined.status('cancelled')
+  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
+  await declined.apply()
+  await declined.manage.click()
+  await clickMenuItem(page, 'Reject registration')
+  const dialog = page.getByRole('alertdialog', {
+    name: 'Reject Riley Applicant?',
+  })
+  await expect(
+    dialog.getByText(/Their application will be declined/),
+  ).toBeVisible()
+  await dialog.getByRole('button', { name: 'Reject registration' }).click()
+  await declined.status('rejected')
+  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
+  const notice = declined.player.getByText('Your registration was declined')
+  await expect(notice).toBeVisible()
+  await declined.player.reload()
+  await expect(notice).toBeVisible()
+  await expect(declined.player.getByText('0 of 2 registered')).toBeVisible()
+  await expect(declined.request).toHaveCount(0)
+  await expect(
+    declined.player.getByRole('button', { name: 'Register for this event' }),
+  ).toHaveCount(0)
+  await expect(declined.withdraw).toHaveCount(0)
+  await declined.approve()
+  await expect(declined.player.getByText('1 of 2 registered')).toBeVisible()
+})
