@@ -116,9 +116,11 @@ transfer or payout. It does not establish settlement or clear exceptions.
   read Stripe twice, but the first verified result is final for the order.
   Escalate conflicting evidence to the platform operator.
 
-The check makes at most one [platform charge GET](https://docs.stripe.com/api/charges/retrieve)
-with `balance_transaction` expanded, using the existing platform key,
-without a connected-account header or automatic retry. It covers the
+Each check makes at most one SDK [charge lookup](https://docs.stripe.com/api/charges/retrieve)
+with `balance_transaction` expanded, using the existing platform key
+without a connected-account header. Stripe SDK 23.0.0 can retry a closed
+connection (`ECONNRESET` or `EPIPE`) once even with `maxNetworkRetries: 0`.
+Allow up to two GET attempts per check. The lookup covers the
 recorded charge on paid, refunded, partially refunded and disputed orders.
 Stray payments on superseded sessions remain separate refund cases.
 The [original charge](https://docs.stripe.com/api/charges/object) excludes

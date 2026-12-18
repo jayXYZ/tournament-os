@@ -431,6 +431,12 @@ test("out-of-order checks cannot replace a verified result and stale charge refe
       },
     }),
   ).resolves.toBe("mismatch");
+  await expect(
+    owner.mutation(internal.payments.fees.finishChargeFeeCheck, {
+      expected,
+      observation: { result: "mismatch" },
+    }),
+  ).resolves.toBe("mismatch");
   expect(await entry.read()).toEqual(saved);
   await entry.change({ stripeChargeId: "ch_changed" });
   await expect(entry.check()).resolves.toBe("invalid");

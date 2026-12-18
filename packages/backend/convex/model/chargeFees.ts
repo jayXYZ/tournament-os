@@ -144,6 +144,7 @@ export async function recordChargeFee(
   // second answer may rewrite it, even if two checks began together.
   const { order } = current;
   if (order.chargeFee) {
+    if (observation.result === "mismatch") return "mismatch" as const;
     if (
       observation.result === "verified" &&
       (observation.balanceTransactionId !==
