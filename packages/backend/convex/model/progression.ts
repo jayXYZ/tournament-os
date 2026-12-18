@@ -806,6 +806,7 @@ export async function advanceReviewedStep(
 export async function closeRegistration(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
+  expectedCount: number,
 ) {
   if (
     tournament.format !== "registration only" ||
@@ -813,6 +814,10 @@ export async function closeRegistration(
   ) {
     throw userError("Only an open registration-only event can be closed.");
   }
+  if (expectedCount !== tournament.confirmedRegistrationCount)
+    throw userError(
+      "The confirmed count changed. Review the roster before closing registration.",
+    );
   for (const status of ["pending", "waitlisted"] as const) {
     const unresolved = await ctx.db
       .query("tournamentRegistrations")

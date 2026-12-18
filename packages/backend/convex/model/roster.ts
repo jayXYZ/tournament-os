@@ -886,8 +886,10 @@ export async function registerEntry(
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
+  // Claim relies on the account and its existing seat. A stale invitation
+  // cannot authorize or prevent Claim, and Claim never accepts an invitation.
   const invitation =
-    personalInvitation !== undefined
+    !claimOnly && personalInvitation !== undefined
       ? await requirePersonal(ctx, tournament, personalInvitation)
       : undefined;
   const existing = await heldOrClaimedEntry(ctx, {
@@ -1529,7 +1531,8 @@ export async function exportRoster(
   const rows = entries.map(({ playerName }, index) => {
     const name =
       publicPlayerName(playerName)
-        ?.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+        ?.replace(/\p{Cf}/gu, "")
+        .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
         .trim() || "Name withheld";
     // Only a letter or number can lead an unprefixed cell. This also
     // neutralizes invisible prefixes and full-width formula characters.

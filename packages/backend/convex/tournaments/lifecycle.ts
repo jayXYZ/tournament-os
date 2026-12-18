@@ -256,12 +256,13 @@ export const createRegistrationEvent = mutation({
 });
 
 export const closeRegistration = mutation({
-  args: { tournamentId: v.id("tournaments") },
+  args: { tournamentId: v.id("tournaments"), expectedCount: v.number() },
   returns: v.null(),
-  handler: async (ctx, { tournamentId }) => {
+  handler: async (ctx, { tournamentId, expectedCount }) => {
     await closeRegistrationTransition(
       ctx,
       await requireOrganizerAccess(ctx, tournamentId),
+      expectedCount,
     );
     return null;
   },

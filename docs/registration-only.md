@@ -22,7 +22,8 @@ member of the active organization can run it on the web.
    remains in Activity and the entry leaves the download. A participant
    can apply again while registration is open. If a promotion, withdrawal
    or re-entry changes the decision, review the current entry before retrying.
-5. In **Overview**, select **Close registration** and confirm. Resolve pending
+5. In **Overview**, select **Close registration**, review the confirmed count
+   and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
    permanent and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
@@ -51,8 +52,9 @@ silently discards a ticket. Cancellation ends the queue.
 [Registration fields](registration-fields.md) apply to applications,
 waitlist requests, staff enrollment and CSV import. Collect required answers
 before admission. Put eligibility criteria in the event details so native
-players can read them before confirming. A matching account can **Claim** an existing seat without
-resubmitting answers, even after closure. During registration the holder
+players can read them before confirming. A matching account can **Claim**
+an existing seat without resubmitting answers, even after the invitation
+expires or the event closes. During registration the holder
 can see the original answers and optionally share them with current active
 organization Owners. Sharing starts off. Admin and Staff roles confer no
 access to saved answers. Closing or cancelling immediately ends reads and
@@ -112,9 +114,11 @@ download excludes publisher IDs, eligibility and sharing choices.
 Names may repeat. Claims or account updates can change names after closure
 without changing who was admitted. Row numbers are unsuitable for matching
 people across files. Import the file as UTF-8 comma-separated text with
-double-quoted names. Embedded quotes are doubled, control characters and
-line breaks become spaces, and names starting with anything other than a
-letter or number get a leading apostrophe to prevent spreadsheet formulas.
+double-quoted names. Embedded quotes are doubled. Unicode formatting
+characters are removed, control characters and line breaks become spaces,
+and names left blank become `Name withheld`. Names starting with anything
+other than a letter or number get a leading apostrophe to prevent
+spreadsheet formulas.
 
 ## Integration notes
 

@@ -128,10 +128,15 @@ test('download uses a fresh server response and close needs confirmation', async
   const save = vi
     .spyOn(HTMLAnchorElement.prototype, 'click')
     .mockImplementation(() => {})
-  function render(lifecycle: Doc<'tournaments'>['lifecycle']) {
+  function render(
+    lifecycle: Doc<'tournaments'>['lifecycle'],
+    confirmedRegistrationCount = 1,
+  ) {
     act(() =>
       root.render(
-        <RegistrationControls tournament={{ ...tournament, lifecycle }} />,
+        <RegistrationControls
+          tournament={{ ...tournament, lifecycle, confirmedRegistrationCount }}
+        />,
       ),
     )
   }
@@ -161,9 +166,18 @@ test('download uses a fresh server response and close needs confirmation', async
   })
   await click('Close registration')
   expect(mocks.close).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('1 total')
+  render('registration', 2)
+  expect(document.body.textContent).not.toContain('permanently stops')
+  await click('Close registration')
+  expect(document.body.textContent).toContain('2 total')
+  expect(mocks.close).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('permanently stops')
   await click('Close registration')
-  expect(mocks.close).toHaveBeenCalledWith({ tournamentId: 'event' })
+  expect(mocks.close).toHaveBeenCalledWith({
+    tournamentId: 'event',
+    expectedCount: 2,
+  })
   render('completed')
   expect(document.body.textContent).not.toContain('Close registration')
   await click('Download confirmed roster (CSV)')

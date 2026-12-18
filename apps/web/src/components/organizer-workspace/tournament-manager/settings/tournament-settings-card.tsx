@@ -130,6 +130,9 @@ function SettingsForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const failureMessage = registrationOnly
+      ? 'Could not save event settings.'
+      : 'Could not save tournament settings.'
     await run(async () => {
       await updateTournamentSetup({
         tournamentId: tournament._id,
@@ -184,14 +187,18 @@ function SettingsForm({
       setPublication({})
       setCollect(undefined)
       setDeadline(undefined)
-      toast.success('Tournament settings saved.')
-    }, 'Could not save tournament settings.')
+      toast.success(
+        registrationOnly
+          ? 'Event settings saved.'
+          : 'Tournament settings saved.',
+      )
+    }, failureMessage)
   }
 
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title="Tournament settings"
+        title={registrationOnly ? 'Event settings' : 'Tournament settings'}
         description={
           registrationOnly
             ? 'Registration only. Core settings lock when registration closes.'

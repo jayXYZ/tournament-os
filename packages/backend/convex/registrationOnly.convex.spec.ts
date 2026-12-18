@@ -135,7 +135,10 @@ test("default rosters reject stale signups and withdrawals across a replacement 
 test("an empty roster closes without a minimum field", async () => {
   const { owner, event } = await setup();
   await owner.mutation(lifecycle.publishTournament, event);
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 0,
+  });
   expect(await owner.mutation(registrations.exportRoster, event)).toBe(
     "Row,Display name\r\n",
   );
@@ -144,7 +147,7 @@ test("standalone publication and closure never start competition or money moveme
   const { t, owner, player, event, code, basics } = await setup();
   expect(await t.query(lifecycle.getPublicTournament, code)).toBeNull();
   await expect(
-    owner.mutation(lifecycle.closeRegistration, event),
+    owner.mutation(lifecycle.closeRegistration, { ...event, expectedCount: 0 }),
   ).rejects.toThrow();
   await expect(
     owner.mutation(registrations.exportRoster, event),
@@ -231,10 +234,13 @@ test("standalone publication and closure never start competition or money moveme
       paginationOpts: { ...paginationOpts, numItems: 10 },
     });
   expect((await active()).page).toHaveLength(1);
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   expect((await active()).page).toEqual([]);
   await expect(
-    owner.mutation(lifecycle.closeRegistration, event),
+    owner.mutation(lifecycle.closeRegistration, { ...event, expectedCount: 1 }),
   ).rejects.toThrow();
   await expect(
     owner.mutation(lifecycle.cancelTournament, event),
@@ -295,7 +301,10 @@ test("standalone publication and closure never start competition or money moveme
   };
   await owner.mutation(lifecycle.publishTournament, ordinary);
   await expect(
-    owner.mutation(lifecycle.closeRegistration, ordinary),
+    owner.mutation(lifecycle.closeRegistration, {
+      ...ordinary,
+      expectedCount: 0,
+    }),
   ).rejects.toThrow();
   await expect(
     owner.mutation(registrations.exportRoster, ordinary),
@@ -326,7 +335,8 @@ test("private invite, capacity, application decisions and withdrawals survive th
     ...event,
     inviteCode,
   });
-  const close = () => owner.mutation(lifecycle.closeRegistration, event);
+  const close = (expectedCount = 0) =>
+    owner.mutation(lifecycle.closeRegistration, { ...event, expectedCount });
   const csv = () => owner.mutation(registrations.exportRoster, event);
   await expect(close()).rejects.toThrow("pending");
   const current = async () => ({
@@ -378,7 +388,8 @@ test("private invite, capacity, application decisions and withdrawals survive th
       displayName: "Too many",
     }),
   ).rejects.toThrow();
-  await close();
+  await expect(close()).rejects.toThrow("count changed");
+  await close(2);
   expect(await csv()).toBe(
     'Row,Display name\r\n1,"Guest A"\r\n2,"Name withheld"\r\n',
   );
@@ -411,6 +422,8 @@ test("export projects confirmed display names, escapes CSV and neutralizes sprea
     "\u200b=1",
     "＝1",
     "contact@example.test",
+    "Ka\u202eia",
+    "\u200b",
   ]) {
     await owner.mutation(registrations.addGuest, { ...event, displayName });
   }
@@ -423,9 +436,11 @@ test("export projects confirmed display names, escapes CSV and neutralizes sprea
     `4,"'+SUM(1,2)"`,
     `5,"'-10"`,
     `6,"'@cmd"`,
-    `7,"'\u200b=1"`,
+    `7,"'=1"`,
     `8,"'＝1"`,
     '9,"Name withheld"',
+    '10,"Kaia"',
+    '11,"Name withheld"',
     "",
   ]);
 });
@@ -465,7 +480,10 @@ test("every download and close rechecks active membership and workspace status",
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    player.mutation(lifecycle.closeRegistration, event),
+    player.mutation(lifecycle.closeRegistration, {
+      ...event,
+      expectedCount: 1,
+    }),
   ).rejects.toThrow("Unauthorized");
   const user = await player.query(api.users.me, {});
   const id = await rawSeed(
@@ -493,7 +511,10 @@ test("every download and close rechecks active membership and workspace status",
   );
   expect(await player.query(lifecycle.getManagedTournament, code)).toBeNull();
   await expect(
-    player.mutation(lifecycle.closeRegistration, event),
+    player.mutation(lifecycle.closeRegistration, {
+      ...event,
+      expectedCount: 1,
+    }),
   ).rejects.toThrow("Unauthorized");
   await expect(
     player.mutation(registrations.exportRoster, event),
@@ -501,7 +522,10 @@ test("every download and close rechecks active membership and workspace status",
   expect(await player.query(privacy.mine, { registrationId })).toMatchObject({
     answers,
   });
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   expect(await owner.query(privacy.shared, { registrationId })).toBeNull();
   await expect(
     player.mutation(registrations.exportRoster, event),
@@ -548,7 +572,10 @@ test("a different organization cannot manage or attach a private roster", async 
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
   await expect(
-    player.mutation(lifecycle.closeRegistration, event),
+    player.mutation(lifecycle.closeRegistration, {
+      ...event,
+      expectedCount: 0,
+    }),
   ).rejects.toThrow("Unauthorized");
 });
 
@@ -637,7 +664,10 @@ test("a cancellation needs a fresh review and cannot remove a replacement entry 
     owner.mutation(registrations.dropRegistration, first),
   ).rejects.toThrow("Review");
   const second = await review();
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   await expect(
     owner.mutation(registrations.dropRegistration, second),
   ).rejects.toThrow("no longer");
@@ -669,7 +699,10 @@ test("copying a closed list keeps scheduling and admission settings only", async
     ...event,
     displayName: "Original Guest",
   });
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   const source = await owner.query(lifecycle.previewTournamentCopy, event);
   expect(source.format).toBe("registration only");
   expect(source.startingTable).toBeUndefined();
@@ -750,7 +783,10 @@ test("copying a closed list keeps scheduling and admission settings only", async
   await expect(owner.mutation(rounds.startTournament, copy)).rejects.toThrow(
     "registration only",
   );
-  await owner.mutation(lifecycle.closeRegistration, copy);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...copy,
+    expectedCount: 0,
+  });
   await t.mutation(internal.payments.payouts.startPayoutSweep, copy);
   expect(
     await owner.query(api.payments.payouts.getTournamentPayout, copy),
@@ -911,7 +947,10 @@ test("no visiting staff assignment or competition access, even with a stale staf
       requestKey: "stale",
     }),
   ).toBeNull();
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   expect(
     await player.query(publicResults.listPublicDecklists, code),
   ).toBeNull();
@@ -996,7 +1035,10 @@ test("CSV enrollment confirms a standalone roster and never exports contact info
     });
     expect(row.registration).not.toHaveProperty("csvEmailKey");
   }
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 3,
+  });
   await expect(
     owner.mutation(registrations.setFixedTable, {
       registrationId: page[0].registration._id,
@@ -1030,12 +1072,12 @@ test.each(["close", "cancel"] as const)(
     await owner.mutation(lifecycle.publishTournament, event);
     await expect(setTable()).rejects.toThrow("registration only");
     const { token } = await owner.query(imports.preview, input);
-    await owner.mutation(
-      end === "close"
-        ? lifecycle.closeRegistration
-        : lifecycle.cancelTournament,
-      event,
-    );
+    if (end === "close")
+      await owner.mutation(lifecycle.closeRegistration, {
+        ...event,
+        expectedCount: 0,
+      });
+    else await owner.mutation(lifecycle.cancelTournament, event);
     await expect(owner.query(imports.preview, input)).rejects.toThrow("closed");
     await expect(
       owner.mutation(imports.confirm, { ...input, token }),
@@ -1147,7 +1189,10 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   });
   expect(await owner.query(privacy.shared, target)).toBeNull();
   expect(await csv()).toBe(names);
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 2,
+  });
   await expect(
     player.mutation(privacy.decide, {
       ...consent,
@@ -1161,10 +1206,10 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     (await second.query(lifecycle.getPublicTournament, code))?.joinAccess
       .canClaim,
   ).toBe(true);
-  const registrationId = await second.mutation(
-    registrations.registerSelf,
-    claim,
-  );
+  const registrationId = await second.mutation(registrations.registerSelf, {
+    ...claim,
+    personalInvitation: "expired-link-from-before-closure",
+  });
   expect(await second.query(privacy.mine, { registrationId })).toBeNull();
   expect(await csv()).toBe(names.replace("Name withheld", "Player 2"));
   await expectNoCompetitionOrPayments(t);
@@ -1255,7 +1300,10 @@ test("personal invitations and automatic tickets admit in order and copy only th
       'Row,Display name\r\n1,"Player 1"\r\n2,"Player 2"\r\n',
     );
     await expect(
-      owner.mutation(lifecycle.closeRegistration, event),
+      owner.mutation(lifecycle.closeRegistration, {
+        ...event,
+        expectedCount: 2,
+      }),
     ).rejects.toThrow("waitlisted");
     const withdraw = async (n: number) =>
       account(n).mutation(registrations.cancelMyRegistration, {
@@ -1283,7 +1331,10 @@ test("personal invitations and automatic tickets admit in order and copy only th
     });
     await withdraw(4);
     const outstanding = await send(6);
-    await owner.mutation(lifecycle.closeRegistration, event);
+    await owner.mutation(lifecycle.closeRegistration, {
+      ...event,
+      expectedCount: 2,
+    });
     await expect(register(6, outstanding.reference)).rejects.toThrow(
       "unavailable",
     );
