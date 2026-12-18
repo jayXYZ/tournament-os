@@ -5,6 +5,7 @@ import {
   cancelEvent,
   createDraft,
   finishTournament,
+  fixtureFeeCents,
   publishEvent,
   state,
 } from './events'
@@ -80,6 +81,7 @@ async function checkout(page: Page, sandbox: Sandbox, event: EventFixture) {
   expect(count).toBe(0)
   expect(registration.entryStatus).toBe('pending')
   expect(order.status).toBe('awaiting_payment')
+  expect(order.amountBreakdown.entryFeeCents).toBe(fixtureFeeCents)
   const sessionId = order.stripeCheckoutSessionId!
   expect(new URL(page.url()).pathname.split('/').at(-1)).toBe(sessionId)
   const session = await stripe.checkout.sessions.retrieve(sessionId)
@@ -150,7 +152,7 @@ async function pay(page: Page, sandbox: Sandbox, event: EventFixture) {
   const path = `${event.path}/payment?session_id=${id}`
   // Keep the local Clerk session when Convex points to a tunnel. Only the
   // exact success redirect is routed back to this test's Vite instance.
-  const local = new URL(path, 'http://localhost:3017').href
+  const local = new URL(path, test.info().project.use.baseURL).href
   const target = sandbox.origin + path
   if (target !== local)
     await page.route(

@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { env, internalMutation } from "./_generated/server";
 import { getActiveMembership } from "./model/access";
 import { canManageOrganizationPayments } from "./validators";
-import { userByEmail } from "./model/users";
+import { usersHoldingEmail } from "./model/users";
 import { rateLimiter } from "./rateLimits";
 
 // CLI-only fixtures for the native join and web Stripe suites. Browser
@@ -63,7 +63,12 @@ export const prepareStripeE2E = internalMutation({
     }
 
     const email = "e2e-stripe-player@example.com";
-    const player = await userByEmail(ctx, email);
+    const [player, duplicate] = await usersHoldingEmail(ctx, email);
+    if (duplicate) {
+      throw new Error(
+        "Multiple development users hold the Stripe E2E player email",
+      );
+    }
     // A first run can precede the player's first sign-in. Its buckets
     // already start full.
     if (player) {

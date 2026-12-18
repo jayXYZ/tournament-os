@@ -234,3 +234,19 @@ test("Stripe E2E refuses a creator who lost permission to manage payments", asyn
     t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
   ).rejects.toThrow(/must manage payments/);
 });
+
+test("Stripe E2E refuses ambiguous fixture player records", async () => {
+  vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", devIssuer);
+  vi.stubEnv("STRIPE_SECRET_KEY", "rk_test_example");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  await t.withIdentity(stripePlayer).mutation(api.users.upsertMe, {});
+  const duplicate = await t
+    .withIdentity(playerIdentity(2))
+    .mutation(api.users.upsertMe, {});
+  // Simulate a stale address before sign-in releases its previous owner.
+  await t.run((ctx) => ctx.db.patch(duplicate, { email: stripePlayer.email }));
+  await expect(
+    t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
+  ).rejects.toThrow(/Multiple development users/);
+});

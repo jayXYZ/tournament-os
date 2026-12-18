@@ -5,7 +5,7 @@ import type {
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Sandbox } from './sandbox'
 
-const fee = 1500
+export const fixtureFeeCents = 1500
 const day = 86_400_000
 
 export async function createDraft(
@@ -51,7 +51,7 @@ export async function publishEvent({ organize, query }: Sandbox, draft: Draft) {
     })
     const ticketTypeId = await organize(
       api.conventions.ticketTypes.createTicketType,
-      { conventionId, name: 'Sandbox pass', priceCents: fee },
+      { conventionId, name: 'Sandbox pass', priceCents: fixtureFeeCents },
     )
     await organize(convention.publishConvention, { conventionId })
     const code = await query<string>(
@@ -71,7 +71,7 @@ export async function publishEvent({ organize, query }: Sandbox, draft: Draft) {
   })
   await organize(tournament.updateTournamentSetup, {
     tournamentId,
-    entryFeeCents: fee,
+    entryFeeCents: fixtureFeeCents,
     registrationRequiresApproval: kind === 'approval',
   })
   await organize(tournament.updatePairingsAutoPublish, {

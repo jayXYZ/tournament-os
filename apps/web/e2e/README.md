@@ -87,8 +87,11 @@ deployment. The default browser suite and `pnpm check` exclude it.
    The CLI must have access to the dev deployment in
    `packages/backend/.env.local`. The runner checks that the web URL matches,
    reads the deployment's test key in the Node worker and verifies the
-   platform with Stripe before creating any fixtures. The sandbox key also
-   needs Events read access for replay. Keep all secret keys out of Vite.
+   platform with Stripe before creating any fixtures. Keep all secret keys out of Vite.
+   Start with the [platform permissions](../../../docs/payments.md#deployment-setup).
+   The sandbox runner must also be able to retrieve the platform account,
+   retrieve and expire Checkout Sessions, and list charges, transfers,
+   refunds and events. Include Events read access for replay.
 3. Run the suite, or select one case with
    `pnpm test:e2e:stripe -g abandoned`. Hosted Checkout may present a
    [challenge or a different form](https://docs.stripe.com/automated-testing).
