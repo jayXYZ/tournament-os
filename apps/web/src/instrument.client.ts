@@ -1,9 +1,7 @@
 import * as Sentry from '@sentry/tanstackstart-react'
 
-import {
-  omitInvitationLinks,
-  rememberInvitation,
-} from './lib/personal-invitation'
+import { clientBreadcrumb } from './lib/client-breadcrumb'
+import { rememberInvitation } from './lib/personal-invitation'
 
 rememberInvitation()
 
@@ -15,6 +13,6 @@ if (dsn) {
     dsn,
     environment: (import.meta as any).env.MODE,
     tracesSampleRate: 1.0,
-    beforeBreadcrumb: omitInvitationLinks,
+    beforeBreadcrumb: clientBreadcrumb,
   })
 }

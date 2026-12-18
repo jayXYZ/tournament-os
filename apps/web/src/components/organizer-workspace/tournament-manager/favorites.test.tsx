@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import { htmlTreeAsString } from '@sentry/browser-utils'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -10,6 +11,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { clientBreadcrumb } from '@/lib/client-breadcrumb'
 
 const db = vi.hoisted(() => ({
   page: vi.fn(),
@@ -210,6 +212,7 @@ test('browse ranks follows live favorites across pages, renames and approval', a
     expect(stops).toHaveLength(1)
     expect(document.activeElement).toBe(stops[0])
     expect(stops[0].textContent).toMatch(new RegExp('^Rank ' + rank + 'South '))
+    expect(stops[0].hasAttribute('aria-label')).toBe(false)
   }
   const press = (key: string) =>
     act(() => {
@@ -288,7 +291,13 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
   expect(body().textContent).toContain('Bye')
   expect(body().textContent).toContain('North 27')
   expect(body().textContent).toContain('South 27')
-  expect(body().querySelectorAll('[aria-label="My favorite"]')).toHaveLength(2)
+  const marks = body().querySelectorAll('[aria-label="My favorite"]')
+  expect(marks).toHaveLength(2)
+  for (const mark of marks) {
+    expect(htmlTreeAsString(mark, { maxStringLength: 1000 })).not.toMatch(
+      /favorite/i,
+    )
+  }
   await search('North 27')
   expect(body().rows).toHaveLength(1)
   await act(() => button('Change table').click())
@@ -339,12 +348,79 @@ function registrations() {
     ),
   )
 }
+
+test('same-name favorite buttons use the registration reference for voice control', async () => {
+  db.page.mockReturnValue({
+    status: 'Exhausted',
+    results: [
+      row,
+      {
+        ...row,
+        registration: {
+          ...row.registration,
+          _id: 'differentSeat',
+          participantId: 'other',
+        },
+      },
+    ],
+  })
+  await registrations()
+  expect(host.querySelector('[aria-label="Favorite Alex #seat"]')).toBeTruthy()
+  expect(
+    host.querySelector('[aria-label="Favorite Alex #differen"]'),
+  ).toBeTruthy()
+})
+
+test('monitoring omits favorite interactions and keeps accessible player labels', async () => {
+  const name = 'private@example.test'
+  db.page.mockReturnValue({
+    status: 'Exhausted',
+    results: [{ ...row, playerName: name }],
+  })
+  await registrations()
+  const star = host.querySelector(
+    `button[aria-label="Favorite ${name} #seat"]`,
+  )!
+  const manage = host.querySelector(`button[aria-label="Manage ${name}"]`)!
+  // Performance traces serialize the interaction separately from breadcrumbs.
+  for (const control of [star, manage, button('My favorites')]) {
+    for (const target of [control, control.querySelector('svg')!]) {
+      const trace = htmlTreeAsString(target, { maxStringLength: 1000 })
+      expect(trace).not.toMatch(/favorite|private@example|#seat/i)
+      expect(trace).toContain('Control')
+    }
+  }
+  const crumb = {
+    category: 'ui.click',
+    message: `button[aria-label="Favorite ${name} #seat"][title="Remove from my favorites"]`,
+  }
+  const click = new MouseEvent('click', { bubbles: true })
+  await act(() => {
+    star.querySelector('svg')!.dispatchEvent(click)
+  })
+  expect(clientBreadcrumb(crumb, { event: click })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: star })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: manage })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: button('My favorites') })).toBeNull()
+  expect(clientBreadcrumb(crumb)).toBeNull()
+  const ordinary = { category: 'ui.click', message: 'button' }
+  expect(
+    clientBreadcrumb(ordinary, { event: document.createElement('button') }),
+  ).toBe(ordinary)
+  expect(
+    clientBreadcrumb({
+      category: 'navigation',
+      data: { to: '/invitation#private' },
+    }),
+  ).toBeNull()
+})
+
 test('the roster sends guarded writes and skips empty favorite windows without leaving search', async () => {
   const loadMore = vi.fn()
   db.page.mockReturnValue({ status: 'Exhausted', results: [row], loadMore })
   await registrations()
   const star = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Favorite Alex"]',
+    'button[aria-label="Favorite Alex #seat"]',
   )!
   expect(star.getAttribute('aria-pressed')).toBe('true')
   await act(() => star.click())
@@ -369,7 +445,7 @@ test('the roster sends guarded writes and skips empty favorite windows without l
   await registrations()
   expect(body().textContent).toContain('Fixed table 8')
   const remove = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Favorite Alex"]',
+    'button[aria-label="Favorite Alex #seat"]',
   )!
   remove.focus()
   await act(() => remove.click())
@@ -397,8 +473,9 @@ test('pending search results cannot change favorites and clearing does not reuse
   db.search.mockReturnValue(undefined)
   await search('Al')
   expect(
-    host.querySelector<HTMLButtonElement>('button[aria-label="Favorite Alex"]')!
-      .disabled,
+    host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Favorite Alex #seat"]',
+    )!.disabled,
   ).toBe(true)
   db.page.mockReturnValue({ status: 'Exhausted', results: [] })
   await toggle()
@@ -416,7 +493,8 @@ test('an account change hides cached search stars while the next query loads', a
   await search('A')
   db.search.mockReturnValue(undefined)
   await search('Al')
-  const star = () => host.querySelector('button[aria-label="Favorite Alex"]')
+  const star = () =>
+    host.querySelector('button[aria-label="Favorite Alex #seat"]')
   expect(star()?.getAttribute('aria-pressed')).toBe('true')
   const other = { ...row, favoriteMembershipId: 'other', favorite: false }
   for (const results of [[], [other]]) {

@@ -4,6 +4,7 @@ import { Star, X } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { RefObject } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { decklistTag } from '@/components/shared/decklist-window'
 import { Button } from '@/components/ui/button'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -32,13 +33,16 @@ export function FavoriteButton({
   const { busy, run } = useBusyAction()
   return (
     <Button
+      data-sentry-block
+      data-sentry-element="Control"
       type="button"
       variant="ghost"
       size="icon"
+      className="focus-visible:outline-iris-11"
       disabled={disabled}
       aria-disabled={busy}
       aria-pressed={row.favorite}
-      aria-label={`Favorite ${name}`}
+      aria-label={`Favorite ${name} ${decklistTag(row.registration._id)}`}
       title={
         row.favorite
           ? 'Remove from my favorites'
@@ -87,9 +91,12 @@ export function FavoritesFilter({
 }) {
   return (
     <Button
+      data-sentry-block
+      data-sentry-element="Control"
       type="button"
       ref={buttonRef}
       variant={active ? 'default' : 'outline'}
+      className="focus-visible:outline-iris-11"
       aria-pressed={active}
       title={
         active
@@ -123,11 +130,18 @@ export const RoundFavoritesProvider = RoundFavorites.Provider
 
 export function FavoriteMark({ seat }: { seat: Seat }) {
   return useContext(RoundFavorites).has(seat) ? (
-    <Star
+    // Performance traces only respect data-sentry-element on HTML elements.
+    <span
+      data-sentry-block
+      data-sentry-element="Control"
       role="img"
       aria-label="My favorite"
-      className="mr-1 inline size-4 fill-current text-iris-a11"
-    />
+    >
+      <Star
+        aria-hidden
+        className="mr-1 inline size-4 fill-current text-iris-a11"
+      />
+    </span>
   ) : null
 }
 

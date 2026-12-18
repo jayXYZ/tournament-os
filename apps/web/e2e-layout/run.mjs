@@ -581,12 +581,14 @@ async function run(engine) {
                 ['ArrowDown', 4],
               ]) {
                 await page.keyboard.press(key)
-                const target = dialog.getByRole('button', {
-                  name: 'Rank ' + rank + ' Player ' + rank + ' 1–0–0 3',
-                  exact: true,
-                })
                 assert(
-                  await target.evaluate((el) => el === document.activeElement),
+                  await dialog
+                    .getByRole('button', {
+                      name: `Rank ${rank} Player ${rank} 1–0–0 3`,
+                      exact: true,
+                    })
+                    .evaluate((el) => el === document.activeElement),
+                  'Focus on filtered rank ' + rank,
                 )
               }
               await page.keyboard.press('Space')

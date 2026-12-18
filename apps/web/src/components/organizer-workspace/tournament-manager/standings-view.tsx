@@ -285,12 +285,18 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
             {favorites.only && (
               <Dialog>
                 <DialogTrigger asChild>
-                  <Button type="button" variant="outline">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-sentry-block
+                    data-sentry-element="Control"
+                  >
                     Browse ranks
                   </Button>
                 </DialogTrigger>
                 <DialogContent
                   data-sentry-block
+                  data-sentry-element="Control"
                   className="max-h-[90dvh] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl print:hidden"
                 >
                   <DialogHeader>

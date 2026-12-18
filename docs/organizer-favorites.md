@@ -2,7 +2,11 @@
 
 In the web workspace, open **Registrations** and select the star beside a
 player. A filled star marks a favorite. Select it again to remove the star
-across this organization's tournaments.
+across this organization's tournaments. Each star button's accessible
+name includes a short registration reference to distinguish players who
+share a name. The web client omits interactions with these private controls
+from monitoring breadcrumbs and masks their labels in browser performance
+traces.
 
 Use **My favorites** in Registrations, Pairings or Standings. Select it
 again to clear just that filter. The buttons work with Space or Enter.
@@ -65,12 +69,15 @@ Participant. Only the authenticated organizer and the selected tournament
 determine the scope. An ordinary roster page or search checks each
 returned Participant against that index. With **My favorites** on, the
 server normally pages through the organizer's index in windows of 100 and
-looks up each entry in the event. For an automatic waitlist filtered to
+looks up each entry in the event. These windows follow Participant ID
+order. For an automatic waitlist filtered to
 **Waitlisted**, it walks tickets in order and checks each Participant
 against the private index. Name search narrows the search index by both
 event and Participant, so a popular name cannot hide a favorite beyond
 the ordinary search cap. The client follows empty windows until it has
-results or reaches the end. Sparse matches can require several requests.
+results or reaches the end. Empty windows skip queue and live round checks.
+Sparse matches can require several requests. A name search can issue one
+search lookup per entry in a window.
 
 The round lookup returns only starred confirmed registration IDs for that
 event. Below 256 favorites it looks up the corresponding seats directly.
@@ -191,3 +198,70 @@ CSS pixels and on the player screen at 1,440 pixels, in both themes.
 Recheck with the pending voice-control changes. These local checks used
 synthetic data and did not exercise live accounts, assistive technology,
 payment processing, delivery or shared deployments.
+
+## Accessibility integration through #133 on December 18, 2026
+
+Source `6d79a62ff78e988953fdb4bd487077b48ae827df` includes
+`dev/pilot-readiness` at `bbf78aaf0a377d9fe27057bbd54a838b675c4984`
+and the registration-only revision above. The six label mismatches from
+the previous check cleared with #132. Visible text supplies the accessible
+name. The row description explains the scores and keyboard controls.
+
+- `pnpm --filter @paper-pairings/web test:accessibility` passed in Chromium
+  151 at 390 and 1,440 CSS pixels in both themes. The run checked 92
+  popup opens and focus returns. It covered the four roster actions,
+  standings print preview, **Browse ranks** and expanded tiebreakers.
+  The dialog kept Tab and Shift+Tab inside and returned focus on Escape.
+- The popup checks from #133 exposed a 2.46:1 focus outline in the light
+  theme on the sheet preview and active favorites filter. After the fix,
+  the preview outline measured 6.07:1 in light and 8.36:1 in dark. The
+  run also checked active filters and the star beside a player.
+- `pnpm --filter @paper-pairings/web test:layout` passed in Chromium
+  and WebKit for 42 states, 11 sizes and both themes. All eight public
+  and player keyboard cases passed at 17 and 2,048 players.
+- The checks used synthetic fixtures, including an unavailable email
+  service. Actual voice input, screen readers, physical prints and live
+  authentication remain unverified.
+
+## Privacy and empty-page checks on December 18, 2026
+
+Tested `a99ad2ba0c30449e68d1ad92dae0f17851b293e5` with synthetic data.
+
+- Ten backend favorites tests passed. An empty favorites search during
+  a live round skipped both the queue lookup and the concession scan.
+  A matching search exercised each lookup once.
+- Twelve web favorites and invitation tests passed. Clicks on the star,
+  its nested icon and the filter produced no monitoring breadcrumb.
+  The test used an organizer-only email label and checked that ordinary
+  buttons and the existing invitation redaction still work. No events
+  went to a monitoring service.
+- Two same-name rows exposed distinct short registration references on
+  their star buttons. Chromium passed the accessibility run again with
+  92 popup checks in both themes across the two viewport sizes. This
+  verifies accessible names in the browser, without testing a voice
+  recognition service.
+
+A full workspace check at the earlier `8419eaf2` timed out on the
+2,048-player consecutive rewind case with standings review enabled.
+The 120-second limit and the test remain unchanged.
+
+## Browser trace checks on December 18, 2026
+
+The next `VITEST_MAX_WORKERS=2 pnpm check` run started at `a99ad2ba`
+and passed all 2,535 tests, including the previously timed-out rewind.
+The documentation and trace regression work began while it ran. That
+check does not establish coverage of the final trace changes.
+
+Tested `666154ac7ca04d44f2537073928a566af6a5ac07` with synthetic data.
+The router enables browser performance tracing. Its interaction serializer
+runs independently of the breadcrumb filter. The installed serializer
+reproduced the leak of the private label and action before the fix. The
+controls now supply a generic element name to the serializer. The status
+icon uses an HTML wrapper because the serializer ignores that setting on
+an SVG.
+
+- All 34 focused web tests passed, including direct and nested interaction
+  targets, same-name players, star markers, enrollment and invitations.
+  The serializer ran locally without sending traces.
+- Chromium repeated 92 popup checks. Chromium and WebKit each passed
+  the layout checks for 42 route states at 11 sizes in both themes.

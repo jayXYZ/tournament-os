@@ -169,6 +169,9 @@ async function registrationRows(
   registrations: Array<Doc<"tournamentRegistrations">>,
   favoritesOnly = false,
 ) {
+  // Sparse favorite and payment filters can advance through many empty
+  // pages. None need queue state or a subscription to the live round.
+  if (!registrations.length) return [];
   const { tournament } = access;
   const starred = favoritesOnly
     ? null

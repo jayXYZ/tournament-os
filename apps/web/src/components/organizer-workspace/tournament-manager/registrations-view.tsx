@@ -1100,6 +1100,8 @@ function ManagePlayerMenu({
         <DropdownMenuTrigger asChild>
           <Button
             ref={dqTrigger}
+            data-sentry-block
+            data-sentry-element="Control"
             type="button"
             variant="outline"
             size="icon"
