@@ -48,16 +48,27 @@ export const endedTournamentLifecycles: Array<TournamentLifecycle> = [
 export const activeTournamentLifecycles: Array<TournamentLifecycle> =
   tournamentLifecycleValues.filter((lifecycle) => !isTournamentEnded(lifecycle))
 
-export function formatTournamentDateShort(timestamp: number, timeZone: string) {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(timestamp)
+const shortDateFormatters = new Map<string, Intl.DateTimeFormat>()
+const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export function formatTournamentDateShort(
+  timestamp: number,
+  timeZone = viewerZone,
+) {
+  let formatter = shortDateFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    })
+    shortDateFormatters.set(timeZone, formatter)
+  }
+  return formatter.format(timestamp)
 }
 
 export function formatTournamentDateLong(timestamp: number, timeZone: string) {

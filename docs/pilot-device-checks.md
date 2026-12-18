@@ -42,7 +42,9 @@ increase text size and use VoiceOver or TalkBack.
 - [ ] Schedule a tournament from another time zone. Select the venue zone
       and enter the advertised wall time. Verify the organizer view, public
       listing, printed poster and native join screen agree. Check dates on
-      both sides of a daylight saving change. The editor rejects skipped
+      both sides of a daylight saving change. For a start across midnight,
+      filter the listing by the date shown under “Your time” and confirm the
+      venue date is still visible. The editor rejects skipped
       and repeated times. Changing the zone preserves the start wall time
       and leaves untouched deadlines at their existing instants.
 

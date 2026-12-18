@@ -4,6 +4,12 @@ import { formatTournamentDateLong } from '@/components/tournaments/tournament-di
 
 const zone = 'America/New_York'
 
+test('fractional API milliseconds do not break venue inputs or round into the next minute', () => {
+  expect(venueInput(Date.parse('2027-01-01T15:30:59.999Z') + 0.5, zone)).toBe(
+    '2027-01-01T10:30',
+  )
+})
+
 test.each([
   ['2027-03-13T10:30', '2027-03-13T15:30Z'],
   ['2027-03-14T10:30', '2027-03-14T14:30Z'],

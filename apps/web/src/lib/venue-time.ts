@@ -1,7 +1,8 @@
 import { Temporal } from '@js-temporal/polyfill'
 
 export function venueInput(timestamp: number, timeZone: string) {
-  return Temporal.Instant.fromEpochMilliseconds(timestamp)
+  // Match Date's truncation of fractional API milliseconds for display.
+  return Temporal.Instant.fromEpochMilliseconds(Math.trunc(timestamp))
     .toZonedDateTimeISO(timeZone)
     .toPlainDateTime()
     .toString({ smallestUnit: 'minute' })
