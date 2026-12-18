@@ -119,6 +119,14 @@ test('rejects newly ambiguous and skipped times and converts an override in the 
 })
 test('standalone creation still requires the organizer to enter a start', async () => {
   await open()
+  expect(input('start').value).toBe('')
+  expect(input('start').required).toBe(true)
+  await submit()
+  expect(create).not.toHaveBeenCalled()
+})
+
+test('switching to a standalone roster still requires a start', async () => {
+  await open()
   act(() =>
     document.querySelector<HTMLButtonElement>('#registration-only')!.click(),
   )
@@ -131,16 +139,9 @@ test('standalone creation still requires the organizer to enter a start', async 
 
 test('a live reschedule updates only the inherited start and retains the draft', async () => {
   await open(convention)
-  const moved = {
-    ...convention,
-    venueId: undefined,
-    timeZone: 'Europe/London',
-    startDate: Date.parse('2027-11-07T15:00Z'),
-  }
+  const moved = { ...convention, startDate: Date.parse('2027-11-07T15:00Z') }
   await act(() => root.render(<CreateTournamentDialog convention={moved} />))
-  expect(input('venue').value).toBe('')
-  expect(input('zone').value).toBe('Europe/London')
-  expect(input('start').value).toBe('2027-11-07T15:00')
+  expect(input('start').value).toBe('2027-11-07T10:00')
   change('start', '2027-11-07T11:15')
   await act(() =>
     root.render(<CreateTournamentDialog convention={convention} />),
@@ -150,5 +151,27 @@ test('a live reschedule updates only the inherited start and retains the draft',
   await submit()
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ startDate: Date.parse('2027-11-07T16:15Z') }),
+  )
+})
+
+test('a change to the parent venue refreshes an untouched zone and time even after editing the child name', async () => {
+  await open(convention)
+  const moved = {
+    ...convention,
+    venueId: undefined,
+    timeZone: 'Europe/London',
+  }
+  await act(() => root.render(<CreateTournamentDialog convention={moved} />))
+  expect(input('venue').value).toBe('')
+  expect(input('zone').value).toBe('Europe/London')
+  expect(input('start').value).toBe('2027-11-07T06:30')
+  expect(input('name').value).toBe('Modern')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue: null,
+      timeZone: moved.timeZone,
+      startDate: convention.startDate,
+    }),
   )
 })
