@@ -122,13 +122,14 @@ const phase = {
   roundCount: 5,
   bestOf: 3,
 }
+const manualPairing = location.search.includes('unpaired')
 const round = {
   _id: 'r2',
   tournamentPhaseId: 'phase',
   roundNumber: 2,
   roundName: 'Round 2',
   roundStatus: 'in_progress',
-  pairingsPublishedAt: 1,
+  pairingsPublishedAt: manualPairing ? undefined : 1,
 }
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
@@ -248,9 +249,9 @@ const answers: Record<string, unknown> = {
       },
     ],
     nextStep: {
-      kind: 'completeRound',
+      kind: manualPairing ? 'publishPairings' : 'completeRound',
       ready: location.search.includes('ready'),
-      reason: 'Matches pending',
+      reason: manualPairing ? '2 unpaired players' : 'Matches pending',
     },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
@@ -273,7 +274,15 @@ const answers: Record<string, unknown> = {
     playerName: standing.name,
     registrationStatus: 'active',
   })),
-  'tournaments/rounds:listUnpairedPlayers': [],
+  'tournaments/rounds:listUnpairedPlayers': manualPairing
+    ? [
+        { registrationId: 'first', playerName: 'Alex' },
+        {
+          registrationId: 'second',
+          playerName: 'Alexandra Morgan Stephenson Ramirez Montgomery Taylor',
+        },
+      ]
+    : [],
 }
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined

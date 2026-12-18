@@ -41,7 +41,10 @@ function CardTitle({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-title"
-      className={cn('font-heading text-sm font-bold', className)}
+      className={cn(
+        'font-heading text-sm font-bold @max-md/card-header:col-span-full',
+        className,
+      )}
       {...props}
     />
   )
@@ -51,7 +54,10 @@ function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-description"
-      className={cn('text-sm text-gray-a11', className)}
+      className={cn(
+        'text-sm text-gray-a11 @max-md/card-header:col-span-full',
+        className,
+      )}
       {...props}
     />
   )

@@ -15,11 +15,24 @@ const stubs = [
   '@tanstack/react-start',
   '@tanstack/react-router-devtools',
 ]
+// Reproduce the pre-cover audit on the same checkout. The only application
+// difference is the root meta value in the in-memory browser bundle.
+const originalViewport = process.argv.includes('--original-viewport')
 const bundle = await build({
   configFile: false,
   envFile: false,
   logLevel: 'error',
-  plugins: [tailwind()],
+  plugins: [
+    tailwind(),
+    originalViewport && {
+      name: 'original-viewport',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id.endsWith('/routes/__root.tsx'))
+          return code.replace(', viewport-fit=cover', '')
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': resolve('src'),
@@ -78,6 +91,7 @@ const cases = {
   '/tournaments/LOCAL?guest': 'Friday Night Championship',
   '/tournaments/LOCAL/play?guest': 'Sign in to play',
   '/tournaments/LOCAL/decklist?closed': 'Submission is closed',
+  '/admin/tournaments/LOCAL/pairings?unpaired': 'Pair player',
   '/admin/tournaments/LOCAL/pairings?ready': 'Hold to complete',
 }
 // A new page must have a positive content assertion, including splats.
@@ -110,6 +124,7 @@ const sizes = [
   [768, 1024, 24, 0, 20, 0],
   [1024, 768, 24, 32, 20, 18],
   [1440, 900, 0, 0, 0, 0],
+  [1024, 680, 0, 59, 21, 59],
 ]
 
 async function serve(route) {
@@ -287,7 +302,11 @@ async function exercise(page, size, engine) {
     const dialog = page.locator(selector)
     await dialog.waitFor()
     await dialog.evaluate(async (el) => {
-      await Promise.all(
+      // Radix can replace the opening animation when Popper picks a side.
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      )
+      await Promise.allSettled(
         el.getAnimations().map((animation) => animation.finished),
       )
     })
@@ -333,6 +352,18 @@ async function exercise(page, size, engine) {
     )
     await page.keyboard.press('Escape')
   }
+  await open('/admin/tournaments/LOCAL/pairings?unpaired')
+  await button('Pair player').first().click()
+  assert(
+    await page
+      .getByRole('dialog')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    'manual pairing dialog overflow',
+  )
+  await overlay(
+    page.getByRole('combobox', { name: 'Opponent' }),
+    '[role=listbox]',
+  )
   await open('/admin/tournaments/LOCAL/pairings?ready')
   await overlay(
     page.locator('[aria-label="Tournament progress"] [data-phase]'),
@@ -463,7 +494,9 @@ async function run(engine) {
         )
         assert.match(
           await page.locator('meta[name=viewport]').getAttribute('content'),
-          /viewport-fit=cover/,
+          originalViewport
+            ? /^width=device-width, initial-scale=1$/
+            : /viewport-fit=cover/,
         )
         for (const colorScheme of ['dark', 'light']) {
           await page.emulateMedia({ colorScheme })
@@ -516,6 +549,7 @@ async function run(engine) {
   assert.equal(errors.length, 0, engine.name() + ' failures')
   console.log(
     engine.name(),
+    originalViewport ? 'original viewport' : 'viewport-fit=cover',
     Object.keys(cases).length,
     'states ×',
     sizes.length,

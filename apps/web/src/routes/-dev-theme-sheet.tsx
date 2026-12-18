@@ -1004,7 +1004,7 @@ function Panel() {
             <CardContent>
               Round 3 of 5 is in play. Pairings were posted four minutes ago.
             </CardContent>
-            <CardFooter className="gap-2">
+            <CardFooter className="flex-wrap gap-2">
               <Button variant="outline">Standings</Button>
               <Button variant="brand">Pairings</Button>
             </CardFooter>
