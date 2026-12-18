@@ -359,13 +359,24 @@ test("tab changes preserve scores only for the same match and show released resu
     roundNumber: 1,
     rows: [
       { ...row, rank: 1, name: "Alice" },
-      { ...row, rank: 2, name: "Bob", isMe: true },
+      {
+        ...row,
+        rank: 2,
+        name: "Bob",
+        isMe: true,
+        registrationStatus: "eliminated",
+        playoffStatus: "eliminated",
+        eliminatedInRoundNumber: null,
+      },
     ],
   });
   render();
   await tap("Find my row");
   expect(document.body.textContent).toContain("After round 1");
   expect(document.body.textContent).toContain("#2 · Bob (you)");
+  expect(document.body.textContent).toContain("Bob (you) · Eliminated");
+  expect(document.body.textContent).not.toContain("Eliminated R");
+  expect(document.body.textContent).not.toContain("Missed cut");
   expect(document.body.textContent).not.toContain("Alice");
   mocks.history.mockReturnValue([
     { roundNumber: 1, result: "pending" },
@@ -588,7 +599,13 @@ test("a recovered feed shows current violations on a closed saved deck", async (
       sideboard: [],
     },
   };
-  mocks.saved.mockReturnValue({ ...closed, check: { status: "unverified" } });
+  mocks.saved.mockReturnValue({
+    ...closed,
+    check: {
+      status: "unverified",
+      issues: [{ rule: "unavailable", main: 1, side: 0 }],
+    },
+  });
   await tap("Deck");
   expect(document.body.textContent).toContain("Saved for staff review");
   mocks.saved.mockReturnValue({
@@ -934,7 +951,8 @@ test("shared lists show totals and disappear on rewind without replacing a priva
               { name: "Mountain", quantity: 40 },
               { name: "Island", quantity: 20 },
             ],
-            sideboard: [],
+            sideboard: [{ name: "Keruga, the Macrosage", quantity: 2 }],
+            companion: "Keruga, the Macrosage",
           }
         : [{ code: "key", name: "Alex" }],
   );
@@ -944,7 +962,10 @@ test("shared lists show totals and disappear on rewind without replacing a priva
   await tap("Alex");
   expect(document.body.textContent).toContain("Maindeck · 60");
   expect(document.body.textContent).toContain("40 × Mountain");
-  expect(document.body.textContent).toContain("Sideboard · 0");
+  expect(document.body.textContent).toContain("Sideboard · 2");
+  expect(document.body.textContent).toContain(
+    "2 × Keruga, the Macrosage · 1 declared Companion",
+  );
   await tap("All players");
   await tap("Alex");
   mocks.access.mockReturnValue(access);
@@ -1092,4 +1113,91 @@ test("registration shows the venue and local time from a direct tournament link"
   expect(document.body.textContent).toContain(
     "10:30 AM EDT (America/New_York)",
   );
+});
+
+test("native Companion paste, declaration changes and clearing preserve the included copy", async () => {
+  await tap("Deck");
+  await tap("Build decklist");
+  await tap("Paste list");
+  const field = document.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Paste list"]',
+  )!;
+  const paste = (text: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  paste("60 Island\nCompanion\n2 Forest");
+  await tap("Replace draft");
+  expect(document.body.textContent).toContain("Line 3");
+  const name = "Keruga, the Macrosage";
+  const rawText = `Companion\n1 ${name}\nDeck\n60 Island\nSideboard\n1 ${name}\n1 Mystery`;
+  paste(rawText);
+  expect(document.body.textContent).toContain("Sideboard 2");
+  await tap("Replace draft");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Declared Companion · " + name);
+  mocks.submit.mockRejectedValueOnce(new ConvexError("Rejected"));
+  await tap("Submit decklist");
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+    rawText,
+    companion: name,
+  });
+  await tap("Declare as Companion");
+  expect(document.body.textContent).toContain("Declared Companion · Mystery");
+  await tap("Clear Companion");
+  expect(document.body.textContent).not.toContain("Declared Companion");
+  await tap("Submit decklist");
+  const revision = mocks.submit.mock.calls[1][0];
+  expect(revision.companion).toBeUndefined();
+  expect(revision.rawText).toBeUndefined();
+  expect(revision.sideboard).toEqual([
+    { name, quantity: 1 },
+    { name: "Mystery", quantity: 1 },
+  ]);
+});
+
+test("native preserves a saved declaration when changing quantities and clears it when removing its row", async () => {
+  const companion = "Keruga, the Macrosage";
+  const decklist = {
+    companion,
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [{ name: companion, quantity: 2 }],
+    rawText: `60 Island\nCompanion\n1 ${companion}\nSideboard\n2 ${companion}`,
+  };
+  mocks.saved.mockReturnValue({
+    ...saved,
+    revision: 1,
+    format: "modern",
+    decklist,
+    check: {
+      status: "unverified",
+      issues: [{ rule: "companion", card: companion, main: 60, side: 2 }],
+    },
+  });
+  await tap("Deck");
+  expect(document.body.textContent).toContain(
+    "2 × Keruga, the Macrosage · 1 declared Companion",
+  );
+  await tap("Edit decklist");
+  type("Sideboard card 1 quantity", "3");
+  mocks.submit.mockRejectedValueOnce(new ConvexError("Rejected"));
+  await tap("Resubmit decklist");
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+    companion,
+    expectedRevision: 1,
+    sideboard: [{ name: companion, quantity: 3 }],
+  });
+  expect(mocks.submit.mock.calls[0][0].rawText).toBeUndefined();
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Remove Sideboard card 1"]')!
+      .click(),
+  );
+  await tap("Resubmit decklist");
+  expect(mocks.submit.mock.calls[1][0].companion).toBeUndefined();
+  expect(mocks.submit.mock.calls[1][0].sideboard).toEqual([]);
 });

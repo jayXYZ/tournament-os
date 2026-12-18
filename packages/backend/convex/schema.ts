@@ -75,6 +75,8 @@ const decklistContents = {
   // holds the rest of the pool. Size rules are per-format submission-time
   // validation, not schema shape.
   sideboard: v.array(decklistCardEntryValidator),
+  // Submitted spelling of the sideboard row containing the declared copy.
+  companion: v.optional(v.string()),
   // The submission exactly as the player typed or pasted it (ordering,
   // set codes, comments), so the editor round-trips their input and
   // disputes can reference the original text. Absent when the list was
@@ -1458,7 +1460,8 @@ export default defineSchema({
     opponentGameWinPct: v.number(),
     // Swiss standings use "not_started". Once single elimination begins,
     // this snapshots whether the player is still advancing, was eliminated
-    // in a played round, or missed the playoff cut.
+    // or missed a cut. Only a bracket seat has an elimination round.
+    // A drop before no-cut seeding is eliminated without a round number.
     playoffStatus: v.union(
       v.literal("not_started"),
       v.literal("active"),

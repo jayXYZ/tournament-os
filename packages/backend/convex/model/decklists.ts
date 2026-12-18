@@ -35,6 +35,7 @@ const decklistFields = [
   "tournamentId",
   "updatedAt",
   "deckName",
+  "companion",
   "rawText",
   "verdict",
 ] as const;
@@ -150,10 +151,10 @@ async function decklistView(
   now: number,
   list: Doc<"tournamentDecklists"> | null,
 ) {
-  // Limited checks use the board size and pool review only.
+  // Limited checks only need card data for a declaration.
   const catalog = await catalogFor(
     ctx,
-    list && isConstructed(tournament.format) ? [list] : [],
+    list && (isConstructed(tournament.format) || list.companion) ? [list] : [],
   );
   return {
     registrationId: registration._id,
@@ -242,9 +243,12 @@ export async function reviewDecklists(
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
     .paginate(paginationOpts);
-  const catalog = isConstructed(tournament.format)
-    ? await catalogFor(ctx, result.page)
-    : null;
+  const catalog = await catalogFor(
+    ctx,
+    isConstructed(tournament.format)
+      ? result.page
+      : result.page.filter((list) => list.companion),
+  );
   const page = [];
   for (const list of result.page) {
     const { status } = checkDecklist(
@@ -266,6 +270,7 @@ export async function reviewDecklists(
         playerName: registrationOrganizerLabel(registration),
         status,
         acceptedStatus: list.verdict.status,
+        companion: list.companion,
       });
     }
   }
@@ -340,6 +345,7 @@ export async function submitDecklist(
     deckName?: string;
     maindeck: DecklistCardEntry[];
     sideboard: DecklistCardEntry[];
+    companion?: string;
     rawText?: string;
   },
   correction?: { reason: string },
@@ -367,6 +373,13 @@ export async function submitDecklist(
     throw userError("Maindeck cannot be empty");
   }
   const sideboard = canonicalBoard("Sideboard", args.sideboard);
+  const requested = args.companion?.trim().toLowerCase();
+  const companion = sideboard.find(
+    (entry) => entry.name.toLowerCase() === requested,
+  )?.name;
+  if (args.companion !== undefined && !companion)
+    throw userError("Declare one copy of a sideboard card as Companion.");
+  const submitted = { maindeck, sideboard, companion };
   // An all-whitespace deck name reads as "left blank", not as a name.
   const deckName = args.deckName?.trim() || undefined;
   if (deckName !== undefined && deckName.length > MAX_DECK_NAME_LENGTH) {
@@ -376,16 +389,22 @@ export async function submitDecklist(
     throw userError("Decklist text is too long");
   }
 
-  const catalog = await catalogFor(ctx, [{ maindeck, sideboard }]);
+  // An imported Companion header may use a different alias from its
+  // sideboard row. Load that spelling too before checking provenance.
+  const header =
+    args.rawText && companion
+      ? parseDecklist(args.rawText).companion
+      : undefined;
+  const catalog = await catalogFor(ctx, [submitted], header);
   if (args.rawText !== undefined) {
     const parsed = parseDecklist(args.rawText, catalog?.cards);
-    if (parsed.errors.length || !boardsEqual(parsed, { maindeck, sideboard }))
+    if (parsed.errors.length || !boardsEqual(parsed, submitted))
       throw userError(
         "Pasted text does not match the submitted cards. Preview it again.",
       );
   }
   const check = checkDecklist(
-    { maindeck, sideboard },
+    submitted,
     tournament,
     args.expectedRevision + 1,
     Date.now(),
@@ -422,6 +441,7 @@ export async function submitDecklist(
       registrationId,
       deckName,
       ...projectedBoards(existing),
+      companion: existing.companion,
       rawText,
       verdict: originalVerdict,
       updatedAt,
@@ -446,6 +466,7 @@ export async function submitDecklist(
     deckName,
     maindeck: maindeck.map(savedCard),
     sideboard: sideboard.map(savedCard),
+    companion,
     rawText: args.rawText,
     updatedAt: Date.now(),
   };
