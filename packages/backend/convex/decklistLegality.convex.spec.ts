@@ -763,3 +763,178 @@ test("declaration-only revisions route to review and preserve the original acros
     }),
   );
 });
+
+async function startTableCheck({
+  owner,
+  tournamentId,
+}: Awaited<ReturnType<typeof event>>) {
+  const { rounds } = api.tournaments;
+  const roundId = await owner.mutation(rounds.startTournament, {
+    tournamentId,
+  });
+  await owner.mutation(rounds.publishPairings, { roundId });
+  const [{ match, players }] = await owner.query(rounds.listRoundPairings, {
+    roundId,
+  });
+  const pairing = {
+    roundId,
+    matchId: match._id,
+    tableNumber: match.tableNumber!,
+    registrationIds: players.map((p) => p.playerId),
+  };
+  return { pairing, read: () => owner.query(lists.getTableDeckCheck, pairing) };
+}
+
+test("table checks follow both declarations and reject time drafts after a declaration-only correction", async () => {
+  const setupEvent = await event(false);
+  const { t, owner, tournamentId, registrationId, player, other } = setupEvent;
+  const keruga = "Keruga, the Macrosage";
+  const gyruda = "Gyruda, Doom of Depths";
+  const boards = {
+    ...legal,
+    sideboard: [
+      { name: keruga, quantity: 2 },
+      { name: gyruda, quantity: 1 },
+    ],
+  };
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  const submit = { ...boards, tournamentId, expectedRevision: 0 };
+  await player.mutation(lists.submitMyDecklist, {
+    ...submit,
+    companion: keruga,
+    deckName: "Private title",
+  });
+  await other.mutation(lists.submitMyDecklist, {
+    ...submit,
+    companion: gyruda,
+  });
+  const { pairing, read } = await startTableCheck(setupEvent);
+  const before = await read();
+  const names = pairing.registrationIds.map((id) =>
+    id === registrationId ? keruga : gyruda,
+  );
+  expect(before?.players.map((p) => p.list?.companion)).toEqual(names);
+  for (const { list } of before!.players) {
+    expect(list?.companionInfo).toBeUndefined();
+    expect(list?.sideboard).toEqual(boards.sideboard);
+  }
+  const { timer } = api.tournaments;
+  const grant = {
+    matchId: pairing.matchId,
+    minutes: 5,
+    expectedRevision: 0,
+    expectedDeckCheck: { ...pairing, revisions: [1, 1] },
+  };
+  for (const denied of [player, other, t.withIdentity(playerIdentity(31))]) {
+    expect(await denied.query(lists.getTableDeckCheck, pairing)).toBeNull();
+    await expect(
+      denied.mutation(timer.setMatchTimeExtension, grant),
+    ).rejects.toThrow();
+  }
+  expect(await t.query(lists.getTableDeckCheck, pairing)).toBeNull();
+  await t.mutation(internal.cardCatalog.publish, release);
+  const current = await read();
+  const info = current?.players.find((p) => p.registrationId === registrationId)
+    ?.list?.companionInfo;
+  expect(info?.restriction).toContain("mana value 3");
+  expect(
+    current?.players.find((p) => p.registrationId !== registrationId)?.list
+      ?.companionInfo?.restriction,
+  ).toBeUndefined();
+  await t.mutation(internal.cardCatalog.setDelayed, {
+    version: release.version,
+    contentHash: release.contentHash,
+    delayed: true,
+  });
+  const delayed = await read();
+  expect(delayed?.players.map((p) => p.list?.companionInfo?.delayed)).toEqual([
+    true,
+    true,
+  ]);
+  expect(
+    delayed?.players.find((p) => p.registrationId === registrationId)?.list
+      ?.companionInfo?.restriction,
+  ).toEqual(info?.restriction);
+  await owner.mutation(timer.setMatchTimeExtension, grant);
+  const correction = {
+    ...boards,
+    registrationId,
+    reason: "Private correction",
+  };
+  await owner.mutation(lists.correctDecklist, {
+    ...correction,
+    companion: gyruda,
+    expectedRevision: 1,
+  });
+  const updated = await read();
+  expect(updated?.players.map((p) => p.list?.companion)).toEqual([
+    gyruda,
+    gyruda,
+  ]);
+  expect(
+    updated?.players.find((p) => p.registrationId === registrationId),
+  ).toMatchObject({ revision: 2, list: { corrected: true } });
+  expect(JSON.stringify(updated)).not.toMatch(
+    /original|Private|mana value 3|rawText|correctionReason/,
+  );
+  const stale = {
+    matchId: pairing.matchId,
+    expectedDeckCheck: grant.expectedDeckCheck,
+    expectedRevision: 1,
+  };
+  await expect(
+    owner.mutation(timer.setMatchTimeExtension, { ...stale, minutes: 6 }),
+  ).rejects.toThrow(/decklist changed/);
+  await expect(
+    owner.mutation(timer.clearMatchTimeExtension, stale),
+  ).rejects.toThrow(/decklist changed/);
+  await owner.mutation(lists.correctDecklist, {
+    ...correction,
+    expectedRevision: 2,
+  });
+  const cleared = (await read())?.players.find(
+    (p) => p.registrationId === registrationId,
+  )?.list;
+  expect(cleared).toEqual({ ...boards, corrected: true });
+  const match = await other.query(api.tournaments.player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  expect(JSON.stringify(match)).not.toMatch(
+    /Keruga|Gyruda|companion|Private|restriction/,
+  );
+});
+
+test("a paper exception has no declaration while a corrected non-Companion stays visible for review", async () => {
+  const setupEvent = await event();
+  const { owner, tournamentId, registrationId, other } = setupEvent;
+  await owner.mutation(lists.setDecklistException, {
+    registrationId,
+    exception: "paper",
+    expectedRevision: 0,
+  });
+  await other.mutation(lists.submitMyDecklist, {
+    ...legal,
+    tournamentId,
+    expectedRevision: 0,
+  });
+  const { pairing, read } = await startTableCheck(setupEvent);
+  const second = pairing.registrationIds.find((id) => id !== registrationId)!;
+  await owner.mutation(lists.correctDecklist, {
+    registrationId: second,
+    expectedRevision: 1,
+    reason: "Private correction",
+    maindeck: [{ name: "Forest", quantity: 60 }],
+    sideboard: [{ name: "Island", quantity: 1 }],
+    companion: "Island",
+  });
+  const view = await read();
+  expect(
+    view?.players.find((p) => p.registrationId === registrationId),
+  ).toMatchObject({ list: null, exception: "paper" });
+  expect(
+    view?.players.find((p) => p.registrationId === second)?.list,
+  ).toMatchObject({
+    companion: "Island",
+    companionInfo: { lacksAbility: true },
+  });
+});

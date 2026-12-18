@@ -1606,6 +1606,73 @@ Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
   devices, screen readers and the merged Milestone 2 rehearsal remain open.
   Verify missed rounds and adjudicated results when F8 and F9 are integrated.
 
+## F24 table deck checks, local rehearsal (2026-12-17)
+
+Rehearsed the [web workflow](decklist-legality.md#check-a-table-on-the-web)
+on `243d0f72` with the F24 changes applied. The Git trees were `adf0517b5c1a`
+for apps and `02f2ded79507` for packages. The same F24 changes landed on the
+feature branch in `41ca95a7dfa3` after updating the base to `8483afda` for
+other test and documentation changes.
+
+- A temporary Chromium fixture mounted the web Pairings table against
+  an isolated local Convex backend (`precompiled-2026-12-17-eff3605`).
+  At 1280 × 800 light and 375 × 690 dark, a synthetic owner opened both
+  submissions. A correction from another client replaced the current cards
+  and dismissed an open extension draft. The owner then granted seven
+  minutes and removed the extension. Both player match queries returned
+  the extra time without boards or notes. The dialogs fit both widths
+  and closing the check restored keyboard focus to the table menu.
+- 38 focused backend tests and 24 focused web tests passed. They covered
+  membership loss, stale writes, replacement pairings, byes, missing lists,
+  exceptions, corrections and disconnect handling. Revocation and connection
+  changes were simulated in tests, outside the Chromium run.
+- Repeated both Chromium runs on `8cebddb4a858` after changing the query
+  to require a fresh subscription on reopen and keeping the pairing names
+  through profile changes. All 39 focused backend and 24 focused web tests
+  passed, including a profile rename and simulated revocation across reconnect.
+- After syncing through `b82654af` (#99 and #100), tested `1faf2059451b`
+  with four players. A fixed seat moved the second match to table 1 before
+  publication. At both Chromium sizes, table 1 showed the moved players'
+  boards. Only those two players received seven minutes. The correction,
+  removal, privacy and focus checks passed again. The combined focused
+  suites passed 52 backend and 29 web tests. Playwright listed both free
+  approval scenarios. They were not executed.
+- The fixture used local test identities and live subscriptions. It skipped
+  Clerk sign-in, full route navigation, physical cards and devices. No
+  shared deployment, external delivery or native judge workspace was
+  tested. F24 requires no schema change or database reset.
+
+## F24 Companion review, isolated tests (2026-12-18)
+
+Tested `b5a86bc6e68a` with F25 through `e86296d8`. Single-worker runs
+passed 54 shared decklist tests, 58 backend tests and 27 web tests. Package
+type checks and focused lint passed. In-memory Convex and web component
+fixtures covered both declarations, sideboard counts, missing and delayed
+card data, restriction text, a paper exception and a correction that
+changed only the declaration. That correction dismissed an open time draft.
+The server rejected stale edits and removals. Unauthorized callers could
+not read the check, and the player match omitted cards and review details.
+
+Private checks still require active organization membership. The proposed
+visiting judge role has no private decklist access. These tests did not
+include F22 assignments, its timer changes, a browser rehearsal or a
+deployment. The earlier Chromium results predate the Companion display.
+
+## F24 with event staff, isolated tests (2026-12-18)
+
+Tested `a4e45c93c206` with dev through `8f065ed9`. Convex fixtures denied
+all three visiting roles access to private boards even with the correct
+match and registration IDs. A visiting judge could grant initial time
+with a reason. That grant invalidated an open organizer form. Tests
+covered edits and removal by an organization member, the visitor limits
+and revoked assignments. A visiting judge needs active organization
+membership to inspect private submissions.
+
+The focused backend and web suites also covered changed Companions,
+manual re-pairing, guest exceptions and checks retired after a result.
+These were local automated tests. The Chromium runs above predate the
+event staff and Companion integrations.
+
 ## F9 adjudication, local integration checks (2026-12-13)
 
 Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at

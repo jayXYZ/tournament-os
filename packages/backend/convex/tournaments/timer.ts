@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { mutation } from "../_generated/server";
+import { expectedDeckCheck } from "../model/deckChecks";
 import * as timer from "../model/timer";
 import { requireMatch, requireOrganizerAccess } from "../model/tournaments";
 
@@ -87,6 +88,7 @@ export const setMatchTimeExtension = mutation({
     minutes: v.number(),
     reason: v.optional(v.string()),
     expectedRevision,
+    expectedDeckCheck: v.optional(expectedDeckCheck),
   },
   returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
@@ -97,7 +99,11 @@ export const setMatchTimeExtension = mutation({
 });
 
 export const clearMatchTimeExtension = mutation({
-  args: { matchId: v.id("tournamentMatches"), expectedRevision },
+  args: {
+    matchId: v.id("tournamentMatches"),
+    expectedRevision,
+    expectedDeckCheck: v.optional(expectedDeckCheck),
+  },
   returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const match = await requireMatch(ctx, args.matchId);
