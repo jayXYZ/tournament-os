@@ -70,6 +70,18 @@ const remaining = new Map([
 // Two closed popup triggers in each of the eight additional timer scans.
 const timerRemaining = new Map([['aria-valid-attr-value', 16]])
 
+// Keep the extra routes separate from the pilot and timer baselines.
+// Each count is per scan, and only applies to the known controls below.
+const popups = (count) => new Map([['aria-valid-attr-value', count]])
+function routeChecks(path) {
+  if (path.includes('?timer=')) return timerRemaining
+  if (path.endsWith('?roster')) return popups(5)
+  if (path.endsWith('?review')) return popups(1)
+  if (path.endsWith('?conflict'))
+    return new Map([['color-contrast', path === player + '?conflict' ? 2 : 0]])
+  return remaining
+}
+
 async function scan() {
   const { violations, incomplete, passes } = await window.axe.run({
     elementRef: true,
@@ -94,6 +106,14 @@ async function scan() {
               'button[aria-controls][aria-haspopup][aria-expanded="false"]',
             )) ||
           (r.id === 'color-contrast' && !!element.closest('[role="tab"]')),
+        behindDialog:
+          !!document.querySelector('[role="dialog"]:focus-within') &&
+          ((r.id === 'aria-hidden-focus' &&
+            element.matches(
+              'span[data-radix-focus-guard][aria-hidden="true"], [data-slot="sidebar-inset"][aria-hidden="true"], [data-slot="sidebar"][aria-hidden="true"]',
+            )) ||
+            (r.id === 'color-contrast' &&
+              !!element.closest('[data-slot="sidebar"][aria-hidden="true"]'))),
       })),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
@@ -101,7 +121,7 @@ async function scan() {
   }
 }
 
-async function audit(page, id, limits = remaining) {
+async function audit(page, id, limits = remaining, modal = false) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
     Promise.allSettled(
@@ -115,9 +135,12 @@ async function audit(page, id, limits = remaining) {
   console.log(id, { targets, contrast, review })
   assert.equal(failures.length, 0, failures.join('\n'))
   assert(targets && contrast, 'Missing target or contrast checks')
-  for (const { rule, target, known } of review) {
+  for (const { rule, target, known, behindDialog } of review) {
     const left = limits.get(rule)
-    assert(known && left > 0, `Unexpected incomplete check: ${rule} ${target}`)
+    assert(
+      (modal ? behindDialog : known) && left > 0,
+      `Unexpected incomplete check: ${rule} ${target}`,
+    )
     limits.set(rule, left - 1)
   }
 }
@@ -211,20 +234,76 @@ async function exercise(page, session, [path, , role, name], id) {
     await tabTo(page, search, filter)
     await filter.press('Space')
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
-    await audit(page, id + ' favorites')
+    await audit(
+      page,
+      id + ' favorites',
+      popups(roster ? 5 : path.endsWith('/registrations') ? 1 : 2),
+    )
+    async function auditRanks(dialog, count, label) {
+      const list = dialog.getByRole('list', { name: 'Standings by rank' })
+      await list.waitFor()
+      assert.equal(await list.getByRole('button').count(), count)
+      const name = 'Rank 2 Player 2 1–0–0 3'
+      const row = list.getByRole('button', { name, exact: true })
+      assert.equal(await row.getAttribute('aria-expanded'), 'false')
+      // Axe cannot determine whether Radix blocks the two focus guards and
+      // the hidden page behind a modal. Check both directions in the browser.
+      async function checkDialog(suffix) {
+        await audit(
+          page,
+          id + ' ' + label + suffix,
+          new Map([
+            ['aria-hidden-focus', page.viewportSize().width < 768 ? 3 : 4],
+            ['color-contrast', page.viewportSize().width < 768 ? 0 : 7],
+          ]),
+          true,
+        )
+        for (const key of ['Tab', 'Shift+Tab']) {
+          for (let n = 0; n < 5; n++) {
+            await page.keyboard.press(key)
+            assert(
+              await dialog.evaluate((el) =>
+                el.contains(document.activeElement),
+              ),
+              'Focus left ' + label,
+            )
+          }
+        }
+      }
+      await checkDialog('')
+      await row.press('Enter')
+      const expandedName = name + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
+      const expanded = list.getByRole('button', {
+        name: expandedName,
+        exact: true,
+      })
+      await checkOutline(expanded)
+      const node = (await tree(session))('button', expandedName)
+      assert.equal(property(node, 'expanded'), true)
+      assert.match(node.description.value, /record 1–0–0, 3 match points/)
+      await checkDialog(' expanded')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
     if (path.endsWith('/standings?review')) {
       const browse = button('Browse ranks')
       await tabTo(page, filter, browse)
       await page.keyboard.press('Enter')
       const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
       await dialog.waitFor()
-      await audit(page, id + ' browse ranks')
-      await page.keyboard.press('Escape')
-      await dialog.waitFor({ state: 'hidden' })
+      await auditRanks(dialog, 12, 'browse ranks')
       assert(await browse.evaluate((el) => el === document.activeElement))
     }
     await filter.press('Enter')
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+    if (path.endsWith('/standings?review')) {
+      await button('Review standings').press('Enter')
+      await auditRanks(
+        page.getByRole('dialog', { name: 'Standings after round 1' }),
+        24,
+        'all ranks',
+      )
+    }
   }
   if (roster || path.endsWith('/registrations')) {
     const trigger = button('Filter by status')
@@ -237,7 +316,7 @@ async function exercise(page, session, [path, , role, name], id) {
     const clear = button('Clear status filter')
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
-    await audit(page, id + ' filtered')
+    await audit(page, id + ' filtered', routeChecks(path))
     await page.keyboard.press('Tab')
     assert(await clear.evaluate((el) => el.matches(':focus-visible')))
     await checkOutline(clear)
@@ -372,11 +451,7 @@ try {
           )
           await resize(page, size)
           await page.addScriptTag({ path: axePath })
-          await audit(
-            page,
-            id,
-            path.includes('?timer=') ? timerRemaining : remaining,
-          )
+          await audit(page, id, routeChecks(path))
           await exercise(page, session, entry, id)
         } catch (error) {
           errors.push(id + ' ' + error.stack)
