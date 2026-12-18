@@ -155,3 +155,69 @@ These combined checks used synthetic data, captured invitations, mocked
 payments, DOM tests and in-memory web routes. They did not exercise live
 authentication, a physical phone, assistive technology, real payments,
 external delivery or any deployment.
+
+## Local integration through #132 on December 18, 2026
+
+This rehearsal used the scheduling preparation at
+`8d3293aeff55522570ffcb6080f5e9de9f00a126`. The following merges preserved
+the dependency histories.
+
+| Source              | Pinned commit                              | Local merge                                |
+| ------------------- | ------------------------------------------ | ------------------------------------------ |
+| Pilot through #132  | `5a0687e0684a44406b2381f575bdcd3da7e91c06` | `245cd496f95026464a7849f429be907d1fe58c46` |
+| Native reconnect    | `aa0dd5a986fa1bad877ee4250e41a94ceb7ea2e2` | `8fe8667ccde8df17e738bf3f6cc75d036191686a` |
+| Organizer favorites | `f05c7dc900b505d924295a683d181b9a50c93435` | `030b79251efe21727fe0b37d11f451405ad600e4` |
+
+The test adaptations are isolated in `7f226b2f4944c91e4ace21f867f66c5c1891987f`.
+The last merge took only the pilot status update at
+`e835dbf7658cd7007c7a404a19b2c860235c4fd0`.
+The resulting tested revision is `211b47b837ac798634e43e7ac5b1fa94f7214952`.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and lint
+checks and all 2,584 tests across 173 files on this revision. The backend
+suite included both automatic and reviewed consecutive rewinds. The
+separate field-size backend rehearsal was not run.
+
+The focused runs during integration used two workers and passed 259 web, 286 backend, 130 native and
+394 shared player tests. They covered child start overrides and DST, venue
+and badge admission windows, registration-only exclusion, private qualifier
+answers, approval and waitlist paths, Claim, viewer changes and reconnect.
+Simulated checkout and fee checks included #128. Rank focus survived live
+filter changes, a rename and approval. The eight Chromium standings keyboard
+checks passed at 17 and 2,048 players with live cuts, movement, expansion
+and removal on public and player pages in both themes.
+
+### Standings labels and popup observations
+
+`pnpm --filter @paper-pairings/web test:accessibility` passed 120 Chromium
+151 scans at 390 and 1,440 CSS pixels in light and dark mode. Axe reported
+no violations. The six earlier label mismatches on the favorites and player
+screens did not recur. The browser checked that the accessible name includes the visible
+rank, player, record and points, then the expanded tiebreakers. Browse ranks
+showed 12 favorites and the full review showed all 24 placements.
+Tab and Shift+Tab stayed inside each dialog.
+
+The following counts are repeated closed popup references flagged by axe
+for review. One trigger can occur in several scans. These are distinct
+from an observed open and close cycle.
+
+| Source of audit case                   | States and controls                                                                                                              | References |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------: |
+| Pilot #132                             | Original scans and the two timer states                                                                                          |    44 + 16 |
+| Favorites `a96d356e` on the F29 roster | Normal, favorites and status-filtered views each show Filter by status, Import CSV, Invite by email, Enroll player and Add guest |         60 |
+| Favorites `a96d356e`                   | Filter by status in competitive registrations, Print and Change table in pairings, Print in both standings views                 |         20 |
+| Favorites `13b7fead`                   | Browse ranks appears only with favorites selected                                                                                |          4 |
+| Convention warnings                    | Event and Match with a conflict                                                                                                  |          0 |
+
+F29 supplies standalone registration. The audit first opens that roster in
+the favorites preparation. The convention cases add eight tab contrast
+observations. The original 64 tab checks and 60 popup checks keep their
+separate limits. Across the whole matrix, manual review remains for 144
+closed popup references, 72 tab contrast observations, 56 focus checks on
+hidden content and guards, and 56 contrast checks on the obscured desktop
+sidebar. The dialog checks constrain incomplete results to the background
+and focus guards. Test spoken commands and screen readers on pilot hardware.
+
+The layout and motion matrices were not rerun for this integration.
+Only synthetic fixtures and local tests were used. No shared service,
+deployment, physical device, external delivery or real payment was involved.
