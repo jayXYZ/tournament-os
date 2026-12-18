@@ -6,6 +6,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { SUPPORTED_STRIPE_COUNTRIES } from '@paper-pairings/shared/payment-fees'
 import { stripeOnboardingWorkspace } from './workspace-storage'
+import { PaymentExceptions } from './payment-exceptions'
 import { useOrganization } from './organization-context'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Badge } from '@/components/ui/badge'
@@ -227,6 +228,12 @@ export function OrganizationPaymentsCard() {
           </>
         )}
       </div>
+      {settings?.canManage && selectedOrganizationId && (
+        <PaymentExceptions
+          organizationId={selectedOrganizationId}
+          configured={settings.stripeConfigured}
+        />
+      )}
     </section>
   )
 }

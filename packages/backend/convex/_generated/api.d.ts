@@ -54,6 +54,7 @@ import type * as model_paidEvents from "../model/paidEvents.js";
 import type * as model_pairing from "../model/pairing.js";
 import type * as model_participants from "../model/participants.js";
 import type * as model_participation from "../model/participation.js";
+import type * as model_paymentExceptions from "../model/paymentExceptions.js";
 import type * as model_payments from "../model/payments.js";
 import type * as model_personalInvitations from "../model/personalInvitations.js";
 import type * as model_phases from "../model/phases.js";
@@ -168,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   "model/pairing": typeof model_pairing;
   "model/participants": typeof model_participants;
   "model/participation": typeof model_participation;
+  "model/paymentExceptions": typeof model_paymentExceptions;
   "model/payments": typeof model_payments;
   "model/personalInvitations": typeof model_personalInvitations;
   "model/phases": typeof model_phases;

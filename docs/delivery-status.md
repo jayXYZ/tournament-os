@@ -362,6 +362,30 @@ expired. No real provider requests or receipt checks ran. This exercise
 omitted live installation selection, provider throttling and device delivery.
 Repeat on the release deployment before relying on the one-minute window.
 
+## Payment exceptions, isolated branch checks (2026-12-17)
+
+On `feat/pilot-payment-exceptions` at `84b2d14d96db71cec7ff44b66d58b69b95190a10`,
+`pnpm check` passed with 2,160 tests across five workspaces. An isolated
+anonymous Convex instance at `http://127.0.0.1:39331` accepted the schema,
+indexes and functions with a dummy issuer. Reset and reseed older
+pre-production refund and transfer fixtures for the required organization IDs.
+
+- Five targeted backend suites passed 140 tests using synthetic data and
+  mocked Stripe calls. Coverage included a demoted Admin with an open
+  cursor, workspace isolation, a late refund restoring access, paging
+  across disputed convention and tournament orders, and a lost response
+  followed by a dispute, repeated retries and a capability block. The
+  gateway recorded one transfer through that recovery.
+- The organization profile and payout card suites passed 11 tests with
+  simulated subscriptions. A separate local Chromium 151.0.7922.34
+  component exercise at 360 and 920 pixels used the web styles, mocked
+  routing and Convex hooks, and blocked network requests. It checked
+  paging, conflict feedback, refund and payout action arguments, visible
+  retry feedback and horizontal overflow.
+- No shared deployment, authenticated browser session, external delivery
+  or real provider request was used. Live subscriptions, release sandbox
+  reconciliation, dispute resolution and live-mode readiness remain open.
+
 ## Delivery baseline and follow-ups
 
 The original audit on 2026-10-28 examined the repository at `7fc16a3`.
@@ -1017,6 +1041,21 @@ status again before the release rehearsal.
 This run did not repeat the tournament or change earlier events. Native cache
 persistence, physical iOS and Android checks, camera scanning, printer
 output and paper posting remain unverified by this run.
+
+## Expo platform checks, 2026-12-18
+
+Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
+56.1.26 with dummy public settings, dotenv loading off and Sentry uploads
+disabled. Compared with `140d5066`, `expo config --type public --json`
+removed web from the platform list and dropped the web output and favicon
+settings. All other public values matched.
+
+The native platform test passed. An explicit `expo export --platform web`
+exited 1 at the platform check, before Metro or static rendering, and left
+the temporary output directory empty. The native build script exported
+exactly two Hermes bundles, iOS (9,672,246 bytes) and Android (9,858,972
+bytes), confirmed against `metadata.json`. This exercise covered local
+exports only. No native compilation, device run or deployment took place.
 
 ## Native player rehearsal, 2026-12-12
 

@@ -1,4 +1,4 @@
-import type { ExpoConfig } from "expo/config";
+import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
   AndroidConfig,
   withAndroidManifest,
@@ -85,10 +85,6 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
   },
-  web: {
-    output: "static",
-    favicon: "./assets/images/favicon.png",
-  },
   plugins: [
     "expo-router",
     [
@@ -133,4 +129,7 @@ const config: ExpoConfig = {
   },
 };
 
-export default withAndroidFontScale(withPodDeploymentFloor(config));
+// Expo CLI 56 checks app.json directly for explicit web requests. Keep the
+// platform list there and inherit it when resolving the native config.
+export default ({ config: base }: ConfigContext) =>
+  withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config }));
