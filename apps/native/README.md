@@ -5,6 +5,20 @@ Convex backend (`@paper-pairings/backend`) and platform-agnostic player hooks
 (`@paper-pairings/core`) with the web app, and authenticates against the same
 Clerk instance.
 
+## Supported platforms
+
+Expo targets iOS and Android only. For a browser, run `pnpm dev:frontend`
+from the repository root to start [apps/web](../web) on port 3000.
+Use `pnpm build:web` for its production build. Native tests still use
+`react-native-web` and `react-dom` to render components in jsdom.
+
+Keep `platforms` in [app.json](app.json). Expo CLI 56 checks that file
+directly when asked to export web. A list in [app.config.ts](app.config.ts)
+alone controls the resolved targets but leaves that check unable to reject
+an explicit `expo export --platform web`. With the static list, the command
+exits before bundling. `EXPO_NO_WEB_SETUP=1` bypasses the CLI check and
+doesn't enable browser support.
+
 ## Stack
 
 - **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
@@ -288,7 +302,7 @@ and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-ma
 exercised scanner flows. Physical camera checks remain open, as do the
 [native payment return flow and universal links](../../docs/plans/qr-join.md).
 
-The native build script and CI export iOS and Android bundles only. The web
-target remains an open fix-or-remove task. Exporting bundles does not verify
-device behavior or Sentry capture; record those checks in
+Run `pnpm build:native` from the repository root to export the same iOS
+and Android bundles as CI. Verify device behavior and Sentry capture
+separately and record those checks in
 [delivery status](../../docs/delivery-status.md).

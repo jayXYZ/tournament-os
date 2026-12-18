@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -342,9 +343,7 @@ test("Claim carries a guest's history once within the owning organization, inclu
   await account.mutation(api.users.upsertMe, {});
   // A prior tournament remains searchable after a rewind and cancellation.
   await owner.mutation(rounds.rewindLatestRound, event);
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: guest,
-  });
+  await organizerDrop(owner, guest);
   const other = await owner.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Other" },
@@ -847,9 +846,7 @@ test("after rewind and entry cancellation staff can correct this event without o
     facts,
   });
   await owner.mutation(rounds.rewindLatestRound, event);
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: subject.registrationId,
-  });
+  await organizerDrop(owner, subject.registrationId);
   await startRound();
   expect(await owner.query(conduct.session, subject)).toMatchObject({
     confirmed: false,

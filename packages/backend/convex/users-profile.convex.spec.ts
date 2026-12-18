@@ -12,6 +12,7 @@ import {
 import { START_DATE_SYNC_BATCH_SIZE } from "./model/registrations";
 import schema from "./schema";
 import {
+  organizerDrop,
   insertLinkedParticipant,
   organizerIdentity,
   playOutCurrentRound,
@@ -1166,9 +1167,7 @@ test("a mid-tournament drop keeps the player's final record and rank", async () 
       playerTwoGameWins: 0,
     });
   }
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   await organizer.mutation(api.tournaments.rounds.completeRound, {
     roundId: round!._id,
   });

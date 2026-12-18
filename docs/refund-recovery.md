@@ -15,7 +15,11 @@ result in [delivery status](delivery-status.md).
 ## Who can recover a payment
 
 The event organization’s Owner or an Admin can review unresolved refunds,
-check their status and retry a blocked or failed payout from event settings.
+check their status and retry a blocked or failed payout from event settings
+or **Organization profile** → [Payment exceptions](payments.md#payment-exceptions).
+Each action rechecks access to the event’s organization. The queue shows
+the refund and order references. Check the event name before acting,
+especially when a convention and a child tournament both charged entry.
 Staff can trigger automatic refunds by removing an entrant or cancelling an
 event. They should contact an Owner or Admin for manual recovery.
 
@@ -123,6 +127,19 @@ What this does **not** promise: that every parked refund resolves on its
 own, or that the payments system as a whole is exactly-once. Confirmed
 `processing` still depends on the webhook (or another check) to finish, and
 `unresolved` needs a person.
+
+## Failed refunds in the organization queue
+
+A failed attempt is settled and cannot be retried with **Check refund
+status**. The queue keeps it visible for support if an unseated payment
+still needs a refund or a cancelled event still has a paid or partially
+refunded order for that charge. The displayed amount is the failed attempt.
+Check all successful and in-flight refunds on that charge before determining
+the balance. Do not add a stray charge to the primary charge or treat a
+later refund on one as repayment of the other. Give the platform operator
+the event name, order and refund references. A matching success webhook or
+a later full refund covering the primary obligation can remove the case
+while preserving the failed attempt in history.
 
 ## Runbook: an unresolved refund
 

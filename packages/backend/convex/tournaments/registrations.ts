@@ -48,6 +48,7 @@ import {
   paginateRegistrationHistory,
   pendingReviewCount,
   registrationDropEffect,
+  organizerDropToken,
   registrationDisqualifyEffect,
   registrationForUser,
   registrationHasUsableName,
@@ -62,7 +63,8 @@ import {
   approveEntry,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
-  dropPlayer,
+  dropReviewedRegistration,
+  organizerCancellationReview,
   enrollPlayerByEmail,
   registerEntry,
   reinstatePlayer,
@@ -121,6 +123,7 @@ const registrationRow = v.object({
   disqualifyEffect: v.union(v.literal("disqualify"), v.null()),
   dropEffect: v.union(v.literal("cancel"), v.literal("drop"), v.null()),
   dropWouldConcede: v.boolean(),
+  dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
   approveEffect: v.union(
     v.literal("pending"),
@@ -145,11 +148,20 @@ async function registrationRows(
 ) {
   // One open-round scan serves every row's concession fact below.
   const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
+  const dropTokens = await Promise.all(
+    registrations.map((registration) =>
+      organizerDropToken(
+        tournament,
+        registration,
+        concededByDrop.get(registration._id),
+      ),
+    ),
+  );
   // Names come straight off the registration's stamps — no per-row read at
   // all. Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
-  return registrations.map((registration) => ({
+  return registrations.map((registration, index) => ({
     canSetFixedTable: canSetFixedTable(tournament, registration),
     registration: project(registrationRow.fields.registration, registration),
     playerName: registrationOrganizerLabel(registration),
@@ -175,6 +187,7 @@ async function registrationRows(
     // Whether that drop would also concede the row's unfinished match in
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
+    dropToken: dropTokens[index],
     dropWouldConcede: concededByDrop.has(registration._id),
     canReinstate:
       registrationReinstateEffect(tournament.lifecycle, registration) ===
@@ -467,8 +480,38 @@ export const searchRegistrations = query({
   },
 });
 
+// The roster (or unnamed-entry shortcut) identifies the selected seat.
+// Keep the live refund review scoped to that selection.
+export const getDropCancellationReview = query({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedDropToken: v.string(),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({ dropToken: v.string(), refundCount: v.number() }),
+  ),
+  handler: async (ctx, args) => {
+    const registration = await ctx.db.get(args.registrationId);
+    if (!registration) return null;
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    if (
+      args.expectedDropToken !==
+      (await organizerDropToken(tournament, registration))
+    )
+      return null;
+    return organizerCancellationReview(ctx, tournament, registration);
+  },
+});
+
 export const dropRegistration = mutation({
-  args: { registrationId: v.id("tournamentRegistrations") },
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    expectedDropToken: v.string(),
+  },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     const registration = await requireRegistration(ctx, args.registrationId);
@@ -476,36 +519,13 @@ export const dropRegistration = mutation({
       ctx,
       registration.tournamentId,
     );
-    if (
-      tournament.lifecycle !== "registration" &&
-      tournament.lifecycle !== "in_progress"
-    ) {
-      throw userError("Tournament is no longer accepting roster changes");
-    }
-    const dropEffect = registrationDropEffect(
-      tournament.lifecycle,
+    await dropReviewedRegistration(ctx, {
+      tournament,
       registration,
-    );
-    if (dropEffect === null) {
-      throw userError("Registration cannot be dropped in its current state");
-    }
-    // Before play the roster's drop action releases the seat; in play it
-    // drops the player (see registrationDropEffect) — one button, two verbs.
-    if (dropEffect === "cancel") {
-      await cancelEntry(ctx, {
-        tournament,
-        registration,
-        actor: user,
-        actorRole: "organizer",
-      });
-    } else {
-      await dropPlayer(ctx, {
-        tournament,
-        registration,
-        actor: user,
-        actorRole: "organizer",
-      });
-    }
+      actor: user,
+      actorRole: "organizer",
+      expectedDropToken: args.expectedDropToken,
+    });
     return args.registrationId;
   },
 });

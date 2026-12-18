@@ -344,6 +344,7 @@ function ControllerReady({
                 <CurrentMatchCard
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
+                  live={isWebSocketConnected && view !== undefined}
                 />
               </section>
             ) : null}

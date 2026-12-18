@@ -11,9 +11,14 @@ import { requirePhase } from "../model/phases";
 import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
-import { releasedStandings } from "../model/publicResults";
+import {
+  publishedDecklistValidator,
+  releasedStandings,
+} from "../model/publicResults";
 import {
   currentMatchForPlayer,
+  opponentDecklist,
+  opponentDecklistLink,
   playerViewValidator,
 } from "../model/playerView";
 import {
@@ -70,6 +75,12 @@ export const getMyCurrentMatch = query({
       },
     };
   },
+});
+
+export const getOpponentDecklist = query({
+  args: opponentDecklistLink.fields,
+  returns: publishedDecklistValidator,
+  handler: opponentDecklist,
 });
 
 export const getMyMatchHistory = query({

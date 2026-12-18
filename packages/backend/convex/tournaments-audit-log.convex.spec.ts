@@ -7,6 +7,7 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import {
+  organizerDrop,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
@@ -135,9 +136,7 @@ test("registration changes and drops are audited with the acting side", async ()
   );
 
   // The organizer drops and reinstates player 1.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     {
@@ -170,11 +169,13 @@ test("registration changes and drops are audited with the acting side", async ()
 
   // Organizer-initiated pre-play cancellations name the affected player, not
   // the actor.
-  const organizerDrop = events[4];
-  if (organizerDrop.event.type !== "registration_cancelled") {
+  const organizerCancellation = events[4];
+  if (organizerCancellation.event.type !== "registration_cancelled") {
     throw new Error("Expected a registration cancellation event");
   }
-  expect(organizerDrop.event.player.registrationId).toBe(registrationIds[0]);
+  expect(organizerCancellation.event.player.registrationId).toBe(
+    registrationIds[0],
+  );
 });
 
 test("round and tournament lifecycle actions are audited", async () => {
