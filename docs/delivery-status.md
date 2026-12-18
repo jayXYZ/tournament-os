@@ -19,6 +19,26 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 optional invitation and reinstatement retries, 2026-12-18
+
+At `b4afc8c5`, three isolated cases reproduced stale submissions. A free
+or paid optional invitation could recreate a cancelled entry and private
+answers. A saved restoration request could undo a later competitive drop.
+
+At `efa355207f3ceeb134208aabf5fbba77595ffd6d` on
+`feat/pilot-invitations-waitlist`, those cases passed. They cover both a
+first registration and accepting an invitation on an existing cancelled
+entry. A current submission still allows deliberate re-entry. The web
+test verifies that a changed admission dismisses an open reinstatement
+confirmation and that a new confirmation sends the reviewed revision.
+
+Focused runs passed 164 backend, 175 web and 6 native tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,537 tests (174 shared, 1,213 backend, 506 core,
+108 native and 536 web). Timeouts were unchanged. These were local checks
+with synthetic data, captured delivery and mocked gateways. No deployment,
+external delivery, live payment, signed-in browser or device was used.
+
 ## F19 after the second review and F23 integration, 2026-12-18
 
 On `feat/pilot-invitations-waitlist`, 142 focused backend tests passed
