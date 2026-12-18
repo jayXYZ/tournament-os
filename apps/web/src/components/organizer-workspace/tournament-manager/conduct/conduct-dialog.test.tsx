@@ -186,7 +186,7 @@ async function choosePenalty(value: string) {
   })
 }
 
-test('review locks the selected player and saves the ruling and award in one mutation', async () => {
+async function reviewForfeit() {
   mocks.session.mockReturnValue({
     name: 'Event',
     live: true,
@@ -211,6 +211,21 @@ test('review locks the selected player and saves the ruling and award in one mut
   await click('Review penalty')
   expect(mocks.mutate).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('wins 2–0')
+}
+
+test('revocation clears a private ruling and pending penalty confirmation', async () => {
+  await reviewForfeit()
+  mocks.session.mockReturnValue(null)
+  await render('record', true)
+  expect(document.body.textContent).toContain('This history is unavailable.')
+  expect(document.body.textContent).not.toContain('Record forfeit')
+  expect(document.body.textContent).not.toContain('Private fixture')
+  expect(document.querySelector('textarea')).toBeNull()
+  expect(mocks.mutate).not.toHaveBeenCalled()
+})
+
+test('review locks the selected player and saves the ruling and award in one mutation', async () => {
+  await reviewForfeit()
   await click('Record forfeit')
   expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
     ...subject,
