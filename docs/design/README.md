@@ -56,6 +56,9 @@ for the route inventory, viewport matrix and physical device follow-up.
 
 ## Accessibility and responsive review
 
+Run `pnpm --filter @paper-pairings/web test:accessibility` for the isolated
+[web accessibility checks and manual follow-up](web-accessibility.md).
+
 Before closing a workflow's audit, record the revision and tested routes,
 themes, and viewports in [delivery status](../delivery-status.md). Check:
 
