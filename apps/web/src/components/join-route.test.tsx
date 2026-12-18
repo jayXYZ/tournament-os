@@ -99,6 +99,7 @@ describe('/join/$code', () => {
         to: '/tournaments/$tournamentId',
         params: { tournamentId: '7K3M9Q' },
         search: { invite: undefined },
+        state: { joinCode: '7K3M9Q' },
         replace: true,
       }),
     )
@@ -115,6 +116,7 @@ describe('/join/$code', () => {
       expect.objectContaining({
         params: { tournamentId: '7K3M9Q' },
         search: { invite: 'ABCDEFGHJK' },
+        state: { joinCode: 'ABCDEFGHJK' },
       }),
     )
   })
