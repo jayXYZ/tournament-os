@@ -2,16 +2,23 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ConventionEventsView } from './convention-manager/convention-events-view'
 import { CreateTournamentDialog } from './create-tournament-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error } = vi.hoisted(() => ({
+const { create, error, managed } = vi.hoisted(() => ({
   create: vi.fn(),
+  managed: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
+  useQuery: (_: unknown, args: unknown) =>
+    args === 'skip' ? undefined : managed(),
   useMutation: () => create,
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
+}))
+vi.mock('./convention-manager/convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'SUMCON' }),
 }))
 vi.mock('./organization-context', () => ({
   useOrganization: () => ({ selectedOrganizationId: 'org' }),
@@ -172,6 +179,38 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
       venue: null,
       timeZone: moved.timeZone,
       startDate: convention.startDate,
+    }),
+  )
+})
+
+test('the Events view keeps the child dialog and its overrides open when the venue changes', async () => {
+  const render = async (parent: Doc<'conventions'>) => {
+    managed.mockReturnValue({ convention: parent })
+    await act(() => root.render(<ConventionEventsView />))
+  }
+  await render(convention)
+  await act(() =>
+    Array.from(container.querySelectorAll('button'))
+      .find((b) => b.textContent === 'Create event')!
+      .click(),
+  )
+  change('name', 'Friday Modern')
+  change('start', '2027-11-08T14:45')
+  const focused = input('start')
+  await render({ ...convention, venueId: undefined, timeZone: 'Europe/London' })
+  expect(input('start')).toBe(focused)
+  expect(input('name').value).toBe('Friday Modern')
+  expect(input('start').value).toBe('2027-11-08T14:45')
+  expect(input('zone').value).toBe('America/New_York')
+  expect(input('venue').value).toBe('hall')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      name: 'Friday Modern',
+      startDate: Date.parse('2027-11-08T19:45Z'),
+      timeZone: 'America/New_York',
+      venue: 'hall',
     }),
   )
 })

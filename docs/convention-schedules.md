@@ -16,8 +16,10 @@ is still suitable if the convention has already begun.
 - The child creation API takes an optional start in epoch milliseconds.
   Omitting it copies the convention's instant. The web form submits the
   reviewed instant. Updates to the parent refresh the start and venue
-  defaults while you edit. An override stays in the form. Saved children
-  keep their own schedules.
+  defaults while you edit. Once you override the start, the form keeps
+  that time with your selected venue and zone even if the convention moves.
+  To supply a different zone without a saved venue through the API, send
+  `venue: null` along with `timeZone`. Saved children keep their schedules.
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.
@@ -44,7 +46,8 @@ handoff still opens Checkout on the web.
   applications, waitlists and pending payments count while registration
   is open. They do not guarantee seats.
 - **Both underway** means you have active confirmed seats in two live
-  tournaments. Their scheduled starts can differ.
+  tournaments. Their scheduled starts can differ. Organizers should mark
+  finished tournaments complete so they stop appearing as live conflicts.
 - **Incomplete check** means the lookup reached its limit without finding a
   conflict. Review your entries manually.
 
@@ -66,7 +69,9 @@ During a connection gap, the parent link and personal warning disappear.
 They require a live event view and a matching account on the current
 connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
-changes. See [Native player connectivity](native-reconnect.md) for draft
+changes. A warning-only refresh keeps a draft for the same authorized
+invitee and event. It cannot extend the original preview expiry. See
+[Native player connectivity](native-reconnect.md) for draft
 retention and the limits on offline actions.
 
 The check excludes the event itself, other conventions, standalone events,
@@ -221,3 +226,10 @@ and focus guards. Test spoken commands and screen readers on pilot hardware.
 The layout and motion matrices were not rerun for this integration.
 Only synthetic fixtures and local tests were used. No shared service,
 deployment, physical device, external delivery or real payment was involved.
+
+### Browser follow-up at `8333cddca87ce14326d7bcd7760e8665cf49412e`
+
+The in-memory layout suite passed 42 states at 11 sizes in two themes on
+Chromium 151 and WebKit 26.5. Both engines also passed the focus and motion
+suites at three sizes in both themes with standard and reduced motion.
+These checks preceded the organizer and invitation draft fixes.

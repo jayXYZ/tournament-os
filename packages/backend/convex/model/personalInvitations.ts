@@ -83,25 +83,42 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   )
     return { kind: "entry" as const, publicCode: tournament.publicCode };
   if (!(await isCurrent(ctx, invitation, tournament))) return null;
-  const bytes = new TextEncoder().encode(
-    JSON.stringify([
-      reference,
-      viewer?._id,
-      tournament.updatedAt,
-      tournament.confirmedRegistrationCount,
-      tournament.openOffers,
-      tournament.lastTicket,
-      tournament.automaticWaitlist,
-      tournament.inviteOnly,
-      entry?.admissionRevision,
-      await eventConventionDetails(ctx, tournament, viewer, "viewer"),
-    ]),
+  const { convention, badgeGate } = await eventConventionDetails(
+    ctx,
+    tournament,
+    viewer,
+    "viewer",
   );
+  // A warning-only refresh may reuse the mounted form. Scope it to this
+  // invitation, viewer, event, admission and access to the parent. Neither
+  // digest grants access to the private preview or discloses its contents.
+  const scope = [
+    reference,
+    invitation._id,
+    invitation.version,
+    viewer?._id,
+    tournament._id,
+    tournament.updatedAt,
+    tournament.confirmedRegistrationCount,
+    tournament.openOffers,
+    tournament.lastTicket,
+    tournament.automaticWaitlist,
+    tournament.inviteOnly,
+    entry?.admissionRevision,
+    badgeGate,
+    convention && { ...convention, scheduleWarning: undefined },
+  ];
+  const [formRevision, revision] = await Promise.all([
+    digestRevision(scope),
+    digestRevision([...scope, convention?.scheduleWarning]),
+  ]);
+  return { kind: "check" as const, formRevision, revision };
+}
+
+async function digestRevision(parts: unknown[]) {
+  const bytes = new TextEncoder().encode(JSON.stringify(parts));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return {
-    kind: "check" as const,
-    revision: btoa(String.fromCharCode(...new Uint8Array(digest))),
-  };
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 
 // Use a read-only mutation for the private snapshot, so a delayed expiry

@@ -89,10 +89,15 @@ export function CreateTournamentDialog({
   // closing the dialog or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
     const { startDateTime, venue, timeZone, ...fields } = next
+    // An override belongs to the venue where the organizer chose it.
+    // A live parent move must not silently reinterpret that wall time.
+    const customStart = startDateTime !== defaults.startDateTime
     setDraft({
       ...fields,
-      ...(startDateTime !== defaults.startDateTime && { startDateTime }),
-      ...((venue !== defaults.venue || timeZone !== defaults.timeZone) && {
+      ...(customStart && { startDateTime }),
+      ...((customStart ||
+        venue !== defaults.venue ||
+        timeZone !== defaults.timeZone) && {
         venue,
         timeZone,
       }),

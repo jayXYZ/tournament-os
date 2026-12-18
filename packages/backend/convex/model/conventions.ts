@@ -748,7 +748,7 @@ async function scheduleWarning(
         entry.entryStatus === "rejected"
       )
         return;
-      const other = await ctx.db.get(entry.tournamentId);
+      const other = await ctx.db.get("tournaments", entry.tournamentId);
       if (
         !other ||
         other.format === "registration only" ||
