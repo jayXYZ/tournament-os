@@ -19,6 +19,36 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F2 local standings CSV, 2026-12-18
+
+On `feat/pilot-standings-csv`, implementation
+`2f2057afdc1ce4b9f04c00c15dd20c55ce4ced48` includes the pinned F26
+commit `fcf8fc2c64592ec2b4d2a08b04b1c94abd649e64` via a local merge.
+`VITEST_MAX_WORKERS=2 pnpm check` passed with 2,447 tests. The two new
+API declaration lines matched the installed Convex generator template
+offline. No deployment was configured for full code generation.
+
+- In-memory Convex tests imported 17 synthetic guests through F18,
+  checked the approved Swiss standings during a held Top 8 and compared
+  final places with the separate print query. The semifinal winner who
+  stayed won the walkover and ranked first. The dropped finalist ranked
+  second. All 17 appeared once and places 9–17 kept Swiss order.
+- Further checks covered the exact tiebreak regression, withheld revisions
+  after a late entry and disqualification, cancellation, cross-event and
+  revoked access, and identical recompletion after rewind in both modes.
+- The [download rehearsal](rehearsals.md#standings-csv) replayed synthetic
+  query responses on the web route in isolated Chromium and WebKit.
+  In each browser, the 31-player round from page two and both 17-player
+  downloads with no search matches parsed successfully. All six files
+  matched the expected UTF-8 bytes built from print rows using Python's
+  CSV writer. The checks covered redaction, duplicate names, Unicode,
+  embedded quotes and newlines, and formula-like names.
+
+These checks used local fixtures only. No shared deployment, participant
+files, spreadsheet application or physical printout was tested. Repeat
+the full check and browser rehearsal after F26 lands on the integration
+branch, before review and handoff.
+
 ## Guest Claim and private join checks, 2026-12-17
 
 On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
