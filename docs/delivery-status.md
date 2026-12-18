@@ -648,6 +648,37 @@ mutation to bypass rejection, withdraw from the waitlist or reject a
 confirmed entrant. Native clients, paid flows and release deployments
 were outside this run.
 
+## Mobile web join handoff, 2026-12-18
+
+Local checks on `feat/pilot-open-in-app` at `76c39ee5` covered
+[QR stage 2c](plans/qr-join.md#open-in-the-app). A temporary Vite harness
+on localhost port 43178 loaded the join and tournament routes, TanStack
+browser history, event components and styles in Chromium 152. It used
+synthetic events, the backend code normalizer and local stand-ins for
+authentication, queries and registration.
+
+- At 390 × 844, signed-out public and private joins normalized lowercase,
+  dashed and lookalike input. The redirects used the Public Code for the
+  event path and added only `?invite` for the invite. The app link carried
+  the corresponding six or ten characters. No automatic launch occurred.
+  Resizing to 1280 × 844 hid the link. Fresh event links with or without
+  the invite and arbitrary search input showed no app link.
+- Both web sign-in buttons retained the event URL in the fixture. Free
+  registration sent the invite only on the private path. Selecting and
+  closing a decklist changed only `decklist` and kept the app link.
+  Revocation removed the link even when the registered viewer retained
+  the event. Unknown codes offered sign-in when signed out. Signed-in
+  unknown and malformed codes showed **Code not found**.
+- Focused tests passed across web (133), backend (31, including rotation
+  and disabling), shared link parsing (36) and native player UI (39).
+  Expo Router 56.2.21's path extractor and the shared parser preserved both
+  normalized codes and leading-zero numeric examples in Node. The native
+  join screen passes that path parameter to the shared resolver.
+
+The authenticated Playwright cases were listed only. No deployment,
+Clerk redirect, live registration, OS scheme launch, device or simulator
+was tested. Installed and missing-app behavior still needs device checks.
+
 ## Web registration panel on the shared derivation, 2026-11-04
 
 Scope: PR 3 of the original QR plan, the web `RegistrationPanel` moved
@@ -1157,6 +1188,43 @@ status again before the release rehearsal.
 This run did not repeat the tournament or change earlier events. Native cache
 persistence, physical iOS and Android checks, camera scanning, printer
 output and paper posting remain unverified by this run.
+
+### Local native preview restart, 2026-12-18 UTC
+
+Both development clients reused the catalog after process termination at
+05:43–05:44 UTC. The [standalone Metro test](../apps/native/README.md#local-preview-restart)
+ran the code at `90a256373cb2fe6c19d6c5885ad5961d95aea3e7` (app at
+`140d5066`, before #103) on loopback port 8097 with Expo 56.0.23 and
+`expo-file-system` 56.0.11 JS. An earlier iOS attempt decoded the fixture
+but failed to persist it when Metro could not resolve the lazy filesystem
+import. The recorded runs used eager bundling and a fresh private cache
+directory for run `92BB80EB-D722-4FA3-9919-5AA75E07FFCD`.
+
+| Device                                             | Cold PID | File before | Pulls | Relaunched PID | File before | Pulls |
+| -------------------------------------------------- | -------- | ----------- | ----- | -------------- | ----------- | ----- |
+| iPhone 17 Pro simulator, iOS 26.5                  | 78581    | Absent      | 1     | 80117          | Present     | 0     |
+| PaperPairings_API_36 emulator, Android 16 (API 36) | 3676     | Absent      | 1     | 4095           | Present     | 0     |
+
+Each launch used the unchanged `nativePreview` adapter, real Expo file
+operations and shared core. All four returned the single expected row
+from `[["Restart Fixture","LLLLLL",0]]` (uncompressed SHA-256
+`79e6e00b6c3cf8f513eaa7c89f422fd47ba169e7db3057f6192134e0de0bc9ac`)
+and read back all 48 matching gzip bytes. Pulls count calls to the local
+fixture callback. It could supply bytes only on a cold start. The device
+runner used `open --relaunch` with the same development client URL.
+
+Both installed clients identified as `com.paperpairings.app` 0.1.0 (1).
+Their source revisions were unknown. Installed file SHA-256 values were
+`3c7bf787ed230e17131202ed54618a2a8854300ba32f7bfaa7387b6bb80218f5`
+for iOS `PaperPairings.debug.dylib` and
+`3375baa996f963b3411b77fa745d531bef1d8a94e4051231ca4238bc4b40ebd6`
+for Android `base.apk`. Separate local production exports contained the
+adapter filename and none of the harness markers (`PREVIEW_RUN`,
+`preview-restart-`, `Restart Fixture`).
+
+This verifies local adapter reuse with a redirected cache root. It did
+not exercise login, the deck screen, live catalog queries, a deployed
+build, physical devices or cache eviction. No hosted data changed.
 
 ## Expo platform checks, 2026-12-18
 
