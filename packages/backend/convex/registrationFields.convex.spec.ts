@@ -1213,12 +1213,20 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(await sheet(second, "round", releasedSheet.token)).toEqual(
     releasedSheet,
   );
-  const renamedSheet = await download(first, 4);
+  // The historical round keeps its stored names until rewind promotes
+  // it. Promotion refreshes the account stamp without changing scores.
+  const historicalSheet = await download(first, 4);
+  expect(historicalSheet.rows).toEqual(initialSheet.rows);
   expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(second);
   expect(await sheet(second, "round", releasedSheet.token)).toBeNull();
-  expect(await sheet(first, "round", renamedSheet.token)).toBeNull();
+  expect(await sheet(first, "round", historicalSheet.token)).toBeNull();
   const earlier = await download(first, 4);
-  expect(earlier.rows).toEqual(renamedSheet.rows);
+  expect(earlier.rows).toEqual(
+    historicalSheet.rows!.map((row) => ({
+      ...row,
+      player: row.player.replace(/^Player 1 #/, "Current name #"),
+    })),
+  );
   expect(earlier.rows!.map((row) => row.player)).toContainEqual(
     expect.stringMatching(/^Current name #\d+$/),
   );
