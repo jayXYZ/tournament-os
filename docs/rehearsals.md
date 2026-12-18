@@ -71,6 +71,38 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Repeating the live access check
+
+Use the [local run and score ledger](delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
+for a worked example. Start with empty disposable storage on loopback.
+Keep the normal Convex authorization checks and use separate synthetic
+identities. Keep delivery, monitoring, traces and request logging off.
+
+1. Give one event organizer a player seat in the event and active Staff
+   membership in both organizations. Give a different account Staff
+   membership only in the second organization. Confirm the grants with
+   `organizations.listMine`. Use a separate player as the warning subject.
+2. Leave the warning visible in Registrations. In a second window for the
+   same staff member, open a DQ review from Pairings without submitting.
+   Check that `conduct.session` is live. Retain the original
+   `adjudication.preview` review token, subject, match and decision for the
+   stale write check. Compare `player.getMyCurrentMatch` before and after.
+3. Follow the [membership fixture](../packages/backend/convex/conduct.convex.spec.ts)
+   in the disposable copy only. Match the organization and synthetic user,
+   verify an active Staff row, then delete just that row. Leave the original
+   windows connected. A reload, sign-out or revoked invitation cannot
+   establish that the open views clear on their own.
+4. Check the original windows before opening direct links. Expect
+   `lifecycle.getManagedTournament` and `conduct.session` to return null for
+   both unauthorized accounts. Require an authorization refusal from
+   `conduct.history`, `conduct.record` with the saved decision and
+   `adjudication.record` with the same decision. A validation error or
+   stale score alone cannot establish that access was denied.
+5. Compare the saved result, registration status, conduct entries and read
+   counts before an authorized reviewer opens history again. Confirm the
+   second organization and the original player seat still work. Dispose of
+   the fixture and its keys.
+
 ## Milestone 3 rehearsal
 
 Hold, release, retry and rewind a round. Check who sees each assignment
