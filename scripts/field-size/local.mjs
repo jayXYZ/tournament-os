@@ -13,12 +13,17 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 
+const port = Number(process.env.FIELD_PORT ?? 43781);
+if (!Number.isInteger(port) || port < 1024 || port > 65534)
+  throw Error(
+    "Set FIELD_PORT to an available loopback port from 1024 to 65534",
+  );
+const url = `http://127.0.0.1:${port}`;
 const issuer = "https://field.invalid";
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.
-export async function isolated(run, { port = 43781, instrument } = {}) {
-  const url = "http://127.0.0.1:" + port;
+export async function isolated(run, { instrument } = {}) {
   const binary =
     process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
   if (!binary)

@@ -161,4 +161,4 @@ async function readField({ client }) {
   console.log("verified standings and pairing history", size);
 }
 
-await isolated(readField, { port: 45161, instrument });
+await isolated(readField, { instrument });
