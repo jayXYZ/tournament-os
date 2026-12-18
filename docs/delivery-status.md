@@ -221,6 +221,45 @@ Not covered, and still open in [the roadmap](../TODO.md) section 8:
   were asserted, not tapped.
 - The suite runs by hand; it is not in CI or EAS Workflows.
 
+## Free approval-mode registration in Chromium, 2026-12-17
+
+Tested [free-approval.spec.ts](../apps/web/e2e/free-approval.spec.ts) on
+`test/pilot-approval-workflows` at `09b29355` (base `243d0f72`). Playwright
+1.62.1 ran headless Chromium 151.0.7922.34 on macOS 27.2.1. A temporary
+Playwright config started a fresh Vite server at `http://localhost:4387`
+with a strict port. The browser connected to the existing Convex development
+deployment `dev:perceptive-guanaco-394`. Its deployed SHA was unknown.
+No functions were pushed. The organizer and each applicant used separate
+Clerk development sessions.
+
+`pnpm test:e2e free-approval --trace off` with that config passed 3/3 in
+32.2s with one worker and no retries. The run included organizer
+authentication and two free two-seat test events, both cancelled in teardown.
+
+- **Approval and promotion.** The organizer saw one application awaiting
+  review at a time. A waitlisted player and a pending applicant occupied
+  zero seats. Approval took one seat and a generated guest took the other.
+  The organizer could still reject the waitlisted player but could no
+  longer approve them. Cancellation freed one seat. The player remained
+  waitlisted until manual approval, then saw their registration confirmed.
+  The former entrant saw a full event with no way to reapply.
+- **Withdrawal and rejection.** Withdrawal cleared the review count and
+  reapplication restored it. After rejection the roster showed rejected
+  and the player saw the decline even after reload. Neither registration
+  nor withdrawal was offered despite two vacancies. Organizer approval
+  reversed the rejection and the player saw one confirmed seat.
+
+An earlier version (`d236f951`) passed 3/3 in 38.4s and again in 37.4s.
+The repeat logged `upsertMe` rate limits. Switching organizer tabs through
+in-app links reduced sign-in calls. At `a043d24f` setup passed but the first
+scenario timed out waiting for publication after a hold on the Overview
+tab. The second scenario did not run. The final spec publishes through
+the Settings confirmation dialog. The run at `09b29355` logged no rate
+limits. No rate limits or sessions were reset.
+
+This development check covers the web UI. It does not verify a release
+deployment, native clients, automatic promotion or the separate paid flow.
+
 ## Web registration panel on the shared derivation, 2026-11-04
 
 Scope: PR 3 of the original QR plan, the web `RegistrationPanel` moved
