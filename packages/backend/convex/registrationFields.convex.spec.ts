@@ -26,6 +26,7 @@ async function setup(
   fields: Doc<"tournaments">["registrationFields"] | null = required,
   approval = false,
   isTestEvent = false,
+  phaseTotalRounds = 3,
 ) {
   const t = createConvexTest(true);
   const { organizationId } = await seedOrganizer(t);
@@ -41,7 +42,7 @@ async function setup(
       format: "standard",
       playerCapacity: 16,
       startDate: Date.UTC(2027, 2, 1, 12),
-      phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
+      phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds }],
     },
   );
   const event = { tournamentId };
@@ -1098,3 +1099,172 @@ test("approved standings keep ranks private until release while CSV claims, name
     /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Private account name|Hidden by alias/,
   );
 });
+
+test("Swiss rewind skips an unapproved round and keeps CSV filings through deferred cleanup", async () => {
+  vi.useFakeTimers();
+  try {
+    const day = 86400000;
+    vi.setSystemTime(Date.UTC(2027, 2, 1, 12) - 180 * day);
+    const { t, owner, event, tournament, player, other } = await setup(
+      required,
+      false,
+      false,
+      4,
+    );
+    const { publicResults, player: entrant } = api.tournaments;
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      playerCapacity: 1026,
+      reviewStandings: true,
+    });
+    const importRows = async (rows: string[], reason?: string) => {
+      const file = { ...event, csv: csvHeader + rows.join("\n") };
+      const { token } = await owner.query(imports.preview, file);
+      expect(
+        await owner.mutation(imports.confirm, { ...file, token, reason }),
+      ).toBe(rows.length);
+      return { ...file, token, reason };
+    };
+    const early = await importRows([",player1@example.test,yes,SYN-EARLY"]);
+    const claim = { ...event, claimOnly: true };
+    const registrationId = await player.mutation(roster.registerSelf, claim);
+    const target = { registrationId };
+    const filing = (await player.query(privacy.mine, target))!;
+    expect(filing.answers.publisherId).toBe("SYN-EARLY");
+    await vi.advanceTimersByTimeAsync(179 * day);
+    await t.finishInProgressScheduledFunctions();
+    expect(await player.query(privacy.mine, target)).toEqual(filing);
+
+    // Respect the enrollment bucket and file cap. Two late rows will push
+    // the field above the 1,024-seat threshold for deferred Swiss cleanup.
+    for (let base = 1; base <= 1023; base += 100) {
+      await vi.advanceTimersByTimeAsync(11 * 60000);
+      await importRows(
+        Array.from(
+          { length: Math.min(100, 1024 - base) },
+          (_, i) => "Guest " + (base + i) + ",,yes,SYN-" + (base + i),
+        ),
+      );
+    }
+    const first = await owner.mutation(rounds.startTournament, event);
+    const finish = () => playOutCurrentRound(t, event.tournamentId);
+    const next = () => owner.mutation(rounds.generateNextRound, event);
+    const preview = (roundId: typeof first) =>
+      owner.query(rounds.previewStandings, { roundId });
+    const release = (roundId: typeof first, expectedToken: string) =>
+      owner.mutation(rounds.releaseStandings, { roundId, expectedToken });
+    const mine = () => player.query(entrant.getLatestStandings, event);
+    await finish();
+    await release(first, (await preview(first))!.token);
+    const approved = (await mine())!;
+    expect(approved.rows).toHaveLength(1024);
+    const second = await next();
+    await finish();
+    const stale = (await preview(second))!;
+    const late = await importRows(
+      ["Desk alias,player2@example.test,yes,SYN-LATE", "Walk up,,yes,SYN-WALK"],
+      "Transit delay",
+    );
+    await expect(release(second, stale.token)).rejects.toThrow("changed");
+    const lateTarget = {
+      registrationId: await other.mutation(roster.registerSelf, claim),
+    };
+    const lateFiling = await other.query(privacy.mine, lateTarget);
+    expect(lateFiling).toMatchObject({
+      answers: { publisherId: "SYN-LATE" },
+      shared: false,
+    });
+    expect(await mine()).toEqual(approved);
+    const third = await next();
+    await finish();
+    const reviewed = (await preview(third))!;
+    await release(third, reviewed.token);
+    const fourth = await next();
+    const renamed = t.withIdentity({ ...playerIdentity(1), name: "Current" });
+    await renamed.mutation(api.users.upsertMe, {});
+    await t
+      .withIdentity({ ...playerIdentity(2), name: "Account only" })
+      .mutation(api.users.upsertMe, {});
+    const retiredSeat = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query("tournamentMatchPlayers")
+          .withIndex(
+            "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+            (q) => q.eq("tournamentRoundId", fourth),
+          )
+          .first(),
+      );
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(third);
+    expect(await retiredSeat()).not.toBeNull();
+    const rows = approved.rows.map((row) =>
+      row.isMe ? { ...row, name: "Current" } : row,
+    );
+    const checkFirstRelease = async () => {
+      expect(await mine()).toEqual({ ...approved, rows });
+      const visible = await t.query(publicResults.getPublicStandings, {
+        publicCode: tournament.publicCode,
+      });
+      expect(visible?.standings?.rows).toEqual(
+        rows.map(({ isMe: _isMe, ...row }) => row),
+      );
+      expect(await renamed.query(privacy.mine, target)).toEqual(filing);
+      expect(await other.query(privacy.mine, lateTarget)).toEqual(lateFiling);
+      expect(await owner.query(privacy.shared, lateTarget)).toBeNull();
+    };
+    await checkFirstRelease();
+    const promoted = (await preview(second))!;
+    expect(promoted.rows).toHaveLength(1026);
+    expect(promoted.rows.some((row) => row.name === "Desk alias")).toBe(true);
+    expect(JSON.stringify([reviewed, promoted, rows])).not.toMatch(
+      /SYN-|publisherId|eligible"|staffFiled|answerId|Account only/,
+    );
+    await owner.mutation(rounds.completeRound, { roundId: third });
+    await expect(release(third, reviewed.token)).rejects.toThrow("changed");
+    // Only run due cleanup jobs. Advancing the entire scheduler would also
+    // reach the independent deletion deadlines for private answers.
+    await vi.advanceTimersByTimeAsync(1000);
+    await t.finishInProgressScheduledFunctions();
+    expect(await retiredSeat()).toBeNull();
+    await checkFirstRelease();
+    for (const input of [early, late]) {
+      await expect(owner.mutation(imports.confirm, input)).rejects.toThrow(
+        "changed",
+      );
+    }
+    const replay = await owner.query(imports.preview, {
+      ...event,
+      csv: late.csv,
+    });
+    expect(replay.rows.map((r) => r.status)).toEqual([
+      "duplicate",
+      "duplicate",
+    ]);
+    await expect(
+      t.withIdentity(playerIdentity(3)).mutation(roster.registerSelf, claim),
+    ).rejects.toThrow("no longer available");
+    expect(await renamed.mutation(roster.registerSelf, claim)).toBe(
+      registrationId,
+    );
+    await release(third, (await preview(third))!.token);
+    expect((await mine())?.rows).toHaveLength(1026);
+    expect(await renamed.query(privacy.mine, target)).toEqual(filing);
+    expect(
+      await t.run(async (ctx) => {
+        const filings = await ctx.db
+          .query("registrationAnswers")
+          .withIndex("by_tournamentId", (q) =>
+            q.eq("tournamentId", event.tournamentId),
+          )
+          .take(1027);
+        return {
+          count: filings.length,
+          unique: new Set(filings.map((f) => f.registrationId)).size,
+          shared: filings.some((f) => f.shared),
+        };
+      }),
+    ).toEqual({ count: 1026, unique: 1026, shared: false });
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
