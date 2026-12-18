@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `be4ea77d`. Local
-`pnpm check` passed all 2,160 tests at `140d5066` on 2026-12-18. Keep
+The dev branch includes the following work through `fcb13ac3`. Local
+`pnpm check` passed all 2,181 tests at `b642126b` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -54,6 +54,10 @@ until they pass on the intended build and equipment.
   Staff must still check the starting deck against the Companion restriction.
 - [Expo platform checks](docs/delivery-status.md#expo-platform-checks-2026-12-18)
   (#104). Expo exports iOS and Android bundles. Use `apps/web` for browsers.
+- [Payment exceptions](docs/delivery-status.md#payment-exceptions-isolated-branch-checks-2026-12-17)
+  (#105). Owners and Admins can review unresolved payments across events.
+  Reset and reseed pre-production databases with older refund or transfer
+  records before applying the schema. Provider verification remains open.
 
 ## Next priorities
 
