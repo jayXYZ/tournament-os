@@ -154,6 +154,15 @@ still showed an active **Drop player** button.
   [two-session device check](pilot-device-checks.md#organizer-confirmation-and-venue-time)
   remains open.
 
+On 2026-12-18 a mocked failed refund exposed an additional race at
+`83943956`. An older purchase became refundable while the newest order on
+the reused seat stayed expired. At `8219c5a0`, 109 focused backend tests and
+25 web tests passed. The selected entry now loads every refundable order
+before enabling cancellation. Changing the set closes the dialog, even
+when the count stays the same. The stale command left the seat confirmed
+and queued no refund. A fresh confirmation queued one. The tests used
+in-memory Convex, a mocked payment gateway and simulated subscriptions.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
