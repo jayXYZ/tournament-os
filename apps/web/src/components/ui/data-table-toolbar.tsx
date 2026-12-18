@@ -258,6 +258,7 @@ function FilterChip({
   contentClassName?: string
   children: React.ReactNode
 }) {
+  const trigger = React.useRef<HTMLButtonElement>(null)
   const active = summary !== null
   const IdleIcon =
     filter.icon ?? (filter.kind === 'dateRange' ? CalendarDays : Plus)
@@ -271,6 +272,7 @@ function FilterChip({
           <Button
             type="button"
             variant="outline"
+            ref={trigger}
             aria-label={
               active
                 ? `${filter.label}: ${summary}`
@@ -302,19 +304,22 @@ function FilterChip({
             ) : null}
           </Button>
         </PopoverTrigger>
-        {/* Sits exactly over the icon circle at the trigger's pl-1. The
-            circle only shows on hover or focus, so at rest the × reads as
-            part of the chip. */}
+        {/* Center the 28px hit area on the 20px icon, leaving the label
+            clickable. Restore focus before the clear button disappears. */}
         {active ? (
           <button
             type="button"
             aria-label={`Clear ${filter.label.toLowerCase()} filter`}
-            onClick={onClear}
-            className="absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            onClick={() => {
+              trigger.current?.focus()
+              onClear()
+            }}
+            className="absolute top-1/2 left-0 size-7 -translate-y-1/2 rounded-(--radius-2) outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-iris-11"
           />
         ) : null}
       </div>
       <PopoverContent
+        aria-label={`${filter.label} filter`}
         align="start"
         className={cn('gap-0 p-2', contentClassName)}
       >
@@ -369,7 +374,7 @@ export function DataTableFilter({
       onOpenChange={onOpenChange}
       contentClassName="w-56"
     >
-      <ul className="flex flex-col" role="group" aria-label={filter.label}>
+      <ul className="flex flex-col" aria-label={filter.label}>
         {filter.options.map((option) => {
           const id = `${filter.id}-${option.value}`
           const checked = selected.includes(option.value)
@@ -381,6 +386,7 @@ export function DataTableFilter({
               >
                 <Checkbox
                   id={id}
+                  className="focus-visible:[--ring:var(--iris-11)]"
                   checked={checked}
                   onCheckedChange={(next) =>
                     toggle(option.value, next === true)

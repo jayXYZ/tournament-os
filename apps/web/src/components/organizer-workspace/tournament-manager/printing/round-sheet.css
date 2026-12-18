@@ -28,8 +28,14 @@
   width: 100%;
 }
 .round-sheet[data-format='By table'] td:not([colspan]),
-.round-sheet[data-format='By last name'] td {
+.round-sheet[data-format='By last name'] tbody :is(th, td):nth-child(-n + 2) {
   width: 42%;
+}
+.round-sheet[data-format='By last name'] tbody th {
+  font-weight: normal;
+}
+.round-sheet[data-format='By last name'] tbody td:last-child {
+  font-weight: bold;
 }
 .round-sheet .sheet-title {
   font-size: 16pt;

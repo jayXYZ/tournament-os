@@ -63,6 +63,10 @@ for the route inventory, viewport matrix and physical device follow-up.
 
 ## Accessibility and responsive review
 
+Run `pnpm --filter @paper-pairings/web test:accessibility` for the isolated
+[web accessibility checks](web-accessibility.md), including the
+[popup and tab checks](web-popup-tab-audit.md).
+
 Run `pnpm --filter @paper-pairings/web test:layout --focus` to exercise
 the organizer sidebar and player result dialog with the isolated layout
 fixtures. Use Tab and Shift+Tab for traversal. The macOS WebKit harness
