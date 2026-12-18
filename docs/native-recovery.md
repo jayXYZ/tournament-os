@@ -66,3 +66,14 @@ lint passed. With two Vitest workers, all 167 native tests passed, including
 return, life tracker and registration fields files. All 20 core tests in
 `player-writes` and `payment-return` passed. These checks cover the actions
 and state transitions. Keyboard and text layout still need device checks.
+
+## Checkout integration on 2026-12-18
+
+Local merge `b89ddbce1bf0cd44aad29f53b9bf090abe456916` combines recovery
+`f05a440d` with checkout `f267905d24323cb9fc76728bba7405a5c2ed700f`.
+Focused runs with two Vitest workers passed 165 tests across nine native
+files, 20 core payment-return and player-write tests, and 49 backend
+checkout and fee tests. The new payment-return case simulates a failed
+order read during checkout. After the offer expires, checking status
+shows the expiry and a late response cannot open a browser or repeat the
+request. These results use synthetic data and simulated provider responses.
