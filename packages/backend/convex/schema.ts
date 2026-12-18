@@ -1258,6 +1258,8 @@ export default defineSchema({
     // Set on the first manual edit. Release, results and clock changes leave
     // the generated pairing sheet valid.
     pairingRevision: v.optional(v.number()),
+    // Swiss manual edits number new tables independently of sparse requests.
+    nextManualTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),

@@ -133,7 +133,11 @@ edit until staff resolve the requests. A Bye, Walkover or missed round
 uses no table. Player Meeting seats are separate.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
-tables and invalidate printed sheets. Released rounds keep their table
+tables and invalidate printed sheets. A match with an entered result
+cannot move, even to free a table for someone else. New manual Swiss
+pairings count up from the initial number of contested matches, skipping
+occupied tables unless a fixed request takes precedence.
+Released rounds keep their table
 numbers, including when reopened. Only staff see the request. Players,
 spectators and paper receive the ordinary match assignment.
 

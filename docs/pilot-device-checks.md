@@ -82,7 +82,9 @@ player privately. Enter a whole number from 1 to 9999. The number can
 exceed the remaining match count after a cut. Use **Edit fixed table**
 to change it or **Clear request** to stop reserving it. Clearing a request
 leaves a valid current assignment in place. Changes after release take
-effect on the next draw.
+effect on the next draw. An entered score, forfeit or no-show locks
+that table even during a hold. If a request would move it, arrange another
+suitable table or set the request after release for the next round.
 
 - [ ] Use separate staff and player accounts. Give two players on different
       held tables the same number. Check the refusal, find the players by

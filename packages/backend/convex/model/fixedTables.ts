@@ -6,6 +6,7 @@ import { participantRegistrations } from "./registrations";
 import type { RoundMatchWithPlayers } from "./standings";
 import {
   isPairingsVisibleToPlayers,
+  matchHasEnteredResult,
   requireRound,
   roundMatchesWithPlayers,
 } from "./tournaments";
@@ -117,6 +118,11 @@ export async function seatHeldRound(
   let changed = false;
   for (const [index, { match }] of contests.entries()) {
     if (tables[index] === match.tableNumber) continue;
+    if (matchHasEnteredResult(match)) {
+      throw userError(
+        `Table ${match.tableNumber} has a recorded result and cannot move. Choose another table in Registrations or wait until release to set a future request.`,
+      );
+    }
     await ctx.db.patch(match._id, {
       tableNumber: tables[index],
       updatedAt: Date.now(),

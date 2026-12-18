@@ -250,6 +250,7 @@ export async function createRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: `Round ${args.roundNumber}`,
+    nextManualTable: Math.floor(args.registrations.length / 2) + 1,
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,

@@ -260,7 +260,59 @@ test("an inconsistent held round cannot print, publish or release on completion"
   await expect(playOutCurrentRound(t, event.tournamentId)).rejects.toThrow(
     /fixed tables/,
   );
-  await set(ids[0], 38, 37);
+  await set(ids[0], null, 37);
   await staff.mutation(rounds.completeRound, { roundId });
   expect(await print(roundId)).toMatchObject({ held: false });
+});
+
+test("a sparse reservation never sets the numbering for ordinary manual pairings", async () => {
+  const { staff, event, ids, set, pairs } = await field();
+  await set(ids[0], 9999);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first] = await pairs(roundId);
+  await staff.mutation(rounds.breakPairing, { matchId: first.match._id });
+  await staff.mutation(rounds.pairPlayers, {
+    roundId,
+    playerOneRegistrationId: first.players[0].playerId,
+    playerTwoRegistrationId: first.players[1].playerId,
+  });
+  expect((await pairs(roundId)).map((row) => row.match.tableNumber)).toEqual([
+    2, 4, 9999,
+  ]);
+});
+
+test("a recorded result locks the table against both direct and displaced moves", async () => {
+  const { staff, event, set, pairs, print } = await field();
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first, second] = await pairs(roundId);
+  await staff.mutation(rounds.recordMatchResult, {
+    matchId: first.match._id,
+    playerOneRegistrationId: first.players[0].playerId,
+    playerTwoRegistrationId: first.players[1].playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 0,
+  });
+  const sheet = await print(roundId);
+  await expect(set(first.players[0].playerId, 37)).rejects.toThrow(
+    /Table 1 has a recorded result/,
+  );
+  await expect(set(second.players[0].playerId, 1)).rejects.toThrow(
+    /Table 1 has a recorded result/,
+  );
+  expect(await print(roundId)).toEqual(sheet);
+  await staff.mutation(rounds.breakPairing, { matchId: second.match._id });
+  const [one, two] = second.players.map((p) => p.playerId);
+  await set(one, 1);
+  const repair = () =>
+    staff.mutation(rounds.pairPlayers, {
+      roundId,
+      playerOneRegistrationId: one,
+      playerTwoRegistrationId: two,
+    });
+  await expect(repair()).rejects.toThrow(/recorded result/);
+  await set(one, 37, 1);
+  await repair();
+  expect((await pairs(roundId)).map((row) => row.match.tableNumber)).toEqual([
+    1, 3, 37,
+  ]);
 });
