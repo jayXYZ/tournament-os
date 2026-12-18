@@ -3,37 +3,60 @@ import { createRequire } from 'node:module'
 import { chromium } from '@playwright/test'
 import { resize, serve } from './harness.mjs'
 import { sample } from './sample.mjs'
+import * as popups from './popups.mjs'
+import { exerciseTabs, measureTabs } from './tab-contrast.mjs'
 
 const axePath = createRequire(import.meta.url).resolve('axe-core')
 const organizer = '/admin/tournaments/LOCAL'
 const player = '/tournaments/LOCAL'
+const publicTabs = [['Matches'], ['Standings']]
+const deckTabs = [
+  ['Maindeck ·', '0'],
+  ['Sideboard ·', '0'],
+]
 const cases = [
-  [organizer, 'QR code', 'button', 'Enter result for table 7'],
+  [organizer, 'QR code', 'button', 'Enter result for table 7', popups.overview],
   [
     organizer + '/registrations',
     'Casey Player',
     'searchbox',
     'Search name or #tag',
+    [popups.status],
   ],
-  [organizer + '/pairings?unpaired', 'Pair player', 'button', 'Pair player'],
+  [
+    organizer + '/pairings?unpaired',
+    'Pair player',
+    'button',
+    'Pair player',
+    popups.unpaired,
+  ],
   [
     organizer + '/pairings?ready',
     'Hold to complete',
     'button',
     'Hold to complete round and post standings',
+    popups.ready,
   ],
-  [organizer + '/settings', 'Phase settings', 'spinbutton', 'Starting table'],
+  [
+    organizer + '/settings',
+    'Phase settings',
+    'spinbutton',
+    'Starting table',
+    popups.settings,
+  ],
   [
     organizer + '/settings?timer=idle',
     'Phase settings',
     'link',
     'Round timer: open timer controls, Not started 50:00',
+    popups.settings,
   ],
   [
     organizer + '/settings?timer=paused',
     'Phase settings',
     'link',
     'Round timer: open timer controls, Paused 12:34',
+    popups.settings,
   ],
   [player, 'Avery Player', 'searchbox', 'Find a player'],
   [player + '/play', 'Report result', 'button', 'Report result'],
@@ -56,38 +79,54 @@ const remaining = new Map([
 // Two closed popup triggers in each of the eight additional timer scans.
 const timerRemaining = new Map([['aria-valid-attr-value', 16]])
 
-async function scan() {
-  const { violations, incomplete, passes } = await window.axe.run({
-    elementRef: true,
-    runOnly: {
-      type: 'tag',
-      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+async function scan(root) {
+  const { violations, incomplete, passes } = await window.axe.run(
+    root ?? document,
+    {
+      elementRef: true,
+      runOnly: {
+        type: 'tag',
+        values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+      },
+      // This rule is off by default, even with the WCAG 2.2 tag.
+      rules: { 'target-size': { enabled: true } },
     },
-    // This rule is off by default, even with the WCAG 2.2 tag.
-    rules: { 'target-size': { enabled: true } },
-  })
+  )
   return {
     failures: violations.flatMap((r) =>
       r.nodes.map((n) => r.id + ' ' + n.target + ' ' + n.failureSummary),
     ),
     review: incomplete.flatMap((r) =>
-      r.nodes.map(({ element, target }) => ({
-        rule: r.id,
-        target: target.join(' '),
-        known:
-          (r.id === 'aria-valid-attr-value' &&
-            element.matches(
-              'button[aria-controls][aria-haspopup][aria-expanded="false"]',
-            )) ||
-          (r.id === 'color-contrast' && !!element.closest('[role="tab"]')),
-      })),
+      r.nodes.map(({ element, target }) => {
+        const tab = element.closest('[role=tab]')
+        let control
+        if (
+          r.id === 'aria-valid-attr-value' &&
+          element.matches(
+            'button[aria-controls][aria-haspopup="dialog"][aria-expanded="false"]',
+          )
+        ) {
+          control =
+            element.getAttribute('aria-label') ?? element.textContent.trim()
+        }
+        if (r.id === 'color-contrast' && tab) {
+          const label = tab.firstChild.textContent.trim()
+          if (element === tab) control = label
+          else if (element.matches('.tabular-nums')) control = label + ' count'
+        }
+        return { rule: r.id, target: target.join(' '), control }
+      }),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
     contrast: passes.find((r) => r.id === 'color-contrast')?.nodes.length,
   }
 }
 
-async function audit(page, id, limits = remaining) {
+async function audit(
+  page,
+  id,
+  { controls = [], tabs = [], selected = 0, limits = remaining } = {},
+) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
     Promise.allSettled(
@@ -101,11 +140,21 @@ async function audit(page, id, limits = remaining) {
   console.log(id, { targets, contrast, review })
   assert.equal(failures.length, 0, failures.join('\n'))
   assert(targets && contrast, 'Missing target or contrast checks')
-  for (const { rule, target, known } of review) {
+  // Preserve the aggregate caps and reject substitutions within a scan.
+  const expected = new Set(controls.map(([name]) => name))
+  for (const [label, count] of tabs) {
+    expected.add(label)
+    if (count !== undefined) expected.add(label + ' count')
+  }
+  for (const { rule, target, control } of review) {
     const left = limits.get(rule)
-    assert(known && left > 0, `Unexpected incomplete check: ${rule} ${target}`)
+    assert(
+      expected.delete(control) && left > 0,
+      `Unexpected incomplete check: ${rule} ${target}`,
+    )
     limits.set(rule, left - 1)
   }
+  if (tabs.length) await measureTabs(page, tabs, selected)
 }
 
 async function tree(session) {
@@ -192,7 +241,13 @@ async function exercise(page, session, [path, , role, name], id) {
     const clear = button('Clear status filter')
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
-    await audit(page, id + ' filtered')
+    await audit(page, id + ' filtered', { controls: [popups.filtered] })
+    assert(
+      await button('Status: Confirmed').evaluate(
+        (el) => el === document.activeElement,
+      ),
+    )
+    await popups.checkPopup(page, popups.filtered, scan)
     await page.keyboard.press('Tab')
     assert(await clear.evaluate((el) => el.matches(':focus-visible')))
     await checkOutline(clear)
@@ -213,7 +268,9 @@ async function exercise(page, session, [path, , role, name], id) {
     await visibility.focus()
     await checkOutline(visibility)
     await key.fill('0')
-    await audit(page, id + ' invalid table')
+    await audit(page, id + ' invalid table', {
+      controls: popups.settings,
+    })
     await checkOutline(key)
     const invalid = await tree(session)
     assert.equal(property(invalid('alert'), 'live'), 'assertive')
@@ -222,6 +279,8 @@ async function exercise(page, session, [path, , role, name], id) {
       invalid(role, name).description?.value ?? '',
       /Enter a whole number from 1 to 9999/,
     )
+    for (const control of popups.settings)
+      await popups.checkPopup(page, control, scan)
     await key.fill('1')
     assert.equal(await page.getByRole('alert').count(), 0)
   }
@@ -247,7 +306,10 @@ async function exercise(page, session, [path, , role, name], id) {
       await page.getByRole('tab', { name: 'Standings' }).click()
     const label = `Rank 1 Player 1${path === player ? '' : ' (you)'} 1–0–0 3`
     await button(label).press('Enter')
-    await audit(page, id + ' expanded standings')
+    await audit(page, id + ' expanded standings', {
+      tabs: path === player ? publicTabs : [],
+      selected: 1,
+    })
     const expandedLabel = label + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
     await checkOutline(button(expandedLabel))
     const expanded = (await tree(session))('button', expandedLabel)
@@ -261,7 +323,7 @@ async function exercise(page, session, [path, , role, name], id) {
     await page.keyboard.press('Enter')
     await page.getByText('No previous submissions.').waitFor()
     assert.equal(await previous.getAttribute('aria-expanded'), 'true')
-    await audit(page, id + ' previous decklists')
+    await audit(page, id + ' previous decklists', { tabs: deckTabs })
     await button('Cancel').press('Enter')
     assert(await previous.evaluate((el) => el === document.activeElement))
     assert.equal(await previous.getAttribute('aria-expanded'), 'false')
@@ -269,7 +331,7 @@ async function exercise(page, session, [path, , role, name], id) {
     await page.keyboard.press('Enter')
     const paste = page.getByRole('textbox', { name: 'Paste list' })
     await paste.fill('0 Island')
-    await audit(page, id + ' invalid list')
+    await audit(page, id + ' invalid list', { tabs: deckTabs })
     await checkOutline(paste)
     const invalid = (await tree(session))('textbox', 'Paste list')
     assert.equal(property(invalid, 'invalid'), 'true')
@@ -305,7 +367,7 @@ try {
       [1440, 900, 0, 0, 0, 0],
     ]) {
       for (const entry of cases) {
-        const [path, label] = entry
+        const [path, label, , , controls = []] = entry
         const id = [path, colorScheme, size[0]].join(' ')
         try {
           // Print preview uses crypto.randomUUID(), which needs a secure context.
@@ -318,12 +380,21 @@ try {
           )
           await resize(page, size)
           await page.addScriptTag({ path: axePath })
-          await audit(
-            page,
-            id,
-            path.includes('?timer=') ? timerRemaining : remaining,
-          )
+          const tabs =
+            path === player
+              ? publicTabs
+              : path.endsWith('/decklist')
+                ? deckTabs
+                : []
+          await audit(page, id, {
+            controls,
+            tabs,
+            limits: path.includes('?timer=') ? timerRemaining : remaining,
+          })
+          for (const control of controls)
+            await popups.checkPopup(page, control, scan)
           await exercise(page, session, entry, id)
+          if (tabs.length) await exerciseTabs(page, tabs)
         } catch (error) {
           errors.push(id + ' ' + error.stack)
         }
