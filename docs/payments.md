@@ -36,6 +36,40 @@ in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/nati
 opens the web event page for payment. Returning directly to the app after
 Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
 
+## Web Checkout return
+
+The tournament and convention pages read the signed-in player's current
+registration or badge alongside `getMyEntryOrder` or `getMyBadgeOrder`.
+For a confirmed entry the query looks up its seat purchase. Otherwise it
+looks up the latest order for that entry. Reopening a Checkout link can
+therefore show a later outcome. The URL's `session_id` does not select
+the purchase.
+
+- While either query loads, the page waits. An `awaiting_payment` order
+  still needs confirmation. A `paid` order with a confirmed entry shows
+  registration success.
+- A lost capacity race queues a full refund. Cancelling after the refund
+  deadline queues none. Both can show `paid` with a `cancelled` entry and
+  `cancelOutcome: null`. These reads cannot tell the player whether a
+  refund is due or in progress. Players who expected a seat or badge
+  can contact the organizer about their registration or charge.
+- A `partially_refunded` order confirms that some money came back. A repeat
+  cancellation can return just the entry or badge cost. If the organizer
+  then cancels the event, the fee refund can settle first. The order view
+  does not identify which part settled. Only `refunded` confirms the full
+  payment was returned.
+
+**Local verification on 2026-12-18.** At `370a7f0d603ab9793ca98f187674f1d4dfdfe2eb`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,338 tests. The four focused
+backend suites (`paymentsCheckout`, `paymentsRefunds`, `paymentsSweeps` and
+`conventionPayments`) passed 110 tests using in-memory Convex and a mocked
+Stripe gateway. Both event types reproduced the outcomes above through
+the public event lookup and player queries, including fees settling first.
+The [route tests](../apps/web/src/components/payment-route.test.tsx)
+rendered both pages in jsdom with mocked query results. Together with the
+payment return auth tests, 21 web tests passed. This exercise did not use
+a payment provider, a deployment, a browser session or a native device.
+
 ## Organization permissions
 
 Owners and Admins can connect and manage Stripe, open the dashboard,
