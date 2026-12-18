@@ -3243,6 +3243,20 @@ VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 f
 pnpm exec node scripts/field-size/run.mjs 17 128 --bracket-drops --review-standings --serial-drops --serial-registration --metrics
 ```
 
+**After #135.** At `44bb9051`, based on `d38fbf57`, the 84 focused
+tests above and the three field-size cases below passed. The workspace
+check passed all 2,444 tests, including 1,147 backend tests. Both
+17-player review controls passed without retries and removed their
+instances. The bracket rewinds used 113 and 154 queries and the Swiss
+rewind used 171. The full-field measurements remain those at `7805e429`.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'rewinding a reopened bracket|late admission and more'
+VITEST_MAX_WORKERS=2 pnpm check
+pnpm exec node scripts/field-size/run.mjs 17 --bracket-drops --review-standings --metrics --serial-registration --serial-drops
+pnpm exec node scripts/field-size/run.mjs 17 --manual-byes --review-standings --metrics --serial-registration
+```
+
 **Limits.** Both probes used free, open registration and impersonated
 loopback identities. Only the disposable scheduler delayed cleanup by
 30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
