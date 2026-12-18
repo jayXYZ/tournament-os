@@ -1018,6 +1018,21 @@ This run did not repeat the tournament or change earlier events. Native cache
 persistence, physical iOS and Android checks, camera scanning, printer
 output and paper posting remain unverified by this run.
 
+## Expo platform checks, 2026-12-18
+
+Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
+56.1.26 with dummy public settings, dotenv loading off and Sentry uploads
+disabled. Compared with `140d5066`, `expo config --type public --json`
+removed web from the platform list and dropped the web output and favicon
+settings. All other public values matched.
+
+The native platform test passed. An explicit `expo export --platform web`
+exited 1 at the platform check, before Metro or static rendering, and left
+the temporary output directory empty. The native build script exported
+exactly two Hermes bundles, iOS (9,672,246 bytes) and Android (9,858,972
+bytes), confirmed against `metadata.json`. This exercise covered local
+exports only. No native compilation, device run or deployment took place.
+
 ## Native player rehearsal, 2026-12-12
 
 Maestro 2.12.1 ran on an iPhone 17 Pro simulator with iOS 26.5, Clerk
