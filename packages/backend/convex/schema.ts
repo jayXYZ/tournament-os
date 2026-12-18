@@ -13,6 +13,7 @@ import { subject, change } from "./conductValues";
 
 import {
   publicationSettings,
+  venueAddress,
   missedRoundsValidator,
   attendanceDecisionValidator,
   attendanceTotalsValidator,
@@ -94,7 +95,19 @@ const deliveryFields = {
   confirmation: v.optional(confirmation),
 };
 
+const eventVenue = {
+  venueId: v.optional(v.id("venues")),
+  venue: v.optional(venueAddress),
+  cityKey: v.optional(v.string()),
+  timeZone: v.string(),
+};
+
 export default defineSchema({
+  venues: defineTable({
+    organizationId: v.id("organizations"),
+    address: venueAddress,
+    timeZone: v.string(),
+  }).index("by_organizationId", ["organizationId"]),
   notificationSettings: defineTable({
     userId: v.id("users"),
     preferences: push.preferences,
@@ -629,6 +642,7 @@ export default defineSchema({
     // the first entity to carry one. startDate keeps the tournament field
     // name so refund-window and discovery code reads it structurally.
     startDate: v.number(),
+    ...eventVenue,
     endDate: v.number(),
     // Badge capacity. Same required shape as the tournament field so
     // capacity guards generalize structurally; confirmed badges occupy it.
@@ -662,9 +676,32 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_publicCode", ["publicCode"])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_cityKey_and_startDate", [
+      "organizationId",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
     .index("by_visibility_and_lifecycle_and_startDate", [
       "visibility",
       "lifecycle",
+      "startDate",
+    ])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_endDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "endDate",
+    ])
+    .index("by_organizationId_and_cityKey_and_startDate", [
+      "organizationId",
+      "cityKey",
       "startDate",
     ])
     .index("by_visibility_and_lifecycle_and_endDate", [
@@ -799,7 +836,7 @@ export default defineSchema({
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
     startDate: v.number(),
-    timeZone: v.string(),
+    ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     isTestEvent: v.boolean(),
@@ -883,6 +920,18 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_publicCode", ["publicCode"])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_cityKey_and_startDate", [
+      "organizationId",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
     .index("by_visibility_and_lifecycle_and_startDate", [
       "visibility",
       "lifecycle",

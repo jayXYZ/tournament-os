@@ -129,7 +129,7 @@ function DecklistCard({
         title={`Decklist · ${decklistTag(data.registrationId)}`}
         description={
           submissionOpen
-            ? `${description} ${decklistWindow(data.deadline)}`
+            ? `${description} ${decklistWindow(data.deadline, data.timeZone)}`
             : description
         }
       />

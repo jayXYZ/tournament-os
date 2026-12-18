@@ -62,6 +62,7 @@ beforeEach(() => {
   )
   mutate.mockReset()
   query.mockReset()
+  paginate.mockReturnValue({ results: [], status: 'Exhausted' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -312,4 +313,43 @@ test('publication defaults, private lists, collection off and a locked event', (
     'decklist-audience',
   ])
     expect(field(name)?.disabled).toBe(true)
+})
+
+test('choosing a saved venue locks the zone and saves its local start', async () => {
+  paginate.mockReturnValue({
+    results: [
+      {
+        _id: 'hall',
+        timeZone: 'America/Los_Angeles',
+        address: {
+          name: 'Games Hall',
+          street: '1 Pine',
+          city: 'Oakland',
+          region: 'CA',
+          country: 'US',
+          postalCode: '',
+        },
+      },
+    ],
+  })
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  const venue = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    venue.value = 'hall'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.disabled,
+  ).toBe(true)
+  expect(container.textContent).toContain('Games Hall, 1 Pine, Oakland, CA, US')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'hall',
+    timeZone: 'America/Los_Angeles',
+    startDate: Date.UTC(2027, 0, 2, 3),
+  })
 })

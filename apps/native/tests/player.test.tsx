@@ -129,6 +129,16 @@ const access = {
   event: {
     tournament: {
       _id: "event",
+      startDate: Date.parse("2027-03-14T14:30Z"),
+      timeZone: "America/New_York",
+      venue: {
+        name: "Library",
+        street: "1 Elm",
+        city: "Rye",
+        region: "NY",
+        postalCode: "",
+        country: "US",
+      },
       publicCode: "ABC123",
       decklistRequired: true,
       lifecycle: "registration",
@@ -161,6 +171,7 @@ const saved = {
   revision: 0,
   submissionOpen: true,
   deadline: 1000,
+  timeZone: "America/New_York",
 };
 
 function render() {
@@ -1041,4 +1052,22 @@ test("a notification opens only its resolved match, without inheriting a decklis
   openNotice();
   expect(document.body.textContent).toContain("Checking this pairing");
   expect(document.body.textContent).not.toContain(initialDraw);
+});
+
+test.each([
+  ["2027-03-13T15:30Z", "10:30 AM EST"],
+  ["2027-03-14T14:30Z", "10:30 AM EDT"],
+  ["2027-11-07T05:30Z", "1:30 AM EDT"],
+  ["2027-11-07T06:30Z", "1:30 AM EST"],
+])("Deck shows the venue deadline at %s", async (instant, expected) => {
+  mocks.saved.mockReturnValue({ ...saved, deadline: Date.parse(instant) });
+  await tap("Deck");
+  expect(document.body.textContent).toContain(expected + " (America/New_York)");
+});
+
+test("registration shows the venue and local time from a direct tournament link", () => {
+  expect(document.body.textContent).toContain("Library, 1 Elm, Rye, NY, US");
+  expect(document.body.textContent).toContain(
+    "10:30 AM EDT (America/New_York)",
+  );
 });

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { venueInput, venueTimestamp } from './venue-time'
+import { editedTimestamp, venueInput, venueTimestamp } from './venue-time'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 
 const zone = 'America/New_York'
@@ -30,3 +30,14 @@ test.each(['2027-03-14T02:30', '2027-11-07T01:30'])(
     expect(() => venueTimestamp(wall, zone)).toThrow('skipped or repeated')
   },
 )
+
+test('a ticket edit preserves an untouched repeated time including seconds but rejects a new ambiguous time', () => {
+  const second = Date.parse('2027-11-07T06:30:29Z')
+  expect(editedTimestamp('2027-11-07T01:30', zone, second)).toBe(second)
+  expect(() =>
+    editedTimestamp('2027-11-07T01:30', zone, second, 'UTC'),
+  ).toThrow('repeated')
+  expect(() => editedTimestamp('2027-03-14T02:10', zone, second)).toThrow(
+    'skipped',
+  )
+})

@@ -2,6 +2,7 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
+import { venueAddress } from "./validators";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -165,6 +166,7 @@ const profileEvent = v.object({
   tournamentName: v.string(),
   startDate: v.number(),
   timeZone: v.string(),
+  venue: v.optional(venueAddress),
   format: tournamentFormatValidator,
 });
 
@@ -326,6 +328,7 @@ export const getPublicPlayerResults = query({
               tournamentName: tournament.name,
               startDate: tournament.startDate,
               timeZone: tournament.timeZone,
+              venue: tournament.venue,
               format: tournament.format,
             };
             if (!audience.standings) {

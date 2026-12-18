@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ConventionSettingsCard } from './convention-settings-card'
+import { RefundPolicyCard } from './refund-policy-card'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { formatSaleWindow } from '@/components/conventions/convention-display'
+
+const { mutate, error } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock('convex/react', () => ({
+  useMutation: () => mutate,
+  usePaginatedQuery: () => ({ results: [] }),
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
+vi.mock('./convention-visibility-select', () => ({
+  ConventionVisibilitySelect: () => null,
+}))
+
+const convention = {
+  _id: 'con',
+  organizationId: 'org',
+  name: 'Test weekend',
+  playerCapacity: 32,
+  lifecycle: 'setup',
+  timeZone: 'America/New_York',
+  startDate: Date.parse('2027-03-13T15:30:13Z'),
+  endDate: Date.parse('2027-03-14T14:30Z'),
+  refundDeadline: Date.parse('2027-03-12T15:30:23Z'),
+} as Doc<'conventions'>
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.clearAllMocks()
+  container = document.createElement('div')
+  root = createRoot(container)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  vi.unstubAllGlobals()
+})
+function input(id: string) {
+  return container.querySelector<HTMLInputElement>('#' + id)!
+}
+function change(id: string, value: string) {
+  act(() => {
+    const field = input(id)
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+async function submit() {
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+}
+
+test('save a convention and new venue across DST, preserving unedited seconds', async () => {
+  act(() => root.render(<ConventionSettingsCard convention={convention} />))
+  expect(input('convention-settings-start').value).toBe('2027-03-13T10:30')
+  expect(input('convention-settings-end').value).toBe('2027-03-14T10:30')
+  const select = container.querySelector<HTMLSelectElement>(
+    '#convention-settings-venue',
+  )!
+  act(() => {
+    select.value = 'new'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const venue = {
+    name: 'Library',
+    city: 'Rye',
+    street: '1 Elm St',
+    country: 'US',
+    region: 'NY',
+    postalCode: '',
+  }
+  for (const [key, value] of Object.entries(venue))
+    change('convention-settings-venue-' + key, value)
+  change('convention-settings-end', '2027-03-14T02:15')
+  await submit()
+  expect(mutate).not.toHaveBeenCalled()
+  expect(error).toHaveBeenCalledWith(
+    expect.stringContaining('skipped or repeated'),
+  )
+  change('convention-settings-end', '2027-03-14T11:00')
+  await submit()
+  expect(mutate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      venue,
+      timeZone: convention.timeZone,
+      startDate: convention.startDate,
+      endDate: Date.parse('2027-03-14T15:00Z'),
+    }),
+  )
+})
+
+test('ticket windows and refund edits use the convention zone', async () => {
+  const window = formatSaleWindow(
+    convention.startDate,
+    convention.endDate,
+    convention.timeZone,
+  )
+  expect(window).toMatch(/10:30 AM EST.*10:30 AM EDT.*America\/New_York/)
+  act(() => root.render(<RefundPolicyCard convention={convention} />))
+  expect(input('convention-refund-deadline').value).toBe('2027-03-12T10:30')
+  await submit()
+  expect(mutate).toHaveBeenCalledWith({
+    conventionId: 'con',
+    refundDeadline: convention.refundDeadline,
+  })
+  change('convention-refund-deadline', '2027-03-12T09:00')
+  await submit()
+  expect(mutate).toHaveBeenLastCalledWith({
+    conventionId: 'con',
+    refundDeadline: Date.parse('2027-03-12T14:00Z'),
+  })
+})

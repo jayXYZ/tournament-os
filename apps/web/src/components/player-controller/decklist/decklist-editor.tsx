@@ -368,7 +368,7 @@ export function DecklistEditor({
         </Field>
       ) : !staff && submissionOpen ? (
         <p className="text-sm text-muted-foreground">
-          {decklistWindow(data.deadline)}
+          {decklistWindow(data.deadline, data.timeZone)}
         </p>
       ) : null}
       {!submissionOpen ? (

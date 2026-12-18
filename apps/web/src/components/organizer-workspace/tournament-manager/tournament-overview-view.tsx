@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ExternalLink, QrCodeIcon } from 'lucide-react'
@@ -334,7 +335,8 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       className="border-t border-border pt-4"
     >
       <Detail label="Starts">
-        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}
+        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}{' '}
+        {tournament.venue && formatVenue(tournament.venue)}
       </Detail>
       <Detail label="Registered">
         {tournament.confirmedRegistrationCount} of {tournament.playerCapacity}

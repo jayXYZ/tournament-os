@@ -598,6 +598,7 @@ test("payout sweeps and retries reject an owner pair naming both entities", asyn
       )
       .first();
     return await ctx.db.insert("conventions", {
+      timeZone: "UTC",
       name: "Other Owner",
       publicCode: specPublicCode(999_001),
       organizationId,

@@ -13,6 +13,10 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
+  formatConventionDateRange,
+  formatSaleWindow,
+} from '@/components/conventions/convention-display'
+import {
   FeePreviewPanel,
   StripeOnboardingNotice,
   useFeePreview,
@@ -22,7 +26,7 @@ import {
   toDollarsValue,
 } from '@/components/organizer-workspace/paid-event/money'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
-import { toDatetimeLocalValue } from '@/components/tournaments'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -134,6 +138,24 @@ export function TicketTypesCard({
                       }`
                     : ''}
                 </p>
+                <p className="text-sm text-muted-foreground">
+                  Admission ·{' '}
+                  {formatConventionDateRange(
+                    ticketType.admissionStartDate ?? convention.startDate,
+                    ticketType.admissionEndDate ?? convention.endDate,
+                    convention.timeZone,
+                  )}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Sales ·{' '}
+                  {formatSaleWindow(
+                    ticketType.saleStartDate,
+                    ticketType.saleEndDate ??
+                      ticketType.admissionEndDate ??
+                      convention.endDate,
+                    convention.timeZone,
+                  )}
+                </p>
               </div>
               {locked ? null : (
                 <div className="flex items-center gap-2">
@@ -238,22 +260,22 @@ function TicketTypeDialog({
   )
   const [admissionStart, setAdmissionStart] = useState(
     ticketType?.admissionStartDate !== undefined
-      ? toDatetimeLocalValue(ticketType.admissionStartDate)
+      ? venueInput(ticketType.admissionStartDate, convention.timeZone)
       : '',
   )
   const [admissionEnd, setAdmissionEnd] = useState(
     ticketType?.admissionEndDate !== undefined
-      ? toDatetimeLocalValue(ticketType.admissionEndDate)
+      ? venueInput(ticketType.admissionEndDate, convention.timeZone)
       : '',
   )
   const [saleStart, setSaleStart] = useState(
     ticketType?.saleStartDate !== undefined
-      ? toDatetimeLocalValue(ticketType.saleStartDate)
+      ? venueInput(ticketType.saleStartDate, convention.timeZone)
       : '',
   )
   const [saleEnd, setSaleEnd] = useState(
     ticketType?.saleEndDate !== undefined
-      ? toDatetimeLocalValue(ticketType.saleEndDate)
+      ? venueInput(ticketType.saleEndDate, convention.timeZone)
       : '',
   )
   const [includedIds, setIncludedIds] = useState<Set<Id<'tournaments'>>>(
@@ -264,17 +286,6 @@ function TicketTypeDialog({
   const priceLocked = ticketType?.priceLocked ?? false
   const draftCents = parseDollarsToCents(price)
   const preview = useFeePreview(draftCents)
-
-  function parseOptionalDate(value: string, label: string) {
-    if (value === '') {
-      return undefined
-    }
-    const parsed = new Date(value).getTime()
-    if (!Number.isFinite(parsed)) {
-      throw new Error(`Enter a valid ${label}.`)
-    }
-    return parsed
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -287,13 +298,34 @@ function TicketTypeDialog({
         description: description === '' ? undefined : description,
         priceCents: draftCents,
         capacity: capacity === '' ? undefined : Number.parseInt(capacity, 10),
-        admissionStartDate: parseOptionalDate(
-          admissionStart,
-          'admission start',
-        ),
-        admissionEndDate: parseOptionalDate(admissionEnd, 'admission end'),
-        saleStartDate: parseOptionalDate(saleStart, 'sale start'),
-        saleEndDate: parseOptionalDate(saleEnd, 'sale end'),
+        admissionStartDate: admissionStart
+          ? editedTimestamp(
+              admissionStart,
+              convention.timeZone,
+              ticketType?.admissionStartDate,
+            )
+          : undefined,
+        admissionEndDate: admissionEnd
+          ? editedTimestamp(
+              admissionEnd,
+              convention.timeZone,
+              ticketType?.admissionEndDate,
+            )
+          : undefined,
+        saleStartDate: saleStart
+          ? editedTimestamp(
+              saleStart,
+              convention.timeZone,
+              ticketType?.saleStartDate,
+            )
+          : undefined,
+        saleEndDate: saleEnd
+          ? editedTimestamp(
+              saleEnd,
+              convention.timeZone,
+              ticketType?.saleEndDate,
+            )
+          : undefined,
         includedTournamentIds: [...includedIds],
       }
       if (ticketType) {
@@ -382,7 +414,7 @@ function TicketTypeDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ticket-type-admission-start">
-                  Admits from
+                  Admits from ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-admission-start"
@@ -393,7 +425,7 @@ function TicketTypeDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor="ticket-type-admission-end">
-                  Admits until
+                  Admits until ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-admission-end"
@@ -406,7 +438,7 @@ function TicketTypeDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ticket-type-sale-start">
-                  Sale starts
+                  Sale starts ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-sale-start"
@@ -420,7 +452,7 @@ function TicketTypeDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor="ticket-type-sale-end">
-                  Sale ends
+                  Sale ends ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-sale-end"

@@ -1,3 +1,5 @@
+import { formatVenue } from "@paper-pairings/shared";
+import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -174,6 +176,17 @@ function HomeContent() {
               }
             >
               <Text style={styles.cardTitle}>{item.tournament.name}</Text>
+              <Text style={styles.cardOrg}>
+                {formatEventDate(
+                  item.tournament.startDate,
+                  item.tournament.timeZone,
+                )}
+              </Text>
+              {item.tournament.venue && (
+                <Text style={styles.cardOrg}>
+                  {formatVenue(item.tournament.venue)}
+                </Text>
+              )}
               {item.organizationName ? (
                 <Text style={styles.cardOrg}>{item.organizationName}</Text>
               ) : null}

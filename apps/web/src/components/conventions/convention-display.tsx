@@ -1,15 +1,30 @@
-// Conventions share the tournament lifecycle/visibility vocabulary, so their
-// badges come straight from components/tournaments/tournament-display.
+import { formatTournamentDateShort } from '@/components/tournaments/tournament-display'
 
-const dayFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-})
+export function formatConventionDateRange(
+  startDate: number,
+  endDate: number,
+  timeZone: string,
+) {
+  const start = formatTournamentDateShort(startDate, timeZone)
+  const end = formatTournamentDateShort(endDate, timeZone)
+  return (
+    (startDate === endDate ? start : start + ' – ' + end) +
+    ' (' +
+    timeZone +
+    ')'
+  )
+}
 
-// A convention spans a date range; collapse same-day ranges to one date.
-export function formatConventionDateRange(startDate: number, endDate: number) {
-  const start = dayFormatter.format(new Date(startDate))
-  const end = dayFormatter.format(new Date(endDate))
-  return start === end ? start : `${start} – ${end}`
+export function formatSaleWindow(
+  start: number | null | undefined,
+  end: number,
+  timeZone: string,
+) {
+  return start == null
+    ? 'From publication until ' +
+        formatTournamentDateShort(end, timeZone) +
+        ' (' +
+        timeZone +
+        ')'
+    : formatConventionDateRange(start, end, timeZone)
 }

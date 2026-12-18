@@ -146,6 +146,7 @@ test("convention directory and badge roster expose only the fields for each audi
       name: "Winter Gathering",
       publicCode,
       lifecycle: "registration",
+      timeZone: "UTC",
       startDate: START,
       endDate: END,
       playerCapacity: 100,

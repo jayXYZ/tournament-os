@@ -1,3 +1,5 @@
+import { venueChoice } from "../validators";
+import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -52,7 +54,6 @@ import {
   validCapacity,
   validDetailsMarkdown,
   validStartDate,
-  validTimeZone,
 } from "../model/tournaments";
 import {
   publicationSettings,
@@ -210,6 +211,7 @@ export const createTournament = mutation({
     name: v.string(),
     startDate: v.number(),
     timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     decklistRequired: v.optional(v.boolean()),
@@ -223,6 +225,7 @@ export const createTournament = mutation({
       name: args.name,
       startDate: args.startDate,
       timeZone: args.timeZone,
+      venue: args.venue,
       isTestEvent: false,
       playerCapacity: args.playerCapacity,
       format: args.format,
@@ -248,6 +251,7 @@ export const createTournamentWithPhases = mutation({
       name: args.name,
       startDate: args.startDate,
       timeZone: args.timeZone,
+      venue: args.venue,
       playerCapacity: args.playerCapacity,
       format: args.format,
       isTestEvent: args.isTestEvent ?? false,
@@ -265,6 +269,7 @@ export const updateTournamentSetup = mutation({
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
     timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
@@ -287,11 +292,15 @@ export const updateTournamentSetup = mutation({
 
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
+    if (args.venue !== undefined || args.timeZone !== undefined)
+      Object.assign(
+        patch,
+        await venuePatch(ctx, tournament.organizationId, args, tournament),
+      );
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Tournament name");
     }
-    if (args.timeZone !== undefined)
-      patch.timeZone = validTimeZone(args.timeZone);
+
     if (args.startDate !== undefined) {
       // Validated before the unchanged-date comparison below: NaN !== NaN, so
       // an unvalidated non-finite value would always look "changed" and reach
@@ -413,7 +422,7 @@ export const updateTournamentSetup = mutation({
         : tournament.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
       const effectiveStartDate = patch.startDate ?? tournament.startDate;
-      if (!Number.isFinite(effectiveRefundDeadline)) {
+      if (!Number.isFinite(new Date(effectiveRefundDeadline).getTime())) {
         throw userError("Enter a valid refund deadline");
       }
       if (effectiveRefundDeadline > effectiveStartDate) {

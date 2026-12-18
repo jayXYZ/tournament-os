@@ -76,10 +76,15 @@ function SettingsForm({
     playerCapacity: String(tournament.playerCapacity),
     startDateTime: venueInput(tournament.startDate, tournament.timeZone),
     timeZone: tournament.timeZone,
+    venue: tournament.venueId ?? null,
   }
   const basics = { ...saved, ...draft }
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
+      ...(next.venue !== saved.venue && {
+        venue: next.venue,
+        timeZone: next.timeZone,
+      }),
       ...(next.name !== saved.name && { name: next.name }),
       ...(next.playerCapacity !== saved.playerCapacity && {
         playerCapacity: next.playerCapacity,
@@ -116,6 +121,10 @@ function SettingsForm({
       await updateTournamentSetup({
         tournamentId: tournament._id,
         name: draft.name,
+        ...(draft.venue !== undefined && {
+          venue: draft.venue,
+          timeZone: basics.timeZone,
+        }),
         ...(draft.startDateTime !== undefined && {
           startDate: venueTimestamp(draft.startDateTime, basics.timeZone),
           timeZone: basics.timeZone,
@@ -175,6 +184,8 @@ function SettingsForm({
         <form onSubmit={handleSubmit}>
           <FieldGroup>
             <TournamentBasicsFields
+              organizationId={tournament.organizationId}
+              current={tournament.venue}
               disabled={disabled}
               idPrefix="settings"
               value={basics}

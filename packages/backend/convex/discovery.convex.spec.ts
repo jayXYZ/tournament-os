@@ -39,6 +39,7 @@ async function fixture() {
   } as const;
   const convention = {
     ...base,
+    timeZone: "UTC",
     badgeRequiredForChildEvents: false,
     availableTicketWindows: [],
     endDate: 500,
@@ -390,6 +391,7 @@ test("a full page of open conventions fits the transaction budget even with larg
       "Maximal ticket catalog with 12 KiB descriptions",
       async (ctx) => {
         const conventionId = await ctx.db.insert("conventions", {
+          timeZone: "UTC",
           organizationId,
           createdBy: userId,
           visibility: "public",
@@ -582,6 +584,7 @@ test("a full page of public children fits the read budget with maximum-size pare
     await rawSeed(t, "One maximum-size parent per tournament", async (ctx) => {
       const publicCode = specPublicCode(i);
       const conventionId = await ctx.db.insert("conventions", {
+        timeZone: "UTC",
         ...base,
         publicCode,
         endDate: 500,
@@ -682,5 +685,225 @@ test("impossible date ranges and overlong name searches terminate without walkin
     ]) {
       expect(result).toEqual({ page: [], continueCursor: "", isDone: true });
     }
+  }
+});
+
+const hall = {
+  name: "City Hall",
+  street: "4 Elm St",
+  city: "New York",
+  region: "NY",
+  postalCode: "10001",
+  country: "US",
+};
+const eastern = "America/New_York";
+
+test("an organization reuses a venue on independent and convention events without changing history", async () => {
+  const { t, organizationId, organizer } = await fixture();
+  const basics = {
+    name: "Spring Cup",
+    playerCapacity: 12,
+    startDate: Date.parse("2027-03-14T14:30Z"),
+  };
+  const tournaments = api.tournaments.lifecycle;
+  const conventions = api.conventions.lifecycle;
+  const independent = await organizer.mutation(
+    tournaments.createTournamentWithPhases,
+    {
+      ...basics,
+      organizationId,
+      venue: { ...hall, city: " New   York " },
+      timeZone: eastern,
+      format: "modern",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  const directory = { organizationId, paginationOpts };
+  const {
+    page: [saved],
+  } = await organizer.query(api.venues.list, directory);
+  expect(saved?.address).toEqual(hall);
+  const venue = saved!._id;
+  await expect(t.query(api.venues.list, directory)).rejects.toThrow();
+  const conventionId = await organizer.mutation(conventions.createConvention, {
+    ...basics,
+    organizationId,
+    venue,
+    endDate: basics.startDate + 86400000,
+  });
+  const createChild = api.conventions.events.createTournamentForConvention;
+  const childArgs = {
+    ...basics,
+    conventionId,
+    format: "draft",
+    phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+  } as const;
+  const child = await organizer.mutation(createChild, {
+    ...childArgs,
+    phases: [...childArgs.phases],
+  });
+  const away = await organizer.mutation(createChild, {
+    ...childArgs,
+    phases: [...childArgs.phases],
+    venue: null,
+    timeZone: "Asia/Tokyo",
+  });
+  expect((await organizer.query(api.venues.list, directory)).page).toHaveLength(
+    1,
+  );
+  const get = async (tournamentId: typeof child) =>
+    (await organizer.query(tournaments.getTournamentSetup, { tournamentId }))
+      .tournament;
+  expect(await get(away)).toMatchObject({ timeZone: "Asia/Tokyo" });
+  expect((await get(away)).venue).toBeUndefined();
+  await organizer.mutation(conventions.publishConvention, { conventionId });
+  const search = { ...upcoming, city: " NEW  YORK " };
+  const listed = await t.query(conventions.listPublic, search);
+  expect(listed.page[0]).toMatchObject({ venue: hall, timeZone: eastern });
+  expect(listed.page[0]).not.toHaveProperty("venueId");
+  await organizer.mutation(conventions.updateConventionSetup, {
+    conventionId,
+    venue: { ...hall, city: "Chicago", region: "IL" },
+    timeZone: "America/Chicago",
+  });
+  expect((await t.query(conventions.listPublic, search)).page).toEqual([]);
+  for (const tournamentId of [child, independent]) {
+    const event = await get(tournamentId);
+    expect(event).toMatchObject({
+      venueId: venue,
+      timeZone: eastern,
+      venue: hall,
+    });
+    await organizer.mutation(tournaments.publishTournament, { tournamentId });
+    const publicEvent = await t.query(tournaments.getPublicTournament, {
+      publicCode: event.publicCode,
+    });
+    expect(publicEvent?.tournament).toMatchObject({
+      venue: hall,
+      timeZone: eastern,
+    });
+    expect(publicEvent?.tournament).not.toHaveProperty("venueId");
+  }
+  await organizer.mutation(tournaments.updateTournamentSetup, {
+    tournamentId: independent,
+    venue: null,
+  });
+  expect(
+    (await t.query(tournaments.listPublic, search)).page.map((row) => row._id),
+  ).toEqual([child]);
+  expect((await get(independent)).timeZone).toBe(eastern);
+});
+
+test("venue selection checks organization, zone and address before saving", async () => {
+  const { t, organizationId, organizer } = await fixture();
+  const x = api.tournaments.lifecycle;
+  const args = {
+    organizationId,
+    playerCapacity: 8,
+    name: "Cup",
+    format: "modern",
+    startDate: 100,
+    venue: hall,
+    timeZone: eastern,
+  } as const;
+  await expect(
+    organizer.mutation(x.createTournament, {
+      ...args,
+      venue: { ...hall, city: "  " },
+    }),
+  ).rejects.toThrow(/city/);
+  await expect(
+    organizer.mutation(x.createTournament, {
+      ...args,
+      timeZone: "Invalid/Zone",
+    }),
+  ).rejects.toThrow(/IANA/);
+  const tournamentId = await organizer.mutation(x.createTournament, args);
+  const { page } = await organizer.query(api.venues.list, {
+    organizationId,
+    paginationOpts,
+  });
+  expect(page).toHaveLength(1);
+  const other = await organizer.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Other Org" },
+  );
+  await expect(
+    organizer.mutation(x.createTournament, {
+      ...args,
+      organizationId: other.organizationId,
+      venue: page[0]!._id,
+    }),
+  ).rejects.toThrow(/unavailable/);
+  await expect(
+    organizer.mutation(x.updateTournamentSetup, {
+      tournamentId,
+      timeZone: "UTC",
+    }),
+  ).rejects.toThrow(/clear/);
+  await expect(
+    organizer.mutation(x.updateTournamentSetup, {
+      tournamentId,
+      venue: page[0]!._id,
+      timeZone: "UTC",
+    }),
+  ).rejects.toThrow(/selected venue/);
+  await rawSeed(t, "Closed tournament with an immutable venue", (ctx) =>
+    ctx.db.patch(tournamentId, { lifecycle: "completed" }),
+  );
+  await expect(
+    organizer.mutation(x.updateTournamentSetup, { tournamentId, venue: null }),
+  ).rejects.toThrow();
+});
+
+test("city, format and dates combine past empty windows without exposing hidden matches", async () => {
+  const { t, organizer, organizationId, tournament } = await fixture();
+  await rawSeed(t, "Mixed city and format windows", async (ctx) => {
+    for (let i = 0; i < 100; i++) {
+      const city = i === 75 ? "Chicago" : "New York";
+      await ctx.db.insert("tournaments", {
+        ...tournament,
+        name: "Cup " + i,
+        publicCode: specPublicCode(i),
+        startDate: i,
+        cityKey: city.toLowerCase(),
+        venue: { ...hall, city },
+        format: i % 25 === 0 ? "modern" : "draft",
+        visibility: i === 25 ? "unlisted" : "public",
+      });
+    }
+  });
+  const search = {
+    city: " new  YORK ",
+    from: 10,
+    to: 80,
+    formats: ["legacy", "modern"] as ("legacy" | "modern")[],
+  };
+  for (const managed of [false, true]) {
+    let cursor: string | null = null;
+    const names: string[] = [];
+    let pages = 0;
+    do {
+      const options: typeof search & {
+        paginationOpts: { cursor: string | null; numItems: number };
+      } = { ...search, paginationOpts: { cursor, numItems: 8 } };
+      const result: FunctionReturnType<
+        typeof api.tournaments.lifecycle.listForOrganization
+      > = managed
+        ? await organizer.query(api.tournaments.lifecycle.listForOrganization, {
+            ...options,
+            organizationId,
+            lifecycle: "registration",
+          })
+        : await t.query(api.tournaments.lifecycle.listPublic, {
+            ...upcoming,
+            ...options,
+          });
+      names.push(...result.page.map((row) => row.name));
+      cursor = result.isDone ? null : result.continueCursor;
+      pages++;
+    } while (cursor);
+    expect(pages).toBeGreaterThan(3);
+    expect(names).toEqual(managed ? ["Cup 50", "Cup 25"] : ["Cup 50"]);
   }
 });
