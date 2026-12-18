@@ -95,7 +95,6 @@ export function ManageMatchMenu({
   // completes, or its result lands and the extension is removed), the dialog
   // closes for good instead of reopening unasked when that changes back.
   if (
-    (dialog === 'decks' && !canCheckDecks) ||
     (dialog === 'time' && !extensionAvailable) ||
     (dialog === 'status' && !isPublishedLiveRound) ||
     ((dialog === 'forfeit' || dialog === 'no_show') && !canEnterResults)
@@ -246,8 +245,9 @@ export function ManageMatchMenu({
         />
       ) : null}
 
-      {dialog === 'decks' && canCheckDecks && (
+      {dialog === 'decks' && (
         <DeckCheckDialog
+          available={canCheckDecks}
           row={row}
           onClose={closeDialog}
           onCloseAutoFocus={focusTrigger}

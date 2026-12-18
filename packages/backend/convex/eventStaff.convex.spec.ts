@@ -238,6 +238,102 @@ test("private tournament: published live tables only, separate permissions and a
   });
 });
 
+test("visiting grants cannot read either private list or replace a reviewed extension", async () => {
+  const { t, owner, event, visit, start } = await setup();
+  const { decklists } = api.tournaments;
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    decklistRequired: true,
+    format: "modern",
+  });
+  for (const number of [1, 2]) {
+    const companion =
+      number === 1 ? "Keruga, the Macrosage" : "Gyruda, Doom of Depths";
+    await t
+      .withIdentity(playerIdentity(number))
+      .mutation(decklists.submitMyDecklist, {
+        ...event,
+        expectedRevision: 0,
+        maindeck: [{ name: "Island", quantity: 60 }],
+        sideboard: [{ name: companion, quantity: 1 }],
+        companion,
+      });
+  }
+  const judge = await visit("judge", 10);
+  const keeper = await visit("scorekeeper", 11);
+  const coverage = await visit("coverage", 12);
+  const roundId = await start();
+  const [{ match, players }] = await owner.query(rounds.listRoundPairings, {
+    roundId,
+  });
+  const pairing = {
+    matchId: match._id,
+    roundId,
+    tableNumber: match.tableNumber!,
+    registrationIds: players.map((p) => p.playerId),
+  };
+  const view = await owner.query(decklists.getTableDeckCheck, pairing);
+  expect(view?.players.map((p) => p.list?.companion).sort()).toEqual([
+    "Gyruda, Doom of Depths",
+    "Keruga, the Macrosage",
+  ]);
+  const review = {
+    matchId: match._id,
+    expectedRevision: 0,
+    expectedDeckCheck: { ...pairing, revisions: [1, 1] },
+  };
+  // Supply even the private ids and correct revisions to isolate authorization.
+  for (const visitor of [judge, keeper, coverage]) {
+    expect(
+      await visitor.client.query(decklists.getTableDeckCheck, pairing),
+    ).toBeNull();
+    expect(JSON.stringify(await visitor.read())).not.toMatch(
+      /companion|Keruga|Gyruda|Island|registrationId/,
+    );
+    await expect(
+      visitor.client.mutation(timer.setMatchTimeExtension, {
+        ...review,
+        ...time,
+      }),
+    ).rejects.toThrow("Unauthorized");
+  }
+  const grant = await judge.edit();
+  await expect(
+    judge.client.mutation(staff.grantTime, { ...grant, ...time, reason: " " }),
+  ).rejects.toThrow("reason");
+  await judge.client.mutation(staff.grantTime, { ...grant, ...time });
+  expect(JSON.stringify(await judge.read())).not.toContain(time.reason);
+  await expect(
+    owner.mutation(timer.setMatchTimeExtension, { ...review, minutes: 7 }),
+  ).rejects.toThrow("just changed");
+  await expect(
+    judge.client.mutation(timer.clearMatchTimeExtension, {
+      ...review,
+      expectedRevision: 1,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  await owner.mutation(timer.setMatchTimeExtension, {
+    ...review,
+    expectedRevision: 1,
+    minutes: 7,
+  });
+  expect((await judge.read())?.round?.tables[0]).toMatchObject({
+    minutes: 7,
+    edit: null,
+  });
+  await owner.mutation(timer.clearMatchTimeExtension, {
+    ...review,
+    expectedRevision: 2,
+  });
+  await expect(
+    judge.client.mutation(staff.grantTime, { ...grant, ...time }),
+  ).rejects.toThrow("changed");
+  expect((await judge.read())?.round?.tables[0]).toMatchObject({
+    minutes: 0,
+    edit: null,
+  });
+});
+
 test("direct links, sibling isolation and revocation during play, including a regrant", async () => {
   const { t, owner, event, sibling, visit, start } = await setup();
   const judge = await visit("judge", 10);

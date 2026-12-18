@@ -367,3 +367,18 @@ test('an expired catalog defers a negative ability check and a paper exception n
   expect(content()).toContain('Verify the Companion ability')
   expect(content()).not.toContain('lacks the Companion ability')
 })
+
+test('a result retires the open check with an explanation and removes its time form', async () => {
+  await menu()
+  await click('Check decklists')
+  await click('Add time extension')
+  const completed = row()
+  completed.match.matchStatus = 'completed'
+  await render(completed)
+  expect(content()).toContain('no longer available')
+  expect(content()).not.toMatch(/Forest|Island|extension/)
+  expect(document.querySelector('form')).toBeNull()
+  await render()
+  expect(db.query).toHaveBeenLastCalledWith(expect.anything(), 'skip')
+  expect(content()).toContain('no longer available')
+})

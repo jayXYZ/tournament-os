@@ -27,10 +27,12 @@ type Pairing = Omit<FunctionArgs<typeof query>, 'observation'>
 type Review = NonNullable<FunctionReturnType<typeof query>>
 
 export function DeckCheckDialog({
+  available,
   row,
   onClose,
   onCloseAutoFocus,
 }: {
+  available: boolean
   row: PairingRow
   onClose: () => void
   onCloseAutoFocus: (event: Event) => void
@@ -45,7 +47,10 @@ export function DeckCheckDialog({
     tableNumber: row.match.tableNumber!,
     registrationIds: row.players.map((p) => p.playerId),
   }))
+  const [ended, setEnded] = useState(false)
   const samePairing =
+    available &&
+    !ended &&
     row.match._id === pairing.matchId &&
     row.match.tournamentRoundId === pairing.roundId &&
     row.match.tableNumber === pairing.tableNumber &&
@@ -59,6 +64,9 @@ export function DeckCheckDialog({
     query,
     samePairing && connected ? { ...pairing, observation } : 'skip',
   )
+
+  // Explain a result or loss of access without reopening on a later update.
+  if (!ended && (!samePairing || data === null)) setEnded(true)
 
   return (
     <Dialog

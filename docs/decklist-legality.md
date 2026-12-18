@@ -33,8 +33,12 @@ verdict still describes the list when it was accepted.
 An active Owner, Admin or Staff member can open **Pairings** in the event
 workspace. Find the table or a player's name in the live published round.
 Open the table menu and choose **Check decklists**. Only unfinished matches
-with two players have this action. Private checks require active organization
-membership. Keep this screen facing staff.
+with two players have this action. Keep this screen facing staff.
+
+A [visiting judge](event-staff.md#permissions) needs active organization
+membership to inspect private lists. The event assignment alone allows
+the first time grant with a reason. Ask an organization member to handle
+the check and any later change to the extension.
 
 The check and time form use the names on the pairing, even after a profile
 rename. Match the short registration tag to the entry in **Registrations**

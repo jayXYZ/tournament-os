@@ -202,6 +202,7 @@ test("unreleased pairings, byes, a different seat or table, and finished matches
     await owner.query(check, { ...pairing, matchId: bye.match._id }),
   ).toBeNull();
   for (const changed of [
+    { registrationIds: [...registrationIds].reverse() },
     { registrationIds: [registrationIds[0], bye.players[0].playerId] },
     { tableNumber: pairing.tableNumber + 1 },
   ]) {
@@ -302,4 +303,93 @@ test("after a fixed table swap only the published occupants receive the grant", 
   expect(
     published.filter((r) => r.match.timeExtension).map((r) => r.match._id),
   ).toEqual([current.matchId]);
+});
+
+test("an active membership cannot keep private checks open during cleanup or archive", async () => {
+  const { t, owner, tournamentId, pairing, grant } = await fixture();
+  const {
+    tournament: { organizationId },
+  } = await owner.query(lifecycle.getTournamentSetup, { tournamentId });
+  await rawSeed(t, "Pause deletion before its scheduled cleanup", (ctx) =>
+    ctx.db.patch(tournamentId, { pendingCleanup: "delete" }),
+  );
+  expect(await owner.query(check, pairing)).toBeNull();
+  await expect(
+    owner.mutation(timer.setMatchTimeExtension, grant),
+  ).rejects.toThrow("deletion");
+  await rawSeed(
+    t,
+    "Model archive with an active event and surviving membership",
+    async (ctx) => {
+      await ctx.db.patch(tournamentId, { pendingCleanup: undefined });
+      await ctx.db.patch(organizationId, { status: "archived" });
+    },
+  );
+  expect(await owner.query(check, pairing)).toBeNull();
+  await expect(
+    owner.mutation(timer.setMatchTimeExtension, grant),
+  ).rejects.toThrow("Organization not found");
+});
+
+test("a mismatched list reference fails closed as a data error", async () => {
+  const { t, owner, registrationIds, pairing } = await fixture();
+  await rawSeed(
+    t,
+    "Break the atomic decklist stamp to exercise the invariant",
+    (ctx) => ctx.db.patch(registrationIds[0], { decklistId: undefined }),
+  );
+  await expect(owner.query(check, pairing)).rejects.toThrow(
+    "no longer matches",
+  );
+});
+
+test("re-pairing a guest before publication keeps the exception on the replacement only", async () => {
+  const t = createConvexTest();
+  const owner = t.withIdentity(organizerIdentity);
+  const {
+    tournamentId,
+    registrationIds: [player],
+  } = await seedTournamentWithPlayers(t, {
+    name: "Guest review",
+    playerCount: 1,
+    autoPublishPairings: false,
+  });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId,
+    decklistRequired: true,
+  });
+  const guest = await owner.mutation(api.tournaments.registrations.addGuest, {
+    tournamentId,
+    displayName: "Guest",
+  });
+  await owner.mutation(decklists.setDecklistException, {
+    registrationId: guest,
+    expectedRevision: 0,
+    exception: "guest",
+  });
+  const roundId = await owner.mutation(rounds.startTournament, {
+    tournamentId,
+  });
+  const [first] = await owner.query(rounds.listRoundPairings, { roundId });
+  await owner.mutation(rounds.breakPairing, { matchId: first.match._id });
+  const matchId = await owner.mutation(rounds.pairPlayers, {
+    roundId,
+    playerOneRegistrationId: guest,
+    playerTwoRegistrationId: player,
+  });
+  await owner.mutation(rounds.publishPairings, { roundId });
+  const [published] = await owner.query(rounds.listRoundPairings, { roundId });
+  const pairing = {
+    matchId,
+    roundId,
+    tableNumber: published.match.tableNumber!,
+    registrationIds: published.players.map((p) => p.playerId),
+  };
+  expect(
+    await owner.query(check, { ...pairing, matchId: first.match._id }),
+  ).toBeNull();
+  const review = await owner.query(check, pairing);
+  expect(review?.players.find((p) => p.registrationId === guest)).toMatchObject(
+    { list: null, exception: "guest" },
+  );
 });

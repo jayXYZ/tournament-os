@@ -130,7 +130,7 @@ export async function getDeckCheck(
           list?._id !== entry.decklistId ||
           (list && list.tournamentId !== tournament._id)
         ) {
-          throw userError(
+          throw new Error(
             "The submitted list no longer matches this registration.",
           );
         }
