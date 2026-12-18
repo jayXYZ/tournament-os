@@ -371,7 +371,7 @@ test("cancelling a paid badge refunds in full, and only the badge cost on a repe
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     }),
-  ).rejects.toThrow("let payments settle");
+  ).rejects.toThrow("badge history");
   await owner.mutation(api.conventions.lifecycle.cancelConvention, {
     conventionId,
   });
@@ -379,7 +379,7 @@ test("cancelling a paid badge refunds in full, and only the badge cost on a repe
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     }),
-  ).rejects.toThrow("let payments settle");
+  ).rejects.toThrow("badge history");
   await drainScheduler(t);
   await expect(
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
@@ -1099,7 +1099,7 @@ test("direct deletion of a live convention preserves a failed stray refund until
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     });
-  await expect(remove()).rejects.toThrow("let payments settle");
+  await expect(remove()).rejects.toThrow("badge history");
   await owner.mutation(api.conventions.lifecycle.cancelConvention, {
     conventionId,
   });

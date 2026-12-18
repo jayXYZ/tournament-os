@@ -535,7 +535,9 @@ test("a saturated invitation queue cannot consume pairing slots", async () => {
       .unique(),
   );
   expect(push?.state).toBe("leased");
-  await t.action(jobs.dispatch, { id: push!._id, attempt: 1 });
+  await t.action(jobs.dispatchPush, {
+    leases: [{ id: push!._id, attempt: 1 }],
+  });
   expect(await t.run((ctx) => ctx.db.get(push!._id))).toMatchObject({
     state: "accepted",
   });

@@ -430,14 +430,14 @@ export const deleteConvention = mutation({
       ctx,
       args.conventionId,
     );
-    await requireEventPaymentsSettled(ctx, {
-      kind: "convention",
-      event: convention,
-    });
     if (await retainConventionHistory(ctx, convention))
       throw userError(
         "Conventions with badge history cannot be deleted. The roster and journal are retained.",
       );
+    await requireEventPaymentsSettled(ctx, {
+      kind: "convention",
+      event: convention,
+    });
     await ctx.db.patch(args.conventionId, {
       // A completed event is already closed. Keep that fact through every
       // batch so late refunds cannot turn retained fees into cancellation debt.
@@ -467,8 +467,7 @@ export const continueDeleteConvention = internalMutation({
     if (!convention || (await retainConventionHistory(ctx, convention))) {
       return null;
     }
-    // A webhook can create new work between deletion batches. Leave the
-    // remaining records for recovery and let the organizer retry afterward.
+    // Leave the remaining records for recovery if a webhook adds a hold.
     if (await eventPaymentHold(ctx, args.conventionId)) {
       return null;
     }

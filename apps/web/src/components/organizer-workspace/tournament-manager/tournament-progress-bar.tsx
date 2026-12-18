@@ -19,7 +19,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { AwaitingLink } from './attendance'
-import { describeCurrentRound, describeNextStep } from './next-step'
+import { describeNextStep } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -27,6 +27,7 @@ import {
   activeRoundStepPresentation,
   advanceAction,
   betweenRoundTarget,
+  describeAdvanceTarget,
   phaseSlots,
 } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
@@ -309,15 +310,7 @@ function AdvanceStepButton({
     completeTournament: Trophy,
   } satisfies Record<AdvanceStep['kind'], typeof Globe>
   const verb = action.label.replace(/^Hold to /, '')
-  const context =
-    step.kind === 'generateNextRound'
-      ? `Round ${(board.phases.flatMap((p) => p.rounds).at(-1)?.roundNumber ?? 0) + 1}`
-      : step.kind === 'startPlayerMeeting'
-        ? `Phase ${board.phases.find((p) => p.phase._id === step.phaseId)?.phase.phaseOrder ?? 1}`
-        : step.kind === 'publishTournament' ||
-            step.kind === 'completeTournament'
-          ? null
-          : describeCurrentRound(board)
+  const context = describeAdvanceTarget(board, step)
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 

@@ -692,6 +692,7 @@ export async function handoff(
   ctx: MutationCtx,
   id: Delivery["_id"],
   attempt: number,
+  { wake = true } = {},
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -715,9 +716,10 @@ export async function handoff(
       outcome: "suppressed",
       finishedAt: Date.now(),
     });
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {
-      channel: d.channel,
-    });
+    if (wake)
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: d.channel,
+      });
     return null;
   }
   const sending = {
@@ -848,14 +850,14 @@ export async function finish(
       attempt,
       poll: 0,
     });
+  if (!wake) return dueAt;
   if (dueAt !== undefined)
     await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {
       channel: d.channel,
     });
-  if (wake)
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {
-      channel: d.channel,
-    });
+  await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+    channel: d.channel,
+  });
 }
 
 // A receipt proves acceptance, even when final delivery failed. Confirmation

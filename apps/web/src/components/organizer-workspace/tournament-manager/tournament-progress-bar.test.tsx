@@ -109,7 +109,7 @@ test('one-shot activation reviews the current target, restores focus and rejects
   document.body.append(host)
   const root = createRoot(host)
   const tournamentId = 'event' as Id<'tournaments'>
-  const render = (advanceTarget: string) => {
+  const render = (advanceTarget: string, ready = true) => {
     state.board = {
       tournament: {
         _id: tournamentId,
@@ -120,7 +120,7 @@ test('one-shot activation reviews the current target, restores focus and rejects
       phases: [],
       nextStep: {
         kind: 'publishPairings',
-        ready: true,
+        ready,
         reason: null,
         roundId: 'r1',
       },
@@ -149,6 +149,14 @@ test('one-shot activation reviews the current target, restores focus and rejects
     act(() => cancel.click())
     await settle()
     expect(document.activeElement).toBe(trigger)
+
+    act(() => trigger.click())
+    render('original', false)
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[role="status"]'))
+    expect(document.activeElement?.textContent).toContain('The board changed')
+    render('original')
 
     act(() => trigger.click())
     render('changed')

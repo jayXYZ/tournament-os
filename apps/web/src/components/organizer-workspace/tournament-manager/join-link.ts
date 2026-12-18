@@ -10,7 +10,7 @@ export function joinPath(code: string) {
 }
 
 export const missingJoinOrigin =
-  'Set VITE_WEB_APP_ORIGIN to the public HTTPS site before sharing or printing links.'
+  'Sharing and printing are unavailable. Ask the site administrator to configure the public join address.'
 
 // A preview host can disappear while a poster is still on the wall.
 export function joinUrl(code: string) {

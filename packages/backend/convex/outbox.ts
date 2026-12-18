@@ -124,11 +124,15 @@ export const beginPush = internalMutation({
   handler: async (ctx, { leases }) => {
     const ready = [];
     for (const { id, attempt } of leases) {
-      const next = await delivery.handoff(ctx, id, attempt);
+      const next = await delivery.handoff(ctx, id, attempt, { wake: false });
       if (!next) continue;
       if ("to" in next) throw new Error("Expected a push lease");
       ready.push({ ...next, attempt });
     }
+    if (ready.length < leases.length)
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: "push",
+      });
     return ready;
   },
 });
@@ -137,8 +141,15 @@ export const finishPush = internalMutation({
   args: { results: v.array(v.object(finishArgs)) },
   returns: v.null(),
   handler: async (ctx, { results }) => {
-    for (const result of results)
-      await delivery.finish(ctx, result, { wake: false });
+    // A batch-wide refusal shares one retry time. Distinct Retry-After
+    // values still need their own wake so no recipient waits for a sweep.
+    const retries = new Set<number>();
+    for (const result of results) {
+      const due = await delivery.finish(ctx, result, { wake: false });
+      if (due !== undefined) retries.add(due);
+    }
+    for (const due of retries)
+      await ctx.scheduler.runAt(due, internal.outbox.pump, { channel: "push" });
     await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "push" });
   },
 });

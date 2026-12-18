@@ -266,6 +266,38 @@ test("concurrent pumps respect the push limit and refill released slots", async 
   ).toHaveLength(count);
 });
 
+test("a batch wakes once for suppressions and once per distinct retry time", async () => {
+  const { t, start, claim, configure, deliveries, registrationIds } =
+    await fixture(6);
+  for (let i = 0; i < 6; i++)
+    await configure(i, "temporary", i < 4 ? 10000 : 30000);
+  await start();
+  await claim();
+  for (const registrationId of registrationIds.slice(0, 2))
+    await t.mutation(jobs.configureCapture, {
+      registrationId,
+      enabled: false,
+      response: "accepted",
+    });
+  const pumps = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query("_scheduled_functions").take(30))
+        .filter((job) => job.name.endsWith("pump"))
+        .map((job) => job.scheduledTime),
+    );
+  const before = await pumps();
+  const leases = (await deliveries()).map((d) => ({
+    id: d._id,
+    attempt: d.attempt,
+  }));
+  await t.action(jobs.dispatchPush, { leases });
+  const now = Date.now();
+  // One immediate wake for the two suppressions, one for the four finishes.
+  expect((await pumps()).sort((a, b) => a - b)).toEqual(
+    [...before, now, now + 10000, now + 30000, now].sort((a, b) => a - b),
+  );
+});
+
 test("a rewound round cannot send its retry to the replacement table", async () => {
   const {
     t,

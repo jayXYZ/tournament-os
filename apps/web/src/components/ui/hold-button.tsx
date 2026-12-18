@@ -74,6 +74,8 @@ function HoldButton({
   onConfirm: () => Promise<unknown> | unknown
 }) {
   const buttonRef = React.useRef<HTMLButtonElement>(null)
+  const statusRef = React.useRef<HTMLSpanElement>(null)
+  const [reviewInterrupted, setReviewInterrupted] = React.useState(false)
   const [review, setReview] = React.useState<string | null>(null)
   const suppressPointerClick = React.useRef(false)
   const progressRef = React.useRef(0)
@@ -139,6 +141,7 @@ function HoldButton({
     if (disabled) return
     const current = phaseRef.current
     if (current === 'pending' || current === 'success') return
+    setReviewInterrupted(false)
     // A new press must start from zero: pressing during a rewind (early
     // release or the post-success retract) must not resume from the residual
     // fill, or the action could fire after a near-zero hold. Only an already
@@ -171,6 +174,7 @@ function HoldButton({
     heldRef.current = false
     setProgress(0)
     setPhase('idle')
+    setReviewInterrupted(false)
     setReview(holdTarget)
   }
 
@@ -215,7 +219,13 @@ function HoldButton({
   }, [])
 
   React.useLayoutEffect(() => {
-    setReview(null)
+    if (review !== null && (disabled || review !== holdTarget)) {
+      setReviewInterrupted(true)
+      setReview(null)
+    }
+  }, [disabled, holdTarget, review])
+
+  React.useLayoutEffect(() => {
     if (phaseRef.current !== 'holding') return
     heldRef.current = false
     stopLoop()
@@ -224,10 +234,7 @@ function HoldButton({
   }, [holdTarget])
 
   React.useLayoutEffect(() => {
-    if (disabled) {
-      release()
-      setReview(null)
-    }
+    if (disabled) release()
   }, [disabled])
 
   const busy = phase === 'pending' || phase === 'success'
@@ -307,10 +314,19 @@ function HoldButton({
             )}
           </span>
         </span>
-        <span role="status" className="sr-only">
-          {phase === 'success' ? confirmedLabel : null}
-        </span>
       </button>
+      <span
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="sr-only focus:not-sr-only focus:text-sm"
+      >
+        {reviewInterrupted
+          ? 'The board changed. Review the current action before continuing.'
+          : phase === 'success'
+            ? confirmedLabel
+            : null}
+      </span>
       <AlertDialog
         open={review === holdTarget && !disabled && !busy}
         onOpenChange={(open) => {
@@ -320,7 +336,9 @@ function HoldButton({
         <AlertDialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            buttonRef.current?.focus()
+            const button = buttonRef.current
+            if (button?.disabled) statusRef.current?.focus()
+            else button?.focus()
           }}
         >
           <AlertDialogHeader>

@@ -1,4 +1,5 @@
-import { describeNextStep } from './next-step'
+import { phaseLabel } from './phase-label'
+import { describeCurrentRound, describeNextStep } from './next-step'
 import { inProgressRound } from './pairings-board'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
@@ -175,6 +176,32 @@ export function betweenRoundTarget(
   }
 
   return null
+}
+
+// Use the same phase and slot as the timeline. Round numbers restart in
+// each phase on the board, even though stored round numbers are global.
+export function describeAdvanceTarget(board: PairingsBoard, step: AdvanceStep) {
+  if (step.kind === 'publishTournament' || step.kind === 'completeTournament')
+    return null
+  if (step.kind !== 'generateNextRound' && step.kind !== 'startPlayerMeeting')
+    return describeCurrentRound(board)
+
+  const target =
+    step.kind === 'startPlayerMeeting' ? step : betweenRoundTarget(board)
+  if (!target) return null
+  const index = board.phases.findIndex(
+    ({ phase }) => phase._id === target.phaseId,
+  )
+  if (index < 0) return null
+  const name = phaseLabel(
+    board.phases[index].phase,
+    board.phases[index - 1]?.phase,
+  )
+  if (!('slotIndex' in target)) return name
+  const number = target.slotIndex + 1
+  return board.phases.length === 1
+    ? `Round ${number}`
+    : `${name}, round ${number}`
 }
 
 // What the advance control shows for the board's next step. A finished or

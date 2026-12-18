@@ -53,6 +53,8 @@ increase text size and use VoiceOver or TalkBack.
 - [ ] Deny camera access, enter a code by hand, then grant access.
       After a permanent refusal, enable access in Settings and return to
       the scanner without relaunching the app.
+- [ ] Verify `VITE_WEB_APP_ORIGIN` points to the stable HTTPS site for this
+      database in the preview and release builds.
 - [ ] Print a Join QR from a preview. Check the canonical HTTPS URL and
       scan it on iOS and Android after the preview expires. Keep it in frame and verify only one screen opens.
       Go back, move the code out of frame and scan again. Check haptics,

@@ -142,7 +142,7 @@ test('an open QR dialog stays open and switches codes when the event goes privat
 test('an invalid canonical origin leaves no printable or copyable preview URL', () => {
   vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/preview')
   render('public')
-  expect(container.textContent).toContain('VITE_WEB_APP_ORIGIN')
+  expect(container.textContent).toContain('configure the public join address')
   expect(container.querySelector('input')).toBeNull()
   expect(container.textContent).not.toContain('Show QR code')
 })
