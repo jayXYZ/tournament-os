@@ -64,7 +64,7 @@ export function UserPublicTournamentCard({
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
-            {'standingsPending' in result && result.standingsPending && (
+            {'standingsPending' in result && (
               <span className="text-sm text-muted-foreground">
                 No standings released for this player yet.
               </span>
