@@ -524,7 +524,7 @@ async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
       startedAt: now,
     });
     const lease = { id: d._id, attempt };
-    if (channel === "push") pushes.push(lease);
+    if (d.channel === "push" && !d.retryIndividually) pushes.push(lease);
     else await ctx.scheduler.runAfter(0, internal.outbox.dispatch, lease);
   }
   for (let i = 0; i < pushes.length; i += pushBatchSize) {
@@ -782,6 +782,7 @@ export async function finish(
     retryAfterMs?: number;
     providerRef?: string;
     invalid?: boolean;
+    retryIndividually?: boolean;
   },
   { wake = true } = {},
 ) {
@@ -833,6 +834,9 @@ export async function finish(
   await ctx.db.patch(id, {
     state,
     dueAt,
+    ...(d.channel === "push" && result.retryIndividually
+      ? { retryIndividually: true }
+      : {}),
     retryNotBefore:
       response === "temporary" && retryFloorMs !== undefined
         ? now + retryFloorMs

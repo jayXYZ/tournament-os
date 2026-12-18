@@ -166,6 +166,13 @@ function SettingsForm({
               value={basics}
               onChange={setBasics}
             />
+            {basics.timeZone !== tournament.timeZone && (
+              <FieldDescription role="status">
+                The start stays at the time shown in the new zone. Saved
+                decklist and refund deadlines keep their original instants
+                unless you edit them.
+              </FieldDescription>
+            )}
 
             <Field>
               <FieldLabel htmlFor="settings-format">Format</FieldLabel>

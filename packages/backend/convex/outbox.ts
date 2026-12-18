@@ -84,6 +84,7 @@ export const begin = internalMutation({
 });
 const finishArgs = {
   ...lease,
+  retryIndividually: v.optional(v.boolean()),
   providerRef: v.optional(v.string()),
   invalid: v.optional(v.boolean()),
   response: outcome,

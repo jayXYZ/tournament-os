@@ -8,6 +8,7 @@ type Result = {
   providerRef?: string;
   invalid?: boolean;
   retryAfterMs?: number;
+  retryIndividually?: boolean;
 };
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object"
@@ -79,6 +80,10 @@ export async function sendBatch(
         retryAfterMs: Number.isFinite(delay) ? Math.max(0, delay) : 60000,
       });
     }
+    // Expo can reject the entire request for a mix of projects or an
+    // oversized payload. Isolate recipients on the normal bounded retry.
+    if (messages.length > 1 && (status === 400 || status === 413))
+      return all({ response: "temporary", retryIndividually: true });
     if ([400, 401, 403, 413].includes(status))
       return all({ response: "permanent" });
     // Expo tickets are positional. Never associate a partial response with

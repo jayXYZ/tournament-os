@@ -472,6 +472,35 @@ test("Expo tickets, ambiguous responses, provider delays and permanent token fai
   expect(await sendOnce()).toEqual({ response: "uncertain" });
 });
 
+test.each([400, 413])(
+  "an Expo batch rejection (%i) retries separately and stops at a single rejection",
+  async (status) => {
+    vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+    vi.stubEnv("PUSH_ENVIRONMENT", "development");
+    const { opponent, optIn, start, deliveries, drain } = await fixture();
+    await optIn();
+    await opponent.mutation(push.save, { settings });
+    await opponent.mutation(push.register, { ...second, subject: "player-2" });
+    const sends: string[][] = [];
+    network.mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/getReceipts"))
+        return Response.json({ data: { first: { status: "ok" } } });
+      const requests: { to: string }[] = JSON.parse(String(init?.body));
+      sends.push(requests.map((request) => request.to));
+      if (requests.length > 1 || requests[0].to === second.token)
+        return new Response(null, { status });
+      return Response.json({ data: [{ status: "ok", id: "first" }] });
+    });
+    await start();
+    await drain();
+    expect(sends[0].sort()).toEqual([device.token, second.token]);
+    expect(sends.slice(1).sort()).toEqual([[device.token], [second.token]]);
+    const rows = await deliveries();
+    expect(rows.map((d) => d.handoffs)).toEqual([2, 2]);
+    expect(rows.map((d) => d.state).sort()).toEqual(["accepted", "failed"]);
+  },
+);
+
 test("a batch maps each ticket to its device and parks incomplete responses", async () => {
   vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
   vi.stubEnv("PUSH_ENVIRONMENT", "development");

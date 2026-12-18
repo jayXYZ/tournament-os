@@ -63,7 +63,9 @@ The queue reserves 64 recipient leases for push and four for email across all
 tournaments. Each channel claims due work in order and wakes its own
 workers. Up to 16 push recipients share an Expo request. Each keeps
 its own eligibility check, retry history and receipt. If the ticket count
-differs from the number sent, the whole request is uncertain. The recovery
+differs from the number sent, the whole request is uncertain. If Expo
+rejects a batch with HTTP 400 or 413, the usual bounded retry checks
+eligibility again and sends each recipient separately. The recovery
 sweep checks both channels. A slow invitation cannot take a
 push lease. Both channels still use the same deployment and scheduler.
 

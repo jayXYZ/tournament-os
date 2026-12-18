@@ -176,6 +176,7 @@ export default defineSchema({
         renderedNotice: v.optional(push.notice),
         schedule: v.optional(v.string()),
         simulated: v.boolean(),
+        retryIndividually: v.optional(v.boolean()),
         registrationId: v.id("tournamentRegistrations"),
         roundId: v.id("tournamentRounds"),
         matchId: v.optional(v.id("tournamentMatches")),

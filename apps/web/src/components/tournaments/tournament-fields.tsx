@@ -19,7 +19,7 @@ export type TournamentBasicsValue = {
   timeZone: string
 }
 
-const venueZones = ['UTC', ...Intl.supportedValuesOf('timeZone')]
+const venueZones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])]
 
 export function TournamentBasicsFields({
   className,
