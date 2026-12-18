@@ -7,6 +7,7 @@ import { PrintedRounds } from './printed-rounds'
 import { RoundPrintDialog } from './round-print-dialog'
 import type { RoundPrint } from './round-sheet'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
@@ -110,7 +111,7 @@ beforeEach(async () => {
   await render()
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   vi.useRealTimers()
   vi.unstubAllGlobals()

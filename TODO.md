@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `11bfe1ce`. Local
-`pnpm check` passed all 2,326 tests at `768d0194` on 2026-12-18. Keep
+The dev branch includes the following work through `87cf31a0`. Local
+`pnpm check` passed all 2,405 tests at `87cf31a0` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -95,6 +95,58 @@ until they pass on the intended build and equipment.
   100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
   covered invalid rows, duplicate replay and stale confirmations. Test an
   organizer's own file before the handoff.
+- [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
+  (#117). Paced local runs reached 2,048 players, including a regenerated
+  Top 8 and bracket recompletion. Hosted capacity and full-field rewind
+  after a disqualification or late entry remain unverified. Reset and
+  reseed older pre-production databases for seat round IDs and
+  registration version counters before deploying.
+- [F28 private deck reuse](docs/delivery-status.md#f28-with-companion-and-opponent-access-2026-12-18)
+  (#118). Web and native players can copy an earlier list into a private
+  draft. Submission checks the destination event's rules. Verify with
+  signed-in players on the intended devices.
+- [Checkout return messages](docs/payments.md#web-checkout-return) (#119).
+  Tournament and badge pages avoid promising a refund when the order and
+  registration cannot establish one. A partial refund does not identify
+  which fees or entry costs were returned.
+- [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
+  (#120). Three installs and six relaunches reached the scanner with
+  simulated sign-out and no live backend. The intermittent crash remains
+  open. Check the normal startup path on release hardware.
+- [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
+  (#121). Escape returned focus after closing the organizer sidebar or
+  player report dialog in 24 Chromium and WebKit cases. Verify on devices.
+- [Guest claims and private joins](docs/delivery-status.md#guest-claim-and-private-join-checks-2026-12-17)
+  (#122). Register and checkout reuse a seat claimed at sign-in. Web and
+  native check private invitations separately from organizer access.
+  Reseed earlier claims before testing. Verify both Clerk token paths.
+- [Web dialog test cleanup](docs/delivery-status.md#web-dialog-cleanup-local-checks-2026-12-18)
+  (#123). Dialog tests wait for focus restoration before closing the test
+  page. The initial venue checks caught a pending focus event in six runs.
+  All six passed after the fix.
+- [Milestone 2 rehearsal](docs/delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
+  (#124). On the build through #116, removing Staff access cleared the
+  private view and pending confirmation. All 40 ranked rows matched the
+  independent calculation. The first live table swap timed out.
+- [Private registration and scanner navigation](docs/delivery-status.md#private-registration-and-scanner-on-ios-2026-12-18)
+  (#125). Three flows passed together on an iOS simulator, including both
+  private seat checks. The cause of the intermittent sign-in failure
+  remains unknown. Repeat the full suite on both platforms.
+- [Standings names after rewind](docs/delivery-status.md#standings-names-and-match-player-reads-local-checks-2026-12-18)
+  (#126). Restored standings use current registration names. Pairings keep
+  the original names. Replace printed copies after a rename.
+- [Reduced motion on the web](docs/delivery-status.md#local-web-motion-checks-2026-12-18)
+  (#127). Chromium and WebKit covered switching preferences as dialogs
+  close, focus return and hover movement. Verify gestures and spoken
+  announcements on physical devices.
+- [Processing fee checks](docs/payments.md#processing-fee-checks) (#128).
+  Owners and Admins can compare a charge's processing fee with the original
+  estimate without changing prices, refunds or payouts. Rehearse with a
+  named Stripe sandbox before relying on provider results.
+- [Standings keyboard navigation](docs/delivery-status.md#standings-focus-during-a-live-cut-2026-12-18)
+  (#129). At `87cf31a0`, Chromium passed eight cases across player and
+  public views, both themes and fields of 17 and 2,048. Check spoken
+  labels and navigation with a screen reader on the intended equipment.
 
 ## Next priorities
 
@@ -1007,9 +1059,10 @@ Keep event discovery separate from what visitors can see on the event page.
         concession information. Organizers can see held pairings (#59, M1).
   - [x] Project schedule, detail, child-event and personal reads explicitly.
         Keep private ranking inputs out of public results (#59, #61).
-- [ ] Check email-shaped names in registered standings separately from
-      public redaction. Check rename behavior after rewind and measure
-      match-player read costs at capacity.
+- [x] Check email-shaped names in registered standings separately from
+      public redaction. [Local checks at 2,048 players](docs/delivery-status.md#standings-names-and-match-player-reads-local-checks-2026-12-18)
+      measured match-player reads and verified one rename through rewind
+      (#126). Hosted capacity and simultaneous renames remain unverified.
 - [x] Page schedule, organizer history and player entries beyond previous
       caps. Distinguish upcoming events from open registration, including
       convention door sales (#62, M4).
