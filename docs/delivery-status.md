@@ -465,6 +465,49 @@ Not covered, and still open in [the roadmap](../TODO.md) section 8:
   were asserted, not tapped.
 - The suite runs by hand; it is not in CI or EAS Workflows.
 
+## Free approval-mode registration in Chromium, 2026-12-17
+
+Tested [free-approval.spec.ts](../apps/web/e2e/free-approval.spec.ts) on
+`test/pilot-approval-workflows` at `b6778377` (base `243d0f72`). Playwright
+1.62.1 ran headless Chromium 151.0.7922.34 on macOS 27.2.1. A temporary
+Playwright config started a fresh Vite server at `http://localhost:4387`
+with a strict port. The browser connected to the existing Convex development
+deployment `dev:perceptive-guanaco-394`. Its deployed SHA was unknown.
+No functions were pushed. The organizer and each applicant used separate
+Clerk development sessions.
+
+The [isolated run](../apps/web/e2e/README.md#free-registration-approval)
+passed 3/3 in 34.8s with tracing off, one worker, no retries and no
+rate-limit errors. It included organizer authentication and two free
+two-seat test events, both cancelled in teardown.
+
+- **Approval and promotion.** The review count rose from one to two,
+  fell to one after waitlisting and cleared after approval. The pending
+  and waitlisted applicants occupied zero seats. Approval took one seat
+  and a generated guest took the other.
+  The organizer could still reject the waitlisted player but could no
+  longer approve them. Cancellation freed one seat. The player remained
+  waitlisted until manual approval, then saw their registration confirmed.
+  The former entrant saw a full event with no way to reapply.
+- **Withdrawal and rejection.** Withdrawal cleared the review count and
+  reapplication restored it. After rejection the roster showed rejected
+  and the player saw the decline even after reload. Neither registration
+  nor withdrawal was offered despite two vacancies. Organizer approval
+  reversed the rejection and the player saw one confirmed seat.
+
+Earlier runs of the same scenarios passed 3/3 at `d236f951` (38.4s and
+37.4s). The repeat logged `upsertMe` rate limits, so the spec switched
+to in-app navigation. At `a043d24f` setup passed but the first scenario
+timed out waiting for publication after a hold on Overview. The cause is
+unknown. The second scenario did not run. Publishing through the Settings
+dialog passed 3/3 at `09b29355` and again with explicit applicant context
+cleanup at `d1c1c101` (32.2s each). No limits or sessions were reset.
+
+This development check covers web controls. It did not attempt a direct
+mutation to bypass rejection, withdraw from the waitlist or reject a
+confirmed entrant. Native clients, paid flows and release deployments
+were outside this run.
+
 ## Web registration panel on the shared derivation, 2026-11-04
 
 Scope: PR 3 of the original QR plan, the web `RegistrationPanel` moved
