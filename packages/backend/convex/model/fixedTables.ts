@@ -72,13 +72,25 @@ export function planTables(contests: Contest[]) {
 
 function heldContests(matches: RoundMatchWithPlayers[], field: Registration[]) {
   const registrations = new Map(field.map((row) => [row._id, row]));
-  return matches.flatMap(({ match, players }) => {
-    if (match.tableNumber === undefined) return [];
+  const contests = [];
+  for (const { match, players } of matches) {
+    if (match.tableNumber === undefined) {
+      if (players.length !== 1 || !players[0].isBye) return null;
+      continue;
+    }
+    if (players.length !== 2 || players.some((player) => player.isBye))
+      return null;
     const playerOne = registrations.get(players[0].playerId);
     const playerTwo = registrations.get(players[1].playerId);
-    if (!playerOne || !playerTwo) throw new Error("Missing table participant");
-    return [{ match, playerOne, playerTwo, tableNumber: match.tableNumber }];
-  });
+    if (!playerOne || !playerTwo) return null;
+    contests.push({
+      match,
+      playerOne,
+      playerTwo,
+      tableNumber: match.tableNumber,
+    });
+  }
+  return contests;
 }
 
 // A later change to a request must never invalidate historical sheets.
@@ -86,11 +98,10 @@ export function heldTablesValid(
   matches: RoundMatchWithPlayers[],
   field: Registration[],
 ) {
+  const contests = heldContests(matches, field);
+  if (!contests) return false;
   const used = new Set<number>();
-  for (const { tableNumber, playerOne, playerTwo } of heldContests(
-    matches,
-    field,
-  )) {
+  for (const { tableNumber, playerOne, playerTwo } of contests) {
     if (
       used.has(tableNumber) ||
       [playerOne, playerTwo].some(
@@ -114,6 +125,8 @@ export async function seatHeldRound(
     await roundMatchesWithPlayers(ctx, round._id),
     await participantRegistrations(ctx, round.tournamentId),
   );
+  if (!contests)
+    throw userError("Check the held pairings before changing tables.");
   const tables = planTables(contests);
   let changed = false;
   for (const [index, { match }] of contests.entries()) {

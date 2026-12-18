@@ -316,3 +316,41 @@ test("a recorded result locks the table against both direct and displaced moves"
     1, 3, 37,
   ]);
 });
+
+test("held bracket reseating preserves the draw and invalidates the old sheet", async () => {
+  const { staff, ids, event, set, pairs, print } = await field(4, true);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first, second] = await pairs(roundId);
+  await set(ids[0], 2);
+  const after = await pairs(roundId);
+  expect(
+    after.map((row) => [row.match._id, row.match.bracketSeat, row.players]),
+  ).toEqual([
+    [second.match._id, 2, second.players],
+    [first.match._id, 1, first.players],
+  ]);
+  expect(await print(roundId)).toMatchObject({ held: true, revision: 1 });
+});
+
+test("a numbered match with a missing seat cannot print or release", async () => {
+  const { t, staff, event, pairs, print } = await field(4, true);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first] = await pairs(roundId);
+  await rawSeed(
+    t,
+    "A manual edit cannot leave only one seat on a numbered match",
+    async (ctx) => {
+      const seat = await ctx.db
+        .query("tournamentMatchPlayers")
+        .withIndex("by_tournamentMatchId_and_playerId", (q) =>
+          q.eq("tournamentMatchId", first.match._id),
+        )
+        .first();
+      await ctx.db.delete(seat!._id);
+    },
+  );
+  expect(await print(roundId)).toBeNull();
+  await expect(
+    staff.mutation(rounds.publishPairings, { roundId }),
+  ).rejects.toThrow(/fixed tables/);
+});

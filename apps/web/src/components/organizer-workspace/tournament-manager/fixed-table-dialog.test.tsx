@@ -72,7 +72,14 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
       expectedTable: 37,
       table: null,
     })
+    await render()
+    expect(document.querySelector('[role=alert]')).toBeNull()
+    await act(() => root.render(null))
+    await render(37)
     await render(2)
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      'request changed',
+    )
     expect(button('Clear request').disabled).toBe(true)
     expect(button('Save fixed table').disabled).toBe(true)
   } finally {

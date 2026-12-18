@@ -34,7 +34,8 @@ export function FixedTableDialog({
   const [value, setValue] = useState(expectedTable?.toString() ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const stale = (registration.fixedTable ?? null) !== expectedTable
+  // The subscription can reflect our own save before its promise resolves.
+  const stale = !busy && (registration.fixedTable ?? null) !== expectedTable
 
   async function submit(table: number | null) {
     if (busy || stale) return
