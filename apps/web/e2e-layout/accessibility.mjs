@@ -20,6 +20,11 @@ const rosterActions = [
   ['Enroll player', 'Enroll a player', 'Email'],
   ['Add guest', 'Add a guest', 'Name'],
 ]
+const browseRanks = [
+  'Browse ranks',
+  'My favorites by rank',
+  'Rank 2 Player 2 1–0–0 3',
+]
 const cases = [
   [organizer, 'QR code', 'button', 'Enter result for table 7', popups.overview],
   [
@@ -101,13 +106,12 @@ const remaining = new Map([
 // Two closed popup triggers in each of the eight additional timer scans.
 const timerRemaining = new Map([['aria-valid-attr-value', 16]])
 
-// Keep the additional screens separate from the existing page and timer
-// limits. Per theme and viewport: 3 roster states × 5 dialogs, 2 standings
-// states × Print, 3 favorites-only triggers and 2 public conflict tabs.
-const additional = new Map([
-  ['aria-valid-attr-value', 4 * (3 * 5 + 2 + 3)],
-  ['color-contrast', 4 * 2],
-])
+// Each extra favorites scan can only report its own named closed dialogs.
+// Existing pages and timer checks keep their original budgets.
+const extraScan = (controls) => ({
+  controls,
+  limits: new Map([['aria-valid-attr-value', controls.length]]),
+})
 
 async function scan(root) {
   const { violations, incomplete, passes } = await window.axe.run(
@@ -144,7 +148,21 @@ async function scan(root) {
           if (element === tab) control = label
           else if (element.matches('.tabular-nums')) control = label + ' count'
         }
-        return { rule: r.id, target: target.join(' '), control }
+        return {
+          rule: r.id,
+          target: target.join(' '),
+          control,
+          behindDialog:
+            !!document.querySelector('[role="dialog"]:focus-within') &&
+            ((r.id === 'aria-hidden-focus' &&
+              element.matches(
+                'span[data-radix-focus-guard][aria-hidden="true"], [data-slot="sidebar-inset"][aria-hidden="true"], [data-slot="sidebar"][aria-hidden="true"]',
+              )) ||
+              (r.id === 'color-contrast' &&
+                !!element.closest(
+                  '[data-slot="sidebar"][aria-hidden="true"]',
+                ))),
+        }
       }),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
@@ -155,7 +173,13 @@ async function scan(root) {
 async function audit(
   page,
   id,
-  { controls = [], tabs = [], selected = 0, limits = remaining } = {},
+  {
+    controls = [],
+    tabs = [],
+    selected = 0,
+    limits = remaining,
+    modal = false,
+  } = {},
 ) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
@@ -176,10 +200,10 @@ async function audit(
     expected.add(label)
     if (count !== undefined) expected.add(label + ' count')
   }
-  for (const { rule, target, control } of review) {
+  for (const { rule, target, control, behindDialog } of review) {
     const left = limits.get(rule)
     assert(
-      expected.delete(control) && left > 0,
+      (modal ? behindDialog : expected.delete(control)) && left > 0,
       `Unexpected incomplete check: ${rule} ${target}`,
     )
     limits.set(rule, left - 1)
@@ -255,7 +279,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
   const roster = path.endsWith('/registrations?roster')
   if (roster) {
     ax('button', 'Download confirmed roster (CSV)')
-    ax('button', 'Favorite Casey Player')
+    ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
   } else if (path.startsWith(organizer)) {
     ax('StaticText', 'Swiss, Round 3, Not started')
@@ -276,11 +300,96 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     await tabTo(page, search, filter)
     await filter.press('Space')
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
-    await audit(page, id + ' favorites', { controls, limits: additional })
+    await checkOutline(filter)
+    await audit(
+      page,
+      id + ' favorites',
+      extraScan(
+        path.endsWith('?review') ? [...controls, browseRanks] : controls,
+      ),
+    )
+    async function auditRanks(dialog, count, label, activationKey) {
+      const list = dialog.getByRole('list', { name: 'Standings by rank' })
+      await list.waitFor()
+      assert.equal(await list.getByRole('button').count(), count)
+      const name = 'Rank 2 Player 2 1–0–0 3'
+      const row = list.getByRole('button', { name, exact: true })
+      assert.equal(await row.getAttribute('aria-expanded'), 'false')
+      // Axe cannot determine whether Radix blocks the two focus guards and
+      // the hidden page behind a modal. Check both directions in the browser.
+      async function checkDialog(suffix) {
+        await audit(page, id + ' ' + label + suffix, {
+          modal: true,
+          limits: new Map([
+            ['aria-hidden-focus', page.viewportSize().width < 768 ? 3 : 4],
+            ['color-contrast', page.viewportSize().width < 768 ? 0 : 7],
+          ]),
+        })
+        for (const key of ['Tab', 'Shift+Tab']) {
+          for (let n = 0; n < 5; n++) {
+            await page.keyboard.press(key)
+            assert(
+              await dialog.evaluate((el) =>
+                el.contains(document.activeElement),
+              ),
+              'Focus left ' + label,
+            )
+          }
+        }
+      }
+      await checkDialog('')
+      await row.press(activationKey)
+      const expandedName = name + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
+      const expanded = list.getByRole('button', {
+        name: expandedName,
+        exact: true,
+      })
+      await checkOutline(expanded)
+      const result = await dialog.evaluate(scan)
+      assert.deepEqual(result.failures, [])
+      assert.deepEqual(result.review, [])
+      assert(result.targets && result.contrast)
+      const node = (await tree(session))('button', expandedName)
+      assert.equal(property(node, 'expanded'), true)
+      assert.match(node.description.value, /record 1–0–0, 3 match points/)
+      await checkDialog(' expanded')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    if (path.endsWith('/standings?review')) {
+      const browse = button('Browse ranks')
+      await popups.checkPopup(page, browseRanks, scan)
+      await tabTo(page, filter, browse)
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
+      await dialog.waitFor()
+
+      const first = button('Rank 2 Player 2 1–0–0 3')
+      const close = dialog.getByRole('button', { name: 'Close' })
+      await first.focus()
+      await page.keyboard.press('Shift+Tab')
+      assert(await close.evaluate((el) => el === document.activeElement))
+      await page.keyboard.press('Tab')
+      assert(await first.evaluate((el) => el === document.activeElement))
+      await auditRanks(dialog, 12, 'browse ranks', 'Space')
+      assert(await browse.evaluate((el) => el === document.activeElement))
+    }
     await filter.press('Enter')
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+    if (path.endsWith('/standings?review')) {
+      await button('Review standings').press('Enter')
+      await auditRanks(
+        page.getByRole('dialog', { name: 'Standings after round 1' }),
+        24,
+        'all ranks',
+        'Enter',
+      )
+    }
   }
   if (roster || path.endsWith('/registrations')) {
+    const star = button('Favorite Casey Player #reg')
+    await star.focus()
+    await checkOutline(star)
     const trigger = button('Filter by status')
     await tabTo(page, button('My favorites'), trigger)
     await page.keyboard.press('Enter')
@@ -291,12 +400,13 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     const clear = button('Clear status filter')
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
-    await audit(page, id + ' filtered', {
-      controls: roster
-        ? [popups.filtered, ...rosterActions]
-        : [popups.filtered],
-      limits: roster ? additional : remaining,
-    })
+    await audit(
+      page,
+      id + ' filtered',
+      roster
+        ? extraScan([popups.filtered, ...rosterActions])
+        : { controls: [popups.filtered] },
+    )
     assert(
       await button('Status: Confirmed').evaluate(
         (el) => el === document.activeElement,
@@ -454,11 +564,13 @@ try {
           await audit(page, id, {
             controls,
             tabs,
-            limits: path.includes('?timer=')
-              ? timerRemaining
-              : /\?(roster|review|conflict)$/.test(path)
-                ? additional
-                : remaining,
+            limits: path.endsWith('?conflict')
+              ? new Map([['color-contrast', tabs.length]])
+              : path.endsWith('?roster') || path.endsWith('?review')
+                ? extraScan(controls).limits
+                : path.includes('?timer=')
+                  ? timerRemaining
+                  : remaining,
           })
           for (const control of controls)
             await popups.checkPopup(page, control, scan)

@@ -114,3 +114,19 @@ and local Life Tracker use. HTTP tests blocked a sharing decision while
 offline and rejected the prior viewer’s decision on reconnect. The local
 fixture limits above apply to this revision too. These checks do not establish
 deployment or real-device behavior.
+
+### Local admission integration on 2026-12-18
+
+Tested `132e390e969a95422fd183ed35d72a33caa926b0` after merging pilot
+`a91630252095aa15a821d63a2573a8747204749d` and then registration-only
+`1f05a3726ec4272eb861aaa60a44b8e034371ed0`. The focused native, core
+and backend runs passed 110, 405 and 144 tests respectively.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,537 tests.
+
+The released standings fixture now distinguishes an empty placement list
+from an outage, a pending refresh and a hold. Captured HTTP bodies showed
+that the invite and admission revision reached registration and private
+answers stayed out of Claim, consent and identity checks. A viewer change
+after simulated consent acceptance prevented confirmation on the new
+account. It cannot undo an accepted decision. Fee observation and eligibility
+logic matched the pinned revision. The same local fixture limits apply.

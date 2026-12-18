@@ -13,6 +13,31 @@ import { createConvexTest } from "./specHelpers.runtime";
 const { lifecycle, registrations, rounds, publicResults } = api.tournaments;
 const paginationOpts = { cursor: null, numItems: 30 };
 
+const requiredFields = {
+  publisher: "required",
+  eligibility: "required",
+} as const;
+
+async function expectNoCompetitionOrPayments(
+  t: ReturnType<typeof createConvexTest>,
+) {
+  await t.run(async (ctx) => {
+    for (const table of [
+      "tournamentPhases",
+      "tournamentRounds",
+      "tournamentMatches",
+      "roundStandings",
+      "tournamentDecklists",
+      "eventStaff",
+      "paymentOrders",
+      "paymentRefunds",
+      "eventPayouts",
+      "payoutTransfers",
+    ] as const)
+      expect(await ctx.db.query(table).first(), table).toBeNull();
+  });
+}
+
 async function setup() {
   const t = createConvexTest(true);
   const { organizationId } = await seedOrganizer(t);
@@ -192,18 +217,7 @@ test("standalone publication and closure never start competition or money moveme
       })
     ).page,
   ).toEqual([]);
-  await t.run(async (ctx) => {
-    for (const table of [
-      "tournamentPhases",
-      "tournamentRounds",
-      "tournamentMatches",
-      "roundStandings",
-      "paymentOrders",
-      "eventPayouts",
-      "payoutTransfers",
-    ] as const)
-      expect(await ctx.db.query(table).first()).toBeNull();
-  });
+  await expectNoCompetitionOrPayments(t);
   const ordinary = {
     tournamentId: await owner.mutation(lifecycle.createTournament, {
       ...basics,
@@ -334,9 +348,25 @@ test("every download and close rechecks active membership and workspace status",
       organizationId,
       confirmationName: "Test Org",
     });
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationFields: { expected: null, next: requiredFields },
+  });
   await owner.mutation(lifecycle.publishTournament, event);
   await expect(archive()).rejects.toThrow("Close registration");
-  await player.mutation(registrations.registerSelf, event);
+  const answers = { publisherId: "SYN-PRIVATE", eligible: true };
+  const registrationId = await player.mutation(registrations.registerSelf, {
+    ...event,
+    answers,
+  });
+  const privacy = api.tournaments.registrationFields;
+  const mine = await player.query(privacy.mine, { registrationId });
+  await player.mutation(privacy.decide, {
+    registrationId,
+    answerId: mine!.answerId,
+    revision: mine!.revision,
+    decision: "share",
+  });
   await expect(t.mutation(registrations.exportRoster, event)).rejects.toThrow();
   await expect(
     player.mutation(lifecycle.createRegistrationEvent, basics),
@@ -361,17 +391,28 @@ test("every download and close rechecks active membership and workspace status",
         updatedAt: Date.now(),
       }),
   );
-  expect(await player.mutation(registrations.exportRoster, event)).toContain(
-    "Player 1",
+  expect(await owner.query(privacy.shared, { registrationId })).toEqual(
+    answers,
+  );
+  expect(await player.query(privacy.shared, { registrationId })).toBeNull();
+  expect(await player.mutation(registrations.exportRoster, event)).toBe(
+    'Row,Display name\r\n1,"Player 1"\r\n',
   );
   await rawSeed(t, "simulate deactivation while the roster is open", (ctx) =>
     ctx.db.patch(id, { status: "inactive" }),
   );
   expect(await player.query(lifecycle.getManagedTournament, code)).toBeNull();
   await expect(
+    player.mutation(lifecycle.closeRegistration, event),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
+  expect(await player.query(privacy.mine, { registrationId })).toMatchObject({
+    answers,
+  });
   await owner.mutation(lifecycle.closeRegistration, event);
+  expect(await owner.query(privacy.shared, { registrationId })).toBeNull();
   await expect(
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
@@ -618,19 +659,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
   expect(
     await owner.query(api.payments.payouts.getTournamentPayout, copy),
   ).toBeNull();
-  await t.run(async (ctx) => {
-    for (const table of [
-      "eventStaff",
-      "tournamentPhases",
-      "tournamentRounds",
-      "tournamentMatches",
-      "tournamentDecklists",
-      "eventPayouts",
-      "paymentOrders",
-      "roundStandings",
-    ] as const)
-      expect(await ctx.db.query(table).first()).toBeNull();
-  });
+  await expectNoCompetitionOrPayments(t);
 });
 
 test("no visiting staff assignment or competition access, even with a stale staff link", async () => {
@@ -883,18 +912,7 @@ test("CSV enrollment confirms a standalone roster and never exports contact info
   await expect(
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
-  await t.run(async (ctx) => {
-    for (const table of [
-      "tournamentPhases",
-      "tournamentRounds",
-      "tournamentMatches",
-      "roundStandings",
-      "paymentOrders",
-      "eventPayouts",
-      "tournamentDecklists",
-    ] as const)
-      expect(await ctx.db.query(table).first()).toBeNull();
-  });
+  await expectNoCompetitionOrPayments(t);
 });
 
 test.each(["close", "cancel"] as const)(
@@ -941,11 +959,6 @@ test.each(["close", "cancel"] as const)(
     ).toBeNull();
   },
 );
-
-const requiredFields = {
-  publisher: "required",
-  eligibility: "required",
-} as const;
 
 test("required CSV answers stay private through Claim, explicit sharing, download and closure", async () => {
   const { t, owner, event, code } = await setup();
@@ -997,12 +1010,12 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     answers: { publisherId: "SYN-SECRET", eligible: true },
   });
   expect(await owner.query(privacy.shared, target)).toBeNull();
-  await player.mutation(privacy.decide, {
+  const consent = {
     ...target,
     answerId: mine!.answerId,
-    revision: 0,
-    decision: "share",
-  });
+    revision: mine!.revision,
+  };
+  await player.mutation(privacy.decide, { ...consent, decision: "share" });
   expect(await owner.query(privacy.shared, target)).toEqual(mine!.answers);
   expect(await csv()).toBe(names);
   const surfaces = [
@@ -1016,7 +1029,36 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   expect(JSON.stringify(surfaces)).not.toMatch(
     /SYN-|publisherId|eligible"|answerId/,
   );
+  await player.mutation(privacy.decide, {
+    ...consent,
+    revision: 1,
+    decision: "withdraw",
+  });
+  await expect(
+    player.mutation(privacy.decide, { ...consent, decision: "share" }),
+  ).rejects.toThrow("changed");
+  // A retry from the pre-Claim form cannot overwrite the filing or renew consent.
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      ...event,
+      answers: { publisherId: "SYN-STALE", eligible: true },
+    }),
+  ).toBe(target.registrationId);
+  expect(await player.query(privacy.mine, target)).toEqual({
+    ...mine,
+    revision: 2,
+    shared: false,
+  });
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  expect(await csv()).toBe(names);
   await owner.mutation(lifecycle.closeRegistration, event);
+  await expect(
+    player.mutation(privacy.decide, {
+      ...consent,
+      revision: 2,
+      decision: "share",
+    }),
+  ).rejects.toThrow("changed");
   expect(await owner.query(privacy.shared, target)).toBeNull();
   expect(await player.query(privacy.mine, target)).toBeNull();
   expect(
@@ -1029,6 +1071,7 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   );
   expect(await second.query(privacy.mine, { registrationId })).toBeNull();
   expect(await csv()).toBe(names.replace("Name withheld", "Player 2"));
+  await expectNoCompetitionOrPayments(t);
   await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
@@ -1102,7 +1145,8 @@ test("personal invitations and automatic tickets admit in order and copy only th
     });
     await expect(register(5, revoked.reference)).rejects.toThrow("unavailable");
     for (const n of [1, 2, 3, 4]) await register(n, (await send(n)).reference);
-    expect(await entry(3)).toMatchObject({
+    const ticket = await entry(3);
+    expect(ticket).toMatchObject({
       entryStatus: "waitlisted",
       waitlistTicket: 1,
     });
@@ -1126,6 +1170,12 @@ test("personal invitations and automatic tickets admit in order and copy only th
     await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
     const promoted = await entry(3);
     expect(promoted?.entryStatus).toBe("confirmed");
+    await expect(
+      account(3).mutation(registrations.cancelMyRegistration, {
+        ...event,
+        expectedRevision: ticket!.admissionRevision,
+      }),
+    ).rejects.toThrow("changed");
     expect((await entry(4))?.entryStatus).toBe("waitlisted");
     expect(
       await account(3).query(api.tournaments.registrationFields.mine, {
@@ -1136,7 +1186,21 @@ test("personal invitations and automatic tickets admit in order and copy only th
       answers: { publisherId: "SYN-3", eligible: true },
     });
     await withdraw(4);
+    const outstanding = await send(6);
     await owner.mutation(lifecycle.closeRegistration, event);
+    await expect(register(6, outstanding.reference)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(
+      (await t.run((ctx) => ctx.db.get(outstanding._id)))?.acceptedAt,
+    ).toBeUndefined();
+    expect(await entry(6)).toBeNull();
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    await t.mutation(internal.payments.payouts.startPayoutSweep, event);
+    await expect(
+      account(3).mutation(internal.payments.checkout.beginEntryCheckout, event),
+    ).rejects.toThrow("no entry fee");
+    await expectNoCompetitionOrPayments(t);
     expect(await csv()).toBe(
       'Row,Display name\r\n1,"Player 2"\r\n2,"Player 3"\r\n',
     );

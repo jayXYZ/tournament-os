@@ -1,4 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as matchResults from "./model/matchResults";
+import * as waitlist from "./model/waitlist";
 import type { FunctionReturnType } from "convex/server";
 import { api, internal } from "./_generated/api";
 import {
@@ -397,6 +399,33 @@ test("favorites search pages through empty windows, beyond ordinary search and r
   expect(review.page.every((row) => row.registration.awaitingReview)).toBe(
     true,
   );
+});
+
+test("an empty favorites window skips queue state and live round scans", async () => {
+  const { owner, tournamentId, list, selected } = await setup();
+  await owner.mutation(roster.setPlayerFavorite, change(selected));
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  const queue = vi.spyOn(waitlist, "queueBusy");
+  const round = vi.spyOn(matchResults, "registrationsConcededByDrop");
+  try {
+    const empty = await owner.query(roster.listRegistrationPage, {
+      ...list,
+      favorites: { search: "Absent" },
+    });
+    expect(empty.page).toEqual([]);
+    expect(queue).not.toHaveBeenCalled();
+    expect(round).not.toHaveBeenCalled();
+    const hit = await owner.query(roster.listRegistrationPage, {
+      ...list,
+      favorites: {},
+    });
+    expect(hit.page).toHaveLength(1);
+    expect(queue).toHaveBeenCalledOnce();
+    expect(round).toHaveBeenCalledOnce();
+  } finally {
+    round.mockRestore();
+    queue.mockRestore();
+  }
 });
 
 test("the confirmed field lookup switches to bounded batches beyond 255 favorites", async () => {

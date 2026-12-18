@@ -2,16 +2,23 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ConventionEventsView } from './convention-manager/convention-events-view'
 import { CreateTournamentDialog } from './create-tournament-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { create, error } = vi.hoisted(() => ({
+const { create, error, managed } = vi.hoisted(() => ({
   create: vi.fn(),
+  managed: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
+  useQuery: (_: unknown, args: unknown) =>
+    args === 'skip' ? undefined : managed(),
   useMutation: () => create,
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
+}))
+vi.mock('./convention-manager/convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'SUMCON' }),
 }))
 vi.mock('./organization-context', () => ({
   useOrganization: () => ({ selectedOrganizationId: 'org' }),
@@ -21,6 +28,14 @@ const convention = {
   _id: 'con',
   organizationId: 'org',
   venueId: 'hall',
+  venue: {
+    name: 'Hudson Hall',
+    street: '1 River St',
+    city: 'New York',
+    region: 'NY',
+    postalCode: '',
+    country: 'US',
+  },
   timeZone: 'America/New_York',
   startDate: Date.parse('2027-11-07T06:30:41.123Z'),
 } as Doc<'conventions'>
@@ -159,6 +174,7 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
   const moved = {
     ...convention,
     venueId: undefined,
+    venue: undefined,
     timeZone: 'Europe/London',
   }
   await act(() => root.render(<CreateTournamentDialog convention={moved} />))
@@ -173,5 +189,70 @@ test('a change to the parent venue refreshes an untouched zone and time even aft
       timeZone: moved.timeZone,
       startDate: convention.startDate,
     }),
+  )
+})
+
+test('the Events view keeps the child dialog and its overrides open when the venue changes', async () => {
+  const render = async (parent: Doc<'conventions'>) => {
+    managed.mockReturnValue({ convention: parent })
+    await act(() => root.render(<ConventionEventsView />))
+  }
+  await render(convention)
+  await act(() =>
+    Array.from(container.querySelectorAll('button'))
+      .find((b) => b.textContent === 'Create event')!
+      .click(),
+  )
+  change('name', 'Friday Modern')
+  change('start', '2027-11-08T14:45')
+  const focused = input('start')
+  const london = {
+    ...convention,
+    venueId: 'london' as Doc<'venues'>['_id'],
+    venue: {
+      name: 'Thames Hall',
+      street: '2 Bridge St',
+      city: 'London',
+      region: '',
+      postalCode: '',
+      country: 'GB',
+    },
+    timeZone: 'Europe/London',
+    startDate: Date.parse('2027-11-08T14:45Z'),
+  }
+  await render(london)
+  expect(input('start')).toBe(focused)
+  expect(input('name').value).toBe('Friday Modern')
+  // Neither venue is in the loaded page. An edit while the two wall
+  // times happen to match must not restore inheritance.
+  change('name', 'Monday Modern')
+  await render({ ...london, startDate: Date.parse('2027-11-08T15:30Z') })
+  expect(input('start').value).toBe('2027-11-08T14:45')
+  expect(input('zone').value).toBe('America/New_York')
+  expect(input('venue').value).toBe('hall')
+  expect(input('venue').textContent).toContain('Hudson Hall')
+  expect(document.body.textContent).toContain('1 River St')
+  expect(document.body.textContent).not.toContain('Thames Hall')
+  expect(document.body.textContent).not.toContain('2 Bridge St')
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      conventionId: 'con',
+      name: 'Monday Modern',
+      startDate: Date.parse('2027-11-08T19:45Z'),
+      timeZone: 'America/New_York',
+      venue: 'hall',
+    }),
+  )
+})
+
+test('a typed start never picks up seconds from a later parent reschedule', async () => {
+  await open(convention)
+  change('start', '2027-11-08T14:45')
+  const moved = { ...convention, startDate: Date.parse('2027-11-08T19:45:50Z') }
+  await act(() => root.render(<CreateTournamentDialog convention={moved} />))
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ startDate: Date.parse('2027-11-08T19:45Z') }),
   )
 })

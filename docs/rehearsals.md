@@ -49,8 +49,9 @@ generated draw with its original field and history. See the [local checks and li
    Leave **After each round** selected for automatic publication.
 2. Complete a round. In **Standings**, select the latest completed round.
    The table and print preview are staff copies. Use **Review standings**
-   to check what players will see, including ranks and tiebreakers. Keep
-   unreleased printouts at the staff desk.
+   to check ranks and tiebreakers. Check **Unranked profile records** for
+   disqualified players. Their records can appear on eligible profiles
+   after the event closes. Keep unreleased printouts at the staff desk.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.
@@ -346,6 +347,16 @@ done
 - The oracle uses the disposable registration tiebreaks, opponents,
   byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
+- Add `--review-standings` to any recovery probe to check both reader
+  feeds before each approval, after rewind and after cleanup. During a
+  roster change the live table follows the oracle and readers keep the
+  approved ranks, records and statuses with current names. With
+  `--automatic-third`, release the first three rounds. Each rewind must
+  revoke the reopened round's approval. Readers return to round two and
+  then round one, without the later drops. Renaming a player must update
+  that first release even while two invalid snapshots remain. Cleanup
+  must leave the earlier approval intact. When a probe recompletes a round,
+  the old approval token must fail before a fresh release.
 - Swiss rewinds above 512 confirmed players remove the round and
   matches immediately. Each scheduled mutation deletes up to 512 old
   seats, 512 automatic revisions and 512 retired standings rows. The
@@ -380,6 +391,12 @@ third, changes an account name and rewinds. At capacity it pauses four
 seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
 retain the paired name.
+
+Add `--review-standings` to approve round one, then hold round two’s
+standings across the rename. Compare the public and player views with the
+first approval, release round two and rewind. Both views should return to
+round one with its approved rankings and the current names. Compare the
+standings read counts when publication lags and when it is current.
 
 The probe always logs whole queries as `read` in the disposable copy.
 Adding `--metrics` also logs round mutations as `transaction`.

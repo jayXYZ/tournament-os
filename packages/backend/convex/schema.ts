@@ -929,6 +929,8 @@ export default defineSchema({
     // surfaces. Disabled by default so organizers can review pairings first.
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
+    // Revoke reviews of a promoted round without binding them to the clock.
+    standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
     // First ordinary table for future draws. Fixed requests are absolute.
     startingTable: v.optional(v.number()),

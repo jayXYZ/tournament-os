@@ -381,6 +381,87 @@ test("a Swiss restart ignores retired seats and survives their scheduled deletio
   }
 }, 120000);
 
+test("Swiss cleanup preserves the prior approval and current names until a fresh release", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const entrant = t.withIdentity(playerIdentity(1));
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Reviewed recovery",
+    playerCount: 1025,
+    autoPublishPairings: false,
+  });
+  const event = { tournamentId };
+  await owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  const { tournament } = await owner.query(
+    api.tournaments.lifecycle.getTournamentSetup,
+    event,
+  );
+  const mine = () => entrant.query(player.getLatestStandings, event);
+  const first = await owner.mutation(rounds.startTournament, event);
+  const approve = async (roundId: typeof first) => {
+    const preview = await owner.query(rounds.previewStandings, { roundId });
+    await owner.mutation(rounds.releaseStandings, {
+      roundId,
+      expectedToken: preview!.token,
+    });
+  };
+  await playOutCurrentRound(t, tournamentId);
+  await approve(first);
+  const original = (await mine())!;
+  const expected = original.rows.map((row) =>
+    row.isMe ? { ...row, name: "Current" } : row,
+  );
+  async function expectFirst() {
+    expect(await mine()).toEqual({ roundNumber: 1, rows: expected });
+    const page = await t.query(
+      api.tournaments.publicResults.getPublicStandings,
+      {
+        publicCode: tournament.publicCode,
+      },
+    );
+    expect(page?.standings?.roundNumber).toBe(1);
+    expect(page?.standings?.rows).toEqual(
+      expected.map(({ isMe: _isMe, ...row }) => row),
+    );
+  }
+  const second = await owner.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, tournamentId);
+  await approve(second);
+  const third = await owner.mutation(rounds.generateNextRound, event);
+  await t
+    .withIdentity({ ...playerIdentity(1), name: "Current" })
+    .mutation(api.users.upsertMe, {});
+  expect((await mine())?.roundNumber).toBe(2);
+  const retiredSeat = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("tournamentMatchPlayers")
+        .withIndex(
+          "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+          (q) => q.eq("tournamentRoundId", third),
+        )
+        .first(),
+    );
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(second);
+    expect(await retiredSeat()).not.toBeNull();
+    await expectFirst();
+    await owner.mutation(rounds.completeRound, { roundId: second });
+    await expectFirst();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await retiredSeat()).toBeNull();
+    await expectFirst();
+    await approve(second);
+    expect((await mine())?.roundNumber).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
 test("retired seats cannot crowd a live match out of the history limit", async () => {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {

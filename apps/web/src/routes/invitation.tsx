@@ -69,7 +69,11 @@ function InvitationPage() {
           </Button>
         </section>
       ) : state?.kind === 'check' ? (
-        <Preview key={state.revision} reference={reference} />
+        <Preview
+          key={JSON.stringify([auth.userId, reference, state.formRevision])}
+          reference={reference}
+          revision={state.revision}
+        />
       ) : (
         <Unavailable />
       )}
@@ -107,36 +111,64 @@ function Unavailable() {
 }
 
 const open = api.tournaments.lifecycle.openPersonalInvitation
-function Preview({ reference }: { reference: string }) {
+type Snapshot = {
+  event: NonNullable<FunctionReturnType<typeof open>>['event']
+  revision: string
+  expiresAt: number
+}
+function Preview({
+  reference,
+  revision,
+}: {
+  reference: string
+  revision: string
+}) {
   const read = useMutation(open)
-  const [preview, setPreview] = useState<
-    FunctionReturnType<typeof open> | 'error'
-  >()
+  const [preview, setPreview] = useState<Snapshot | null | 'error'>()
   const [attempt, setAttempt] = useState(0)
+  const [failedRevision, setFailedRevision] = useState<string>()
+  function retry() {
+    setFailedRevision(undefined)
+    setAttempt((value) => value + 1)
+  }
+  // Keep the original deadline running through a warning refresh. A slow
+  // response cannot extend access or reopen an expired invitation.
+  const expiresAt = preview && preview !== 'error' ? preview.expiresAt : null
+  useEffect(() => {
+    if (expiresAt === null) return
+    const timeout = window.setTimeout(
+      () => setPreview(null),
+      expiresAt - performance.now(),
+    )
+    return () => window.clearTimeout(timeout)
+  }, [expiresAt])
   useEffect(() => {
     let active = true
-    let timeout: number | undefined
     const start = performance.now()
     void read({ reference })
       .then((result) => {
         if (!active) return
-        const remaining =
-          (result?.remainingMs ?? 0) - (performance.now() - start)
-        if (remaining <= 0) {
-          setPreview(null)
-          return
-        }
-        setPreview(result)
-        timeout = window.setTimeout(() => setPreview(null), remaining)
+        const now = performance.now()
+        setPreview((previous) => {
+          if (!result || previous === null) return null
+          const deadline = Math.min(
+            start + result.remainingMs,
+            previous && previous !== 'error' ? previous.expiresAt : Infinity,
+          )
+          return deadline > now
+            ? { event: result.event, revision, expiresAt: deadline }
+            : null
+        })
       })
       .catch(() => {
-        if (active) setPreview('error')
+        if (!active) return
+        setFailedRevision(revision)
+        setPreview((previous) => (previous === undefined ? 'error' : previous))
       })
     return () => {
       active = false
-      window.clearTimeout(timeout)
     }
-  }, [read, reference, attempt])
+  }, [read, reference, revision, attempt])
   if (preview === 'error')
     return (
       <section className="flex flex-col items-start gap-4 py-8">
@@ -144,7 +176,7 @@ function Preview({ reference }: { reference: string }) {
         <Button
           onClick={() => {
             setPreview(undefined)
-            setAttempt((value) => value + 1)
+            retry()
           }}
         >
           Try again
@@ -153,10 +185,30 @@ function Preview({ reference }: { reference: string }) {
     )
   if (preview === undefined) return <Checking />
   if (!preview) return <Unavailable />
+  // Only the advisory can change within one mounted form. Hide the old
+  // warning immediately without dropping draft answers or pending actions.
+  const { event } = preview
+  const current =
+    preview.revision === revision || !event.convention
+      ? event
+      : {
+          ...event,
+          convention: { ...event.convention, scheduleWarning: undefined },
+        }
   return (
-    <TournamentPublicPageContent
-      publicCode={preview.event.tournament.publicCode}
-      invitation={{ reference, event: preview.event }}
-    />
+    <>
+      {failedRevision === revision && preview.revision !== revision && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert">We couldn’t refresh your invitation.</p>
+          <Button type="button" variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      )}
+      <TournamentPublicPageContent
+        publicCode={event.tournament.publicCode}
+        invitation={{ reference, event: current }}
+      />
+    </>
   )
 }
