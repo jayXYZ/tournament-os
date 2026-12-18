@@ -93,6 +93,39 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Repeating the first pairing release
+
+Use a fresh free Standard event with eight confirmed synthetic players,
+three fixed Swiss rounds, a cut to four and automatic publication off.
+Use independent Owner and Admin clients and a player without staff access.
+Function names below are relative to `api.tournaments`.
+See the [local measurements and setup](delivery-status.md#first-pairing-release-on-loopback-2026-12-18).
+
+1. Have Owner start round 1. In `rounds.listRoundPairings`, find tables 2
+   and 1 by number. Save both match IDs and both pairs of registration IDs.
+   Choose a player seated at 2 and record the opponent's displayed name.
+   Keep the staff answers separate from the player app.
+2. Open `/tournaments/{publicCode}/play` as that player. Wait for both
+   “Round 1 pairings pending” in **Current match** and `pairings_pending`
+   from the page's live `player.getMyCurrentMatch`. Keep the
+   same page and subscription open through publication.
+3. Have Admin call `rounds.changeTable` from 2 to 1 using the source match,
+   the expected occupant at 1 and the managed round's `pairingRevision`
+   (default 0) as `expectedRevision`. Check both matches
+   moved intact. For a control, skip the edit in a fresh event and verify
+   the original seats. Before and after this step, check the player query
+   and page reveal neither table nor opponent. As the player, check empty
+   `player.getMyMatchHistory` and refusal from `rounds.getPairingsBoard`.
+   Require `publicResults.getPublicMatches` with the public code and held
+   round ID to return an object with `round: null` and `matches: []`.
+4. Start timing just before requesting Owner's `rounds.publishPairings`.
+   Record the acknowledgment, first live match and first visible assignment
+   separately against the same 4.5-second deadline. Require the original
+   match and opponent IDs and table 1 (control 2). In **Current match**,
+   compare the visible card title's two lines with the exact table and
+   `vs {opponent}`. On timeout, save the last query state and card text
+   before navigating. A fresh load cannot verify the live transition.
+
 ### Repeating the live access check
 
 Use the [local run and score ledger](delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
@@ -287,7 +320,7 @@ setup as above. Keep the eight-client waves and the four-second pauses
 for the large field.
 
 ```sh
-for probe in --dq --late --automatic; do
+for probe in --dq --late --automatic --automatic-third; do
   pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics
   pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --paced --delay-cleanup
 done
@@ -298,25 +331,44 @@ done
   preview and admit a guest while round three is held. Check that the
   guest misses three rounds before rewind, keeps two losses afterward
   and plays in the replacement. Both probes reopen and complete round
-  two again, then regenerate round three.
+  two again, then regenerate round three. Each changes one continuing
+  player's account name during the hold. Check the new name on promoted
+  standings and replacement pairings, the old name on the earlier draws
+  and refusal of the discarded round's release confirmation.
 - `--automatic` has one entrant per table drop with a reviewed self-drop
   token. Concessions and any bye complete round one. Rewind held round
   two and then round one without recompleting. Registration must reopen
   with the drops intact and empty histories.
+- `--automatic-third` plays two rounds before the concessions. Rewind
+  round four and then round three. Check the first round's promoted
+  standings, including the drops and an account rename while the old
+  snapshot is waiting for removal. Both checked histories should end
+  with round two.
 - The oracle uses the disposable registration tiebreaks, opponents,
-  byes and known 2–0 results through at most two rounds. It checks every
+  byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
 - Add `--review-standings` to any recovery probe to check both reader
   feeds before each approval, after rewind and after cleanup. During a
   roster change the live table follows the oracle and readers keep the
-  approved rows. Recompletion must reject the old token before release.
-- Swiss rewinds above 1,024 confirmed players remove the round and
+  approved ranks, records and statuses with current names. With
+  `--automatic-third`, release the first three rounds. Each rewind must
+  revoke the reopened round's approval. Readers return to round two and
+  then round one, without the later drops. Renaming a player must update
+  that first release even while two invalid snapshots remain. Cleanup
+  must leave the earlier approval intact. When a probe recompletes a round,
+  the old approval token must fail before a fresh release.
+- Swiss rewinds above 512 confirmed players remove the round and
   matches immediately. Each scheduled mutation deletes up to 512 old
-  seats and up to 512 automatic revisions. `--delay-cleanup` changes
+  seats, 512 automatic revisions and 512 retired standings rows. The
+  latter apply to removed rounds with a retained snapshot (above
+  1,024 players). `--delay-cleanup` changes
   only the disposable schedule from zero to 30 seconds. It checks that
-  the old seats and revisions still exist after regeneration or the
+  retired rows still exist after regeneration or the
   second rewind, verifies their removal and rechecks replacement seats.
   Omit the flag to exercise normal scheduling.
+- Check scheduled job failures separately. A permanently failed batch
+  leaves its rows hidden but still stored. Tournament deletion follows
+  surviving rounds and matches and cannot reclaim those rows.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
