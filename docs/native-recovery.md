@@ -57,3 +57,12 @@ On that same implementation, `VITEST_MAX_WORKERS=2 pnpm check` passed the
 dependency, formatting, type and lint checks and all 2,619 tests (174 shared,
 1,209 backend, 522 core, 166 native and 548 web). Commit `805f63e5` added
 only documentation to that implementation.
+
+## Recovery follow-up on 2026-12-18
+
+At `7ac4797c2c7fcc1313a062f640fd8fb0e265fa87`, native type checking and
+lint passed. With two Vitest workers, all 167 native tests passed, including
+142 in the focused player, connection, scanner, offline actions, payment
+return, life tracker and registration fields files. All 20 core tests in
+`player-writes` and `payment-return` passed. These checks cover the actions
+and state transitions. Keyboard and text layout still need device checks.
