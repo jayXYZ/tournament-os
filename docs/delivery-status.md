@@ -269,8 +269,18 @@ dev. The environment, roles and synthetic data were the same as in
   passed. The forfeit and corrected no-show (`QM5FFK`) and cancelled then
   reconfirmed DQ (`6THAPR`) agreed with the journal, roster and standings.
 
-Focused tests passed with one worker (177 backend and 44 web). ESLint
-passed on both specs and their shared browser helpers.
+The full check passed 2,409 tests. Focused tests passed with one worker
+(177 backend and 44 web). ESLint passed on both specs and their shared
+browser helpers.
+
+A second run on the same application sources with verification revision
+`e7d03d32ed2fb0ddbef316c0261343433210e233` matched the ledger and final
+rows again. In `TB7QYT`, both rewind records identified the discarded and
+reopened rounds. The double loss named both absent players and dropped
+neither. The private DQ linked to the journal decision and the automatic
+loss revision. Only the generic reason appeared in the journal. The hold
+(`FNC53R`), review (`YH6VZB`), forfeit and no-show (`FRQ1TE`), DQ
+(`YX838X`) and reconstruction (`4GWX4H`) checks passed again.
 
 The release, hosted identity, live catalog, equipment and restore checks
 listed below remain open. In particular, repeat both #94 adjudication
