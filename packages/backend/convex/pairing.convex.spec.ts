@@ -490,6 +490,28 @@ test("seeded and power pairings attain the minimum after the prescribed bye", ()
   expect([...minima].sort()).toEqual([0, 1, 2, 3, 4, 5]);
 });
 
+test("two odd groups of 127 fresh opponents force exactly one repeat", () => {
+  // Everyone has played the entire other group. Each group can supply
+  // 63 fresh tables, leaving one player on each side for a rematch.
+  const ids = Array.from({ length: 254 }, (_, i) => String(i));
+  const field = ids.map((id, i) =>
+    ranked(id, {
+      position: i,
+      opponents: i < 127 ? ids.slice(127) : ids.slice(0, 127),
+    }),
+  );
+  const pairs = buildSwissPairings(field, {
+    ...POWER_PAIR_FINAL,
+    roundNumber: 128,
+  });
+  expect(
+    pairs.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]).sort(),
+  ).toEqual(ids.sort());
+  const crossesGroups = (pair: Pairing) =>
+    Number(pair.playerOne._id) < 127 !== Number(pair.playerTwo!._id) < 127;
+  expect(pairs.filter(crossesGroups)).toHaveLength(1);
+});
+
 test("a 2048-player power pairing repairs a saturated tail deterministically", () => {
   const field = Array.from({ length: 2048 }, (_, i) =>
     ranked(String(i), {
