@@ -1469,7 +1469,8 @@ export default defineSchema({
     opponentGameWinPct: v.number(),
     // Swiss standings use "not_started". Once single elimination begins,
     // this snapshots whether the player is still advancing, was eliminated
-    // in a played round, or missed the playoff cut.
+    // or missed a cut. Only a bracket seat has an elimination round.
+    // A drop before no-cut seeding is eliminated without a round number.
     playoffStatus: v.union(
       v.literal("not_started"),
       v.literal("active"),
