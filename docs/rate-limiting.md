@@ -35,6 +35,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
+| `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
 
 CSV confirmation rechecks the preview first to determine the exact number of
@@ -47,8 +48,8 @@ of the organization ID and normalized address, allows a burst of two and
 refills at three per hour. Treat these digests as pseudonymous data.
 It is debited when a new email delivery is queued.
 
-The four Stripe buckets are debited inside `internalMutation`s fronted by
-public **actions** (`payments/connect.ts`, `payments/checkout.ts`, and
+The Stripe buckets are debited inside `internalMutation`s fronted by
+public **actions** (`payments/connect.ts`, `payments/checkout.ts`, `payments/fees.ts`, and
 `payments/refunds.ts` explain why), a deliberate exception to the "first
 line of the mutation handler" pattern above. The refund status check debits
 once per check, in the mutation that also authorizes it; the check's later
