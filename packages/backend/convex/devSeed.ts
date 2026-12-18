@@ -1,12 +1,13 @@
 import { v } from "convex/values";
 
 import { env, internalMutation } from "./_generated/server";
+import { getActiveMembership } from "./model/access";
+import { canManageOrganizationPayments } from "./validators";
+import { userByEmail } from "./model/users";
+import { rateLimiter } from "./rateLimits";
 
-// Seeding hooks for test runs against a personal dev deployment (the native
-// join E2E in apps/native/e2e). Everything else those runs need goes through
-// the public mutations, called with `convex run --identity`; this module
-// holds only state no public mutation can produce without a real provider
-// round trip. Internal, so only the CLI or dashboard can run it.
+// CLI-only fixtures for the native join and web Stripe suites. Browser
+// clients cannot invoke these internal mutations.
 
 // A development deployment authenticates against a Clerk development
 // instance, whose issuer is always a *.clerk.accounts.dev host; production
@@ -32,7 +33,60 @@ function requireDevelopmentDeployment() {
       "devSeed runs only with a test-mode Stripe key or none (STRIPE_SECRET_KEY)",
     );
   }
+  return stripeKey;
 }
+
+// A full worker creates seven tournaments and a convention, each with one
+// Checkout. Top up only short buckets before setup, never during a scenario.
+// All application calls still debit the usual per-identity limits.
+export const prepareStripeE2E = internalMutation({
+  args: { organizationId: v.id("organizations") },
+  returns: v.string(),
+  handler: async (ctx, { organizationId }) => {
+    if (!requireDevelopmentDeployment()) {
+      throw new Error("Stripe E2E requires a test-mode Stripe key");
+    }
+    const organization = await ctx.db.get(organizationId);
+    if (organization?.status !== "active")
+      throw new Error("Expected an active development organization");
+    const user = await ctx.db.get(organization.createdBy);
+    const membership =
+      user && (await getActiveMembership(ctx, organizationId, user._id));
+    if (
+      !user ||
+      !membership ||
+      !canManageOrganizationPayments(membership.role)
+    ) {
+      throw new Error(
+        "The development organization's creator must manage payments",
+      );
+    }
+
+    const email = "e2e-stripe-player@example.com";
+    const player = await userByEmail(ctx, email);
+    // A first run can precede the player's first sign-in. Its buckets
+    // already start full.
+    if (player) {
+      const key = player.tokenIdentifier;
+      // Signing in and reloading the event and return pages call upsertMe.
+      for (const [name, count] of [
+        ["createCheckout", 8],
+        ["upsertMe", 32],
+      ] as const) {
+        if (!(await rateLimiter.check(ctx, name, { key, count })).ok) {
+          await rateLimiter.reset(ctx, name, { key });
+        }
+      }
+    }
+    const key = user.tokenIdentifier;
+    if (
+      !(await rateLimiter.check(ctx, "createTournament", { key, count: 7 })).ok
+    ) {
+      await rateLimiter.reset(ctx, "createTournament", { key });
+    }
+    return email;
+  },
+});
 
 // Paid events and paid ticket types require the organization's Stripe
 // account to be payouts-ready (model/payments.ts

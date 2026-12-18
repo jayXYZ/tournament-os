@@ -1,0 +1,136 @@
+import { api } from '@paper-pairings/backend/convex/_generated/api.js'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Sandbox } from './sandbox'
+
+const fee = 1500
+const day = 86_400_000
+
+export async function createEvent(
+  sandbox: Sandbox,
+  kind: 'direct' | 'approval' | 'badge',
+) {
+  const { organizationId, organize, query } = sandbox
+  const startDate = Math.ceil((Date.now() + 14 * day) / 3600000) * 3600000
+  const base = {
+    organizationId,
+    name: `Stripe E2E ${kind} ${Date.now()}`,
+    startDate,
+    playerCapacity: 2,
+  }
+  const tournament = api.tournaments.lifecycle
+  const convention = api.conventions.lifecycle
+  if (kind === 'badge') {
+    const conventionId = await organize(convention.createConvention, {
+      ...base,
+      endDate: startDate + day,
+    })
+    await organize(convention.updateConventionVisibility, {
+      conventionId,
+      visibility: 'unlisted',
+    })
+    const ticketTypeId = await organize(
+      api.conventions.ticketTypes.createTicketType,
+      { conventionId, name: 'Sandbox pass', priceCents: fee },
+    )
+    await organize(convention.publishConvention, { conventionId })
+    const code = await query<string>(
+      `return (await ctx.db.get("${conventionId}")).publicCode`,
+    )
+    return {
+      kind,
+      id: conventionId,
+      ticketTypeId,
+      path: `/conventions/${code}`,
+    }
+  }
+  const tournamentId = await organize(tournament.createTournamentWithPhases, {
+    ...base,
+    format: 'modern',
+    phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
+  })
+  await organize(tournament.updateTournamentVisibility, {
+    tournamentId,
+    visibility: 'unlisted',
+  })
+  await organize(tournament.updateTournamentSetup, {
+    tournamentId,
+    entryFeeCents: fee,
+    registrationRequiresApproval: kind === 'approval',
+  })
+  await organize(tournament.updatePairingsAutoPublish, {
+    tournamentId,
+    autoPublishPairings: true,
+  })
+  await organize(tournament.publishTournament, { tournamentId })
+  const {
+    tournament: { publicCode },
+  } = await organize(tournament.getTournamentSetup, { tournamentId })
+  return { kind, id: tournamentId, path: `/tournaments/${publicCode}` }
+}
+export type EventFixture = Awaited<ReturnType<typeof createEvent>>
+
+export async function cancelEvent(
+  { organize, query }: Sandbox,
+  event: EventFixture,
+) {
+  const lifecycle = await query<string>(
+    `return (await ctx.db.get("${event.id}")).lifecycle`,
+  )
+  if (lifecycle === 'completed' || lifecycle === 'cancelled') return
+  if (event.kind === 'badge')
+    await organize(api.conventions.lifecycle.cancelConvention, {
+      conventionId: event.id,
+    })
+  else
+    await organize(api.tournaments.lifecycle.cancelTournament, {
+      tournamentId: event.id,
+    })
+}
+
+// Each fixture has one buyer. Read through the event index so a second
+// order or an accidental duplicate seat cannot hide behind a "latest" query.
+export function state({ query }: Sandbox, event: EventFixture) {
+  const field = event.kind === 'badge' ? 'conventionId' : 'tournamentId'
+  return query<{
+    count: number
+    order: Doc<'paymentOrders'>
+    registration:
+      | Doc<'tournamentRegistrations'>
+      | Doc<'conventionRegistrations'>
+  }>(`
+    const id = "${event.id}";
+    const order = await ctx.db.query("paymentOrders")
+      .withIndex("by_${field}_and_status", q => q.eq("${field}",id)).unique();
+    if (!order) throw new Error("No checkout order");
+    return {order, registration:await ctx.db.get(order.registrationId),
+      count:(await ctx.db.get(id)).confirmedRegistrationCount};
+  `)
+}
+
+export async function finishTournament(
+  { organize }: Sandbox,
+  tournamentId: Id<'tournaments'>,
+) {
+  // A guest is fee-exempt and gives the paying player a single real match.
+  await organize(api.tournaments.registrations.addGuest, {
+    tournamentId,
+    displayName: 'E2E Guest',
+  })
+  const rounds = api.tournaments.rounds
+  const roundId = await organize(rounds.startTournament, { tournamentId })
+  const [{ match, players }] = await organize(rounds.listRoundPairings, {
+    roundId,
+  })
+  await organize(rounds.recordMatchResult, {
+    matchId: match._id,
+    playerOneRegistrationId: players[0].playerId,
+    playerTwoRegistrationId: players[1].playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 0,
+  })
+  await organize(rounds.completeRound, { roundId })
+  await organize(api.tournaments.lifecycle.completeTournament, { tournamentId })
+}

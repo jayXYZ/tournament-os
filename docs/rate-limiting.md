@@ -51,11 +51,9 @@ plain query and costs nothing more.
 
 Per-identity keys use `tokenIdentifier`, so one abusive account cannot
 starve anyone else, and the key exists before the `users` row does. The
-numbers are deliberately generous: they are sized so no human workflow —
-including repeated browser-E2E runs, which reuse one persistent
-dev-deployment user — comes near them. They stop scripted write
-amplification (audit-log growth, storage minting, registration churn), not
-legitimate play. Tune them in `rateLimits.ts`; nothing else needs to change.
+checkout budget allows a burst of 10 attempts and restores one every two
+minutes. All tournaments and convention tickets share it for a given player.
+See [Testing](#testing) for repeat Stripe sandbox runs.
 
 ## What is deliberately not limited
 
@@ -99,6 +97,21 @@ resolves through each app's own `convex` instance instead of a second copy
 pnpm may give the component package.
 
 ## Testing
+
+The [Stripe Playwright suite](../apps/web/e2e/README.md#stripe-sandbox) uses
+eight checkouts and seven tournaments per run. After verifying the sandbox,
+each worker calls `devSeed:prepareStripeE2E` through the Convex CLI. This
+internal mutation requires a Clerk development issuer, a Stripe test key
+and an active organization whose creator can manage payments. It resets a bucket to full
+only when the remaining capacity is below the following thresholds.
+
+- Dedicated Stripe test player — eight `createCheckout` calls and 32
+  `upsertMe` calls for sign-ins and page loads.
+- Selected organization's creator — seven `createTournament` calls. The
+  creator shares this development bucket with their manual tournament creation.
+
+Normal limits apply throughout each test. The helper does not change provider
+limits or any other identities' buckets.
 
 `convex/rateLimits.convex.spec.ts` covers exhaustion, per-identity
 isolation, refill over time, and the rollback-on-failure semantics. Suites

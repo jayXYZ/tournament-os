@@ -68,3 +68,50 @@ Tests create tournaments marked as test events under the "E2E Test
 Organization" workspace and complete them, so they accumulate as finished
 test tournaments in the dev deployment. Pre-production, that's acceptable;
 `pnpm db:wipe` resets the deployment whenever wanted.
+
+## Stripe sandbox
+
+Run `pnpm test:e2e:stripe` from the repository root for the separate
+[payments suite](../e2e-stripe/payments.spec.ts). It starts Vite on port
+3017 and uses Chromium, Clerk development sign-in and a cloud Convex dev
+deployment. The default browser suite and `pnpm check` exclude it.
+
+1. Follow the [sandbox setup](../../../docs/payments.md#local-development).
+   Keep snapshot deliveries running for the entire suite. Use a dev
+   organization whose creator can manage payments and whose connected
+   account shows **Payouts ready**. The suite refreshes that status through
+   Connect. It does not automate onboarding.
+2. In `apps/web/.env.local`, add `STRIPE_E2E_ACCOUNT_ID` (the platform
+   sandbox's `acct_…` from Stripe, distinct from the payout recipient) and
+   `STRIPE_E2E_ORGANIZATION_ID` (the dev organization's Convex document ID).
+   The CLI must have access to the dev deployment in
+   `packages/backend/.env.local`. The runner checks that the web URL matches,
+   reads the deployment's test key in the Node worker and verifies the
+   platform with Stripe before creating any fixtures. The sandbox key also
+   needs Events read access for replay. Keep all secret keys out of Vite.
+3. Run the suite, or select one case with
+   `pnpm test:e2e:stripe -g abandoned`. Hosted Checkout may present a
+   [challenge or a different form](https://docs.stripe.com/automated-testing).
+   Run `STRIPE_E2E_MANUAL=1 pnpm test:e2e:stripe` for a visible browser and
+   enter the test card printed for each payment within 150 seconds.
+
+The suite exercises direct and approval-based registrations, decline,
+expiration, badge purchase, player refunds, completion transfers and
+duplicate webhook handling. It checks the configured success URL and maps
+that exact redirect to the local Vite origin to preserve the Clerk session.
+It does not test tunnel availability. The first delivery comes from Stripe.
+For replay, the runner fetches the same event and signs a second delivery
+with the dev endpoint secret.
+
+Organizer operations use `convex run --identity` as the selected dev
+organization's creator. Each case creates a regular unlisted event under
+that organization because test events cannot charge. Teardown cancels
+unfinished events, which can trigger sandbox refunds. Completed payouts,
+cancelled events and Stripe test objects remain for inspection.
+
+You can run the suite again immediately. Each worker calls the internal
+`devSeed:prepareStripeE2E` mutation after checking the sandbox account and
+payout readiness. If the development deployment predates this helper, sync
+it once with `pnpm dev:backend`. The helper restores low
+[fixture rate limits](../../../docs/rate-limiting.md#testing) before tests
+start. Use separate dev deployments for concurrent runs.

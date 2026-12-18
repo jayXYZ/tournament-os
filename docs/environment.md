@@ -64,7 +64,7 @@ and functions read them through the typed `env` object from
 | `PROFILE_RESULTS_CURSOR_KEY`    | production | Secret encrypting profile-results pagination cursors. Dev/test deployments fall back to a source-baked constant (`convex/model/playerResults.ts`); production must set a real random secret.                                                                                                                                                                                                                   |
 | `STRIPE_SECRET_KEY`             | payments   | Stripe API key for the platform account — use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys) (`rk_…`) scoped to Connect accounts, Checkout Sessions, PaymentIntents (read), Refunds, and Transfers. Payment functions refuse with "Payments are not configured" when unset.                                                                                                              |
 | `STRIPE_WEBHOOK_SECRET`         | payments   | Signing secret for the Stripe snapshot webhook endpoint (`<deployment>.convex.site/stripe/events`). Dev: from `stripe listen --forward-to <dev-deployment>.convex.site/stripe/events`. Production: from the endpoint registered in the Stripe dashboard, subscribed to the snapshot events listed in [payments.md](./payments.md) (`refund.created` included; see [refund-recovery.md](./refund-recovery.md)). |
-| `STRIPE_ACCOUNT_WEBHOOK_SECRET` | no         | Signing secret for the v2 thin-event destination (`<deployment>.convex.site/stripe/account-events`) that pushes connected-account capability changes. Dev: from `stripe listen --thin-events … --forward-thin-to …`. Unset, the capability snapshot refreshes only on onboarding return and manual refresh.                                                                                                    |
+| `STRIPE_ACCOUNT_WEBHOOK_SECRET` | no         | Signing secret for the v2 thin-event destination (`<deployment>.convex.site/stripe/account-events`) that pushes connected-account capability changes. Dev: from `stripe listen --events … --forward-to …`. Unset, the capability snapshot refreshes only on onboarding return and manual refresh.                                                                                                              |
 | `WEB_APP_ORIGIN`                | as needed  | Required for payments and invitations. Web app origin (e.g. `https://example.com`) used to build invitation links and Stripe redirect URLs — Connect onboarding return/refresh and Checkout success/cancel. Stripe requires HTTPS for Account Link URLs even in test mode, so local onboarding needs an HTTPS tunnel or a deployed preview.                                                                    |
 | `PLATFORM_FEE_PERCENT`          | no         | Platform's cut as a percentage of the entry fee (default `5`). Feeds the fee math in `@paper-pairings/shared/payment-fees`; orders snapshot their breakdown at creation, so changes never reprice open orders.                                                                                                                                                                                                 |
 | `STRIPE_FEE_PERCENT`            | no         | Estimated Stripe processing fee as a percentage (default `2.9`); part of the same snapshotted fee math.                                                                                                                                                                                                                                                                                                        |
@@ -81,6 +81,16 @@ workspace root. Keep preview and production deployment credentials scoped to
 their intended targets. `pnpm start` serves the built web app via `srvx`;
 the committed command and a successful CI bundle do not establish that a
 Vercel deployment or its runtime environment works.
+
+## Stripe browser tests
+
+For [sandbox E2E](../apps/web/e2e/README.md#stripe-sandbox), set
+`STRIPE_E2E_ACCOUNT_ID` to the platform sandbox account ID and
+`STRIPE_E2E_ORGANIZATION_ID` to the payouts-ready Convex organization ID
+in the shell or `apps/web/.env.local`. Leave both unset for normal development.
+The Playwright worker reads the Stripe test key and webhook signing secret
+from the selected Convex dev deployment. Use `STRIPE_E2E_MANUAL=1` to
+enter test cards yourself.
 
 ## Native E2E runner (`apps/native/e2e/run.mjs`)
 
