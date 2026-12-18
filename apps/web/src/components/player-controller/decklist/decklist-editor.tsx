@@ -417,7 +417,8 @@ export function DecklistEditor({
       {!staff && submissionOpen && !stale && !submitting && paste === null ? (
         <PreviousDecklists
           destinationId={data.registrationId}
-          replacing={dirty || hasSubmitted}
+          dirty={dirty}
+          hasSubmitted={hasSubmitted}
           copy={(source) => {
             // Even identical cards start a new draft with a fresh check.
             setBaseline(null)
@@ -569,7 +570,8 @@ export function DecklistEditor({
 
 type PickerProps = {
   destinationId: MyDecklist['registrationId']
-  replacing: boolean
+  dirty: boolean
+  hasSubmitted: boolean
   copy: (source: Boards & { deckName?: string }) => void
 }
 
@@ -602,7 +604,8 @@ function PreviousDecklists(props: PickerProps) {
 
 function DecklistPicker({
   destinationId,
-  replacing,
+  dirty,
+  hasSubmitted,
   copy,
   close,
 }: PickerProps & { close: () => void }) {
@@ -618,9 +621,11 @@ function DecklistPicker({
             <>
               {source.corrected && <p>Includes staff corrections.</p>}
               <p className="text-muted-foreground">
-                {replacing &&
+                {dirty &&
                   'This replaces your current draft, including unsaved edits. '}
                 The copy stays private until you submit it.
+                {hasSubmitted &&
+                  ' Submitting it will replace your list on file.'}
               </p>
               <Button
                 type="button"
@@ -629,7 +634,7 @@ function DecklistPicker({
                   close()
                 }}
               >
-                {replacing ? 'Replace draft' : 'Copy to draft'}
+                {dirty ? 'Replace draft' : 'Copy to draft'}
               </Button>
             </>
           ) : (

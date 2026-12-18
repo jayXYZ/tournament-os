@@ -234,6 +234,8 @@ function DecklistPicker({
               )}
               <Text style={ui.muted}>
                 The copy stays private until you submit it.
+                {saved.decklist &&
+                  " Submitting it will replace your list on file."}
               </Text>
               <Action
                 label="Copy to draft"

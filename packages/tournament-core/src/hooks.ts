@@ -239,13 +239,28 @@ export function usePreviousDecklists(
       row.deckName,
       row.tournamentName,
       row.format,
-      new Date(row.startDate).toLocaleDateString(undefined, {
+      new Date(row.startDate).toLocaleString(undefined, {
         timeZone: row.timeZone,
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
       }),
     ]
       .filter(Boolean)
       .join(" · "),
   }));
+  // Parallel events can share a title, format and start time. Use the
+  // registration reference from the receipt to distinguish those choices.
+  const counts = new Map<string, number>();
+  for (const { label } of choices)
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const choice of choices) {
+    if (counts.get(choice.label) !== 1)
+      choice.label += " · #" + choice.id.slice(0, 8);
+  }
   const selected = choices.find((choice) => choice.id === sourceId);
   return {
     choices,

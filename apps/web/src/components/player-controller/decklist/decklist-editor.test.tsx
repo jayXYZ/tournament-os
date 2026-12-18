@@ -381,6 +381,42 @@ test('reuse is unavailable during paste, after cutoff and while resolving a stal
   expect(container.textContent).toContain('Forest')
 })
 
+test('same-day choices show the event time and distinguish simultaneous unnamed decks', () => {
+  const event = {
+    tournamentName: 'Monthly Cup',
+    format: 'modern',
+    timeZone: 'America/New_York',
+    startDate: Date.parse('2026-12-12T14:00:00Z'),
+  }
+  pages.mockReturnValue({
+    results: [
+      { ...event, registrationId: 'abcdefgh-one' },
+      { ...event, registrationId: 'ijklmnop-two' },
+      {
+        ...event,
+        registrationId: 'qrstuvwx-three',
+        startDate: event.startDate + 3600000,
+      },
+    ],
+    status: 'Exhausted',
+  })
+  previous.mockReturnValue(null)
+  render(0, null, true)
+  click('Use a previous decklist')
+  const choices = Array.from(container.querySelectorAll('button')).filter((b) =>
+    b.textContent.includes('Monthly Cup'),
+  )
+  expect(choices).toHaveLength(3)
+  expect(choices[0].textContent).toContain('#abcdefgh')
+  expect(choices[1].textContent).toContain('#ijklmnop')
+  expect(choices[2].textContent).not.toContain('#')
+  act(() => choices[1].click())
+  expect(previous).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ sourceId: 'ijklmnop-two' }),
+  )
+})
+
 test('a copy matching the saved cards still starts a new draft and respects a later correction', () => {
   pages.mockReturnValue({
     results: [
@@ -409,7 +445,11 @@ test('a copy matching the saved cards still starts a new draft and respects a la
       .find((b) => b.textContent.includes('Last event'))!
       .click(),
   )
-  click('Replace draft')
+  expect(container.textContent).not.toContain('including unsaved edits')
+  expect(container.textContent).toContain(
+    'Submitting it will replace your list on file.',
+  )
+  click('Copy to draft')
   expect(container.textContent).toContain('Draft · Legal')
   expect(
     container.querySelector<HTMLButtonElement>('footer button')!.disabled,

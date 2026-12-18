@@ -1288,11 +1288,8 @@ backend (`precompiled-2026-12-17-eff3605`) with a dummy issuer.
   browser, device, shared deployment or external delivery was exercised.
 
 F25 was separate. A merge check against `5cbc4ced` found one conflict in
-`beginDeckEntry`. Keep the `DeckSnapshot` parameter and F25's `deckRows`
-conversion. After integration, copy a list with a declared Companion on
-both clients. Check that the declaration survives without adding a second
-sideboard copy, that removing the card clears the declaration and that
-submission uses the destination's legality and staff review rules.
+`beginDeckEntry`. The [December 18 integration checks](#f28-with-companion-and-opponent-access-2026-12-18)
+supersede that finding.
 
 ## F28 with Companion and opponent access, 2026-12-18
 

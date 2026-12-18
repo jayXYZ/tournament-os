@@ -607,6 +607,36 @@ test("a corrected previous list becomes an editable private draft, isolated acro
   expect(document.querySelector("input[value=Island]")).toBeNull();
 });
 
+test("a clean native copy leaves the current submission on file until resubmission", async () => {
+  mocks.saved.mockReturnValue({
+    ...saved,
+    revision: 4,
+    decklist: { maindeck: [{ name: "Forest", quantity: 60 }], sideboard: [] },
+  });
+  mocks.previous.mockReturnValue({
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [],
+  });
+  await tap("Deck");
+  await selectPreviousDeck();
+  expect(document.body.textContent).toContain(
+    "Submitting it will replace your list on file.",
+  );
+  await tap("Copy to draft");
+  expect(input("Maindeck card 1 name").value).toBe("Island");
+  await tap("Review saved version");
+  expect(document.body.textContent).toContain("60 × Forest");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  await tap("Return to draft");
+  await tap("Resubmit decklist");
+  expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedRevision: 4,
+      maindeck: [{ name: "Island", quantity: 60 }],
+    }),
+  );
+});
+
 test("native requires discard before reuse and blocks a revoked source or a closed destination", async () => {
   await build();
   await tap("Review saved version");
