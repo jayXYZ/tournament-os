@@ -8,7 +8,8 @@ behavior is the intended behavior.
 
 This glossary defines the intended competitive rules. For payment mechanics,
 organization permissions and decklist validation, see [payments](docs/payments.md),
-[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
+[organization roles](TODO.md#5-judge-operations-and-player-conduct),
+[visiting staff permissions](docs/event-staff.md) and
 [decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
 for checks on specific builds.
 
@@ -63,8 +64,8 @@ Pod-play phases (draft pods, not Swiss) are exempt.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
-A match result entered by a player or organizer. It counts immediately toward
-standings and round completion. Organizers can correct it while the round
+A match result entered by a player, organizer or assigned scorekeeper. It
+counts immediately toward standings and round completion. Organizers can correct it while the round
 is open. During entry, the three numbers show each side’s game wins followed
 by games drawn. A played result requires at least one game. An unreported
 match has no score.
@@ -142,8 +143,8 @@ pairings count up from the initial number of contested matches, skipping
 occupied tables unless a fixed request takes precedence.
 Released rounds keep their table
 numbers, including when reopened. Staff may erase a private request
-even after the event ends. Only staff see the request. Players,
-spectators and paper receive the ordinary match assignment.
+even after the event ends. Only organization members see the request. Visiting event staff,
+players, spectators and paper receive the ordinary match assignment.
 
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.

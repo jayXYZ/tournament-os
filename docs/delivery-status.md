@@ -1513,6 +1513,43 @@ and `1332eee8b47a`. The new audit variants require no database reset.
   functions. That run, native device checks and the full Milestone 2
   rehearsal remain open. No deployment or shared data changed.
 
+## F22 visiting staff, local checks (2026-12-17)
+
+On the pilot base `7b1fd44b`, the implementation at `7ac5b848` ran on
+an isolated anonymous Convex backend with synthetic identities. Two
+independent clients subscribed as the same scorekeeper. Both saw the
+assignment waiting for publication, live and then unavailable after the
+Owner revoked it during play. The second client's stale score was refused.
+
+At `e091d9e5`, `pnpm check` and `pnpm build:web` passed. The focused
+Convex run passed 29 tests across event staff, F7, return contracts and
+extensions. These covered two live sibling events, private links, player
+rights, archived workspaces, venue isolation, stale edits and journal
+attribution. A mounted web component test used simulated query updates
+to check removal of unsaved inputs and table data. See the
+[role matrix and operating steps](event-staff.md).
+
+After integrating pilot base `489c36aa`, `pnpm check` (2,166 tests) and
+`pnpm build:web` passed at `6cdbc19b`. The 32 focused backend and 13 web
+tests covered fixed-table privacy, blocked publication and completion,
+stale advancement and deferral of indistinguishable player names to an
+organizer. Regenerated the API types on isolated Convex. In a repeat of
+the two-client check both clients saw released table 37. Changing the
+private request to 94 left both views unchanged. The server refused a
+visiting scorekeeper's seating edit, an organizer's stale advance and
+a score submitted after revocation.
+
+No Clerk browser rehearsal, shared deployment, real invitations, payments
+or external delivery were involved. This checks connected clients. An
+offline tab can retain data it received until it reconnects.
+
+On 2026-12-18 at `cdd542fa`, 55 focused backend tests passed, including
+code expiry, assignment and code limits, revocation at zero balance,
+convention child access, empty tables and cleanup. The isolated two-client
+check passed again with the limits enabled. The released table stayed
+at 37 after the private request changed to 94. Both connected clients lost
+the board on revocation and the stale score was refused.
+
 ## F10 conduct, local integration checks (2026-12-13)
 
 Tested `feat/m2-conduct` with F9 at `94629af1`, including F8 and F11.
