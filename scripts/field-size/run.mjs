@@ -425,6 +425,8 @@ async function rehearse(
     roundId = first;
     const rows = await seats(first);
     checkSeats(rows, ids, ids[0]);
+    // Every pairing advances one player, including each opening bye.
+    const advancing = rows.length;
     const matches = rows.filter((r) => r.players.length === 2);
     await publishAndScore({ live, page, roundId: first, rows, matches, staff });
     async function complete(label) {
@@ -447,7 +449,7 @@ async function rehearse(
     const original = await complete("bracket completion");
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, Math.ceil(size / 2));
+      await approve(first, 1, advancing);
     }
     const second = await advance("bracket advance");
     assert(second);
@@ -467,7 +469,7 @@ async function rehearse(
     assert.deepEqual(await complete("bracket recompletion"), original);
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, Math.ceil(size / 2));
+      await approve(first, 1, advancing);
     }
     const regenerated = await advance("bracket regeneration");
     assert(regenerated && regenerated !== second);

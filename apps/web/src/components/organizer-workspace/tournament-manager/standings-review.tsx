@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
 import { displayPlayerName, formatRecord } from '@paper-pairings/core'
@@ -15,6 +15,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -32,13 +33,19 @@ export function StandingsReview({
     .filter((round) => round.roundStatus === 'completed')
   const released = rounds.filter((round) => round.standingsRelease).at(-1)
   const latest = rounds.at(-1)
-  const cancelled = board.tournament.lifecycle === 'cancelled'
-  const preview = useQuery(
-    previewStandings,
-    !cancelled && latest?._id === roundId ? { roundId } : 'skip',
-  )
+  const unavailable =
+    board.tournament.lifecycle === 'cancelled'
+      ? 'Cancellation closed publication.'
+      : !latest
+        ? 'No completed round is available for review.'
+        : latest._id !== roundId
+          ? `Select round ${latest.roundNumber} to check publication.`
+          : null
+  const preview = useQuery(previewStandings, unavailable ? 'skip' : { roundId })
   const release = useMutation(releaseStandings)
   const { busy, run } = useBusyAction()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const status = useRef<HTMLParagraphElement>(null)
   // Keep the reviewed copy pinned. A reactive update must never silently
   // transfer an open confirmation to a replacement table.
   const [review, setReview] =
@@ -47,7 +54,12 @@ export function StandingsReview({
   return (
     <div className="flex flex-1 flex-wrap items-center gap-3">
       <div className="text-sm">
-        <p className="font-medium">
+        <p
+          ref={status}
+          tabIndex={-1}
+          role="status"
+          className="font-medium focus-visible:focus-ring"
+        >
           {released?.standingsRelease?.final
             ? 'Final standings released'
             : released
@@ -55,30 +67,35 @@ export function StandingsReview({
               : 'No standings released'}
         </p>
         <p className="text-muted-foreground">
-          {cancelled
-            ? 'Cancellation closed publication.'
-            : latest?._id !== roundId
-              ? `Select round ${latest?.roundNumber} to check publication.`
-              : preview
-                ? 'Changes are held for staff review.'
-                : preview === undefined
-                  ? 'Checking publication…'
-                  : 'No changes to release.'}
+          {unavailable ??
+            (preview
+              ? 'Changes are held for staff review.'
+              : preview === undefined
+                ? 'Checking publication…'
+                : 'No changes to release.')}
         </p>
       </div>
-      {preview && (
-        <Button type="button" onClick={() => setReview(preview)}>
-          Review standings
-        </Button>
-      )}
       <Dialog
         open={!!review}
-        onOpenChange={(open) => {
-          if (!open) setReview(null)
-        }}
+        onOpenChange={(open) => setReview(open ? (preview ?? null) : null)}
       >
+        {preview && (
+          <DialogTrigger asChild>
+            <Button type="button" ref={trigger}>
+              Review standings
+            </Button>
+          </DialogTrigger>
+        )}
         {review && (
-          <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+          <DialogContent
+            className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl"
+            onCloseAutoFocus={(event) => {
+              // A successful release removes the trigger before focus returns.
+              if (trigger.current) return
+              event.preventDefault()
+              status.current?.focus()
+            }}
+          >
             <DialogHeader>
               <DialogTitle>
                 {review.final
@@ -90,14 +107,25 @@ export function StandingsReview({
                 {board.tournament.standingsAudience === 'registered'
                   ? 'registered players'
                   : 'event page visitors'}
-                . Held pairings stay private.
+                . Results can appear on eligible profiles after the event
+                closes. Held pairings stay private.
               </DialogDescription>
             </DialogHeader>
-            <div className="overflow-y-auto">
+            <div
+              role="region"
+              aria-label="Standings preview"
+              tabIndex={0}
+              className="overflow-y-auto rounded-md focus-visible:focus-ring"
+            >
               <StandingsRows rows={review.rows} />
               {review.unranked.length > 0 && (
                 <section className="mt-4 space-y-2 text-sm">
-                  <h3 className="font-medium">Unranked profile records</h3>
+                  <h3
+                    tabIndex={0}
+                    className="font-medium focus-visible:focus-ring"
+                  >
+                    Unranked profile records
+                  </h3>
                   <p className="text-muted-foreground">
                     Disqualified players have no placement. Their records can
                     appear on eligible profiles after the event closes.
@@ -123,9 +151,15 @@ export function StandingsReview({
               )}
             </div>
             <DialogFooter>
-              {review.token !== preview?.token && (
-                <p role="alert">Standings changed. Close and review again.</p>
-              )}
+              {!busy &&
+                (unavailable ||
+                  (preview !== undefined &&
+                    review.token !== preview?.token)) && (
+                  <p role="alert">
+                    {unavailable ??
+                      'Standings changed. Close and review again.'}
+                  </p>
+                )}
               <Button
                 type="button"
                 variant="outline"

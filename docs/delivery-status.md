@@ -1796,6 +1796,50 @@ These checks used synthetic identities, Convex Test and controlled timers.
 The adapter refreshed queries directly. No deployment, network subscription,
 live transaction budget or wall-clock cleanup timing was tested.
 
+## F26 review dialog and keyboard checks, 2026-12-18
+
+At `fcf8fc2c` with pilot through #131, 522 focused tests and all 2,434
+workspace tests passed with two workers. The standings keyboard runner
+passed at 17 and 2,048 rows. A separate compatibility build with
+`fe0f7b3a` passed the same eight cases with the new voice-command labels.
+A jsdom reproduction then showed focus leaving the dialog for the
+document body after Escape and after release removed the opener.
+
+At `5c5800b2` with pilot through #132, 269 focused web tests passed,
+including both focus regressions. All eight [standings keyboard cases](design/README.md#public-and-player-standings)
+passed in Chromium 151.0.7922.34, including the transition from a focused
+rank to an empty release. The local route fixtures passed 24 focus cases
+in Chromium and WebKit 26.5. The 68 accessibility scans reported no
+violations and retained 60 popup references and 64 contrast checks for
+manual review. Those scans use synthetic routes. The staff confirmation
+tests used jsdom. Physical keyboards, voice input and screen readers remain
+manual checks.
+
+At `7e8c33ac`, 597 focused tests and all 2,440 workspace tests in
+`VITEST_MAX_WORKERS=2 pnpm check` passed. The eight public and player
+keyboard cases, 24 focus cases and 68 accessibility scans passed again.
+Those cases did not cover scrolling through the approval preview. A
+separate Chromium reproduction with 17 ranked and 24 unranked records
+showed that Tab from the final ranked player moved to Close while the
+last unranked record was still out of view.
+
+At `78645963`, 343 focused web, native and core tests and all 2,440
+workspace tests passed. The nine Chromium keyboard cases included the
+mixed approval preview. Tab reached the unranked heading, End exposed the
+last record and Escape restored focus to the opener. The 24 focus cases
+and 68 accessibility scans passed with the same manual checks. A separate
+17-player in-memory bracket rehearsal failed at the preview assertion.
+The runner expected nine active players despite 15 byes and one match
+winner advancing.
+
+At `eca5f7d8`, after the bye-count fix in `9242c11a`, the 17- and
+128-player bracket rehearsals passed approval, rewind, recompletion and
+draw regeneration. All 15 byes and the match winner advanced at 17.
+These runs used synthetic Convex Test data and direct query refreshes
+without a live subscription. The two-worker workspace check passed 2,440
+tests. The 502 focused tests, nine keyboard cases, 24 focus cases and 68
+accessibility scans passed with the same manual checks as `5c5800b2`.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex

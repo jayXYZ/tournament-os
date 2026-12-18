@@ -79,8 +79,7 @@ export function TournamentPublicResults({
         icon={Swords}
         title="Pairings and standings"
         description={
-          restriction ??
-          'They appear here once the event begins, and update live as results come in.'
+          restriction ?? 'Pairings and standings appear here when released.'
         }
         className="min-h-40"
       />
