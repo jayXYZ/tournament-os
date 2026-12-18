@@ -65,6 +65,12 @@ before and after mocked settlement. Component tests used mocked query
 results in jsdom. No deployment, provider, browser session or device was
 used.
 
+At `17a429f42d848b3fd6ae5c901e0a5ae57d8ce181` on the same date, the
+focused web suites passed 170 tests. Five additional cases covered an
+unfinished direct entry payment, sold-out and off-sale passes, and pending
+badges with an expired order or closed registration. Only the payable
+entry displayed the warning in those five cases.
+
 ## Web Checkout return
 
 The tournament and convention pages read the signed-in player's current
