@@ -12,7 +12,7 @@ import {
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
 import type { Ref, ReactNode } from "react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -172,19 +172,25 @@ export function ReportResultScoreboard({
 
   return (
     // iOS can redraw Dynamic Type into the old line boxes. Remeasure the
-    // controls without replacing the score draft or its confirmation state.
-    <View key={fontScale} style={styles.root}>
+    // controls without closing the opponent reader or the draw dialog.
+    <View style={styles.root}>
       {/* Round over table, stacked and centred: the step header from the
           design with the round taking the place of the best-of line. */}
       <View style={styles.stepHeader}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        <Fragment key={fontScale}>
+          <Text style={styles.label}>{label}</Text>
+          <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        </Fragment>
         {opponentAction}
-        {body ? <Text style={styles.body}>{body}</Text> : null}
+        {body ? (
+          <Text key={`body-${fontScale}`} style={styles.body}>
+            {body}
+          </Text>
+        ) : null}
       </View>
 
-      <View style={styles.scoreboard}>
+      <View key={`scores-${fontScale}`} style={styles.scoreboard}>
         <View style={styles.scores}>
           <View style={styles.labels}>
             <Text style={styles.columnLabel} numberOfLines={1}>
@@ -251,7 +257,7 @@ export function ReportResultScoreboard({
         )}
       </View>
 
-      <View style={styles.footer}>
+      <View key={`footer-${fontScale}`} style={styles.footer}>
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.preview, entry.error !== null && styles.previewMuted]}

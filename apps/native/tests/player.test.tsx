@@ -1330,6 +1330,9 @@ test("the opponent reader follows corrections and closes on replacement or loss 
   );
   expect(document.body.textContent).toContain("Sideboard · 2");
   expect(document.body.textContent).not.toContain("All players");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).toContain("60 × Island");
   mocks.shared.mockReturnValue(deck("Forest"));
   render();
   expect(document.body.textContent).toContain("60 × Forest");

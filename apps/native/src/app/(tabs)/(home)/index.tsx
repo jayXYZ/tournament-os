@@ -2,7 +2,7 @@ import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   ActivityIndicator,
   FlatList,
@@ -103,12 +103,15 @@ function HomeContent() {
           <Text
             accessibilityRole="header"
             adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.35}
             numberOfLines={2}
             style={styles.greeting}
           >
             Your tournaments
           </Text>
-          <Text style={styles.subtitle}>Active registrations</Text>
+          <Text style={styles.subtitle} adjustsFontSizeToFit numberOfLines={2}>
+            Active registrations
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -122,7 +125,7 @@ function HomeContent() {
         >
           {/* SF Symbols on iOS, Material Symbols on Android; the label
               covers any platform with neither. */}
-          <SymbolView
+          <ControlSymbol
             name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
             size={22}
             tintColor={palette.foreground}
