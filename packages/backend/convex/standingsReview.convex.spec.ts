@@ -247,6 +247,32 @@ test("rewind retires the release and recompletion with the same id needs fresh a
   expect((await f.mine())?.roundNumber).toBe(3);
 });
 
+test("batch late entry preserves the approved field until staff release its replacement", async () => {
+  const f = await field();
+  await f.finish();
+  await f.release(f.first);
+  const approved = await f.standings();
+  const mine = await f.mine();
+  await f.next();
+  const batch = { ...f.args, csv: "name,email\nAlex,\nBea," };
+  const { token } = await f.staff.query(
+    api.tournaments.entrantImport.preview,
+    batch,
+  );
+  await f.staff.mutation(api.tournaments.entrantImport.confirm, {
+    ...batch,
+    token,
+    reason: "Delayed arrival",
+  });
+  expect(await f.standings()).toEqual(approved);
+  expect(await f.mine()).toEqual(mine);
+  const replacement = (await f.preview(f.first))!;
+  expect(replacement.rows).toHaveLength(6);
+  await f.release(f.first, replacement.token);
+  expect((await f.standings())?.rows).toEqual(replacement.rows);
+  expect((await f.mine())?.rows).toHaveLength(6);
+});
+
 test("a replacement after late admission is held, and cancellation freezes the previous release", async () => {
   const f = await field();
   await f.finish();
