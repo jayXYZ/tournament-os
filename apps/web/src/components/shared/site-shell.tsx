@@ -59,33 +59,17 @@ export function SiteShell({
 }) {
   const siteHeader = <PublicSiteHeader subtitle={subtitle} actions={actions} />
 
-  // The fixed bottom bar only renders in the app chrome (the `appBar`
-  // branch below), so toast clearance keys off both props together.
-  const hasBottomBar = Boolean(appBar && bottomBar)
-  const toastOffset = hasBottomBar
-    ? { bottom: 'var(--site-shell-toast-offset)' }
-    : undefined
-
   return (
     <main
-      className={cn(
-        'min-h-svh bg-background text-foreground',
-        // Bottom clearance for the Toaster while a bar is pinned to the
-        // viewport bottom: 5rem clears the taller bar (the ~65px decklist
-        // submit footer) with room to spare. Sonner applies `offset` above
-        // 600px and `mobileOffset` at or below it — its own breakpoint, not
-        // Tailwind's — so both Toaster props read this one variable, and the
-        // `lg:` reset here is what returns lg-hidden bars to sonner's stock
-        // 24px desktop offset once the bar disappears.
-        hasBottomBar &&
-          (bottomBarLgHidden
-            ? '[--site-shell-toast-offset:5rem] lg:[--site-shell-toast-offset:1.5rem]'
-            : '[--site-shell-toast-offset:5rem]'),
-      )}
+      className="min-h-(--safe-height) bg-background text-foreground"
+      ref={appBar ? measureChrome : undefined}
     >
       {appBar ? (
         <>
-          <header className="sticky top-0 z-10 border-b border-border bg-background lg:hidden">
+          <header
+            data-site-sticky
+            className="sticky top-0 -mt-(--safe-top) pt-(--safe-top) z-10 border-b border-border bg-background lg:hidden"
+          >
             <div className={cn(pageColumnClasses, 'py-3')}>
               {appBar === true ? (
                 <div className="flex items-center gap-3">
@@ -101,11 +85,11 @@ export function SiteShell({
           <div
             className={cn(
               pageColumnClasses,
-              // Below `lg` the column always ends in pb-24: clearance for the
-              // fixed bottom bar when one is pinned there, and the app
-              // chrome's resting bottom padding otherwise. From `lg` up the
-              // clearance stays only while a bar is still visible.
-              bottomBar && !bottomBarLgHidden ? 'pb-24' : 'pb-24 lg:pb-16',
+              // Body padding already accounts for the bottom inset.
+              bottomBar
+                ? 'pb-[calc(var(--bottom-clearance)-var(--safe-bottom)+2rem)]'
+                : 'pb-24 lg:pb-16',
+              bottomBarLgHidden && 'lg:pb-16',
               contentClassName,
             )}
           >
@@ -113,8 +97,10 @@ export function SiteShell({
           </div>
           {bottomBar ? (
             <div
+              ref={measureFooter}
+              data-site-footer
               className={cn(
-                'fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background',
+                'fixed inset-x-0 bottom-0 pl-(--safe-left) pr-(--safe-right) pb-(--safe-bottom) z-10 border-t border-border bg-background',
                 bottomBarLgHidden && 'lg:hidden',
               )}
             >
@@ -140,18 +126,41 @@ export function SiteShell({
           </section>
         </>
       )}
-      {toaster ? (
-        <Toaster
-          // Sonner renders the toaster inline (no portal), so it inherits the
-          // clearance variable set on <main> above. Object form keeps the
-          // other sides on sonner's defaults; pages without a bottom bar get
-          // the stock Toaster.
-          offset={toastOffset}
-          mobileOffset={toastOffset}
-        />
-      ) : null}
+      {toaster ? <Toaster /> : null}
     </main>
   )
+}
+
+// The document scrolls, so its scroll padding must follow the visible bars.
+// Observe the border box to include wrapping, borders and changing insets.
+// React runs the ref cleanup when navigating away or closing submissions.
+function measureBars(property: string, bars: Array<HTMLElement>) {
+  const root = document.documentElement.style
+  const update = () =>
+    root.setProperty(
+      property,
+      Math.max(0, ...bars.map((bar) => bar.offsetHeight)) + 'px',
+    )
+  update()
+  const observer = new ResizeObserver(update)
+  for (const bar of bars) observer.observe(bar, { box: 'border-box' })
+  return () => {
+    observer.disconnect()
+    root.removeProperty(property)
+  }
+}
+
+function measureChrome(shell: HTMLElement | null) {
+  if (!shell) return
+  return measureBars(
+    '--sticky-height',
+    Array.from(shell.querySelectorAll<HTMLElement>('[data-site-sticky]')),
+  )
+}
+
+function measureFooter(footer: HTMLElement | null) {
+  if (!footer) return
+  return measureBars('--footer-height', [footer])
 }
 
 function BackLinkAnchor({ children, ...props }: ComponentPropsWithRef<'a'>) {
