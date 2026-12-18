@@ -21,7 +21,15 @@ You can keep searching while the filter is on.
   table change dialog can still swap with a hidden table. Unpaired players
   remain available for manual pairing.
 - **Standings** keeps each player's rank, record, tiebreakers and status
-  in the full field. **Review standings** and **Print** always show the
+  in the full field. With **My favorites** on, choose **Browse ranks**
+  to navigate all matching players in rank order across pages. Up and
+  Down move one visible row, Page Up and Page Down move ten, and Home
+  and End reach the first and last match. Enter or Space toggles
+  tiebreakers. Escape returns to **Browse ranks**. If a live update
+  removes the focused rank, focus moves to the next visible rank or
+  the last remaining row.
+
+  **Review standings** and **Print** always show the
   full staff results without stars. In **After staff review** mode, those
   results can include unpublished scores. Check the release before
   distributing prints. Filtering has no effect on what players can see.

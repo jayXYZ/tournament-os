@@ -30,8 +30,11 @@ export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
 
 function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
   const hintId = useId()
-  const [index, setIndex] = useState(0)
-  const active = Math.min(index, rows.length - 1)
+  // A filtered list can lose earlier rows without losing the focused rank.
+  // If the rank itself disappears, use the next one or the new last row.
+  const [rank, setRank] = useState(0)
+  const nextRank = rows.findIndex((row) => row.rank >= rank)
+  const active = nextRank < 0 ? rows.length - 1 : nextRank
 
   // A live update can remove the focused rank. Transfer focus to the new
   // tab stop only if the old one still had focus when React detached it.
@@ -88,8 +91,8 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
   return (
     <div className="grid min-w-0 gap-2">
       <p id={hintId} className="text-xs/relaxed text-muted-foreground">
-        Move one rank with Up or Down, or ten with Page Up or Page Down. Home or
-        End jumps to the first or last rank. Enter or Space toggles tiebreakers.
+        Move one row with Up or Down, or ten with Page Up or Page Down. Home or
+        End jumps to the first or last row. Enter or Space toggles tiebreakers.
       </p>
       <ol
         role="list"
@@ -101,8 +104,7 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
           <StandingsRow
             key={row.rank}
             row={row}
-            index={i}
-            onFocusRow={setIndex}
+            onFocusRow={setRank}
             tabStop={active === i ? tabStop : undefined}
             hintId={active === i ? hintId : undefined}
           />
@@ -121,14 +123,12 @@ function revealFocusedRow(element: HTMLElement | null) {
 // Moving focus only needs to update two buttons, even in a full field.
 const StandingsRow = memo(function StandingsRow({
   row,
-  index,
   onFocusRow,
   tabStop,
   hintId,
 }: {
   row: StandingsRowData
-  index: number
-  onFocusRow: (index: number) => void
+  onFocusRow: (rank: number) => void
   tabStop?: RefCallback<HTMLButtonElement>
   hintId?: string
 }) {
@@ -159,7 +159,7 @@ const StandingsRow = memo(function StandingsRow({
         type="button"
         tabIndex={tabStop ? 0 : -1}
         onFocus={(event) => {
-          onFocusRow(index)
+          onFocusRow(row.rank)
           revealFocusedRow(event.currentTarget)
         }}
         onClick={(event) => {
