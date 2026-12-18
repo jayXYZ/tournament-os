@@ -496,3 +496,32 @@ Merge `36603a2b53d671e73cc725da42edce78acf66e8b` incorporated F19 at
 Both runs used `VITEST_MAX_WORKERS=2`, unchanged timeouts, synthetic
 fixtures, captured invitations, mocked payments and rendered components.
 No live browser, device, provider or deployment was used.
+
+## Pilot readiness integration through #141, 2026-12-18
+
+Merge `056d2d7b94cee4aa36bfe86b1e11c80222eb5db5` joined
+`cf6c391214653afece60af4a3d2f110ce34bc095` with dev at
+`2b6c1c5c84dda9062a0f5b79d78836f15be812f1`. The native player test
+kept both the window dimensions mock and the registration actions.
+Comparing zero-context diffs against the F19 pin and then dev showed
+identical added and removed lines across the feature.
+
+With `VITEST_MAX_WORKERS=2` and unchanged timeouts the following passed.
+
+- `pnpm --filter @paper-pairings/native test join-event player.test report-result-scoreboard`
+  passed 59 tests, including live type changes, draft preservation,
+  registration-only event details and withdrawal.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls invitation-route tournament-public-page copy-tournament-dialog standings-export`
+  passed 207 tests for staff and participant screens, including reviewed
+  re-enrollment, closing and separate competitive downloads.
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist invitations drops cloneTournament standingsCsv fieldSize`
+  passed 234 tests. Coverage included mailbox reassignment after Claim,
+  answer privacy, export access, ticket retirement, checkout expiry and
+  2,048-player recovery.
+- `pnpm check` passed dependency, formatting, type and lint checks and
+  2,587 tests (174 shared, 1,239 backend, 506 tournament core, 112 native
+  and 556 web).
+
+These checks used synthetic local fixtures, captured mail, mock payments
+and rendered components. They did not exercise a live device, browser,
+external service or deployment.
