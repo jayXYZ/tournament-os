@@ -74,6 +74,9 @@ payment offer ends that filing. A new attempt collects fresh answers.
 - Starting play or cancelling the tournament retires the queue. Rewinding
   cannot restore tickets, offers or links from the previous registration
   period. Reissue invitations as needed.
+- For a [registration-only event](registration-only.md), promotion is free.
+  Resolve all applications and tickets before closing. Cancelling the
+  event retires the queue.
 
 ## Deployment settings
 

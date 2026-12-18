@@ -214,11 +214,11 @@ export function EntrantImportDialog({
                 <p className="font-medium">Registration field mapping</p>
                 {(['publisher_id', 'eligibility'] as const).map((column) => {
                   const index = preview.columns.indexOf(column)
-                  const mode =
+                  const fieldMode =
                     column === 'publisher_id'
                       ? fields.publisher
                       : fields.eligibility
-                  if (mode === 'off') return null
+                  if (fieldMode === 'off') return null
                   return (
                     <p key={column}>
                       {column === 'publisher_id'
@@ -228,7 +228,7 @@ export function EntrantImportDialog({
                       {index < 0
                         ? 'No column'
                         : `Column ${index + 3} (${column})`}{' '}
-                      · {mode}
+                      · {fieldMode}
                     </p>
                   )
                 })}

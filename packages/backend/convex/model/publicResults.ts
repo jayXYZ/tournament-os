@@ -117,6 +117,7 @@ export async function standingsReview(
   roundId: Id<"tournamentRounds">,
 ) {
   if (
+    tournament.format === "registration only" ||
     !tournament.reviewStandings ||
     tournament.pendingCleanup ||
     (tournament.lifecycle !== "in_progress" &&

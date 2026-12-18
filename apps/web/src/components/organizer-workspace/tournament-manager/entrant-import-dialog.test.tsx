@@ -260,6 +260,8 @@ test('a late response cannot restore the preview after reopening the file picker
 })
 
 test('a standalone roster imports without competition controls and discards an open review on closure', async () => {
+  const rosterCsv =
+    'name,email,eligibility,publisher_id\nAda,,yes,SYN-CSV\nAda,,yes,SYN-SKIP'
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   const show = (lifecycle: Doc<'tournaments'>['lifecycle']) =>
@@ -270,6 +272,10 @@ test('a standalone roster imports without competition controls and discards an o
             {
               _id: tournamentId,
               format: 'registration only',
+              registrationFields: {
+                publisher: 'required',
+                eligibility: 'required',
+              },
               lifecycle,
             } as Doc<'tournaments'>
           }
@@ -285,9 +291,20 @@ test('a standalone roster imports without competition controls and discards an o
   await show('registration')
   await click('Import CSV')
   expect(document.body.textContent).toContain('Roster downloads omit emails')
-  query.mockResolvedValue({ ...review, checkIn: false })
-  await choose(csv)
+  query.mockResolvedValue({
+    ...review,
+    columns: ['eligibility', 'publisher_id'],
+    checkIn: false,
+  })
+  await choose(rosterCsv)
   await click('Preview CSV')
+  expect(document.body.textContent).toContain(
+    'Column 3 (eligibility) · required',
+  )
+  expect(document.body.textContent).toContain(
+    'Column 4 (publisher_id) · required',
+  )
+  expect(document.body.textContent).not.toContain('SYN-')
   expect(document.body.textContent).not.toMatch(
     /late entry|decklist|check-in|match loss|entry fee|starting table|pairings/i,
   )
@@ -295,11 +312,11 @@ test('a standalone roster imports without competition controls and discards an o
   await click('Confirm import (1)')
   expect(confirmImport).toHaveBeenCalledExactlyOnceWith({
     tournamentId,
-    csv,
+    csv: rosterCsv,
     token: 'reviewed',
   })
   await click('Import CSV')
-  await choose(csv)
+  await choose(rosterCsv)
   await click('Preview CSV')
   expect(button('Confirm import (1)').disabled).toBe(false)
   await show('completed')

@@ -221,6 +221,12 @@ test('copies a registration-only event without competition or payment controls',
   await render()
   await act(() => container.querySelector('button')!.click())
   expect(document.body.textContent).toContain('free registration-only draft')
+  expect(document.body.textContent).toContain(
+    'Publisher ID required · Eligibility optional',
+  )
+  expect(document.body.textContent).toContain(
+    'excludes answers and sharing choices',
+  )
   expect(document.body.textContent).not.toMatch(/phases|decklist|refund|table/i)
   expect(input('reviewed')).toBeNull()
   await act(() => submit().click())

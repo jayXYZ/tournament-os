@@ -207,6 +207,12 @@ test('standalone settings never load visiting staff, payment or competition cont
     root.render(<TournamentSettingsView tournamentId={tournament._id} />),
   )
   expect(document.body.textContent).toContain('Registration only')
+  for (const label of [
+    'Registration fields',
+    'Invite only',
+    'Automatic waitlist',
+  ])
+    expect(document.body.textContent).toContain(label)
   expect(document.body.textContent).not.toMatch(
     /Event staff|entry fee|payout|pairings|decklists|phase settings|reminders|starting table/i,
   )

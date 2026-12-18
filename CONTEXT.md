@@ -426,8 +426,10 @@ stay with the original. Organization roles still apply. Copies do not create
 a recurring series.
 
 A Registration-only Event copy stays free and standalone. It keeps only
-the name, local time and zone, venue, capacity, visibility and approval
-policy. The organizer chooses the new date and writes a fresh description.
+the name, local time and zone, venue, capacity, visibility, approval,
+invitation and waitlist settings and registration field rules. The organizer
+chooses the new date and writes a fresh description. Private answers,
+sharing choices and tickets stay with the original.
 The draft has no entries, invitations, visiting staff, deadlines or phases.
 
 **Join QR**:
@@ -469,13 +471,15 @@ a paid event, or filed by a direct checkout — is not in the queue.
 _Avoid_: pending list (ambiguous between the queue and every pending row)
 
 **Automatic Waitlist**:
-An optional tournament rule. When seats or payment offers fill the field,
+An optional admission rule. When seats or payment offers fill the field,
 direct registrations join the queue. In Approval Mode applications still
 enter the Review Queue. Moving one to the automatic waitlist authorizes
 promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
-They show priority, not the number still ahead. Registration closing ends
-all outstanding tickets and offers, even after rewind. See the
+They show priority, not the number still ahead. Starting play retires
+all outstanding tickets and offers, even after rewind. A Registration-only
+Event must resolve all tickets before closing. Cancellation retires the
+queue in either format. See the
 [operating rules](docs/invitation-email.md#automatic-waitlist).
 
 **Participation Status**:

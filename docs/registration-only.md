@@ -6,11 +6,12 @@ member of the active organization can run it on the web.
 1. Choose **Create new tournament** and check **Registration only**. Enter the
    name, local start, time zone and capacity (2–2,048). The start is for the
    schedule. Registration stays open until staff close or cancel it.
-2. In **Settings**, choose visibility and whether to require approval. Review
-   the public details, then **Publish**. Use the ordinary event page, invite
-   link or join QR. A private event still needs an invitation for a first
-   self-registration. Web and native participants can apply, see their own
-   status and withdraw during registration.
+2. In **Settings**, choose visibility, approval, invitation, waitlist and
+   registration field rules. Review the public details, then **Publish**.
+   Use the event page, invite link or join QR. Private events need an
+   invitation for initial access. **Invite only** also requires a personal
+   invitation for a new application. Web and native participants can see
+   their own status and withdraw during registration.
 3. In **Registrations**, review applications, promote or decline waitlisted
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
@@ -31,11 +32,36 @@ member of the active organization can run it on the web.
    downloads. Published events cannot be deleted. Close, cancel or remove
    unused drafts as appropriate before [archiving](organization-archive.md).
 
+## Invitations, waiting and private answers
+
+For **Invite only**, follow the [personal invitation guide](invitation-email.md).
+Players accept on the web with the matching account. A shared link or QR
+alone cannot take a new seat. Revoking a link leaves an existing entry in
+place. Staff can enroll directly, subject to capacity and queue priority.
+
+With **Automatic waitlist**, a full event issues numbered tickets in order.
+In approval mode, moving an application to the waitlist authorizes automatic
+promotion. When a place opens, the next eligible ticket confirms for free.
+Players should check the event page for updates. To close, wait for promotions
+and resolve remaining tickets by withdrawal or rejection. Closing never
+silently discards a ticket. Cancellation ends the queue.
+
+[Registration fields](registration-fields.md) apply to applications,
+waitlist requests, staff enrollment and CSV import. Collect required answers
+before admission. A matching account can **Claim** an existing seat without
+resubmitting answers, even after closure. During registration the holder
+can see the original answers and optionally share them with current active
+organization Owners. Sharing starts off. Admin and Staff roles confer no
+access to saved answers. Closing or cancelling immediately ends reads and
+schedules deletion. A later Claim cannot restore answers.
+
 ## Importing a roster
 
 Active organization Owners, Admins and Staff can use **Registrations →
 Import CSV** while registration is open. Follow the [CSV import guide](entrant-import.md)
-and use the `name,email` template. Preview the file and check names, email
+and download the event template. It starts with `name,email` and adds
+`publisher_id` or `eligibility` for enabled fields. Check the mapping before
+confirming. The preview hides private answers. Check names, email
 addresses, duplicate warnings and remaining capacity. Confirming admits
 ready rows immediately, including when self-registration requires approval.
 Closing or cancelling discards an open review and blocks both preview and
@@ -49,8 +75,9 @@ duplicate detection keys. Its two columns cannot be used as an import template.
 
 Choose **Copy event** in Overview, review the date and select **Create draft**.
 The free, standalone draft keeps the name, local start time and time zone,
-venue, capacity, visibility and approval policy. Review event details before
-publishing. It has a fresh public code and no entries, description, links,
+venue, capacity, visibility, approval, invitation, waitlist and registration
+field settings. Review event details before publishing. It has a fresh public
+code and no entries, tickets, answers, sharing choices, description, links,
 invitations, activity, visiting roles, payments, deadlines, tables or phases. The
 original event and its downloads are unchanged.
 
@@ -75,7 +102,9 @@ ends on membership loss. Existing copies remain with their recipients. Treat
 names as private and remove local copies when no longer needed.
 
 The export never reads the staff contact label. It omits internal IDs, codes,
-emails, account links, payment data, conduct history and nonconfirmed rows.
+emails, account links, invitation lists, tickets, payment data, conduct
+history and nonconfirmed rows. Even after a player shares answers, the
+download excludes publisher IDs, eligibility and sharing choices.
 Names may repeat. Claims or account updates can change names after closure
 without changing who was admitted. Row numbers are unsuitable for matching
 people across files. Import the file as UTF-8 comma-separated text with

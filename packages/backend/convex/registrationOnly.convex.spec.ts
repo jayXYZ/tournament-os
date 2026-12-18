@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
   organizerIdentity,
@@ -75,6 +75,7 @@ test("standalone publication and closure never start competition or money moveme
     { decklistRequired: true },
     { entryFeeCents: 1500 },
     { standingsAudience: "registered" as const },
+    { reviewStandings: true },
   ]) {
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, { ...event, ...change }),
@@ -371,6 +372,9 @@ test("every download and close rechecks active membership and workspace status",
     player.mutation(registrations.exportRoster, event),
   ).rejects.toThrow("Unauthorized");
   await owner.mutation(lifecycle.closeRegistration, event);
+  await expect(
+    player.mutation(registrations.exportRoster, event),
+  ).rejects.toThrow("Unauthorized");
   await archive();
   await expect(
     owner.mutation(registrations.exportRoster, event),
@@ -689,6 +693,21 @@ test("no visiting staff assignment or competition access, even with a stale staf
     event,
   );
   const decks = api.tournaments.decklists;
+  const picker = { destinationId: registrationId, now: Date.now() };
+  expect(
+    (
+      await player.query(decks.listMyPreviousDecklists, {
+        ...picker,
+        paginationOpts: { ...paginationOpts, numItems: 10 },
+      })
+    ).page,
+  ).toEqual([]);
+  expect(
+    await player.query(decks.getMyPreviousDecklist, {
+      ...picker,
+      sourceId: registrationId,
+    }),
+  ).toBeNull();
   await expect(
     player.mutation(decks.submitMyDecklist, {
       ...event,
@@ -922,3 +941,250 @@ test.each(["close", "cancel"] as const)(
     ).toBeNull();
   },
 );
+
+const requiredFields = {
+  publisher: "required",
+  eligibility: "required",
+} as const;
+
+test("required CSV answers stay private through Claim, explicit sharing, download and closure", async () => {
+  const { t, owner, event, code } = await setup();
+  const player = t.withIdentity({ ...playerIdentity(1), emailVerified: true });
+  const second = t.withIdentity({ ...playerIdentity(2), emailVerified: true });
+  const { entrantImport, registrationFields: privacy } = api.tournaments;
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    playerCapacity: 2,
+    registrationFields: { expected: null, next: requiredFields },
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  await expect(
+    player.mutation(registrations.registerSelf, event),
+  ).rejects.toThrow("publisher ID");
+  await expect(
+    owner.mutation(registrations.addGuest, {
+      ...event,
+      displayName: "Incomplete",
+    }),
+  ).rejects.toThrow("publisher ID");
+  const file = {
+    ...event,
+    csv: "name,email,eligibility,publisher_id\r\nAlias,player1@example.test,yes,SYN-SECRET\r\n,player2@example.test,yes,SYN-SECOND",
+  };
+  const preview = await owner.query(entrantImport.preview, file);
+  expect(preview.columns).toEqual(["eligibility", "publisher_id"]);
+  expect(JSON.stringify(preview)).not.toContain("SYN-");
+  expect(
+    await owner.mutation(entrantImport.confirm, {
+      ...file,
+      token: preview.token,
+    }),
+  ).toBe(2);
+  const csv = () => owner.mutation(registrations.exportRoster, event);
+  const names = 'Row,Display name\r\n1,"Alias"\r\n2,"Name withheld"\r\n';
+  expect(await csv()).toBe(names);
+  expect(
+    (await player.query(lifecycle.getPublicTournament, code))?.joinAccess
+      .canClaim,
+  ).toBe(true);
+  const claim = { ...event, claimOnly: true };
+  const target = {
+    registrationId: await player.mutation(registrations.registerSelf, claim),
+  };
+  const mine = await player.query(privacy.mine, target);
+  expect(mine).toMatchObject({
+    shared: false,
+    answers: { publisherId: "SYN-SECRET", eligible: true },
+  });
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  await player.mutation(privacy.decide, {
+    ...target,
+    answerId: mine!.answerId,
+    revision: 0,
+    decision: "share",
+  });
+  expect(await owner.query(privacy.shared, target)).toEqual(mine!.answers);
+  expect(await csv()).toBe(names);
+  const surfaces = [
+    await player.query(lifecycle.getPublicTournament, code),
+    await owner.query(registrations.listRegistrationPage, {
+      ...event,
+      paginationOpts: { cursor: null, numItems: 10 },
+    }),
+    await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(30)),
+  ];
+  expect(JSON.stringify(surfaces)).not.toMatch(
+    /SYN-|publisherId|eligible"|answerId/,
+  );
+  await owner.mutation(lifecycle.closeRegistration, event);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  expect(await player.query(privacy.mine, target)).toBeNull();
+  expect(
+    (await second.query(lifecycle.getPublicTournament, code))?.joinAccess
+      .canClaim,
+  ).toBe(true);
+  const registrationId = await second.mutation(
+    registrations.registerSelf,
+    claim,
+  );
+  expect(await second.query(privacy.mine, { registrationId })).toBeNull();
+  expect(await csv()).toBe(names.replace("Name withheld", "Player 2"));
+  await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+});
+
+test("personal invitations and automatic tickets admit in order and copy only the venue and policies", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Offline tests only")),
+  );
+  try {
+    const { t, owner, event } = await setup();
+    const venue = {
+      name: "Town Hall",
+      street: "1 Main St",
+      city: "Rye",
+      region: "NY",
+      postalCode: "10580",
+      country: "US",
+    };
+    const timeZone = "America/New_York";
+    const policies = {
+      inviteOnly: true,
+      automaticWaitlist: true,
+      playerCapacity: 2,
+    };
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      ...policies,
+      venue,
+      timeZone,
+      startDate: Date.parse("2027-03-07T15:30:12.345Z"),
+      registrationFields: { expected: null, next: requiredFields },
+    });
+    await owner.mutation(lifecycle.publishTournament, event);
+    const account = (n: number) =>
+      t.withIdentity({ ...playerIdentity(n), emailVerified: true });
+    const entry = (n: number) =>
+      account(n).query(registrations.getMyRegistration, event);
+    const send = async (n: number) => {
+      const { email } = playerIdentity(n);
+      await owner.mutation(api.personalInvitations.send, {
+        ...event,
+        email,
+        listName: "Finalists",
+      });
+      return (await t.run((ctx) =>
+        ctx.db
+          .query("personalInvitations")
+          .withIndex("by_ownerId_and_email", (q) =>
+            q.eq("ownerId", event.tournamentId).eq("email", email),
+          )
+          .unique(),
+      ))!;
+    };
+    const register = (n: number, personalInvitation?: string) =>
+      account(n).mutation(registrations.registerSelf, {
+        ...event,
+        personalInvitation,
+        answers: { publisherId: "SYN-" + n, eligible: true },
+      });
+    await expect(register(1)).rejects.toThrow("personal invitation");
+    const revoked = await send(5);
+    await owner.mutation(api.personalInvitations.revoke, {
+      id: revoked._id,
+      version: revoked.version,
+    });
+    await expect(register(5, revoked.reference)).rejects.toThrow("unavailable");
+    for (const n of [1, 2, 3, 4]) await register(n, (await send(n)).reference);
+    expect(await entry(3)).toMatchObject({
+      entryStatus: "waitlisted",
+      waitlistTicket: 1,
+    });
+    expect(await entry(4)).toMatchObject({
+      entryStatus: "waitlisted",
+      waitlistTicket: 2,
+    });
+    const csv = () => owner.mutation(registrations.exportRoster, event);
+    expect(await csv()).toBe(
+      'Row,Display name\r\n1,"Player 1"\r\n2,"Player 2"\r\n',
+    );
+    await expect(
+      owner.mutation(lifecycle.closeRegistration, event),
+    ).rejects.toThrow("waitlisted");
+    const withdraw = async (n: number) =>
+      account(n).mutation(registrations.cancelMyRegistration, {
+        ...event,
+        expectedRevision: (await entry(n))?.admissionRevision,
+      });
+    await withdraw(1);
+    await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    const promoted = await entry(3);
+    expect(promoted?.entryStatus).toBe("confirmed");
+    expect((await entry(4))?.entryStatus).toBe("waitlisted");
+    expect(
+      await account(3).query(api.tournaments.registrationFields.mine, {
+        registrationId: promoted!._id,
+      }),
+    ).toMatchObject({
+      shared: false,
+      answers: { publisherId: "SYN-3", eligible: true },
+    });
+    await withdraw(4);
+    await owner.mutation(lifecycle.closeRegistration, event);
+    expect(await csv()).toBe(
+      'Row,Display name\r\n1,"Player 2"\r\n2,"Player 3"\r\n',
+    );
+    const { revision } = await owner.query(
+      lifecycle.previewTournamentCopy,
+      event,
+    );
+    const copy = await owner.mutation(lifecycle.cloneTournament, {
+      ...event,
+      revision,
+      date: "2027-03-14",
+      decklistDeadline: null,
+      refundDeadline: null,
+    });
+    const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+    expect(draft).toMatchObject({
+      ...policies,
+      registrationFields: requiredFields,
+      format: "registration only",
+      venue,
+      timeZone,
+      startDate: Date.parse("2027-03-14T14:30:12.345Z"),
+      confirmedRegistrationCount: 0,
+    });
+    expect(draft?.lastTicket).toBeUndefined();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("personalInvitations")
+          .withIndex("by_ownerId_and_email", (q) =>
+            q.eq("ownerId", copy.tournamentId),
+          )
+          .first(),
+      ),
+    ).toBeNull();
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("registrationAnswers")
+          .withIndex("by_tournamentId", (q) =>
+            q.eq("tournamentId", copy.tournamentId),
+          )
+          .first(),
+      ),
+    ).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  }
+});

@@ -1305,6 +1305,7 @@ test("registration-only links stay on the roster after sign-up and close, includ
   mocks.params.mockReturnValue({ code: "ABC123", decklist: "stale" });
   const event = {
     ...access.event,
+    joinAccess: { invited: false, canClaim: false },
     registeredCount: 1,
     publication: { pairings: false, standings: false },
     badgeGate: null,
@@ -1326,6 +1327,45 @@ test("registration-only links stay on the roster after sign-up and close, includ
   await tap("Register for this event");
   expect(mocks.register).toHaveBeenCalledWith(
     expect.objectContaining({ tournamentId: "event" }),
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      joinAccess: { invited: true, canClaim: true },
+      tournament: {
+        ...event.tournament,
+        lifecycle: "completed",
+        registrationFields: { publisher: "required", eligibility: "required" },
+      },
+    },
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).not.toMatch(
+    /Publisher ID|eligibility|decklist/i,
+  );
+  await tap("Claim your seat");
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: "event", claimOnly: true }),
+  );
+  expect(mocks.register.mock.calls.at(-1)![0]).not.toHaveProperty("answers");
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      tournament: { ...event.tournament, automaticWaitlist: true },
+    },
+    registration: {
+      _id: "waiting",
+      entryStatus: "waitlisted",
+      waitlistTicket: 2,
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Ticket 2");
+  expect(document.body.textContent).not.toMatch(
+    /match history|standings|decklist/i,
   );
   const seat = {
     state: "ready",
