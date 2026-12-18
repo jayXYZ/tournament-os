@@ -19,6 +19,37 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
+
+**Local integration only.** Tested merge
+`f86aaba3647be23af295aa72898f65c3d678e75b` on
+`feat/pilot-invitations-waitlist`. Its parents are F19 at
+`13694d53a28859716cac022ff4873a3f86afadbe` and registration fields at
+`fc7c1d2551ba3b2d9fc5b35cf66c340fe2bc75c4`, including Claim, standings
+review, names and scale. Pilot dev through `67c47fb3` already included
+CSV enrollment. F29 is outside this run. Council and PR remain on hold.
+
+- Resolved conflicts in registration, checkout, organizer controls, schema,
+  projections, copy settings and the shared join decision. Both clients
+  needed to collect qualifier answers for automatic queue submissions.
+  Claim discards the form. Promotion checks filing completion even when
+  answers have been erased. Paid promotion after staff review uses a
+  post-approval order.
+- With `VITEST_MAX_WORKERS=2`, focused runs passed 175 backend, 366 core,
+  148 web and 7 native tests. Combined fixtures covered public and private
+  access, signed-out and unverified viewers, live and stale links, Claim,
+  failed submissions, re-entry, copying policies without data, deleted
+  answers and payment retries. Duplicate expiry and promotion jobs against
+  two outstanding offers advanced one waiting applicant and preserved
+  the other ticket without taking a seat or generating status mail.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and 2,424 tests (174 shared, 1,149 backend, 505 core, 104
+  native and 492 web).
+- Synthetic convex-test fixtures, local capture, mocked gateways and DOM
+  tests only. No deployment, live payment, external delivery, device or
+  authenticated browser session. Deployment contention, provider identity
+  claims, inbox delivery and live payment timing remain unverified.
+
 ## Tournament invitations and automatic waitlist, 2026-12-18
 
 **Local preparation only.** Tested `fa5c1c4681bd2646ec36171502dcc8b3531e6df5`
