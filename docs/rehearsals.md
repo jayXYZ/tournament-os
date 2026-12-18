@@ -225,8 +225,9 @@ seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
 retain the paired name.
 
-In the disposable copy, `read` logs the whole query and `transaction` logs
-the round mutation with `--metrics`. The `match players` delta measures only
+The probe always logs whole queries as `read` in the disposable copy.
+Adding `--metrics` also logs round mutations as `transaction`.
+The `match players` delta measures only
 the indexed seat read inside `roundMatchesWithPlayers`. It is included in
 the corresponding total. Record queries, document counts and bytes for
 unscored and scored tables separately. These are single executions with

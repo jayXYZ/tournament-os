@@ -155,10 +155,11 @@ test.each([false, true])(
     const second = await owner.mutation(rounds.generateNextRound, event);
     await playOutCurrentRound(t, tournamentId);
     const third = await owner.mutation(rounds.generateNextRound, event);
-    for (const [id, name] of [
-      [1, "new@club"],
-      [2, "New"],
-    ] as const)
+    const changes = [
+      [1, "new@club", null],
+      [2, "New", "New"],
+    ] as const;
+    for (const [id, name] of changes)
       await t
         .withIdentity({ ...playerIdentity(id), name })
         .mutation(api.users.upsertMe, {});
@@ -186,6 +187,16 @@ test.each([false, true])(
       expect(registered?.roundNumber).toBe(roundNumber);
       const stored = ["New", "Player 3", "Player 4", "new@club"];
       expect(registered?.rows.map((r) => r.name).sort()).toEqual(stored);
+      for (const [id, name, publicName] of changes) {
+        const view = await t
+          .withIdentity(playerIdentity(id))
+          .query(player.getLatestStandings, event);
+        const mine = view?.rows.find((row) => row.isMe);
+        expect(mine?.name).toBe(name);
+        expect(visible?.rows.find((row) => row.rank === mine?.rank)?.name).toBe(
+          publicName,
+        );
+      }
       expect(await staffNames(roundId)).toEqual(stored);
       const sheet = await owner.query(rounds.getRoundPrint, {
         ...event,

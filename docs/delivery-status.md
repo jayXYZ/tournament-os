@@ -2066,8 +2066,9 @@ The public request for held round two returned scored round one.
 | Public matches, reopened second round     |               63 |          3,076 |  1,172,904 |
 | Entrant history, two rounds               |               88 |             19 |      6,320 |
 
-Rewind wrote 3,080 documents (3,015 bytes including deletes as reported
-by the backend). It left 951 of 4,096 database queries. All three
+Rewind reported `documentsWritten` of 3,080, including 3,072 deleted
+matches and seats, and `bytesWritten` of 3,015. It left 951 of 4,096
+database queries. All three
 standings views carried the new name in round one. The reopened second
 round showed the original pairing name. Sampled peak disk usage was
 113,196 KiB. The runner removed its instance.
