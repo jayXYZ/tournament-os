@@ -1018,3 +1018,11 @@ reservation at 9999 leaves ordinary Swiss re-pairing numbers local to the
 draw and that a held match with an entered result stays at its recorded
 table during direct, displaced and manual pairing attempts. The physical
 checks remain open.
+
+At `1274bff0`, the local Convex load and `pnpm check` passed (2,126 tests).
+The added checks covered held bracket edits, refusal of a malformed match,
+Swiss to Top 4 and back through rewind, reinstatement, DQ, clearing a
+request after cancellation, the roster menu, and the staff notice surviving
+tab navigation. The reminder for restoring temporary changes lasts for the
+open workspace. It does not follow staff across reloads or devices.
+Live and physical checks above remain open.
