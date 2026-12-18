@@ -1011,3 +1011,10 @@ needs no reset.
 - Still open for F20a: live multi-client checks, physical venue access,
   Letter/A4 paper and device announcements on iOS and Android. Follow the
   [fixed table checklist](pilot-device-checks.md#fixed-accessible-tables).
+
+At `9ac4c6a1` on the same branch, the isolated local Convex load and
+`pnpm check` passed again (2,120 tests). New regressions verified that a
+reservation at 9999 leaves ordinary Swiss re-pairing numbers local to the
+draw and that a held match with an entered result stays at its recorded
+table during direct, displaced and manual pairing attempts. The physical
+checks remain open.
