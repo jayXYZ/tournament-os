@@ -80,7 +80,15 @@ async function check(browser, size, playerView, dark) {
   await expect(page.getByText(/Home or End/)).toBeVisible();
   await key("Tab");
   await expect(rows.first()).toBeFocused();
-  await expect(rows.first()).toHaveAccessibleDescription(/Home or End/);
+  await expect(rows.first()).toHaveAccessibleDescription(
+    /Page Up or Page Down/,
+  );
+  await key("PageDown");
+  await expect(rows.nth(10)).toBeFocused();
+  await key("PageUp");
+  await expect(rows.first()).toBeFocused();
+  await key("PageUp");
+  await expect(rows.first()).toBeFocused();
   await key("Space");
   await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
   await key("End");
@@ -115,9 +123,16 @@ async function check(browser, size, playerView, dark) {
   const last = buttons.at(-1);
   expect(property(last, "focused")).toBe(true);
   expect(property(last, "expanded")).toBe(true);
-  expect(last.name.value).toContain(`${size} Player ${size}`);
   expect(last.name.value.includes("(you)")).toBe(playerView);
-  expect(last.name.value).toContain("OMW 50.0% · GW 50.0% · OGW 50.0%");
+  expect(last.name.value).toContain(`Rank ${size} Player ${size}`);
+  expect(last.name.value).toContain("record 0–0–1, 1 match point");
+  expect(last.name.value).toContain(
+    "OMW, opponents’ match-win percentage 50.0%",
+  );
+  expect(last.name.value).toContain("GW, game-win percentage 50.0%");
+  expect(last.name.value).toContain(
+    "OGW, opponents’ game-win percentage 50.0%",
+  );
 
   // Releasing a cut adds labels above the focused rank, changing row heights.
   await page.evaluate(() => window.renderField(window.size, 2));
@@ -143,7 +158,8 @@ async function check(browser, size, playerView, dark) {
   await expect(page.getByRole("link")).toBeFocused();
   await key("Shift+Tab");
   await expect(rows.nth(size - 2)).toBeFocused();
-  await key("ArrowDown");
+  await expect(rows.nth(size - 2)).toHaveAccessibleDescription(/Home or End/);
+  await key("PageDown");
   await expect(rows.last()).toBeFocused();
   await key("Space");
   await expect(rows.last()).toHaveAttribute("aria-expanded", "false");

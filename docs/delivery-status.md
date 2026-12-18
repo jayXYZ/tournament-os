@@ -2352,6 +2352,24 @@ loopback. The layout and controlled player checks used simulated data.
 Screen-reader speech, physical cutouts, live authentication, staff approval,
 hosted load and release deployment remain unverified.
 
+## Standings focus during a live cut, 2026-12-18
+
+After integrating #117, `VITEST_MAX_WORKERS=2 pnpm check` passed 2,330 tests
+at `6f3e0741`. A subsequent Chromium regression test simulated a top-eight
+cut that added status lines above an expanded rank. At 360 × 740 the
+focused last row in a 17-player public field ended at 796 px, beyond the
+660 px boundary above the simulated footer. DOM focus alone missed this.
+
+At `3c571bdf`, the same workspace command passed 2,357 tests. The
+[controlled fixture](../scripts/standings-keyboard/run.mjs) passed in both
+themes and both views with 17 and 2,048 players. It checked that the
+expanded rank stayed clear of both bars after the cut and that a rewind
+left the scroll position alone when focus was outside the list. At both
+revisions, the 17 focused tests, the Chromium and WebKit layout checks and
+the 17-player loopback rehearsal with `--browser` passed. Only the local
+ports changed in the disposable runner copy (44781 and 44782). These runs
+used simulated insets and did not test spoken output or physical devices.
+
 ## F20a fixed tables, isolated branch checks (2026-12-17)
 
 On `feat/pilot-accessible-seating` at `fc68fb93`, `pnpm check` passed

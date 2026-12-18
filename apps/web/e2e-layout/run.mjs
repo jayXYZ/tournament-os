@@ -430,6 +430,13 @@ async function exercise(page, size, engine) {
     assert(await focusedOn(rows.first()), 'one reverse stop for standings')
   }
   await rows.last().waitFor()
+  await rows.nth(1).click()
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(2)), 'arrow from clicked standing')
+  await page.keyboard.press('PageDown')
+  assert(await focusedOn(rows.nth(12)), 'page down ten ranks')
+  await page.keyboard.press('PageUp')
+  assert(await focusedOn(rows.nth(2)), 'page up ten ranks')
   // Advance from a visible row to one immediately behind the footer.
   await rows.nth(11).evaluate((el) => {
     el.focus({ preventScroll: true })
