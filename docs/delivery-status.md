@@ -1421,6 +1421,22 @@ other test and documentation changes.
   shared deployment, external delivery or native judge workspace was
   tested. F24 requires no schema change or database reset.
 
+## F24 Companion review, isolated tests (2026-12-18)
+
+Tested `b5a86bc6e68a` with F25 through `e86296d8`. Single-worker runs
+passed 54 shared decklist tests, 58 backend tests and 27 web tests. Package
+type checks and focused lint passed. In-memory Convex and web component
+fixtures covered both declarations, sideboard counts, missing and delayed
+card data, restriction text, a paper exception and a correction that
+changed only the declaration. That correction dismissed an open time draft.
+The server rejected stale edits and removals. Unauthorized callers could
+not read the check, and the player match omitted cards and review details.
+
+Private checks still require active organization membership. The proposed
+visiting judge role has no private decklist access. These tests did not
+include F22 assignments, its timer changes, a browser rehearsal or a
+deployment. The earlier Chromium results predate the Companion display.
+
 ## F9 adjudication, local integration checks (2026-12-13)
 
 Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
