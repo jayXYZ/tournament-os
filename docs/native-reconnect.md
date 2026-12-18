@@ -214,3 +214,20 @@ timeouts. The 126 focused native tests included four socket replacements
 sharing one final handshake, a transient authenticated verdict before the
 viewer matched and a deadline expiring offline. These cases used synthetic
 auth transitions and a simulated clock.
+
+### Local roster integration through #141 on 2026-12-18
+
+Merge `15e35741074c15015e192f042f746b76072aace3` combines reconnect
+`833e95ed6dcd0a80c22751baed14ee2ccfefe30f` and the local standalone
+roster pin `42df61ad7b7c65d3e2858442e344ec4cd1109a38`.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,638 tests
+with unchanged timeouts. Separate runs passed 152 native, 516 core and
+340 backend tests, including all 11 field-size cases with one worker.
+The rehearsal guide, recovery script and field-size suite match the pin.
+
+DOM fixtures checked that resizing text kept the offline deck draft
+and left both score controls disabled while a pairing refreshed. Roster
+details disappeared offline and returned without reopening cancellation.
+A private form kept the original Publisher ID in memory and trimmed it
+only for submission. These local checks used synthetic data. They did
+not exercise device keyboards, real authentication or a hosted rehearsal.
