@@ -502,8 +502,11 @@ next round, no match this round, or their live match.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
-standings mark their own row and use the stored names. Even that row
-follows the Public Results release rule for a cut.
+standings mark their own row and use the stored display names, including
+email-shaped text entered as a name. A contact email never fills in for a
+missing name. The event page withholds email-shaped names even for a
+confirmed entrant. Both views follow the Public Results release rule for
+a cut, including on the entrant’s own row.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
@@ -555,8 +558,10 @@ A Rewind reopens a finished round in public view, and standings fall back
 to the round before it.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
-which keeps following the account after the event ends or is cancelled; a
-round's matches carry the name as it stood when the round was paired.
+including when an earlier round becomes current again after a Rewind.
+An event-local name stays with that entry. Otherwise the name keeps
+following the account after completion or cancellation. The event page’s
+matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 ### Containers
