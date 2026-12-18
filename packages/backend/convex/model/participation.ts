@@ -11,6 +11,7 @@ import {
   invalidateReopenedStandings,
   moveDisqualifiedToStandingsTail,
   standingsInRankOrder,
+  type StandingStamps,
 } from "./standings";
 
 // The player-participation module: the one place that knows how a change to a
@@ -579,6 +580,7 @@ async function seatDecidedElimination(
 export async function restoreEliminationsForRewind(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
+  field: Doc<"tournamentRegistrations">[],
   rounds: {
     // The in-progress round the rewind deletes.
     removedRound: Doc<"tournamentRounds">;
@@ -591,38 +593,19 @@ export async function restoreEliminationsForRewind(
     rounds.removedRound._id,
     ...(rounds.reopenedRound ? [rounds.reopenedRound._id] : []),
   ]);
-  const confirmedWithStatus = (
-    participationStatus: "eliminated" | "dropped" | "disqualified",
-  ) =>
-    ctx.db
-      .query("tournamentRegistrations")
-      .withIndex(
-        "by_tournamentId_and_entryStatus_and_participationStatus",
-        (q) =>
-          q
-            .eq("tournamentId", tournament._id)
-            .eq("entryStatus", "confirmed")
-            .eq("participationStatus", participationStatus),
-      )
-      .take(MAX_TOURNAMENT_PLAYERS);
-  const [eliminated, dropped, disqualified] = await Promise.all([
-    confirmedWithStatus("eliminated"),
-    confirmedWithStatus("dropped"),
-    confirmedWithStatus("disqualified"),
-  ]);
-  const restored = eliminated.filter(
+  const affected = field.filter(
     (registration) =>
       registration.eliminatedByRoundId !== undefined &&
       sourceIds.has(registration.eliminatedByRoundId),
   );
-  // Dropped and disqualified players can carry a preserved elimination (a
-  // drop or disqualification after being eliminated). The rewind undoes the
-  // elimination but the drop or disqualification stands, so only the stale
-  // round reference is cleared.
-  const clearedRemovals = [...dropped, ...disqualified].filter(
-    (registration) =>
-      registration.eliminatedByRoundId !== undefined &&
-      sourceIds.has(registration.eliminatedByRoundId),
+  const restored = affected.filter(
+    (r) => r.participationStatus === "eliminated",
+  );
+  // A removal survives rewind. Only clear its stale elimination reference.
+  const clearedRemovals = affected.filter(
+    (r) =>
+      r.participationStatus === "dropped" ||
+      r.participationStatus === "disqualified",
   );
   const now = Date.now();
   const delta = new ParticipationCountDelta();
@@ -663,6 +646,21 @@ export async function restoreEliminationsForRewind(
   );
   await delta.apply(ctx, tournament._id);
   if (rounds.reopenedRound) {
-    await invalidateReopenedStandings(ctx, tournament, rounds.reopenedRound);
+    // The names still match the field we loaded. Only restored players
+    // changed status, so carry those edits into the promoted snapshot.
+    const stamps = new Map<Id<"tournamentRegistrations">, StandingStamps>(
+      field.map((registration) => [registration._id, registration]),
+    );
+    for (const r of restored)
+      stamps.set(r._id, {
+        playerName: r.playerName,
+        participationStatus: "active",
+      });
+    await invalidateReopenedStandings(
+      ctx,
+      tournament,
+      rounds.reopenedRound,
+      stamps,
+    );
   }
 }

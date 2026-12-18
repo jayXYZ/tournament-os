@@ -239,3 +239,35 @@ with earlier [facts](outbox.md) lack the new version counter.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
+
+### Standings names and match-player reads
+
+Use the same local binary and isolation precautions as the field-size run.
+Choose two free consecutive loopback ports with `FIELD_PORT` (the first
+port, default 43781). Monitor CPU and free disk space,
+run one size at a time and leave other local instances alone.
+
+```sh
+FIELD_PORT=45161 pnpm exec node scripts/field-size/reads.mjs 16 --metrics
+FIELD_PORT=45161 pnpm exec node scripts/field-size/reads.mjs 2048 --metrics
+```
+
+The [read probe](../scripts/field-size/reads.mjs) uses serial synthetic
+registrations and played scores. It completes two Swiss rounds, holds the
+third, changes an account name and rewinds. At capacity it pauses four
+seconds between heavy operations. Check that both standings views promote
+round one with the new name and the reopened round's event-page matches
+retain the paired name.
+
+In the disposable copy, `read` logs the whole query and `transaction` logs
+the round mutation with `--metrics`. The `match players` delta measures only
+the indexed seat read inside `roundMatchesWithPlayers`. It is included in
+the corresponding total. Record queries, document counts and bytes for
+unscored and scored tables separately. These are single executions with
+short names and no subscriber load.
+
+For the audience checks, use invented names and reserved test addresses.
+Never put a contact address in the display name field at a real event.
+Confirmed entrants can read that text in Player View. On the event page,
+check redaction even as a confirmed entrant or owner. Verify that a
+visiting assignment alone grants neither standings nor held tables.

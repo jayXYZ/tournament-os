@@ -1105,7 +1105,7 @@ export default defineSchema({
     // players without reviving voluntary drops or disqualifications.
     eliminatedByRoundId: v.optional(v.id("tournamentRounds")),
     // The player-safe display name (user.name or an organizer-typed name —
-    // never an email) stamped at registration time and copied onto standings
+    // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
     // row. Absent when the entry has no usable name yet — an account with no

@@ -1515,13 +1515,12 @@ export async function rewindLatestRound(
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
   const previousRound = facts.previousRound;
   const now = Date.now();
+  // Reuse the confirmed field for late misses, elimination repair and names.
+  const field = await participantRegistrations(ctx, tournament._id);
   // A miss belongs to one generated round. The reopened round keeps its
   // loss, but the replacement pairs the entrant with the rest of the field.
   if (phase.phaseOrder === 1 && phase.phaseType === SWISS_FORMAT) {
-    for (const registration of await participantRegistrations(
-      ctx,
-      tournament._id,
-    )) {
+    for (const registration of field) {
       const late = registration.lateEntry;
       if (late?.roundIds.at(-1) !== round._id) continue;
       await ctx.db.patch(registration._id, {
@@ -1536,7 +1535,7 @@ export async function rewindLatestRound(
   // eliminations these rounds recorded, invalidating the reopened round's
   // standings, and repairing the round that promotes to latest completed —
   // so no ordering constraint between those steps leaks out here.
-  await restoreEliminationsForRewind(ctx, tournament, {
+  await restoreEliminationsForRewind(ctx, tournament, field, {
     removedRound: round,
     reopenedRound: previousRound,
   });
