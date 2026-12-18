@@ -1,4 +1,5 @@
-import type { TournamentAccess } from "./tournaments";
+import { requireTournament, type TournamentAccess } from "./tournaments";
+import { requireIdentity } from "../auth";
 import { publicPlayerName } from "./publicResults";
 import type { RegistrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "./registrationFields";
@@ -77,7 +78,12 @@ import {
   restampRegistrationRow,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
-import { claimEmail, userByTokenIdentifier, usersHoldingEmail } from "./users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  userByTokenIdentifier,
+  usersHoldingEmail,
+} from "./users";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -873,16 +879,14 @@ function initialAdmissionRevision(tournament: Doc<"tournaments">) {
 export async function registerEntry(
   ctx: MutationCtx,
   {
-    tournament,
-    user,
+    tournamentId,
     inviteCode,
     personalInvitation,
     expectedRevision,
     answers,
     claimOnly,
   }: {
-    tournament: Doc<"tournaments">;
-    user: Doc<"users">;
+    tournamentId: Id<"tournaments">;
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
@@ -890,6 +894,19 @@ export async function registerEntry(
     claimOnly?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
+  const identity = await requireIdentity(ctx);
+  const tournament = await requireTournament(ctx, tournamentId);
+  // getMyRegistration only shows account-held entries. Either sign-in
+  // or the targeted Claim below can move a guest row in this transaction.
+  // Compare standalone retries with what the account held before either.
+  const standalone = tournament.format === "registration only";
+  const account = standalone
+    ? await userByTokenIdentifier(ctx, identity.tokenIdentifier)
+    : null;
+  const beforeClaim = account
+    ? await registrationForUser(ctx, tournamentId, account._id)
+    : null;
+  const user = await ensureCurrentUser(ctx);
   const now = Date.now();
   // Claim relies on the account and its existing seat. A stale invitation
   // cannot authorize or prevent Claim, and Claim never accepts an invitation.
@@ -907,7 +924,7 @@ export async function registerEntry(
   }
   // A stale Claim button must never file a new entry or revive a cancellation.
   if (claimOnly) throw userError("This seat is no longer available to claim.");
-  requireRevision(existing, expectedRevision);
+  requireRevision(standalone ? beforeClaim : existing, expectedRevision);
   if (
     tournament.inviteOnly &&
     !invitation &&

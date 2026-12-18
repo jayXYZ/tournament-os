@@ -220,9 +220,7 @@ async function registrationRows(
   }));
 }
 
-// A thin adapter: the rate limit and the caller's account, then the roster
-// verb (model/roster.ts registerEntry) owns the entry gates, the write, the
-// seat counter, and the audit event.
+// registerEntry captures the account's admission before sign-in can claim a guest.
 export const registerSelf = mutation({
   args: {
     answers: v.optional(registrationAnswers),
@@ -235,17 +233,7 @@ export const registerSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
-    const user = await ensureCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
-    return await registerEntry(ctx, {
-      answers: args.answers,
-      tournament,
-      user,
-      inviteCode: args.inviteCode,
-      personalInvitation: args.personalInvitation,
-      expectedRevision: args.expectedRevision,
-      claimOnly: args.claimOnly,
-    });
+    return await registerEntry(ctx, args);
   },
 });
 

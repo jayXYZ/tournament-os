@@ -666,7 +666,10 @@ A free, standalone event for collecting a roster. It uses tournament
 registration and visibility rules. It has no convention, phases, play or
 competitive record. An unpublished draft can be deleted but cannot be
 cancelled. Publication opens registration. Admission decisions and withdrawals
-apply only to the entry version reviewed. Staff resolve all pending
+apply only to the entry version reviewed. A new application checks the
+account's entry before Claim. A cancelled Guest entry can be reused, but
+a rejection still bars self-registration. Staff can enroll a withdrawn
+player again. Reinstatement is competitive-only. Staff resolve all pending
 and waitlisted entries before closing registration permanently. Staff must
 confirm again if the confirmed count changes. The event then
 appears under Completed. Confirmed entries stay on file, even those still

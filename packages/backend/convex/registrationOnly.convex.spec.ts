@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   matchForPlayer,
   registerPlayers,
@@ -144,6 +145,87 @@ test("default rosters reject stale signups and withdrawals across a replacement 
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();
+});
+
+test.each([false, true])(
+  "an unseen cancelled guest entry can be refiled once (collision elsewhere: %s)",
+  async (collision) => {
+    const { t, owner, event, basics } = await setup();
+    const identity = { ...playerIdentity(1), emailVerified: true };
+    const player = t.withIdentity(identity);
+    const email = identity.email;
+    if (collision) {
+      // Another event holds entries for both the account and its new email.
+      const other = {
+        tournamentId: await owner.mutation(lifecycle.createRegistrationEvent, {
+          ...basics,
+          name: "Other roster",
+        }),
+      };
+      await owner.mutation(lifecycle.publishTournament, other);
+      await t
+        .withIdentity({ ...identity, email: "old@example.test" })
+        .mutation(registrations.registerSelf, other);
+      await owner.mutation(registrations.enrollPlayer, { ...other, email });
+    }
+    await owner.mutation(lifecycle.publishTournament, event);
+    const registrationId = await owner.mutation(registrations.enrollPlayer, {
+      ...event,
+      email,
+    });
+    await organizerDrop(owner, registrationId);
+    if (collision) await player.mutation(api.users.upsertMe, {});
+    const mine = () => player.query(registrations.getMyRegistration, event);
+    expect(await mine()).toBeNull();
+    await expect(
+      player.mutation(registrations.registerSelf, {
+        ...event,
+        claimOnly: true,
+      }),
+    ).rejects.toThrow("no longer available to claim");
+    await expect(
+      player.mutation(registrations.registerSelf, {
+        ...event,
+        expectedRevision: "unrelated",
+      }),
+    ).rejects.toThrow("changed");
+    expect(await player.mutation(registrations.registerSelf, event)).toBe(
+      registrationId,
+    );
+    const entry = await mine();
+    expect(entry?.entryStatus).toBe("confirmed");
+    await player.mutation(registrations.cancelMyRegistration, {
+      ...event,
+      expectedRevision: entry!.admissionRevision,
+    });
+    await expect(
+      player.mutation(registrations.registerSelf, event),
+    ).rejects.toThrow("changed");
+    expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+      "Row,Display name\r\n",
+    );
+    await expectNoCompetitionOrPayments(t);
+  },
+);
+
+test("an unseen guest rejection still bars self-registration", async () => {
+  const { t, owner, player, event } = await setup();
+  await owner.mutation(lifecycle.publishTournament, event);
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: playerIdentity(1).email,
+  });
+  const seat = await t.run((ctx) => ctx.db.get(registrationId));
+  await owner.mutation(registrations.rejectRegistration, {
+    registrationId,
+    expectedRevision: seat!.admissionRevision,
+  });
+  await expect(
+    player.mutation(registrations.registerSelf, event),
+  ).rejects.toThrow("Your registration was declined");
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
 });
 
 test("an empty roster closes without a minimum field", async () => {
