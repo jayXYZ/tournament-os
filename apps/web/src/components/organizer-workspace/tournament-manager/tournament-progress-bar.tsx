@@ -735,7 +735,7 @@ function InertNode({
             upcomingNodeClassName,
             dashed && 'border-dashed',
             pill && 'px-2',
-            isBetweenRounds && 'relative',
+            'relative',
           )}
         >
           <span aria-hidden>{label}</span>
