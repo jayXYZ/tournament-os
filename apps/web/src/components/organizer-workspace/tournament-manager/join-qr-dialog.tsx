@@ -194,7 +194,11 @@ function JoinQrSheet({
           {url}
         </p>
       </div>
-      <p className="text-xs/relaxed text-muted-foreground">{trustNote}</p>
+      <p className="text-xs/relaxed text-muted-foreground">
+        {tournament.inviteOnly
+          ? 'Anyone with this code can view the event. Registration requires a personal email invitation.'
+          : trustNote}
+      </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={handleDownload}>
           <Download data-icon="inline-start" />

@@ -74,6 +74,7 @@ async function submit() {
 test('copies the saved venue and the precise second occurrence of the parent start', async () => {
   await open(convention)
   expect(input('start').value).toBe('2027-11-07T01:30')
+  expect(document.querySelector('#registration-only')).toBeNull()
   expect(input('venue').value).toBe('hall')
   await submit()
   expect(create).toHaveBeenCalledWith(
@@ -118,6 +119,10 @@ test('rejects newly ambiguous and skipped times and converts an override in the 
 })
 test('standalone creation still requires the organizer to enter a start', async () => {
   await open()
+  act(() =>
+    document.querySelector<HTMLButtonElement>('#registration-only')!.click(),
+  )
+  expect(document.querySelector('#tournament-format')).toBeNull()
   expect(input('start').value).toBe('')
   expect(input('start').required).toBe(true)
   await submit()
@@ -126,9 +131,16 @@ test('standalone creation still requires the organizer to enter a start', async 
 
 test('a live reschedule updates only the inherited start and retains the draft', async () => {
   await open(convention)
-  const moved = { ...convention, startDate: Date.parse('2027-11-07T15:00Z') }
+  const moved = {
+    ...convention,
+    venueId: undefined,
+    timeZone: 'Europe/London',
+    startDate: Date.parse('2027-11-07T15:00Z'),
+  }
   await act(() => root.render(<CreateTournamentDialog convention={moved} />))
-  expect(input('start').value).toBe('2027-11-07T10:00')
+  expect(input('venue').value).toBe('')
+  expect(input('zone').value).toBe('Europe/London')
+  expect(input('start').value).toBe('2027-11-07T15:00')
   change('start', '2027-11-07T11:15')
   await act(() =>
     root.render(<CreateTournamentDialog convention={convention} />),

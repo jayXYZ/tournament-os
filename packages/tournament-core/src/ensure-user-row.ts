@@ -1,3 +1,4 @@
+import type { LivePlayerWrite } from "./player-writes";
 import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -48,7 +49,10 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 // ACCOUNT_SETUP_FAILED_MESSAGE — so a surface whose UI blocks on the row
 // can show it instead of loading forever; `retry` clears it and re-runs
 // the upsert.
-export function useEnsureUserRow(): {
+export function useEnsureUserRow(
+  write?: LivePlayerWrite,
+  live = true,
+): {
   failure: string | null;
   retry: () => void;
 } {
@@ -66,10 +70,11 @@ export function useEnsureUserRow(): {
 
   const retry = useCallback(() => {
     setFailure(null);
-    upsertMe().catch((error: unknown) =>
-      setFailure(mutationErrorMessage(error, ACCOUNT_SETUP_FAILED_MESSAGE)),
+    (write ? write(api.users.upsertMe, {}) : upsertMe()).catch(
+      (error: unknown) =>
+        setFailure(mutationErrorMessage(error, ACCOUNT_SETUP_FAILED_MESSAGE)),
     );
-  }, [upsertMe]);
+  }, [upsertMe, write]);
 
   useEffect(() => {
     if (readiness !== "ready") {
@@ -79,7 +84,7 @@ export function useEnsureUserRow(): {
       signedInWith.current = null;
       return;
     }
-    if (unclaimedGuest === undefined) {
+    if (!live || unclaimedGuest === undefined) {
       return;
     }
     const due =
@@ -89,7 +94,7 @@ export function useEnsureUserRow(): {
     if (due) {
       retry();
     }
-  }, [readiness, unclaimedGuest, retry]);
+  }, [readiness, unclaimedGuest, retry, live]);
 
   return { failure, retry };
 }

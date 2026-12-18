@@ -150,7 +150,11 @@ test("a link is address-bound, independent of shared rotation, and confers no se
   expect(
     await player.mutation(lifecycle.openPersonalInvitation, view),
   ).toMatchObject({
-    event: { registeredCount: 0, tournament: { publicCode } },
+    event: {
+      registeredCount: 0,
+      tournament: { publicCode },
+      joinAccess: { invited: true, canClaim: false },
+    },
   });
   expect(await t.run((ctx) => ctx.db.query("participants").take(1))).toEqual(
     [],
@@ -190,6 +194,58 @@ test("a link is address-bound, independent of shared rotation, and confers no se
   expect(
     await t.run((ctx) => ctx.db.query("tournamentRegistrations").take(2)),
   ).toHaveLength(1);
+});
+
+test("a personal invitation reveals only the viewer's Claim at capacity without a badge", async () => {
+  const { t, owner, player, publicCode, tournamentId, organizationId, send } =
+    await fixture(1);
+  const { entry, reference } = await send();
+  const id = await owner.mutation(registrations.enrollPlayer, {
+    tournamentId,
+    email: address,
+  });
+  const conventionId = await owner.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Convention",
+      startDate: Date.now(),
+      endDate: Date.now() + 86400000,
+      playerCapacity: 100,
+    },
+  );
+  await rawSeed(
+    t,
+    "Isolate a full child event requiring a badge",
+    async (ctx) => {
+      await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
+      await ctx.db.patch(tournamentId, { playerCapacity: 2, conventionId });
+    },
+  );
+  expect(
+    await player.query(lifecycle.getPublicTournament, { publicCode }),
+  ).toBeNull();
+  expect(
+    await player.mutation(lifecycle.openPersonalInvitation, { reference }),
+  ).toMatchObject({
+    event: {
+      registeredCount: 2,
+      badgeGate: "missing",
+      joinAccess: { invited: true, canClaim: true },
+    },
+  });
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      ...entry,
+      claimOnly: true,
+    }),
+  ).toBe(id);
+  expect(
+    await player.query(lifecycle.getPublicTournament, { publicCode }),
+  ).toMatchObject({
+    registeredCount: 2,
+    joinAccess: { invited: false, canClaim: false },
+  });
 });
 
 test("full, badge-gated and rejected entries keep the usual decisions", async () => {

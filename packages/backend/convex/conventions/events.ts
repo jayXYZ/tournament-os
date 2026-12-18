@@ -142,7 +142,11 @@ export const listAttachableTournaments = query({
     ).flat();
     rows.sort((left, right) => right.startDate - left.startDate);
     return rows
-      .filter((tournament) => tournament.conventionId === undefined)
+      .filter(
+        (tournament) =>
+          tournament.conventionId === undefined &&
+          tournament.format !== "registration only",
+      )
       .map((tournament) => ({
         ...project(managedTournament, tournament),
         registeredCount: tournament.confirmedRegistrationCount,

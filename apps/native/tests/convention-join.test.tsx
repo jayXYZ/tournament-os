@@ -1,12 +1,19 @@
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import { JoinEventView } from "@/components/join-event-view";
 
-const { register, open } = vi.hoisted(() => ({
+const { register, open, connection } = vi.hoisted(() => ({
   register: vi.fn(),
   open: vi.fn(),
+  connection: vi.fn(),
+}));
+vi.mock("@/lib/player-connection", () => ({ usePlayerConnection: connection }));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("@/components/unverified-viewer-actions", () => ({
+  UnverifiedViewerActions: () => null,
 }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: open }));
 vi.mock("@/lib/web-links", () => ({
@@ -29,14 +36,22 @@ vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
-  useRegisterSelf: () => register,
-  useCancelMyRegistration: () => vi.fn(),
+  useLivePlayerWrite:
+    (subject: string) =>
+    (mutation: FunctionReference<"mutation">, args: unknown) => {
+      expect(subject).toBe("a");
+      expect(getFunctionName(mutation)).toBe(
+        "tournaments/registrations:registerSelf",
+      );
+      return register(args);
+    },
 }));
 
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
+  connection.mockReturnValue({ live: true, scope: "session", subject: "a" });
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(() => {
@@ -71,6 +86,7 @@ test.each([
       registeredCount: 0,
       organizationName: null,
       badgeGate: null,
+      joinAccess: { invited: false, canClaim: false },
       convention: {
         publicCode: "SUMCON",
         name: "Weekend",
@@ -81,6 +97,34 @@ test.each([
     act(() =>
       root.render(<JoinEventView event={event} signedIn registration={null} />),
     );
+    expect(document.body.textContent).toContain("starts at the same time");
+    const show = (details: PlayerTournamentEvent) =>
+      act(() =>
+        root.render(
+          <JoinEventView event={details} signedIn registration={null} />,
+        ),
+      );
+    for (const [scope, status] of [
+      ["session", "offline"],
+      ["session", "checking"],
+      [null, "unverified"],
+    ]) {
+      connection.mockReturnValue({
+        live: false,
+        scope,
+        status,
+        subject: scope ? "a" : "b",
+      });
+      show(event);
+      expect(document.body.textContent).not.toMatch(
+        /Schedule conflict|Weekend|Draft|Pay on the web/,
+      );
+    }
+    connection.mockReturnValue({ live: true, scope: "other", subject: "b" });
+    show({ ...event, convention: null });
+    expect(document.body.textContent).not.toMatch(/Schedule conflict|Weekend/);
+    connection.mockReturnValue({ live: true, scope: "session", subject: "a" });
+    show(event);
     expect(document.body.textContent).toContain("starts at the same time");
     const action = Array.from(
       document.querySelectorAll<HTMLElement>("[role=button]"),

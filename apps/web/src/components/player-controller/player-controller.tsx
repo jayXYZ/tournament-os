@@ -1,7 +1,7 @@
 import { formatVenue } from '@paper-pairings/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useConvexConnectionState } from 'convex/react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
   myMatchTimeExtension,
@@ -36,6 +36,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Button } from '@/components/ui/button'
@@ -46,6 +47,17 @@ type ControllerTab = 'match' | 'standings' | 'more'
 
 export function PlayerController({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   // publicCode comes synchronously from the route, so the header's
   // event-page link can render from the very first paint instead of popping
@@ -114,6 +126,7 @@ function ControllerReady({
   registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
+  const convention = useLiveConvention(event.convention, 'ready')
   const typedTournamentId = event.tournament._id
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
   const view = useMyCurrentMatch(
@@ -342,7 +355,9 @@ function ControllerReady({
                     )}
                   </div>
                 )}
-                <ScheduleWarning convention={event.convention} />
+                {view?.myRegistrationId === registrationId && (
+                  <ScheduleWarning convention={convention} />
+                )}
                 <CurrentMatchCard
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}

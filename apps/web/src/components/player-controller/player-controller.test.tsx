@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest'
 import { PlayerController } from './player-controller'
 import type * as Core from '@paper-pairings/core'
 import type * as Convex from 'convex/react'
+import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 const mocks = vi.hoisted(() => ({
@@ -13,9 +14,16 @@ const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
   desktop: vi.fn(() => false),
 }))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ userId: 'player' }),
+}))
 vi.mock('convex/react', async (original) => ({
   ...(await original<typeof Convex>()),
   useConvexConnectionState: mocks.connection,
+  useQuery_experimental: ({ args }: { args: unknown }) =>
+    args === 'skip'
+      ? { status: 'pending' }
+      : { status: 'success', data: 'player' },
 }))
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
@@ -239,5 +247,34 @@ test('held release announces once without stealing focus and the live tab remain
     container.remove()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  }
+})
+
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof Router>()),
+  Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
+}))
+
+test('a direct play or decklist link to a registration event returns to the event page', async () => {
+  const { DecklistPage } = await import('./decklist/decklist-page')
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  mocks.current.mockClear()
+  mocks.access.mockReturnValue({
+    state: 'ready',
+    registration: { _id: 'reg' },
+    event: { tournament: { format: 'registration only' } },
+  })
+  try {
+    for (const Page of [PlayerController, DecklistPage]) {
+      act(() => root.render(<Page publicCode="ABC123" />))
+      expect(container.textContent).toBe('Redirect /tournaments/$tournamentId')
+    }
+    expect(mocks.current).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
   }
 })

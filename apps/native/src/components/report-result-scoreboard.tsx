@@ -77,7 +77,7 @@ export function ReportResultScoreboard({
   opponentAction?: ReactNode;
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
-  onReported: () => void;
+  onReported?: () => void;
 }) {
   const { matchId, bestOf, allowDraws, opponentName } = action;
   const reportResult = useReportResult({ tournamentId, registrationId });
@@ -136,7 +136,7 @@ export function ReportResultScoreboard({
     setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
-      onReported();
+      onReported?.();
     } catch (error) {
       if (myGameWins === opponentGameWins) {
         focusAfterClose.current = "submit";
@@ -187,7 +187,7 @@ export function ReportResultScoreboard({
             value={myGameWins}
             max={myMaxGameWins}
             tone={myTone}
-            disabled={busy}
+            disabled={!visible || busy}
             onChange={entry.setFirst}
           />
           <View style={styles.divider}>
@@ -198,7 +198,7 @@ export function ReportResultScoreboard({
             value={opponentGameWins}
             max={opponentMaxGameWins}
             tone={opponentTone}
-            disabled={busy}
+            disabled={!visible || busy}
             onChange={entry.setSecond}
           />
         </View>
@@ -207,7 +207,7 @@ export function ReportResultScoreboard({
           <DrawsStepper
             ref={drawCount}
             value={gameDraws}
-            disabled={busy}
+            disabled={!visible || busy}
             onChange={entry.setDraws}
           />
         )}
@@ -219,8 +219,8 @@ export function ReportResultScoreboard({
         {entry.canChooseIntentional && (
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
-            accessibilityState={{ disabled: busy }}
+            disabled={!visible || busy}
+            accessibilityState={{ disabled: !visible || busy }}
             onPress={() => {
               entry.chooseIntentional();
               focusAfterClose.current = "submit";
@@ -243,6 +243,11 @@ export function ReportResultScoreboard({
         >
           {preview}
         </Text>
+        {busy && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            Waiting for the latest result…
+          </Text>
+        )}
         {!!errorMessage && (
           <Text
             accessibilityRole="alert"

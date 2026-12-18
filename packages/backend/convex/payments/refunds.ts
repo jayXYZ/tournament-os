@@ -249,14 +249,26 @@ const SWEEP_BATCH = 32;
 // when it reset the order), so logging it there would fabricate or repeat
 // the event. The withdrawal itself still applies to both.
 export const closeOpenOrdersSweep = internalMutation({
-  args: moneyRowOwnerArgs,
+  args: { ...moneyRowOwnerArgs, offerGeneration: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
-      const orders = await ownerOrdersQuery(ctx, owner, status).take(
-        SWEEP_BATCH,
-      );
+      // A rewind may already have opened a new generation of offers.
+      const orders = await (
+        args.offerGeneration !== undefined && owner.kind === "tournament"
+          ? ctx.db
+              .query("paymentOrders")
+              .withIndex(
+                "by_tournamentId_and_status_and_offerGeneration",
+                (q) =>
+                  q
+                    .eq("tournamentId", owner.tournamentId)
+                    .eq("status", status)
+                    .eq("offerGeneration", args.offerGeneration),
+              )
+          : ownerOrdersQuery(ctx, owner, status)
+      ).take(SWEEP_BATCH);
       sawFullPage ||= orders.length === SWEEP_BATCH;
       for (const order of orders) {
         const now = Date.now();

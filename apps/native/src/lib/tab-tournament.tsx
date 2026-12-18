@@ -1,3 +1,4 @@
+import { usePlayerConnection } from "@/lib/player-connection";
 import {
   useFocusEffect,
   useIsFocused,
@@ -17,7 +18,22 @@ const TournamentCode = createContext<string | undefined>(undefined);
 const SetTournamentCode = createContext<(code?: string) => void>(() => {});
 
 export function TabTournamentProvider({ children }: { children: ReactNode }) {
-  const [code, setCode] = useState<string>();
+  const { scope } = usePlayerConnection();
+  const [selection, setSelection] = useState<{
+    scope: string | null;
+    code?: string;
+  }>({ scope });
+  if (scope !== selection.scope) setSelection({ scope });
+  const setCode = useCallback(
+    (code?: string) =>
+      setSelection((previous) =>
+        previous.scope === scope && previous.code === code
+          ? previous
+          : { scope, code },
+      ),
+    [scope],
+  );
+  const code = scope && selection.scope === scope ? selection.code : undefined;
   return (
     <SetTournamentCode value={setCode}>
       <TournamentCode value={code}>{children}</TournamentCode>

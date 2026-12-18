@@ -1,3 +1,5 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
 import { UserProfileView } from "@clerk/expo/native";
 import { useViewerAuthGate } from "@paper-pairings/core";
@@ -32,6 +34,7 @@ export default function SettingsScreen() {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const code = useTabTournament();
+  const { live, scope } = usePlayerConnection();
   const version = Constants.expoConfig?.version;
 
   return (
@@ -46,20 +49,22 @@ export default function SettingsScreen() {
         <Text accessibilityRole="header" style={styles.title}>
           Settings
         </Text>
-        <Account />
+        {live ? <Account key={scope} /> : <ConnectionStatus />}
         <View style={styles.group}>
-          <SettingsRow
-            title="Notifications"
-            icon={{ ios: "bell.fill", android: "notifications" }}
-            color={palette.lifeBottomBackground}
-            onPress={() =>
-              router.navigate({
-                pathname: "/notifications",
-                params: { scope: "account" },
-              })
-            }
-          />
-          {!!code && (
+          {live && (
+            <SettingsRow
+              title="Notifications"
+              icon={{ ios: "bell.fill", android: "notifications" }}
+              color={palette.lifeBottomBackground}
+              onPress={() =>
+                router.navigate({
+                  pathname: "/notifications",
+                  params: { scope: "account" },
+                })
+              }
+            />
+          )}
+          {live && !!code && (
             <>
               <View style={styles.divider} />
               <SettingsRow

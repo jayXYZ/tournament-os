@@ -1,3 +1,4 @@
+import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { presentText } from "../validators";
@@ -16,7 +17,8 @@ import { presentText } from "../validators";
 //   organizer typed for the entry, and nothing else. It is the copy carried
 //   onward onto standings rows, match players, and meeting seats, which
 //   other players read (the player standings, a seatmate's name), so the
-//   stamp itself must be safe to show anyone. Only an entry enrolled by
+//   stamp never falls back to a contact address. Public projections also
+//   filter email-shaped text entered as a name. Only an entry enrolled by
 //   email that nobody has named yet stamps nothing here: an account always
 //   has a name (schema users.name).
 // - organizerLabel is the ORGANIZER label: the same name, or the enrollment
@@ -103,10 +105,7 @@ export function nameStampIsStale(
 
 // Rewrites one tournament registration's name stamps, and the player-safe
 // copy on its row in its tournament's latest completed round — the row
-// getLatestStandings reads (found the way model/participation.ts
-// latestStandingsRowFor finds it: the newest row by player, since rows are
-// only ever created at round completion and rewinds delete the reopened
-// round's). Match players and meeting seats are per-round snapshots and are
+// getLatestStandings reads. Match players and meeting seats are snapshots
 // left alone: they carry the name as it stood when the round was paired or
 // the meeting seated. A row whose stamps already match is skipped.
 // Shared by the sign-in re-stamp, the Claim (which stamps a claimed entry
@@ -130,11 +129,7 @@ export async function restampRegistrationRow(
   if (registration.entryStatus !== "confirmed") {
     return;
   }
-  const [standingsRow] = await ctx.db
-    .query("roundStandings")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registration._id))
-    .order("desc")
-    .take(1);
+  const standingsRow = await latestStandingsRowFor(ctx, registration._id);
   if (standingsRow && standingsRow.playerName !== stamp.playerName) {
     await ctx.db.patch(standingsRow._id, {
       playerName: stamp.playerName,

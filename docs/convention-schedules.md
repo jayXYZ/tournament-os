@@ -15,8 +15,9 @@ is still suitable if the convention has already begun.
   including seconds and the original occurrence of a repeated hour.
 - The child creation API takes an optional start in epoch milliseconds.
   Omitting it copies the convention's instant. The web form submits the
-  reviewed instant. A change to the convention start refreshes an untouched
-  default in the form. Saved children keep their own schedules.
+  reviewed instant. Updates to the parent refresh the start and venue
+  defaults while you edit. An override stays in the form. Saved children
+  keep their own schedules.
 - Check badge admission windows against the child's actual start. A child
   may fall outside the convention dates. The convention end does not give
   the tournament an end time.
@@ -24,6 +25,9 @@ is still suitable if the convention has already begun.
   Standalone creation still requires a start. Copying a tournament uses
   the source tournament's local clock on the chosen new date, even for a
   child. See [Tournament Copy](../CONTEXT.md#participation).
+- Registration-only events always use a standalone roster. They require
+  their own start, cannot be attached and never generate a convention
+  warning.
 
 ## Check your own schedule
 
@@ -31,7 +35,9 @@ Open an event while signed in. Look above the registration or payment
 action on the web or in the app. After registration, check the Match view
 in the web player controller or the app. The warning also appears on
 authorized web invitation previews. It has no effect on eligibility,
-approval, fees, refunds, payment, seating or match reporting.
+approval, fees, refunds, payment, seating or match reporting. Claim still
+uses the existing seat and sends no new registration answers. A paid
+handoff still opens Checkout on the web.
 
 - **Same start** means another entry at this convention has the same
   scheduled instant, even if the venues show different local times. Open
@@ -53,11 +59,20 @@ The event page checks the signed-in participant's own entries after event
 and convention access checks. The warning contains no sibling name, code,
 identifier, time, count or link. A hidden parent has no warning. The player
 can still see a badge requirement without learning the parent's identity.
-Staff receive no additional access to other people's schedules.
+Staff receive no additional access to other people's schedules. Automatic
+waitlist promotion checks badge eligibility without reading a schedule.
+
+During a connection gap, the parent link and personal warning disappear.
+They require a live event view and a matching account on the current
+connection. Revocation during a gap becomes observable on reconnect.
+Personal invitation previews recheck access when the invitation or warning
+changes. See [Native player connectivity](native-reconnect.md) for draft
+retention and the limits on offline actions.
 
 The check excludes the event itself, other conventions, standalone events,
 setup, cleanup, completed and cancelled tournaments, rejected or cancelled
-entries, and players who have left active play. A cancelled player can see
+entries, closed queue tickets awaiting removal, and players who have left
+active play. A cancelled player can see
 a prospective warning when considering re-entry. Cancelling the convention
 leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
 

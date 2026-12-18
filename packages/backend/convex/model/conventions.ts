@@ -677,6 +677,11 @@ function activeEntry(
   entry: Doc<"tournamentRegistrations">,
   tournament: Doc<"tournaments">,
 ) {
+  if (
+    entry.waitlistTicket !== undefined &&
+    entry.waitlistTicket <= (tournament.closedThrough ?? 0)
+  )
+    return false;
   if (entry.entryStatus === "confirmed")
     return entry.participationStatus === "active";
   return (
@@ -746,6 +751,7 @@ async function scheduleWarning(
       const other = await ctx.db.get(entry.tournamentId);
       if (
         !other ||
+        other.format === "registration only" ||
         other.pendingCleanup ||
         other.conventionId !== target.conventionId ||
         (other.lifecycle !== "registration" &&
@@ -773,7 +779,10 @@ export async function eventConventionDetails(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   viewer: Doc<"users"> | null,
+  purpose: "viewer" | "admission",
 ) {
+  if (tournament.format === "registration only")
+    return { convention: null, badgeGate: null };
   const parent =
     tournament.conventionId && (await ctx.db.get(tournament.conventionId));
   if (!parent) return { convention: null, badgeGate: null };
@@ -783,12 +792,11 @@ export async function eventConventionDetails(
     ? await badgeForParticipant(ctx, parent._id, participant._id)
     : null;
   const admission = await badgeChildEventAdmission(ctx, tournament, badge);
-  const visible = await conventionVisibleTo(
-    ctx,
-    parent,
-    user?._id ?? null,
-    badge,
-  );
+  // Waitlist promotion checks only the ticket gate. Never read or return
+  // the candidate's personal schedule during a background admission.
+  const visible =
+    purpose === "viewer" &&
+    (await conventionVisibleTo(ctx, parent, user?._id ?? null, badge));
   return {
     convention: visible
       ? {
@@ -840,6 +848,8 @@ export async function attachTournamentToConvention(
   if (args.tournament.organizationId !== args.convention.organizationId) {
     throw new Error("Tournament belongs to a different organization");
   }
+  if (args.tournament.format === "registration only")
+    throw userError("Registration-only events must stay standalone.");
   if (
     args.convention.lifecycle === "completed" ||
     args.convention.lifecycle === "cancelled"

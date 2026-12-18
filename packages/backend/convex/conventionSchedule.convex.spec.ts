@@ -100,6 +100,40 @@ test("child creation snapshots the exact convention start, including the second 
   expect(await get(custom)).toMatchObject({ startDate: 0, timeZone: "UTC" });
 });
 
+test("registration-only events cannot inherit a convention schedule or generate conflicts", async () => {
+  const { owner, player, a, get, child, conventionId, register, warning } =
+    await fixture();
+  await expect(
+    owner.mutation(events.createTournamentForConvention, {
+      ...child,
+      // @ts-expect-error Reject an invalid format even from an untyped caller.
+      format: "registration only",
+    }),
+  ).rejects.toThrow();
+  const roster = await owner.mutation(lifecycle.createRegistrationEvent, {
+    organizationId: (await get(a)).organizationId,
+    name: "Roster",
+    startDate,
+    playerCapacity: 16,
+  });
+  await owner.mutation(lifecycle.publishTournament, { tournamentId: roster });
+  await register(roster);
+  await expect(
+    owner.mutation(events.attachTournament, {
+      conventionId,
+      tournamentId: roster,
+    }),
+  ).rejects.toThrow("standalone");
+  expect(
+    (
+      await player.query(lifecycle.getPublicTournament, {
+        publicCode: (await get(roster)).publicCode,
+      })
+    )?.convention,
+  ).toBeNull();
+  expect(await warning()).toBeUndefined();
+});
+
 test("only the player sees a generic warning, with no sibling details or enrollment effects", async () => {
   const { t, owner, other, a, b, get, read, warning, register, conventionId } =
     await fixture();
@@ -202,6 +236,20 @@ test("open applications and waitlists count until rejection or withdrawal", asyn
   expect(await warning()).toBeUndefined();
 });
 
+test("closed automatic waitlist tickets stop counting before the cleanup worker runs", async () => {
+  const { t, b, register, warning } = await fixture();
+  const id = await register(b);
+  await rawSeed(t, "Automatic queue ticket waiting for a seat", async (ctx) => {
+    await ctx.db.patch(b, { automaticWaitlist: true, lastTicket: 1 });
+    await ctx.db.patch(id, { entryStatus: "waitlisted", waitlistTicket: 1 });
+  });
+  expect(await warning()).toBe("same_start");
+  await rawSeed(t, "Registration reopened after queue closure", (ctx) =>
+    ctx.db.patch(b, { closedThrough: 1 }),
+  );
+  expect(await warning()).toBeUndefined();
+});
+
 test("only simultaneous live play proves overlap at different starts", async () => {
   const { t, owner, a, b, register, warning } = await fixture();
   const mine = await register(a);
@@ -278,9 +326,10 @@ test("a private personal invitation preview refreshes on a sibling registration"
     tournamentId: a,
     email: playerIdentity(1).email,
   });
-  const reference = (await t.run((ctx) =>
+  const invitation = (await t.run((ctx) =>
     ctx.db.query("personalInvitations").first(),
-  ))!.reference!;
+  ))!;
+  const reference = invitation.reference!;
   const state = () =>
     player.query(api.personalInvitations.resolve, { reference });
   const preview = () =>
@@ -296,6 +345,16 @@ test("a private personal invitation preview refreshes on a sibling registration"
   });
   expect(await state()).not.toEqual(revision);
   expect((await preview())?.event.convention?.scheduleWarning).toBeUndefined();
+  await register(b);
+  expect((await preview())?.event.convention?.scheduleWarning).toBe(
+    "same_start",
+  );
+  await owner.mutation(api.personalInvitations.revoke, {
+    id: invitation._id,
+    version: invitation.version,
+  });
+  expect(await state()).toBeNull();
+  expect(await preview()).toBeNull();
 });
 
 test("each child keeps its schedule after convention cancellation, until its own cancellation", async () => {

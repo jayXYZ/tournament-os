@@ -96,6 +96,7 @@ test.each([
       registrationRequiresApproval: true,
       pairingsAudience: "registered",
       standingsAudience: "registered",
+      reviewStandings: true,
       decklistAudience: "registered",
       decklistPublication: "private",
     });
@@ -148,6 +149,7 @@ test.each([
       reminderMinutes: 3,
       pairingsAudience: "registered",
       standingsAudience: "registered",
+      reviewStandings: true,
       decklistAudience: "registered",
       decklistPublication: "private",
       format: "modern",
@@ -198,8 +200,16 @@ test.each([
   },
 );
 
-test("playing, submissions, table requests and invites stay with the original", async () => {
+test("copies the review policy but leaves releases, play, submissions, table requests and invites on the original", async () => {
   const { owner, review, t, event, tournamentId } = await setup();
+  const stale = await review();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  await expect(
+    owner.mutation(lifecycle.cloneTournament, stale),
+  ).rejects.toThrow("settings changed");
   await owner.mutation(lifecycle.publishTournament, event);
   const ids = await registerPlayers(t, tournamentId, 4);
   await owner.mutation(registrations.setFixedTable, {
@@ -227,14 +237,28 @@ test("playing, submissions, table requests and invites stay with the original", 
       }),
   );
   const code = await owner.mutation(invites.createInviteLink, event);
-  await owner.mutation(rounds.startTournament, event);
+  const roundId = await owner.mutation(rounds.startTournament, event);
   await playOutCurrentRound(t, tournamentId);
+  const approval = await owner.query(rounds.previewStandings, { roundId });
+  await owner.mutation(rounds.releaseStandings, {
+    roundId,
+    expectedToken: approval!.token,
+  });
   const source = await owner.query(lifecycle.getTournamentSetup, event);
   expect(source.phases[0].phaseTotalRounds).toBe(2);
   const copy = await owner.mutation(lifecycle.cloneTournament, await review());
   const target = { tournamentId: copy.tournamentId };
   const draft = await owner.query(lifecycle.getTournamentSetup, target);
+  expect(draft.tournament.reviewStandings).toBe(true);
   expect(draft.tournament.confirmedRegistrationCount).toBe(0);
+  expect(
+    (await owner.query(rounds.getPairingsBoard, target)).phases.flatMap(
+      (phase) => phase.rounds,
+    ),
+  ).toEqual([]);
+  expect(
+    (await t.run((ctx) => ctx.db.get(roundId)))?.standingsRelease,
+  ).toMatchObject({ revision: 1, final: false });
   expect(draft.testConfig).toBeNull();
   expect(draft.phases).toMatchObject([
     {
@@ -264,6 +288,7 @@ test("playing, submissions, table requests and invites stay with the original", 
       "tournamentRegistrations",
       "tournamentDecklists",
       "tournamentRounds",
+      "roundStandings",
       "tournamentMatches",
     ] as const) {
       const rows = await ctx.db.query(table).take(10);

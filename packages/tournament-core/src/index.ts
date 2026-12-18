@@ -5,6 +5,7 @@ export {
 export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
+  useLivePlayerWrite,
   useDropSelf,
   useReportResult,
   useSubmitMyDecklist,
@@ -17,6 +18,7 @@ export {
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
   useStaffDecklist,

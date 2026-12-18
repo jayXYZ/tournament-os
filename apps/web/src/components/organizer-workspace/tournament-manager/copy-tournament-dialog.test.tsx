@@ -16,6 +16,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const preview = {
   revision: 'reviewed',
+  registrationFields: { publisher: 'required', eligibility: 'optional' },
   startingTable: 101,
   timeZone: 'America/New_York',
   name: 'Weekly',
@@ -78,6 +79,9 @@ test('reviews a week later in event time, edits a deadline, clears the other and
     '10:30:12.345 in America/New_York',
   )
   expect(document.body.textContent).toContain('Starting table 101')
+  expect(document.body.textContent).toContain(
+    'Publisher ID required · Eligibility optional',
+  )
   expect(input('date').value).toBe('2027-03-14')
   expect(input('decklist').value).toBe('2027-03-14T09:30')
   expect(input('refund').value).toBe('2027-03-13T17:00')
@@ -202,4 +206,35 @@ test('warns once the start on the selected local day is in the past', () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('copies a registration-only event without competition or payment controls', async () => {
+  await act(() => root.render(null))
+  query.mockReturnValue({
+    ...preview,
+    format: 'registration only',
+    decklistRequired: false,
+    entryFeeCents: undefined,
+    decklistDeadline: null,
+    refundDeadline: null,
+  })
+  await render()
+  await act(() => container.querySelector('button')!.click())
+  expect(document.body.textContent).toContain('free registration-only draft')
+  expect(document.body.textContent).toContain(
+    'Publisher ID required · Eligibility optional',
+  )
+  expect(document.body.textContent).toContain(
+    'excludes answers and sharing choices',
+  )
+  expect(document.body.textContent).not.toMatch(/phases|decklist|refund|table/i)
+  expect(input('reviewed')).toBeNull()
+  await act(() => submit().click())
+  expect(clone).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: 'source',
+    revision: 'reviewed',
+    date: '2027-03-14',
+    decklistDeadline: null,
+    refundDeadline: null,
+  })
 })

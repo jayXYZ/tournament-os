@@ -65,13 +65,15 @@ backend. Neither builds nor unit tests establish deployment readiness.
 ## Reference
 
 - [Schedule convention events](docs/convention-schedules.md)
-- [Import tournament entrants from CSV](docs/entrant-import.md)
+- [Import entrants from CSV](docs/entrant-import.md)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
   [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
+- [Registration-only events and roster downloads](docs/registration-only.md)
 - [Payments](docs/payments.md), [refund recovery](docs/refund-recovery.md)
   and [organization archival](docs/organization-archive.md)
+- [Qualifier registration fields and deletion](docs/registration-fields.md)
 - [Visiting tournament staff](docs/event-staff.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
