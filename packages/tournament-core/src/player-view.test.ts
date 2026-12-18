@@ -125,7 +125,7 @@ test("a player who missed the cut can see why they have no match", () => {
     ),
   ).toMatchObject({
     kind: "status",
-    body: "You have been eliminated. Standings show cuts only after pairings are published.",
+    body: "You have been eliminated. Standings show the cut once it is released.",
   });
 });
 

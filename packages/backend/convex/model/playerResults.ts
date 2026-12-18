@@ -9,12 +9,16 @@ import {
   participantForUser,
   publicIdentityForRegistration,
 } from "./participants";
-import { MAX_MATCHES_PER_PLAYER, latestCompletedRound } from "./phases";
+import { latestCompletedRound } from "./phases";
 import { releasedRound } from "./publicResults";
 import { parseUserPublicCode } from "./publicCodes";
 import { resultsAudience } from "./publication";
 import { registrationForParticipant } from "./registrations";
-import { isPairingsVisibleToPlayers, isPubliclyViewable } from "./tournaments";
+import {
+  playerSeatHistory,
+  isPairingsVisibleToPlayers,
+  isPubliclyViewable,
+} from "./tournaments";
 
 // The web UI currently asks for 10 results at a time, but pagination arguments
 // are public API input and cannot be trusted to preserve that bound. Keep result
@@ -454,19 +458,12 @@ export async function matchLogForRegistration(
   tournamentId: Id<"tournaments">,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const playerRows = await ctx.db
-    .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
-    .take(MAX_MATCHES_PER_PLAYER);
+  const playerRows = await playerSeatHistory(ctx, tournamentId, registrationId);
 
   const historyRows = await mapAsyncInBatches(
     playerRows,
     DATABASE_IO_BATCH_SIZE,
-    async (playerRow) => {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
-      if (!match || match.tournamentId !== tournamentId) {
-        return null;
-      }
+    async ({ playerRow, match }) => {
       const round = await ctx.db.get(match.tournamentRoundId);
       if (!round || !isPairingsVisibleToPlayers(round)) {
         return null;
