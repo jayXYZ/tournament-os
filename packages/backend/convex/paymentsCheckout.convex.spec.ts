@@ -1661,6 +1661,14 @@ test.each([true, false])(
         ctx.db.query("personalInvitations").take(1),
       );
       const args = { tournamentId, personalInvitation: invite.reference! };
+      const currentArgs = async () => ({
+        ...args,
+        expectedRevision: (
+          await player.query(api.tournaments.registrations.getMyRegistration, {
+            tournamentId,
+          })
+        )?.admissionRevision,
+      });
       const checkout = api.payments.checkout.createEntryCheckout;
       await expect(
         t
@@ -1675,15 +1683,18 @@ test.each([true, false])(
           api.tournaments.registrations.registerSelf,
           args,
         );
-        await expect(player.action(checkout, args)).rejects.toThrow(
-          "pending organizer approval",
-        );
+        await expect(
+          player.action(checkout, await currentArgs()),
+        ).rejects.toThrow("pending organizer approval");
         await owner.mutation(
           api.tournaments.registrations.approveRegistration,
-          { registrationId },
+          {
+            registrationId,
+            expectedRevision: (await currentArgs()).expectedRevision,
+          },
         );
       }
-      expect(await player.action(checkout, args)).toMatchObject({
+      expect(await player.action(checkout, await currentArgs())).toMatchObject({
         kind: "checkout",
       });
       expect(
@@ -1693,9 +1704,9 @@ test.each([true, false])(
         id: invite._id,
         version: invite.version,
       });
-      await expect(player.action(checkout, args)).rejects.toThrow(
-        "invitation is unavailable",
-      );
+      await expect(
+        player.action(checkout, await currentArgs()),
+      ).rejects.toThrow("invitation is unavailable");
       expect(
         await t.run((ctx) => ctx.db.query("paymentOrders").take(2)),
       ).toHaveLength(1);

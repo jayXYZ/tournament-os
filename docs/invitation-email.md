@@ -38,7 +38,10 @@ A fresh issue after revocation or expiry replaces the previous invitation
 and its displayed acceptance. Revocation leaves existing entries and orders
 intact. After cancellation, opening a current personal link keeps the
 acceptance action available even when invitations are optional. Re-entry
-into an invite-only event needs a live personal link.
+into an invite-only event needs a live personal link. If a submission
+reports a changed registration, review the current entry before trying
+again. This applies even when invitations are optional. An old submission
+cannot reopen a cancelled invitation entry or restore its erased answers.
 
 A [qualifier](registration-fields.md) requires a complete submission before
 the invitation can be accepted. Claim links an existing seat without a new
