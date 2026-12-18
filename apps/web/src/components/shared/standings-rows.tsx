@@ -24,37 +24,54 @@ export type StandingsRowData = Omit<StandingRow, 'isMe'> & { isMe?: boolean }
 // Keep every rank available to browser Find and screen-reader list navigation.
 // Only the last focused disclosure participates in the page's Tab order.
 export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
-  if (!rows.length) return <p>No players hold a placement.</p>
-  return <RankedList rows={rows} />
-}
-
-function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
-  const hintId = useId()
-  const [index, setIndex] = useState(0)
-  const active = Math.min(index, rows.length - 1)
-
   // A live update can remove the focused rank. Transfer focus to the new
   // tab stop only if the old one still had focus when React detached it.
-  const activeButton = useRef<HTMLButtonElement | null>(null)
+  const focusTarget = useRef<HTMLElement | null>(null)
   const restoreFocus = useRef(false)
-  const tabStop = useCallback<RefCallback<HTMLButtonElement>>((button) => {
-    if (!button) return
-    activeButton.current = button
+  const tabStop = useCallback<RefCallback<HTMLElement>>((element) => {
+    if (!element) return
+    focusTarget.current = element
     if (restoreFocus.current) {
       restoreFocus.current = false
-      button.focus()
+      element.focus()
     }
     return () => {
-      activeButton.current = null
-      restoreFocus.current = document.activeElement === button
+      focusTarget.current = null
+      restoreFocus.current = document.activeElement === element
     }
   }, [])
 
   // A released cut can add status lines above the same focused button.
   // Recheck its position after React has committed all the new rows.
   useLayoutEffect(() => {
-    revealFocusedRow(activeButton.current)
+    revealFocusedRow(focusTarget.current)
   }, [rows])
+
+  if (!rows.length) {
+    return (
+      <p
+        ref={tabStop}
+        tabIndex={-1}
+        role="status"
+        className="focus-visible:focus-ring"
+      >
+        No players hold a placement.
+      </p>
+    )
+  }
+  return <RankedList rows={rows} tabStop={tabStop} />
+}
+
+function RankedList({
+  rows,
+  tabStop,
+}: {
+  rows: Array<StandingsRowData>
+  tabStop: RefCallback<HTMLButtonElement>
+}) {
+  const hintId = useId()
+  const [index, setIndex] = useState(0)
+  const active = Math.min(index, rows.length - 1)
 
   function navigate(event: KeyboardEvent<HTMLOListElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return

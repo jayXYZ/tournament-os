@@ -52,6 +52,10 @@ generated draw with its original field and history. See the [local checks and li
    to check ranks and tiebreakers. Check **Unranked profile records** for
    disqualified players. Their records can appear on eligible profiles
    after the event closes. Keep unreleased printouts at the staff desk.
+   Press Escape and verify focus returns to **Review standings**. Reopen
+   the dialog. If another organizer releases this table first, the old
+   confirmation should be disabled. Closing it should focus the release
+   status when the review button is gone.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.
