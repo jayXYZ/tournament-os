@@ -59,8 +59,15 @@ export function PlayerConnectionProvider({
   // or signed-in foreground return. Convex updates active queries in one transition.
   const [wake, setWake] = useState(0);
   useEffect(() => {
+    // iOS can go inactive for a permission prompt or Face ID. Only a
+    // background trip warrants a new read, including background → inactive → active.
+    let backgrounded = AppState.currentState === "background";
     const sub = AppState.addEventListener("change", (state) => {
-      if (subject && state === "active") setWake((n) => n + 1);
+      if (state === "background") backgrounded = true;
+      if (state === "active" && backgrounded) {
+        backgrounded = false;
+        if (subject) setWake((n) => n + 1);
+      }
     });
     return () => sub.remove();
   }, [subject]);

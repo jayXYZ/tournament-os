@@ -22,7 +22,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ui } from "@/components/player/controls";
+import { Action, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
 import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
@@ -34,7 +34,10 @@ export default function SettingsScreen() {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const code = useTabTournament();
-  const { live, scope } = usePlayerConnection();
+  const { live, scope, status } = usePlayerConnection();
+  // A connected same-session refresh must not interrupt Clerk's email
+  // verification sheet when the player returns from their mail app.
+  const keepProfile = Platform.OS === "ios" && scope && status === "checking";
   const version = Constants.expoConfig?.version;
 
   return (
@@ -49,7 +52,8 @@ export default function SettingsScreen() {
         <Text accessibilityRole="header" style={styles.title}>
           Settings
         </Text>
-        {live ? <Account key={scope} /> : <ConnectionStatus />}
+        {!live && <ConnectionStatus />}
+        {(live || keepProfile) && <Account key={scope} />}
         <View style={styles.group}>
           {live && (
             <SettingsRow
@@ -121,6 +125,7 @@ function Account() {
 }
 
 function AccountButton() {
+  const { live } = usePlayerConnection();
   const { user } = useUser();
   const { signOut } = useClerk();
   const [open, setOpen] = useState(false);
@@ -129,55 +134,65 @@ function AccountButton() {
   const name = user.fullName || user.username || "Your account";
   const label =
     Platform.OS === "android" ? "Account details" : "Manage account";
-  const showAccount = () => {
-    // The pinned Android profile view can crash before ClerkApi is configured.
-    if (Platform.OS === "android") {
-      Alert.alert(name, user.primaryEmailAddress?.emailAddress, [
-        { text: "Close", style: "cancel" },
-        {
-          text: "Sign out",
-          onPress: () =>
-            void signOut().catch(() =>
-              Alert.alert(
-                "Couldn’t sign out",
-                "Check your connection and try again.",
-              ),
-            ),
-        },
-      ]);
-    } else {
-      setOpen(true);
-    }
-  };
+  const close = () => setOpen(false);
+  function signOutAccount() {
+    close();
+    void signOut().catch(() =>
+      Alert.alert("Couldn’t sign out", "Check your connection and try again."),
+    );
+  }
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${name}`}
-        onPress={showAccount}
-        style={({ pressed }) => [
-          styles.group,
-          styles.row,
-          styles.account,
-          pressed && styles.pressed,
-        ]}
-      >
-        <Image source={{ uri: user.imageUrl }} style={styles.avatar} />
-        <View style={ui.fill}>
-          <Text style={ui.title}>{name}</Text>
-          <Text style={ui.muted}>{label}</Text>
-        </View>
-        <Accessory />
-      </Pressable>
-      <Modal
-        visible={open}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => setOpen(false)}
-      >
-        <UserProfileView style={ui.fill} onDismiss={() => setOpen(false)} />
-      </Modal>
+      {live && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, ${name}`}
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => [
+            styles.group,
+            styles.row,
+            styles.account,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Image source={{ uri: user.imageUrl }} style={styles.avatar} />
+          <View style={ui.fill}>
+            <Text style={ui.title}>{name}</Text>
+            <Text style={ui.muted}>{label}</Text>
+          </View>
+          <Accessory />
+        </Pressable>
+      )}
+      {/* The pinned Android profile can crash before ClerkApi is configured.
+          Keep details inside this verified account's React lifetime. */}
+      {Platform.OS === "android" ? (
+        <Modal visible={open} transparent onRequestClose={close}>
+          <ScrollView contentContainerStyle={styles.dialog}>
+            <View style={ui.card}>
+              <Text accessibilityRole="header" style={ui.title}>
+                {name}
+              </Text>
+              {user.primaryEmailAddress && (
+                <Text style={ui.text}>
+                  {user.primaryEmailAddress.emailAddress}
+                </Text>
+              )}
+              <Action label="Close" onPress={close} />
+              <Action label="Sign out" danger onPress={signOutAccount} />
+            </View>
+          </ScrollView>
+        </Modal>
+      ) : (
+        <Modal
+          visible={open}
+          presentationStyle="pageSheet"
+          animationType="slide"
+          onRequestClose={close}
+        >
+          <UserProfileView style={ui.fill} onDismiss={close} />
+        </Modal>
+      )}
     </>
   );
 }
@@ -241,6 +256,12 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingHorizontal: 16,
     paddingVertical: 13,
+  },
+  dialog: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   account: { paddingVertical: 18 },
   avatar: {

@@ -12,10 +12,16 @@ have reached the server even when the phone lost its response.
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cold start, Home and links | Show connection status instead of an empty roster or a missing event. The tab navigator stays mounted. Convex reconnects automatically. After eight seconds checking a session, offer a retry and instructions to reopen the app if account loading stalls.                                   |
 | Open tournament            | A previously verified active player may see a **Last seen** round and table for an upcoming match. Hide the opponent, results, standings, history, shared lists, notification handoffs and tournament clock. A hold or Bye provides no table.                                                 |
-| Report and drop            | Keep counts in memory for the same seat, pairing and match structure. Require a fresh match before reporting or dropping. Discard open confirmations. The live result confirms the score.                                                                                                     |
+| Report and drop            | Keep counts in memory for the same seat, pairing and match structure. Require a fresh match before reporting or dropping. Discard open confirmations. The live result confirms the score. Native omits the web success toast.                                                                 |
 | Deck                       | An already open draft can use locally available card previews and the last known editing window. Hide saved versions, exceptions, deadline claims and submission controls. A known closed window stays closed. On return check the current revision, deadline and legality before submitting. |
 | Join and payment           | Wait for current access, registration and order data. No offline registration, withdrawal, Claim or payment handoff. Checkout remains on the web.                                                                                                                                             |
 | Settings                   | Hide account details, device records and notification controls. Keep mounted notification drafts for the same account or event registration. Device permissions remain in system settings.                                                                                                    |
+
+A cold link keeps its tournament code until the app verifies a session.
+A system prompt that briefly makes iOS inactive leaves the current view
+alone. On return from the background, an open iOS Clerk profile can continue
+verification while the same connected session refreshes. A disconnect or
+account change closes it. Android details close when live access ends.
 
 The previous-deck picker closes on disconnect. A copy already made into
 the open editor follows the local draft rules above. A registration-only
@@ -67,6 +73,9 @@ or a change of connection during preflight never schedules a replay.
 The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
 External checkout and OS permission prompts have their own lifetimes.
+During an access check, the app suppresses foreground notification banners.
+If account setup fails, use **Try again** after reconnecting. Setup can claim
+a seat, so an interrupted attempt requires an explicit retry.
 
 These signals describe the app's connection to Convex. A radio outage can
 precede socket failure detection. The app cannot guarantee immediate

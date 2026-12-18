@@ -61,7 +61,7 @@ export default function NotificationsScreen() {
               <EventSettings code={code} />
             ) : (
               <>
-                {live && <Devices subject={userId} />}
+                <Devices subject={userId} />
                 <Editor />
               </>
             )}
@@ -97,20 +97,22 @@ function Devices({ subject }: { subject: string }) {
   const [status, setStatus] = useState<string>("Checking…");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const devices = useQuery(api.push.devices, { installation });
+  const { live } = usePlayerConnection();
+  const devices = useQuery(api.push.devices, live ? { installation } : "skip");
   const write = useLivePlayerWrite(subject);
   async function refresh() {
     setStatus(await permission());
     setInstallation((await binding())?.installation);
   }
   useEffect(() => {
+    if (!live) return;
     const update = () => void refresh().catch(() => setStatus("unavailable"));
     update();
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") update();
     });
     return () => sub.remove();
-  }, []);
+  }, [live]);
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -125,6 +127,8 @@ function Devices({ subject }: { subject: string }) {
       setBusy(false);
     }
   }
+  // Keep the outcome of a permission prompt, never the device rows.
+  if (!live) return null;
   return (
     <View style={ui.card}>
       <Text style={ui.title} accessibilityRole="header">

@@ -125,8 +125,19 @@ test("a reopened socket and a foreground return both require new observations", 
   mocks.observation.mockReturnValue({ status: "success", data: "a" });
   render();
   expect(state.live).toBe(true);
+  const transition = mocks.state.mock.calls[0][1];
+  act(() => {
+    transition("inactive");
+    transition("active");
+  });
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBe(next);
+  expect(state.live).toBe(true);
   mocks.observation.mockReturnValue({ status: "pending" });
-  act(() => mocks.state.mock.calls[0][1]("active"));
+  act(() => {
+    transition("background");
+    transition("inactive");
+    transition("active");
+  });
   expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
     next,
   );
