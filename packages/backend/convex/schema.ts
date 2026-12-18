@@ -1155,6 +1155,9 @@ export default defineSchema({
     // start charging. A player's own re-entry (registerSelf, checkout)
     // clears it: they come back in under the event's ordinary terms.
     entryFeeExempt: v.optional(v.literal(true)),
+    // Event-scoped digest for CSV replay after a claim and address change.
+    // Never used to associate a player with an account.
+    csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
     // otherwise-perfect standings ties. Derived at registration time from
