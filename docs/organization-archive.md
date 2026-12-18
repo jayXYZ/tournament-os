@@ -10,6 +10,9 @@ event pages by direct link and read player records still apply.
 Archiving expires pending staff invitations and stops pending email.
 A payment-related restoration cannot revive those invitations.
 
+See the [ownership transfer and offboarding proposal](plans/ownership-offboarding.md)
+for planned team changes.
+
 - Finish or cancel each event, including private events, test events and
   convention children. Cancel or delete unused drafts. A convention can end
   while its children are still running.
@@ -51,8 +54,6 @@ The current integration only records dispute creation. No role or operator has
 an in-app override, so a disputed order can block archive
 indefinitely, even after external resolution. A successful refund alone
 does not prove a dispute closed. There is no manual unarchive.
-
-For planned team changes, see the [ownership transfer and offboarding proposal](plans/ownership-offboarding.md).
 
 ## Implementation
 

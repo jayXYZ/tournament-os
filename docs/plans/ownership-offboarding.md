@@ -6,7 +6,7 @@ roles and organization charts are out of scope.
 
 ## What works today
 
-Checked against `dev/pilot-readiness` at `140d5066`. [CONTEXT](../../CONTEXT.md)
+Checked against `dev/pilot-readiness` at `e86296d8`. [CONTEXT](../../CONTEXT.md)
 points to [F7](../../TODO.md#5-judge-operations-and-player-conduct) for
 organization permissions.
 
@@ -38,16 +38,19 @@ exercise these boundaries. Removal tests simulate loss of membership.
 
 ## Proposed handover
 
-Keep at least one active Owner membership in each organization, including
-while archived. Count distinct accounts in that organization. Pending
-offers, invitations, inactive rows, Admins and event assignments never
-count. Require an active workspace for team changes. If the sole Owner
-cannot sign in, stop and escalate to the platform operator for identity
-review. This proposal grants no override or automatic succession.
+Creation gives the organization one Owner. Handover replaces that Owner.
+Require exactly one active Owner membership before and after each team
+change. Archive and restoration preserve that membership. Pending offers,
+invitations, inactive rows, Admins and event assignments never count.
+If the count is wrong or the Owner cannot sign in, stop team changes and
+escalate to the platform operator for review. This proposal grants no
+override or automatic succession.
 
 1. **Offer.** An active Owner selects a different active Admin of the same
-   organization. If needed, invite an Admin first and wait for activation.
-   Explain that Admin already includes payment access. Show both accounts,
+   organization. For a new member, invite them as Admin and wait for
+   activation. Existing Staff would have to leave and rejoin via a fresh
+   Admin invitation, losing access in between. Direct promotion is outside
+   this proposal. Explain that Admin includes payment access. Show both accounts,
    the workspace, the deadline and the outcome. The sender chooses to stay
    as Admin or leave on acceptance. Keep one pending offer per organization.
    Bind it to both account and membership IDs, their access revisions, the
@@ -56,23 +59,24 @@ review. This proposal grants no override or automatic succession.
    app. The sender can cancel. Changing the terms requires a new offer.
    Sign-in, email possession and opening a link cannot accept. Set a finite
    server deadline on issue. At or after it, expire the offer even if cleanup
-   has yet to run. Check time in the mutation and retire expired offers
-   before allowing a replacement.
+   has yet to run. Schedule expiry for the displayed status. Check time
+   in every decision mutation and retire expired offers before replacement.
 3. **Accept.** In one Convex mutation, authenticate the caller, load the
    pending offer by ID and recheck its deadline, organization, participants,
    roles, active statuses and revisions. Promote the recipient to Owner,
    apply the agreed Admin role or full removal to the sender, check the
    resulting Owner set, mark the offer accepted and append the audit entry.
    Commit together or roll back everything. Remaining as Admin retains
-   Stripe and invitation powers. Choose removal for a clean exit.
+   Stripe and invitation powers. Choose removal to end team access.
 
 Serialize offer changes through the organization. Require the expected
 workspace revision on commands, including issue, cancellation and decline.
-Bind the offer to the revision **after** issue. Advance it on each offer
+Store the revision that results from issuing the offer. Advance it on each offer
 transition and archive. Advance each affected membership's access revision
-on role or status changes. Invalidate pending offers on either participant's
-access change or archive in the same transaction. Restoration and rejoining
-cannot revive them. Racing commands must recheck after a conflict. Only
+on role or status changes. Invalidate a pending offer in the same
+transaction that archives the workspace or otherwise changes either
+participant's access. Restoration and rejoining cannot revive the offer.
+Racing commands must recheck after a conflict. Only
 one terminal transition wins. A stale request prompts a refresh and never
 repeats a role change or audit entry.
 
@@ -85,18 +89,25 @@ Show links to event settings and [refund recovery](../refund-recovery.md).
 The incoming Owner can continue recovery even if every Admin leaves.
 Escalate unresolved disputes to the platform operator.
 
-Keep the same organization, connected account, payout destination, holds
-and scheduled work. A role change neither settles money nor transfers
-control of an external Stripe account. Review external dashboard access
-separately, including already issued links and sessions. Keep the existing
-archive checks. Review departures **before archive** since retained members
-can still see permitted history and regain management on restoration.
+If Stripe is connected, have the incoming Owner confirm the account
+representative and payout bank account before accepting. Escalate any
+mismatch to the platform operator first. The app has no operation to
+replace the [connected account](../payments.md#architecture). Handover
+leaves its payout destination, holds and scheduled work unchanged. Payouts
+could still reach a departing person's bank. Review external dashboard
+access separately, including already issued links and sessions.
+
+Keep the existing archive checks. Complete departures **before archive**.
+This proposal blocks team changes in archived workspaces, including
+leaving and removal. Retained members can still see permitted history
+and regain management on restoration. Escalate urgent access concerns
+to the platform operator. There is no manual unarchive.
 
 ## Proposed offboarding
 
 An active Owner can remove an Admin or Staff member. Admins and Staff can
 leave themselves. An Owner must use handover to leave. Reject direct Owner
-removal or demotion, including by another Owner. Apply the same last-Owner
+removal or demotion outside acceptance. Apply the same last-Owner
 check to every path that could revoke membership, including any future
 account closure. Recheck actor and target against the same organization,
 expected roles and access revisions in the write. Use the following steps
@@ -112,12 +123,13 @@ for removal, voluntary departure and departure at acceptance.
   organizations, public pages and independent player or badge rights.
 - **Close invitation paths.** Invalidate pending team invitations issued
   by the departing member and those addressed to their current account
-  email. Guard against changed addresses too. Give new invitations a
-  monotonic organization sequence and record the last issued sequence at
-  departure. Reject older or equal invitations for that account at
-  activation, regardless of email. Bind invitations to the issuer's
-  membership tenure so departure permanently invalidates their pending
-  invitations. Check validity on listing, refresh, resend, delivery and
+  email. Show the affected count to the Owner before confirming removal.
+  Preserve the archive check on `invitationEpoch`. Separately, number
+  new invitations in issue order within the organization and record the
+  last issued number at departure. At activation, reject invitations at or
+  below that number for the departing account, regardless of email. Bind
+  invitations to the issuer's continuous membership so leaving and rejoining
+  cannot revive them. Check validity on listing, refresh, resend, delivery and
   acceptance. Skip queued mail. Already sent mail can still open sign-in,
   but cannot restore access. Keep unrelated invitations and accepted history.
   Require a fresh invitation to rejoin with its stated role. Reject
@@ -140,9 +152,9 @@ If F22 lands, reconcile with its merged rules before shipping offboarding.
 For full departure, show and invalidate **all** that person's visiting
 assignments in this organization, including suspended ones. Check an
 organization and account revision on each grant so the cutoff takes
-effect immediately even if individual cleanup and event journal entries
-need batches. Reject stale assignment forms and require a new code issued
-after departure for reassignment in this organization. Leave other
+effect immediately. If cleanup needs batches, write each grant removal
+and its event journal entry together. Reject stale assignment forms and
+require a new code issued after departure for reassignment here. Leave other
 organizations and other visitors alone. A single event revocation must
 still leave team access intact. Staying as Admin is not a departure.
 
@@ -161,17 +173,19 @@ Use isolated identities, fake time, disabled delivery and mocked payments
 for these future acceptance tests.
 
 - Accept each outcome during play. Check that only the successor can archive
-  once events close and money settles in a single-Owner fixture. Force an
-  audit failure and verify complete rollback.
+  once events close and money settles. Force an audit failure and verify
+  complete rollback.
 - Try a wrong account, another organization, a pending or inactive Admin,
   Staff and self-transfer. Race two offers, acceptance against cancellation,
   decline, departure and archive. Test the exact deadline, duplicate
   acceptance and rejoining. Assert one outcome and an active Owner.
-- Race departures and stale demotions against the last Owner. Test two
+- Reject direct Owner removal and self-departure. Race removal of the
+  recipient against acceptance. A stale removal must fail after promotion.
+  Reject fixtures with zero or multiple active Owners. Test two
   workspaces, open tabs, direct links, offline saves and fresh invitations.
   Check old addresses, queued mail and concurrent invitation acceptance.
-  If activation wins first, retain the accepted member and flag them for
-  review. If the issuer leaves first, deny activation.
+  If activation wins first, retain the accepted member. If the issuer
+  leaves first, deny activation.
   Verify unchanged player access and original journal attribution.
 - Exercise a blocked payout, parked refund and dispute through handover.
   In a separate settled, archived fixture, simulate a late payment.
