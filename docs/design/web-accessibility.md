@@ -199,3 +199,55 @@ component fixtures and the layout cases used the smaller route fixtures.
 This run did not repeat the field-size backend rehearsal. No live services,
 payments, deliveries or deployments were involved. The [manual checks](#exceptions-and-manual-checks)
 remain open, including physical input, voice control and screen readers.
+
+## After pilot integration, 2026-12-18
+
+The branch merged pilot revision `b3dc72b1` including #121, #127 and #129.
+At `8f4f0f0cf9e1f71fe5dbe25a3ba27031f907f0df`, both engines passed all
+24 focus cases and all 24 motion cases across the same sizes, themes and
+motion preferences as above. The [dismissal follow-up](web-motion.md#dismissal-follow-up-2026-12-18)
+explains the earlier intermittent timeout. Keep the immediate switch and
+three mid-exit switches per normal-motion case when repeating these tests.
+
+The focus suite now also moves focus to Match on phones or Event page on
+desktop during report dialog teardown. A capture listener on Radix's
+unmount autofocus event simulates another control taking focus before
+the dialog tries to restore it. After Escape the new control retained
+focus. This supplements the normal return to Report result and the
+browser Back check.
+
+The same revision failed axe's label-in-name check on all 24 player
+standings buttons at 1440 × 900 in both themes. Explanations inserted
+between visible words and scores broke the label sequence. The shared
+button now gets its name from the displayed row with a hidden “Rank”
+prefix. Its description explains the record, points and any expanded
+tiebreakers. The current Tab stop also describes keyboard navigation.
+
+At `473736a552fc7a5ef940072d14232018cfca978c`, including pilot revision
+`c0be1a5ffbd080adf635e90ada6c9c1d2d8fcb7e`, Chromium 151.0.7922.34
+passed all 60 scans. Repeat the audit above with these additional steps
+in each theme and viewport.
+
+- Open Standings on the public event and in the player view where it is
+  behind navigation. Expand the first rank with Enter. Check the name
+  before and after expansion, the player-only “(you)” marker, expanded
+  state and score description. Rescan both views.
+- Tab from Deck name to Use a previous decklist. Open the empty picker,
+  rescan it, cancel and verify focus returns before tabbing to Paste list.
+  This fixture does not test importing a previous submission.
+
+Axe reported 1,202 passing target checks and 2,614 passing contrast
+checks with no violations. It left 44 popup references and 64 contrast
+checks on tabs and their counts for manual review. The sampled focus
+outlines measured 6.07:1 in light mode and 8.36:1 in dark mode.
+
+All eight standings keyboard cases passed at the same revision. The
+runner checks names after Page Down and Arrow Up, descriptions on
+collapsed and expanded rows, and updated labels and percentages after
+a cut. The checks use synthetic standings without staff review. Verify
+spoken commands, score descriptions and the timing of focus changes
+during the [manual checks](#exceptions-and-manual-checks).
+
+For the wider focused test run, add `unmount-dialog-root.test.tsx`,
+`tournament-public-page.test.tsx` and `payment-route.test.tsx` to the
+web test command above.
