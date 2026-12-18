@@ -279,6 +279,7 @@ export async function latestCompletedRoundContext(
   approvedOnly = false,
 ) {
   let nextPhaseOpener: Doc<"tournamentRounds"> | null = null;
+  let latestCompletedId: Id<"tournamentRounds"> | undefined;
   const phases = await phasesInOrder(ctx, tournamentId);
   for (const phase of [...phases].reverse()) {
     const rounds = await ctx.db
@@ -288,14 +289,13 @@ export async function latestCompletedRoundContext(
       )
       .order("desc")
       .take(MAX_ROUNDS);
-    const latestCompleted = rounds.find(
-      (round) =>
-        round.roundStatus === "completed" &&
-        !round.retainedStandings &&
-        (!approvedOnly || round.standingsRelease !== undefined),
-    );
-    if (latestCompleted) {
-      return { round: latestCompleted, nextPhaseOpener };
+    for (const round of rounds) {
+      if (round.roundStatus !== "completed" || round.retainedStandings)
+        continue;
+      // Even when publication lags, this round carries current name stamps.
+      latestCompletedId ??= round._id;
+      if (!approvedOnly || round.standingsRelease)
+        return { round, nextPhaseOpener, latestCompletedId };
     }
     nextPhaseOpener = rounds.at(-1) ?? null;
   }

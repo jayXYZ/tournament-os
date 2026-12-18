@@ -1589,6 +1589,9 @@ export async function rewindLatestRound(
     }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    ...(tournament.reviewStandings && {
+      standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
+    }),
     updatedAt: now,
   });
 
