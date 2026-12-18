@@ -207,6 +207,11 @@ async function field() {
         attempt: retry ? 2 : 1,
       });
       expect(item.token).toBeUndefined();
+      expect(item.preview?.reference).toBe(row.reference);
+      const viewer = row.registrationId === ids[0] ? a : b;
+      const target = await viewer.query(push.resolve, {
+        reference: item.preview!.reference,
+      });
       if (row.registrationId === ids[0])
         expect(row.installationId).toBe(preferred);
       if (notice === "tournament") {
@@ -214,21 +219,14 @@ async function field() {
           "Tournament started. Waiting for pairings.",
         );
         expect(item.table).toBeNull();
-        expect(
-          await (row.registrationId === ids[0] ? a : b).query(push.resolve, {
-            reference: row.reference,
-          }),
-        ).toMatchObject({ kind: "tournament" });
+        expect(target).toMatchObject({ kind: "tournament" });
       } else {
-        const viewer = row.registrationId === ids[0] ? a : b;
         const view = await viewer.query(player.getMyCurrentMatch, event);
         expect(view).toMatchObject({
           kind: "match",
           match: { _id: row.matchId, tableNumber: item.table },
         });
-        expect(
-          await viewer.query(push.resolve, { reference: row.reference }),
-        ).toMatchObject({
+        expect(target).toMatchObject({
           kind: notice === "reminder" ? "report" : "match",
           matchId: row.matchId,
         });
@@ -247,6 +245,7 @@ async function field() {
             : ("accepted" as const),
       })),
     });
+    return ready;
   }
   const lists = () => t.query(publicResults.listPublicDecklists, page);
   const standings = async () =>
@@ -489,19 +488,40 @@ test("held publication through a corrected finish isolates retries, links and li
     playerTwoGameWins: 0,
   };
   await staff.mutation(rounds.recordMatchResult, slipScore);
-  vi.setSystemTime(start + 8 * minute);
+  const baseDue = start + 8 * minute;
+  const adjustedDue = baseDue + 5 * minute;
+  const deadlinePage = await t.run(async (ctx) =>
+    (await ctx.db.query("outboxConsumers").take(20)).find(
+      (job) => job.consumer === "result_deadline",
+    ),
+  );
+  expect(deadlinePage?.dueAt).toBe(baseDue);
+  vi.setSystemTime(baseDue);
   expect(await prepare()).toEqual([]);
+  // The base deadline page schedules a keyed check for the extended table.
+  const scheduled = await t.run(async (ctx) =>
+    (await ctx.db.system.query("_scheduled_functions").take(100)).find(
+      (job) =>
+        job.name.endsWith("checkDeadline") &&
+        job.scheduledTime === adjustedDue &&
+        job.args[0].matchId === matchId,
+    ),
+  );
+  const expected: unknown = scheduled?.args[0].expected;
+  if (typeof expected !== "string")
+    throw new Error("Missing adjusted deadline key");
+  const check = () => t.mutation(jobs.checkDeadline, { matchId, expected });
   expect((await read()).alerts?.reminder).toBe(false);
-  vi.setSystemTime(start + 13 * minute - 1);
-  await t.mutation(jobs.checkDeadline, { matchId });
+  vi.setSystemTime(adjustedDue - 1);
+  await check();
   expect(await prepare()).toEqual([]);
-  vi.setSystemTime(start + 13 * minute);
-  await t.mutation(jobs.checkDeadline, { matchId });
+  vi.setSystemTime(adjustedDue);
+  await check();
   await send("reminder");
   for (const p of [a, b]) expect((await read(p)).alerts?.reminder).toBe(true);
   await report(matchId);
   for (const p of [a, b]) expect((await read(p)).alerts?.reminder).toBe(false);
-  await t.mutation(jobs.checkDeadline, { matchId });
+  await check();
   expect(await prepare()).toEqual([]);
   await staff.mutation(rounds.completeRound, { roundId: first });
   const second = await staff.mutation(rounds.generateNextRound, event);
@@ -524,13 +544,16 @@ test("held publication through a corrected finish isolates retries, links and li
 
   // Rewind before B can retry. Check the deadline again after its old due time.
   await publish(second);
-  await send("pairing", "fail B");
+  const captured = await send("pairing", "fail B");
   const oldMatches = (await tables(second)).map((row) => row.match._id);
   const old = (await deliveries()).filter((d) => d.roundId === second);
   const accepted = old.find((d) => d.registrationId === ids[0])!;
   const retry = old.find((d) => d.registrationId === ids[1])!;
   expect(retry).toMatchObject({ state: "ready", dueAt: Date.now() + 10000 });
-  const link = { reference: accepted.reference };
+  const link = {
+    reference: captured.find((item) => item.key === accepted._id)!.preview!
+      .reference,
+  };
   expect(await a.query(push.resolve, link)).toMatchObject({
     kind: "match",
     matchId: accepted.matchId,
