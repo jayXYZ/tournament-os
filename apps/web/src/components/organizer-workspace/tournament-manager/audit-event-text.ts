@@ -180,7 +180,11 @@ export function describeAuditEvent(row: AuditEventRow): string {
         ? `Awarded ${displayPlayerName(event.players.at(0)?.playerName)} a bye ${matchLocation({ roundNumber: event.roundNumber, tableNumber: event.tableNumber })}`
         : `Paired ${formatPairingPlayers(event.players)} ${matchLocation({ roundNumber: event.roundNumber, tableNumber: event.tableNumber })}`
     case 'round_completed':
-      return `Completed round ${event.roundNumber} and posted standings`
+      return `Completed round ${event.roundNumber}`
+    case 'standings_released':
+      return event.final
+        ? 'Released final standings'
+        : `Released standings after round ${event.roundNumber}`
     case 'round_rewound':
       return event.reopenedRoundNumber === null
         ? `Unpublished round ${event.removedRoundNumber} pairings and reopened registration`

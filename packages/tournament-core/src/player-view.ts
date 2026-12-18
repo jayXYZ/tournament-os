@@ -135,7 +135,7 @@ export function describeCurrentMatch(
       icon: "hourglass",
       title: `Round ${currentMatch.round.roundNumber} complete`,
       body: currentMatch.round.isFinalRound
-        ? "That was the final round. Check the standings tab for the final results."
+        ? "That was the final round. Check Standings for released results."
         : "Hang tight — the organizer is preparing the next round's pairings.",
     };
   }
@@ -168,7 +168,7 @@ export function describeCurrentMatch(
           : currentMatch.myRegistrationStatus === "disqualified"
             ? "You have been disqualified from this tournament, so you are no longer paired."
             : currentMatch.myRegistrationStatus === "eliminated"
-              ? "You have been eliminated. Standings show cuts only after pairings are published."
+              ? "You have been eliminated. Standings show the cut once it is released."
               : "You are not paired this round.",
     };
   }

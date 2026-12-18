@@ -32,9 +32,7 @@ export function StandingsList({
             <ListOrdered aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>No standings yet</EmptyTitle>
-          <EmptyDescription>
-            Standings appear after the first round is completed.
-          </EmptyDescription>
+          <EmptyDescription>Standings appear when released.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )

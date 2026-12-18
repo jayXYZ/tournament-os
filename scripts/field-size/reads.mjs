@@ -51,6 +51,7 @@ function instrument(dir) {
   );
 }
 
+const review = process.argv.includes("--review-standings");
 const size = Number(process.argv[2] ?? 2048);
 assert([16, 2048].includes(size));
 const { lifecycle, registrations, player, publicResults, rounds } =
@@ -75,6 +76,11 @@ async function readField({ client }) {
     },
   );
   const event = { tournamentId };
+  if (review)
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      reviewStandings: true,
+    });
   await owner.mutation(lifecycle.publishTournament, event);
   const { tournament } = await owner.query(lifecycle.getTournamentSetup, event);
   const page = { publicCode: tournament.publicCode };
@@ -84,6 +90,21 @@ async function readField({ client }) {
     if ((i + 1) % 512 === 0) console.log("registered", i + 1);
   }
   const entrant = client("Seat1");
+  const approvals = new Map();
+  const approve = async (roundId) => {
+    const preview = await owner.query(rounds.previewStandings, { roundId });
+    await owner.mutation(rounds.releaseStandings, {
+      roundId,
+      expectedToken: preview.token,
+    });
+    approvals.set(
+      preview.roundNumber,
+      preview.rows.map((row) =>
+        row.name === "Seat0" ? { ...row, name: "Renamed" } : row,
+      ),
+    );
+    await pause();
+  };
   const standings = async (number) => {
     const posted = (await visitor.query(publicResults.getPublicStandings, page))
       .standings;
@@ -95,10 +116,18 @@ async function readField({ client }) {
       assert(!view.rows.some((r) => r.name === "Seat0"));
     }
     assert.equal(mine.rows.find((r) => r.isMe).name, "Seat1");
+    if (review) {
+      assert.deepEqual(posted.rows, approvals.get(number));
+      assert.deepEqual(
+        mine.rows.map(({ isMe, ...row }) => row),
+        approvals.get(number),
+      );
+    }
   };
   const pause = () => sleep(size === 2048 ? 4000 : 0);
   await pause();
   const first = await owner.mutation(rounds.startTournament, event);
+  let second;
   for (const n of [1, 2]) {
     const roundId =
       n === 1 ? first : await owner.mutation(rounds.generateNextRound, event);
@@ -136,9 +165,16 @@ async function readField({ client }) {
     await pause();
     await owner.mutation(rounds.completeRound, { roundId });
     await pause();
+    if (n === 2) second = roundId;
+    else if (review) await approve(first);
   }
   await owner.mutation(rounds.generateNextRound, event);
   await client("Seat0", "Renamed").mutation(api.users.upsertMe, {});
+  if (review) {
+    console.log("approved first round while second round standings are held");
+    await standings(1);
+    await approve(second);
+  }
   console.log("held third round");
   await standings(2);
   await pause();

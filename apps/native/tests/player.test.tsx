@@ -251,6 +251,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("a released round with no ranked players is distinct from a hold", async () => {
+  await tap("Standings");
+  expect(document.body.textContent).toContain("No standings yet");
+  mocks.standings.mockReturnValue({ roundNumber: 2, rows: [] });
+  render();
+  expect(document.body.textContent).toContain("After round 2");
+  expect(document.body.textContent).toContain("No players hold a placement.");
+  expect(document.body.textContent).not.toContain("No standings yet");
+});
+
 test("all player panels share the registered tournament with native tabs", async () => {
   expect(mocks.publishTabTournament).toHaveBeenLastCalledWith("ABC123");
   await tap("Standings");

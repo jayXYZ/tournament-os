@@ -42,6 +42,35 @@ search cutoff or partial result to flag. A failed generation rolls back
 the round and publication together. This guarantee applies to the
 generated draw with its original field and history. See the [local checks and limits](delivery-status.md#swiss-rematch-avoidance-2026-12-17).
 
+## Standings review
+
+1. Before play, open **Settings → Publication → Release standings**, choose
+   **After staff review** and save. Check the standings audience separately.
+   Leave **After each round** selected for automatic publication.
+2. Complete a round. In **Standings**, select the latest completed round.
+   The table and print preview are staff copies. Use **Review standings**
+   to check ranks and tiebreakers. Check **Unranked profile records** for
+   disqualified players. Their records can appear on eligible profiles
+   after the event closes. Keep unreleased printouts at the staff desk.
+   Tab from the preview into the ranked list. Press End to reach the last
+   rank. If the preview includes unranked records, Tab to their heading
+   and press End again to see the last record before moving to the footer.
+   Press Escape and verify focus returns to **Review standings**. Reopen
+   the dialog. If another organizer releases this table first, the old
+   confirmation should be disabled. Closing it should focus the release
+   status when the review button is gone.
+3. Choose **Release standings**. Check the event page and a registered
+   player's Standings tab. Continue play independently of approval.
+   If a new cut is held, its eliminations stay hidden in the release.
+   Publishing pairings alone leaves the approved table unchanged.
+   Move an unscored table in a held draw. Releasing standings must keep
+   that assignment hidden and leave published tables locked.
+4. Recheck after a correction, late entry or rewind. Close stale previews
+   and review again. Replace old paper copies. Cancellation closes release.
+5. After completing the tournament, use **Review standings → Release final
+   standings**. Check the champion where applicable and compare a player's
+   profile record with the final table.
+
 ## Milestone 2 rehearsal
 
 Use one merged build, a free best-of-three Swiss event with a cut, Owner,
@@ -224,10 +253,13 @@ export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff360
 pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
 pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
 pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 17 --review-standings --bracket-first --paced --metrics
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
-(default all). Each size gets a new SQLite instance, random credentials,
+(default all). Set `FIELD_PORT` to choose another free pair of consecutive
+loopback ports, starting at that number. Each size gets a new SQLite instance, random credentials,
 an isolated home and no crons, service keys, payment setup or delivery
 routes. It verifies the instance name before installing the local copy,
 samples disposable disk usage once a second, stops above 1 GiB and removes
@@ -257,13 +289,24 @@ with earlier [facts](outbox.md) lack the new version counter.
   that all entrants are active and public standings are empty, then checks
   that recompletion and regeneration reproduce the same placements and draw.
   It stops there and skips the Swiss, browser and final-placement checks.
+- `--review-standings` enables manual approval. Compare public and player
+  standings against the last approved preview across rewind and recompletion.
+  Reject the earlier token on replacement. In Swiss, approve a masked Top 8
+  cut, publish the regenerated pairings, then approve the eliminations and
+  later the final table. In a bracket opener, require a fresh release after
+  recompletion even when the order is unchanged. At 17 players, check that
+  the 15 byes and one match winner all advance in both releases.
+- Add `--serial-registration` to isolate the standings workflow from
+  concurrent registration conflicts. This control registers one entrant at
+  a time and keeps the same scoring waves. Report it separately from the
+  default eight-client run.
 - Times are client milliseconds. Bursts report first-pass wall time, nearest
   rank p95 of individual calls and failure count. Recovery is separate.
   Publication ends when the mutation returns and the observer has the new
   round. Live tail measures the remaining wait after scoring until all
   results appear, sampled every 5 ms. Neither measures browser paint.
 - `--metrics` adds a final `ctx.meta.getTransactionMetrics()` log to the
-  disposable advance, completion and rewind adapters. `--paced` separates
+  disposable advance, completion, standings release and rewind adapters. `--paced` separates
   heavy operations by four seconds outside the measurements. Omit it to
   exercise the local write throttle. Registration and scoring waves run
   at the same concurrency either way.
@@ -312,6 +355,16 @@ done
 - The oracle uses the disposable registration tiebreaks, opponents,
   byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
+- Add `--review-standings` to any recovery probe to check both reader
+  feeds before each approval, after rewind and after cleanup. During a
+  roster change the live table follows the oracle and readers keep the
+  approved ranks, records and statuses with current names. With
+  `--automatic-third`, release the first three rounds. Each rewind must
+  revoke the reopened round's approval. Readers return to round two and
+  then round one, without the later drops. Renaming a player must update
+  that first release even while two invalid snapshots remain. Cleanup
+  must leave the earlier approval intact. When a probe recompletes a round,
+  the old approval token must fail before a fresh release.
 - Swiss rewinds above 512 confirmed players remove the round and
   matches immediately. Each scheduled mutation deletes up to 512 old
   seats, 512 automatic revisions and 512 retired standings rows. The
@@ -346,6 +399,12 @@ third, changes an account name and rewinds. At capacity it pauses four
 seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
 retain the paired name.
+
+Add `--review-standings` to approve round one, then hold round two’s
+standings across the rename. Compare the public and player views with the
+first approval, release round two and rewind. Both views should return to
+round one with its approved rankings and the current names. Compare the
+standings read counts when publication lags and when it is current.
 
 The probe always logs whole queries as `read` in the disposable copy.
 Adding `--metrics` also logs round mutations as `transaction`.
