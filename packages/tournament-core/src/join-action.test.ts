@@ -13,21 +13,25 @@ type Setup = "free" | "approval" | "paid" | "paidApproval";
 
 const tournaments: Record<Setup, JoinActionInput["tournament"]> = {
   free: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: false,
   },
   approval: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: true,
   },
   paid: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
     registrationRequiresApproval: false,
   },
   paidApproval: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
     registrationRequiresApproval: true,
@@ -51,11 +55,63 @@ function derive(setup: Setup, scenario: Scenario = {}): JoinAction {
     registration: null,
     order: null,
     badgeGate: null,
+    joinAccess: { invited: false, canClaim: false },
     badgeCompsThisEvent: false,
     spotsLeft: 10,
     ...rest,
   });
 }
+
+describe("viewer-specific admission", () => {
+  const base = {
+    tournament: { ...tournaments.paid, visibility: "private" as const },
+    joinAccess: { invited: false, canClaim: false },
+    registration: null,
+    order: null,
+    badgeGate: null,
+    badgeCompsThisEvent: false,
+    spotsLeft: 1,
+  };
+  function both(
+    input: Omit<JoinActionInput, "signedIn">,
+    kind: JoinAction["kind"],
+  ) {
+    expect(deriveJoinAction({ ...input, signedIn: true }).kind).toBe(kind);
+    expect(
+      deriveRegistrationAction({ ...input, viewer: "ready", refundFlag: null })
+        .kind,
+    ).toBe(kind);
+  }
+  it("requires a grant only for first admission", () => {
+    both(base, "inviteRequired");
+    both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
+    both({ ...base, registration: row("cancelled") }, "pay");
+  });
+  it("claims before new-entry gates, only after resolving the viewer's row", () => {
+    const claim = { ...base, joinAccess: { invited: false, canClaim: true } };
+    both(claim, "claim");
+    both({ ...claim, spotsLeft: 0 }, "claim");
+    both({ ...claim, badgeGate: "missing" }, "claim");
+    both(
+      {
+        ...claim,
+        tournament: { ...base.tournament, lifecycle: "in_progress" },
+      },
+      "claim",
+    );
+    both({ ...claim, registration: undefined }, "loading");
+    both({ ...claim, registration: row("cancelled") }, "pay");
+    both({ ...claim, registration: row("rejected") }, "rejected");
+    expect(deriveJoinAction({ ...claim, signedIn: false }).kind).toBe("signIn");
+    expect(
+      deriveRegistrationAction({
+        ...claim,
+        viewer: "unverified",
+        refundFlag: null,
+      }).kind,
+    ).toBe("unverified");
+  });
+});
 
 const row = (
   entryStatus: NonNullable<JoinActionInput["registration"]>["entryStatus"],
@@ -462,6 +518,7 @@ describe("deriveRegistrationAction", () => {
       order: null,
       refundFlag: { repeatDropFeesKept: false },
       badgeGate: null,
+      joinAccess: { invited: false, canClaim: false },
       badgeCompsThisEvent: false,
       spotsLeft: 10,
       ...rest,

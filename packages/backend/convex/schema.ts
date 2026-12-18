@@ -1050,6 +1050,8 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    // Last domain event on this entry's stream. No facts yet means zero.
+    factVersion: v.optional(v.number()),
     // Staff-only request. Player and paper views use the actual match table.
     fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
@@ -1153,6 +1155,11 @@ export default defineSchema({
     // start charging. A player's own re-entry (registerSelf, checkout)
     // clears it: they come back in under the event's ordinary terms.
     entryFeeExempt: v.optional(v.literal(true)),
+    // Only a confirmed seat moved from a Guest. A retry after sign-in
+    // returns it just like a Claim in the same transaction. An organizer
+    // can also exempt an already linked player, so fee treatment alone
+    // cannot establish this. Cleared when the seat is released.
+    claimedGuestSeat: v.optional(v.literal(true)),
     // Event-scoped digest for CSV replay after a claim and address change.
     // Never used to associate a player with an account.
     csvEmailKey: v.optional(v.string()),
@@ -1337,6 +1344,11 @@ export default defineSchema({
     ]),
 
   tournamentRounds: defineTable({
+    // Large cuts stamp this bounded set once instead of patching every
+    // standings row. Only active stamps are overridden.
+    cutEliminations: v.optional(v.array(v.id("tournamentRegistrations"))),
+    // Invalidated rows awaiting replacement at recompletion.
+    retainedStandings: v.optional(v.literal(true)),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     roundNumber: v.number(),
@@ -1438,6 +1450,7 @@ export default defineSchema({
   }).index("by_tournamentMatchId", ["tournamentMatchId"]),
 
   tournamentMatchPlayers: defineTable({
+    tournamentRoundId: v.id("tournamentRounds"),
     tournamentMatchId: v.id("tournamentMatches"),
     playerId: v.id("tournamentRegistrations"),
     // Denormalized from the registration at pairing time so the pairings list
@@ -1456,6 +1469,11 @@ export default defineSchema({
     isBye: v.boolean(),
     updatedAt: v.number(),
   })
+    .index("by_tournamentRoundId_and_tournamentMatchId_and_playerId", [
+      "tournamentRoundId",
+      "tournamentMatchId",
+      "playerId",
+    ])
     .index("by_tournamentMatchId_and_playerId", [
       "tournamentMatchId",
       "playerId",
@@ -1510,13 +1528,9 @@ export default defineSchema({
     // Frozen at round completion, before the next cut. A held cut changes
     // participationStatus, but must not hide an earlier elimination.
     eliminatedBeforeRound: v.boolean(),
-    // The player's live participation status, denormalized so the standings
-    // query every player in the event subscribes to never reads a registration
-    // document (see getLatestStandings). Absent means "active" — the common
-    // case, and what a legacy row without the field must read as. Written when
-    // the row is created and written through by the participation module
-    // (model/participation.ts) whenever the status changes afterwards, so the
-    // copy on the tournament's latest completed round is always the live value.
+    // The live stamp for the latest completed round. Large cuts store
+    // eliminations once on that round. standingsForDisplay combines both
+    // without a registration scan per subscriber. Absent means active.
     participationStatus: v.optional(tournamentParticipationStatusValidator),
     sortKey: v.number(),
     updatedAt: v.number(),
@@ -1526,9 +1540,8 @@ export default defineSchema({
       "playerId",
     ])
     .index("by_tournamentRoundId_and_rank", ["tournamentRoundId", "rank"])
-    // Ordered descending, this finds a player's row in the tournament's latest
-    // completed round in one read: rows are only ever created in
-    // round-completion batches, so their newest row is that round's.
+    // The newest row is the latest completed one unless a rewind
+    // invalidated it. In that case the second newest is current.
     .index("by_playerId", ["playerId"]),
 
   // One index entry per registration with formal history. A Claim moves
