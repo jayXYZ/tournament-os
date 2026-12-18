@@ -80,13 +80,24 @@ export async function isolated(run, { instrument } = {}) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let peak = 0;
+  const diskUsage = () =>
+    execFileSync("du", ["-sk", cwd, scratch], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
   const guard = setInterval(() => {
     try {
-      const dirs = execFileSync("du", ["-sk", cwd, scratch], {
-        encoding: "utf8",
-      })
-        .trim()
-        .split("\n");
+      let sample;
+      try {
+        sample = diskUsage();
+      } catch (error) {
+        // SQLite can remove its journal between directory listing and stat.
+        // Retry that race once and still fail closed if disk usage is unknown.
+        if (!String(error.stderr).includes("sqlite3-journal: No such file"))
+          throw error;
+        sample = diskUsage();
+      }
+      const dirs = sample.trim().split("\n");
       peak = Math.max(
         peak,
         dirs.reduce((sum, line) => sum + parseInt(line, 10), 0),
