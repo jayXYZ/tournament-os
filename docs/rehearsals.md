@@ -92,6 +92,77 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Repeating the first pairing release
+
+Use a fresh free Standard event with eight confirmed synthetic players,
+three fixed Swiss rounds, a cut to four and automatic publication off.
+Use independent Owner and Admin clients and a player without staff access.
+Function names below are relative to `api.tournaments`.
+See the [local measurements and setup](delivery-status.md#first-pairing-release-on-loopback-2026-12-18).
+
+1. Have Owner start round 1. In `rounds.listRoundPairings`, find tables 2
+   and 1 by number. Save both match IDs and both pairs of registration IDs.
+   Choose a player seated at 2 and record the opponent's displayed name.
+   Keep the staff answers separate from the player app.
+2. Open `/tournaments/{publicCode}/play` as that player. Wait for both
+   “Round 1 pairings pending” in **Current match** and `pairings_pending`
+   from the page's live `player.getMyCurrentMatch`. Keep the
+   same page and subscription open through publication.
+3. Have Admin call `rounds.changeTable` from 2 to 1 using the source match,
+   the expected occupant at 1 and the managed round's `pairingRevision`
+   (default 0) as `expectedRevision`. Check both matches
+   moved intact. For a control, skip the edit in a fresh event and verify
+   the original seats. Before and after this step, check the player query
+   and page reveal neither table nor opponent. As the player, check empty
+   `player.getMyMatchHistory` and refusal from `rounds.getPairingsBoard`.
+   Require `publicResults.getPublicMatches` with the public code and held
+   round ID to return an object with `round: null` and `matches: []`.
+4. Start timing just before requesting Owner's `rounds.publishPairings`.
+   Record the acknowledgment, first live match and first visible assignment
+   separately against the same 4.5-second deadline. Require the original
+   match and opponent IDs and table 1 (control 2). In **Current match**,
+   compare the visible card title's two lines with the exact table and
+   `vs {opponent}`. On timeout, save the last query state and card text
+   before navigating. A fresh load cannot verify the live transition.
+
+### Repeating the live access check
+
+Use the [local run and score ledger](delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
+for a worked example. Start with empty disposable storage on loopback.
+Keep the normal Convex authorization checks and use separate synthetic
+identities. Keep delivery, monitoring, traces and request logging off.
+
+1. Give one staff member a player seat in the event and active Staff
+   membership in both organizations. Give a different account Staff
+   membership only in the second organization. Confirm the grants with
+   `organizations.listMine`. Use a separate player as the warning subject.
+2. Leave the warning visible in Registrations. In a second window for the
+   same staff member, open a DQ review from Pairings without submitting.
+   Check that `tournaments.conduct.session` is live. Retain the original
+   `tournaments.adjudication.preview` review token, subject, match and decision
+   for the stale write check. Compare `tournaments.player.getMyCurrentMatch`
+   before and after.
+3. In the disposable backend copy only, run a temporary `internalMutation`
+   from the local fixture client. Resolve the synthetic user by token
+   identifier. Check the event organization, find its membership by
+   organization and user ID, verify active Staff status and delete just
+   that row with `ctx.db.delete`. The [in-memory fixture](../packages/backend/convex/conduct.convex.spec.ts)
+   demonstrates the same removal in convex-test. Leave both windows
+   connected. A reload, sign-out or revoked invitation cannot establish
+   that the open views clear on their own.
+4. Check the original windows before opening direct links. Expect
+   `tournaments.lifecycle.getManagedTournament` and `tournaments.conduct.session`
+   to return null and `tournaments.conduct.history` to deny both accounts.
+   As the removed staff member, submit the saved decision through
+   `tournaments.conduct.record` and separately through
+   `tournaments.adjudication.record`. Require an authorization refusal
+   for each. A validation error or stale score alone cannot establish
+   that access was denied.
+5. Compare the saved result, registration status, conduct entries and read
+   counts before an authorized reviewer opens history again. Confirm the
+   second organization and the original player seat still work. Dispose of
+   the fixture and its keys.
+
 ## Milestone 3 rehearsal
 
 Hold, release, retry and rewind a round. Check who sees each assignment
@@ -240,6 +311,54 @@ with earlier [facts](outbox.md) lack the new version counter.
   for controlled updates and player navigation. Repeat with assistive
   technology and real devices before relying on this workflow at an event.
 
+### Swiss recovery under roster changes
+
+Use one recovery flag per run. These probes stop before the cut and skip
+browser checks. Run sizes and probes sequentially on the same loopback
+setup as above. Keep the eight-client waves and the four-second pauses
+for the large field.
+
+```sh
+for probe in --dq --late --automatic --automatic-third; do
+  pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics
+  pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --paced --delay-cleanup
+done
+```
+
+- `--dq` disqualifies the round-two leader during held round three.
+  `--late` starts one seat short with four Swiss rounds planned. Staff
+  preview and admit a guest while round three is held. Check that the
+  guest misses three rounds before rewind, keeps two losses afterward
+  and plays in the replacement. Both probes reopen and complete round
+  two again, then regenerate round three. Each changes one continuing
+  player's account name during the hold. Check the new name on promoted
+  standings and replacement pairings, the old name on the earlier draws
+  and refusal of the discarded round's release confirmation.
+- `--automatic` has one entrant per table drop with a reviewed self-drop
+  token. Concessions and any bye complete round one. Rewind held round
+  two and then round one without recompleting. Registration must reopen
+  with the drops intact and empty histories.
+- `--automatic-third` plays two rounds before the concessions. Rewind
+  round four and then round three. Check the first round's promoted
+  standings, including the drops and an account rename while the old
+  snapshot is waiting for removal. Both checked histories should end
+  with round two.
+- The oracle uses the disposable registration tiebreaks, opponents,
+  byes and known 2–0 results through at most three rounds. It checks every
+  staff and public rank. Metrics also cover adjudication and admission.
+- Swiss rewinds above 512 confirmed players remove the round and
+  matches immediately. Each scheduled mutation deletes up to 512 old
+  seats, 512 automatic revisions and 512 retired standings rows. The
+  latter apply to removed rounds with a retained snapshot (above
+  1,024 players). `--delay-cleanup` changes
+  only the disposable schedule from zero to 30 seconds. It checks that
+  retired rows still exist after regeneration or the
+  second rewind, verifies their removal and rechecks replacement seats.
+  Omit the flag to exercise normal scheduling.
+- Check scheduled job failures separately. A permanently failed batch
+  leaves its rows hidden but still stored. Tournament deletion follows
+  surviving rounds and matches and cannot reclaim those rows.
+
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
 
@@ -262,8 +381,9 @@ seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
 retain the paired name.
 
-In the disposable copy, `read` logs the whole query and `transaction` logs
-the round mutation with `--metrics`. The `match players` delta measures only
+The probe always logs whole queries as `read` in the disposable copy.
+Adding `--metrics` also logs round mutations as `transaction`.
+The `match players` delta measures only
 the indexed seat read inside `roundMatchesWithPlayers`. It is included in
 the corresponding total. Record queries, document counts and bytes for
 unscored and scored tables separately. These are single executions with

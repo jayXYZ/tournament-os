@@ -654,6 +654,8 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
+When staff select an older round, they see its stored standings names
+until that round becomes current again.
 An event-local name stays with that entry. Otherwise the name keeps
 following the account after completion or cancellation. The event page’s
 matches keep the name as it stood when the round was paired.

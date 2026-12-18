@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
+import { unmountDialogRoot } from '../../../test/unmount-dialog-root'
 import { EntrantImportDialog } from './entrant-import-dialog'
 import { RegistrationsView } from './registrations-view'
 import type {
@@ -41,7 +42,7 @@ const review = {
 }
 let root: ReturnType<typeof createRoot>
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   document.body.replaceChildren()
   vi.unstubAllGlobals()
   vi.resetAllMocks()

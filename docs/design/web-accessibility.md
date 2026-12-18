@@ -1,5 +1,12 @@
 # Web accessibility checks
 
+The current runner makes **68 scans** across four theme and viewport
+combinations. Start with [the commands](#repeat-locally) and the
+[current matrix and remaining contrast risks](#current-matrix-and-remaining-contrast-risks).
+Earlier runs below describe the code at the named revisions.
+
+## Initial audit
+
 On 2026-12-18, the isolated browser audit passed 48 scans on
 `fix/pilot-web-accessibility` at `c6fb4226981044c45c578ea9f77cb121c54a9eea`,
 based on `dev/pilot-readiness` at `67c47fb3`. Chromium 151.0.7922.34 and
@@ -38,7 +45,7 @@ at 390 × 844 with simulated 59px top and 34px bottom insets and at
 1440 × 900 without insets. These are CSS viewport sizes. The separate
 [layout suite](web-safe-areas.md) covers more sizes in Chromium and WebKit.
 
-## Coverage
+## Initial coverage at `c6fb4226`
 
 Nine initial states and three interaction states give 12 scans for each
 theme and size. Organizer paths start with `/admin/tournaments/LOCAL` and
@@ -65,7 +72,7 @@ states, viewports and themes.
 The two Tab checks start from a focused field, require a visible outline
 at least 2px wide and hit-test the center of the destination.
 
-## Findings and changes
+## Initial findings and changes
 
 The [contrast sampler](../../apps/web/e2e-layout/sample.mjs) composites
 computed solid background layers and foreground colors in an sRGB canvas.
@@ -101,7 +108,7 @@ implementation on the pilot base.
 
 ## Exceptions and manual checks
 
-- Axe left 44 checks of closed Radix popup references and 44 contrast
+- The initial audit left 44 closed Radix popup references and 44 contrast
   checks unresolved across the matrix. The latter involved tab backgrounds
   drawn with pseudo-elements and overlapping layers on the complete-round
   action. Check these controls open, focused, hovered and active in both
@@ -199,3 +206,154 @@ component fixtures and the layout cases used the smaller route fixtures.
 This run did not repeat the field-size backend rehearsal. No live services,
 payments, deliveries or deployments were involved. The [manual checks](#exceptions-and-manual-checks)
 remain open, including physical input, voice control and screen readers.
+
+## After pilot integration, 2026-12-18
+
+The branch merged pilot revision `b3dc72b1` including #121, #127 and #129.
+At `8f4f0f0cf9e1f71fe5dbe25a3ba27031f907f0df`, both engines passed all
+24 focus cases and all 24 motion cases across the same sizes, themes and
+motion preferences as above. The [dismissal follow-up](web-motion.md#dismissal-follow-up-2026-12-18)
+explains the earlier intermittent timeout. Keep the immediate switch and
+three mid-exit switches per normal-motion case when repeating these tests.
+
+The focus suite now also moves focus to Match on phones or Event page on
+desktop during report dialog teardown. A capture listener on Radix's
+unmount autofocus event simulates another control taking focus before
+the dialog tries to restore it. After Escape the new control retained
+focus. This supplements the normal return to Report result and the
+browser Back check.
+
+The same revision failed axe's label-in-name check on all 24 player
+standings buttons at 1440 × 900 in both themes. Explanations inserted
+between visible words and scores broke the label sequence. The shared
+button now gets its name from the displayed row with a hidden “Rank”
+prefix. Its description explains the record, points and any expanded
+tiebreakers. The current Tab stop also describes keyboard navigation.
+
+At `473736a552fc7a5ef940072d14232018cfca978c`, including pilot revision
+`c0be1a5ffbd080adf635e90ada6c9c1d2d8fcb7e`, Chromium 151.0.7922.34
+passed all 60 scans. Repeat the audit above with these additional steps
+in each theme and viewport.
+
+- Open Standings on the public event and in the player view where it is
+  behind navigation. Expand the first rank with Enter. Check the name
+  before and after expansion, the player-only “(you)” marker, expanded
+  state and score description. Rescan both views.
+- Tab from Deck name to Use a previous decklist. Open the empty picker,
+  rescan it, cancel and verify focus returns before tabbing to Paste list.
+  This fixture does not test importing a previous submission.
+
+Axe reported 1,202 passing target checks and 2,614 passing contrast
+checks with no violations. It left 44 popup references and 64 contrast
+checks on tabs and their counts for manual review. The sampled focus
+outlines measured 6.07:1 in light mode and 8.36:1 in dark mode.
+
+All eight standings keyboard cases passed at the same revision. The
+runner checks names after Page Down and Arrow Up, descriptions on
+collapsed and expanded rows, and updated labels and percentages after
+a cut. The checks use synthetic standings without staff review. Verify
+spoken commands, score descriptions and the timing of focus changes
+during the [manual checks](#exceptions-and-manual-checks).
+
+The repository tests also caught a change in the rank span's text at
+`473736a5`. The hidden prefix now sits beside the numeric span. The
+public standings test checks both prefixes in the full row text.
+For the wider focused test run, add `unmount-dialog-root.test.tsx`,
+`tournament-public-page.test.tsx`, `payment-route.test.tsx` and
+`standings-view.test.tsx` to the web test command above.
+
+## Current matrix and remaining contrast risks
+
+Run `pnpm --filter @paper-pairings/web test:accessibility` from the root.
+The [original routes](#initial-coverage-at-c6fb4226) still apply. The
+runner takes 17 scans in each theme at each width. Eleven are initial
+states, including the additional organizer settings routes with
+`?timer=idle` and `?timer=paused`. Six follow interactions.
+
+| Route                   | Interaction before the extra scan                                  |
+| ----------------------- | ------------------------------------------------------------------ |
+| Organizer registrations | Apply the Confirmed filter.                                        |
+| Organizer settings      | Set Starting table to 0.                                           |
+| Public event            | Choose Standings and expand the first rank.                        |
+| Player view             | Open Standings on mobile and expand the first rank at both widths. |
+| Decklist                | Open Use a previous decklist with an empty history.                |
+| Decklist                | Cancel the picker, open Paste list and enter `0 Island`.           |
+
+Three Tab checks go from registration search to the status filter,
+from Deck name to Use a previous decklist, and from that button to
+Paste list. Each checks the outline on both ends and hit-tests the
+destination. A fourth Tab check reaches Clear status filter after
+Escape. It checks the outline and verifies that Enter returns focus.
+The runner also samples the first expanded public and player standings
+buttons. It identifies the player's unnamed atomic status separately
+from named score statuses and checks that pending scores have live
+updates off.
+
+At `18b5915741c2533d5280309366803c7b9f483da6` the corrected rank markup
+passed all 60 scans, eight standings keyboard cases, 24 focus cases, 24
+motion cases and 1,760 layout combinations. The 12 focused suites passed
+250 tests and `VITEST_MAX_WORKERS=2 pnpm check` passed 2,405 tests.
+These were isolated checks with the same engines and fixtures as above.
+
+A follow-up at `7fc6c51d` measured additional focus outlines at 1440 × 900.
+The grouped search uses the outline of the enclosing input group. The
+measurements below compare each outline with the control surface. At
+`62727c3482f589d73c92e04fbe5bc3cacc7f5a5f` the affected controls use
+iris-11 locally. Both viewport sizes passed the expanded checks.
+
+| Sample                            | Before, light / dark | After, light / dark |
+| --------------------------------- | -------------------- | ------------------- |
+| Registration search and Deck name | 2.46 / 3.22          | 6.07 / 9.30         |
+| Highlighted player standings row  | 2.24 / 2.80          | 5.52 / 8.11         |
+
+The 60 scans at `62727c34` still left 44 closed popup references and
+64 tab contrast checks unresolved. At
+`3fef5e18677dccb29ffc6d6eb0d6e29abfc1803c` those 60 scans, eight
+keyboard cases, 24 focus cases, 24 motion cases and 1,760 layout
+combinations passed. The 12 focused suites passed 251 tests and
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,406 tests.
+
+### Timer and invalid-field follow-up
+
+With the application code at `3fef5e18`, isolated settings fixtures
+reproduced label-in-name failures in both themes at 1440 × 900. The
+timer chip joined the state and value without a space in its visible
+text. The running chip and the separate overview link passed. At
+`5294cd2fa726cf04f7b52b16335ffee9d9d7f8dd` the chip separates the state
+and time. The runner checks “Not started 50:00” and “Paused 12:34” in
+the link names. It also measures the focused Tournament visibility
+selector and the invalid fields after entering 0 and `0 Island`.
+
+| Outline                               | Before, light / dark | After, light / dark |
+| ------------------------------------- | -------------------- | ------------------- |
+| Tournament visibility                 | 2.46 / 3.22          | 6.07 / 9.30         |
+| Invalid Starting table and Paste list | 2.39 / 3.64          | 5.21 / 9.28         |
+
+At `5294cd2f`, 68 scans passed with 1,490 passing target checks and
+2,862 passing contrast checks. The original matrix still has limits
+of 44 closed popup references and 64 tab contrast checks. The eight
+new timer scans repeat two closed popup triggers each, with a separate
+limit of 16. All 60 popup references and 64 tab contrast checks remain
+unresolved. The runner fails on higher counts or other categories.
+Inspect logged targets when controls change. The totals cannot detect
+one unresolved tab or popup replacing another.
+
+### Remaining contrast and announcement checks
+
+The [before values](#initial-findings-and-changes) show that some shared
+colors fall below the audit thresholds on the tested backgrounds. Other
+uses remain at risk. Contrast depends on the actual surface and state.
+
+- The default iris-8 ring remains on other button variants and composite
+  controls. Check their full focus perimeters and invalid-field outlines.
+- Destructive red-9 text remains on the deck editor submission alert,
+  overtime timer pill and organizer errors such as entrant import, table
+  changes and phase settings. Check these against their own light and
+  dark backgrounds. The error text fix covered the pasted-list preview.
+- The chip combobox and select still use gray-a10 for placeholders, as
+  do some menu group labels. Check empty, populated, read-only and
+  disabled states for contrast and distinction.
+- With a screen reader, listen for repeated announcements while focusing
+  the changing timer links and navigating pending scores. Confirm that the
+  disabled live updates on those scores work as intended. The broader
+  [manual checks](#exceptions-and-manual-checks) remain open.
