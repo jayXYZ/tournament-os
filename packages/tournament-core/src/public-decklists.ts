@@ -53,8 +53,13 @@ export function usePublicDecklists({
   const boards = list
     ? [
         { title: "Maindeck", cards: list.maindeck },
-        { title: "Sideboard", cards: list.sideboard },
-      ].map(({ title, cards }) => ({
+        {
+          title: "Sideboard",
+          cards: list.sideboard,
+          companion: list.companion,
+        },
+      ].map(({ title, cards, companion }) => ({
+        companion,
         title,
         cards,
         total: boardCardCount(cards),

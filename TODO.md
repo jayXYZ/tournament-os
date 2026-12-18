@@ -14,7 +14,7 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `489c36aa`. Local
+The dev branch includes the following work through `79fba085`. Local
 `pnpm check` passed all 2,157 tests at `b82654af` on 2026-12-17. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
@@ -42,6 +42,13 @@ until they pass on the intended build and equipment.
 - [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
   (#100). Chromium covered approval, waitlisting, promotion and rejection
   on the development deployment using the Settings publish dialog.
+- [Bracket standings](CONTEXT.md) (#101). A player reinstated after seeding
+  who missed the bracket without a cut now appears as **Eliminated**.
+  Their placement stays the same.
+- [Chromium restart and Standard checks](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+  (#102). After a manual catalog refresh, Chromium reused the cached preview
+  across restarts. Two new events passed legality and correction checks.
+  The earlier rehearsal's saved verdicts remain unverified.
 
 ## Next priorities
 
@@ -1015,9 +1022,10 @@ Keep event discovery separate from what visitors can see on the event page.
         show only eligible current submissions, including staff corrections.
         Exclude disqualified players, exceptions, missing or illegal lists
         and unresolved card names. Keep originals and correction reasons private.
-- [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
-      after a browser or app restart. The recorded restart tests used
-      simulated storage.
+- [ ] Verify preview cache reuse after a native app restart on iOS and Android.
+      The [earlier tests](docs/delivery-status.md#card-preview-storage-2026-12-12)
+      simulated storage. A [real Chromium restart](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+      passed on the development deployment (#102).
 - [ ] F25 · Record a declared Companion separately from ordinary sideboard
       cards. Route its deck restriction to staff until the checker can
       verify it. Test legal, illegal and unresolved cases on import, edit,
