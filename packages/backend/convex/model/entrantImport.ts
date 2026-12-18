@@ -96,6 +96,11 @@ export async function reviewImport(
 ) {
   if (tournament.pendingCleanup)
     throw userError("Wait for tournament cleanup to finish.");
+  if (
+    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "in_progress"
+  )
+    throw userError("CSV import is closed for this tournament.");
   const records = parseEntrants(csv);
   const window =
     tournament.lifecycle === "registration"
@@ -217,7 +222,14 @@ export async function reviewImport(
     user._id,
     csv,
     summary,
-    admissions.map((a) => a.existing?._id),
+    // Re-admission followed by another cancellation can restore the same
+    // seat count and row ID. Leaving active play advances attendanceRevision
+    // even when check-in is off, invalidating the previous confirmation.
+    admissions.map(({ existing }) =>
+      existing
+        ? [existing._id, existing.attendanceRevision ?? 0, existing.updatedAt]
+        : null,
+    ),
   ]);
   return { preview: { ...summary, token }, admissions, window };
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import { parseEntrants } from "./model/entrantCsv";
+import { createEntryOrder } from "./model/payments";
 import { participantRegistrations } from "./model/registrations";
 import {
   organizerDrop,
@@ -215,6 +216,34 @@ test("competing previews, replay and fresh imports cannot duplicate a name-only 
   await expect(confirm(next, before.token)).rejects.toThrow("changed");
 });
 
+test("a confirmation for a reused seat cannot undo a later cancellation", async () => {
+  const { owner, registrationIds, preview, confirm, field } = await event();
+  const csv = header + ",player1@example.test";
+  await organizerDrop(owner, registrationIds[0]);
+  const first = await preview(csv);
+  expect(await confirm(csv, first.token)).toBe(1);
+  await organizerDrop(owner, registrationIds[0]);
+  const second = await preview(csv);
+  expect(second.rows).toEqual(first.rows);
+  expect(second.seatsRemaining).toBe(first.seatsRemaining);
+  await expect(confirm(csv, first.token)).rejects.toThrow("changed");
+  expect(await field()).toHaveLength(1);
+  expect(await confirm(csv, second.token)).toBe(1);
+  expect((await field()).map((entry) => entry._id)).toContain(
+    registrationIds[0],
+  );
+});
+
+test("cancelling the tournament closes both import steps", async () => {
+  const { owner, args, preview, confirm, field } = await event(0);
+  const csv = header + "Alex,";
+  const { token } = await preview(csv);
+  await owner.mutation(lifecycle.cancelTournament, args);
+  await expect(preview(csv)).rejects.toThrow("CSV import is closed");
+  await expect(confirm(csv, token)).rejects.toThrow("CSV import is closed");
+  expect(await field()).toHaveLength(0);
+});
+
 test("held and completed rounds invalidate old reviews and apply one audited loss per missed round", async () => {
   const { owner, args, preview, confirm, field, t } = await event(4);
   const csv = header + "Alex,\nBea,bea@example.test";
@@ -258,7 +287,61 @@ test("held and completed rounds invalidate old reviews and apply one audited los
   await expect(preview(csv)).rejects.toThrow("closed");
 });
 
-test("a full batch fits the transaction budget and charges one enrollment per seat", async () => {
+test("late CSV keeps dropped and review entries out and blocks a batch on payment review", async () => {
+  const { t, owner, args, registrationIds, preview, confirm, field } =
+    await event(5);
+  await organizerDrop(owner, registrationIds[0]);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...args,
+    registrationRequiresApproval: true,
+  });
+  for (const number of [10, 11]) {
+    const registrationId = await t
+      .withIdentity(playerIdentity(number))
+      .mutation(registrations.registerSelf, args);
+    if (number === 10)
+      await owner.mutation(registrations.waitlistRegistration, {
+        registrationId,
+      });
+  }
+  await owner.mutation(rounds.startTournament, args);
+  await organizerDrop(owner, registrationIds[1]);
+  await rawSeed(
+    t,
+    "Simulate an unresolved checkout on a cancelled entry without Stripe",
+    async (ctx) => {
+      await ctx.db.patch(args.tournamentId, { entryFeeCents: 2000 });
+      await createEntryOrder(ctx, {
+        owner: {
+          kind: "tournament",
+          event: (await ctx.db.get(args.tournamentId))!,
+        },
+        registration: (await ctx.db.get(registrationIds[0]))!,
+        purpose: "registration",
+      });
+    },
+  );
+  const csv =
+    header +
+    "New,\n" +
+    [2, 10, 11, 1]
+      .map((n) => `Player ${n},${playerIdentity(n).email}`)
+      .join("\n");
+  const { rows, token } = await preview(csv);
+  expect(rows).toMatchObject([
+    { status: "ready" },
+    { status: "duplicate", detail: expect.stringContaining("Reinstate") },
+    { status: "duplicate", detail: expect.stringContaining("waitlisted") },
+    { status: "duplicate", detail: expect.stringContaining("pending") },
+    { status: "error", detail: expect.stringContaining("payment") },
+  ]);
+  await expect(confirm(csv, token, "Travel delay")).rejects.toThrow(
+    "Fix errors",
+  );
+  expect(await field()).toHaveLength(4);
+});
+
+test("a 100-row pre-start batch charges one enrollment per seat", async () => {
   const { owner, args, preview, confirm, field } = await event(0);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...args,
@@ -273,7 +356,12 @@ test("a full batch fits the transaction budget and charges one enrollment per se
   const csv = batch(0);
   expect(await confirm(csv, (await preview(csv)).token)).toBe(100);
   const more = batch(100).split("\n").slice(0, 31).join("\n");
-  await expect(confirm(more, (await preview(more)).token)).rejects.toThrow();
+  const next = await preview(more);
+  expect(next.seatsRemaining).toBe(50);
+  await expect(confirm(more, next.token)).rejects.toMatchObject({
+    data: { kind: "RateLimited", name: "enrollPlayer" },
+  });
+  expect((await preview(more)).seatsRemaining).toBe(50);
   expect(await field()).toHaveLength(100);
 });
 
