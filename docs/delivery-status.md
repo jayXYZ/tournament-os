@@ -19,6 +19,26 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 admission fixes after first review, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, the full check passed 2,494 tests
+at `36ab18da2c915f941cb01442045492bd065d8e8c`. Regression cases cover
+a badge replacing a live offer, a late payment queued for refund, expiry
+before the scheduled job, rejection during promotion, removing a draft,
+optional invitation re-entry and preserving form focus during a refresh.
+
+At `faf96accb84fb90bf9f4b2a8d124bec96937e104`, the subscription uses
+stored invitation status. A delayed expiry test verifies that preview
+and admission still refuse an expired link. Focused runs passed 117
+backend and 169 web tests. The full check passed 2,495 tests (174
+shared, 1,186 backend, 506 core, 108 native and 521 web).
+
+Both full runs used `VITEST_MAX_WORKERS=2 pnpm check` with unchanged
+timeouts. Dependency, formatting, type and lint checks passed. These
+local checks used synthetic data, capture and mocked gateways. They did
+not exercise external mail, a deployed backend, live payments, real
+sessions or physical devices.
+
 ## F19 integration before council, 2026-12-18
 
 On `feat/pilot-invitations-waitlist`, merge
