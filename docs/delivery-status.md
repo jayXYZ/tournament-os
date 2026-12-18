@@ -1395,7 +1395,7 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
-## Android startup after camera denial, 2026-12-18
+## Android fresh installs and scanner relaunches, 2026-12-18
 
 The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
 six cold relaunches after denial. **The crash remains open.** Metro
@@ -1404,6 +1404,11 @@ Clerk stubbed as signed out and Convex pointed at an unused local port.
 The scanner opened by deep link. This left the normal app entry point,
 sign-in, live data updates and authenticated Maestro path untested.
 The run did not cover camera capture, release builds or physical devices.
+
+The temporary APK and logs were discarded. The
+[§8 roadmap](../TODO.md#8-event-day-outputs-and-client-parity) still
+calls for checking startup with a release build on a physical device
+and rebuilding the existing Android development clients for `expo-blur`.
 
 | Install | First launch PID | First relaunch PID | Second relaunch PID |
 | ------- | ---------------- | ------------------ | ------------------- |
@@ -1421,8 +1426,9 @@ the second refusal and on re-entering the scanner after each restart.
 ### Build identity
 
 Local debug build at `bd352735042112e6b0971167ad837715e0a376ca`,
-`com.paperpairings.app` 0.1.0 (1). From a fresh native directory, Expo
-56.0.23 prebuild (`--platform android --no-install`) and Gradle 9.3.1
+`com.paperpairings.app` 0.1.0 (1). In `apps/native`, Expo 56.0.23
+prebuild (`--platform android --no-install`) generated a fresh
+`android` project from the repository config. Gradle 9.3.1
 (`:app:assembleDebug --offline --max-workers=2 --no-daemon --build-cache`
 with `-PreactNativeArchitectures=arm64-v8a -PreactNativeDevServerPort=18936`)
 succeeded with JDK 17. Expo's bundled template identified itself as
@@ -1433,8 +1439,10 @@ and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
   `529e5960b5bb43987013c4ef6334ab8d1ce564c20f92d2588defb60c52933ce4`.
   I checked the installed `base.apk` hash on the first install only. It matched.
   Gradle linked `expo-blur` 56.0.4 and the APK contained `ExpoBlurTargetView`.
-  The merged MainActivity manifest included `fontScale` and the packaged
-  mask was `0xc0000fb0` (includes `0x40000000`). No live text resize here.
+  The merged MainActivity manifest included `fontScale`. In the APK,
+  `aapt2 dump xmltree` showed `configChanges=0xc0000fb0`, including
+  `fontScale` (`0x40000000`) and `assetsPaths` (`0x80000000`).
+  This run did not test live text resizing.
 - Packaged arm64 `libreactnative.so` build ID
   `156a9f475237d6c326fbf9b0893d3bf9646f8e00` matches the prefix in the
   [earlier crash record](#android-font-changes-and-maestro).
@@ -1452,9 +1460,9 @@ and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
    `main` set to a local `index.js` importing `expo-router/entry`.
    Resolve `@clerk/expo` and its subpaths to a local stub with a
    pass-through provider, loaded signed-out hooks, no user or token
-   and empty auth views. Use dummy
-   public settings, Convex at unused `http://127.0.0.1:18937`, dotenv and
-   telemetry off, no Sentry DSN and uploads disabled.
+   and empty auth views. Use dummy public settings and point Convex at
+   unused `http://127.0.0.1:18937`. Disable dotenv, telemetry and Sentry
+   uploads. Leave the Sentry DSN unset.
 3. Start Metro with `EXPO_OFFLINE=1 EXPO_NO_METRO_LAZY=1`, IPv4 first,
    `--localhost --dev-client --scheme exp+paper-pairings-native --port 18936`
    and reverse TCP 18936 on that emulator. Wait for Development Servers
