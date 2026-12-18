@@ -1744,8 +1744,10 @@ three of three isolated runs and three of three paired runs. All six
 checks passed after the fix. The temporary assertion was removed.
 
 On `test/pilot-dialog-teardown` at `0e1bd5a9`, with `VITEST_MAX_WORKERS=2`,
-`pnpm check` passed all 2,328 tests. The 19 targeted web suites passed
-141 tests, including close autofocus with real and fake timers. Venue
+`pnpm check` passed all 2,328 tests. The 19 targeted web suites covered
+the 16 updated suites, the new cleanup tests, the organization profile
+and the payout card. All 141 tests passed, including close autofocus
+with real and fake timers. Venue
 passed six more isolated runs, six paired with the tournament copy dialog
 and three paired with the unchanged deck check dialog. These were local
 tests with jsdom and stubbed data. The combined pilot build still needs

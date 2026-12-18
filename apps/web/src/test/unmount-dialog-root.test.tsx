@@ -10,11 +10,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
-test.each(['real', 'fake'])(
+test.each(['real', 'fake', 'Date-only fake'])(
   'close autofocus runs before cleanup returns with %s timers',
   async (timers) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     if (timers === 'fake') vi.useFakeTimers()
+    if (timers === 'Date-only fake') vi.useFakeTimers({ toFake: ['Date'] })
     const root = createRoot(document.createElement('div'))
     const onCloseAutoFocus = vi.fn()
     try {
