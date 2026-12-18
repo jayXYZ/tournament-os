@@ -79,15 +79,20 @@ retention and the limits on offline actions.
 
 The check excludes the event itself, other conventions, standalone events,
 setup, cleanup, completed and cancelled tournaments, rejected or cancelled
-entries, closed queue tickets awaiting removal, and players who have left
-active play. A cancelled player can see
+entries, retired queue tickets and payment offers awaiting removal after
+rewind, and players who have left active play. Time-based offer expiry
+depends on the worker updating the registration. A cancelled player can see
 a prospective warning when considering re-entry. Cancelling the convention
 leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
 
 The query reads up to 65 unarchived registration rows for the participant,
 including one overflow row. It starts at the target's scheduled time, then
 uses the remaining budget for earlier rows, newest first. Up to 64 candidate
-tournaments supply the current parent, lifecycle and start. The indexed
+tournaments supply the current parent, lifecycle and start. After an
+automatic queue has closed and registration reopens, a pending payment
+needs one indexed read of its newest order to distinguish a fresh offer
+from a retired one. That adds at most one read for the target and one per
+candidate. Review applications skip the order lookup. The indexed
 registration date may lag a reschedule and only affects lookup order.
 Unrelated or inactive entries can consume this budget. Large accounts can
 miss a conflict beyond the limit. No public list or roster scan is needed.
@@ -250,3 +255,12 @@ response, account changes, revocation, simulated checkout and conflicts
 at the last candidate within the read limit. Three follow-up assertions
 then reproduced a lost override after coincident wall times, unexpected
 seconds on a typed start and a missing retry after a failed refresh.
+
+### Organizer and invitation fixes at `8edd610518de35794101099eb0f9e9e612583fd5`
+
+Web type checking, lint on the changed files and all 176 focused web tests
+passed. With one worker and `TZ=Asia/Kathmandu`, 15 venue and creation
+tests passed. The Events view kept the right name, address and saved venue
+when neither venue was in the loaded page. A typed start stayed independent
+of later parent changes. A failed invitation refresh could be retried
+without dropping private answers or extending the deadline.
