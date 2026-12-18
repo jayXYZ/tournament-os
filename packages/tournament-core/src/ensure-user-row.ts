@@ -73,17 +73,23 @@ export function useEnsureUserRow(
   // answer turns true from false.
   const signedInWith = useRef<boolean | null>(null);
 
+  const [settingUp, setSettingUp] = useState(false);
   const retry = useCallback(() => {
+    if (settingUp) return;
     setFailure(null);
-    (write ? write(api.users.upsertMe, {}) : upsertMe()).catch(
-      (error: unknown) =>
+    if (write) setSettingUp(true);
+    (write ? write(api.users.upsertMe, {}) : upsertMe())
+      .catch((error: unknown) =>
         setFailure({
           message: mutationErrorMessage(error, ACCOUNT_SETUP_FAILED_MESSAGE),
           failedConnection:
             error instanceof ConvexError ? undefined : connectionCount,
         }),
-    );
-  }, [upsertMe, write, connectionCount]);
+      )
+      .finally(() => {
+        if (write) setSettingUp(false);
+      });
+  }, [upsertMe, write, connectionCount, settingUp]);
 
   useEffect(() => {
     // Native mounts this hook per verified session. A token refresh failure
@@ -99,6 +105,13 @@ export function useEnsureUserRow(
     if (unclaimedGuest === undefined) {
       return;
     }
+    // A Guest can arrive between the HTTP commit and the socket read.
+    // Remember a falling edge, but consume a new Guest only once the active
+    // setup has settled and the latest signal still calls for a sign-in.
+    if (settingUp) {
+      if (!unclaimedGuest) signedInWith.current = false;
+      return;
+    }
     // A transport failure permits fresh automatic sign-in only after a
     // different socket verifies this session and the Guest signal resolves.
     const due =
@@ -110,7 +123,15 @@ export function useEnsureUserRow(
     if (due) {
       retry();
     }
-  }, [readiness, unclaimedGuest, retry, live, failure, connectionCount]);
+  }, [
+    readiness,
+    unclaimedGuest,
+    retry,
+    live,
+    failure,
+    connectionCount,
+    settingUp,
+  ]);
 
   return { failure: failure?.message ?? null, retry };
 }

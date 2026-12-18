@@ -60,8 +60,11 @@ socket ordering, query retention and token refresh on Convex upgrades.
 
 A token refresh can fail during a longer outage. As long as Clerk still
 reports the same signed-in user and session, the app can retain the last
-mounted event and drafts while authenticated queries are skipped. On the
-next socket it restarts authentication once if needed and allows eight
+mounted event and drafts while authenticated queries are skipped. If token
+refresh fails before the socket detects an outage, the app checks the
+subject on that socket. It keeps the form while the check is pending and
+clears it on a confirmed refusal or session change. On the next socket
+it restarts authentication once if needed and allows eight
 seconds for recovery. It discards the retained session on failure, timeout
 or identity change. A pending event read still blocks live controls after
 identity recovers. A resolved denial takes effect immediately.
@@ -85,7 +88,8 @@ External checkout and OS permission prompts have their own lifetimes.
 During an access check, the app suppresses foreground notification banners.
 Automatic sign-in can claim a guest entry. If transport interrupted setup,
 a new verified socket and a current guest lookup permit a fresh setup
-attempt. A server refusal leaves **Try again** available. This recovery
+attempt. If a guest entry appears during setup, the app checks whether
+it still needs claiming once setup finishes. A server refusal leaves **Try again** available. This recovery
 never resends an explicit Claim, registration, consent or competitive action.
 
 These signals describe the app's connection to Convex. A radio outage can

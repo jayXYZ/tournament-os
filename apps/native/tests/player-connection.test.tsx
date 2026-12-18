@@ -318,3 +318,59 @@ test("a recovered root cannot make a skipped seat read live before the server an
   show(false, null);
   expect(document.body.textContent).toContain("Access ended");
 });
+
+test("token loss before socket failure preserves recovery while an identity probe is unanswered", () => {
+  render();
+  const scope = state.scope;
+  const previous = mocks.observation.mock.lastCall?.[0].args.observation;
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
+    previous,
+  );
+  act(() => vi.advanceTimersByTime(30000));
+  expect(state).toMatchObject({ live: false, scope, status: "checking" });
+  expect(mocks.restart).not.toHaveBeenCalled();
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  render();
+  expect(state).toMatchObject({ live: false, scope, status: "offline" });
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  expect(state).toMatchObject({ live: false, scope, status: "checking" });
+  mocks.readiness.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({ live: true, scope });
+});
+
+test.each(["refusal", "session change"])(
+  "an unresolved token refresh loses retained access on %s",
+  (reason) => {
+    render();
+    mocks.readiness.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+    });
+    mocks.observation.mockReturnValue({ status: "pending" });
+    render();
+    if (reason === "refusal")
+      mocks.observation.mockReturnValue({ status: "success", data: null });
+    else viewer("a", "new-session");
+    render();
+    expect(state).toMatchObject({ scope: null, live: false });
+    mocks.socket.mockReturnValue({
+      connectionCount: 1,
+      isWebSocketConnected: false,
+    });
+    render();
+    expect(state.scope).toBeNull();
+  },
+);

@@ -81,6 +81,18 @@ export function PlayerConnectionProvider({
     });
     return () => sub.remove();
   }, [subject]);
+  const [verified, setVerified] = useState<{
+    scope: string;
+    connection: number;
+  } | null>(null);
+  // A scheduled token refresh can fail while the socket is offline. Keep
+  // only this mounted Clerk session and restart auth once on the next socket.
+  const sameSession = session !== null && session === verified?.scope;
+  // A token request can fail before the websocket notices a radio outage.
+  // Probe the original socket with a new, public identity observation.
+  // A reply can deny access, but cannot restore it without a verified token.
+  const probing =
+    sameSession && connectionCount === verified?.connection && gate !== "ready";
   const key = JSON.stringify([
     identity,
     connectionCount,
@@ -93,15 +105,9 @@ export function PlayerConnectionProvider({
   if (last.key !== key) setLast({ key, observation });
   const result = useObservation({
     query: api.users.viewerSubject,
-    args: identity && isWebSocketConnected ? { observation } : "skip",
+    args:
+      (identity || probing) && isWebSocketConnected ? { observation } : "skip",
   });
-  const [verified, setVerified] = useState<{
-    scope: string;
-    connection: number;
-  } | null>(null);
-  // A scheduled token refresh can fail while the socket is offline. Keep
-  // only this mounted Clerk session and restart auth once on the next socket.
-  const sameSession = session !== null && session === verified?.scope;
   const recovering =
     sameSession &&
     isWebSocketConnected &&
@@ -119,10 +125,13 @@ export function PlayerConnectionProvider({
     return () => clearTimeout(timer);
   }, [recovering, connectionCount, restart]);
   const mismatch =
-    !!identity && result.status === "success" && result.data !== subject;
+    (identity !== null || probing) &&
+    result.status === "success" &&
+    result.data !== subject;
   let status: Connection["status"];
   if (!isWebSocketConnected)
     status = connectionCount ? "offline" : "connecting";
+  else if (probing && result.status === "pending") status = "checking";
   else if (recovering)
     status = expired === connectionCount ? "unverified" : "checking";
   else if (gate === "unverified" || (subject && mismatch))
@@ -136,8 +145,7 @@ export function PlayerConnectionProvider({
   const live = status === "live";
   const retain =
     (status === "checking" || status === "offline") &&
-    (identity === verified?.scope ||
-      (sameSession && (!isWebSocketConnected || recovering)));
+    (identity === verified?.scope || sameSession);
   const scope = live ? identity : retain ? (verified?.scope ?? null) : null;
   if (
     live &&

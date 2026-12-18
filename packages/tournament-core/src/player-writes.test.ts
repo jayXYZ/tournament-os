@@ -15,12 +15,13 @@ import {
 
 const connection = { isWebSocketConnected: true, connectionCount: 1 };
 const observe = vi.fn();
+const guest = vi.fn();
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({
     isAuthenticated: connection.isWebSocketConnected,
     isLoading: false,
   }),
-  useQuery: () => (connection.isWebSocketConnected ? false : undefined),
+  useQuery: () => (connection.isWebSocketConnected ? guest() : undefined),
   useMutation: () => () => {
     throw new Error("Unexpected realtime mutation");
   },
@@ -53,6 +54,7 @@ const request = vi.fn();
 let root: Root;
 beforeEach(() => {
   observe.mockReset();
+  guest.mockReset().mockReturnValue(false);
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
@@ -326,3 +328,32 @@ test("native automatic setup recovers once on a fresh verified socket and keeps 
   expect(setup).toHaveBeenCalledTimes(2);
   expect(result.failure).toContain("Name required");
 });
+
+test.each([true, false])(
+  "automatic setup checks whether a new Guest is still present (%s) after its active request",
+  async (stillPresent) => {
+    let finish!: () => void;
+    const setup = vi
+      .fn()
+      .mockResolvedValue("user")
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    function Account() {
+      useEnsureUserRow(setup, true, connection.connectionCount);
+      return null;
+    }
+    const render = () => act(async () => root.render(createElement(Account)));
+    await render();
+    guest.mockReturnValue(true);
+    await render();
+    expect(setup).toHaveBeenCalledOnce();
+    guest.mockReturnValue(stillPresent);
+    await render();
+    await act(async () => finish());
+    await render();
+    expect(setup).toHaveBeenCalledTimes(stillPresent ? 2 : 1);
+  },
+);
