@@ -1066,6 +1066,33 @@ No shared deployment, external delivery, live sign-in, browser or device
 session was used. [Device checks](pilot-device-checks.md#player-workflow)
 and integration with F25 Companion support remain open.
 
+## F27 with declared Companions, isolated branch checks, 2026-12-18
+
+After integrating #103 on `feat/pilot-opponent-list`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,196 tests at `3d4172b7`.
+Targeted runs at `db84ce5c` passed 91 backend, 27 web and 40 native cases.
+Web and native component tests used simulated subscriptions and DOM
+rendering. Both readers marked one copy in the sideboard count and removed the marker
+when staff cleared the declaration. In-memory tests also checked that
+ending a catalog delay changed live review without changing publication
+of the accepted, recognized revision.
+
+An isolated Convex backend on `127.0.0.1:45972` ran the functions from
+`3d4172b7` with a fixed catalog, synthetic identities and a placeholder
+issuer. In a private, free Modern event, the registered directory showed
+the saved catalog spelling during a hold. Match withheld the opponent.
+After release, a live subscription showed the declared copy and updated
+when staff cleared it. Only the staff inspection returned the original
+paste and correction reason. Anonymous, organizer and wrong-seat reads
+of the match link returned no list.
+
+An illegal declaration withdrew the list. An unresolved name kept it
+hidden. Restoring eligibility required a fresh link, as did replacing
+the round after rewind. Reporting the replacement result ended match
+access and left the directory available. No shared deployment, external
+delivery, real sign-in, browser or physical device was exercised.
+[Device checks](pilot-device-checks.md#player-workflow) remain open.
+
 ## Cross-client pilot rehearsal, 2026-12-12
 
 The pilot target is `dev:perceptive-guanaco-394`. The backend and clients
