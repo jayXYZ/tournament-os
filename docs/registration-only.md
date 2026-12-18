@@ -457,3 +457,42 @@ checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
 
 These were synthetic local tests with mocked services and rendered
 components. No live browser, device, provider or deployment was used.
+
+## Enrollment retries and queue retirement, 2026-12-18
+
+A regression test reproduced an old staff enrollment recreating a guest
+and erased answers after Claim, withdrawal and a change of account email
+on `2e1590840c6b4c9423cc9a9bc3982d700a675ee0`.
+
+On `fecb0d09ac66643f74f0dcd59d20030024739660`,
+`pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist`
+passed 143 tests. The original request failed even after a different
+account acquired the old address. The CSV preview flagged the duplicate,
+the roster export stayed empty and the new holder could not Claim.
+Reviewing the cancelled entry allowed staff to file fresh, unshared
+answers for the original player at their current address. The full
+`pnpm check` passed 2,576 tests.
+
+Merge `36603a2b53d671e73cc725da42edce78acf66e8b` incorporated F19 at
+`785d252edeb319f9e3a9358cdad067dbdbed4887`.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist invitations drops`
+  passed 198 tests. Staff could not take a vacated seat ahead of the
+  queue. After cancellation, delayed promotion jobs retired both tickets
+  and stale approvals failed. The event refused downloads, the archive
+  job erased private answers and no competitive or payment rows appeared.
+  Normal closure required resolved tickets and preserved the confirmed
+  roster. Optional invitations, checkout expiry and competitive
+  reinstatement retries also passed.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls invitation-route tournament-public-page`
+  passed 193 tests, including separate review of standalone re-enrollment
+  and competitive reinstatement.
+- `pnpm --filter @paper-pairings/native test join-event player.test`
+  passed 51 tests covering participant details, admission and closure.
+- `pnpm check` passed dependency, formatting, type and lint checks plus
+  2,581 tests (174 shared, 1,236 backend, 506 tournament core, 109 native
+  and 556 web).
+
+Both runs used `VITEST_MAX_WORKERS=2`, unchanged timeouts, synthetic
+fixtures, captured invitations, mocked payments and rendered components.
+No live browser, device, provider or deployment was used.
