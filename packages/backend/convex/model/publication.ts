@@ -69,7 +69,7 @@ export async function publicationForViewer(
   tournament: Tournament,
   access: Pick<
     Awaited<ReturnType<typeof tournamentViewAccess>>,
-    "viewer" | "confirmed"
+    "viewer" | "confirmed" | "invited"
   >,
 ) {
   const released = await listsReleased(ctx, tournament);
@@ -98,5 +98,5 @@ export async function publicationForViewer(
         }
       : undefined,
   };
-  return { tournament, viewer, publication };
+  return { tournament, viewer, publication, invited: access.invited === true };
 }

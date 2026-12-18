@@ -1115,6 +1115,11 @@ export default defineSchema({
     // start charging. A player's own re-entry (registerSelf, checkout)
     // clears it: they come back in under the event's ordinary terms.
     entryFeeExempt: v.optional(v.literal(true)),
+    // Only a confirmed seat moved from a Guest. A retry after sign-in
+    // returns it just like a Claim in the same transaction. An organizer
+    // can also exempt an already linked player, so fee treatment alone
+    // cannot establish this. Cleared when the seat is released.
+    claimedGuestSeat: v.optional(v.literal(true)),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
     // otherwise-perfect standings ties. Derived at registration time from

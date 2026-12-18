@@ -16,6 +16,31 @@ import schema from "./schema";
 import { organizerIdentity, seedOrganizer } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
+test("staff can view a private event without a registration grant, even with a stale code", async () => {
+  const t = createConvexTest();
+  const { publicCode, tournamentId } = await seedPrivateTournament(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const page = (inviteCode?: string) =>
+    owner.query(api.tournaments.lifecycle.getPublicTournament, {
+      publicCode,
+      inviteCode,
+    });
+  const code = await regenerateInviteLink(t, tournamentId);
+  expect((await page())?.joinAccess).toEqual({
+    invited: false,
+    canClaim: false,
+  });
+  expect((await page(code))?.joinAccess.invited).toBe(true);
+  await regenerateInviteLink(t, tournamentId);
+  expect((await page(code))?.joinAccess.invited).toBe(false);
+  await expect(
+    owner.mutation(api.tournaments.registrations.registerSelf, {
+      tournamentId,
+      inviteCode: code,
+    }),
+  ).rejects.toThrow("Tournament is not open for registration");
+});
+
 test("an invite code lets a new player see and join a private event", async () => {
   const t = createConvexTest();
   const { tournamentId, publicCode } = await seedPrivateTournament(t);

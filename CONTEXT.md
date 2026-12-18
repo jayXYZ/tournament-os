@@ -297,8 +297,11 @@ own registration or checkout into an event where a Guest carrying their
 email holds an entry takes that entry over first, whatever kept the Guest
 unclaimed, so the player is never seated twice in one event — a confirmed
 entry taken over this way simply is the registration, for the checkout as
-for the registration, never a refusal. A Claim changes neither admission
-nor fee treatment. An organizer's name for an entry
+for the registration. This also holds if a separate sign-in already claimed
+that seat. Releasing it ends that guarantee. On an event page the player
+can already open, “Claim your seat” links an existing confirmed seat even
+when registration is full, closed or badge-gated. A Claim changes neither
+admission nor fee treatment. An organizer's name for an entry
 labels a Guest's entry: it ends when an account holder's entry is cancelled
 or re-entered by the player, and a cancelled entry handed to an account
 takes the account's name — organizers name guests, not account holders.
@@ -533,7 +536,9 @@ convention's page. Random codes keep anyone from counting
 through unlisted events, but random guessing still finds them, so unlisted
 means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
-tournament, everyone else needs an Invite Link or Personal Invitation. A private convention has
+tournament, everyone else needs an Invite Link or Personal Invitation.
+Organizers can view the event, but need an invitation for their own first
+registration under the same rules as other players. A private convention has
 no invite, and admits only its organizing team and its badge holders.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.

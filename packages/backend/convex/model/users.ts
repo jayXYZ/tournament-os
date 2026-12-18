@@ -32,6 +32,16 @@ export type UserIdentityFields = {
   avatarUrl?: string;
 };
 
+// Guest Claim accepts a missing verification flag but never an explicit
+// false. Personal invitations separately require an explicit true.
+export function claimEmail(
+  identity: Pick<UserIdentityFields, "email" | "emailVerified"> | null,
+) {
+  if (identity?.emailVerified === false) return undefined;
+  const email = presentText(identity?.email);
+  return email === undefined ? undefined : normalizeEmail(email);
+}
+
 // How many accounts an email lookup reads: two, so a duplicate is seen
 // rather than silently resolved.
 const ACCOUNTS_PER_EMAIL_BOUND = 2;
@@ -109,25 +119,16 @@ export async function userByTokenIdentifier(
 export const ACCOUNT_NAME_REQUIRED =
   "Your account has no name. Add a name to your profile, then sign in again.";
 
-// The sign-in: the account row filed or refreshed from the identity, plus
-// what it triggered — the entries the Claim moved to the account here and
-// now (claimedRegistrationIds; a scheduled walk's are not included).
-export type SignIn = {
-  userId: Id<"users">;
-  claimedRegistrationIds: Id<"tournamentRegistrations">[];
-};
-
 export async function upsertUser(
   ctx: MutationCtx,
   identity: UserIdentityFields,
-): Promise<SignIn> {
+): Promise<Id<"users">> {
   const now = Date.now();
   // Blank provider strings count as absent (presentText). The email is
   // stored normalized (trimmed, lowercased): it is the key invitations,
   // guest claims, and organizer enrollment by email all match on, and
   // by_email lookups need the one canonical spelling.
-  const rawEmail = presentText(identity.email);
-  const email = rawEmail === undefined ? undefined : normalizeEmail(rawEmail);
+  const email = claimEmail(identity);
   const existing = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
   // An account always has a name (schema users.name). A sign-in carrying
   // one stores it; a sign-in without one keeps the stored name, so a
@@ -145,17 +146,25 @@ export async function upsertUser(
     updatedAt: now,
   };
 
-  const userId = existing
-    ? (await ctx.db.patch(existing._id, patch), existing._id)
-    : await ctx.db.insert("users", {
-        tokenIdentifier: identity.tokenIdentifier,
-        publicCode: await nextUserPublicCode(ctx, now),
-        // Visibility fields are set only on insert: the sign-in patch above
-        // must never touch them or it would clobber saved privacy settings.
-        profileVisibility: "public",
-        historyVisibility: "public",
-        ...patch,
-      });
+  let userId: Id<"users">;
+  if (existing) {
+    userId = existing._id;
+    if (
+      existing.email !== email ||
+      existing.name !== name ||
+      existing.avatarUrl !== identity.avatarUrl
+    ) {
+      await ctx.db.patch(userId, patch);
+    }
+  } else {
+    userId = await ctx.db.insert("users", {
+      tokenIdentifier: identity.tokenIdentifier,
+      publicCode: await nextUserPublicCode(ctx, now),
+      profileVisibility: "public",
+      historyVisibility: "public",
+      ...patch,
+    });
+  }
   // Every sign-in, not only an email change: one bounded index read, and a
   // row left holding a stale copy is released by the address's next owner
   // whenever they next sign in.
@@ -166,8 +175,7 @@ export async function upsertUser(
   // stamps denormalized onto the account's registrations, badges, and
   // standings rows are kept true (see registrationNameStamp): a renamed
   // account reaches every roster and the player standings on its next
-  // sign-in. Compared before the patch so an unchanged sign-in — the common
-  // case — writes nothing beyond the user row.
+  // sign-in.
   if (existing && existing.name !== name) {
     await syncRegistrationNameStamps(
       ctx,
@@ -184,30 +192,23 @@ export async function upsertUser(
     now,
   });
   // Guest Claim retains its existing missing-flag policy (ADR 0002).
-  const claimedRegistrationIds = await claimGuestParticipants(ctx, {
+  await claimGuestParticipants(ctx, {
     userId,
     email,
     now,
   });
 
-  return { userId, claimedRegistrationIds };
+  return userId;
 }
 
-// The sign-in every authenticated mutation runs first (upsertUser), with the
-// account it resolved to and the entries the Claim handed it on the way.
-// Most callers want only the account (ensureCurrentUser); registerSelf needs
-// the entries too, to tell a seat this very call just linked from one the
-// player already held (model/roster.ts registerEntry).
-export async function signInCurrentUser(
+export async function ensureCurrentUser(
   ctx: MutationCtx,
-): Promise<{ user: Doc<"users"> } & Omit<SignIn, "userId">> {
+): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
-  const { userId, claimedRegistrationIds } = await upsertUser(ctx, {
+  const userId = await upsertUser(ctx, {
     tokenIdentifier: identity.tokenIdentifier,
-    // Never activate an invitation or claim a guest for an address the
-    // provider explicitly marks unverified.
     emailVerified: identity.emailVerified,
-    email: identity.emailVerified === false ? undefined : identity.email,
+    email: identity.email,
     name: identity.name,
     avatarUrl: identity.pictureUrl,
   });
@@ -215,13 +216,7 @@ export async function signInCurrentUser(
   if (!user) {
     throw new Error("User not found");
   }
-  return { user, claimedRegistrationIds };
-}
-
-export async function ensureCurrentUser(
-  ctx: MutationCtx,
-): Promise<Doc<"users">> {
-  return (await signInCurrentUser(ctx)).user;
+  return user;
 }
 
 // Invitations are keyed by email. When a user signs in (or refreshes their

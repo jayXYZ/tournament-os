@@ -381,6 +381,14 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(1);
 
+  // An ordinary paid seat was never claimed.
+  await expect(
+    asPlayer.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+    }),
+  ).rejects.toThrow("Already registered");
+  expect(gatewayState.sessions).toHaveLength(1);
+
   // Redelivery of the same event id is an exact no-op.
   await completePayment(t, order, "one");
   expect(
@@ -1091,62 +1099,73 @@ async function orderCount(t: TestConvex<typeof schema>): Promise<number> {
   );
 }
 
-test("an enrollment after the player's sign-in: the checkout answers with the enrolled seat, linked to the account, and takes no payment", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  const tournamentId = await seedPaidTournament(t, organizationId);
-  await insertPlayerUser(t, 1);
-  // The player's app is open: its root sign-in has run, with nothing to
-  // claim yet.
-  const asPlayer = t.withIdentity(playerIdentity(1));
-  await asPlayer.mutation(api.users.upsertMe, {});
-  // The organizer then enrolls the player's email: a Guest's confirmed,
-  // fee-exempt seat, which the open event page reads as not registered.
-  const enrolledSeat = await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.enrollPlayer, {
-      tournamentId,
-      email: playerIdentity(1).email,
+test.each([true, false])(
+  "checkout returns the claimed seat without payment (separate sign-in %s)",
+  async (priorSignIn) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
+    await insertPlayerUser(t, 1);
+    // The player's app is open: its root sign-in has run, with nothing to
+    // claim yet.
+    const asPlayer = t.withIdentity(playerIdentity(1));
+    await asPlayer.mutation(api.users.upsertMe, {});
+    // The organizer then enrolls the player's email: a Guest's confirmed,
+    // fee-exempt seat, which the open event page reads as not registered.
+    const enrolledSeat = await t
+      .withIdentity(organizerIdentity)
+      .mutation(api.tournaments.registrations.enrollPlayer, {
+        tournamentId,
+        email: playerIdentity(1).email,
+      });
+    expect(await myRegistration(t, tournamentId, 1)).toBeNull();
+
+    if (priorSignIn) {
+      await asPlayer.mutation(api.users.upsertMe, {});
+      expect((await myRegistration(t, tournamentId, 1))?._id).toBe(
+        enrolledSeat,
+      );
+    }
+    const outcome = await asPlayer.action(
+      api.payments.checkout.createEntryCheckout,
+      { tournamentId },
+    );
+    expect(outcome).toEqual({ kind: "registered" });
+    await expect(
+      asPlayer.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+        personalInvitation: "invalid",
+      }),
+    ).rejects.toThrow("invitation is unavailable");
+    expect(gatewayState.sessions).toHaveLength(0);
+    expect(await orderCount(t)).toBe(0);
+    expect(await myRegistration(t, tournamentId, 1)).toMatchObject({
+      _id: enrolledSeat,
+      entryStatus: "confirmed",
+      participationStatus: "active",
+      entryFeeExempt: true,
+      playerName: "Player 1",
     });
-  expect(await myRegistration(t, tournamentId, 1)).toBeNull();
+    expect(
+      (await registrationRows(t, tournamentId)).map((row) => row._id),
+    ).toEqual([enrolledSeat]);
+    expect(
+      (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+    ).toBe(1);
+    // The guest that carried the email is gone: one participant, the account's.
+    await t.run(async (ctx) => {
+      expect(await ctx.db.query("participants").collect()).toHaveLength(1);
+    });
 
-  // The page's one action is the paid checkout. Its begin runs the sign-in,
-  // whose Claim hands the player the seat; the begin answers with that seat
-  // rather than refusing it — a refusal would roll the Claim back and leave
-  // the page showing "Register" under an "Already registered" toast.
-  const outcome = await asPlayer.action(
-    api.payments.checkout.createEntryCheckout,
-    { tournamentId },
-  );
-  expect(outcome).toEqual({ kind: "registered" });
-  expect(gatewayState.sessions).toHaveLength(0);
-  expect(await orderCount(t)).toBe(0);
-  expect(await myRegistration(t, tournamentId, 1)).toMatchObject({
-    _id: enrolledSeat,
-    entryStatus: "confirmed",
-    participationStatus: "active",
-    entryFeeExempt: true,
-    playerName: "Player 1",
-  });
-  expect(
-    (await registrationRows(t, tournamentId)).map((row) => row._id),
-  ).toEqual([enrolledSeat]);
-  expect(
-    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
-  ).toBe(1);
-  // The guest that carried the email is gone: one participant, the account's.
-  await t.run(async (ctx) => {
-    expect(await ctx.db.query("participants").collect()).toHaveLength(1);
-  });
-
-  // Holding the seat, a second checkout is the ordinary refusal.
-  await expect(
-    asPlayer.action(api.payments.checkout.createEntryCheckout, {
-      tournamentId,
-    }),
-  ).rejects.toThrow("Already registered");
-  expect(await orderCount(t)).toBe(0);
-});
+    expect(
+      await asPlayer.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+      }),
+    ).toEqual({ kind: "registered" });
+    expect(gatewayState.sessions).toHaveLength(0);
+    expect(await orderCount(t)).toBe(0);
+  },
+);
 
 test("a checkout for an event where a guest the Claim could not merge holds the player's seat takes that seat over: no second entry, no payment", async () => {
   const t = createConvexTest();
@@ -1197,17 +1216,15 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
     },
   );
 
-  // The sign-in's Claim leaves the guest whole; the open event page reads
-  // the player as not registered, and offers only the paid checkout.
+  // A checkout started before the panel showed Claim can still arrive
+  // after sign-in leaves the guest whole.
   const asPlayer = t.withIdentity(playerIdentity(1));
   await asPlayer.mutation(api.users.upsertMe, {});
   expect(await myRegistration(t, tournamentId, 1)).toBeNull();
 
   // Paying would seat the same person twice, so the checkout takes the
   // enrolled seat over (the targeted Claim) and answers with it: nothing
-  // filed, nothing to pay, and the hand-over committed — a refusal would
-  // roll it back, and with the collision keeping the guest from every
-  // later sign-in, the player could never reach their seat.
+  // filed, nothing to pay, and the hand-over committed.
   const outcome = await asPlayer.action(
     api.payments.checkout.createEntryCheckout,
     { tournamentId },
@@ -1232,12 +1249,12 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
     expect((await ctx.db.get(guestId))?.userId).toBeUndefined();
   });
 
-  // Holding the seat, a second checkout is the ordinary refusal.
-  await expect(
-    asPlayer.mutation(internal.payments.checkout.beginEntryCheckout, {
+  expect(
+    await asPlayer.action(api.payments.checkout.createEntryCheckout, {
       tournamentId,
     }),
-  ).rejects.toThrow("Already registered");
+  ).toEqual({ kind: "registered" });
+  expect(gatewayState.sessions).toHaveLength(0);
   expect(await orderCount(t)).toBe(0);
 });
 
