@@ -4,6 +4,7 @@ import { Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
@@ -105,6 +106,7 @@ function buildPairingColumns(
 
 export function PairingsTable({
   roundId,
+  heldRevision,
   bestOf,
   allowDraws,
   canEditPairings,
@@ -112,6 +114,7 @@ export function PairingsTable({
   isPublishedLiveRound,
 }: {
   roundId: Id<'tournamentRounds'>
+  heldRevision?: number
   bestOf: BestOf
   allowDraws: boolean
   canEditPairings: boolean
@@ -164,6 +167,20 @@ export function PairingsTable({
       noResultsLabel="No matches match your search."
       toolbar={(table) => (
         <DataTableToolbar
+          actions={
+            heldRevision !== undefined ? (
+              <ChangeTableDialog
+                key={roundId}
+                roundId={roundId}
+                revision={heldRevision}
+                pairings={pairings}
+              />
+            ) : isPublishedLiveRound ? (
+              <span className="text-xs text-muted-foreground">
+                Released tables are locked
+              </span>
+            ) : null
+          }
           search={columnSearch(
             table.getColumn('players'),
             'Search players or table number',
