@@ -112,14 +112,15 @@ const event = {
   convention: null,
   badgeGate: null,
 }
+const plannedRounds = location.search.includes('ready') ? 15 : 5
 const phase = {
   _id: 'phase',
   phaseType: 'swiss',
   phaseOrder: 1,
   phaseCutoff: null,
   phaseRoundMode: 'fixed',
-  phaseTotalRounds: 5,
-  roundCount: 5,
+  phaseTotalRounds: plannedRounds,
+  roundCount: plannedRounds,
   bestOf: 3,
 }
 const manualPairing = location.search.includes('unpaired')
@@ -160,6 +161,25 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
 }))
 const answers: Record<string, unknown> = {
   'cardCatalog:latest': null,
+  'tournaments/eventStaff:manage': [],
+  'tournaments/eventStaff:board': {
+    name: tournament.name,
+    role: 'scorekeeper',
+    round: {
+      name: round.roundName,
+      bestOf: 3,
+      allowDraws: true,
+      tables: [
+        {
+          table: 9,
+          players: players.map(({ name }) => ({ name })),
+          pending: true,
+          minutes: 0,
+          edit: { matchId: 'match', expected: 'local' },
+        },
+      ],
+    },
+  },
   'tournaments/invites:resolveJoinCode': null,
   'conventions/registrations:getMyBadge': null,
   'payments/queries:getMyBadgeOrder': null,
@@ -241,7 +261,7 @@ const answers: Record<string, unknown> = {
     phases: [
       {
         phase,
-        timeline: { startRoundNumber: 1, plannedRoundCount: 5 },
+        timeline: { startRoundNumber: 1, plannedRoundCount: plannedRounds },
         rounds: [
           { ...round, _id: 'r1', roundNumber: 1, roundStatus: 'completed' },
           round,

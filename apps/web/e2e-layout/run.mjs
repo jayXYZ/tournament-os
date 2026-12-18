@@ -57,6 +57,8 @@ const assets = new Map(
 const cases = {
   '/': 'Event schedule',
   '/settings': 'Profile privacy',
+  '/staff/LOCAL': 'Record score',
+  '/staff/LOCAL?guest': 'Sign in to open assignment',
   '/invitation': 'Reopen the link',
   '/users/PLAYER': 'Casey Player',
   '/join/LOCAL': 'Code not found',
@@ -233,6 +235,20 @@ function checkLayout([width, height, top, right, bottom, left]) {
         cell.scrollWidth <= cell.clientWidth + 1,
         'desktop status cell overflow',
       )
+  }
+  if (width === 1024 && location.search === '?ready') {
+    const nav = document.querySelector('[aria-label="Tournament progress"]')
+    const timeline = nav.querySelector('.overflow-x-auto')
+    const advance = nav.querySelector('button[data-phase]')
+    check(
+      getComputedStyle(timeline).overflowX === 'auto' &&
+        timeline.scrollWidth > timeline.clientWidth,
+      'timeline must scroll',
+    )
+    check(
+      advance.offsetHeight <= 34,
+      'wrapped advance button ' + advance.offsetHeight,
+    )
   }
   const breadcrumb = document.querySelector('header [data-slot=breadcrumb]')
   if (breadcrumb) {

@@ -193,7 +193,7 @@ export function TournamentProgressBar({
   const onAdvanced = () => void navigate({ to: '.', search: {}, replace: true })
 
   const timeline = (
-    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1">
+    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1 @lg/progress:flex-1">
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
