@@ -138,6 +138,7 @@ for (const surface of ['staff', 'player']) {
             playerOneRegistrationId: 'Pat',
             playerTwoRegistrationId: 'Lee',
             expectedResultRevisionId: null,
+            expectedTable: 7,
             playerOneGameWins: 0,
             playerTwoGameWins: 0,
             gameDraws: 3,
@@ -342,5 +343,26 @@ test('correction explains that a no-show drop stands even if the award arrived w
   expect(document.body.textContent).toContain(
     'Current result is Double loss. A correction does not reinstate dropped players.',
   )
+  expect(save).not.toHaveBeenCalled()
+})
+
+test('a held move blocks the score draft for the old slip', async () => {
+  await act(() => root.render(staff()))
+  await fill(0, '2')
+  const row = pairing()
+  row.match.tableNumber = 104
+  await act(() =>
+    root.render(
+      <EnterResultDialog
+        open
+        row={row}
+        bestOf={3}
+        allowDraws
+        onOpenChange={vi.fn()}
+      />,
+    ),
+  )
+  expect(document.body.textContent).toContain('This match moved')
+  expect(button('Save result').disabled).toBe(true)
   expect(save).not.toHaveBeenCalled()
 })

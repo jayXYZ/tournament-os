@@ -359,6 +359,9 @@ function AdvanceStepButton({
         targetLabel={[
           board.tournament.name,
           context,
+          step.kind === 'startTournament' || step.kind === 'generateNextRound'
+            ? `Starting table ${board.tournament.startingTable ?? 1}`
+            : null,
           describeNextStep(board).hint,
         ]
           .filter(Boolean)

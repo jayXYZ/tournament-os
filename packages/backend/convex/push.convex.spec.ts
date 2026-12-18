@@ -208,6 +208,15 @@ test("held start, release and first timer are distinct and defaults narrow per e
     settings: { ...settings, detailed: true },
   });
   const roundId = await start();
+  const [{ match }] = await staff.query(rounds.listRoundPairings, { roundId });
+  await staff.mutation(rounds.changeTable, {
+    roundId,
+    matchId: match._id,
+    from: 1,
+    to: 173,
+    expectedRevision: 0,
+    expectedOccupant: null,
+  });
   await drain();
   expect(await deliveries()).toMatchObject([
     { notice: "tournament", state: "accepted" },
@@ -225,7 +234,7 @@ test("held start, release and first timer are distinct and defaults narrow per e
   const d = (await deliveries())[1];
   const lease = { id: d._id, attempt: d.attempt };
   const next = await t.mutation(jobs.begin, lease);
-  expect(next?.preview?.body).toMatch(/^Table 1 · Player$/);
+  expect(next?.preview?.body).toMatch(/^Table 173 · Player$/);
   expect(JSON.stringify(next?.preview)).not.toMatch(/Hidden|@|controlA/);
   await t.mutation(jobs.finish, { ...lease, response: "accepted" });
   await clock();

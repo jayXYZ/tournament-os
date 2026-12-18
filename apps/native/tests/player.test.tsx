@@ -280,6 +280,14 @@ test("a live release reaches Standings once, opens Match and retires on account 
     round: { roundNumber: 4, roundName: "Round 4" },
     match: { ...match.match, _id: "new", tableNumber: 7 },
   };
+  mocks.current.mockReturnValue({
+    ...published,
+    kind: "pairings_pending",
+    match: { ...published.match, tableNumber: 101 },
+  });
+  render();
+  expect(document.body.textContent).not.toContain("Table 101");
+  expect(mocks.announce).not.toHaveBeenCalled();
   mocks.current.mockReturnValue({ ...published, kind: "pairings_pending" });
   render();
   expect(document.body.textContent).not.toContain("View match");

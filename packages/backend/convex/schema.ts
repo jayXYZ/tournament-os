@@ -854,6 +854,8 @@ export default defineSchema({
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
+    // First ordinary table for future draws. Fixed requests are absolute.
+    startingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
@@ -1309,6 +1311,8 @@ export default defineSchema({
     pairingRevision: v.optional(v.number()),
     // Swiss manual edits number new tables independently of sparse requests.
     nextManualTable: v.optional(v.number()),
+    // Keep held edits in the original range if staff change the next draw.
+    startingTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),

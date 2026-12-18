@@ -163,7 +163,7 @@ export type ProgressionFacts = {
   // cannot be seated — while any remain: every entrant included in play
   // must have a name other players can see.
   playersAwaitingDetails: Doc<"tournamentRegistrations">[] | null;
-  // The completed bracket round's seat winners in table order (departed
+  // The completed bracket round's winners in bracket seat order (departed
   // winners included — their seats advance and the walkover materializes at
   // pairing; see model/singleElimination.ts). Loaded only between bracket
   // rounds, where the next-round verdict and mutation need them; null

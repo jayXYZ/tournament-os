@@ -908,6 +908,15 @@ export const tournamentAuditEventValidator = v.union(
     timer: v.union(tournamentRoundTimerValidator, v.null()),
   }),
   v.object({
+    type: v.literal("table_changed"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    swappedMatchId: v.union(v.id("tournamentMatches"), v.null()),
+  }),
+  v.object({
     type: v.literal("table_status_changed"),
     matchId: v.id("tournamentMatches"),
     roundId: v.id("tournamentRounds"),

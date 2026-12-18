@@ -133,14 +133,30 @@ edit until staff resolve the requests. A Bye, Walkover or missed round
 uses no table. Player Meeting seats are separate.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
-tables and invalidate printed sheets. A match with an entered result
-cannot move, even to free a table for someone else. New manual Swiss
-pairings count up from the initial number of contested matches, skipping
-occupied tables unless a fixed request takes precedence.
-Released rounds keep their table
-numbers, including when reopened. Staff may erase a private request
+matches and invalidate printed sheets. Staff may erase a private request
 even after the event ends. Only staff see the request. Players,
 spectators and paper receive the ordinary match assignment.
+
+**Table numbering and moves**:
+Each Swiss or bracket draw starts numbering at the event's starting table
+(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+at their absolute numbers first, then count up past occupied numbers.
+If there is too little space, refuse the draw. Each round keeps its starting
+number for held edits. New manual Swiss pairings start at that number plus
+the initial count of contested matches, skipping occupied tables and
+returning to the start only at the upper limit. Fixed requests take priority.
+
+In the current held round, staff can move an unscored match to a free
+number or swap two unscored matches. A move affects only this draw.
+Opponents, seeds and bracket seats stay together. Fixed tables cannot
+move through this control. A recorded result or award locks the table
+against any move, including displacement by a fixed request. The separate
+Swiss pairing break and Rewind rules for automatic results still apply.
+
+Replace pairing sheets and result slips after any move. Only release
+reveals the final assignments and can trigger pairing alerts. Released
+rounds keep their table numbers, including when reopened. A redraw
+after Rewind uses the current event setting and fixed requests.
 
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.
@@ -156,8 +172,9 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. This includes switching automatic
-publication on or off during generation. If another organizer advances play
+cancels a hold or closes an open review. Changing the starting table or
+automatic publication also invalidates a draw review. Moving a held table
+invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
 round or resetting its timer invalidates the earlier confirmation even when
 the same action becomes available again.
