@@ -4,7 +4,8 @@ import { StandingsList } from "@/components/player-controller/standings-list";
 import "@/styles/app.css";
 
 const root = createRoot(document.getElementById("root"));
-window.renderField = (size) => {
+window.renderField = (size, roundNumber = 1) => {
+  window.roundNumber = roundNumber;
   window.size = size;
   root.render(
     <>

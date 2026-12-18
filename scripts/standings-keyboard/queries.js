@@ -4,8 +4,8 @@ import { getFunctionName } from "convex/server";
 
 function standings(playerView) {
   return {
-    roundName: "Round 1",
-    roundNumber: 1,
+    roundName: `Round ${window.roundNumber}`,
+    roundNumber: window.roundNumber,
     rows: Array.from({ length: window.size }, (_, i) => ({
       rank: i + 1,
       name:
@@ -18,10 +18,10 @@ function standings(playerView) {
       registrationStatus: i === 1 ? "dropped" : "active",
       matchWins: 0,
       matchLosses: 0,
-      matchDraws: 1,
-      matchPoints: 1,
+      matchDraws: window.roundNumber,
+      matchPoints: window.roundNumber,
       opponentMatchWinPct: 0.5,
-      gameWinPct: 0.5,
+      gameWinPct: window.roundNumber === 1 ? 0.5 : 0.625,
       opponentGameWinPct: 0.5,
     })),
   };

@@ -35,7 +35,9 @@ async function check(browser, size, playerView, dark) {
   page.on("pageerror", (e) => errors.push(e));
   await page.route("**/*", (route) => route.abort());
   await page.setContent(
-    `<!doctype html><html class="${dark ? "dark" : ""}"><body><main id="root" class="px-4 pb-24"></main></body></html>`,
+    `<!doctype html><html class="${dark ? "dark" : ""}"
+      style="--safe-top:24px;--safe-bottom:20px;--sticky-height:72px;--footer-height:80px">
+      <body><main id="root" class="px-4 pb-24"></main></body></html>`,
   );
   await page.evaluate(
     (data) => {
@@ -115,12 +117,21 @@ async function check(browser, size, playerView, dark) {
   expect(last.name.value.includes("(you)")).toBe(playerView);
   expect(last.name.value).toContain("OMW 50.0% · GW 50.0% · OGW 50.0%");
 
+  // Change the same rank in place without moving the keyboard or closing it.
+  await page.evaluate(() => window.renderField(window.size, 2));
+  await expect(rows.last()).toContainText("· GW 62.5% ·");
+  await expect(rows.last()).toBeFocused();
+  await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.first()).toContainText("· GW 62.5% ·");
   await key("ArrowDown");
   await expect(rows.last()).toBeFocused();
   await key("ArrowUp");
   await expect(rows.nth(size - 2)).toBeFocused();
   await key("Tab");
   await expect(page.getByRole("link", { name: "After results" })).toBeFocused();
+  await page.evaluate(() => window.renderField(window.size, 1));
+  await expect(rows.last()).toContainText("· GW 50.0% ·");
+  await expect(page.getByRole("link")).toBeFocused();
   await key("Shift+Tab");
   await expect(rows.nth(size - 2)).toBeFocused();
   await key("ArrowDown");
@@ -131,6 +142,10 @@ async function check(browser, size, playerView, dark) {
   await key("ArrowUp");
   await expect(rows.first()).toBeFocused();
   await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+  const top = await rows
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeGreaterThanOrEqual(72);
   // Exercise Chromium's text search on a row outside the Tab order.
   expect(await page.evaluate(() => window.find(`Player ${window.size}`))).toBe(
     true,

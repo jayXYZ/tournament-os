@@ -84,5 +84,10 @@ browse the ordered list and activate individual disclosure buttons.
 From the repository root, run `pnpm exec node scripts/standings-keyboard/run.mjs`
 with the workspace Playwright Chromium build installed. This checks the public
 results and player standings components with synthetic data at 17 and 2,048
-players. Check the full routes with real assistive technology separately,
-including focus clearance around the player navigation bars.
+players. It simulates round changes, a rewind and changes to the field size.
+Run `pnpm --filter @paper-pairings/web test:layout` for the route with
+measured bars and simulated safe insets. Check that Tab reaches Match,
+More opens the options, and returning through Standings restores the
+expanded rank on reverse Tab. The [field-size rehearsal](../rehearsals.md#milestone-4-local-field-sizes)
+uses a disposable local backend for public results. Check the full routes
+with real assistive technology separately.
