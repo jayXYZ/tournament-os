@@ -76,8 +76,8 @@ transition and archive. Advance each affected membership's access revision
 on role or status changes. Invalidate a pending offer in the same
 transaction that archives the workspace or otherwise changes either
 participant's access. Restoration and rejoining cannot revive the offer.
-Racing commands must recheck after a conflict. Only
-one terminal transition wins. A stale request prompts a refresh and never
+Racing commands must recheck after a conflict. Only one terminal
+transition wins. A stale request prompts a refresh and never
 repeats a role change or audit entry.
 
 ### Keeping payment recovery available
@@ -89,13 +89,14 @@ Show links to event settings and [refund recovery](../refund-recovery.md).
 The incoming Owner can continue recovery even if every Admin leaves.
 Escalate unresolved disputes to the platform operator.
 
-If Stripe is connected, have the incoming Owner confirm the account
-representative and payout bank account before accepting. Escalate any
-mismatch to the platform operator first. The app has no operation to
-replace the [connected account](../payments.md#architecture). Handover
-leaves its payout destination, holds and scheduled work unchanged. Payouts
-could still reach a departing person's bank. Review external dashboard
-access separately, including already issued links and sessions.
+If Stripe is connected, the incoming Owner should verify the account
+representative and who controls the Express login and payout bank account
+before accepting. Resolve any mismatch in Stripe or with the platform
+operator first. The app cannot replace the [connected account](../payments.md#architecture).
+Handover leaves the payout destination, holds and scheduled work unchanged.
+Payouts could still reach a departing person's bank. Removing a team member
+does not revoke independent Stripe access. Review existing dashboard links
+and sessions separately.
 
 Keep the existing archive checks. Complete departures **before archive**.
 This proposal blocks team changes in archived workspaces, including
@@ -117,7 +118,8 @@ for removal, voluntary departure and departure at acceptance.
   revision atomically with the revocations and audit. Check current rights
   on every protected read and write, including direct links and payment
   actions. Bind queued writes to the access revision they started with so
-  rejoining cannot validate an old form. Clear managed views, cached team
+  rejoining cannot validate an old form. This requires checking every
+  organizer form and its server mutation. Clear managed views, cached team
   data and subscriptions on access loss or reconnect. Offline copies may
   remain visible until reconnect. Keep the account signed in for other
   organizations, public pages and independent player or badge rights.
@@ -142,19 +144,21 @@ for removal, voluntary departure and departure at acceptance.
 ### Dependency on event staff (F22)
 
 At the checked base, `feat/pilot-event-staff` was unmerged. Its guide,
-model and tests at `ee75521c` give Owners and Admins control of single
+model and tests at `8fb89ec9` give Owners and Admins control of single
 tournament assignments. A visiting Judge can grant a first extension,
 a Scorekeeper can enter a first score and Coverage can read the board.
 An active team member cannot be assigned, but a visitor can later join the
 team and keep an independent grant. Revoking one grant leaves the other.
 
 If F22 lands, reconcile with its merged rules before shipping offboarding.
-For full departure, show and invalidate **all** that person's visiting
-assignments in this organization, including suspended ones. Check an
-organization and account revision on each grant so the cutoff takes
-effect immediately. If cleanup needs batches, write each grant removal
-and its event journal entry together. Reject stale assignment forms and
-require a new code issued after departure for reassignment here. Leave other
+We propose one exception to independent grants. A full departure, whether
+voluntary or initiated by the Owner, should also end visiting access so an
+old assignment cannot reopen private tables. Show and invalidate **all**
+that person's visiting assignments in this organization, including suspended
+ones. Check a revision specific to the account and organization on each
+grant so the cutoff takes effect immediately. If cleanup needs batches,
+write each grant removal and its event journal entry together. Reject stale
+assignment forms and require a new code issued after departure. Leave other
 organizations and other visitors alone. A single event revocation must
 still leave team access intact. Staying as Admin is not a departure.
 
