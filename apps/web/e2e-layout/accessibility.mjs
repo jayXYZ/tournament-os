@@ -257,7 +257,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
   const roster = path.endsWith('/registrations?roster')
   if (roster) {
     ax('button', 'Download confirmed roster (CSV)')
-    ax('button', 'Favorite Casey Player')
+    ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
   } else if (path.startsWith(organizer)) {
     ax('StaticText', 'Swiss, Round 3, Not started')
@@ -320,7 +320,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
   }
   if (roster || path.endsWith('/registrations')) {
-    const star = button('Favorite Casey Player')
+    const star = button('Favorite Casey Player #reg')
     await star.focus()
     await checkOutline(star)
     const trigger = button('Filter by status')

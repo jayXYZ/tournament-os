@@ -2,7 +2,10 @@
 
 In the web workspace, open **Registrations** and select the star beside a
 player. A filled star marks a favorite. Select it again to remove the star
-across this organization's tournaments.
+across this organization's tournaments. Each star button's accessible
+name includes a short registration reference to distinguish players who
+share a name. The web client omits interactions with these private controls
+from monitoring breadcrumbs.
 
 Use **My favorites** in Registrations, Pairings or Standings. Select it
 again to clear just that filter. The buttons work with Space or Enter.
@@ -65,12 +68,15 @@ Participant. Only the authenticated organizer and the selected tournament
 determine the scope. An ordinary roster page or search checks each
 returned Participant against that index. With **My favorites** on, the
 server normally pages through the organizer's index in windows of 100 and
-looks up each entry in the event. For an automatic waitlist filtered to
+looks up each entry in the event. These windows follow Participant ID
+order. For an automatic waitlist filtered to
 **Waitlisted**, it walks tickets in order and checks each Participant
 against the private index. Name search narrows the search index by both
 event and Participant, so a popular name cannot hide a favorite beyond
 the ordinary search cap. The client follows empty windows until it has
-results or reaches the end. Sparse matches can require several requests.
+results or reaches the end. Empty windows skip queue and live round checks.
+Sparse matches can require several requests. A name search can issue one
+search lookup per entry in a window.
 
 The round lookup returns only starred confirmed registration IDs for that
 event. Below 256 favorites it looks up the corresponding seats directly.

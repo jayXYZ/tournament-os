@@ -285,7 +285,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
             {favorites.only && (
               <Dialog>
                 <DialogTrigger asChild>
-                  <Button type="button" variant="outline">
+                  <Button type="button" variant="outline" data-sentry-block>
                     Browse ranks
                   </Button>
                 </DialogTrigger>
