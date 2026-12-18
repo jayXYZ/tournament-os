@@ -24,16 +24,34 @@ motion; a common motion policy and an audit of all interactions remain open.
 
 ## Page composition
 
-| Need                 | Existing implementation                                           | Convention                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page alignment       | `shared/page-column.ts`                                           | Use `pageColumnClasses` for the header, content, subnav, and fixed bars. Put narrower reading content inside that frame with `readingColumnClasses`.       |
-| Player-facing chrome | `shared/site-shell.tsx`                                           | Use `SiteShell` for the public header, optional phone app bar, bottom bar, and content clearance. Web safe-area support remains open in roadmap section 8. |
-| Workspace structure  | `shared/workspace-page-header.tsx`, `shared/workspace-subnav.tsx` | Reuse the header/action and navigation patterns across tournament, convention, and organization views.                                                     |
-| Sections             | `shared/section-stack.tsx`, `shared/section-header.tsx`           | Stack sections with shared spacing and dividers; use the heading/description/action component for their titles.                                            |
-| Tables and filtering | `ui/data-table.tsx`, `ui/data-table-toolbar.tsx`                  | Reuse search/filter controls and pagination. Filters must describe the full server result set, including rows not loaded yet.                              |
-| Results and status   | `shared/status-dot.tsx`, tournament display and result components | Pair visual state with readable labels. Player-reported results already count; never imply an opponent must confirm them.                                  |
+| Need                 | Existing implementation                                           | Convention                                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Page alignment       | `shared/page-column.ts`                                           | Use `pageColumnClasses` for the header, content, subnav, and fixed bars. Put narrower reading content inside that frame with `readingColumnClasses`.               |
+| Player-facing chrome | `shared/site-shell.tsx`                                           | Use `SiteShell` for the public header, optional phone app bar, bottom bar, and content clearance. The shell measures the visible bars, including the bottom inset. |
+| Workspace structure  | `shared/workspace-page-header.tsx`, `shared/workspace-subnav.tsx` | Reuse the header/action and navigation patterns across tournament, convention, and organization views.                                                             |
+| Sections             | `shared/section-stack.tsx`, `shared/section-header.tsx`           | Stack sections with shared spacing and dividers; use the heading/description/action component for their titles.                                                    |
+| Tables and filtering | `ui/data-table.tsx`, `ui/data-table-toolbar.tsx`                  | Reuse search/filter controls and pagination. Filters must describe the full server result set, including rows not loaded yet.                                      |
+| Results and status   | `shared/status-dot.tsx`, tournament display and result components | Pair visual state with readable labels. Player-reported results already count; never imply an opponent must confirm them.                                          |
 
 Paths in this table are relative to `apps/web/src/components/`.
+
+## Web safe areas
+
+The document applies all four safe-area insets. Keep the usual page gutters
+inside that space. Use `--safe-height` for full-height workspace surfaces.
+Fixed controls and portaled overlays need their own safe bounds because body
+padding does not position them. Use the shared dialog, sheet and menu primitives.
+
+Put phone tabs and persistent submit actions in `SiteShell`'s `bottomBar`.
+The shell measures the border box on resize. The measured height includes the
+home indicator padding and feeds document scroll padding, content clearance
+and toast offsets. Mark any additional sticky status bar in the shell with
+`data-site-sticky` so keyboard and programmatic scrolling clear it.
+
+Run `pnpm --filter @paper-pairings/web test:layout` for an isolated browser
+check. Add a populated case or an explicit fallback state for every new page
+in `apps/web/e2e-layout/run.mjs`. See the [web layout verification record](web-safe-areas.md)
+for the route inventory, viewport matrix and physical device follow-up.
 
 ## Accessibility and responsive review
 
