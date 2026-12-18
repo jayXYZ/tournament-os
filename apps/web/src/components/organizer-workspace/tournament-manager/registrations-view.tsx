@@ -922,9 +922,13 @@ function ManagePlayerMenu({
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
-  const [reversing, setReversing] = useState(false)
+  const [reviewedVersion, setReviewedVersion] = useState<number>()
   const canReverse = !!fields && row.approveEffect === 'rejected' && !disabled
-  if (reversing && !canReverse) setReversing(false)
+  const reversing =
+    reviewedVersion !== undefined &&
+    canReverse &&
+    reviewedVersion === row.filingVersion
+  if (reviewedVersion !== undefined && !reversing) setReviewedVersion(undefined)
   const { inputs, answers } = useRegistrationInputs(
     reversing ? fields : undefined,
     busy,
@@ -1037,7 +1041,7 @@ function ManagePlayerMenu({
                 disabled={disabled || busy}
                 onSelect={() =>
                   canReverse
-                    ? setReversing(true)
+                    ? setReviewedVersion(row.filingVersion)
                     : runReview(
                         () =>
                           approveRegistration({
@@ -1118,11 +1122,11 @@ function ManagePlayerMenu({
           close={() => setShowDetails(false)}
         />
       )}
-      {reversing && canReverse && (
+      {reversing && (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!busy) setReversing(open)
+            if (!busy && !open) setReviewedVersion(undefined)
           }}
         >
           <DialogContent>
@@ -1140,8 +1144,9 @@ function ManagePlayerMenu({
                     await approveRegistration({
                       registrationId: row.registration._id,
                       answers: answers ?? {},
+                      filingVersion: reviewedVersion,
                     })
-                    setReversing(false)
+                    setReviewedVersion(undefined)
                   },
                   approvedMessage,
                   'Could not approve registration.',

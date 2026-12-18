@@ -68,7 +68,16 @@ async function setup(
         .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
         .take(20),
     );
-  return { t, owner, player, other, event, tournament, records };
+  async function filingVersion() {
+    const { page } = await owner.query(roster.listRegistrationPage, {
+      ...event,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(page).toHaveLength(1);
+    expect(page[0].filingVersion).toBeTypeOf("number");
+    return page[0].filingVersion!;
+  }
+  return { t, owner, player, other, event, tournament, records, filingVersion };
 }
 
 test("fields default off and freeze at publication, optional fields allow omission but never arbitrary data", async () => {
@@ -195,7 +204,10 @@ test("only the holder can share, revoke and erase, and only current owners can s
 });
 
 test("review keeps one filing, rejected and cancelled seats require fresh answers without inheriting consent", async () => {
-  const { t, owner, event, player, records } = await setup(required, true);
+  const { t, owner, event, player, records, filingVersion } = await setup(
+    required,
+    true,
+  );
   await expect(player.mutation(roster.registerSelf, event)).rejects.toThrow(
     "publisher ID",
   );
@@ -226,16 +238,24 @@ test("review keeps one filing, rejected and cancelled seats require fresh answer
   await expect(
     owner.mutation(roster.approveRegistration, target),
   ).rejects.toThrow("Review the rejection");
+  const reversal = { ...target, filingVersion: await filingVersion() };
   await expect(
-    owner.mutation(roster.approveRegistration, { ...target, answers: {} }),
+    owner.mutation(roster.approveRegistration, { ...reversal, answers: {} }),
   ).rejects.toThrow("publisher ID");
-  await owner.mutation(roster.approveRegistration, { ...target, answers });
+  await owner.mutation(roster.approveRegistration, { ...reversal, answers });
   expect(await owner.query(privacy.shared, target)).toBeNull();
   await cancelRegistrationAsPlayer(player, event.tournamentId);
   expect(await records()).toEqual([]);
+  const restore = { ...target, filingVersion: await filingVersion() };
   await expect(
-    owner.mutation(roster.reinstateRegistration, target),
+    owner.mutation(roster.reinstateRegistration, { ...restore, answers: {} }),
   ).rejects.toThrow("publisher ID");
+  await owner.mutation(roster.reinstateRegistration, { ...restore, answers });
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await expect(
+    owner.mutation(roster.reinstateRegistration, { ...restore, answers }),
+  ).rejects.toThrow("Review the cancellation");
+  expect(await records()).toEqual([]);
   await expect(player.mutation(roster.registerSelf, event)).rejects.toThrow(
     "publisher ID",
   );
@@ -410,7 +430,7 @@ test("exhausting sharing grants cannot block revocation or deletion", async () =
 });
 
 test("stale approval cannot reverse rejection when every field is optional", async () => {
-  const { owner, player, event, records } = await setup(
+  const { owner, player, event, records, filingVersion } = await setup(
     { publisher: "off", eligibility: "optional" },
     true,
   );
@@ -423,11 +443,30 @@ test("stale approval cannot reverse rejection when every field is optional", asy
   expect(
     (await player.query(roster.getMyRegistration, event))?.entryStatus,
   ).toBe("rejected");
-  await owner.mutation(roster.approveRegistration, { ...target, answers: {} });
+  const reviewed = { ...target, filingVersion: await filingVersion() };
+  await owner.mutation(roster.approveRegistration, {
+    ...reviewed,
+    answers: {},
+  });
   expect(
     (await player.query(roster.getMyRegistration, event))?.entryStatus,
   ).toBe("confirmed");
   expect(await records()).toEqual([]);
+  await owner.mutation(roster.rejectRegistration, target);
+  const replacement = { ...target, filingVersion: await filingVersion() };
+  expect(replacement.filingVersion).not.toBe(reviewed.filingVersion);
+  await expect(
+    owner.mutation(roster.approveRegistration, {
+      ...reviewed,
+      answers: { eligible: true },
+    }),
+  ).rejects.toThrow("Review the rejection");
+  expect(await records()).toEqual([]);
+  await owner.mutation(roster.approveRegistration, {
+    ...replacement,
+    answers: { eligible: true },
+  });
+  expect(await records()).toHaveLength(1);
 });
 
 test.each([true, false])(

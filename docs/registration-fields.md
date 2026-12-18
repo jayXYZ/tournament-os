@@ -29,7 +29,9 @@ publisher membership, adjudicate eligibility or submit a report.
    gains control of these answers. Naming a guest does not change them.
    For [CSV import](entrant-import.md#qualifier-fields), use the event
    template. Check the column mapping before confirming. A file cannot
-   grant access to answers.
+   grant access to answers. If an entry is rejected or cancelled again,
+   reopen its current review before submitting replacement answers. A
+   form from a previous review cannot recreate the erased filing.
 5. Players enter details when registering or applying. Direct paid entry
    collects them on the web before Checkout. Native applicants can read
    the event details as plain text before confirming eligibility. The native
@@ -47,7 +49,8 @@ supply the required fields again and follow the current admission rules.
 A Claim gives the holder control of the original filing, including any
 staff or CSV answers. It leaves sharing off. Repeated sign-ins, registration
 and checkout retries preserve a player's later choice, including revocation
-or deletion. An empty optional filing stays empty. If the form changes to
+or deletion. Checkout retries reuse the original filing even when the
+client resends an old form. An empty optional filing stays empty. If the form changes to
 **Claim your seat** while you type, the app discards the unsent draft.
 If staff enroll you while you submit the form, the existing seat and its
 original answers also take precedence over the draft. Check the details
