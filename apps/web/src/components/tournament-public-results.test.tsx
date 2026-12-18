@@ -204,7 +204,7 @@ describe('before the event starts', () => {
   test('says where results will appear and asks the server for nothing', () => {
     render('registration')
     expect(text()).toContain(
-      'They appear here once the event begins, and update live as results come in.',
+      'Pairings and standings appear here when released.',
     )
     expect(state.calls).toEqual([])
   })

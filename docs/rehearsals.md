@@ -52,6 +52,13 @@ generated draw with its original field and history. See the [local checks and li
    to check ranks and tiebreakers. Check **Unranked profile records** for
    disqualified players. Their records can appear on eligible profiles
    after the event closes. Keep unreleased printouts at the staff desk.
+   Tab from the preview into the ranked list. Press End to reach the last
+   rank. If the preview includes unranked records, Tab to their heading
+   and press End again to see the last record before moving to the footer.
+   Press Escape and verify focus returns to **Review standings**. Reopen
+   the dialog. If another organizer releases this table first, the old
+   confirmation should be disabled. Closing it should focus the release
+   status when the review button is gone.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.
@@ -247,7 +254,7 @@ pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
 pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
 pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
 pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --paced --metrics
-pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 17 --review-standings --bracket-first --paced --metrics
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
@@ -287,7 +294,8 @@ with earlier [facts](outbox.md) lack the new version counter.
   Reject the earlier token on replacement. In Swiss, approve a masked Top 8
   cut, publish the regenerated pairings, then approve the eliminations and
   later the final table. In a bracket opener, require a fresh release after
-  recompletion even when the order is unchanged.
+  recompletion even when the order is unchanged. At 17 players, check that
+  the 15 byes and one match winner all advance in both releases.
 - Add `--serial-registration` to isolate the standings workflow from
   concurrent registration conflicts. This control registers one entrant at
   a time and keeps the same scoring waves. Report it separately from the
