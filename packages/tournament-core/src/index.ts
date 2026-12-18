@@ -128,5 +128,8 @@ export {
 export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";
 export {
   usePublicDecklists,
+  useOpponentDecklist,
+  opponentDecklistLink,
+  type OpponentDecklistLink,
   type DecklistReaderProps,
 } from "./public-decklists";

@@ -26,6 +26,13 @@ increase text size and use VoiceOver or TalkBack.
       opponent, table and clock. Enter a partial result, switch tabs and
       return. Open and cancel a draw confirmation. Check the announcement
       and where focus returns.
+- [ ] In an event sharing lists from start, pair two players with eligible
+      submissions. During a hold, check that only the directory offers
+      lists. Release the round, enter a partial score and open **View
+      opponent’s decklist** on Match. Compare both boards with web after
+      a staff correction. Check that the reason stays private and the
+      score survives closing the reader. Reopen it and rewind the unscored
+      round. Confirm it closes and stays closed after new pairings.
 - [ ] With the next pairings held, open the drop confirmation in History.
       Check that the warning explains the concession without naming an
       opponent. Cancel and verify the player remains active.
