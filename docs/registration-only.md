@@ -329,6 +329,18 @@ the changes used the same worker limit.
   before the eligibility confirmation. Native code was unchanged at
   `c9c42ad5`.
 
+Revision `907826eb5051779a7fbee87e60ba5e3a74a7ecce` passed
+`VITEST_MAX_WORKERS=2 pnpm check` with all 2,521 tests, including the
+2,048-player case at its original timeout. The focused reruns used the
+same worker limit.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly drops guestEnrollment registrationFields waitlist`
+  passed 88 tests. These included refusing a stale staff restore after a
+  second withdrawal and preserving name joiners in the CSV while removing
+  directional overrides.
+- `pnpm --filter @paper-pairings/native test player.test` passed 45 tests
+  after updating the full-event message.
+
 These checks used local synthetic fixtures, captured invitations, payment
 mocks and DOM rendering. They did not exercise a live browser, native
 device, shared deployment, external delivery or payment gateway.
