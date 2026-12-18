@@ -294,6 +294,18 @@ round. History includes unreported matches and the drop action. Deck appears
 for events collecting lists. Drafts live in memory for this registration
 until the screen closes or access changes.
 
+### Recovering from a failed read
+
+Use **Retry** to reload a failed panel. After an interrupted submission,
+check the current registration, result or saved deck before submitting again.
+**Retry account setup** runs the sign-in check and can claim an enrollment.
+If you dismiss that warning and registrations are missing, reopen the app
+to check again. **Back to tournaments** leaves the event and any scanner
+under it. Leaving an editor can discard local changes.
+
+See the [recovery checks and gaps](../../docs/native-recovery.md) and
+[offline behavior](../../docs/native-reconnect.md).
+
 ### Registered player rehearsal
 
 Run `pnpm --filter @paper-pairings/native test` for isolated route tests
