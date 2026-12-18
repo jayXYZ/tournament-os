@@ -557,3 +557,44 @@
     display: none !important;
   }
 }
+
+/* The document owns normal-flow insets. Fixed elements and portal surfaces
+   are positioned against the viewport and need their own bounds. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+  --safe-width: calc(100% - var(--safe-left) - var(--safe-right));
+  --bottom-clearance: max(var(--safe-bottom), var(--footer-height, 0px));
+  scroll-padding-top: calc(
+    max(var(--safe-top), var(--sticky-height, 0px)) + 0.5rem
+  );
+  scroll-padding-bottom: calc(var(--bottom-clearance) + 0.5rem);
+}
+
+@media screen {
+  /* Radix scroll locking writes body padding from the page margins.
+     Keep the layout and menu anchors in place while a portal is open. */
+  body,
+  html body[data-scroll-locked] {
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom)
+      var(--safe-left);
+  }
+}
+
+.safe-dialog {
+  top: calc((100% + var(--safe-top) - var(--safe-bottom)) / 2);
+  left: calc((100% + var(--safe-left) - var(--safe-right)) / 2);
+  width: calc(var(--safe-width) - 2rem);
+  max-height: calc(var(--safe-height) - 2rem);
+  overflow-y: auto;
+}
+
+.safe-sheet {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  max-width: 100%;
+  max-height: 100dvh;
+  overflow-y: auto;
+}

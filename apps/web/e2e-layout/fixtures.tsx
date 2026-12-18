@@ -1,0 +1,322 @@
+import { getFunctionName } from 'convex/server'
+import type { FunctionReference } from 'convex/server'
+import type { PropsWithChildren } from 'react'
+
+const signedIn = !location.search.includes('guest')
+export function ClerkProvider({ children }: PropsWithChildren) {
+  return children
+}
+export const ConvexProviderWithAuth = ClerkProvider
+export const Authenticated = signedIn ? ClerkProvider : () => null
+export const Unauthenticated = signedIn ? () => null : ClerkProvider
+export const AuthLoading = () => null
+export const TanStackRouterDevtools = () => null
+export const useAuth = () => ({ isLoaded: true, isSignedIn: signedIn })
+export const useClerk = () => ({})
+export const useUser = () => ({
+  user: {
+    firstName: 'Casey',
+    primaryEmailAddress: { emailAddress: 'casey@example.test' },
+  },
+})
+export const useConvexAuth = () => ({
+  isAuthenticated: signedIn,
+  isLoading: false,
+})
+export const useConvexConnectionState = () => ({
+  connectionCount: 1,
+  isWebSocketConnected: true,
+})
+export const createServerFn = () => ({
+  handler: () => () => Promise.resolve({}),
+})
+export const createIsomorphicFn = () => ({
+  server: () => ({ client: (fn: unknown) => fn }),
+})
+export const auth = () => null
+export const getCookie = () => null
+// Exercise the real sign-in and sign-up frames with a tall, constrained
+// replacement for the third-party widget. No credentials or provider script.
+function AuthPanel({ label }: { label: string }) {
+  return (
+    <section
+      data-auth-panel
+      style={{
+        width: '25rem',
+        maxWidth: '100%',
+        minHeight: '30rem',
+        padding: '1rem',
+      }}
+    >
+      <label>
+        Email
+        <input type="email" />
+      </label>
+      <button>{label}</button>
+    </section>
+  )
+}
+export function SignIn() {
+  return <AuthPanel label="Sign in" />
+}
+export function SignUp() {
+  return <AuthPanel label="Sign up" />
+}
+
+const player = {
+  _id: 'player',
+  name: 'Casey Player',
+  publicCode: 'PLAYER',
+  historyVisible: true,
+}
+const organization = { _id: 'org', name: 'Local Games' }
+const startDate = Date.now() + 86400000
+const convention = {
+  _id: 'con',
+  publicCode: 'LOCAL',
+  name: 'Local Convention',
+  timeZone: 'America/New_York',
+  startDate,
+  endDate: startDate + 86400000,
+  organizationId: 'org',
+  lifecycle: 'registration',
+  visibility: 'public',
+  playerCapacity: 120,
+  confirmedRegistrationCount: 24,
+}
+const tournament = {
+  ...convention,
+  _id: 'cup',
+  name: 'Friday Night Championship',
+  format: 'modern',
+  decklistRequired: true,
+  lifecycle: 'in_progress',
+  roundTimer: {
+    kind: 'running',
+    roundId: 'r2',
+    durationMs: 3000000,
+    endsAt: Date.now() + 2400000,
+  },
+}
+const registration = {
+  _id: 'reg',
+  entryStatus: 'confirmed',
+  participationStatus: 'active',
+  name: player.name,
+}
+const event = {
+  tournament,
+  organizationName: organization.name,
+  registeredCount: 24,
+  publication: { standings: true, pairings: true },
+  convention: null,
+  badgeGate: null,
+}
+const phase = {
+  _id: 'phase',
+  phaseType: 'swiss',
+  phaseOrder: 1,
+  phaseCutoff: null,
+  phaseRoundMode: 'fixed',
+  phaseTotalRounds: 5,
+  roundCount: 5,
+  bestOf: 3,
+}
+const round = {
+  _id: 'r2',
+  tournamentPhaseId: 'phase',
+  roundNumber: 2,
+  roundName: 'Round 2',
+  roundStatus: 'in_progress',
+  pairingsPublishedAt: 1,
+}
+const rows = Array.from({ length: 24 }, (_, i) => ({
+  rank: i + 1,
+  name: 'Player ' + (i + 1),
+  matchPoints: 3,
+  matchWins: 1,
+  matchLosses: 0,
+  matchDraws: 0,
+  opponentMatchWinPct: 0.5,
+  gameWinPct: 0.5,
+  opponentGameWinPct: 0.5,
+  isMe: i === 0,
+}))
+const match = {
+  _id: 'match',
+  matchStatus: 'upcoming',
+  tableNumber: 7,
+  bestOf: 3,
+}
+const players = [player.name, 'Avery Player'].map((name, i) => ({
+  name,
+  playerName: name,
+  registrationId: 'reg' + i,
+  isBye: false,
+  gameWins: null,
+  gameLosses: null,
+  gameDraws: null,
+}))
+const answers: Record<string, unknown> = {
+  'cardCatalog:latest': null,
+  'tournaments/invites:resolveJoinCode': null,
+  'conventions/registrations:getMyBadge': null,
+  'payments/queries:getMyBadgeOrder': null,
+  'payments/queries:getMyBadgeRefundFlag': null,
+  'payments/queries:getMyEntryOrder': null,
+  'organizations:getArchiveBlocker': null,
+  'tournaments/registrations:getLateEntrySeats': null,
+
+  'payments/connect:getOrganizationPaymentSettings': {
+    stripeConfigured: false,
+    canManage: true,
+    connection: null,
+  },
+  'tournaments/decklists:listMissingDecklists': [],
+  'users:hasUnclaimedGuest': false,
+  'users:me': player,
+  'users:getPublicPlayer': player,
+  'organizations:listMine': [{ organization, membership: { role: 'owner' } }],
+  'organizations:listMembers': [],
+  'organizations:listInvitations': [],
+  'conventions/lifecycle:getPublicConvention': {
+    convention,
+    organizationName: organization.name,
+    registeredCount: 5,
+  },
+  'conventions/lifecycle:getManagedConvention': { convention },
+  'conventions/ticketTypes:listTicketTypesForOrganizer': [],
+  'conventions/ticketTypes:listPublicTicketTypes': [],
+  'conventions/events:countChildEvents': { count: 0, hasMore: false },
+  'tournaments/lifecycle:getManagedTournament': { tournament },
+  'tournaments/lifecycle:getPublicTournament': event,
+  'tournaments/lifecycle:getTournamentSetup': {
+    tournament,
+    phases: [phase],
+    testConfig: null,
+  },
+  'tournaments/registrations:getPendingReviewCount': { count: 2 },
+  'tournaments/registrations:getMyRegistration': registration,
+  'tournaments/registrations:getAttendance': {
+    checkInEnabled: false,
+    canConfigure: false,
+  },
+  'tournaments/player:getMyCurrentMatch': {
+    kind: 'match',
+    myRegistrationId: 'reg',
+    myRegistrationStatus: 'active',
+    tournament,
+    round,
+    match,
+    me: { isBye: false, name: player.name },
+    opponent: { name: 'Avery Player' },
+  },
+  'tournaments/player:getLatestStandings': { roundNumber: 1, rows },
+  'tournaments/player:getMyMatchHistory': [],
+  'tournaments/decklists:getMyDecklist': {
+    registrationId: 'reg',
+    decklist: null,
+    revision: 0,
+    submissionOpen: !location.search.includes('closed'),
+    format: 'modern',
+  },
+  'tournaments/rounds:getPairingsBoard': {
+    tournament,
+    rewind: { eligible: false },
+    field: {
+      active: 24,
+      confirmed: 24,
+      dropped: 0,
+      eliminated: 0,
+      disqualified: 0,
+    },
+    liveRound: {
+      tableCount: 12,
+      resultsIn: location.search.includes('ready') ? 12 : 11,
+      activeTableCount: 1,
+      byeCount: 0,
+      playerReportedCount: 0,
+    },
+    phases: [
+      {
+        phase,
+        timeline: { startRoundNumber: 1, plannedRoundCount: 5 },
+        rounds: [
+          { ...round, _id: 'r1', roundNumber: 1, roundStatus: 'completed' },
+          round,
+        ],
+      },
+    ],
+    nextStep: {
+      kind: 'completeRound',
+      ready: location.search.includes('ready'),
+      reason: 'Matches pending',
+    },
+  },
+  'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:getPublicMatches': {
+    phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
+    round: { ...round, ...phase, roundId: round._id },
+    matches: [
+      {
+        ...match,
+        matchId: match._id,
+        players,
+        playerReported: false,
+        resultKind: null,
+      },
+    ],
+  },
+
+  'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
+    standing,
+    playerName: standing.name,
+    registrationStatus: 'active',
+  })),
+  'tournaments/rounds:listUnpairedPlayers': [],
+}
+export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
+  if (args === 'skip') return undefined
+  const key = getFunctionName(ref)
+  if (!(key in answers)) throw new Error('Missing layout fixture: ' + key)
+  return answers[key] ?? null
+}
+const empty = {
+  status: 'Exhausted',
+  results: [],
+  loadMore: () => {},
+  isLoading: false,
+}
+const pages: Record<string, Array<unknown>> = {
+  'tournaments/lifecycle:listPublic': [
+    { ...tournament, registeredCount: 24, organizationName: organization.name },
+  ],
+  'tournaments/lifecycle:listForOrganization': [
+    { ...tournament, registeredCount: 24 },
+  ],
+  'tournaments/registrations:listMyTournaments': [
+    {
+      tournament: { ...tournament, registeredCount: 24 },
+      organizationName: organization.name,
+      registration,
+    },
+  ],
+  'tournaments/registrations:listRegistrationPage': [
+    { registration, playerName: player.name },
+  ],
+}
+export function usePaginatedQuery(
+  ref: FunctionReference<'query'>,
+  args: { lifecycle?: string } | 'skip',
+) {
+  if (
+    args === 'skip' ||
+    (args.lifecycle && args.lifecycle !== tournament.lifecycle)
+  )
+    return empty
+  return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
+}
+const write = () => Promise.resolve(null)
+export const useMutation = () => write
+export const useAction = useMutation
+export const useConvex = () => ({ query: write })

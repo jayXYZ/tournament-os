@@ -69,7 +69,9 @@ function StatCard({
           {icon}
           {label}
         </CardDescription>
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        <CardTitle className="text-2xl tabular-nums wrap-anywhere">
+          {value}
+        </CardTitle>
       </CardHeader>
       {detail ? (
         <CardContent className="text-sm text-muted-foreground">
@@ -133,7 +135,7 @@ export function ConventionOverviewView() {
         }
       />
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
         <StatCard
           icon={<CalendarDays className="size-4" />}
           label="Dates"

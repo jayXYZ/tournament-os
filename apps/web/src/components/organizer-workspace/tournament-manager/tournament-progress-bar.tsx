@@ -163,7 +163,7 @@ export function TournamentProgressBar({
         <div
           className={cn(
             pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
+            'flex items-center justify-between gap-3 py-2.5 sm:gap-6',
           )}
         >
           <div className="flex items-center gap-3">
@@ -193,7 +193,7 @@ export function TournamentProgressBar({
   const onAdvanced = () => void navigate({ to: '.', search: {}, replace: true })
 
   const timeline = (
-    <div className="-m-1 flex min-w-0 items-end gap-6 overflow-x-auto p-1">
+    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1">
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
@@ -220,7 +220,7 @@ export function TournamentProgressBar({
   if (density === 'expanded') {
     return (
       <TooltipProvider>
-        <div className="flex flex-col gap-4">
+        <div className="@container/band flex flex-col gap-4">
           <LiveStatusBand
             board={board}
             publicCode={publicCode}
@@ -244,16 +244,16 @@ export function TournamentProgressBar({
     <TooltipProvider>
       <nav
         aria-label="Tournament progress"
-        className="shrink-0 border-b border-border bg-background"
+        className="@container/progress shrink-0 border-b border-border bg-background"
       >
         <div
           className={cn(
             pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
+            'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 @lg/progress:flex @lg/progress:justify-between @lg/progress:gap-6',
           )}
         >
           {timeline}
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="contents @lg/progress:flex @lg/progress:min-w-0 @lg/progress:items-center @lg/progress:gap-3 [&>:last-child]:col-span-full [&>:last-child]:justify-self-end">
             <RoundTimerChip board={board} publicCode={publicCode} />
             <AdvanceStepButton
               board={board}
@@ -350,7 +350,10 @@ function AdvanceStepButton({
 
   return (
     <div
-      className={cn('shrink-0', step.ready && 'advance-step-attention')}
+      className={cn(
+        'min-w-0 max-w-full',
+        step.ready && 'advance-step-attention',
+      )}
       data-attention={step.ready || undefined}
     >
       <HoldButton
@@ -364,6 +367,10 @@ function AdvanceStepButton({
           .filter(Boolean)
           .join(' · ')}
         holdTarget={board.advanceTarget}
+        className={cn(
+          'h-auto max-w-full whitespace-normal',
+          density === 'expanded' ? 'min-h-10 py-2' : 'min-h-8 py-1.5',
+        )}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}

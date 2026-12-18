@@ -153,19 +153,19 @@ function ManagedEventBreadcrumb({
   pageLabel?: string
 }) {
   return (
-    <Breadcrumb>
-      <BreadcrumbList>
-        <BreadcrumbItem>
+    <Breadcrumb className="@container/trail min-w-0 flex-1">
+      <BreadcrumbList className="flex-nowrap">
+        <BreadcrumbItem className="hidden @xs/trail:inline-flex">
           <BreadcrumbLink asChild>
             <Link to={listTo}>{listLabel}</Link>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator />
-        <BreadcrumbItem>
+        <BreadcrumbSeparator className="hidden @xs/trail:block" />
+        <BreadcrumbItem className="min-w-0">
           {loading ? (
-            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-28 max-w-full" />
           ) : name === undefined ? (
-            <BreadcrumbPage>Not found</BreadcrumbPage>
+            <BreadcrumbPage className="truncate">Not found</BreadcrumbPage>
           ) : pageLabel ? (
             <BreadcrumbLink asChild>
               <Link to={base} className="max-w-48 truncate">

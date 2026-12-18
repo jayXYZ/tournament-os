@@ -357,7 +357,7 @@ export function ThemeSheet() {
   // developer's stored preference; leaving the page puts the real theme back.
   useEffect(() => () => applyTheme(theme), [theme])
   return (
-    <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
+    <div className="grid min-h-(--safe-height) grid-cols-1 lg:grid-cols-2">
       <div
         className="light"
         onPointerDownCapture={() => applyTheme('light')}
@@ -378,7 +378,7 @@ export function ThemeSheet() {
 
 function Panel() {
   return (
-    <div className="bg-background text-foreground flex flex-col gap-8 bg-[radial-gradient(var(--gray-a5)_1px,transparent_1px)] bg-[size:20px_20px] p-8">
+    <div className="bg-background text-foreground flex flex-col gap-8 bg-[radial-gradient(var(--gray-a5)_1px,transparent_1px)] bg-[size:20px_20px] p-4 sm:p-8">
       <section className="flex flex-col gap-3">
         <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Gray
@@ -483,7 +483,7 @@ function Panel() {
         <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Inputs
         </h2>
-        <div className="grid max-w-2xl grid-cols-2 gap-3">
+        <div className="grid max-w-2xl sm:grid-cols-2 gap-3">
           <Input placeholder="Placeholder" />
           <Input defaultValue="Friday Night Modern" />
           <Input defaultValue="Disabled" disabled />
@@ -593,7 +593,7 @@ function Panel() {
         <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           Combobox
         </h2>
-        <div className="grid max-w-2xl grid-cols-2 gap-3">
+        <div className="grid max-w-2xl sm:grid-cols-2 gap-3">
           <Combobox items={formats}>
             <ComboboxInput placeholder="Search formats" showClear />
             <ComboboxContent>
@@ -1042,14 +1042,14 @@ function Panel() {
         <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
           On a card
         </h2>
-        <div className="bg-card flex items-center justify-between rounded-lg border p-4">
+        <div className="bg-card flex flex-wrap gap-2 items-center justify-between rounded-lg border p-4">
           <div>
             <div className="text-sm font-medium">Friday Night Modern</div>
             <div className="text-muted-foreground text-sm">
               32 registered · Round 3 of 5
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline">Edit</Button>
             <Button variant="destructive">Cancel event</Button>
             <Button variant="brand">
