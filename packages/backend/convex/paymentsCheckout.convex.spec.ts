@@ -11,6 +11,7 @@ import {
   insertLinkedParticipant,
   organizerIdentity,
   rawSeed,
+  reviewOrganizerDrop,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -1098,6 +1099,92 @@ async function orderCount(t: TestConvex<typeof schema>): Promise<number> {
     async (ctx) => (await ctx.db.query("paymentOrders").collect()).length,
   );
 }
+
+test("a visiting judge needs independent admission and Claim retries preserve the reviewed seat", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const { eventStaff, lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const event = { tournamentId };
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
+  });
+  await player.mutation(api.users.upsertMe, {});
+  const code = await player.mutation(eventStaff.issueCode, {});
+  await owner.mutation(eventStaff.assign, { ...event, role: "judge", code });
+  const checkout = () =>
+    player.action(api.payments.checkout.createEntryCheckout, event);
+  await expect(checkout()).rejects.toThrow(
+    "Tournament is not open for registration",
+  );
+  expect(await registrationRows(t, tournamentId)).toEqual([]);
+
+  // The organizer's enrollment admits the player. Capture the cancellation
+  // review before sign-in changes the participant behind the same seat.
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: playerIdentity(1).email,
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  const decision = { kind: "override", reason: "Delayed train" } as const;
+  await owner.mutation(registrations.setAttendance, {
+    ...event,
+    registrationId,
+    expectedRevision: 0,
+    decision,
+  });
+  const stale = await reviewOrganizerDrop(owner, registrationId);
+  await player.mutation(api.users.upsertMe, {});
+  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(claimed).toMatchObject({
+    entryStatus: "confirmed",
+    attendance: decision,
+    attendanceRevision: 1,
+    entryFeeExempt: true,
+  });
+  const current = await reviewOrganizerDrop(owner, registrationId);
+
+  expect(await player.mutation(registrations.registerSelf, event)).toBe(
+    registrationId,
+  );
+  expect(await checkout()).toEqual({ kind: "registered" });
+  await expect(
+    owner.mutation(registrations.dropRegistration, stale),
+  ).rejects.toThrow("changed");
+  expect(await registrationRows(t, tournamentId)).toEqual([claimed]);
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(1);
+  expect(await owner.query(registrations.getAttendance, event)).toMatchObject({
+    included: 1,
+    awaiting: 0,
+  });
+  expect(
+    await player.query(registrations.getMyRegistration, event),
+  ).not.toHaveProperty("attendance");
+
+  // A review obtained after Claim remains valid across both retries.
+  await owner.mutation(registrations.dropRegistration, current);
+  const released = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(released).toMatchObject({
+    entryStatus: "cancelled",
+    attendanceRevision: 2,
+  });
+  expect(released?.attendance).toBeUndefined();
+  expect(released?.claimedGuestSeat).toBeUndefined();
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(0);
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
+  expect(gatewayState.refunds).toEqual([]);
+});
 
 test.each([true, false])(
   "checkout returns the claimed seat without payment (separate sign-in %s)",

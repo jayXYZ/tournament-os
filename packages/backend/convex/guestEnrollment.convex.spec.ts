@@ -1454,9 +1454,7 @@ test("a Claim preview uses only the current viewer's eligible address and never 
       joinAccess: { invited: false, canClaim: true },
     });
   }
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
+  await organizerDrop(organizer, registrationId);
   expect((await player.query(page, { publicCode }))?.joinAccess.canClaim).toBe(
     false,
   );
