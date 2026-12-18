@@ -237,7 +237,9 @@ async function patchRegistrationRow(
     ...(factVersion === undefined ? {} : { factVersion }),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
-    ...(update.entryStatus !== "confirmed" ? { seatOrderId: undefined } : {}),
+    ...(update.entryStatus !== "confirmed"
+      ? { seatOrderId: undefined, claimedGuestSeat: undefined }
+      : {}),
     // A reused row is a different seat. Invalidate even an unresolved
     // revision so a delayed check-in cannot apply to the replacement.
     ...(existing.participationStatus === "active" &&

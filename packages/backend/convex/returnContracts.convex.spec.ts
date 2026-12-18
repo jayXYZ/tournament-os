@@ -63,6 +63,7 @@ const privateFields = new Set([
   "tokenIdentifier",
   "contactEmail",
   "csvEmailKey",
+  "claimedGuestSeat",
   "organizerLabel",
   "organizerNamed",
   "seed",
