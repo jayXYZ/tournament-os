@@ -6,6 +6,7 @@ import {
   FlagOff,
   MoreHorizontal,
   RotateCcw,
+  ScrollText,
   TimerReset,
   Unlink,
   UserRoundX,
@@ -16,6 +17,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { ConductDialog, ConductItems } from '../conduct/conduct-dialog'
 import { AdjudicationDialog } from '../adjudication-dialog'
+import { DeckCheckDialog } from './deck-check-dialog'
 import { EnterResultDialog } from './enter-result-dialog'
 import { TableStatusDialog } from './table-status-dialog'
 import { TimeExtensionDialog } from './time-extension-dialog'
@@ -50,7 +52,7 @@ export function ManageMatchMenu({
   const isBye = row.players.some((player) => player.isBye)
   const trigger = useRef<HTMLButtonElement>(null)
   const [dialog, setDialog] = useState<
-    Mode | 'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
+    Mode | 'decks' | 'result' | 'time' | 'status' | 'forfeit' | 'no_show' | null
   >(null)
   const canChangeStatus =
     isPublishedLiveRound &&
@@ -78,6 +80,12 @@ export function ManageMatchMenu({
     row.match.matchStatus === 'cancelled'
   const extensionAvailable =
     isPublishedLiveRound && !isBye && (hasExtension || !finished)
+  const canCheckDecks =
+    isPublishedLiveRound &&
+    !finished &&
+    !isBye &&
+    row.players.length === 2 &&
+    row.match.tableNumber !== undefined
   const extensionActionLabel = !hasExtension
     ? 'Add time extension'
     : finished
@@ -160,6 +168,12 @@ export function ManageMatchMenu({
                 </DropdownMenuItem>
               </>
             ) : null}
+            {canCheckDecks && (
+              <DropdownMenuItem onSelect={() => setDialog('decks')}>
+                <ScrollText />
+                Check decklists
+              </DropdownMenuItem>
+            )}
             {isPublishedLiveRound ? (
               <DropdownMenuItem
                 disabled={!extensionAvailable}
@@ -230,6 +244,15 @@ export function ManageMatchMenu({
           onCloseAutoFocus={focusTrigger}
         />
       ) : null}
+
+      {dialog === 'decks' && (
+        <DeckCheckDialog
+          available={canCheckDecks}
+          row={row}
+          onClose={closeDialog}
+          onCloseAutoFocus={focusTrigger}
+        />
+      )}
 
       {dialog === 'time' ? (
         <TimeExtensionDialog

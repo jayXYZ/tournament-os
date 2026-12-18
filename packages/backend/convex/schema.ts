@@ -890,6 +890,8 @@ export default defineSchema({
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
+    // First ordinary table for future draws. Fixed requests are absolute.
+    startingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
@@ -1156,6 +1158,9 @@ export default defineSchema({
     // can also exempt an already linked player, so fee treatment alone
     // cannot establish this. Cleared when the seat is released.
     claimedGuestSeat: v.optional(v.literal(true)),
+    // Event-scoped digest for CSV replay after a claim and address change.
+    // Never used to associate a player with an account.
+    csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
     // otherwise-perfect standings ties. Derived at registration time from
@@ -1350,6 +1355,8 @@ export default defineSchema({
     pairingRevision: v.optional(v.number()),
     // Swiss manual edits number new tables independently of sparse requests.
     nextManualTable: v.optional(v.number()),
+    // Keep held edits in the original range if staff change the next draw.
+    startingTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),

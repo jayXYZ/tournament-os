@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `fcb13ac3`. Local
-`pnpm check` passed all 2,181 tests at `b642126b` on 2026-12-18. Keep
+The dev branch includes the following work through `11bfe1ce`. Local
+`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -58,6 +58,43 @@ until they pass on the intended build and equipment.
   (#105). Owners and Admins can review unresolved payments across events.
   Reset and reseed pre-production databases with older refund or transfer
   records before applying the schema. Provider verification remains open.
+- [F21 event cloning](docs/delivery-status.md#f21-local-tournament-copy-checks-2026-12-17)
+  (#106). Review the new venue-local date and deadlines before publishing.
+- [Ownership transfer and offboarding plan](docs/plans/ownership-offboarding.md)
+  (#107). The proposal describes how to keep an active Owner during handover.
+  The transfer workflow remains unimplemented.
+- [Organizer drop confirmation](docs/delivery-status.md#organizer-drop-confirmation-2026-12-17)
+  (#108). Changes to eligibility or refundable orders invalidate the
+  confirmation. Deploy the web and backend changes together.
+- [F22 visiting staff](docs/event-staff.md) (#109). Judges, scorekeepers and
+  coverage staff can work one event. Private decklists remain restricted to
+  organization members.
+- [F27 opponent decklists](docs/delivery-status.md#f27-with-declared-companions-isolated-branch-checks-2026-12-18)
+  (#110). Eligible lists open from a released match awaiting a result.
+  Check focus and announcements on physical devices when access ends.
+- [Native preview restart](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+  (#111). The iOS simulator and Android emulator reused a synthetic catalog
+  after a process restart. Physical devices and cache eviction remain untested.
+- [Mobile web join handoff](docs/delivery-status.md#mobile-web-join-handoff-2026-12-18)
+  (#112). After a valid join, visitors can tap **Open in the app** or stay
+  on the web. Verify live sign-in redirects and phone behavior with and
+  without the app installed.
+- [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
+  (#113). Organization members can inspect both lists and grant time from
+  the pairing. A visiting judge can grant an initial extension. The visiting
+  role alone gives no access to private lists.
+- [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
+  covered portrait and landscape in both themes. Check actual screen
+  insets, menus and fixed bars on physical devices before the pilot.
+- [F20b shared halls and table changes](docs/delivery-status.md#f20b-with-f21-and-f22-2026-12-18)
+  (#115). Organizers can set the starting number and move or swap held
+  tables. Released assignments stay locked. At `51c974eb`, 53 backend and
+  29 web tests passed across table controls, staffing and deck checks.
+  Chromium and WebKit passed 1,760 layout cases with simulated insets.
+- [F18 entrant CSV import](docs/entrant-import.md) (#116). Preview up to
+  100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
+  covered invalid rows, duplicate replay and stale confirmations. Test an
+  organizer's own file before the handoff.
 
 ## Next priorities
 
@@ -1031,10 +1068,10 @@ Keep event discovery separate from what visitors can see on the event page.
         show only eligible current submissions, including staff corrections.
         Exclude disqualified players, exceptions, missing or illegal lists
         and unresolved card names. Keep originals and correction reasons private.
-- [ ] Verify preview cache reuse after a native app restart on iOS and Android.
-      The [earlier tests](docs/delivery-status.md#card-preview-storage-2026-12-12)
-      simulated storage. A [real Chromium restart](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
-      passed on the development deployment (#102).
+- [x] Verify preview cache reuse across process restarts.
+      [Chromium](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+      used the development catalog (#102). The [iOS simulator and Android emulator](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+      used an isolated fixture with the native storage adapter (#111).
 - [ ] F25 · Record a declared Companion separately from ordinary sideboard
       cards. Route its deck restriction to staff until the checker can
       verify it. Test legal, illegal and unresolved cases on import, edit,
@@ -1199,7 +1236,7 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [x] Share [registration decisions](packages/tournament-core/src/join-action.ts)
         across web and native (#51). See the [web registration checks](docs/delivery-status.md#web-registration-panel-on-the-shared-derivation-2026-11-04).
   - [ ] Offer "Open in the app" on the mobile web event page reached
-        through `/join`, until universal links exist
+        through `/join`, until universal links exist (#112 on the dev branch).
   - [ ] Pay in the app: Stripe Checkout in `expo-web-browser`, returning
         through a `paperpairings://` deep link, with the payment-status
         dispatch shared from core

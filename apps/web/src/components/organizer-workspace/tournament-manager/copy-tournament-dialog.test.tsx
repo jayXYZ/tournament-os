@@ -16,6 +16,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const preview = {
   revision: 'reviewed',
+  startingTable: 101,
   timeZone: 'America/New_York',
   name: 'Weekly',
   start: '2027-03-07T10:30:12.345',
@@ -76,6 +77,7 @@ test('reviews a week later in event time, edits a deadline, clears the other and
   expect(document.body.textContent).toContain(
     '10:30:12.345 in America/New_York',
   )
+  expect(document.body.textContent).toContain('Starting table 101')
   expect(input('date').value).toBe('2027-03-14')
   expect(input('decklist').value).toBe('2027-03-14T09:30')
   expect(input('refund').value).toBe('2027-03-13T17:00')

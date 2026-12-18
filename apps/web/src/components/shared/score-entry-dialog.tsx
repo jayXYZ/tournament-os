@@ -65,7 +65,9 @@ export function ScoreEntryDialog({
   // A live update must not silently replace the draft or convert a new
   // entry into a correction. Require review before saving against its revision.
   const [reviewedRevision, setReviewedRevision] = useState(staff?.revision)
-  const changed = staff?.revision !== reviewedRevision
+  const [openedTable] = useState(staff?.tableNumber)
+  const moved = staff?.tableNumber !== openedTable
+  const changed = moved || staff?.revision !== reviewedRevision
   const submitButton = useRef<HTMLButtonElement>(null)
   const loadScoreButton = useRef<HTMLButtonElement>(null)
   const table = staff?.tableNumber
@@ -223,7 +225,13 @@ export function ScoreEntryDialog({
                     ))}
             </p>
           </div>
-          {changed && staff?.saved && !busy && (
+          {moved && (
+            <p role="alert">
+              This match moved. Reopen the new table and check the slip before
+              saving.
+            </p>
+          )}
+          {changed && !moved && staff?.saved && !busy && (
             <div
               role="alert"
               className="grid gap-2 rounded-md border border-border p-3"

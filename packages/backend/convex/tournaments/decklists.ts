@@ -18,6 +18,11 @@ import {
   reviewDecklists,
   setDecklistException as recordException,
 } from "../model/decklists";
+import {
+  deckCheckPairing,
+  deckCheckView,
+  getDeckCheck,
+} from "../model/deckChecks";
 import { userError } from "../model/errors";
 import {
   registrationForUser,
@@ -208,4 +213,12 @@ export const listDecklistsForReview = query({
       args.now,
     );
   },
+});
+
+export const getTableDeckCheck = query({
+  // A new observation requires a fresh authorized result, even if Convex
+  // still has boards cached from before a disconnect.
+  args: deckCheckPairing.extend({ observation: v.optional(v.string()) }).fields,
+  returns: v.union(deckCheckView, v.null()),
+  handler: async (ctx, args) => await getDeckCheck(ctx, args),
 });
