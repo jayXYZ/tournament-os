@@ -157,3 +157,14 @@ local admission integration, `VITEST_MAX_WORKERS=2 pnpm check` passed on
 kept automatic and reviewed standings coverage for successive rewinds.
 The registration-only dependency is in this tested branch and was still
 outside that pilot base. The same local fixture limits apply.
+
+### Session recovery checks on 2026-12-18
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed on
+`db8c18e7c3207c6fc1c08e5f99d83d1e7a9b3767` with 2,550 tests and the
+original timeouts. Focused runs passed 135 native, 406 core and nine web
+account-setup tests. Simulated token loss covered a 90-second gap, a fresh
+handshake, skipped seat queries and a failed recovery. DOM fixtures checked
+Android account dismissal, the iOS profile across a background return,
+device permission failure and cold links. No device or real token expiry
+was exercised.
