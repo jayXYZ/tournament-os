@@ -1,5 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { cutoffQualifiers } from "./model/cutoffs";
+import { profileStanding } from "./model/playerResults";
 import type { Doc } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
@@ -1135,8 +1137,8 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     await t.finishInProgressScheduledFunctions();
     expect(await player.query(privacy.mine, target)).toEqual(filing);
 
-    // Respect the enrollment bucket and file cap. Two late rows will push
-    // the field above the 1,024-seat threshold for deferred Swiss cleanup.
+    // Keep within the enrollment bucket and file cap. Swiss seat cleanup
+    // is deferred above 512 players. Snapshots are retained above 1,024.
     for (let base = 1; base <= 1023; base += 100) {
       await vi.advanceTimersByTimeAsync(11 * 60000);
       await importRows(
@@ -1180,8 +1182,9 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     const reviewed = (await preview(third))!;
     await release(third, reviewed.token);
     const fourth = await next();
-    const renamed = t.withIdentity({ ...playerIdentity(1), name: "Current" });
-    await renamed.mutation(api.users.upsertMe, {});
+    await t
+      .withIdentity({ ...playerIdentity(1), name: "Current" })
+      .mutation(api.users.upsertMe, {});
     await t
       .withIdentity({ ...playerIdentity(2), name: "Account only" })
       .mutation(api.users.upsertMe, {});
@@ -1197,9 +1200,38 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
       );
     expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(third);
     expect(await retiredSeat()).not.toBeNull();
+    expect((await mine())?.rows.find((r) => r.isMe)?.name).toBe("Current");
+    // A second rename must reach the promoted round, even with the newer
+    // invalid snapshot still present and the old seat waiting for deletion.
+    const renamed = t.withIdentity({
+      ...playerIdentity(1),
+      name: "After rewind",
+    });
+    await renamed.mutation(api.users.upsertMe, {});
     const rows = approved.rows.map((row) =>
-      row.isMe ? { ...row, name: "Current" } : row,
+      row.isMe ? { ...row, name: "After rewind" } : row,
     );
+    const checkReplays = async () => {
+      for (const input of [early, late]) {
+        await expect(owner.mutation(imports.confirm, input)).rejects.toThrow(
+          "changed",
+        );
+      }
+      const replay = await owner.query(imports.preview, {
+        ...event,
+        csv: late.csv,
+      });
+      expect(replay.rows.map((r) => r.status)).toEqual([
+        "duplicate",
+        "duplicate",
+      ]);
+      await expect(
+        t.withIdentity(playerIdentity(3)).mutation(roster.registerSelf, claim),
+      ).rejects.toThrow("no longer available");
+      expect(await renamed.mutation(roster.registerSelf, claim)).toBe(
+        registrationId,
+      );
+    };
     const checkFirstRelease = async () => {
       expect(await mine()).toEqual({ ...approved, rows });
       const visible = await t.query(publicResults.getPublicStandings, {
@@ -1213,40 +1245,59 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
       expect(await owner.query(privacy.shared, lateTarget)).toBeNull();
     };
     await checkFirstRelease();
+    await checkReplays();
+    expect(await retiredSeat()).not.toBeNull();
     const promoted = (await preview(second))!;
     expect(promoted.rows).toHaveLength(1026);
+    expect(promoted.rows.some((row) => row.name === "After rewind")).toBe(true);
     expect(promoted.rows.some((row) => row.name === "Desk alias")).toBe(true);
     expect(JSON.stringify([reviewed, promoted, rows])).not.toMatch(
       /SYN-|publisherId|eligible"|staffFiled|answerId|Account only/,
     );
     await owner.mutation(rounds.completeRound, { roundId: third });
     await expect(release(third, reviewed.token)).rejects.toThrow("changed");
+    // The newest competitive table determines a cut independently of the
+    // earlier release used on profiles. Retired seats contribute no matches.
+    const current = (await preview(third))!;
+    const checkDerivedResults = async () => {
+      const topEight = await t.run(async (ctx) =>
+        (
+          await cutoffQualifiers(ctx, event.tournamentId, third, {
+            kind: "top_X_players",
+            playerCount: 8,
+          })
+        ).map((entry) => entry.playerName),
+      );
+      expect(topEight).toEqual(current.rows.slice(0, 8).map((row) => row.name));
+      const lateProfile = await t.run(async (ctx) =>
+        profileStanding(
+          ctx,
+          (await ctx.db.get(event.tournamentId))!,
+          lateTarget.registrationId,
+        ),
+      );
+      expect(lateProfile).toBeNull();
+      const history = await other.query(entrant.getMyMatchHistory, event);
+      expect(history.map((row) => row.roundNumber)).toEqual([1, 2, 3]);
+      expect(
+        history.filter((row) => row.missedRound).map((row) => row.roundNumber),
+      ).toEqual([1, 2]);
+      expect(JSON.stringify([topEight, history, current])).not.toMatch(
+        /SYN-|publisherId|eligible"|staffFiled|answerId|Account only/,
+      );
+    };
+    await checkDerivedResults();
+    expect(await retiredSeat()).not.toBeNull();
     // Only run due cleanup jobs. Advancing the entire scheduler would also
     // reach the independent deletion deadlines for private answers.
     await vi.advanceTimersByTimeAsync(1000);
     await t.finishInProgressScheduledFunctions();
     expect(await retiredSeat()).toBeNull();
     await checkFirstRelease();
-    for (const input of [early, late]) {
-      await expect(owner.mutation(imports.confirm, input)).rejects.toThrow(
-        "changed",
-      );
-    }
-    const replay = await owner.query(imports.preview, {
-      ...event,
-      csv: late.csv,
-    });
-    expect(replay.rows.map((r) => r.status)).toEqual([
-      "duplicate",
-      "duplicate",
-    ]);
-    await expect(
-      t.withIdentity(playerIdentity(3)).mutation(roster.registerSelf, claim),
-    ).rejects.toThrow("no longer available");
-    expect(await renamed.mutation(roster.registerSelf, claim)).toBe(
-      registrationId,
-    );
-    await release(third, (await preview(third))!.token);
+    await checkReplays();
+    await checkDerivedResults();
+    expect(await preview(third)).toEqual(current);
+    await release(third, current.token);
     expect((await mine())?.rows).toHaveLength(1026);
     expect(await renamed.query(privacy.mine, target)).toEqual(filing);
     expect(
