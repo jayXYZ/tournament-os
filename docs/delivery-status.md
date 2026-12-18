@@ -19,6 +19,108 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Organizer adjudication and Standard rehearsal, 2026-12-17
+
+**Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
+used the merged web app at `c380ff41` with Vite on localhost (ports 3184
+and 3185), Playwright 1.62.1 and headless Chromium 151.0.7922.34 on macOS
+27.2.1. Separate Clerk development sessions connected over the Internet
+to Convex `dev:perceptive-guanaco-394`. The deployed backend SHA is unknown.
+All events were free synthetic test events. Tracing was off. No deployment,
+catalog refresh, real payment or external invitation was made.
+
+### Authenticated adjudication
+
+The first run passed the forfeit and no-show case. The TanStack Router
+development button intercepted a click on Disqualify player. We finished
+the interrupted fixture separately and switched that menu action to Enter.
+The [updated spec](../apps/web/e2e/organizer-adjudication.spec.ts) at
+`98fcd06d` passed setup and both cases in 54.7 seconds with an isolated
+Vite port. Run `pnpm test:e2e organizer-adjudication --trace off` with the
+[development setup](../apps/web/e2e/README.md) to repeat on port 3000.
+
+- **`M3Y52A`**. The journal identified the forfeit and no-show and kept
+  the original 2–0 under the corrected 1–2. The roster kept the forfeiting
+  player active and the absent player dropped. The four final places were
+  the 2–0 winner, dropped 2–1 winner, 1–2 loser and 0–2 loser.
+- **`ETK2SZ`**. Cancelling and reopening confirmation preceded the DQ.
+  The roster showed the DQ and active opponent. The journal kept the reason
+  and automatic 0–2 loss. The opponent ranked first, followed by the other
+  table's winner and loser. The DQ had no place.
+
+### Five Swiss rounds and Top 8
+
+Event `34M3S9` used Standard, best of three, capacity 20, an Owner, an
+Admin, two Staff, two signed-in players, 14 generated guests, a late guest
+and a signed-out spectator. A one-off Playwright exercise used the web UI
+for printing, time extension, warning, history, empty table and live views.
+Authenticated app calls handled setup, attendance, decks, admission, scores,
+pairings, rewind and completion. Read-only fixture queries supplied fixed
+tiebreak values. The browser printed to PDF after the app's round check.
+
+- **Admission and decks.** All four organizers recorded attendance. Start
+  failed with 15 of 16 checked in. Admin included the last guest by override.
+  A 59-card deck was refused. Both 60-card decks and a Staff correction
+  adding one sideboard card were **unverified** with enforcement on.
+  Player View showed the correction. The deck check reported `unavailable`
+  and `cardCatalog:latest` returned null during this run, despite the earlier
+  [scheduled refresh](#scheduled-scryfall-refresh-2026-12-17). The other
+  entries had 14 guest exceptions and one paper exception.
+- **Hold and release.** The first round's eight table assignments matched
+  in PDFs before and after admission. Player View returned pending. The
+  late guest took a 0–2 missed round with no table. After publication Staff
+  added five minutes to table 8 in Pairings. Overview showed 11:55 PM EST
+  against an 11:50 PM base deadline. Player View counted down to the
+  extended deadline and showed +5. All eight results were still outstanding.
+  Staff issued a warning there and the second Staff account read it in
+  Registrations. The warning left the match open and was the only formal
+  conduct entry in the completed event.
+- **Recovery.** Admin flagged table 1 empty. Completion failed with that
+  score missing, then succeeded after recovery. A table 2 no-show changed
+  from 2–0 to 1–2 without reinstatement. Table 3 drew 0–0–3. With round 2
+  paired, editing round 1 failed. Flagging an empty table in published,
+  unscored round 2 still allowed rewind. The reopened table 1 changed
+  from 2–0 to 0–2. The journal retained both edits and both empty flags.
+  After a guest withdrew, replacement matches had new IDs and no empty
+  flag. The offline spectator caught up to the late guest's bye on reconnect.
+  A second rewind and reinstatement restored the withdrawn guest.
+  The late entrant played at table 8. After the first played result, both
+  rewind and editing round 1 failed. Table 2 received a double loss. The
+  reinstated guest withdrew after round 2. Rounds 3–5 each had a bye.
+  The five retained Swiss rounds had no repeated opponent or second bye.
+- **Cut and finish.** The spectator stayed on round 5 and a qualifier saw
+  pending pairings. Owner, Admin and Staff generated held table order,
+  name order and slips. All four pairings matched publication. The journal
+  showed a quarterfinal DQ and automatic loss. The opponent advanced.
+  Completion blocked both rewind and editing the final.
+
+A separate Python calculation used exact fractions, game scores, the
+missed loss, double loss, bye and missed-round exclusions for opponents,
+fixed random tiebreaks, bracket advancement and frozen Swiss order below
+the cut. It checked the eight seeds and advancing seats. All **128 displayed
+rows** (16 per round after DQ exclusion) matched on rank, record, points
+and three percentages. The champion finished 5–2–1 with 16 points. The
+public page and Letter and A4 final PDFs matched all 16 final ranks,
+records and points. Each PDF also matched all 48 displayed percentages.
+
+### Isolated access checks and remaining work
+
+At `98fcd06d` the conduct suites passed 21 in-memory backend tests and
+10 web component tests. Removing the event membership in a fixture denied
+direct manager lookup, conduct session, reads and writes even with active
+Staff access elsewhere. The player's match remained unchanged. Stale DQ
+submission failed. Simulated subscription loss cleared open private history
+and a pending penalty review. No hosted membership was revoked.
+
+Repeat on the release candidate with identified backend and mobile builds,
+a current card catalog and live access loss in isolation. Verify the
+[device checklist](pilot-device-checks.md), including iOS and Android
+adjudication, venue network, accessibility and physical printing. Assign
+someone to replace stale sheets. This run did not exercise a human rules
+call, provider delivery or restore. Continue manual Swiss pairing review
+until the separate rematch gate passes. Keep conduct data synthetic pending
+the access and retention decision.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
