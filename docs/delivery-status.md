@@ -135,47 +135,71 @@ the access and retention decision.
 
 ## Milestone 2 on the merged pilot branch, 2026-12-18
 
-**The [local web rehearsal](rehearsals.md#milestone-2-rehearsal) passed,
-including live removal of active Staff access.** Event `MXPJ36` used
-`dev/pilot-readiness` at `768d0194dea68f0c36b44b721ea113cfa8658ea4`
-(through #116) for both web and backend. This extends the
+**The [Milestone 2 web run](rehearsals.md#milestone-2-rehearsal) passed
+locally in `MXPJ36`, including live loss of Staff access. One supplemental
+live table update in `GY4RMC` remains unverified.** All four events
+(`2JD5DM`, `GY4RMC`, `18KVD1` and `MXPJ36`) used the web and backend
+sources from `dev/pilot-readiness` at
+`768d0194dea68f0c36b44b721ea113cfa8658ea4` (through #116).
+The browser evidence predates #117–119, including the field-size
+and standings changes in #117. This extends the
 [earlier access checks](#isolated-access-checks-and-remaining-work).
 It does not verify a deployment or close the pilot equipment checks.
 
-`VITEST_MAX_WORKERS=2 pnpm check` passed with 2,326 tests across five
-workspaces. Focused runs with the same worker limit passed 159 backend
+At `03e2205b` (documentation only over `768d0194`), `pnpm check` passed
+2,326 tests across five workspaces. The focused runs passed 159 backend
 tests and 63 web tests. See the [live access procedure](rehearsals.md#repeating-the-live-access-check)
 for the two-window setup and refusal checks.
 
+```sh
+export VITEST_MAX_WORKERS=2
+pnpm check
+pnpm --filter @paper-pairings/backend test adjudication conduct fixedTables drops \
+  disqualification manualPairing lateEntry tableStatus standingsPrecision roundPrint deckChecks
+pnpm --filter @paper-pairings/web test adjudication-dialog conduct-dialog round-print-dialog \
+  organizer-drop fixed-table-dialog standings-view deck-check-dialog
+```
+
 ### Environment and repeat procedure
 
-- On macOS 27.2.1, run a disposable copy of the backend with Convex
+The replay reused the browser scripts and independent calculator from
+the first run. In EST, the first event's held PDF was generated at
+1:29:02 AM and its final Letter sheet at 1:33:29 AM. After resetting
+local storage, the replay's held PDF was generated at 1:39:49 AM.
+The saved timer started at 1:39:55 AM. The semifinal sheet followed at
+1:40:35 AM and the final A4 sheet at 1:40:57 AM. The scripts advanced
+play as soon as results were in, without waiting for the timer to expire.
+
+- A disposable copy of the backend ran on macOS 27.2.1 with Convex
   `precompiled-2026-12-17-eff3605` on `127.0.0.1:47360` (site 47361).
-  Use empty storage, fresh instance keys, no inherited credentials, beacon
-  off and a closed local proxy for action fetches. The temporary copy used
+  It used empty storage, fresh instance keys, no inherited credentials,
+  a disabled beacon and a closed local proxy for action fetches. It used
   a fresh RS256 test issuer with an inline public key and audience
   `convex`. Convex verified the synthetic identities. All application
   permissions and subscriptions ran unchanged. No hosted login, mail,
   payments, monitoring or external delivery.
-- Serve the web route tree and both emitted stylesheets on
+- The web route tree and both emitted stylesheets ran on
   `http://127.0.0.1:47362`. The temporary Vite 8.0.16 entry mounted
   `getRouter()` with client-side Start and Clerk adapters, a fixed signed
-  identity per context and the real Convex client. T3 Code incognito held
-  Staff B's history open. Playwright 1.62.1 drove headless Chromium
-  151.0.7922.34 in New York time, with tracing off. Use authenticated
-  app calls for setup, round transitions, bulk scores and refusal checks.
-  Use the screens for admission, printing, extensions, rulings, table
+  identity per context and the real Convex client. A separate incognito
+  profile held Staff B's history open. Playwright 1.62.1 drove headless
+  Chromium 151.0.7922.34 in New York time, with tracing off. Authenticated
+  app calls handled setup, round transitions, bulk scores and refusal checks.
+  Browser screens covered admission, printing, extensions, rulings, table
   flags, adjudication, individual scores, rewind and live views.
-- Create accounts in order Owner, Admin, Staff A, Staff B, sibling Staff,
-  then players A–G. Give Staff B access to both organizations and sibling
-  Staff access only to the second. Register A–G and then Staff B (I) in a
-  free Standard event, capacity 16, three fixed Swiss rounds, cut to four,
-  best of three throughout. Hold pairings and fix A at table 9. For the
-  same draw, set the setup event's seed to `773788024` before registration
-  and the late guest H's random tiebreak to `488713228` after admission.
-  These values came from the first run, `2JD5DM`. Use internal fixtures
-  only in the disposable copy for these settings, membership removal and
-  read-only snapshots. Never apply them to a shared environment.
+- To reproduce the draw, create accounts in order Owner, Admin, Staff A,
+  Staff B, sibling Staff, then players A–G. The `publicCode` counter gives
+  Staff B code 4 and A–G codes 6–12, which determine their tiebreaks with
+  the event seed. Give Staff B access to both organizations and sibling
+  Staff access only to the second.
+- Use a free Standard event, capacity 16, three fixed Swiss rounds, cut to
+  four, best of three throughout. Hold pairings and leave deck collection
+  off. Set `tournaments.seed` to `773788024` during setup. Register A–G and
+  then Staff B (player I). Fix A at table 9. After admitting late guest H,
+  set H's `tournamentRegistrations.tiebreakRandom` to `488713228` because
+  the guest's participant ID changes between runs. Both values came from
+  `2JD5DM`. Use internal fixtures only in the disposable copy for these
+  settings, membership removal and read-only snapshots.
 
 ### Live access and tournament operations
 
@@ -184,40 +208,44 @@ for the two-window setup and refusal checks.
    Registrations during the hold. Before and after, all eight name,
    opponent and table rows matched in the PDFs. H had one 0–2 miss,
    zero points and no match. A and B saw pending pairings until release.
-2. The ordinary question was simulated without app input. After release, Staff A
-   opened **Check decklists** at table 9 in Pairings and granted five
-   minutes. Overview showed 2:34 AM EST against a 2:29 AM base deadline.
+2. Owner published the round and then started the 50-minute timer.
+   The ordinary question was simulated without app input. Staff A opened
+   **Check decklists** at table 9 in Pairings. Both seats showed that
+   the event was not collecting lists. Staff A used **Add time extension**
+   there to grant five minutes. Overview showed 2:34 AM EST against a
+   2:29 AM base deadline.
    A saw 54:57 and +5. B saw 49:56 a second later. All four scores were
-   missing and both conduct and access counts were zero. Staff A recorded
-   a warning for A at that table. The score stayed open. Scoring table 12
-   closed Staff B's drop confirmation for B. Replaying the old drop failed
-   and B stayed active.
-3. As Staff B, load A's warning in Registrations and open a second session
-   at table 9 through **Record warning or penalty** to the final DQ
-   confirmation. Retain the adjudication preview and player match locally.
-   Delete only Staff B's active membership in the event organization.
+   missing. Both `conductEntries` and `conductAccess` were empty. Staff A
+   recorded a warning for A at that table. The score stayed open. Scoring table 12
+   closed the drop confirmation that Staff B had open for player B.
+   Replaying the old drop failed and player B stayed active.
+3. Staff B left A's warning open in Registrations and used **Record
+   warning or penalty** at table 9 in another window to reach the final
+   DQ confirmation. The fixture saved the preview and player match locally.
+   A temporary internal mutation removed only Staff B's active membership
+   in the event organization.
    Both private views cleared live. Direct Registrations and Pairings
    links returned “Tournament not found” for Staff B and sibling Staff.
    Manager lookup and conduct session returned null for both accounts.
    Convex denied both history reads. Staff B's stale combined ruling and
    DQ, standalone DQ and warning writes all failed authorization.
-   The before and after snapshots
-   matched, including the one warning, read count, scores and statuses.
+   Snapshots before and after matched on warning count (one), read count,
+   scores and statuses.
    Admin could still read the warning. Staff B retained the sibling role
    and the same Player View match at table 12, a 2–1 win.
 4. Admin flagged table 1 empty. Correcting G's table 3 no-show loss to
    a 2–1 win left G dropped. Completion failed until Admin entered
-   E's recovered 2–0 win over C. Publish round 2 with
-   E–F, H–B, D–C and I–A at tables 1, 2, 3 and 9. Flag table 1 empty
-   without entering scores. Owner rewound from Pairings. Round 1 reopened
-   with identical match records and no posted standings. Reverse E–C,
-   complete again and redraw. All four match IDs changed, no flag carried
-   over and H played B. The double loss with both players kept active
-   blocked another rewind.
+   E's recovered 2–0 win over C. Admin published round 2 with
+   E–F, H–B, D–C and I–A at tables 1, 2, 3 and 9. Owner flagged table 1
+   empty without entering scores and rewound from Pairings. Round 1 reopened
+   with identical match records and no posted standings. Owner reversed
+   E–C, completed round 1 again and redrew. All four match IDs changed.
+   No flag carried over and H played B. The double loss with both players
+   kept active blocked another rewind.
 5. The held semifinal PDF matched the two seeded matches below. Owner
    disqualified C from Registrations. A advanced automatically. After
    completion both rewind and a final score edit failed. Activity retained
-   both flags, the rewind, both previous scores, the double no-show, DQ
+   both flags, the rewind, both previous scores, the double loss, DQ
    loss and final score. It summarized the warning without its private
    text. Admin found the original table 9 warning in conduct history.
 
@@ -240,8 +268,9 @@ no opponents. All draws were released.
 A separate Python calculation used exact fractions. It compared all 15
 current results with saved match and seat records and checked the original,
 reopened and corrected first round separately. Count H's miss only in H's
-own totals. Count D–E as two losses with no games. Apply the 33% floor to
-each percentage before averaging opponents. Rank by points, OMW%, GW%,
+own totals. Count D–E as two losses with no games. Floor each player's
+own game-win percentage at 0.33. Also floor each opponent's match-win and
+game-win percentages at 0.33 before averaging. Rank by points, OMW%, GW%,
 OGW% and descending saved tiebreak. Swiss order before DQ was I C A F D H G
 B E. Seeds 1–4 and 2–3 met in bracket seats 1 and 2. Rank by advancement,
 keeping the Swiss order below the cut and excluding C from all placements.
@@ -255,11 +284,15 @@ percentages.
 
 ### Related checks and limits
 
-- In `GY4RMC` (#113, #115), a held swap preserved pending Player View.
-  The first live table assertion timed out. A fresh view showed the
-  correct released table. A second round swap updated the
-  open player screen on release. A remote list correction replaced the
-  board, dismissed the extension draft and invalidated the old grant.
+- In `GY4RMC` (#113, #115), **the first live update remains unverified**.
+  With Player View open on pending pairings, Admin swapped held tables
+  2 and 1 and Owner released round 1. The check for “Table 1” timed out
+  after 4.5 seconds. The cause is unknown. A fresh view showed the right
+  table and opponent. A round 2 swap updated the open screen on release.
+  Repeat the first release without reloading and compare the live match
+  response with the rendered assignment if it stalls.
+  A remote list correction replaced the board, dismissed the extension
+  draft and invalidated the stale grant request.
   Only the two opponents received the fresh seven minutes. Player queries
   returned neither the staff check nor private boards.
 - In `18KVD1` (#108, #115), start, breaking a held match and a remote DQ
@@ -275,10 +308,13 @@ percentages.
   harness closed a DQ page before verifying persistence. The seat was
   still active. Repeating and waiting for the roster status confirmed the
   save. The temporary harness, database, notes and PDFs stay out of git.
-- Repeat on the release candidate with the 17-player Standard scenario,
-  current catalog, hosted authentication, identified mobile builds and
+- The [Milestone 2](../TODO.md#milestone-2--competitive-operations) and
+  [pilot](../TODO.md#before-the-pilot) follow-ups remain open. Repeat on
+  the release candidate with the 17-player Standard scenario, current
+  catalog, hosted authentication, identified mobile builds and
   [pilot equipment](pilot-device-checks.md). Human rulings, physical
-  printing, accessibility, venue conditions, provider delivery and restore
+  printing, accessibility, venue conditions, server-side rendering,
+  server route guards, provider delivery and restore
   remain unverified. Assign a scorekeeper to replace old sheets. Keep
   conduct data synthetic pending access and retention decisions.
 
