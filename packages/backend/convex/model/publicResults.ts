@@ -99,18 +99,6 @@ function cutIsHeld(opener: Doc<"tournamentRounds"> | null) {
   return opener !== null && !isPairingsVisibleToPlayers(opener);
 }
 
-// A release can trail the computed field by several rounds. Even the
-// newest completed round may have been promoted by a rewind after a name
-// change. Join only names from the bounded field for both preview and read.
-async function currentNames(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
-  return new Map(
-    (await participantRegistrations(ctx, tournamentId)).map((r) => [
-      r._id,
-      r.playerName,
-    ]),
-  );
-}
-
 export async function standingsReview(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
@@ -162,8 +150,6 @@ export async function standingsReview(
         ),
     );
   if (!changed) return null;
-  const names = await currentNames(ctx, tournament._id);
-  for (const row of rows) row.name = names.get(row.playerId) ?? null;
 
   // Row ids change on recompletion, even with identical scores and clock.
   // Bind the confirmation to this exact preview and prior approval.
@@ -172,7 +158,7 @@ export async function standingsReview(
       roundId,
       final,
       release?.revision,
-      tournament.progressionRevision,
+      tournament.standingsRewindRevision,
       nextPhaseOpener?._id,
       held,
       rows.map(({ id, name, values }) => [id, name, values]),
@@ -238,15 +224,27 @@ export async function releasedStandings(
   if (!latest) return null;
   const { round, nextPhaseOpener } = latest;
   if (tournament.reviewStandings) {
-    const names = await currentNames(ctx, tournament._id);
     const standings = await standingsInRankOrder(ctx, round._id);
+    // The newest completed round has the live name stamps, even if its
+    // scores are held. Never subscribe each player to the entire roster.
+    const names =
+      latest.latestCompletedId === round._id
+        ? null
+        : new Map(
+            (await standingsInRankOrder(ctx, latest.latestCompletedId)).map(
+              (row) => [row.playerId, row.playerName],
+            ),
+          );
     const rows = standings
-      .flatMap(({ playerId, released }) =>
+      .flatMap(({ playerId, playerName, released }) =>
         released && released.registrationStatus !== "disqualified"
           ? [
               {
                 playerId,
-                row: { ...released, name: names.get(playerId) ?? null },
+                row: {
+                  ...released,
+                  name: (names ? names.get(playerId) : playerName) ?? null,
+                },
               },
             ]
           : [],

@@ -920,6 +920,8 @@ export default defineSchema({
     // surfaces. Disabled by default so organizers can review pairings first.
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
+    // Revoke reviews of a promoted round without binding them to the clock.
+    standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
     // First ordinary table for future draws. Fixed requests are absolute.
     startingTable: v.optional(v.number()),
@@ -1492,8 +1494,9 @@ export default defineSchema({
   // entry or override — the adjudication record behind the denormalized
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
-  // _creationTime is the entry timestamp). Removing a match drains its
-  // revisions first, across scheduled batches for long histories.
+  // _creationTime is the entry timestamp). Tournament deletion drains revisions first.
+  // Large Swiss rewinds retire matches immediately and schedule removal
+  // of their automatic revisions and seats by immutable ID.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),
@@ -1537,6 +1540,10 @@ export default defineSchema({
     .index("by_tournamentMatchId_and_playerId", [
       "tournamentMatchId",
       "playerId",
+    ])
+    .index("by_playerId_and_tournamentRoundId", [
+      "playerId",
+      "tournamentRoundId",
     ])
     .index("by_playerId", ["playerId"]),
 
