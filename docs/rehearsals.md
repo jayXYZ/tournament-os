@@ -346,8 +346,10 @@ done
 - `--bracket-drops` sends the full field into elimination after two Swiss
   rounds without a cut. One self-drop per contested table finishes the
   opener. All results are automatic, so both the held second bracket
-  round and the reopened opener can be rewound. Check that drops survive, a rename reaches
-  the promoted standings and the new bracket seats only continuing players.
+  round and the reopened opener can be rewound. Check that drops survive,
+  a rename reaches the promoted standings and the new bracket seats only
+  continuing players. Add `--serial-drops` for a separate control with one
+  self-drop at a time. Record any concurrent failures separately.
 - `--manual-byes` follows `--late` with one change. Before admitting the
   guest, break each two-player table in held round three and assign
   both players byes. Run those edits serially because they update the same

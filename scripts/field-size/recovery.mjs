@@ -250,15 +250,20 @@ export async function recovery({
       await owner.mutation(rounds.publishPairings, { roundId: id });
       const clients = new Map(ids.map((id, i) => [id, entrants[i]]));
       const losers = rows.flatMap((r) => r.players.slice(1));
-      await burst("concessions", losers, async ({ playerId }) => {
-        const client = clients.get(playerId);
-        const review = await client.query(player.getMyCurrentMatch, event);
-        await client.mutation(player.dropSelf, {
-          ...event,
-          expectedDropToken: review.dropToken,
-        });
-        dropped.add(playerId);
-      });
+      await burst(
+        "concessions",
+        losers,
+        async ({ playerId }) => {
+          const client = clients.get(playerId);
+          const review = await client.query(player.getMyCurrentMatch, event);
+          await client.mutation(player.dropSelf, {
+            ...event,
+            expectedDropToken: review.dropToken,
+          });
+          dropped.add(playerId);
+        },
+        process.argv.includes("--serial-drops") ? 1 : undefined,
+      );
     } else await publishAndScore(id, rows);
     history.push(await seats(id));
     roundIds.push(id);

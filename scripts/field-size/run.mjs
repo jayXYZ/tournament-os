@@ -190,6 +190,10 @@ assert(
       !process.argv.some((a) => ["--browser", "--bracket-first"].includes(a))),
 );
 const probe = probes[0];
+if (process.argv.includes("--serial-drops"))
+  assert(
+    ["--automatic", "--automatic-third", "--bracket-drops"].includes(probe),
+  );
 if (process.argv.includes("--delay-cleanup")) assert(probe);
 
 async function rehearse(
@@ -587,6 +591,7 @@ const selected = process.argv
   .filter(
     (arg) =>
       arg !== "--serial-registration" &&
+      arg !== "--serial-drops" &&
       arg !== probe &&
       arg !== "--delay-cleanup" &&
       arg !== "--bracket-first" &&
