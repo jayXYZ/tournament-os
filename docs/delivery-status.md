@@ -21,6 +21,31 @@ and say what is unknown rather than treating it as a release check.
 
 ## Native layout, 2026-12-18
 
+### Compact scanner follow-up
+
+Tested the layout changes through `8da31a767152211124c457ff477a3466f31cc82e`
+in the same isolated clients. At the largest text setting, constrained the
+scanner content to 320 × 455 layout units before the keyboard opened.
+This simulated limited space on the two existing devices. On each, typed
+a synthetic code, scrolled the manual panel with the keyboard open and
+tapped Continue to reach Join. An initial iOS debug bundle listed only the
+scanner route and returned “Unmatched Route”. Rebuilding the fixture with
+a fresh Metro cache restored the full route list. Repeated from Home.
+
+With the normal viewport at that text size, both platforms showed the
+field, Continue and Scan instead together above the keyboard. The camera
+instructions can require scrolling. At compact widths, long words can
+break across lines and a swipe starting inside the Android field can
+move the cursor instead of the panel. Dragged from the panel's padding.
+Restored both devices to Large.
+
+The Android Close, Scan and tab symbols were cropped at maximum text.
+Checked the complete symbols after compensating for the text scaling
+inside Expo's icon box. Home limits its heading to 1.35× and two lines
+so “tournaments” fits. The native suite passed 106 tests, including a
+check that an open opponent decklist stays open when text size changes.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,411 tests.
+
 ### Pilot branch
 
 Rechecked the native changes through `79315d72f98fa6dadae80ae1816a41901e3a927e`
