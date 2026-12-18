@@ -257,6 +257,10 @@ tab. The second scenario did not run. The final spec publishes through
 the Settings confirmation dialog. The run at `09b29355` logged no rate
 limits. No rate limits or sessions were reset.
 
+At `d1c1c101`, the fixture explicitly closed each applicant's browser
+context after the scenario. The same command and environment again passed
+3/3 in 32.2s with no rate-limit errors.
+
 This development check covers the web UI. It does not verify a release
 deployment, native clients, automatic promotion or the separate paid flow.
 
