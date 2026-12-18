@@ -285,7 +285,7 @@ function FilterChip({
               {rotates || !active ? (
                 <IdleIcon
                   className={cn(
-                    'size-3.5 transition-transform duration-200 ease-out',
+                    'size-3.5 transition-transform duration-(--motion-panel) ease-out',
                     active && 'rotate-45',
                   )}
                 />
@@ -310,7 +310,7 @@ function FilterChip({
             type="button"
             aria-label={`Clear ${filter.label.toLowerCase()} filter`}
             onClick={onClear}
-            className="absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full outline-none transition-colors duration-200 hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            className="absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
         ) : null}
       </div>
