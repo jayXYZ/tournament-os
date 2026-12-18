@@ -212,3 +212,42 @@ This pass used no shared deployment, external delivery or real payments.
 It did not exercise the new import in a live browser or on a device. The
 earlier browser fixture covered different controls. Full verification,
 council review, claim and standings changes and F23 remain pending.
+
+## Pinned dependency preparation, 2026-12-18
+
+Tested code `5e7744a0c67d770997cbce86d35d918f12454266` starts from
+`a1c653c394e5c2dffe8c5404562cbbadd0f75510`, which already contained
+pilot readiness `67c47fb3025d67c3c857b62e0b312193c93a6046`. The two
+merge parents brought in invitations, waitlisting, Claim, registration
+fields, names, scale and standings at
+`17230503fb7b75f94848108f9949df201a1a32f0`, then deck reuse at
+`dba2f65dcf54b223391330b7a15246296e710cb1`. Both histories are intact.
+
+All commands used `VITEST_MAX_WORKERS=2`. The 510 focused tests passed.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly registrationFields waitlist invitations entrantImport cloneTournament guestEnrollment eventStaff deckChecks decklistLegality decklists standingsReview standingsNames`
+  passed 259 tests. Required answers survived CSV enrollment and Claim.
+  Sharing with an Owner left the exact two-column export unchanged. Losing
+  staff membership blocked downloads both before and after closing. Closure
+  blocked answer reads before cleanup and preserved a later Claim. Revoked
+  invitations failed, tickets advanced in order and open tickets prevented
+  closure. Copying across a daylight saving change kept the venue, local
+  time and admission rules and left tickets, invitations and answers behind.
+  Direct deck reuse and standings controls remained unavailable.
+- `pnpm --filter @paper-pairings/web test registration-controls entrant-import-dialog organizer-drop enrollment-dialogs tournament-public-page copy-tournament-dialog decklist-editor player-controller.test`
+  passed 207 tests. They covered private column mapping, discarding a
+  preview on close, clearing unsent answers on Claim, copy and settings
+  controls and participant routes.
+- `pnpm --filter @paper-pairings/native test player.test` passed 44 tests.
+  A closed roster offered Claim without an answer form. Waiting players
+  saw their ticket. Registration links stayed on the event screen.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type and
+lint checks and 2,470 tests across the workspace (174 shared, 1,168 backend,
+506 tournament core, 108 native and 514 web). The first run caught a
+shadowed variable in the CSV mapping. The full rerun passed after the fix.
+
+This pass used synthetic local fixtures, captured invitations, payment
+mocks and DOM rendering. It did not exercise browser downloads, a device,
+live delivery, real payments or deployment. Council review and a pull
+request remain pending the dependency merges and reviewer availability.
