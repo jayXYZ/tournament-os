@@ -1369,6 +1369,13 @@ No Clerk browser rehearsal, shared deployment, real invitations, payments
 or external delivery were involved. This checks connected clients. An
 offline tab can retain data it received until it reconnects.
 
+On 2026-12-18 at `cdd542fa`, 55 focused backend tests passed, including
+code expiry, assignment and code limits, revocation at zero balance,
+convention child access, empty tables and cleanup. The isolated two-client
+check passed again with the limits enabled. The released table stayed
+at 37 after the private request changed to 94. Both connected clients lost
+the board on revocation and the stale score was refused.
+
 ## F10 conduct, local integration checks (2026-12-13)
 
 Tested `feat/m2-conduct` with F9 at `94629af1`, including F8 and F11.
