@@ -3184,6 +3184,35 @@ All 2,048 ranks and the renamed entrant's historical and current names
 matched. The redraw stayed unchanged while four jobs removed 2,047
 bye matches, 2,047 seats and 2,047 revisions.
 
+**With standings review.** At `7805e429`, including F26 at `38b01a71`
+through #133, both 17-player controls and both 2,048-player runs
+passed without retries. Use the same port and binary and the
+[review commands](rehearsals.md#bracket-concessions-and-manual-swiss-byes),
+adding `--serial-drops` to the full bracket. The largest sampled
+instance used 200,172 KiB. All disposable instances were removed.
+
+| Operation                  |    ms | Queries | Unused of 4,096 | Documents read / written |   Bytes read / written |
+| -------------------------- | ----: | ------: | --------------: | -----------------------: | ---------------------: |
+| Bracket, approve R3        |   314 |   2,110 |           1,986 |            4,105 / 2,050 |  3,246,864 / 2,162,299 |
+| Bracket, rewind R4         |   593 |   2,119 |           1,977 |            8,215 / 2,055 |    4,570,829 / 412,040 |
+| Bracket, rewind R3         |   455 |   2,119 |           1,977 |           10,775 / 2,056 |    6,989,253 / 999,091 |
+| Bracket, complete R2 again |   879 |   2,117 |           1,979 |           11,282 / 4,101 |  7,013,354 / 1,526,342 |
+| Bracket, redraw R3         |   649 |      65 |           4,031 |            4,107 / 1,541 |    2,288,081 / 471,051 |
+| Swiss, admit guest         | 1,161 |   2,135 |           1,961 |           11,277 / 4,106 |  8,050,216 / 2,064,109 |
+| Swiss, rewind R3           | 1,275 |   2,120 |           1,976 |           19,474 / 4,104 | 10,825,860 / 1,993,667 |
+| Swiss, complete R2 again   | 1,261 |   2,117 |           1,979 |           11,280 / 4,100 |  8,051,964 / 1,524,817 |
+| Swiss, approve new R2      |   654 |   2,111 |           1,985 |            4,106 / 2,050 |  3,050,354 / 2,060,803 |
+| Swiss, redraw R3           |   921 |      66 |           4,030 |           10,251 / 3,076 |    6,403,933 / 918,812 |
+
+In the bracket event, staff approved rounds one and three but held
+round two. Both rewinds restored the first approval with its original
+statuses and current names. Staff saw all 1,024 drops. The old round-two
+preview failed after recompletion. In Swiss, readers kept 2,047 approved
+places through admission and returned to the first approval on rewind.
+Staff saw 2,048 places. Replaying the old approval failed. Fresh approval
+included the guest. Both redraws preceded cleanup, with the same pending
+counts and drain as in automatic publication.
+
 **Limits.** Both probes used free, open registration and impersonated
 loopback identities. Only the disposable scheduler delayed cleanup by
 30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
