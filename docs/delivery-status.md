@@ -3213,6 +3213,15 @@ Staff saw 2,048 places. Replaying the old approval failed. Fresh approval
 included the guest. Both redraws preceded cleanup, with the same pending
 counts and drain as in automatic publication.
 
+At `7805e429` the focused run passed 84 tests. At `d1a41d73` (evidence
+update only) the workspace check passed all 2,443 tests, including
+1,147 backend tests and the new field-size regressions.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 manualPairing.convex.spec.ts drops.convex.spec.ts lateEntry.convex.spec.ts standingsNames.convex.spec.ts standingsReview.convex.spec.ts publicResults.convex.spec.ts swiss.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
 **Limits.** Both probes used free, open registration and impersonated
 loopback identities. Only the disposable scheduler delayed cleanup by
 30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
