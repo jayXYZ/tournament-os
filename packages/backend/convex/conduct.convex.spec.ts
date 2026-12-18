@@ -287,7 +287,8 @@ test("revoked event staff keep their player match and unrelated Staff role only"
   const before = await myMatch();
   expect(before.kind).toBe("match");
   expect(await managed()).not.toBeNull();
-  await owner.mutation(conduct.record, { ...subject, facts });
+  const record = () => member.mutation(conduct.record, { ...subject, facts });
+  await record();
   const read = () =>
     member.mutation(conduct.history, { ...subject, paginationOpts });
   expect((await read()).page).toHaveLength(1);
@@ -305,9 +306,7 @@ test("revoked event staff keep their player match and unrelated Staff role only"
   expect(await managed()).toBeNull();
   expect(await member.query(conduct.session, subject)).toBeNull();
   await expect(read()).rejects.toThrow();
-  await expect(
-    member.mutation(conduct.record, { ...subject, facts }),
-  ).rejects.toThrow();
+  await expect(record()).rejects.toThrow();
   expect(await myMatch()).toEqual(before);
 });
 

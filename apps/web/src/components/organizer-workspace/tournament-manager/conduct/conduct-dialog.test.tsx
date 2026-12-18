@@ -215,11 +215,15 @@ async function reviewForfeit() {
 
 test('revocation clears a private ruling and pending penalty confirmation', async () => {
   await reviewForfeit()
+  expect(document.body.textContent).toContain('Record forfeit')
+  const ruling = document.querySelector<HTMLTextAreaElement>(
+    'textarea[name="ruling"]',
+  )
+  expect(ruling?.value).toBe(facts.ruling)
   mocks.session.mockReturnValue(null)
   await render('record', true)
   expect(document.body.textContent).toContain('This history is unavailable.')
   expect(document.body.textContent).not.toContain('Record forfeit')
-  expect(document.body.textContent).not.toContain('Private fixture')
   expect(document.querySelector('textarea')).toBeNull()
   expect(mocks.mutate).not.toHaveBeenCalled()
 })
