@@ -371,7 +371,7 @@ test("DQ survives return to registration and its occupied seat cannot be reused"
       registrationId,
       expectedDropToken: "invalid",
     }),
-  ).rejects.toThrow();
+  ).rejects.toThrow("cannot be dropped");
   await expect(
     staff.mutation(registrations.rejectRegistration, { registrationId }),
   ).rejects.toThrow();

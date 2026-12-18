@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { RegistrationsView } from './registrations-view'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
@@ -30,6 +31,7 @@ vi.mock('convex/react', () => ({
   },
   usePaginatedQuery: roster,
 }))
+vi.mock('@tanstack/react-router', () => ({ Link: 'a' }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const seat = {
@@ -195,5 +197,46 @@ test('waits for refundable orders and dismisses a changed refund on the same sea
   expect(drop).toHaveBeenCalledExactlyOnceWith({
     registrationId: seat._id,
     expectedDropToken: 'another-order',
+  })
+})
+
+test('the unnamed-entry shortcut drops a stale removal review and requires fresh consent', async () => {
+  const registrationId = seat._id as Id<'tournamentRegistrations'>
+  const label = 'guest@example.test'
+  const renderCard = (dropToken: string | null) =>
+    act(() =>
+      root.render(
+        <AwaitingPlayerDetailsCard
+          publicCode="event"
+          entrants={[{ registrationId, label, dropToken }]}
+        />,
+      ),
+    )
+  const remove = () =>
+    host.querySelector<HTMLButtonElement>(
+      `button[aria-label="Remove ${label}"]`,
+    )!
+  await renderCard('original')
+  await act(() => remove().click())
+  expect(dialog()?.textContent).toContain(`Remove ${label}?`)
+  await renderCard('replacement')
+  expect(dialog()).toBeNull()
+  await renderCard('original')
+  expect(dialog()).toBeNull()
+  await act(() => remove().click())
+  await renderCard(null)
+  expect(dialog()).toBeNull()
+  expect(remove().disabled).toBe(true)
+  expect(drop).not.toHaveBeenCalled()
+  await renderCard('current')
+  await act(() => remove().click())
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId,
+    expectedDropToken: 'no-refunds',
   })
 })

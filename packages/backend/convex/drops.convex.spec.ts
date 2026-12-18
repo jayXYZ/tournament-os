@@ -411,6 +411,11 @@ test("a drop concedes the unpublished pairing, and the view warns first", async 
 test("an eliminated player cannot self-drop, but the organizer can drop them", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
+  const organizer = t.withIdentity(organizerIdentity);
+  const beforeElimination = await reviewOrganizerDrop(
+    organizer,
+    registrationIds[0],
+  );
   // Stamp the elimination directly; producing one through a cut or bracket
   // loss is covered in tournaments.convex.spec.ts, and this test is about
   // who may drop the player afterwards.
@@ -437,7 +442,12 @@ test("an eliminated player cannot self-drop, but the organizer can drop them", a
   // The organizer can still record the departure, and the elimination stamp
   // survives the drop, so reinstating returns the player to eliminated —
   // never to active play.
-  const organizer = t.withIdentity(organizerIdentity);
+  await expect(
+    organizer.mutation(
+      api.tournaments.registrations.dropRegistration,
+      beforeElimination,
+    ),
+  ).rejects.toThrow("changed");
   await organizerDrop(organizer, registrationIds[0]);
   expect(
     await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
@@ -653,18 +663,35 @@ test("a held pairing replacement invalidates a review even with the same warning
 
 test("a report invalidates a concession warning and the same review cannot drop twice", async () => {
   const t = createConvexTest();
-  const { tournamentId } = await seedStartedTournament(t, 4);
+  const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
   const me = t.withIdentity(playerIdentity(1));
   const read = () =>
     me.query(api.tournaments.player.getMyCurrentMatch, { tournamentId });
   const view = await read();
   if (view.kind !== "match") throw new Error("Expected a match");
+  const staff = t.withIdentity(organizerIdentity);
+  const opponent = await opponentNumber(
+    t,
+    view.match._id,
+    registrationIds[0],
+    registrationIds,
+  );
+  const beforeReport = await reviewOrganizerDrop(
+    staff,
+    registrationIds[opponent - 1],
+  );
   await me.mutation(api.tournaments.player.reportMyMatchResult, {
     matchId: view.match._id,
     myGameWins: 2,
     opponentGameWins: 1,
     gameDraws: 1,
   });
+  await expect(
+    staff.mutation(
+      api.tournaments.registrations.dropRegistration,
+      beforeReport,
+    ),
+  ).rejects.toThrow("changed");
   await expect(
     me.mutation(api.tournaments.player.dropSelf, {
       tournamentId,
