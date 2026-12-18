@@ -19,6 +19,36 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 after the second review and F23 integration, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, 142 focused backend tests passed
+at `c2ae1b7e2ac735f627e2d9998080f5a78da1ee58`. The tests cover re-entry
+after Claim, converting a live offer to a badge-covered seat while offers
+fill capacity, and refusing a replayed restoration after payment expiry.
+
+Merge `a09c156779a6c04deb769342734b2f7a8b880a2b` added F23 at
+`16c3cd44c58c69623ab8c60d88a7df277190ce70`, including F26 and F2.
+Native join keeps event details, normalized answers, Claim and admission
+revisions. Organizer reviews check both the admission revision and the
+version of a replacement filing. A checkout retry with the current
+revision reuses the order, ignores resubmitted answers and leaves revoked
+sharing off. A stale revision still fails. Focused checks passed 209
+backend, 366 core, 6 native and 179 web tests. A syntax check and an
+offline mock exercised the standings recovery rename callback, retained
+ranks and scores, and viewer markers for late entry, disqualification
+and automatic third place.
+
+The first full check stopped at an unused test fixture in backend lint.
+At `84cdd991ae4d6755b8444deec49f3c98ede8df8c`, the test also checks
+that stale checkout leaves acceptance intact and answers erased. All 23
+waitlist tests passed. `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+formatting, type and lint checks and all 2,533 tests (174 shared, 1,210
+backend, 506 core, 108 native and 535 web). Timeouts were unchanged.
+
+These checks used local synthetic fixtures, capture and mocked gateways.
+No deployment, external mail, live payment, authenticated browser, physical
+device or full field-size rehearsal was exercised.
+
 ## F19 admission fixes after first review, 2026-12-18
 
 On `feat/pilot-invitations-waitlist`, the full check passed 2,494 tests
