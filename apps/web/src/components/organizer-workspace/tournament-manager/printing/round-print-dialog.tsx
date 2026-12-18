@@ -237,7 +237,7 @@ function Preview({ args, live }: { args: Request; live: RoundPrint | null }) {
                       name="format"
                       checked={choice === format}
                       onChange={() => setFormat(choice)}
-                      className="accent-primary"
+                      className="accent-primary focus-visible:focus-ring-outset focus-visible:[--ring:var(--iris-11)]"
                     />
                     {choice}
                   </label>
