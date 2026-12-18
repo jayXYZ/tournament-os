@@ -71,6 +71,49 @@ generated draw with its original field and history. See the [local checks and li
    standings**. Check the champion where applicable and compare a player's
    profile record with the final table.
 
+## Standings CSV
+
+Organization owners, admins and staff can export from the web workspace.
+A visiting scorekeeper needs an organizer to prepare the file.
+
+1. [Import synthetic entrants](entrant-import.md), complete Swiss and
+   release standings if review is enabled. Approve any round you need
+   to export before the next round completes. In **Standings → Export CSV**,
+   check **Through round N** or choose the completed Swiss phase.
+   Confirm the event, phase, tournament-wide round and player count.
+2. Choose **Download CSV**. Keep this copy for Swiss prizes. Compare
+   ranks and player numbers with **Print** before further changes.
+   Search, sorting and pagination do not limit either output. When
+   changes are held, print reflects staff results and the CSV keeps
+   the last release for that round. Only the latest completed round can
+   be approved again. An older approved file can still list someone
+   disqualified later. Check current rulings before awarding prizes.
+   Automatic exports and printouts reflect later disqualifications.
+3. Complete the event and release final standings. Download **Final
+   standings** separately. Check the winner and all ranked entrants,
+   including drops and those who missed the cut. Use the supplied rank
+   for prizes. Rounded percentages cannot reproduce every tiebreak.
+4. After a rewind or a changed release, discard obsolete files and
+   review the new selection. Use **Retry preview** after a failed check.
+   Reopen **Export CSV** to refresh the available choices. Cancellation
+   preserves prior releases and disables final export.
+
+Import as UTF-8 in your spreadsheet application to preserve names.
+Treat the downloaded names as participant data. Keep the prize sheet
+with authorized staff. The [column reference](plans/features/F2-standings-csv.md#snapshot-and-columns)
+describes name redaction, number formats and formula protection.
+
+For a local rehearsal with Python 3 and Playwright Chromium and WebKit
+installed, run the following from the repository root.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web exec node e2e-layout/standings-csv.mjs
+```
+
+The script replays synthetic Convex test results in the web route,
+parses the browser downloads and compares their bytes with files built
+independently from the print query. It removes its temporary files.
+
 ## Milestone 2 rehearsal
 
 Use one merged build, a free best-of-three Swiss event with a cut, Owner,

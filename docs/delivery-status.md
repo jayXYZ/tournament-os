@@ -249,6 +249,52 @@ with `dev/pilot-readiness` through `143c4409`. See the
   mapping, errors, duplicate handling and confirmation remain unverified,
   as do future F2 and roster export surfaces. No council round or PR.
 
+## F2 local standings CSV, 2026-12-18
+
+On `feat/pilot-standings-csv`, implementation
+`2f2057afdc1ce4b9f04c00c15dd20c55ce4ced48` includes the pinned F26
+commit `fcf8fc2c64592ec2b4d2a08b04b1c94abd649e64` via a local merge.
+`VITEST_MAX_WORKERS=2 pnpm check` passed with 2,447 tests. The two new
+API declaration lines matched the installed Convex generator template
+offline. No deployment was configured for full code generation.
+
+- In-memory Convex tests imported 17 synthetic guests through F18,
+  checked the approved Swiss standings during a held Top 8 and compared
+  final places with the separate print query. The semifinal winner who
+  stayed won the walkover and ranked first. The dropped finalist ranked
+  second. All 17 appeared once and places 9–17 kept Swiss order.
+- Further checks covered the exact tiebreak regression, withheld revisions
+  after a late entry and disqualification, cancellation, cross-event and
+  revoked access, and identical recompletion after rewind in both modes.
+- The [download rehearsal](rehearsals.md#standings-csv) replayed synthetic
+  query responses on the web route in isolated Chromium and WebKit.
+  In each browser, the 31-player round from page two and both 17-player
+  downloads with no search matches parsed successfully. All six files
+  matched the expected UTF-8 bytes built from print rows using Python's
+  CSV writer. The checks covered redaction, duplicate names, Unicode,
+  embedded quotes and newlines, and formula-like names.
+
+At `76b37dd0`, after merging the roadmap update from
+`dev/pilot-readiness`, all six browser downloads passed again.
+A disposable local Convex backend (`2026-12-17-eff3605`) generated the
+same API declarations after excluding the cron module omitted by the
+local harness. With staff review enabled, a separate F18 import of 17
+synthetic guests ran through Swiss and Top 8. The backend withheld
+unapproved standings. Exports for rounds 1–3, the Swiss and bracket
+phase exports and the final followed print order. The Swiss snapshot
+remained unchanged after the final.
+
+At `5709b332`, including the integration branch through #133, 13 backend
+CSV tests, 25 focused web tests and all six browser downloads passed.
+These checks included Swiss export with an open quarterfinal selected,
+historical disqualifications in both release modes and independent
+placement checks for all eight bracket players.
+
+These checks used local fixtures only. No shared deployment, participant
+files, spreadsheet application or physical printout was tested. Repeat
+the full check and browser rehearsal after F26 lands on the integration
+branch, before merging F2.
+
 ## Guest Claim and private join checks, 2026-12-17
 
 On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
