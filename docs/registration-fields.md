@@ -49,11 +49,14 @@ or deletion. An empty optional filing stays empty. If the form changes to
 Check the details after Claim and contact the organizer privately if they
 are wrong.
 
-The existing [Guest Claim policy](adr/0002-participant-identity-and-guest-claim.md)
-accepts a missing email verification flag and rejects an explicit false.
-A mistyped address can therefore hand the seat and answers to the wrong
-account. Verify the address before enrollment. An account that later takes
-the old address cannot use it to access a previously claimed filing.
+The [Guest Claim policy](adr/0002-participant-identity-and-guest-claim.md)
+assumes the identity provider verifies email addresses. The
+[Claim implementation](../packages/backend/convex/model/users.ts)
+accepts an absent verification flag and rejects an explicit false.
+Confirm the provider enforces verification before using real data. A
+mistyped address can hand the seat and answers to the wrong account.
+Check the address before enrollment. An account that later acquires the
+old address cannot use it to access a previously claimed filing.
 
 ## Sharing and deletion
 

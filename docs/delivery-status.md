@@ -19,6 +19,37 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 and pinned Guest Claim integration, 2026-12-18
+
+**Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
+at `5ceacb0f87c205fb9a43945a56d983ac2f14aaf4`. The base was
+`dev/pilot-readiness` at `67c47fb3`. Merge `150deabc` preserved the
+history of the pinned `fix/pilot-claim-and-join` dependency at
+`6f87334ad03edb5e648f0667e0f35e698ecb8097`.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,376 tests (174 shared, 1,110 backend, 504 core,
+  103 native and 485 web).
+- Focused tests with `VITEST_MAX_WORKERS=2` passed 205 backend, 393 core,
+  179 web and six native cases.
+- A stale Claim could neither create nor restore a seat. Free re-entry
+  required fresh answers. Claim and repeated sign-ins preserved the existing
+  filing, including empty optional CSV filings. Guest answers remained
+  private until a separate player decision. Revocation and deletion
+  survived retries. A later holder of the old email could neither read
+  answers nor grant access.
+- Mocked checkout claimed a private paid CSV seat both directly and after
+  a separate sign-in. Retries preserved the seat and import digest with zero
+  orders, gateway sessions or refunds. A visiting scorekeeper could neither
+  enter without independent admission nor read the shared filing. CSV
+  replay still skipped duplicates after an account email change.
+- DOM tests exercised the #112 invite link and Claim on the web and the
+  native join form. Both clients discarded unsent answers when a Claim
+  replaced the form. Test identities and data were synthetic. No browser
+  session, device run, provider call, delivery or deployment. Email trust
+  depends on the [existing Claim rules](registration-fields.md#claim-an-existing-seat).
+  Later dependency combinations and future exports remain untested.
+
 ## F23 registration fields with F18 imports, 2026-12-18
 
 **Branch only. Council pending.** Tested `feat/pilot-registration-fields`
