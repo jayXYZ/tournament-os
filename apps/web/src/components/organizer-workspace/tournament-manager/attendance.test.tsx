@@ -9,6 +9,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 const loadMore = vi.hoisted(() => vi.fn())
@@ -46,7 +47,7 @@ async function mount(element: React.ReactElement) {
   await act(() => root.render(element))
 }
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   document.body.innerHTML = ''
   document.documentElement.classList.remove('dark')
   mutate.mockClear()

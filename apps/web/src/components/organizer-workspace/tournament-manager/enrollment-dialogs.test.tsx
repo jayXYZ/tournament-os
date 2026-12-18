@@ -17,6 +17,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // The two enrollments and the naming follow-up each ask for exactly one
 // thing and send exactly that: "Enroll player" an email, "Add guest" a name,
@@ -80,7 +81,7 @@ function mount(element: React.ReactElement) {
 }
 
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   document.body.innerHTML = ''
   mutations.calls.length = 0
