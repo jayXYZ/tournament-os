@@ -242,6 +242,13 @@ tournaments. A Participant is linked to at most one user account; one without
 an account is a Guest.
 _Avoid_: player identity, competitor record
 
+**Organizer favorite**:
+A private star an organizer gives a Participant within one organization.
+It follows that Participant across tournaments there. A Claim that moves
+the entry to a different Participant leaves the star behind. The star
+only filters the organizer's view and has no competitive effect. See
+[organizer favorites](docs/organizer-favorites.md).
+
 **Guest**:
 A Participant with no linked user account. A Guest added by name carries
 that display name and nothing else; a Guest enrolled by email carries the
