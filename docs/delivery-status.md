@@ -133,6 +133,27 @@ call, provider delivery or restore. Continue manual Swiss pairing review
 until the separate rematch gate passes. Keep conduct data synthetic pending
 the access and retention decision.
 
+## Organizer drop confirmation, 2026-12-17
+
+On `fix/pilot-drop-confirmation` at `5a2f7f91`, `pnpm check` passed
+(2,170 tests across five workspaces). At the base revision `b82654af`,
+a simulated roster update made the entrant ineligible while the confirmation
+still showed an active **Drop player** button.
+
+- Web tests with simulated subscriptions verified dismissal on eligibility,
+  identity, refund, lifecycle and pairing changes. Returning to the earlier
+  state did not reopen the dialog. An unchanged review submitted once.
+  A private ruling draft and fixed table request survived a pairing change.
+- In-memory Convex tests rejected a different registration, a claimed guest,
+  a newly named entry, a payment dispute, start, rewind and new or replaced
+  held pairings. The payment gateway was mocked. Fresh reviews still allowed
+  cancellations, refunds and immediate concessions.
+- The organizer mutation now requires `expectedDropToken`. Release the web
+  app and backend together. No schema reset is needed. No shared deployment,
+  real payment or external delivery was exercised. The
+  [two-session device check](pilot-device-checks.md#organizer-confirmation-and-venue-time)
+  remains open.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
@@ -1434,24 +1455,3 @@ within the event. Refusals identify players by searchable roster tags.
 Dismissing an error kept the restoration reminder. The clear-only dialog
 and erasure after completion were covered. Hardware and live multi-client
 checks remain open.
-
-## Organizer drop confirmation, 2026-12-17
-
-On `fix/pilot-drop-confirmation` at `5a2f7f91`, `pnpm check` passed
-(2,170 tests across five workspaces). At the base revision `b82654af`,
-a simulated roster update made the entrant ineligible while the confirmation
-still showed an active **Drop player** button.
-
-- Web tests with simulated subscriptions verified dismissal on eligibility,
-  identity, refund, lifecycle and pairing changes. Returning to the earlier
-  state did not reopen the dialog. An unchanged review submitted once.
-  A private ruling draft and fixed table request survived a pairing change.
-- In-memory Convex tests rejected a different registration, a claimed guest,
-  a newly named entry, a payment dispute, start, rewind and new or replaced
-  held pairings. The payment gateway was mocked. Fresh reviews still allowed
-  cancellations, refunds and immediate concessions.
-- The organizer mutation now requires `expectedDropToken`. Release the web
-  app and backend together. No schema reset is needed. No shared deployment,
-  real payment or external delivery was exercised. The
-  [two-session device check](pilot-device-checks.md#organizer-confirmation-and-venue-time)
-  remains open.
