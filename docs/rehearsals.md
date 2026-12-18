@@ -203,5 +203,40 @@ with earlier [facts](outbox.md) lack the new version counter.
   technology, the complete app and real devices before relying on this
   workflow at an event.
 
+### Swiss recovery under roster changes
+
+Use one recovery flag per run. These probes stop before the cut and skip
+browser checks. Run sizes and probes sequentially on the same loopback
+setup as above. Keep the eight-client waves and the four-second pauses
+for the large field.
+
+```sh
+for probe in --dq --late --automatic; do
+  pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics
+  pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --paced --delay-cleanup
+done
+```
+
+- `--dq` disqualifies the round-two leader during held round three.
+  `--late` starts one seat short with four Swiss rounds planned. Staff
+  preview and admit a guest while round three is held. Check that the
+  guest misses three rounds before rewind, keeps two losses afterward
+  and plays in the replacement. Both probes reopen and complete round
+  two again, then regenerate round three.
+- `--automatic` has one entrant per table drop with a reviewed self-drop
+  token. Concessions and any bye complete round one. Rewind held round
+  two and then round one without recompleting. Registration must reopen
+  with the drops intact and empty histories.
+- The oracle uses the disposable registration tiebreaks, opponents,
+  byes and known 2–0 results through at most two rounds. It checks every
+  staff and public rank. Metrics also cover adjudication and admission.
+- Swiss rewinds above 1,024 confirmed players remove the round and
+  matches immediately. Each scheduled mutation deletes up to 512 old
+  seats and up to 512 automatic revisions. `--delay-cleanup` changes
+  only the disposable schedule from zero to 30 seconds. It checks that
+  the old seats and revisions still exist after regeneration or the
+  second rewind, verifies their removal and rechecks replacement seats.
+  Omit the flag to exercise normal scheduling.
+
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
