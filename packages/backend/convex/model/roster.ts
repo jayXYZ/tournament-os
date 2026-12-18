@@ -1396,6 +1396,18 @@ export async function seatEnrolledEntry(
   return registrationId;
 }
 
+// A replay marker, never a source of identity or permission to claim.
+export async function enrollmentEmailKey(
+  tournamentId: Id<"tournaments">,
+  email: string,
+) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([tournamentId, normalizeEmail(email)]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
 // Only cancelled standalone rows can offer this review. Never return the
 // contact address or distinguish an account from an email-enrolled guest.
 export async function canReenrollByEmail(
@@ -1467,20 +1479,38 @@ export async function enrollPlayerByEmail(
   const target = await resolveEnrollmentEmail(ctx, tournament, email);
   // An old first-enrollment form must never restore a later withdrawal.
   // The reviewed row must also still belong to this address.
-  if (
-    tournament.format === "registration only" &&
-    target.existing?.admissionRevision !== expectedRevision
-  )
-    throw userError(
-      "Registration changed. To re-enroll, open the cancelled entry and review it again.",
-    );
+  let emailKey: string | undefined;
+  if (tournament.format === "registration only") {
+    if (target.existing?.admissionRevision !== expectedRevision)
+      throw userError(
+        target.existing && expectedRevision === undefined
+          ? "This email has a cancelled entry. Open it and choose Re-enroll by email."
+          : "Registration changed. Review the cancelled entry and confirm the player's current email.",
+      );
+    // After Claim the Guest may be gone. An address change must not turn
+    // the old form into a fresh enrollment for a different mailbox holder.
+    const key = await enrollmentEmailKey(tournament._id, email);
+    const prior = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex("by_tournamentId_and_csvEmailKey", (q) =>
+        q.eq("tournamentId", tournament._id).eq("csvEmailKey", key),
+      )
+      .first();
+    if (prior && prior._id !== target.existing?._id)
+      throw userError(
+        "This email was previously used on this roster. Review the existing registration or ask the player to register directly.",
+      );
+    // A reviewed re-entry using the current address must not overwrite
+    // the original form's replay marker. Re-entries carry their own revision.
+    if (!target.existing?.csvEmailKey) emailKey = key;
+  }
   const participant =
     target.participant ??
     (await requireParticipant(
       ctx,
       await createGuestParticipant(ctx, { contactEmail: email }),
     ));
-  return await seatEnrolledEntry(ctx, {
+  const registrationId = await seatEnrolledEntry(ctx, {
     tournament,
     actor,
     answers,
@@ -1491,6 +1521,8 @@ export async function enrollPlayerByEmail(
     tiebreakKey: String(participant._id),
     by: "email",
   });
+  if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+  return registrationId;
 }
 
 export function requireEnrollmentEmail(rawEmail: string) {

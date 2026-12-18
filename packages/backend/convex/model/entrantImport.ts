@@ -23,6 +23,7 @@ import {
   addGuest,
   continueAsGuest,
   enrollPlayerByEmail,
+  enrollmentEmailKey,
   EnrollmentConflict,
   requireEnrollmentName,
   resolveEnrollmentEmail,
@@ -178,16 +179,20 @@ export async function reviewImport(
           ? await resolveEnrollmentEmail(ctx, tournament, email)
           : { existing: null });
       const emailKey = email
-        ? await digest([tournament._id, email])
+        ? await enrollmentEmailKey(tournament._id, email)
         : undefined;
       const prior = emailKey ? priorEmails.get(emailKey) : undefined;
       if (prior && prior._id !== existing?._id)
         throw new EnrollmentConflict(
-          "Previously imported email. Review the existing registration.",
+          tournament.format === "registration only"
+            ? "Previously enrolled email. Review the existing registration."
+            : "Previously imported email. Review the existing registration.",
         );
       if (existing?.csvEmailKey && existing.csvEmailKey !== emailKey)
         throw userError(
-          "This registration was imported under another email. Review it individually.",
+          tournament.format === "registration only"
+            ? "This registration used another email. Review it individually."
+            : "This registration was imported under another email. Review it individually.",
         );
       if (names.get(key)?.some((entry) => entry._id !== existing?._id))
         throw new EnrollmentConflict(
@@ -303,7 +308,8 @@ export async function confirmImport(
             displayName: name,
             answers,
           });
-    if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+    if (emailKey && tournament.format !== "registration only")
+      await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
     if (!late && name && email) {
       const registration = await requireRegistration(ctx, registrationId);
       if (!registration.playerName)

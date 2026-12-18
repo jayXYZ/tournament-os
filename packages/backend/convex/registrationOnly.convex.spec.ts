@@ -248,7 +248,7 @@ test("staff re-enrollment reviews each withdrawal before reusing the seat and fi
   const first = await withdraw();
   await expect(
     owner.mutation(registrations.enrollPlayer, original),
-  ).rejects.toThrow("changed");
+  ).rejects.toThrow("Re-enroll by email");
   const answers = { publisherId: "SYN-NEW", eligible: true };
   const reviewed = { ...original, answers, expectedRevision: first };
   await expect(
@@ -319,6 +319,100 @@ test("staff re-enrollment reviews each withdrawal before reusing the seat and fi
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();
   await expectNoCompetitionOrPayments(t);
+});
+
+test("an old staff enrollment cannot recreate erased answers after Claim and an email change", async () => {
+  const { t, owner, event } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationFields: { expected: null, next: requiredFields },
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const original = {
+    ...event,
+    email: identity.email,
+    answers: { publisherId: "SYN-ERASED", eligible: true },
+  };
+  const registrationId = await owner.mutation(
+    registrations.enrollPlayer,
+    original,
+  );
+  const claim = { ...event, claimOnly: true };
+  expect(await player.mutation(registrations.registerSelf, claim)).toBe(
+    registrationId,
+  );
+  await player.mutation(registrations.cancelMyRegistration, {
+    ...event,
+    expectedRevision: (await player.query(
+      registrations.getMyRegistration,
+      event,
+    ))!.admissionRevision,
+  });
+  const email = "current@example.test";
+  const moved = t.withIdentity({ ...identity, email });
+  await moved.mutation(api.users.upsertMe, {});
+  await expect(
+    owner.mutation(registrations.enrollPlayer, original),
+  ).rejects.toThrow("previously");
+  const next = t.withIdentity({
+    ...playerIdentity(2),
+    email: identity.email,
+    emailVerified: true,
+  });
+  await next.mutation(api.users.upsertMe, {});
+  await expect(
+    owner.mutation(registrations.enrollPlayer, {
+      ...original,
+      email: identity.email.toUpperCase(),
+    }),
+  ).rejects.toThrow("previously");
+  await expect(
+    next.mutation(registrations.registerSelf, claim),
+  ).rejects.toThrow("no longer available");
+  const preview = await owner.query(api.tournaments.entrantImport.preview, {
+    ...event,
+    csv: `name,email,eligibility,publisher_id\n,${identity.email},yes,SYN-ERASED`,
+  });
+  expect(preview.rows[0].status).toBe("duplicate");
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
+  const { page } = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts,
+  });
+  expect(page).toHaveLength(1);
+  expect(page[0].registration).not.toHaveProperty("csvEmailKey");
+  const answers = { publisherId: "SYN-FRESH", eligible: true };
+  expect(
+    await owner.mutation(registrations.enrollPlayer, {
+      ...event,
+      email,
+      answers,
+      expectedRevision: page[0].registration.admissionRevision,
+    }),
+  ).toBe(registrationId);
+  expect(
+    await moved.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toMatchObject({
+    answers,
+    shared: false,
+  });
+  expect(
+    await next.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toBeNull();
+  await expect(
+    owner.mutation(registrations.enrollPlayer, original),
+  ).rejects.toThrow("previously");
 });
 
 test("an unseen guest rejection still bars self-registration", async () => {

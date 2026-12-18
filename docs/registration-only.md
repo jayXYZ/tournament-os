@@ -40,6 +40,17 @@ member of the active organization can run it on the web.
    use **Delete this event**. Drafts cannot be cancelled. Resolve open events
    and drafts before [archiving](organization-archive.md).
 
+If a player changes their email after Claim, confirm their current address
+before using **Re-enroll by email**. If an address is ambiguous or points
+to another registration, ask the player to register directly with fresh
+details. Do not reuse an earlier form or CSV. A later holder of the old
+address can register on their own under the normal admission rules.
+
+The roster keeps an event-specific digest of the first staff enrollment
+address on the registration, including enrollment through CSV. It blocks
+reuse of the original form after an address change. The digest is
+pseudonymous data, stays out of downloads and never grants Claim.
+
 ## Invitations, waiting and private answers
 
 For **Invite only**, follow the [personal invitation guide](invitation-email.md).

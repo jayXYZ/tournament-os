@@ -1216,8 +1216,8 @@ export default defineSchema({
     // can also exempt an already linked player, so fee treatment alone
     // cannot establish this. Cleared when the seat is released.
     claimedGuestSeat: v.optional(v.literal(true)),
-    // Event-scoped digest for CSV replay after a claim and address change.
-    // Never used to associate a player with an account.
+    // Event-scoped digest for CSV and standalone staff enrollment replay
+    // after Claim and an address change. Never used to establish ownership.
     csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
@@ -1232,6 +1232,7 @@ export default defineSchema({
     // startDate column exists so a reschedule's sync batches can range-read
     // only rows whose denormalized copy is stale (see
     // syncRegistrationStartDatesBatch).
+    .index("by_tournamentId_and_csvEmailKey", ["tournamentId", "csvEmailKey"])
     .index("by_tournamentId_and_waitlistTicket", [
       "tournamentId",
       "waitlistTicket",
