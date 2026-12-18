@@ -9,6 +9,8 @@ import { Route as Convention } from '@/routes/conventions.$conventionId.payment'
 
 const queries = vi.hoisted(() => ({
   order: vi.fn(),
+  format: vi.fn(),
+  redirect: vi.fn(),
   entry: vi.fn(),
 }))
 
@@ -17,6 +19,10 @@ vi.mock('@tanstack/react-router', () => ({
     options,
     useParams: () => ({ tournamentId: 'TOUR01', conventionId: 'CONV01' }),
   }),
+  Navigate: (props: unknown) => {
+    queries.redirect(props)
+    return null
+  },
   Link: ({
     to,
     params,
@@ -44,7 +50,7 @@ vi.mock('@paper-pairings/core', () => ({
 vi.mock('convex/react', () => ({
   useQuery: (_query: unknown, { publicCode }: { publicCode: string }) =>
     publicCode === 'TOUR01'
-      ? { tournament: { _id: 'tournament' } }
+      ? { tournament: { _id: 'tournament', format: queries.format() } }
       : { convention: { _id: 'convention' } },
 }))
 vi.mock('@/hooks/use-my-order', () => ({
@@ -120,4 +126,19 @@ describe.each([
     expect(pending.textContent).toContain('Confirming your payment')
     expect(pending.textContent).not.toMatch(/refund|registered/i)
   })
+})
+
+test('a standalone payment return goes back to the event without querying an order or a seat', () => {
+  queries.format.mockReturnValueOnce('registration only')
+  queries.order.mockClear()
+  queries.entry.mockClear()
+  const Page = Tournament.options.component!
+  expect(renderToStaticMarkup(<Page />)).toBe('')
+  expect(queries.redirect).toHaveBeenCalledExactlyOnceWith({
+    to: '/tournaments/$tournamentId',
+    params: { tournamentId: 'TOUR01' },
+    replace: true,
+  })
+  expect(queries.order).not.toHaveBeenCalled()
+  expect(queries.entry).not.toHaveBeenCalled()
 })
