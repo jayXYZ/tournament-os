@@ -35,6 +35,7 @@ export function ConfirmActionDialog({
   description,
   cancelLabel = 'Cancel',
   actionLabel,
+  actionDisabled = false,
   destructive = false,
   confirmationText,
   onConfirm,
@@ -48,6 +49,7 @@ export function ConfirmActionDialog({
   description: React.ReactNode
   cancelLabel?: string
   actionLabel: React.ReactNode
+  actionDisabled?: boolean
   destructive?: boolean
   /** When set, the action stays disabled until this text is typed verbatim. */
   confirmationText?: string
@@ -130,7 +132,7 @@ export function ConfirmActionDialog({
           <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             variant={destructive ? 'destructive' : 'default'}
-            disabled={busy || !confirmationMatches}
+            disabled={actionDisabled || busy || !confirmationMatches}
             onClick={(event) => {
               event.preventDefault()
               void handleConfirm()

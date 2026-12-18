@@ -1,5 +1,7 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { boardCardCount } from "@paper-pairings/shared/decklist";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { MyCurrentMatch } from "./types";
 import { useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 
@@ -35,12 +37,9 @@ export function usePublicDecklists({
     api.tournaments.publicResults.getPublicDecklist,
     code ? { publicCode, inviteCode, code } : "skip",
   );
+  const { boards, status: listStatus } = publishedDetail(list);
   const status = code
-    ? list === undefined
-      ? "Loading decklist…"
-      : list === null
-        ? "This decklist is unavailable."
-        : list.name
+    ? listStatus
     : players === undefined
       ? "Loading decklists…"
       : players === null
@@ -50,6 +49,41 @@ export function usePublicDecklists({
           : term
             ? "No matching players."
             : "No decklists to show.";
+  const settled = code ? list !== undefined : !pending && players !== undefined;
+  return { search, setSearch, players, boards, status, settled };
+}
+
+export type OpponentDecklistLink = FunctionArgs<
+  typeof api.tournaments.player.getOpponentDecklist
+>;
+
+// Match cards can retain the previous pairing through a reconnect. Only a
+// live observation may offer or keep open the opponent reader.
+export function opponentDecklistLink(
+  view: MyCurrentMatch | undefined,
+  connected: boolean,
+) {
+  if (!connected || view?.kind !== "match" || view.me.isBye) return;
+  const link = view.opponent?.decklist;
+  return link?.matchId === view.match._id ? link : undefined;
+}
+
+export function useOpponentDecklist(link: OpponentDecklistLink) {
+  const list = useQuery(api.tournaments.player.getOpponentDecklist, link);
+  return publishedDetail(list);
+}
+
+function publishedDetail(
+  list:
+    | FunctionReturnType<typeof api.tournaments.publicResults.getPublicDecklist>
+    | undefined,
+) {
+  const status =
+    list === undefined
+      ? "Loading decklist…"
+      : list === null
+        ? "This decklist is unavailable."
+        : list.name;
   const boards = list
     ? [
         { title: "Maindeck", cards: list.maindeck },
@@ -65,6 +99,5 @@ export function usePublicDecklists({
         total: boardCardCount(cards),
       }))
     : [];
-  const settled = code ? list !== undefined : !pending && players !== undefined;
-  return { search, setSearch, players, boards, status, settled };
+  return { status, boards, settled: list !== undefined };
 }

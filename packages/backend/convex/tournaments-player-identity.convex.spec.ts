@@ -9,6 +9,7 @@ import { UserError } from "./model/errors";
 import { ACCOUNT_NAME_REQUIRED } from "./model/users";
 import schema from "./schema";
 import {
+  organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
   playerIdentity,
@@ -185,9 +186,7 @@ test("the organizer audit log labels an entry enrolled by email by that email", 
     api.tournaments.registrations.enrollPlayer,
     { tournamentId, email: ENROLLED_EMAIL },
   );
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: enrolledRegistrationId,
-  });
+  await organizerDrop(organizer, enrolledRegistrationId);
 
   // The stored rows carry the organizer label — the email — resolved once at
   // append time (the log is organizer-only), so the list query never reads

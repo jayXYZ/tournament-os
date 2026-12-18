@@ -8,7 +8,8 @@ behavior is the intended behavior.
 
 This glossary defines the intended competitive rules. For payment mechanics,
 organization permissions and decklist validation, see [payments](docs/payments.md),
-[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
+[organization roles](TODO.md#5-judge-operations-and-player-conduct),
+[visiting staff permissions](docs/event-staff.md) and
 [decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
 for checks on specific builds.
 
@@ -63,8 +64,8 @@ Pod-play phases (draft pods, not Swiss) are exempt.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
-A match result entered by a player or organizer. It counts immediately toward
-standings and round completion. Organizers can correct it while the round
+A match result entered by a player, organizer or assigned scorekeeper. It
+counts immediately toward standings and round completion. Organizers can correct it while the round
 is open. During entry, the three numbers show each side’s game wins followed
 by games drawn. A played result requires at least one game. An unreported
 match has no score.
@@ -142,8 +143,8 @@ pairings count up from the initial number of contested matches, skipping
 occupied tables unless a fixed request takes precedence.
 Released rounds keep their table
 numbers, including when reopened. Staff may erase a private request
-even after the event ends. Only staff see the request. Players,
-spectators and paper receive the ordinary match assignment.
+even after the event ends. Only organization members see the request. Visiting event staff,
+players, spectators and paper receive the ordinary match assignment.
 
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.
@@ -351,6 +352,20 @@ at the admission cutoff or, if unset, the convention end. Schedule date
 filters use the viewer's day, including when the venue is across midnight.
 City matches the full city name ignoring case and differences in spacing.
 
+**Tournament Copy**:
+An active organizer can copy one event to a different date in its own
+organization. The draft keeps the venue, local start time, visibility,
+test status, entry fee, policies and phase configuration. A child stays
+under its convention, subject to the usual attachment rules. Dynamic
+round counts resolve again from the new field. The organizer reviews
+decklist and refund deadlines in the event zone. Suggestions move by
+calendar days, so a change in UTC offset does not shift the wall clock.
+
+A copy begins in setup with a new Public Code. Invite Links, Personal
+Invitations, event-specific access, registrations, table requests, lists,
+payments, results and clocks stay with the original. Organization roles
+still apply. Copies do not create a recurring series.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
@@ -475,6 +490,13 @@ A new live assignment appears on Match and is announced once. On another
 tab a temporary alert offers **View match**. Opening Player View or
 reconnecting shows the current state silently. A Bye has no table number.
 A Rewind can reopen a completed round without publishing it again.
+
+At events sharing decklists from tournament start, **View opponent’s
+decklist** opens the other player's [eligible submission](docs/decklist-legality.md#shared-lists)
+on Match. Both seats must be confirmed and active at the same released,
+unreported table in the live round. A hold, Bye or Missed Round gives no
+link. Reporting, losing either seat, ending play or replacing the pairing
+closes access through Match. The directory follows its own release rules.
 
 **Public Results**:
 By default everyone who can open the Event page can see published results.
