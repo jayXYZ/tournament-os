@@ -3236,7 +3236,7 @@ A contested match disappeared immediately while 1,025 retired byes
 awaited cleanup. The 17- and 128-player bracket controls also passed
 the added checks for advancing players ahead of drops and replacement
 pairings seeded from the recompleted Swiss ranks. These extra assertions
-postdate the 2,048-player runs. Use the same loopback port and binary.
+postdate the runs at `7805e429`. Use the same loopback port and binary.
 
 ```sh
 VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'late admission and more'
@@ -3248,7 +3248,7 @@ tests above and the three field-size cases below passed. The workspace
 check passed all 2,444 tests, including 1,147 backend tests. Both
 17-player review controls passed without retries and removed their
 instances. The bracket rewinds used 113 and 154 queries and the Swiss
-rewind used 171. The full-field measurements remain those at `7805e429`.
+rewind used 171.
 
 ```sh
 VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'rewinding a reopened bracket|late admission and more'
@@ -3257,11 +3257,21 @@ pnpm exec node scripts/field-size/run.mjs 17 --bracket-drops --review-standings 
 pnpm exec node scripts/field-size/run.mjs 17 --manual-byes --review-standings --metrics --serial-registration
 ```
 
+At `9cfdc517` both 2,048-player review runs passed again with the same
+commands as at `7805e429`, including `--serial-drops` for the bracket.
+Both runs now rejected cleanup scans above 8,192 rows per table. The
+bracket passed the added ordering and seeding checks. Its rewinds took
+431 and 433 ms at 2,119 queries each (1,977 spare). The Swiss rewind
+took 701 ms at 2,120 queries (1,976 spare). Both redraws preceded
+cleanup. The pending counts and drain matched the earlier runs. No
+registrations, scores or drops needed a retry. Both instances were
+removed, with a sampled peak of 205,748 KiB.
+
 **Limits.** The full bracket runs with F26 used serial self-drops.
 The concurrent drop conflicts observed at `359290d3` remain unresolved
 and were not retested at full scale with F26. Both probes used free,
-open registration and impersonated
-loopback identities. Only the disposable scheduler delayed cleanup by
+open registration and impersonated loopback identities. Only the
+disposable scheduler delayed cleanup by
 30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
 deletes and 512 revision lookups. These are bounds from the code.
 The probes checked the drain without measuring individual jobs. Timings
