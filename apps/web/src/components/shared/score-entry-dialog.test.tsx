@@ -8,6 +8,7 @@ import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pai
 import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
 const pairings = vi.hoisted(() => vi.fn())
@@ -28,7 +29,7 @@ beforeEach(() => {
   save.mockReset()
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.unstubAllGlobals()
 })
 
