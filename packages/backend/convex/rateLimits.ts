@@ -15,11 +15,10 @@ import { requireIdentity } from "./auth";
 // role, plus the membership-gated mutations that create rows or storage —
 // membership is not a scarcity gate, because any account can mint its own
 // organization. Buckets are keyed per identity, so one abusive account never
-// starves anyone else. The numbers are sized so no human workflow — including
-// a browser-E2E burst, which reuses one persistent dev-deployment user across
-// runs — comes near them; they exist to stop scripted write amplification
-// (audit-log growth, storage minting, registration churn, dummy-user
-// seeding), not to pace legitimate play.
+// starves anyone else. The limits curb scripted write amplification
+// (audit logs, file uploads, registration churn, and dummy-user seeding).
+// Repeated Stripe sandbox runs can exhaust the shared fixture budgets.
+// devSeed.prepareStripeE2E restores low balances before a test worker starts.
 //
 // Organizer event-day operations (pairing, timers, result entry, round
 // completion, roster management) intentionally carry no limits: they run in

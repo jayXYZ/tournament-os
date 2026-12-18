@@ -282,19 +282,25 @@ settings, keys, and connected accounts from each other and from live mode.
 
 ## Local development
 
-- Forward snapshot webhooks:
-  `stripe listen --forward-to <dev-deployment>.convex.site/stripe/events`,
-  then `pnpm --filter @paper-pairings/backend exec convex env set STRIPE_WEBHOOK_SECRET <whsec_… from listen>`.
-- Forward thin account events in a second listener (snapshot and thin events
-  cannot share one destination):
-  `stripe listen --thin-events 'v2.core.account[configuration.recipient].capability_status_updated,v2.core.account[requirements].updated' --forward-thin-to <dev-deployment>.convex.site/stripe/account-events`.
-  `--events`/`--forward-to` only carry snapshot events, so thin events need
-  these dedicated flags.
-  The CLI uses one signing secret for every listener on the account, so set
-  `STRIPE_ACCOUNT_WEBHOOK_SECRET` to the same value as
-  `STRIPE_WEBHOOK_SECRET` (`stripe listen --print-secret` prints it without
-  starting a listener). Without this listener, status still refreshes on
-  onboarding return and the card's refresh button.
+- Use `stripe whoami -p <profile>` to check the sandbox. For Stripe CLI
+  1.55.3, run these in separate terminals, substituting your profile and
+  deployment. The platform receives both groups of events.
+
+  ```sh
+  stripe listen -p <profile> --all-snapshot --events-from @self \
+    --forward-to https://<dev-deployment>.convex.site/stripe/events
+  stripe listen -p <profile> --events-from @self \
+    --events 'v2.core.account[configuration.recipient].capability_status_updated,v2.core.account[requirements].updated' \
+    --forward-to https://<dev-deployment>.convex.site/stripe/account-events
+  ```
+
+- For CLI forwarding, set `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_ACCOUNT_WEBHOOK_SECRET` on the dev deployment to the signing secret
+  from `stripe listen -p <profile> --print-secret`. Dashboard destinations
+  each have their own secret. Without the account listener, the status still
+  refreshes on onboarding return and manual refresh.
+- Run the [opt-in Playwright sandbox suite](../apps/web/e2e/README.md#stripe-sandbox)
+  with `pnpm test:e2e:stripe` after onboarding a development organization.
 - Pay with [test cards](https://docs.stripe.com/testing) (`4242 4242 4242
 4242` succeeds).
 - Stripe requires HTTPS for Account Link return/refresh URLs even in test
