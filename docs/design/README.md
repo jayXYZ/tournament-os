@@ -74,3 +74,23 @@ themes, and viewports in [delivery status](../delivery-status.md). Check:
 Existing focus-ring utilities and shared controls help implement these checks;
 they do not replace testing the composed workflows. Native design and device
 verification remain separately tracked in roadmap section 8.
+
+### Public and player standings
+
+The shared [standings list](../../apps/web/src/components/shared/standings-rows.tsx)
+keeps all ranks on the page for browser Find. Tab enters at the first player
+or the last focused rank. Use Up and Down to move one row, Home and End for
+the first and last, and Enter or Space to toggle that player's tiebreakers.
+Tab and Shift+Tab leave the list in either direction. Screen readers can also
+browse the ordered list and activate individual disclosure buttons.
+
+From the repository root, run `pnpm exec node scripts/standings-keyboard/run.mjs`
+with the workspace Playwright Chromium build installed. This checks the public
+results and player standings components with synthetic data at 17 and 2,048
+players. It simulates round changes, a rewind and changes to the field size.
+Run `pnpm --filter @paper-pairings/web test:layout` for the route with
+measured bars and simulated safe insets. Check that Tab reaches Match,
+More opens the options, and returning through Standings restores the
+expanded rank on reverse Tab. The [field-size rehearsal](../rehearsals.md#milestone-4-local-field-sizes)
+uses a disposable local backend for public results. Check the full routes
+with real assistive technology separately.

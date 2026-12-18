@@ -329,13 +329,24 @@ async function exercise(page, size, engine) {
     '[role=alertdialog]',
   )
   await open('/tournaments/LOCAL/play')
-  if (width < 1024) {
-    await button('Standings').click()
-  }
   const rows = page.locator('section[aria-label=Standings] button')
+  const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
+  const backTab = 'Shift+' + tab
+  const focusedOn = (locator) =>
+    locator.evaluate((el) => el === document.activeElement)
+  if (width < 1024) {
+    await button('Standings').focus()
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(button('Match')), 'reverse to Match navigation')
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.first()), 'one reverse stop for standings')
+  }
   await rows.last().waitFor()
   // Advance from a visible row to one immediately behind the footer.
   await rows.nth(11).evaluate((el) => {
+    el.focus({ preventScroll: true })
     const footer = document
       .querySelector('[data-site-footer]')
       .getBoundingClientRect()
@@ -345,13 +356,9 @@ async function exercise(page, size, engine) {
         (footer.height ? footer.top : innerHeight) +
         4,
     )
-    el.focus({ preventScroll: true })
   })
-  await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab')
-  assert(
-    await rows.nth(12).evaluate((el) => el === document.activeElement),
-    'tab to next standing',
-  )
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(12)), 'arrow to next standing')
   const focused = await rows.nth(12).boundingBox()
   const bar = await page.locator('[data-site-footer]').boundingBox()
   assert(
@@ -369,15 +376,15 @@ async function exercise(page, size, engine) {
         4,
     )
   })
-  await page.keyboard.press(engine === webkit ? 'Shift+Alt+Tab' : 'Shift+Tab')
-  assert(
-    await rows.nth(11).evaluate((el) => el === document.activeElement),
-    'tab to previous standing',
-  )
+  await page.keyboard.press('ArrowUp')
+  assert(await focusedOn(rows.nth(11)), 'arrow to previous standing')
   const previous = await rows.nth(11).boundingBox()
   const header = await page.locator('[data-site-sticky]:visible').boundingBox()
   assert(previous.y >= header.y + header.height - 1, 'focus behind status')
-  await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+  await page.keyboard.press('End')
+  assert(await focusedOn(rows.last()), 'end to last standing')
+  await page.keyboard.press('Enter')
+  assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
   const sticky = page.locator('[data-site-sticky]:visible')
   const pinned = await sticky.boundingBox()
   assert(pinned && Math.abs(pinned.y) < 1, 'sticky status')
@@ -386,9 +393,27 @@ async function exercise(page, size, engine) {
     last.y + last.height <= (bar?.y ?? height - bottom) + 1,
     'last standing',
   )
+  assert(
+    last.x >= left && last.x + last.width <= width - right,
+    'standing insets',
+  )
   if (width < 1024) {
-    await button('More').click()
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('Match')), 'tab to fixed navigation')
+    await page.keyboard.press(tab)
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('More')), 'tab to More')
+    await page.keyboard.press('Enter')
     await page.locator('[aria-label="Tournament options"]').waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.last()), 'return to last focused rank')
+    assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
+    const restored = await rows.last().boundingBox()
+    assert(restored.y + restored.height <= bar.y + 1, 'return behind footer')
   }
   await open('/tournaments/LOCAL/decklist')
   // Grow the footer without changing the viewport (e.g. text zoom).

@@ -140,3 +140,71 @@ evidence. Omit addresses, tokens, invitation URLs and private content.
 Any premature disclosure, wrong recipient, duplicate acceptance, stale
 action or missing required notice fails the exercise. Identify untested
 paths explicitly and repeat failed steps on the fixed build.
+
+## Milestone 4 local field sizes
+
+Run from the repository root on macOS or Linux with the workspace dependencies
+installed. Use a local Convex binary with the `keygen admin-key` command and
+the workspace Playwright Chromium build. Leave loopback ports 43781 and
+43782 free. For example, with the binary used for the December run:
+
+```sh
+export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
+pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
+pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
+pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+```
+
+The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
+(default all). Each size gets a new SQLite instance, random credentials,
+an isolated home and no crons, service keys, payment setup or delivery
+routes. It verifies the instance name before installing the local copy,
+samples disposable disk usage once a second, stops above 1 GiB and removes
+its own instance and executor files on normal exit. A hard kill bypasses
+cleanup. Check for an orphaned instance and its temporary directories
+before restarting. Never point a load test at a shared backend.
+
+Existing pre-production deployments need a **database reset**
+before installation. Match seats now require a round ID and registrations
+with earlier [facts](outbox.md) lack the new version counter.
+
+- Each free public event starts empty. Distinct synthetic accounts register
+  in waves of eight. Eight HTTP clients sharing one organizer enter separate
+  2–0 results, one mutation per table. One anonymous WebSocket observes
+  held and released matches. The tournament assigns its own seed. Local
+  admin impersonation exercises application permissions without testing
+  token issuance or JWT verification.
+- The runner checks field and table coverage, one fixed table, prior
+  opponents, bye order (including a local read of initial tiebreaks), scores,
+  standings, access refusals, held Swiss rewind, top eight, cut rewind and
+  regeneration. It plays out the bracket, verifies the champion and compares
+  public and staff placements. A write conflict gets one serial retry. A read-limit
+  refusal on held rewind or cut triggers rollback checks. Both conditions
+  leave a nonzero exit even when later steps succeed.
+- `--bracket-first` runs a separate single-elimination probe. After scoring
+  the opener, it advances, rewinds the untouched second round, verifies
+  that all entrants are active and public standings are empty, then checks
+  that recompletion and regeneration reproduce the same placements and draw.
+  It stops there and skips the Swiss, browser and final-placement checks.
+- Times are client milliseconds. Bursts report first-pass wall time, nearest
+  rank p95 of individual calls and failure count. Recovery is separate.
+  Publication ends when the mutation returns and the observer has the new
+  round. Live tail measures the remaining wait after scoring until all
+  results appear, sampled every 5 ms. Neither measures browser paint.
+- `--metrics` adds a final `ctx.meta.getTransactionMetrics()` log to the
+  disposable advance, completion and rewind adapters. `--paced` separates
+  heavy operations by four seconds outside the measurements. Omit it to
+  exercise the local write throttle. Registration and scoring waves run
+  at the same concurrency either way.
+- `--browser` mounts the web public results component and app styles in
+  fresh headless Chromium against that instance at 360 × 740 in light and
+  dark themes. It checks keyboard round navigation, name search, horizontal
+  fit and the accessibility tree. Tab into the first standing, expand with
+  Space, jump to the last rank with End and expand with Enter. Move up one
+  rank, Tab out, return with Shift+Tab and press Home. The first standing
+  should still be expanded. See the [standings checks](design/README.md#public-and-player-standings)
+  for controlled updates and player navigation. Repeat with assistive
+  technology and real devices before relying on this workflow at an event.
+
+Record failures separately from recovered runs. Include the revision, local
+binary, timings and untested paths in [delivery status](delivery-status.md).
