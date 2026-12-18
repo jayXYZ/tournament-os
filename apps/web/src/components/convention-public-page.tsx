@@ -30,7 +30,10 @@ import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
-import { CancelRegistrationButton } from '@/components/shared/payment-return'
+import {
+  CancelRegistrationButton,
+  RepeatCancellationNote,
+} from '@/components/shared/payment-return'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import {
   TournamentLifecycleBadge,
@@ -404,6 +407,9 @@ function BadgePanel({
         ) : (
           closedNote
         )}
+        {paymentDue && registrationOpen && refundFlag?.repeatDropFeesKept ? (
+          <RepeatCancellationNote cost="badge" />
+        ) : null}
       </div>
     )
   }
@@ -449,11 +455,11 @@ function BadgePanel({
         ))}
       </div>
       {badgesLeftNote}
-      {refundFlag?.repeatDropFeesKept ? (
-        <p className="text-sm text-muted-foreground">
-          You previously received a refund for this convention — if you cancel
-          again after paying, only the badge cost is refunded.
-        </p>
+      {refundFlag?.repeatDropFeesKept &&
+      ticketTypes.some(
+        (ticket) => ticket.priceCents > 0 && ticket.onSale && !ticket.soldOut,
+      ) ? (
+        <RepeatCancellationNote cost="badge" />
       ) : null}
     </div>
   )

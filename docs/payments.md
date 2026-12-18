@@ -36,6 +36,35 @@ request a place on an automatic waitlist in the app. When `EXPO_PUBLIC_WEB_ORIGI
 opens the web event page for payment. [App returns](#native-tournament-checkout)
 are disabled by default.
 
+## Repeat cancellation warnings
+
+`getMyRefundFlag` and `getMyBadgeRefundFlag` check for a full refund for
+the player's own earlier cancellation of the same event. A `pending`,
+`needs_attention` or `succeeded` refund counts. A failed refund or a
+refund for a lost seat does not.
+
+When the flag is set, the registration page warns players that if they
+pay again and cancel by the refund deadline, only the entry or badge cost
+is refundable. After the deadline, cancelling returns nothing. The flag
+alone cannot tell players that the earlier refund reached them.
+
+Web shows the warning for direct entry, including personal invitations,
+and paid queue requests. An application alone needs no payment. The
+warning appears when an approved player can pay, including when resuming
+Checkout. Badge sales show it when a paid pass is available or the player
+can complete a badge payment. Native uses the same tournament wording.
+
+**Local verification on 2026-12-18.** On the pinned checkout revision
+`f1414b07`, web component tests reproduced the receipt claim with a
+pending refund's flag. At `d3fcdd2dfa2434bcc4bff746c652e1a752f2d735`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,612 tests. Focused runs covered
+83 backend tests (`paymentsRefunds` and `conventionPayments`), 165 web
+tests (both public pages and `payment-route`) and 19 native
+`payment-return` tests. In-memory Convex queries returned the same flag
+before and after mocked settlement. Component tests used mocked query
+results in jsdom. No deployment, provider, browser session or device was
+used.
+
 ## Web Checkout return
 
 The tournament and convention pages read the signed-in player's current
