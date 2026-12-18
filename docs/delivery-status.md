@@ -76,22 +76,25 @@ tiebreak values. The browser printed to PDF after the app's round check.
   Registrations. The warning left the match open and was the only formal
   conduct entry in the completed event.
 - **Recovery.** Admin flagged table 1 empty. Completion failed with that
-  score missing, then succeeded after recovery. A table 2 no-show changed
-  from 2–0 to 1–2 without reinstatement. Table 3 drew 0–0–3. With round 2
+  score missing, then succeeded after recovery. Correcting the table 2
+  no-show from 2–0 to 1–2 left the absent player dropped, so 16 of 17
+  entrants remained active. Table 3 drew 0–0–3. With round 2
   paired, editing round 1 failed. Flagging an empty table in published,
   unscored round 2 still allowed rewind. The reopened table 1 changed
   from 2–0 to 0–2. The journal retained both edits and both empty flags.
-  After a guest withdrew, replacement matches had new IDs and no empty
-  flag. The offline spectator caught up to the late guest's bye on reconnect.
-  A second rewind and reinstatement restored the withdrawn guest.
+  A guest withdrawal left 15 active. Replacement matches had new IDs and
+  no empty flag. The offline spectator caught up to the late guest's bye
+  on reconnect. A second rewind and reinstatement restored the field to 16.
   The late entrant played at table 8. After the first played result, both
   rewind and editing round 1 failed. Table 2 received a double loss. The
-  reinstated guest withdrew after round 2. Rounds 3–5 each had a bye.
+  reinstated guest withdrew after round 2. Each of rounds 3–5 paired
+  15 active players at seven tables plus one bye.
   The five retained Swiss rounds had no repeated opponent or second bye.
 - **Cut and finish.** The spectator stayed on round 5 and a qualifier saw
   pending pairings. Owner, Admin and Staff generated held table order,
-  name order and slips. All four pairings matched publication. The journal
-  showed a quarterfinal DQ and automatic loss. The opponent advanced.
+  name order and slips. All four quarterfinals matched the published
+  pairings. The journal showed a quarterfinal DQ and automatic loss.
+  The opponent advanced.
   Completion blocked both rewind and editing the final.
 
 A separate Python calculation used exact fractions, game scores, the
@@ -105,7 +108,7 @@ records and points. Each PDF also matched all 48 displayed percentages.
 
 ### Isolated access checks and remaining work
 
-At `98fcd06d` the conduct suites passed 21 in-memory backend tests and
+At `805a3c3f` the conduct suites passed 21 in-memory backend tests and
 10 web component tests. Removing the event membership in a fixture denied
 direct manager lookup, conduct session, reads and writes even with active
 Staff access elsewhere. The player's match remained unchanged. Stale DQ
