@@ -1,12 +1,12 @@
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { RetryBoundary } from "@/components/player/controls";
+import { EventBoundary, EventMessage } from "@/components/event-recovery";
+import { ui } from "@/components/player/controls";
 import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
 import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, Text } from "react-native";
 
 import { JoinEventView } from "@/components/join-event-view";
 import { SignInButton } from "@/components/sign-in-button";
@@ -23,11 +23,16 @@ export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const { live, scope } = usePlayerConnection();
   return live ? (
-    <RetryBoundary key={scope}>
+    <EventBoundary
+      key={JSON.stringify([scope, code])}
+      message="Couldn’t check this event code. Check your connection and try again."
+    >
       <ResolveJoin code={code} />
-    </RetryBoundary>
+    </EventBoundary>
   ) : (
-    <ConnectionStatus />
+    <EventMessage>
+      <ConnectionStatus />
+    </EventMessage>
   );
 }
 
@@ -144,56 +149,40 @@ function JoinEvent({
 
 function Loading() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.centered}>
-        <ActivityIndicator color={palette.mutedForeground} />
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <ActivityIndicator color={palette.mutedForeground} />
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
+        Checking event code…
+      </Text>
+    </EventMessage>
   );
 }
 
-// A signed-out viewer whose code opened nothing (useJoinCode). Once signed
-// in, the screen resolves the code again by itself.
 function SignInToView() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.message}>
-        <Text style={styles.title}>Sign in to view this event</Text>
-        <Text style={styles.muted}>
-          This may be a private event. Sign in to see it, or check the code with
-          the organizer.
-        </Text>
-        <SignInButton />
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <Text accessibilityRole="header" style={ui.title}>
+        Sign in to view this event
+      </Text>
+      <Text style={ui.muted}>
+        This may be a private event. Sign in to see it, or check the code with
+        the organizer.
+      </Text>
+      <SignInButton />
+    </EventMessage>
   );
 }
 
-// One message for every code that opens nothing for a signed-in viewer
-// (unknown, mistyped, replaced, not published yet, or an event that has
-// since gone private), as the server answers them all alike.
+// Unknown, unpublished and revoked codes must give the same answer.
 function CodeNotFound() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.message}>
-        <Text style={styles.title}>Code not found</Text>
-        <Text style={styles.muted}>
-          This code doesn’t open an event. Check it with the organizer.
-        </Text>
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <Text accessibilityRole="alert" style={ui.title}>
+        Code not found
+      </Text>
+      <Text style={ui.muted}>
+        This code doesn’t open an event. Check it with the organizer.
+      </Text>
+    </EventMessage>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.background },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center" },
-  message: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 12,
-  },
-  title: { color: palette.foreground, fontSize: 22, fontWeight: "700" },
-  muted: { color: palette.mutedForeground, fontSize: 15 },
-});

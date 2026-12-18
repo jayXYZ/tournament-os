@@ -1,3 +1,4 @@
+import { AccountSheet } from "@/components/account-sheet";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
@@ -12,7 +13,6 @@ import {
   Alert,
   Image,
   Linking,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -170,14 +170,11 @@ function AccountButton() {
         </View>
         <Accessory />
       </Pressable>
-      <Modal
-        visible={open}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => setOpen(false)}
-      >
-        <UserProfileView style={ui.fill} onDismiss={() => setOpen(false)} />
-      </Modal>
+      {open && (
+        <AccountSheet close={() => setOpen(false)}>
+          <UserProfileView style={ui.fill} onDismiss={() => setOpen(false)} />
+        </AccountSheet>
+      )}
     </>
   );
 }

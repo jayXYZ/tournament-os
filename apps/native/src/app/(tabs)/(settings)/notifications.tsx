@@ -44,7 +44,10 @@ export default function NotificationsScreen() {
       >
         {!live && <ConnectionStatus />}
         {scope && (
-          <RetryBoundary key={`${scope}:${userId}:${code ?? "account"}`}>
+          <RetryBoundary
+            message="Couldn’t load notification preferences."
+            key={`${scope}:${userId}:${code ?? "account"}`}
+          >
             {gate === "signedOut" ? (
               <>
                 <Text style={ui.text}>Sign in to manage notifications.</Text>
@@ -61,7 +64,11 @@ export default function NotificationsScreen() {
               <EventSettings code={code} />
             ) : (
               <>
-                {live && <Devices subject={userId} />}
+                {live && (
+                  <RetryBoundary message="Couldn’t load your devices.">
+                    <Devices subject={userId} />
+                  </RetryBoundary>
+                )}
                 <Editor />
               </>
             )}
@@ -143,7 +150,13 @@ function Devices({ subject }: { subject: string }) {
       {status === "denied" && (
         <Action
           label="Open system settings"
-          onPress={() => void Linking.openSettings()}
+          onPress={() =>
+            void Linking.openSettings().catch(() =>
+              setError(
+                "Open Paper Pairings in your phone’s settings to manage notifications.",
+              ),
+            )
+          }
         />
       )}
       {installation && (
@@ -152,6 +165,11 @@ function Devices({ subject }: { subject: string }) {
           label="Disconnect this phone"
           onPress={() => void run(() => syncDevice(subject, "detach"))}
         />
+      )}
+      {!devices?.length && (
+        <Text accessibilityLiveRegion="polite" style={ui.muted}>
+          {devices === undefined ? "Loading devices…" : "No devices connected."}
+        </Text>
       )}
       {devices?.map((device, i) => {
         const name = device.current
@@ -223,7 +241,11 @@ function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
   if (!live) return null;
   if (!form)
     return (
-      <Text style={ui.text}>{form === null ? "Unavailable" : "Loading…"}</Text>
+      <Text style={ui.text}>
+        {form === null
+          ? "Notification preferences unavailable for this account."
+          : "Loading notification preferences…"}
+      </Text>
     );
   const { groups, settings, change, busy, dirty, overridden, message, submit } =
     form;

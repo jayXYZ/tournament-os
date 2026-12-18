@@ -5,6 +5,8 @@ import {
   PlayerConnectionProvider,
   usePlayerConnection,
 } from "@/lib/player-connection";
+import { SessionSetup } from "@/components/session-setup";
+import { SignInButton } from "@/components/sign-in-button";
 import { ConnectionStatus } from "@/components/connection-status";
 
 const mocks = vi.hoisted(() => ({
@@ -15,21 +17,37 @@ const mocks = vi.hoisted(() => ({
   restart: vi.fn(),
   readiness: vi.fn(),
   state: vi.fn(),
+  authView: vi.fn(),
+  guest: vi.fn(),
+  write: vi.fn(),
 }));
-vi.mock("@clerk/expo", () => ({ useAuth: mocks.auth, useUser: mocks.user }));
+vi.mock("@clerk/expo", () => ({
+  useAuth: mocks.auth,
+  useUser: mocks.user,
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
+  useQuery: mocks.guest,
+  useMutation: () => {
+    return () => {
+      throw new Error("Unexpected realtime write");
+    };
+  },
   useConvexConnectionState: mocks.socket,
   useConvexAuth: mocks.readiness,
   useQuery_experimental: mocks.observation,
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
+  useLivePlayerWrite: () => mocks.write,
   useRestartConvexAuth: () => mocks.restart,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => true }));
-vi.mock("@/components/unverified-viewer-actions", () => ({
-  UnverifiedViewerActions: () => <button>Sign out</button>,
+vi.mock("@clerk/expo/native", () => ({ AuthView: mocks.authView }));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaView: (await import("react-native")).View,
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
 }));
 vi.mock("react-native", async (original) => ({
   ...(await original<typeof import("react-native")>()),
@@ -181,4 +199,92 @@ test("first socket setup becomes a clear offline state without blocking local to
   expect(document.body.textContent).toContain("Reconnecting automatically");
   expect(state.scope).toBeNull();
   expect(document.body.textContent).toContain("Life Tracker still works");
+});
+
+function tap(label: string) {
+  const target = [
+    ...document.querySelectorAll<HTMLElement>("[role=button]"),
+  ].find((el) => el.textContent === label);
+  if (!target) throw new Error("Missing " + label);
+  act(() => target.click());
+}
+
+test("retry after an identity mismatch requests a fresh observation and a new handshake", () => {
+  mocks.observation.mockReturnValue({
+    status: "success",
+    data: "someone else",
+  });
+  render();
+  const previous = mocks.observation.mock.lastCall?.[0].args.observation;
+  mocks.observation.mockReturnValue({ status: "pending" });
+  tap("Try again");
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
+    previous,
+  );
+  expect(state.scope).toBeNull();
+});
+
+test("the account setup query can fail without removing navigation or automatically repeating setup", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const show = () =>
+    act(() =>
+      root.render(
+        <PlayerConnectionProvider>
+          <span>Navigation</span>
+          <SessionSetup />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  try {
+    mocks.write.mockResolvedValue(undefined);
+    mocks.guest.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    expect(document.body.textContent).toContain("Navigation");
+    expect(document.body.textContent).toContain(
+      "Some registrations may be missing",
+    );
+    expect(document.body.textContent).not.toContain("private diagnostic");
+    mocks.guest.mockReturnValue(false);
+    show();
+    expect(mocks.write).not.toHaveBeenCalled();
+    tap("Retry account setup");
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toBe("Navigation");
+    mocks.guest.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    tap("Dismiss");
+    expect(document.body.textContent).toBe("Navigation");
+    expect(mocks.write).toHaveBeenCalledOnce();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a sign-in sheet render failure is private, dismissible and retryable", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.authView.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    act(() => root.render(<SignInButton />));
+    expect(mocks.authView).not.toHaveBeenCalled();
+    tap("Sign in");
+    expect(document.body.textContent).toContain("Couldn’t open your account");
+    expect(document.body.textContent).not.toContain("private diagnostic");
+    tap("Close");
+    expect(document.body.textContent).not.toContain(
+      "Couldn’t open your account",
+    );
+    tap("Sign in");
+    mocks.authView.mockReturnValue(<span>Account form</span>);
+    tap("Retry");
+    expect(document.body.textContent).toContain("Account form");
+  } finally {
+    quiet.mockRestore();
+  }
 });

@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { BackToTournaments } from "@/components/event-recovery";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -182,7 +183,7 @@ export function JoinEventView({
     : "Free";
 
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
+    <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           {organizationName || convention ? (
@@ -257,6 +258,12 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {signedIn && registration?.entryStatus === "cancelled" && (
+          <Text accessibilityRole="alert" style={styles.muted}>
+            Your previous registration was cancelled. You don’t have a seat in
+            this event.
+          </Text>
+        )}
         <ActionSection
           action={action}
           busy={busy}
@@ -273,6 +280,10 @@ export function JoinEventView({
           onOpenEvent={onOpenEvent}
           onOpenWeb={(url) => void openOnWeb(url)}
         />
+        {(action.kind === "closed" ||
+          action.kind === "rejected" ||
+          action.kind === "full" ||
+          registration?.entryStatus === "cancelled") && <BackToTournaments />}
       </ScrollView>
       <Toast toast={toast} onDismiss={dismiss} />
     </SafeAreaView>

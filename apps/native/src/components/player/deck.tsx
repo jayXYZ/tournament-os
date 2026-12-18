@@ -1,3 +1,4 @@
+import { BackToTournaments } from "@/components/event-recovery";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -73,7 +74,7 @@ export function Deck(props: Seat & { collects: boolean }) {
     });
   }
   return (
-    <RetryBoundary>
+    <RetryBoundary message="Couldn’t load your decklist. Check the saved version before submitting.">
       <DeckContent
         {...props}
         editor={editor}
@@ -109,12 +110,20 @@ function DeckContent({
   const saved = useMyDecklist(tournamentId, now);
   if (!live && !saved) return null;
   if (saved === undefined)
-    return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
+    return (
+      <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
+        Loading decklist…
+      </Text>
+    );
   if (!saved || saved.registrationId !== registrationId) {
     return (
-      <Text style={[ui.content, ui.error]}>
-        Decklist access is unavailable.
-      </Text>
+      <ScrollView contentContainerStyle={ui.content}>
+        <Text accessibilityRole="alert" style={ui.text}>
+          Decklist access is unavailable. Check your registration with the
+          organizer.
+        </Text>
+        <BackToTournaments />
+      </ScrollView>
     );
   }
   const open =

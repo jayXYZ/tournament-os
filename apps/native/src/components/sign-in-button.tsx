@@ -1,6 +1,7 @@
+import { AccountSheet } from "@/components/account-sheet";
 import { AuthView } from "@clerk/expo/native";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
@@ -21,6 +22,7 @@ export function SignInButton({
   return (
     <>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           pressed && styles.pressed,
@@ -30,14 +32,11 @@ export function SignInButton({
       >
         <Text style={styles.label}>{label}</Text>
       </Pressable>
-      <Modal
-        visible={open}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => setOpen(false)}
-      >
-        <AuthView onDismiss={() => setOpen(false)} />
-      </Modal>
+      {open && (
+        <AccountSheet close={() => setOpen(false)}>
+          <AuthView onDismiss={() => setOpen(false)} />
+        </AccountSheet>
+      )}
     </>
   );
 }

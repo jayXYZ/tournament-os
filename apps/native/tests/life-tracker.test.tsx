@@ -1025,3 +1025,57 @@ test("a cold offline launch keeps life totals available without a roster, timer 
   expect(mocks.tournaments).not.toHaveBeenCalled();
   expect(mocks.current).not.toHaveBeenCalled();
 });
+
+test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(() => {
+      throw new Error("private list diagnostic");
+    });
+    const home = () => act(() => root.render(<HomeScreen />));
+    home();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load your tournaments",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /private list diagnostic|No active tournaments/,
+    );
+    act(() => button("Scan a QR code").click());
+    expect(mocks.navigate).toHaveBeenCalledWith("/scan");
+    const loadMore = vi.fn();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingFirstPage",
+      results: [],
+      loadMore,
+    });
+    act(() => button("Retry").click());
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "CanLoadMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("Load more to keep looking");
+    act(() => button("Load more tournaments").click());
+    expect(loadMore).toHaveBeenCalledOnce();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("No active tournaments");
+    expect(button("Scan a QR code to join")).toBeTruthy();
+  } finally {
+    quiet.mockRestore();
+  }
+});

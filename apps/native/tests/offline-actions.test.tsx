@@ -2,6 +2,7 @@ import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import JoinScreen from "@/app/(tabs)/(home)/join/[code]";
 import { JoinEventView } from "@/components/join-event-view";
 import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
@@ -12,7 +13,12 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   handoff: vi.fn(),
   settings: vi.fn(),
+  notificationCode: vi.fn(),
   access: vi.fn(),
+  resolve: vi.fn(),
+  params: vi.fn(),
+  dismissTo: vi.fn(),
+  setOptions: vi.fn(),
 }));
 vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: mocks.connection,
@@ -20,11 +26,20 @@ vi.mock("@/lib/player-connection", () => ({
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: "a" }) }));
 vi.mock("@/lib/tab-tournament", () => ({
-  useNotificationTournament: () => "ABC123",
+  useNotificationTournament: mocks.notificationCode,
+  usePublishTabTournament: () => {},
 }));
 vi.mock("@/lib/tab-spacing", () => ({ useTabScrollInset: () => 0 }));
-vi.mock("@/lib/notification-device", () => ({}));
-vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("@/lib/notification-device", () => ({
+  permission: async () => "allowed",
+  binding: async () => null,
+}));
+vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
+  useRouter: () => ({ dismissTo: mocks.dismissTo }),
+  useNavigation: () => ({ setOptions: mocks.setOptions }),
+  useLocalSearchParams: mocks.params,
+}));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.handoff }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -56,6 +71,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useViewerAuthGate: () => "ready",
   usePlayerTournamentAccess: mocks.access,
+  useJoinCode: mocks.resolve,
   useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
@@ -95,6 +111,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   network(true);
+  mocks.notificationCode.mockReturnValue("ABC123");
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -192,4 +209,100 @@ test("event notification edits survive a gap and refusal but end at loss of acce
   mocks.access.mockReturnValue(seat);
   show();
   expect(toggle().checked).toBe(true);
+});
+
+test("failed join reads recover on retry or a new code without registering", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const show = () => act(() => root.render(<JoinScreen />));
+  try {
+    mocks.params.mockReturnValue({ code: "ABC123" });
+    mocks.resolve.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    expect(document.body.textContent).toContain(
+      "Couldn’t check this event code",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /private diagnostic|Code not found/,
+    );
+    mocks.resolve.mockReturnValue({ state: "loading" });
+    act(() => button("Retry").click());
+    expect(document.body.textContent).toContain("Checking event code");
+    mocks.resolve.mockReturnValue({ state: "resolved", publicCode: "ABC123" });
+    mocks.access.mockReturnValue({ state: "loading", event });
+    show();
+    expect(document.body.textContent).toContain("Checking your registration");
+    expect(document.body.textContent).not.toContain("Register for this event");
+    mocks.access.mockReturnValue({
+      state: "notRegistered",
+      event,
+      registration: { entryStatus: "cancelled" },
+    });
+    show();
+    expect(document.body.textContent).toContain(
+      "previous registration was cancelled",
+    );
+    expect(button("Register for this event")).toBeTruthy();
+    mocks.access.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Join event" });
+    expect(document.body.textContent).not.toMatch(
+      /Fixture|Register for this event|private diagnostic/,
+    );
+    mocks.params.mockReturnValue({ code: "DEF456" });
+    mocks.resolve.mockReturnValue({ state: "notFound" });
+    show();
+    expect(document.body.textContent).toContain("Code not found");
+    act(() => button("Back to tournaments").click());
+    expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a failed device list leaves account preferences intact and distinguishes pending from empty on retry", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.notificationCode.mockReturnValue(undefined);
+    const all = {
+      pairing: true,
+      round: true,
+      reminder: true,
+      tournament: true,
+    };
+    const settings = {
+      configured: true,
+      settings: { zone: "UTC", enabled: true, inApp: all, push: all },
+    };
+    const devices = vi.fn().mockImplementation(() => {
+      throw new Error("private device diagnostic");
+    });
+    mocks.settings.mockImplementation((_query, args) =>
+      "installation" in args ? devices() : settings,
+    );
+    const show = () => act(async () => root.render(<NotificationsScreen />));
+    await show();
+    expect(document.body.textContent).toContain("Couldn’t load your devices");
+    expect(document.body.textContent).not.toContain(
+      "private device diagnostic",
+    );
+    const toggle = () =>
+      document.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    act(() => toggle().click());
+    devices.mockReturnValue(undefined);
+    await act(async () => button("Retry").click());
+    expect(document.body.textContent).toContain("Loading devices");
+    expect(document.body.textContent).not.toContain("No devices connected");
+    devices.mockReturnValue([]);
+    await show();
+    expect(document.body.textContent).toContain("No devices connected");
+    expect(toggle().checked).toBe(false);
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
 });

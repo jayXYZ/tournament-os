@@ -1,22 +1,14 @@
-import {
-  PlayerConnectionProvider,
-  usePlayerConnection,
-} from "@/lib/player-connection";
+import { PlayerConnectionProvider } from "@/lib/player-connection";
 import { NotificationBridge } from "@/components/notification-bridge";
 import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
-import {
-  ConvexClerkAuthProvider,
-  useEnsureUserRow,
-  useLivePlayerWrite,
-} from "@paper-pairings/core";
+import { ConvexClerkAuthProvider } from "@paper-pairings/core";
 import * as Sentry from "@sentry/react-native";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SessionSetup } from "@/components/session-setup";
 
 import { convex } from "@/lib/convex";
 import { palette } from "@/lib/palette";
@@ -100,84 +92,5 @@ function RootLayout() {
     </ClerkProvider>
   );
 }
-
-// The app's sign-in (see @paper-pairings/core useEnsureUserRow): runs once
-// Convex verifies the viewer, so the users row exists and the entries an
-// organizer enrolled under the account's email can be claimed as the
-// home screen loads. No screen gates on its outcome —
-// a refusal leaves the list as it would be without a row — but a refusal is
-// not silent: an enrolled player whose identity carries no name would
-// otherwise see "No active tournaments" with nothing to explain the seat
-// they were told they have. The backend's message (written for the user
-// when it is one) floats above whichever screen is up, with a retry.
-// Rendered after the navigator so it paints over it.
-function SessionSetup() {
-  const { scope, subject, live } = usePlayerConnection();
-  return scope && subject ? (
-    <EnsureUserRow key={scope} subject={subject} live={live} />
-  ) : null;
-}
-
-function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
-  const { failure, retry } = useEnsureUserRow(
-    useLivePlayerWrite(subject),
-    live,
-  );
-  const insets = useSafeAreaInsets();
-  if (!failure || !live) {
-    return null;
-  }
-  return (
-    <View
-      style={[styles.signInFailure, { top: insets.top + 8 }]}
-      accessibilityLiveRegion="polite"
-    >
-      <Text style={styles.signInFailureText}>{failure}</Text>
-      <Pressable
-        style={({ pressed }) => [
-          styles.signInFailureButton,
-          pressed && styles.signInFailureButtonPressed,
-        ]}
-        onPress={retry}
-        accessibilityRole="button"
-      >
-        <Text style={styles.signInFailureButtonLabel}>Try again</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  signInFailure: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.destructiveMuted,
-    shadowColor: "#000",
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-  },
-  signInFailureText: { color: palette.destructive, fontSize: 14 },
-  signInFailureButton: {
-    alignSelf: "flex-start",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    backgroundColor: palette.primary,
-  },
-  signInFailureButtonPressed: { opacity: 0.8 },
-  signInFailureButtonLabel: {
-    color: palette.primaryForeground,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});
 
 export default sentryDsn ? Sentry.wrap(RootLayout) : RootLayout;

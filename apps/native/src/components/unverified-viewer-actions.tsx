@@ -1,5 +1,5 @@
 import { useClerk } from "@clerk/expo";
-import { useRestartConvexAuth } from "@paper-pairings/core";
+import { usePlayerConnection } from "@/lib/player-connection";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
@@ -16,7 +16,7 @@ export function UnverifiedViewerActions({
 }: {
   style?: StyleProp<ViewStyle>;
 }) {
-  const restart = useRestartConvexAuth();
+  const { retry } = usePlayerConnection();
   const { signOut } = useClerk();
 
   return (
@@ -28,7 +28,7 @@ export function UnverifiedViewerActions({
           styles.primary,
           pressed && styles.pressed,
         ]}
-        onPress={restart}
+        onPress={retry}
       >
         <Text style={styles.primaryLabel}>Try again</Text>
       </Pressable>
