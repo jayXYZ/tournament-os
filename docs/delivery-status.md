@@ -219,8 +219,9 @@ the access and retention decision.
 
 ## First pairing release on loopback, 2026-12-18
 
-**All eight swaps and four controls updated the open Player View within
-4.5 seconds.** Web and backend sources were `dev/pilot-readiness` at
+**All eight swaps and four controls updated the open Player View in
+18.8–25.4 ms against a 4.5-second deadline.** Web and backend sources
+were `dev/pilot-readiness` at
 `f2105e5f8a10f8443ccc1664eca0de48656946f5` (through #125). This independent
 check did not reproduce a stale assignment. The [earlier GY4RMC timeout](#related-checks-and-limits)
 at `768d0194` remains unexplained and unverified.
@@ -232,14 +233,14 @@ after Admin's swap. Both matches kept their players. On Owner's release
 the live match and registration IDs matched the staff draw. The visible
 table and opponent agreed with both sources without a reload.
 
-The first six rows used fresh events in one database. The browser test
-received the staff expectation separately from the app after the edit.
-For the last six we restarted with empty storage, withheld that expectation
-until publication and also checked player history, the
-public query for the held round ID and staff access before and after the
-edit or control. Both lists were empty and the staff board refused the
-player. Opponents are synthetic. Each suffix follows `Player` in both
-the query and the visible card.
+The first six rows used fresh events in one database. After the edit or
+control, the test harness received the staff draw separately from the
+player queries. For the last six we restarted with empty storage and
+withheld the staff draw from the browser until publication. Before and
+after the edit or control we also verified that player history was empty,
+the public query for the held round returned `round: null` and `matches: []`,
+and the staff board refused the player. Opponents are synthetic. Each
+suffix follows `Player` in both the query and the visible card.
 
 | Event    | Viewport | Held edit    | Table | Opponent | Ack (ms) | Live (ms) | Card (ms) |
 | -------- | -------- | ------------ | ----: | -------- | -------: | --------: | --------: |
@@ -256,9 +257,11 @@ the query and the visible card.
 | `2A471X` | 390×844  | Swap 2 and 1 |     1 | 5G       |     10.1 |      17.2 |      19.2 |
 | `FD6HM0` | 390×844  | None         |     2 | 6B       |     11.1 |      18.0 |      20.2 |
 
-**A text check can miss a correct card.** In `6PW3YS`, a separate
-4.5-second check after release found no element in **Current match** whose
-trimmed `textContent` equalled `Table 1`. The visible title had two lines,
+**A text check can miss a correct card.** Once each card appeared we
+looked for an element in **Current match** whose trimmed `textContent`
+equalled the table label alone. All 12 checks missed. We repeated that
+search for a full 4.5 seconds on two open cards only. Neither `6PW3YS`
+(`Table 1`) nor `TMV716` (`Table 2`) matched. In `6PW3YS` the visible title had two lines,
 `Table 1` and `vs Player1E`. The [card](../apps/web/src/components/player-controller/current-match-card.tsx)
 nests the opponent in a span, so the title's `textContent` was
 `Table 1vs Player1E`. The earlier revision had the same markup. The #124
@@ -283,8 +286,9 @@ user agent, America/New_York) ran the player route. All times use browser
 its response. Live is the page's `watchQuery` update (`observation: 1`,
 reading `localQueryResult()` before forwarding the callback). Card is the
 first `MutationObserver` callback with the title and subtitle visible.
-We compared `[data-slot="card-title"]` via `innerText`. We did not
-measure paint or exercise staff browser controls.
+We compared `[data-slot="card-title"]` via `innerText`. The temporary
+entry, adapters and timing harness stayed out of git. We did not
+measure paint or exercise staff browser controls or production SSR.
 Hosted latency, mobile devices and the full pilot rehearsal remain open.
 
 ## Milestone 2 on the merged pilot branch, 2026-12-18

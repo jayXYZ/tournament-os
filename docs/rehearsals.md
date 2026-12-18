@@ -91,8 +91,9 @@ See the [local measurements and setup](delivery-status.md#first-pairing-release-
    moved intact. For a control, skip the edit in a fresh event and verify
    the original seats. Before and after this step, check the player query
    and page reveal neither table nor opponent. As the player, check empty
-   `getMyMatchHistory`, no matches from `getPublicMatches` with the held
-   round ID and refusal from `getPairingsBoard`.
+   `getMyMatchHistory` and refusal from `getPairingsBoard`. Require
+   `getPublicMatches` with the public code and held round ID to return
+   an object with `round: null` and `matches: []`.
 4. Start timing just before requesting Owner's `rounds.publishPairings`.
    Record the acknowledgment, first live match and first visible assignment
    separately against the same 4.5-second deadline. Require the original
