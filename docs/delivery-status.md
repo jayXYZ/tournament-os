@@ -21,11 +21,38 @@ and say what is unknown rather than treating it as a release check.
 
 ## Native layout, 2026-12-18
 
+### Pilot branch
+
+Rechecked the native changes through `79315d72f98fa6dadae80ae1816a41901e3a927e`
+on `dev/pilot-readiness` base `bbf78aaf`. Used the isolated debug installs
+and synthetic values described below. The device checks sampled the edits
+during development. The final base update changed only web files and docs.
+
+- On both platforms checked Home, the camera permission prompt, manual
+  entry with the keyboard open, Join, Match with long names and a 0–1
+  score, History and Deck. The typed code and Continue stayed visible.
+  The registration lookup wrapped on iOS. Android started at Accessibility
+  Large with two rows of tabs. Both keyboards left the Deck name visible.
+- A long title crowded the iOS back label. The chevron now stands alone
+  and the accessibility snapshot still identified Home. Switching from
+  Accessibility Large to Large and back on Deck previously left gaps and
+  clipped controls. After refreshing the scroll view on text size changes,
+  the entered name survived and both board headings and Add buttons fit.
+  This refresh can reset scroll position, dismiss the keyboard or close
+  a picker. The draft lives above the refreshed view.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed 2,411 tests. The native suite
+  also passed separately, with 106 tests including draft and score retention
+  during text size changes. The earlier reconnect, appearance, Standings,
+  Life Tracker and Settings observations below belong to the earlier build.
+  The same hardware, screen-reader and live-service limits apply.
+
+### Earlier recovery branch
+
 Historical local §8 pass before rebasing `fix/pilot-native-layout`, from `805f63e5` through
 `d4c75dec91e5d92acceee4448c6ed4905605c504`. Compared the starting screens
 with edits during development. That checkout included pending recovery and
 checkout work. The PR based on `dev/pilot-readiness` omits those dependencies,
-including the offline draft and camera failure handling. Both installs used `com.layoutc4bf.audit`
+including the offline draft and camera retry action. Both installs used `com.layoutc4bf.audit`
 and local Metro. The iPhone 17 Pro simulator (iOS 26.5) used a reidentified
 copy of an existing simulator debug client (debug dylib SHA-256 prefix
 `3c7bf787ed23`, original source revision unknown). PaperPairings_API_36
