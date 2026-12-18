@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -11,8 +12,7 @@ import {
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { rounds, timer, player, registrations, lifecycle, testing, auditLog } =
-  api.tournaments;
+const { rounds, timer, player, lifecycle, testing, auditLog } = api.tournaments;
 
 async function liveTables(playerCount = 2, autoPublishPairings = true) {
   const t = createConvexTest();
@@ -213,9 +213,7 @@ test.each(["report", "staff", "drop", "self-drop"])(
         opponentGameWins: 1,
       });
     } else if (source === "drop") {
-      await owner.mutation(registrations.dropRegistration, {
-        registrationId: tables[0].players[0].playerId,
-      });
+      await organizerDrop(owner, tables[0].players[0].playerId);
     } else if (source === "self-drop") {
       await reviewAndDrop(viewer, tournamentId);
     } else {

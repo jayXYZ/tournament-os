@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -200,7 +201,7 @@ test("disable keeps decisions, disallow stale undo even after an ABA change, inv
   expect(await events()).toHaveLength(4);
   await owner.mutation(roster.rejectRegistration, { registrationId: rejected });
   await expect(record(rejected)).rejects.toThrow("active player");
-  await owner.mutation(roster.dropRegistration, { registrationId: id });
+  await organizerDrop(owner, id);
   const journal = await owner.query(api.tournaments.auditLog.listAuditEvents, {
     ...args,
     paginationOpts: { numItems: 10, cursor: null },
@@ -464,7 +465,7 @@ test("the field at start stays frozen until rewind and reinstatement requires a 
   for (const id of ids) await record(id);
   await start();
   const registrationId = ids[0];
-  await owner.mutation(roster.dropRegistration, { registrationId });
+  await organizerDrop(owner, registrationId);
   expect(await summary()).toMatchObject({
     checkedIn: 4,
     awaiting: 0,

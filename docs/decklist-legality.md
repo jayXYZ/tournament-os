@@ -139,6 +139,34 @@ uses the same redacted name as the directory. Readers see catalog spellings
 and quantities, with aliases combined within each board. The deck title,
 paste, verdict, player original and correction reason stay private.
 
+### Opponent access on Match
+
+Choose sharing at tournament start to offer **View opponent’s decklist**
+on web and native. This works for either audience and for private events.
+A confirmed player already qualifies for both audiences. No invite is
+needed, and an invite or staff role alone cannot open the match reader.
+The viewer need not have submitted a list. Completion-only sharing, private
+lists and disabled collection never offer this action.
+
+The directory can open during a pairing hold. Match waits for release and
+requires two distinct, active, confirmed players at the same unreported
+table in the live round. Each read checks the signed-in player's current
+assignment. A result, drop, elimination, disqualification, loss of
+confirmation, cancellation or rewind that removes the pairing ends this
+access. The directory can still show an eligible list after a result or drop.
+
+The in-app link binds the match and both seats to one continuous period of
+list eligibility. It cannot select another player or follow a replacement
+pairing, even at the same table in the same round number. An eligible
+correction updates the open list. An ineligible correction retires the link,
+even if a later correction restores eligibility. Both readers show the same
+published cards and mark one declared Companion under its saved catalog
+spelling, included in the sideboard count. Clearing the declaration leaves
+that card in the sideboard unless staff also remove it. A later catalog
+refresh changes live review only. The opponent reader offers no directory
+search or share URL. Disconnecting closes the opponent reader without
+clearing a pending score for that pairing.
+
 ## Coverage
 
 [Constructed formats](../packages/shared/src/decklist-coverage.ts) use
