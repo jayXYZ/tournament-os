@@ -2912,6 +2912,60 @@ pnpm exec node scripts/field-size/run.mjs 2048 --bracket-drops --metrics --paced
 pnpm exec node scripts/field-size/run.mjs 2048 --manual-byes --metrics --paced --delay-cleanup
 ```
 
+**Automatic standings on the pilot branch.** The
+[recovery commands](rehearsals.md#bracket-concessions-and-manual-swiss-byes)
+at `359290d3` included `dev/pilot-readiness` at `e835dbf7`. Both
+17-player controls passed. The bracket rewinds used 113 and 154
+queries and the Swiss rewind used 171. The full fields registered
+serially on the same binary and port. Times are client milliseconds
+excluding pacing. Queries include access, audit and scheduling but
+exclude the separate cleanup transactions.
+
+| Operation                  |    ms | Queries | Unused of 4,096 | Documents read / written |  Bytes read / written |
+| -------------------------- | ----: | ------: | --------------: | -----------------------: | --------------------: |
+| Bracket, rewind R4         |   974 |   2,119 |           1,977 |            8,215 / 2,055 |   4,294,115 / 411,966 |
+| Bracket, rewind R3         |   558 |   2,119 |           1,977 |           10,775 / 2,056 |   5,782,793 / 730,753 |
+| Bracket, complete R2 again |   953 |   2,117 |           1,979 |           11,282 / 4,101 | 6,476,596 / 1,526,342 |
+| Bracket, redraw R3         |   455 |      65 |           4,031 |            4,107 / 1,541 |   2,287,947 / 471,051 |
+| Swiss, admit guest         | 2,501 |   2,135 |           1,961 |           11,277 / 4,106 | 6,441,064 / 1,527,734 |
+| Swiss, rewind R3           | 2,082 |   2,120 |           1,976 |           19,474 / 4,104 | 9,216,576 / 1,457,215 |
+| Swiss, complete R2 again   | 1,434 |   2,117 |           1,979 |           11,280 / 4,100 | 6,442,840 / 1,524,817 |
+| Swiss, redraw R3           | 1,594 |      66 |           4,030 |           10,251 / 3,076 |   5,330,599 / 918,812 |
+
+Twelve of the 1,024 self-drops in waves of eight exhausted conflict
+retries. All recovered serially in 845 ms. The run exited nonzero.
+Both rewinds, recompletion, redraw and cleanup passed. The drops
+survived. A continuing and a dropped player saw only their Swiss
+history. A rename reached the promoted standings and replacement
+bracket while the historical pairings kept the original name. The
+new bracket seated 1,024 active players while 3,072 seats, 1,024
+automatic revisions and 1,536 old standings rows awaited six jobs.
+All drained to zero without changing the redraw or rankings.
+
+Adding `--serial-drops` at `ab04738e` stopped during registration
+when SQLite removed its journal while the disk guard sampled it.
+At `c2e552c7`, with the F26 guard's single retry for that race, the
+same full bracket control passed without registration, scoring or
+drop retries. The 1,024 serial self-drops took 92,855 ms. Each rewind
+again used 2,119 queries (1,136 and 746 ms). Pending counts and the
+drain matched the concurrent run. The storage limit stayed at 1 GiB.
+
+The Swiss run passed without retries. The 3,069 serial edits took
+104,515 ms. The guest kept two missed rounds and appeared in the
+redraw. The old match ID and pairing release target were rejected.
+All 2,048 ranks and the renamed entrant's historical and current names
+matched. The redraw stayed unchanged while four jobs removed 2,047
+bye matches, 2,047 seats and 2,047 revisions.
+
+**Limits.** Both probes used free, open registration and impersonated
+loopback identities. Only the disposable scheduler delayed cleanup by
+30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
+deletes and 512 revision lookups. These are bounds from the code.
+The probes checked the drain without measuring individual jobs. Timings
+include variable local load. No hosted capacity, real authentication,
+payments, external delivery, browser rendering, failed cleanup or normal
+scheduling at scale was tested.
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
