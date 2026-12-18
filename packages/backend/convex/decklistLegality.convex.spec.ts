@@ -809,3 +809,137 @@ test("staff audit keeps earlier verdicts without list contents after resubmissio
   ]);
   expect(JSON.stringify(saved)).not.toContain("Badgermole Cub");
 });
+
+test("declaration-only revisions route to review and preserve the original across staff changes", async () => {
+  const { owner, player, other, tournamentId, registrationId, view, review } =
+    await event();
+  const companion = "Keruga, the Macrosage";
+  const second = "Gyruda, Doom of Depths";
+  const boards = {
+    ...legal,
+    sideboard: [
+      { name: companion, quantity: 1 },
+      { name: second, quantity: 1 },
+    ],
+  };
+  const submit = { ...boards, tournamentId, expectedRevision: 0 };
+  const rawText = `Companion\n1 ${companion}\nDeck\n60 Island\nSideboard\n1 ${companion}\n1 ${second}`;
+  await expect(
+    player.mutation(lists.submitMyDecklist, { ...submit, companion, rawText }),
+  ).rejects.toMatchObject({
+    data: {
+      code: "DECKLIST_REFUSED",
+      rules: expect.arrayContaining(["ineligible"]),
+    },
+  });
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await expect(
+    player.mutation(lists.submitMyDecklist, { ...submit, companion: "Island" }),
+  ).rejects.toThrow("sideboard");
+  await expect(
+    player.mutation(lists.submitMyDecklist, { ...submit, rawText }),
+  ).rejects.toThrow("does not match");
+  await expect(
+    player.mutation(lists.submitMyDecklist, {
+      ...submit,
+      rawText,
+      companion: second,
+    }),
+  ).rejects.toThrow("does not match");
+  await player.mutation(lists.submitMyDecklist, submit);
+  expect((await view())?.check?.status).toBe("legal");
+  expect((await review()).page).toEqual([]);
+  await player.mutation(lists.submitMyDecklist, {
+    ...submit,
+    expectedRevision: 1,
+    companion,
+    rawText,
+  });
+  expect(await view()).toMatchObject({
+    decklist: {
+      companion,
+      rawText,
+      verdict: { revision: 2, status: "unverified" },
+    },
+    check: {
+      issues: [
+        {
+          rule: "companion",
+          main: 60,
+          side: 2,
+          restriction: expect.stringContaining("mana value 3"),
+        },
+      ],
+    },
+  });
+  expect((await review()).page).toMatchObject([
+    { companion, status: "unverified" },
+  ]);
+  const inspect = { registrationId, now: Date.now() };
+  await expect(
+    other.query(lists.getDecklistForRegistration, inspect),
+  ).rejects.toThrow();
+  const correction = {
+    ...boards,
+    registrationId,
+    expectedRevision: 2,
+    reason: "Paper declaration",
+    companion: second,
+  };
+  await owner.mutation(lists.correctDecklist, correction);
+  await expect(
+    player.mutation(lists.submitMyDecklist, { ...submit, expectedRevision: 2 }),
+  ).rejects.toThrow("changed");
+  expect((await review()).page).toMatchObject([
+    { companion: second, status: "unverified" },
+  ]);
+  expect(await view()).not.toHaveProperty("original");
+  await owner.mutation(lists.correctDecklist, {
+    ...correction,
+    expectedRevision: 3,
+    companion: "Unknown name",
+    sideboard: unknown.sideboard,
+  });
+  expect(
+    await owner.query(lists.getDecklistForRegistration, inspect),
+  ).toMatchObject({
+    decklist: { companion: "Unknown name" },
+    check: {
+      status: "unverified",
+      issues: [{ rule: "companion" }, { rule: "unknown" }],
+    },
+    original: { companion, rawText, verdict: { revision: 2 } },
+  });
+  await owner.mutation(lists.correctDecklist, {
+    ...correction,
+    expectedRevision: 4,
+    companion: "Island",
+    sideboard: [{ name: "Island", quantity: 1 }],
+  });
+  expect((await view())?.check).toMatchObject({
+    status: "illegal",
+    issues: [{ rule: "notCompanion" }],
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    ...submit,
+    expectedRevision: 5,
+  });
+  const final = await owner.query(lists.getDecklistForRegistration, inspect);
+  expect(final.original).toBeNull();
+  expect(final.decklist?.companion).toBeUndefined();
+  expect(final.decklist?.rawText).toBeUndefined();
+  expect(final.check?.status).toBe("legal");
+  const audit = await owner.query(api.tournaments.auditLog.listAuditEvents, {
+    tournamentId,
+    paginationOpts: { numItems: 20, cursor: null },
+  });
+  expect(JSON.stringify(audit)).not.toContain(companion);
+  expect(audit.page).toContainEqual(
+    expect.objectContaining({
+      event: expect.objectContaining({
+        sideboardCardCount: 2,
+        verdict: expect.objectContaining({ revision: 2 }),
+      }),
+    }),
+  );
+});

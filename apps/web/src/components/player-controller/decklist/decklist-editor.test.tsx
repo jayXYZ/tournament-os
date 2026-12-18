@@ -479,3 +479,108 @@ test('remote corrections do not relabel the boards behind an open paste', () => 
   expect(container.textContent).toContain('record changed')
   expect(container.querySelector('textarea')?.value).toBe('60 Mountain')
 })
+
+test('a declaration can change or clear without changing sideboard totals or preserving stale paste', async () => {
+  render(0, null, true)
+  click('Paste list')
+  const name = 'Keruga, the Macrosage'
+  const source = `Companion\n1 ${name}\nDeck\n60 Island\nSideboard\n1 ${name}\n1 Mystery`
+  paste(source)
+  expect(container.textContent).toContain('1 declared Companion')
+  click('Replace draft')
+  expect(container.textContent).toContain('outside this format')
+  const select = container.querySelector('select')!
+  expect(select.value).toBe(name)
+  const choose = (value: string) =>
+    act(() => {
+      select.value = value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  choose('')
+  expect(container.textContent).not.toContain('Staff must verify')
+  choose('Mystery')
+  expect(container.textContent).toContain('Declared Companion · Mystery')
+  await act(() => click('Submit decklist'))
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    companion: 'Mystery',
+    sideboard: [
+      { name, quantity: 1 },
+      { name: 'Mystery', quantity: 1 },
+    ],
+  })
+  expect(mutate.mock.calls[0][0].rawText).toBeUndefined()
+})
+
+test('staff can correct only the declaration after reviewing the starting deck restriction', async () => {
+  const name = 'Keruga, the Macrosage'
+  const boards = {
+    maindeck: [{ name: 'Island', quantity: 60 }],
+    sideboard: [{ name, quantity: 1 }],
+    companion: name,
+  }
+  const policy = { format: 'modern' as const, enforceDecklistLegality: true }
+  const check = checkDecklist(boards, policy, 2, Date.now(), fixtureCatalog)
+  act(() =>
+    root.render(
+      <DecklistEditor
+        tournamentId={tournamentId}
+        staff={{ registrationId, editable: true }}
+        data={{
+          ...policy,
+          registrationId,
+          revision: 2,
+          timeZone: 'UTC',
+          exception: undefined,
+          deadline: undefined,
+          submissionOpen: false,
+          check,
+          dataVersion: fixtureCatalog.version,
+          decklist: {
+            ...boards,
+            tournamentId,
+            registrationId,
+            _id: 'd1' as Id<'tournamentDecklists'>,
+            _creationTime: 1,
+            updatedAt: 2,
+            verdict: check,
+          },
+        }}
+        onDirtyChange={() => {}}
+      >
+        {(editor, bar) => (
+          <>
+            {editor}
+            {bar}
+          </>
+        )}
+      </DecklistEditor>,
+    ),
+  )
+  expect(container.textContent).toContain('mana value 3')
+  expect(container.textContent).toContain('Unable to verify')
+  const select = container.querySelector('select')!
+  expect(select.value).toBe(name)
+  act(() => {
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(container.textContent).toContain('Draft · Legal')
+  click('Save correction')
+  expect(mutate).not.toHaveBeenCalled()
+  const reason = container.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(reason, 'Ordinary sideboard copy')
+    reason.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(() => click('Save correction'))
+  expect(mutate).toHaveBeenCalledWith({
+    registrationId,
+    expectedRevision: 2,
+    maindeck: boards.maindeck,
+    sideboard: boards.sideboard,
+    reason: 'Ordinary sideboard copy',
+  })
+})

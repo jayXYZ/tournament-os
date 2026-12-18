@@ -329,5 +329,9 @@ export async function publicDecklist(
   const maindeck = publicBoard(list.maindeck);
   const sideboard = publicBoard(list.sideboard);
   if (!maindeck || !sideboard) return null;
-  return { name: player.name, maindeck, sideboard };
+  const companion = list.sideboard.find(
+    (card) => card.name === list.companion,
+  )?.catalogName;
+  if (list.companion && !companion) return null;
+  return { name: player.name, maindeck, sideboard, companion };
 }

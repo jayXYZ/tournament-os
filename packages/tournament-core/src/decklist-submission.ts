@@ -23,6 +23,7 @@ export async function savePlayerDecklist(
     deckName,
     maindeck,
     sideboard,
+    companion,
     rawText,
   }: DecklistSubmission,
 ) {
@@ -34,6 +35,7 @@ export async function savePlayerDecklist(
       deckName,
       maindeck,
       sideboard,
+      companion,
       rawText,
     });
     return { ok: true, id } as const;

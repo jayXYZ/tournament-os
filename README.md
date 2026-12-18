@@ -5,7 +5,7 @@ Monorepo for Paper Pairings — organizer workspaces and event operations for Ma
 ## Workspaces
 
 - `apps/web` — TanStack Start web app (Clerk auth, Convex data). The primary app.
-- `apps/native` — Expo (React Native) mobile app for players. Requires a dev build; see its README.
+- `apps/native` — Expo player app for iOS and Android only. See the [development build guide](apps/native/README.md).
 - `packages/backend` — Convex backend (schema, functions, generated API) shared by web and mobile.
 - `packages/tournament-core` — framework-agnostic tournament/organizer domain logic shared across apps.
 - `packages/shared` — pure utilities shared by the backend and clients (match structure, fees, formatting).

@@ -80,6 +80,7 @@ export const getPublicDecklist = query({
       name: v.string(),
       maindeck: v.array(publicCard),
       sideboard: v.array(publicCard),
+      companion: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {

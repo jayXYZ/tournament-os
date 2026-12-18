@@ -35,12 +35,21 @@ function archive() {
   return gzipSync(
     [
       ...Array.from({ length: 1000 }, (_, i) => card("Test " + i)),
-      card("Island", { type_line: "Basic Land — Island" }),
+      card("Island", { type_line: "Basic Land — Island", keywords: [] }),
       card("Nine", {
         oracle_text: "A deck can have up to nine cards named Nine.",
       }),
-      card("Hélice", { games: ["mtgo"], flavor_name: "Alternate" }),
-      card("Hélice", { legalities }),
+      card("Hélice", {
+        games: ["mtgo"],
+        flavor_name: "Alternate",
+        keywords: ["Companion"],
+        oracle_text: "Companion — Test rule. (Reminder.)\nOther ability.",
+      }),
+      card("Hélice", {
+        legalities,
+        keywords: ["Companion"],
+        oracle_text: "Companion — Test rule. (Reminder.)\nOther ability.",
+      }),
       card("New (Name)"),
       card("Front // Back", {
         card_faces: [{ name: "Front" }, { name: "Back" }],
@@ -113,6 +122,9 @@ test("scheduled refresh streams JSONL, skips unchanged data and recovers from a 
   expect(catalog.cards.get("combined")?.[1]).toBe("NNNNNN");
   expect(catalog.cards.get("nine")?.[2]).toBe(9);
   expect(catalog.cards.get("conflicting")?.[2]).toBe(-1);
+  expect(catalog.cards.get("alternate")?.[4]).toBe("Test rule.");
+  expect(catalog.cards.get("alternate")?.[1]).toBe("LLLLLLC");
+  expect(catalog.cards.get("island")?.[1]).toBe("LLLLLL-");
   expect(catalog.cards.get("alternate")?.[3]).toBe("Hélice");
   expect(catalog.cards.get("helice")?.[3]).toBe("Hélice");
   expect(parseDecklist("1 New (Name)", catalog.cards).errors).toEqual([]);

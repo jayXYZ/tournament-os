@@ -13,6 +13,8 @@ export type DeckEntry = {
   maindeck: CardInput[];
   sideboard: CardInput[];
   nextId: number;
+  companionId?: number;
+  rawText?: string;
 };
 
 // The destination supplies the revision even when the cards come from
@@ -25,25 +27,36 @@ type DeckSnapshot = {
 // Start from a snapshot only on an explicit edit. Incoming revisions never
 // replace a draft or silently become the revision it would overwrite.
 export function beginDeckEntry(saved: DeckSnapshot): DeckEntry {
+  return {
+    expectedRevision: saved.revision,
+    deckName: saved.decklist?.deckName ?? "",
+    ...deckRows(saved.decklist, saved.decklist?.rawText),
+  };
+}
+
+export function deckRows(list: Boards | null, rawText?: string) {
   let nextId = 0;
   const board = (key: Board) =>
-    (saved.decklist?.[key] ?? []).map(({ name, quantity }) => ({
+    (list?.[key] ?? []).map(({ name, quantity }) => ({
       id: nextId++,
       name,
       quantity: String(quantity),
     }));
+  const maindeck = board("maindeck");
+  const sideboard = board("sideboard");
   return {
-    expectedRevision: saved.revision,
-    deckName: saved.decklist?.deckName ?? "",
-    maindeck: board("maindeck"),
-    sideboard: board("sideboard"),
+    maindeck,
+    sideboard,
     nextId,
+    rawText,
+    companionId: sideboard.find((row) => row.name === list?.companion)?.id,
   };
 }
 
 export function addCard(entry: DeckEntry, board: Board): DeckEntry {
   return {
     ...entry,
+    rawText: undefined,
     nextId: entry.nextId + 1,
     [board]: [...entry[board], { id: entry.nextId, name: "", quantity: "1" }],
   };
@@ -57,6 +70,11 @@ export function editCard(
 ): DeckEntry {
   return {
     ...entry,
+    rawText: undefined,
+    companionId:
+      change === null && entry.companionId === row.id
+        ? undefined
+        : entry.companionId,
     [board]:
       change === null
         ? entry[board].filter((item) => item.id !== row.id)
