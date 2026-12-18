@@ -185,3 +185,11 @@ tests and nine web account-setup tests. Synthetic cases covered token loss
 before socket disconnect, a denied probe, Settings during revalidation and
 Guest enrollment while the previous setup response was pending. The same
 local fixture limits apply.
+
+On `c9a6d9caf3c7ed40a36b087e5a72f378494fd7d9`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,558 tests with unchanged
+timeouts. The 139 focused native, core and web tests included a Guest
+arriving during a failed setup request and the Notifications sign-in sheet
+closing offline and reopening manually on return. The regression cases
+failed before the fixes. These were local fixtures with a simulated Clerk
+view.
