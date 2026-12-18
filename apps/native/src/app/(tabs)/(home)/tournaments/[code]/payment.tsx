@@ -67,7 +67,7 @@ export default function PaymentScreen() {
   const enabled = nativeCheckoutEnabled() && valid;
   if (enabled && status === "unverified") return <UnverifiedViewerShell />;
   return (
-    <SafeAreaView style={styles.page} edges={["bottom"]}>
+    <SafeAreaView style={styles.page} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         {!enabled ? (
           <Text style={styles.text}>App checkout isn’t available.</Text>
@@ -76,7 +76,18 @@ export default function PaymentScreen() {
         ) : !subject ? (
           <SignInButton label="Sign in to check your payment" />
         ) : focused ? (
-          <RetryBoundary key={JSON.stringify([code, scope])}>
+          <RetryBoundary
+            key={JSON.stringify([code, scope])}
+            fallback={(retry) => (
+              <>
+                <Text accessibilityRole="alert" style={styles.text}>
+                  Couldn’t check your payment. If you just paid, check the
+                  status before trying to pay again.
+                </Text>
+                <Button label="Check payment status" onPress={retry} />
+              </>
+            )}
+          >
             <Order code={code} subject={subject} />
           </RetryBoundary>
         ) : (
@@ -120,7 +131,11 @@ function Order({ code, subject }: { code: string; subject: string }) {
   if (browser)
     return <Text style={styles.text}>Checkout is open in your browser.</Text>;
   if (event === null)
-    return <Text style={styles.text}>Event unavailable for this account.</Text>;
+    return (
+      <Text accessibilityRole="alert" style={styles.text}>
+        Event unavailable for this account.
+      </Text>
+    );
   const state = paymentReturnState(event?.order, event?.confirmed);
   const order = event?.order;
   const warning = scheduleWarningText(event ?? null);
@@ -158,7 +173,11 @@ function Order({ code, subject }: { code: string; subject: string }) {
               })
             }
           />
-          {checkout.error && <Text style={styles.text}>{checkout.error}</Text>}
+          {checkout.error && (
+            <Text accessibilityRole="alert" style={styles.text}>
+              {checkout.error}
+            </Text>
+          )}
         </>
       )}
     </>

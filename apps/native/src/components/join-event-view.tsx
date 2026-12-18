@@ -30,7 +30,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { BackToTournaments } from "@/components/event-recovery";
+import { BackToTournaments, EventMessage } from "@/components/event-recovery";
 import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
 import { useEntryCheckout } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
@@ -70,7 +70,12 @@ type Answers = Doc<"registrationAnswers">["answers"];
 
 export function JoinEventView(props: JoinProps) {
   const { scope } = usePlayerConnection();
-  if (!scope) return <ConnectionStatus />;
+  if (!scope)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   const { tournament } = props.event;
   return (
     <JoinDraft
@@ -101,7 +106,12 @@ function JoinDraft(props: JoinProps) {
     setPrevious(admission);
     setAnswers(undefined);
   }
-  if (!live) return <ConnectionStatus />;
+  if (!live)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   const Join =
     nativeCheckoutEnabled() &&
     props.signedIn &&
@@ -369,8 +379,7 @@ function LiveJoin({
           )}
         {signedIn && registration?.entryStatus === "cancelled" && (
           <Text accessibilityRole="alert" style={styles.muted}>
-            Your previous registration was cancelled. You don’t have a seat in
-            this event.
+            Your previous registration was cancelled.
           </Text>
         )}
         {registrationOnly &&

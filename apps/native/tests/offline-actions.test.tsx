@@ -366,6 +366,7 @@ test("a private join draft survives only the same verified viewer and submits wi
   act(() => check()!.click());
   network(false);
   showJoin();
+  expect(button("Back to tournaments")).toBeTruthy();
   expect(publisher()).toBeNull();
   expect(check()).toBeNull();
   expect(document.body.textContent).not.toMatch(
@@ -517,4 +518,71 @@ test("a new admission revision and a revoked Claim cannot reuse a stale join dec
     /Claim your seat|Fixture|Register for this event/,
   );
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+test("a failed private read drops the deletion prompt and never repeats a decision across sessions", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.access.mockReturnValue({
+      state: "ready",
+      event: {
+        ...qualifier,
+        tournament: { ...qualifier.tournament, format: "registration only" },
+      },
+      registration: {
+        _id: "seat",
+        entryStatus: "confirmed",
+        admissionRevision: "v1",
+      },
+    });
+    const record = {
+      answerId: "answer",
+      revision: 1,
+      answers: { publisherId: "PRIVATE-A" },
+      shared: false,
+    };
+    mocks.settings.mockReturnValue(record);
+    showJoin();
+    await act(async () => button("My registration details").click());
+    await act(async () => button("Delete answers").click());
+    expect(document.body.textContent).toContain("PRIVATE-A");
+    expect(button("Confirm deletion")).toBeTruthy();
+    mocks.settings.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    showJoin();
+    expect(document.body.textContent).not.toMatch(
+      /PRIVATE-A|private diagnostic|Confirm deletion/,
+    );
+    expect(button("Cancel registration")).toBeTruthy();
+    mocks.settings.mockReturnValue(undefined);
+    await act(async () => button("Check saved answers").click());
+    expect(document.body.textContent).toContain("Checking for saved answers");
+    mocks.settings.mockReturnValue(record);
+    showJoin();
+    expect(document.body.textContent).not.toMatch(/PRIVATE-A|Confirm deletion/);
+    await act(async () => button("My registration details").click());
+    const pending = Promise.withResolvers<void>();
+    mocks.write.mockReturnValueOnce(pending.promise);
+    await act(async () => button("Share with organization owners").click());
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(mocks.write.mock.calls[0][1]).toEqual({
+      registrationId: "seat",
+      answerId: "answer",
+      revision: 1,
+      decision: "share",
+    });
+    network(true, "new-session", "a");
+    showJoin();
+    expect(document.body.textContent).not.toMatch(
+      /PRIVATE-A|Hide registration details|Confirm deletion/,
+    );
+    await act(async () => pending.reject(new Error("late refusal")));
+    expect(document.body.textContent).not.toMatch(
+      /PRIVATE-A|late refusal|Could not update details/,
+    );
+    expect(mocks.write).toHaveBeenCalledOnce();
+  } finally {
+    quiet.mockRestore();
+  }
 });

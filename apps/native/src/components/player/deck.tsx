@@ -229,11 +229,12 @@ function PreviousDecklists({
 }) {
   const [open, setOpen] = useState(false);
   return open ? (
-    <DecklistPicker
-      saved={saved}
-      update={update}
-      close={() => setOpen(false)}
-    />
+    <View style={ui.card}>
+      <RetryBoundary message="Couldn’t load previous decklists.">
+        <DecklistPicker saved={saved} update={update} />
+      </RetryBoundary>
+      <Action label="Cancel" onPress={() => setOpen(false)} />
+    </View>
   ) : (
     <Action label="Use a previous decklist" onPress={() => setOpen(true)} />
   );
@@ -242,16 +243,14 @@ function PreviousDecklists({
 function DecklistPicker({
   saved,
   update,
-  close,
 }: {
   saved: PlayerDeck;
   update: Update;
-  close: () => void;
 }) {
   const { choices, selected, source, status, loadMore, select } =
     usePreviousDecklists(saved.registrationId);
   return (
-    <View style={ui.card}>
+    <>
       <Text accessibilityRole="header" style={ui.title}>
         Your previous decklists
       </Text>
@@ -303,8 +302,7 @@ function DecklistPicker({
           )}
         </>
       )}
-      <Action label="Cancel" onPress={close} />
-    </View>
+    </>
   );
 }
 

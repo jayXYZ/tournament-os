@@ -1929,3 +1929,33 @@ test("the confirmed player sees a live convention conflict until it clears", () 
   render();
   expect(document.body.textContent).not.toContain("Schedule conflict");
 });
+
+test("a failed previous deck read leaves the current deck usable and retry starts with no selection", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.previous.mockImplementation(() => {
+      throw new Error("private source diagnostic");
+    });
+    await tap("Deck");
+    await selectPreviousDeck();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load previous decklists",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /Winter Cup|private source|Copy to draft/,
+    );
+    expect(button("Build decklist")).toBeTruthy();
+    mocks.pages.mockReturnValue({ status: "LoadingFirstPage", results: [] });
+    await tap("Retry");
+    expect(document.body.textContent).toContain("Loading decklists");
+    expect(document.body.textContent).not.toContain("No previous submissions");
+    mocks.pages.mockReturnValue({ status: "Exhausted", results: [] });
+    render();
+    expect(document.body.textContent).toContain("No previous submissions");
+    await tap("Cancel");
+    expect(button("Use a previous decklist")).toBeTruthy();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});

@@ -46,7 +46,12 @@ function ResolveJoin({ code }: { code: string }) {
   const { live } = usePlayerConnection();
   const resolution = useJoinCode(code ?? "", appAuth);
 
-  if (!live && resolution.state !== "resolved") return <ConnectionStatus />;
+  if (!live && resolution.state !== "resolved")
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   if (resolution.state === "loading") {
     return <Loading />;
   }
@@ -132,7 +137,11 @@ function JoinEvent({
     );
 
   if (!live && access.state !== "notRegistered" && access.state !== "ready")
-    return <ConnectionStatus />;
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   switch (access.state) {
     case "notFound":
       return <CodeNotFound />;

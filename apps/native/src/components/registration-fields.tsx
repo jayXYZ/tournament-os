@@ -9,7 +9,7 @@ import type {
   Doc,
   Id,
 } from "@paper-pairings/backend/convex/_generated/dataModel";
-import { Action, ui } from "./player/controls";
+import { Action, RetryBoundary, ui } from "./player/controls";
 
 type Answers = Doc<"registrationAnswers">["answers"];
 
@@ -82,7 +82,37 @@ export function RegistrationPrivacy({
 }: {
   registrationId: Id<"tournamentRegistrations">;
 }) {
+  // A private read can fail independently of the seat or pairing. Retrying
+  // remounts only the reader, with answers and confirmations closed.
+  return (
+    <RetryBoundary
+      key={registrationId}
+      fallback={(retry) => (
+        <View style={ui.stack}>
+          <Text accessibilityRole="alert" style={ui.error}>
+            Couldn’t load your saved answers.
+          </Text>
+          <Action label="Check saved answers" onPress={retry} />
+        </View>
+      )}
+    >
+      <SavedAnswers registrationId={registrationId} />
+    </RetryBoundary>
+  );
+}
+
+function SavedAnswers({
+  registrationId,
+}: {
+  registrationId: Id<"tournamentRegistrations">;
+}) {
   const record = useQuery(privacy.mine, { registrationId });
+  if (record === undefined)
+    return (
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
+        Checking for saved answers…
+      </Text>
+    );
   return record ? (
     <PrivacyDecision
       key={record.answerId}
