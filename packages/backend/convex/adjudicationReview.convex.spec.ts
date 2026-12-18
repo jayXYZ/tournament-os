@@ -755,19 +755,75 @@ test.each([true, false])(
     });
     const reinstate = () =>
       staff.mutation(registrations.reinstateRegistration, { registrationId });
-    if (early) await reinstate();
+    const entrant = t.withIdentity(playerIdentity(1));
+    const mine = async () =>
+      (
+        await entrant.query(player.getLatestStandings, { tournamentId })
+      )?.rows.find((row) => row.isMe);
     const opening = await currentPairings(t, tournamentId);
-    expect(
-      opening.flatMap((p) => p.players.map((row) => row.playerId)),
-    ).not.toContain(registrationId);
+    const seats = opening.flatMap(({ players }) =>
+      players.map((row) => row.playerId),
+    );
+    expect(seats).toHaveLength(5);
+    expect(seats).not.toContain(registrationId);
+    if (early) await reinstate();
+    expect(await currentPairings(t, tournamentId)).toEqual(opening);
+    expect(await mine()).toMatchObject({
+      registrationStatus: early ? "active" : "dropped",
+      playoffStatus: "not_started",
+    });
     await staff.mutation(rounds.publishPairings, { roundId });
     await playOutCurrentRound(t, tournamentId);
-    if (!early) await reinstate();
-    expect(await participationOf(t, registrationId)).toBe("eliminated");
+    if (!early) {
+      expect((await mine())?.registrationStatus).toBe("dropped");
+      await reinstate();
+    }
+    const expectOutsideBracket = async () => {
+      const row = await mine();
+      expect(row?.rank).toBe(6);
+      expect(row).toMatchObject({
+        registrationStatus: "eliminated",
+        playoffStatus: "eliminated",
+        eliminatedInRoundNumber: null,
+      });
+    };
+    await expectOutsideBracket();
+    const managed = (
+      await staff.query(rounds.listRoundStandings, { roundId })
+    ).find(({ standing }) => standing.playerId === registrationId);
+    expect(managed?.standing.rank).toBe(6);
+    expect(managed?.registrationStatus).toBe("eliminated");
+    expect(managed?.standing.playoffStatus).toBe("eliminated");
+    expect(managed?.standing.eliminatedInRoundNumber).toBeUndefined();
+    const print = await staff.query(rounds.getRoundPrint, {
+      tournamentId,
+      roundId,
+      kind: "standings",
+      requestKey: "opener",
+    });
+    if (print?.kind !== "standings")
+      throw new Error("Expected printable standings");
+    expect(print.rows.find((row) => row.player.name === "Player 1")?.rank).toBe(
+      6,
+    );
+
     await staff.mutation(rounds.generateNextRound, { tournamentId });
     await staff.mutation(rounds.rewindLatestRound, { tournamentId });
     expect(await participationOf(t, registrationId)).toBe("active");
+    expect(await mine()).toMatchObject({
+      registrationStatus: "active",
+      playoffStatus: "not_started",
+    });
+    expect(
+      (await currentPairings(t, tournamentId)).flatMap(({ players }) =>
+        players.map((row) => row.playerId),
+      ),
+    ).toEqual(seats);
     await staff.mutation(rounds.completeRound, { roundId });
     expect(await participationOf(t, registrationId)).toBe("eliminated");
+    await expectOutsideBracket();
+    await staff.mutation(rounds.generateNextRound, { tournamentId });
+    await playOutCurrentRound(t, tournamentId);
+    await expectOutsideBracket();
   },
 );

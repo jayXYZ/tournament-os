@@ -22,7 +22,7 @@ async function field(
   settings: {
     decklistPublication?: "start" | "private";
     decklistAudience?: "registered" | "event";
-    format?: "sealed";
+    format?: "sealed" | "modern";
     enforceDecklistLegality?: boolean;
   } = {},
 ) {
@@ -300,3 +300,66 @@ test.each(["cancelled", "private", "disabled"])(
     expect(await t.query(detail, { ...event, code })).toBeNull();
   },
 );
+
+test("only the eligible current Companion is shared, using the saved catalog spelling", async () => {
+  const { t, staff, player, args, event, registrationIds } = await field({
+    format: "modern",
+    decklistPublication: "start",
+    decklistAudience: "registered",
+  });
+  const name = "Keruga, the Macrosage";
+  const companion = name.toUpperCase();
+  const submitted = {
+    ...boards("Island"),
+    sideboard: [{ name: companion, quantity: 2 }],
+    companion,
+  };
+  await player(1).mutation(decklists.submitMyDecklist, {
+    ...args,
+    ...submitted,
+    expectedRevision: 0,
+    rawText: `60 Island\nCompanion\n1 ${companion}\nSideboard\n2 ${companion}`,
+  });
+  await player(2).mutation(decklists.submitMyDecklist, {
+    ...args,
+    ...boards("Forest"),
+    companion: "Private note",
+    sideboard: [{ name: "Private note", quantity: 1 }],
+    expectedRevision: 0,
+  });
+  const reader = player(3);
+  expect(await reader.query(directory, event)).toBeNull();
+  await staff.mutation(rounds.startTournament, args);
+  const rows = await reader.query(directory, event);
+  expect(rows).toEqual([{ name: "Player 1", code: expect.any(String) }]);
+  const link = { ...event, code: rows![0].code };
+  expect(await t.query(detail, link)).toBeNull();
+  const publicBoards = {
+    name: "Player 1",
+    ...boards("Island"),
+    sideboard: [{ name, quantity: 2 }],
+  };
+  expect(await reader.query(detail, link)).toEqual({
+    ...publicBoards,
+    companion: name,
+  });
+  const correction = {
+    ...submitted,
+    registrationId: registrationIds[0],
+    reason: "private reason",
+  };
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    companion: undefined,
+    expectedRevision: 1,
+  });
+  expect(await reader.query(detail, link)).toEqual(publicBoards);
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    expectedRevision: 2,
+    companion: "Island",
+    sideboard: [{ name: "Island", quantity: 1 }],
+  });
+  expect(await reader.query(detail, link)).toBeNull();
+  expect(await reader.query(directory, event)).toEqual([]);
+});

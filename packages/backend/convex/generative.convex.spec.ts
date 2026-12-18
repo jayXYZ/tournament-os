@@ -426,7 +426,7 @@ function advancementValue(row: Doc<"roundStandings">, roundNumber: number) {
     return roundNumber + 1;
   }
   if (row.playoffStatus === "eliminated") {
-    return row.eliminatedInRoundNumber ?? 0;
+    return row.eliminatedInRoundNumber ?? -1;
   }
   return -1;
 }
