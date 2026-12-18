@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import { finalStandingForRegistration } from "./model/playerResults";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -164,9 +165,7 @@ test.each([17, 2048])(
       name: "Changed name",
     });
     await renamed.mutation(api.users.upsertMe, {});
-    await owner.mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId: leader,
-    });
+    await organizerDrop(owner, leader);
     const promoted = await entrant.query(player.getLatestStandings, event);
 
     expect(

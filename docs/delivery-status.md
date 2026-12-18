@@ -1775,8 +1775,10 @@ and regeneration used 2,109 / 2,126 / 2,119 / 2,109 queries respectively.
 Client times were 1,113 / 3,049 / 2,079 / 5,564 ms on a busy host. Both
 runs removed their disposable data. The following probes used the same
 `FIELD_BACKEND` as above. The focused run passed 65 tests at `9d873f4e`.
-The workspace check includes the subsequent merge of #104 and #105 at
-`3c681adc`.
+The two-worker workspace check passed 2,189 tests at `d4ffb0e1` after
+#104 and #105. After the next pilot merge (`f25daec1`, through #111),
+the organizer drop regression obtains the roster confirmation token.
+The full-field measurements above predate those subsequent merges.
 
 ```sh
 pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
