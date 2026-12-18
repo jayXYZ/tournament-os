@@ -47,7 +47,7 @@ export type PlayerTournamentAccess =
 // confirmed registration reaches `ready`. Screens render their real content
 // only in `ready` and give every other state its own shell. `inviteCode`
 // (from a /join link to a private event) opens the event for a viewer who
-// isn't registered yet; it grants nothing on an event they can already see.
+// isn't registered yet. Staff also need it for first admission.
 export function usePlayerTournamentAccess(
   publicCode: string,
   appAuth: AppAuthSnapshot,

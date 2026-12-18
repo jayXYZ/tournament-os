@@ -1,0 +1,110 @@
+import type { PlayerTournamentEvent } from "@paper-pairings/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { JoinEventView } from "@/components/join-event-view";
+
+const register = vi.hoisted(() => vi.fn());
+vi.mock("@paper-pairings/core", async (original) => ({
+  ...(await original<typeof import("@paper-pairings/core")>()),
+  useRegisterSelf: () => register,
+  useCancelMyRegistration: () => vi.fn(),
+  useMyEntryOrder: () => null,
+  useFeePreview: () => null,
+}));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaView: (await import("react-native")).View,
+}));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
+vi.mock("@/lib/client-clock", () => ({ useClientClock: () => 0 }));
+vi.mock("@/components/public-decklists", () => ({
+  PublicDecklists: () => null,
+}));
+vi.mock("@/components/sign-in-button", () => ({ SignInButton: () => null }));
+vi.mock("@/components/toast", () => ({
+  Toast: () => null,
+  useToast: () => ({ show: vi.fn() }),
+}));
+
+const event: PlayerTournamentEvent = {
+  tournament: {
+    _id: "event" as PlayerTournamentEvent["tournament"]["_id"],
+    name: "Friday Modern",
+    publicCode: "FRIDAY",
+    lifecycle: "registration",
+    visibility: "private",
+    startDate: 1000,
+    timeZone: "UTC",
+    playerCapacity: 8,
+    format: "modern",
+    isTestEvent: false,
+    decklistRequired: false,
+    registrationRequiresApproval: false,
+  },
+  publication: { pairings: false, standings: false },
+  registeredCount: 1,
+  organizationName: null,
+  convention: null,
+  badgeGate: null,
+  joinAccess: { invited: false, canClaim: false },
+};
+let root: Root;
+const open = vi.fn();
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+function render(details: PlayerTournamentEvent) {
+  act(() =>
+    root.render(
+      <JoinEventView
+        event={details}
+        signedIn
+        registration={null}
+        inviteCode="ABCDEFGHJK"
+        onOpenEvent={open}
+      />,
+    ),
+  );
+  return document.querySelector<HTMLElement>('[role="button"]');
+}
+
+test("staff viewing a private event need a live invite to register", () => {
+  expect(render(event)).toBeNull();
+  expect(document.body.textContent).toContain("Invite required");
+  expect(
+    render({ ...event, joinAccess: { invited: true, canClaim: false } })
+      ?.textContent,
+  ).toBe("Register for this event");
+});
+
+test.each(["closed", "full", "badge"])(
+  "claims a paid seat directly when %s",
+  async (gate) => {
+    const button = render({
+      ...event,
+      tournament: {
+        ...event.tournament,
+        entryFeeCents: 1500,
+        lifecycle: gate === "closed" ? "in_progress" : "registration",
+      },
+      registeredCount: gate === "full" ? 8 : 1,
+      badgeGate: gate === "badge" ? "missing" : null,
+      joinAccess: { invited: true, canClaim: true },
+    });
+    expect(button?.textContent).toBe("Claim your seat");
+    await act(async () => button?.click());
+    expect(register).toHaveBeenCalledWith({
+      tournamentId: "event",
+      inviteCode: "ABCDEFGHJK",
+      claimOnly: true,
+    });
+    expect(open).toHaveBeenCalledOnce();
+  },
+);

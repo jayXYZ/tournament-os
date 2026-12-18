@@ -321,6 +321,7 @@ function ControllerReady({
             {panelMounted('match') ? (
               <section
                 ref={matchPanel}
+                tabIndex={-1}
                 aria-label="Current match"
                 className={cn(
                   tab === 'match' ? 'grid gap-4' : 'hidden lg:grid',
@@ -342,6 +343,7 @@ function ControllerReady({
                   </div>
                 )}
                 <CurrentMatchCard
+                  fallbackFocusRef={matchPanel}
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
                   live={isWebSocketConnected && view !== undefined}

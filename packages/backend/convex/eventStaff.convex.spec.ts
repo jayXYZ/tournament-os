@@ -72,6 +72,51 @@ async function setup(playerNames?: string[]) {
   };
 }
 
+test.each(["judge", "scorekeeper", "coverage"] as const)(
+  "a visiting %s assignment is independent of private registration access",
+  async (role) => {
+    const { owner, event, publicCode, visit } = await setup();
+    const { invites, registrations } = api.tournaments;
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const { client, read } = await visit(role, 10);
+    expect(await read()).toMatchObject({ role });
+    expect(
+      await client.query(invites.resolveJoinCode, { code: publicCode }),
+    ).toBeNull();
+    expect(
+      await client.query(lifecycle.getPublicTournament, { publicCode }),
+    ).toBeNull();
+    await expect(
+      client.mutation(registrations.registerSelf, event),
+    ).rejects.toThrow("Tournament is not open for registration");
+    expect(
+      await client.query(registrations.getMyRegistration, event),
+    ).toBeNull();
+
+    const inviteCode = await owner.mutation(
+      invites.regenerateInviteLink,
+      event,
+    );
+    expect(
+      (
+        await client.query(lifecycle.getPublicTournament, {
+          publicCode,
+          inviteCode,
+        })
+      )?.joinAccess,
+    ).toEqual({ invited: true, canClaim: false });
+    await client.mutation(registrations.registerSelf, { ...event, inviteCode });
+    expect(await read()).toBeNull();
+    expect(
+      (await client.query(lifecycle.getPublicTournament, { publicCode }))
+        ?.joinAccess,
+    ).toEqual({ invited: false, canClaim: false });
+  },
+);
+
 test("private tournament: published live tables only, separate permissions and attributed writes", async () => {
   const {
     t,

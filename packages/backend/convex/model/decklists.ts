@@ -19,7 +19,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { decklistCardEntryValidator, decklistVerdict } from "../validators";
 import { mintUniqueCode } from "./codes";
-import { requireParticipant } from "./participants";
+import { currentUserOrNull } from "./access";
+import { participantForUser, requireParticipant } from "./participants";
 import {
   activeRegistrations,
   registrationOrganizerLabel,
@@ -46,6 +47,15 @@ const boards = {
 export const submittedDecklist = storedDoc("tournamentDecklists")
   .pick(...decklistFields, "corrected")
   .extend(boards);
+// Reuse only the current player-visible title, cards and declaration.
+// The correction flag labels the choice and is never submitted with the copy.
+export const reusableDecklist = submittedDecklist.pick(
+  "deckName",
+  "maindeck",
+  "sideboard",
+  "companion",
+  "corrected",
+);
 export const originalDecklist = storedDoc("tournamentDecklistOriginals")
   .pick(...decklistFields)
   .extend(boards);
@@ -123,6 +133,89 @@ function submissionOpen(
     activeEntry(registration) &&
     !registration.decklistException
   );
+}
+
+// Both reads bind the picker to the current player's open destination.
+// A source need only be readable by its owner, even after play has ended.
+async function reuseDestination(
+  ctx: QueryCtx,
+  id: Registration["_id"],
+  now: number,
+) {
+  const user = await currentUserOrNull(ctx);
+  const participant = user && (await participantForUser(ctx, user._id));
+  if (!participant) return null;
+  const entry = await ctx.db.get(id);
+  if (entry?.participantId !== participant._id) return null;
+  const event = await ctx.db.get(entry.tournamentId);
+  return event && submissionOpen(event, entry, now) ? entry : null;
+}
+
+function reusableSource(destination: Registration, source: Registration) {
+  return (
+    source.participantId === destination.participantId &&
+    source.tournamentId !== destination.tournamentId &&
+    source.entryStatus === "confirmed" &&
+    !!source.decklistId
+  );
+}
+
+export async function previousDecklists(
+  ctx: QueryCtx,
+  destinationId: Registration["_id"],
+  now: number,
+  paginationOpts: PaginationOptions,
+) {
+  requirePageSize(paginationOpts.numItems, 25);
+  const destination = await reuseDestination(ctx, destinationId, now);
+  if (!destination) return { page: [], isDone: true, continueCursor: "" };
+  // Page lightweight roster stamps. Fetch boards only for a selected entry.
+  const result = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_entryStatus_and_tournamentStartDate",
+      (q) =>
+        q
+          .eq("participantId", destination.participantId)
+          .eq("entryStatus", "confirmed"),
+    )
+    .order("desc")
+    .paginate(paginationOpts);
+  const page = [];
+  for (const source of result.page) {
+    if (!reusableSource(destination, source)) continue;
+    const event = await ctx.db.get(source.tournamentId);
+    if (!event) continue;
+    page.push({
+      registrationId: source._id,
+      deckName: source.deckName,
+      tournamentName: event.name,
+      format: event.format,
+      startDate: event.startDate,
+      timeZone: event.timeZone,
+    });
+  }
+  return { ...result, page };
+}
+
+export async function previousDecklist(
+  ctx: QueryCtx,
+  destinationId: Registration["_id"],
+  now: number,
+  sourceId: Registration["_id"],
+) {
+  const destination = await reuseDestination(ctx, destinationId, now);
+  if (!destination) return null;
+  const source = await ctx.db.get(sourceId);
+  if (!source || !reusableSource(destination, source)) return null;
+  const list = await decklistForRegistration(ctx, sourceId);
+  if (
+    !list ||
+    list._id !== source.decklistId ||
+    list.tournamentId !== source.tournamentId
+  )
+    return null;
+  return { ...project(reusableDecklist, list), ...projectedBoards(list) };
 }
 
 function staffEditable(tournament: Tournament, registration: Registration) {

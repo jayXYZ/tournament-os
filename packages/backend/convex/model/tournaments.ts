@@ -613,17 +613,18 @@ export async function tournamentViewAccess(
   allowed: boolean;
   viewer: Doc<"users"> | null;
   confirmed?: boolean;
+  invited?: boolean;
 }> {
   // Private events normally admit invite holders and registered players.
   // A deletion hides the event even while those rows await their batch.
   if (tournament.pendingCleanup === "delete") {
     return { allowed: false, viewer: null };
   }
-  if (
-    isPubliclyViewable(tournament) ||
-    (await inviteCodeGrantsAccess(ctx, tournament, inviteCode))
-  ) {
+  if (isPubliclyViewable(tournament)) {
     return { allowed: true, viewer: null };
+  }
+  if (await inviteCodeGrantsAccess(ctx, tournament, inviteCode)) {
+    return { allowed: true, viewer: null, invited: true };
   }
   const viewer = await currentUserOrNull(ctx);
   if (!viewer) {

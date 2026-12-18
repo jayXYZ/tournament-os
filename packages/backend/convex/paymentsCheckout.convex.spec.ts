@@ -10,7 +10,9 @@ import {
   cancelRegistrationAsPlayer,
   insertLinkedParticipant,
   organizerIdentity,
+  paymentReturnForPlayer,
   rawSeed,
+  reviewOrganizerDrop,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -326,6 +328,12 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   );
 
   let order = await latestOrderFor(t, tournamentId, 1);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "pending" },
+    order: { orderId: order._id, status: "awaiting_payment" },
+  });
   expect(order.status).toBe("awaiting_payment");
   expect(order.amountBreakdown).toMatchObject({
     entryFeeCents: 2000,
@@ -349,6 +357,12 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("paid");
   expect(order.stripeChargeId).toBe("ch_one");
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "confirmed" },
+    order: { orderId: order._id, status: "paid" },
+  });
   // The player gets the cost and cancellation policy, even when the stored
   // order also has checkout, charge, intent and account identifiers.
   const args = { tournamentId, now: START_DATE - 1 };
@@ -380,6 +394,14 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   expect(
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(1);
+
+  // An ordinary paid seat was never claimed.
+  await expect(
+    asPlayer.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+    }),
+  ).rejects.toThrow("Already registered");
+  expect(gatewayState.sessions).toHaveLength(1);
 
   // Redelivery of the same event id is an exact no-op.
   await completePayment(t, order, "one");
@@ -468,6 +490,11 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
     async (ctx) => (await ctx.db.get(loserOrder.registrationId))!,
   );
   expect(loserRegistration.entryStatus).toBe("cancelled");
+  const loser = t.withIdentity(playerIdentity(3));
+  expect(await paymentReturnForPlayer(loser, { tournamentId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: loserOrder._id, status: "paid", cancelOutcome: null },
+  });
 
   const refund = await t.run(async (ctx) =>
     (
@@ -495,6 +522,10 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
   });
   const settledOrder = await latestOrderFor(t, tournamentId, 3);
   expect(settledOrder.status).toBe("refunded");
+  expect(await paymentReturnForPlayer(loser, { tournamentId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: loserOrder._id, status: "refunded", cancelOutcome: null },
+  });
 });
 
 test("concurrent checkouts: the newest attempt's attach wins and the stale one is refused", async () => {
@@ -1091,62 +1122,294 @@ async function orderCount(t: TestConvex<typeof schema>): Promise<number> {
   );
 }
 
-test("an enrollment after the player's sign-in: the checkout answers with the enrolled seat, linked to the account, and takes no payment", async () => {
+test("a visiting judge needs independent admission and Claim retries preserve the reviewed seat", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
-  await insertPlayerUser(t, 1);
-  // The player's app is open: its root sign-in has run, with nothing to
-  // claim yet.
-  const asPlayer = t.withIdentity(playerIdentity(1));
-  await asPlayer.mutation(api.users.upsertMe, {});
-  // The organizer then enrolls the player's email: a Guest's confirmed,
-  // fee-exempt seat, which the open event page reads as not registered.
-  const enrolledSeat = await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.enrollPlayer, {
-      tournamentId,
-      email: playerIdentity(1).email,
-    });
-  expect(await myRegistration(t, tournamentId, 1)).toBeNull();
-
-  // The page's one action is the paid checkout. Its begin runs the sign-in,
-  // whose Claim hands the player the seat; the begin answers with that seat
-  // rather than refusing it — a refusal would roll the Claim back and leave
-  // the page showing "Register" under an "Already registered" toast.
-  const outcome = await asPlayer.action(
-    api.payments.checkout.createEntryCheckout,
-    { tournamentId },
-  );
-  expect(outcome).toEqual({ kind: "registered" });
-  expect(gatewayState.sessions).toHaveLength(0);
-  expect(await orderCount(t)).toBe(0);
-  expect(await myRegistration(t, tournamentId, 1)).toMatchObject({
-    _id: enrolledSeat,
-    entryStatus: "confirmed",
-    participationStatus: "active",
-    entryFeeExempt: true,
-    playerName: "Player 1",
+  const { eventStaff, lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const player = t.withIdentity(playerIdentity(1));
+  const event = { tournamentId };
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
   });
-  expect(
-    (await registrationRows(t, tournamentId)).map((row) => row._id),
-  ).toEqual([enrolledSeat]);
+  await player.mutation(api.users.upsertMe, {});
+  const code = await player.mutation(eventStaff.issueCode, {});
+  await owner.mutation(eventStaff.assign, { ...event, role: "judge", code });
+  const checkout = () =>
+    player.action(api.payments.checkout.createEntryCheckout, event);
+  await expect(checkout()).rejects.toThrow(
+    "Tournament is not open for registration",
+  );
+  expect(await registrationRows(t, tournamentId)).toEqual([]);
+
+  // The organizer's enrollment admits the player. Capture the cancellation
+  // review before sign-in changes the participant behind the same seat.
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: playerIdentity(1).email,
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  const decision = { kind: "override", reason: "Delayed train" } as const;
+  await owner.mutation(registrations.setAttendance, {
+    ...event,
+    registrationId,
+    expectedRevision: 0,
+    decision,
+  });
+  const stale = await reviewOrganizerDrop(owner, registrationId);
+  await player.mutation(api.users.upsertMe, {});
+  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(claimed).toMatchObject({
+    entryStatus: "confirmed",
+    attendance: decision,
+    attendanceRevision: 1,
+    entryFeeExempt: true,
+  });
+  const current = await reviewOrganizerDrop(owner, registrationId);
+
+  expect(await player.mutation(registrations.registerSelf, event)).toBe(
+    registrationId,
+  );
+  expect(await checkout()).toEqual({ kind: "registered" });
+  await expect(
+    owner.mutation(registrations.dropRegistration, stale),
+  ).rejects.toThrow("changed");
+  expect(await registrationRows(t, tournamentId)).toEqual([claimed]);
   expect(
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(1);
-  // The guest that carried the email is gone: one participant, the account's.
-  await t.run(async (ctx) => {
-    expect(await ctx.db.query("participants").collect()).toHaveLength(1);
+  expect(await owner.query(registrations.getAttendance, event)).toMatchObject({
+    included: 1,
+    awaiting: 0,
   });
+  expect(
+    await player.query(registrations.getMyRegistration, event),
+  ).not.toHaveProperty("attendance");
 
-  // Holding the seat, a second checkout is the ordinary refusal.
-  await expect(
-    asPlayer.action(api.payments.checkout.createEntryCheckout, {
-      tournamentId,
-    }),
-  ).rejects.toThrow("Already registered");
+  // A review obtained after Claim remains valid across both retries.
+  await owner.mutation(registrations.dropRegistration, current);
+  const released = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(released).toMatchObject({
+    entryStatus: "cancelled",
+    attendanceRevision: 2,
+  });
+  expect(released?.attendance).toBeUndefined();
+  expect(released?.claimedGuestSeat).toBeUndefined();
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(0);
   expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
+  expect(gatewayState.refunds).toEqual([]);
 });
+
+test("private CSV seats survive Claim and email changes without duplicate admission or payment", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const { entrantImport, invites, lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const event = { tournamentId };
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  const file = { ...event, csv: "name,email\r\n," + identity.email };
+  const { token } = await owner.query(entrantImport.preview, file);
+  expect(await owner.mutation(entrantImport.confirm, { ...file, token })).toBe(
+    1,
+  );
+  const [guest] = await registrationRows(t, tournamentId);
+  const registrationId = guest._id;
+  expect(guest.csvEmailKey).toEqual(expect.any(String));
+  expect(guest.claimedGuestSeat).toBeUndefined();
+  await owner.mutation(registrations.setAttendance, {
+    ...event,
+    registrationId,
+    expectedRevision: 0,
+    decision: { kind: "checked_in" },
+  });
+  const beforeClaim = await reviewOrganizerDrop(owner, registrationId);
+
+  // A matching Guest alone cannot open a private page. A live invite can.
+  const inviteCode = await owner.mutation(invites.regenerateInviteLink, event);
+  const page = lifecycle.getPublicTournament;
+  expect(await player.query(page, { publicCode })).toBeNull();
+  expect(
+    (await player.query(page, { publicCode, inviteCode }))?.joinAccess,
+  ).toEqual({ invited: true, canClaim: true });
+  await player.mutation(api.users.upsertMe, {});
+  const reviewed = await reviewOrganizerDrop(owner, registrationId);
+  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(claimed).toMatchObject({
+    csvEmailKey: guest.csvEmailKey,
+    claimedGuestSeat: true,
+    entryFeeExempt: true,
+    playerName: identity.name,
+    entryStatus: "confirmed",
+    attendance: { kind: "checked_in" },
+    attendanceRevision: 1,
+  });
+  expect(claimed?.participantId).not.toBe(guest.participantId);
+
+  // The same account keeps its seat after invite rotation and an address
+  // change. The digest must never authorize a new holder of the old email.
+  const live = await owner.mutation(invites.regenerateInviteLink, event);
+  const moved = t.withIdentity({ ...identity, email: "moved@example.test" });
+  await moved.mutation(api.users.upsertMe, {});
+  expect(
+    (await moved.query(page, { publicCode, inviteCode }))?.joinAccess,
+  ).toEqual({ invited: false, canClaim: false });
+  expect(await moved.mutation(registrations.registerSelf, event)).toBe(
+    registrationId,
+  );
+  expect(
+    await moved.mutation(registrations.registerSelf, {
+      ...event,
+      inviteCode,
+      claimOnly: true,
+    }),
+  ).toBe(registrationId);
+  expect(
+    await moved.action(api.payments.checkout.createEntryCheckout, event),
+  ).toEqual({ kind: "registered" });
+  const other = t.withIdentity({
+    ...playerIdentity(2),
+    email: identity.email,
+    emailVerified: true,
+  });
+  await other.mutation(api.users.upsertMe, {});
+  expect(await other.query(page, { publicCode })).toBeNull();
+  expect(
+    (await other.query(page, { publicCode, inviteCode: live }))?.joinAccess,
+  ).toEqual({ invited: true, canClaim: false });
+  await expect(
+    other.mutation(registrations.registerSelf, {
+      ...event,
+      inviteCode: live,
+      claimOnly: true,
+    }),
+  ).rejects.toThrow("no longer available to claim");
+
+  // An email-only file cannot be deduplicated by matching a name.
+  await expect(
+    owner.mutation(entrantImport.confirm, { ...file, token }),
+  ).rejects.toThrow("preview changed");
+  const replay = await owner.query(entrantImport.preview, file);
+  expect(replay.rows[0]).toMatchObject({
+    status: "duplicate",
+    detail: expect.stringContaining("Previously imported email"),
+  });
+  await expect(
+    owner.mutation(entrantImport.confirm, { ...file, token: replay.token }),
+  ).rejects.toThrow("at least one new entrant");
+  await expect(
+    owner.mutation(registrations.dropRegistration, beforeClaim),
+  ).rejects.toThrow("changed");
+  expect(await registrationRows(t, tournamentId)).toEqual([claimed]);
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(1);
+  await owner.mutation(registrations.dropRegistration, reviewed);
+  const [cancelled] = await registrationRows(t, tournamentId);
+  expect(cancelled).toMatchObject({
+    _id: registrationId,
+    entryStatus: "cancelled",
+    csvEmailKey: guest.csvEmailKey,
+    attendanceRevision: 2,
+  });
+  expect(cancelled.claimedGuestSeat).toBeUndefined();
+  expect(cancelled.attendance).toBeUndefined();
+  expect((await owner.query(entrantImport.preview, file)).rows[0].status).toBe(
+    "duplicate",
+  );
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(0);
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
+  expect(gatewayState.refunds).toEqual([]);
+});
+
+test.each([true, false])(
+  "checkout returns the claimed seat without payment (separate sign-in %s)",
+  async (priorSignIn) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
+    await insertPlayerUser(t, 1);
+    // The player's app is open: its root sign-in has run, with nothing to
+    // claim yet.
+    const asPlayer = t.withIdentity(playerIdentity(1));
+    await asPlayer.mutation(api.users.upsertMe, {});
+    // The organizer then enrolls the player's email: a Guest's confirmed,
+    // fee-exempt seat, which the open event page reads as not registered.
+    const enrolledSeat = await t
+      .withIdentity(organizerIdentity)
+      .mutation(api.tournaments.registrations.enrollPlayer, {
+        tournamentId,
+        email: playerIdentity(1).email,
+      });
+    expect(await myRegistration(t, tournamentId, 1)).toBeNull();
+
+    if (priorSignIn) {
+      await asPlayer.mutation(api.users.upsertMe, {});
+      expect((await myRegistration(t, tournamentId, 1))?._id).toBe(
+        enrolledSeat,
+      );
+    }
+    const outcome = await asPlayer.action(
+      api.payments.checkout.createEntryCheckout,
+      { tournamentId },
+    );
+    expect(outcome).toEqual({ kind: "registered" });
+    await expect(
+      asPlayer.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+        personalInvitation: "invalid",
+      }),
+    ).rejects.toThrow("invitation is unavailable");
+    expect(gatewayState.sessions).toHaveLength(0);
+    expect(await orderCount(t)).toBe(0);
+    expect(await myRegistration(t, tournamentId, 1)).toMatchObject({
+      _id: enrolledSeat,
+      entryStatus: "confirmed",
+      participationStatus: "active",
+      entryFeeExempt: true,
+      playerName: "Player 1",
+    });
+    expect(
+      (await registrationRows(t, tournamentId)).map((row) => row._id),
+    ).toEqual([enrolledSeat]);
+    expect(
+      (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+    ).toBe(1);
+    // The guest that carried the email is gone: one participant, the account's.
+    await t.run(async (ctx) => {
+      expect(await ctx.db.query("participants").collect()).toHaveLength(1);
+    });
+
+    expect(
+      await asPlayer.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+      }),
+    ).toEqual({ kind: "registered" });
+    expect(gatewayState.sessions).toHaveLength(0);
+    expect(await orderCount(t)).toBe(0);
+  },
+);
 
 test("a checkout for an event where a guest the Claim could not merge holds the player's seat takes that seat over: no second entry, no payment", async () => {
   const t = createConvexTest();
@@ -1197,17 +1460,15 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
     },
   );
 
-  // The sign-in's Claim leaves the guest whole; the open event page reads
-  // the player as not registered, and offers only the paid checkout.
+  // A checkout started before the panel showed Claim can still arrive
+  // after sign-in leaves the guest whole.
   const asPlayer = t.withIdentity(playerIdentity(1));
   await asPlayer.mutation(api.users.upsertMe, {});
   expect(await myRegistration(t, tournamentId, 1)).toBeNull();
 
   // Paying would seat the same person twice, so the checkout takes the
   // enrolled seat over (the targeted Claim) and answers with it: nothing
-  // filed, nothing to pay, and the hand-over committed — a refusal would
-  // roll it back, and with the collision keeping the guest from every
-  // later sign-in, the player could never reach their seat.
+  // filed, nothing to pay, and the hand-over committed.
   const outcome = await asPlayer.action(
     api.payments.checkout.createEntryCheckout,
     { tournamentId },
@@ -1232,12 +1493,12 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
     expect((await ctx.db.get(guestId))?.userId).toBeUndefined();
   });
 
-  // Holding the seat, a second checkout is the ordinary refusal.
-  await expect(
-    asPlayer.mutation(internal.payments.checkout.beginEntryCheckout, {
+  expect(
+    await asPlayer.action(api.payments.checkout.createEntryCheckout, {
       tournamentId,
     }),
-  ).rejects.toThrow("Already registered");
+  ).toEqual({ kind: "registered" });
+  expect(gatewayState.sessions).toHaveLength(0);
   expect(await orderCount(t)).toBe(0);
 });
 

@@ -30,12 +30,15 @@ import {
 } from "./model/participants";
 import { publicPlayerName } from "./model/publicResults";
 import { registrationForUser } from "./model/registrations";
-import { ensureCurrentUser, userByTokenIdentifier } from "./model/users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  userByTokenIdentifier,
+} from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
   tournamentFormatValidator,
   tournamentParticipationStatusValidator,
-  presentText,
   userProfileVisibilityValidator,
 } from "./validators";
 import { project, publicHistoryRow, storedDoc } from "./model/views";
@@ -84,9 +87,7 @@ export const hasUnclaimedGuest = query({
   args: {},
   returns: v.boolean(),
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (identity?.emailVerified === false) return false;
-    const email = presentText(identity?.email);
+    const email = claimEmail(await ctx.auth.getUserIdentity());
     if (email === undefined) {
       return false;
     }

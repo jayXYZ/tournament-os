@@ -92,8 +92,8 @@ export function TournamentPublicPage({
 // The public event card without the page chrome, so the admin Overview can
 // embed the same view as an organizer preview of what players see. The
 // optional invite code (from a /join link's ?invite param) opens a private
-// event's page and rides along on the register call; it is meaningless on an
-// event the viewer can already see, so nothing here branches on it.
+// event's page and rides along on the register call. Only the server can
+// decide whether it grants admission.
 // The owning convention's summary shipped alongside the tournament (see
 // getPublicTournament): enough for the "part of" link and the badge-gate
 // notice without another query. Derived from the server's return type so
@@ -157,6 +157,7 @@ export function TournamentPublicPageContent({
       registeredCount={event.registeredCount}
       convention={event.convention}
       badgeGate={event.badgeGate}
+      joinAccess={event.joinAccess}
       inviteCode={inviteCode}
       personalInvitation={invitation?.reference}
       decklist={decklist}
@@ -205,6 +206,7 @@ function TournamentDetails({
   registeredCount,
   convention,
   badgeGate,
+  joinAccess,
   inviteCode,
   personalInvitation,
   decklist,
@@ -221,10 +223,9 @@ function TournamentDetails({
   convention: ConventionSummary | null
   // The server's badge-gate verdict, independent of whether the convention
   // summary is shown. The notice and the registration panel both read it,
-  // so they can never disagree: registerSelf and beginEntryCheckout both
-  // reject a gated viewer, so the panel must not offer a button that
-  // reaches them.
+  // except when the viewer can claim an already admitted seat.
   badgeGate: BadgeGate
+  joinAccess: PlayerTournamentEvent['joinAccess']
   inviteCode?: string
   personalInvitation?: string
   // The viewer auth gate the notice waits on (below) and the panel reads.
@@ -337,6 +338,7 @@ function TournamentDetails({
             gate could not verify would see it above the recovery. The
             notice waits for a settled gate, as the panel does. */}
         {badgeGate !== null &&
+        !joinAccess.canClaim &&
         tournament.lifecycle === 'registration' &&
         (viewer === 'ready' || viewer === 'signedOut') ? (
           <p className="rounded-md border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
@@ -399,6 +401,7 @@ function TournamentDetails({
           personalInvitation={personalInvitation}
           badgeCompsThisEvent={convention?.myBadgeCompsThisEvent ?? false}
           badgeGate={badgeGate}
+          joinAccess={joinAccess}
           viewer={viewer}
         />
         {tournament.detailsMarkdown ? (
@@ -499,6 +502,7 @@ function RegistrationPanel({
   personalInvitation,
   badgeCompsThisEvent,
   badgeGate,
+  joinAccess,
   viewer,
 }: {
   tournament: Tournament
@@ -509,11 +513,9 @@ function RegistrationPanel({
   // server-computed flag from getPublicTournament, which routes them to free
   // direct registration instead of Checkout.
   badgeCompsThisEvent: boolean
-  // Why the badge gate refuses this viewer (see TournamentDetails), or null
-  // when it doesn't. The derivation withholds every button that reaches
-  // registerSelf or the checkout while it is set; the notice above the panel
-  // says what to do about it.
+  // Applies to new admissions. A Claim only links an existing seat.
   badgeGate: BadgeGate
+  joinAccess: PlayerTournamentEvent['joinAccess']
   // The one viewer auth gate the page resolves (TournamentDetails), shared
   // with the badge-gate notice so the two can never disagree for a frame.
   viewer: ViewerAuthGate
@@ -549,6 +551,7 @@ function RegistrationPanel({
     order: myOrder,
     refundFlag,
     badgeGate,
+    joinAccess,
     badgeCompsThisEvent,
     spotsLeft,
   })
@@ -608,7 +611,7 @@ function RegistrationPanel({
       })
       if (outcome.kind === 'registered') {
         // The organizer had enrolled this player, and the Claim handed them
-        // the seat in that very call: nothing to pay, and the panel above
+        // the seat. There is nothing to pay, and the panel above
         // re-renders registered from the live registration query.
         toast.success(
           "You're already registered for this event — there's nothing to pay.",
@@ -779,6 +782,36 @@ function RegistrationPanel({
     case 'rejected':
       return <Badge variant="destructive">Your registration was declined</Badge>
 
+    case 'inviteRequired':
+      return (
+        <p className="text-sm text-muted-foreground">
+          Invite required to register for this private event.
+        </p>
+      )
+
+    case 'claim':
+      return (
+        <Button
+          type="button"
+          className="w-fit"
+          disabled={pending}
+          onClick={() =>
+            void runAction(
+              () =>
+                registerSelf({
+                  tournamentId: tournament._id,
+                  inviteCode,
+                  personalInvitation,
+                  claimOnly: true,
+                }),
+              "You're registered. Your seat is linked to your account.",
+            )
+          }
+        >
+          {pending ? <Spinner /> : null}
+          Claim your seat
+        </Button>
+      )
     case 'closed':
       return closedNote
 
