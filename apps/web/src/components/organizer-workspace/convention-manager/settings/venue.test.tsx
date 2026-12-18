@@ -10,6 +10,7 @@ import {
   formatAdmissionWindow,
   formatSaleWindow,
 } from '@/components/conventions/convention-display'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, error, pages } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -55,8 +56,8 @@ beforeEach(() => {
   container = document.createElement('div')
   root = createRoot(container)
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   vi.unstubAllGlobals()
 })
 function input(id: string) {

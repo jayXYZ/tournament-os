@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, query, paginate } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -67,8 +68,8 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
 })

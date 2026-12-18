@@ -18,6 +18,7 @@ export async function savePlayerDecklist(
   submit: (args: DecklistSubmission) => Promise<FunctionReturnType<Submit>>,
   {
     tournamentId,
+    expectedRegistrationId,
     expectedRevision,
     deckName,
     maindeck,
@@ -29,6 +30,7 @@ export async function savePlayerDecklist(
   try {
     const id = await submit({
       tournamentId,
+      expectedRegistrationId,
       expectedRevision,
       deckName,
       maindeck,

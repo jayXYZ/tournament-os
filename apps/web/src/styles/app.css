@@ -32,6 +32,48 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* duration-(--motion-…) drives both transitions and tw-animate-css. */
+@theme {
+  --default-transition-duration: var(--motion-standard);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+:root {
+  --motion-fast: 100ms;
+  --motion-tooltip: 140ms;
+  --motion-standard: 150ms;
+  --motion-panel: 200ms;
+  --motion-slow: 300ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0s;
+    --motion-tooltip: 0s;
+    --motion-standard: 0s;
+    --motion-panel: 0s;
+    --motion-slow: 0s;
+  }
+  /* Sonner reduces individual notices but still transitions the stack. */
+  .toaster[data-sonner-toaster] {
+    transition: none;
+  }
+}
+
+/* Radix Presence needs an animationend matching the current name. Chromium
+   can drop that event when an exit changes to zero duration before its
+   first frame. Give the browser a nonzero interval with no visual change. */
+@keyframes dismiss-reduced {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+@utility animate-dismiss {
+  @apply animate-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: dismiss-reduced 1ms both;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -414,6 +456,9 @@
 /* Hold-to-confirm button (components/ui/hold-button.tsx). The fill itself is
    driven by --hold-progress from JS; these cover the success check draw and
    the pending pulse. */
+.hold-fill {
+  clip-path: inset(0 calc((1 - var(--hold-progress, 0)) * 100%) 0 0);
+}
 @keyframes hold-check {
   from {
     stroke-dashoffset: 1;
@@ -433,6 +478,14 @@
   animation: hold-pending-pulse 1.1s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Keep the gesture clock running. Invert the face once on press,
+     then show the pending and success states without sweeping the label. */
+  .hold-fill {
+    clip-path: none;
+  }
+  [data-phase='idle'] > .hold-fill {
+    visibility: hidden;
+  }
   .hold-check-draw,
   .hold-pending-pulse {
     animation: none;
@@ -476,7 +529,7 @@
 .advance-step-attention > [data-slot='button'] {
   box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 16%, transparent);
 }
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .advance-step-attention
     > [data-slot='button']:not([data-phase='holding']):hover {
     box-shadow: 0 4px 10px
@@ -504,7 +557,6 @@
     opacity: 0;
   }
   .advance-step-attention > [data-slot='button'],
-  .advance-step-attention > [data-slot='button']:hover,
   .advance-step-attention > [data-slot='button']:focus-visible {
     transition: none;
     transform: none;

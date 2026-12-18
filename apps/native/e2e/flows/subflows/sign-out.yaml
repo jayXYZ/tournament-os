@@ -1,6 +1,8 @@
 appId: com.paperpairings.app
 ---
 - runFlow:
+    when:
+      visible: "Your tournaments"
     file: open-link.yaml
     env:
       LINK: paperpairings://dev/sign-out

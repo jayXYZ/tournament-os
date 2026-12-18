@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CurrentMatchCard } from '../player-controller/current-match-card'
 import { ReportResultDialog } from '../player-controller/report-result-dialog'
 import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
 import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
+import type { MyActiveMatch } from '@paper-pairings/core'
 import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
 const pairings = vi.hoisted(() => vi.fn())
@@ -28,7 +31,7 @@ beforeEach(() => {
   save.mockReset()
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.unstubAllGlobals()
 })
 
@@ -366,3 +369,54 @@ test('a held move blocks the score draft for the old slip', async () => {
   expect(button('Save result').disabled).toBe(true)
   expect(save).not.toHaveBeenCalled()
 })
+
+test.each(['submission', 'replacement'])(
+  'report focus falls back to Current match after %s',
+  async (change) => {
+    const panel = createRef<HTMLElement>()
+    function render(id: string) {
+      const currentMatch = {
+        kind: 'match',
+        tournament: { lifecycle: 'in_progress' },
+        myRegistrationId: 'me',
+        myRegistrationStatus: 'active',
+        round: { roundName: 'Round 1' },
+        match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
+        me: { isBye: false },
+        opponent: { name: 'Lee' },
+      } as MyActiveMatch
+      return act(() =>
+        root.render(
+          <section ref={panel} tabIndex={-1} aria-label="Current match">
+            <CurrentMatchCard
+              fallbackFocusRef={panel}
+              live
+              tournamentId={'event' as Id<'tournaments'>}
+              currentMatch={currentMatch}
+            />
+          </section>,
+        ),
+      )
+    }
+    await render(matchId)
+    await click('Report result')
+    await click('More game wins for You')
+    await click('More game wins for You')
+    if (change === 'submission') {
+      await click('Submit result')
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        matchId,
+        myGameWins: 2,
+        opponentGameWins: 0,
+        gameDraws: 0,
+      })
+      expect(button('Result submitted').disabled).toBe(true)
+    } else {
+      await render('next')
+      expect(save).not.toHaveBeenCalled()
+      expect(button('Report result').disabled).toBe(false)
+    }
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    await vi.waitFor(() => expect(document.activeElement).toBe(panel.current))
+  },
+)
