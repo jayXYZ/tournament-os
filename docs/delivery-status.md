@@ -398,6 +398,31 @@ readiness. Retain it as historical evidence and repeat the relevant cases for
 the release candidate. See [payments](payments.md) and the
 [refund recovery runbook](refund-recovery.md).
 
+## F21 local tournament copy checks, 2026-12-17
+
+On `feat/pilot-event-cloning` at `dfbadd57`, based on
+`dev/pilot-readiness` at `b82654af`, `pnpm check` passed with 2,169 tests.
+`SENTRY_AUTH_TOKEN='' pnpm build:web` passed with uploads disabled.
+Node 26.13.1 reported a deprecation warning for `module.register()`.
+
+With `TZ=Asia/Tokyo`, these focused checks passed on the same revision.
+
+- `pnpm --filter @paper-pairings/backend test cloneTournament returnContracts`
+  passed 16 tests. In isolated Convex fixtures, New York weekly starts
+  kept their local times across both 2027 clock changes. Skipped and
+  repeated starts and deadlines were refused. Checks covered permissions,
+  stale settings and venues, convention attachment, payout readiness,
+  fresh codes and isolation of entries, invitations, submissions, rounds
+  and a pending order.
+- `pnpm --filter @paper-pairings/web test copy-tournament-dialog venue-time`
+  passed 9 tests. DOM tests with mocked Convex and navigation checked
+  deadline suggestions, edits, clearing, renewed confirmation after date
+  changes, stale review and opening draft settings.
+
+No authenticated browser, shared deployment, external invitation or
+payment provider was exercised. This verifies a single copy locally.
+Recurring series remain separate.
+
 ## Native join on the iOS simulator, 2026-11-04
 
 Scope: the PR 2a "Simulator deep links" matrix of the original QR plan,
