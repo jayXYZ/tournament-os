@@ -99,3 +99,50 @@ Tested implementation `99279e0d79df78d0e877b7bbc11b669810c34b04` on
   WebKit with in-memory service fixtures. Both themes covered 40 route
   states at 11 sizes. Space and Enter toggled and cleared each filter.
   These runs did not exercise live authentication or a shared deployment.
+
+## Combined verification on December 18, 2026
+
+Tested `a96d356efa1fd712f1edae1a1328f69463a31b70`. The starting favorites
+commit `9df4014811ce93455b21a1c803002119b930757e` already contained
+`dev/pilot-readiness` at `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+Two merges preserved both dependency histories in this order.
+
+| Dependency                                                   | Pinned revision                            | Merge      |
+| ------------------------------------------------------------ | ------------------------------------------ | ---------- |
+| Registration-only, waitlist, Claim and standings review      | `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07` | `f8814fac` |
+| Accessibility, focus, motion and standings keyboard controls | `e1612e9d79cfca3147dec04e44b5eeccf6c42d06` | `c73ac55c` |
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed, including 2,487 tests across
+  five packages.
+- The 131 focused backend tests included nine favorites cases. The first
+  automatic waitlist page could be empty and still lead to the next
+  starred ticket. The first unstarred entrant was promoted ahead of both
+  favorites. The confirmed roster CSV stayed identical after starring.
+  A Claim on a closed roster left the Guest star behind, rejected the
+  stale edit and kept private CSV answers out of the shared view.
+- In **After staff review** mode, starring a player left the full staff
+  print data and release token unchanged. The public and player queries
+  withheld standings until release. Rewind withdrew the approval.
+- The 60 focused web tests covered the favorites filters, registration
+  actions, import, drops, table controls, standings, review and print.
+  A pending search hid cached stars when the live membership changed
+  or could no longer be verified.
+- `test:layout` passed 42 states at 11 sizes in both themes in Chromium
+  and WebKit. With one favorite visible, review and print still displayed
+  all 24 players without stars. End moved to the last reviewed player
+  and Space expanded their details. The registration-only fixture exposed
+  an overflowing toolbar at narrow widths. Its actions now wrap.
+- `test:layout --focus` and `test:motion` passed in Chromium 151 and
+  WebKit 26.5 with reduced and standard motion at three sizes in both themes.
+- `pnpm exec node scripts/standings-keyboard/run.mjs` passed all eight
+  Chromium cases covering public and player standings with 17 and 2,048
+  players in light and dark themes.
+- `test:accessibility` passed in Chromium at 390 and 1,440 CSS pixels in
+  both themes. Checks included keyboard focus on the wrapped roster
+  actions and 16 scans with favorites active across four organizer views.
+  Axe reported no violations. Some ARIA references and tab contrast
+  still require manual review.
+
+These combined checks used synthetic Convex tests and in-memory browser
+fixtures. They did not exercise live authentication, physical printers,
+assistive technology, real payments, external delivery or a deployment.
