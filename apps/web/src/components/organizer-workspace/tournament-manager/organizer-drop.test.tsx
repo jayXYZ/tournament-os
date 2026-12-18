@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { unmountDialogRoot } from '../../../test/unmount-dialog-root'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { RegistrationsView } from './registrations-view'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -67,7 +68,7 @@ beforeEach(() => {
   refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   host.remove()
   vi.unstubAllGlobals()
 })

@@ -11,6 +11,7 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { query, access, saved, mutate, previous } = vi.hoisted(() => ({
   query: vi.fn(),
@@ -91,8 +92,8 @@ beforeEach(() => {
     return [{ code: 'key', name: 'Alex' }]
   })
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()

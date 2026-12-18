@@ -9,6 +9,7 @@ import { UnpairedPlayersPanel } from './pairings/unpaired-players-panel'
 import { RegistrationsView } from './registrations-view'
 import { FixedTableDialog } from './fixed-table-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
 const query = vi.hoisted(() => vi.fn())
@@ -98,7 +99,7 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
     expect(button('Clear request').disabled).toBe(true)
     expect(button('Save fixed table').disabled).toBe(true)
   } finally {
-    await act(() => root.unmount())
+    await unmountDialogRoot(root)
     container.remove()
     vi.unstubAllGlobals()
   }
@@ -157,7 +158,7 @@ test('the roster shows the request and opens the tagged editor from Manage', asy
       document.querySelector<HTMLInputElement>('[role=dialog] input')?.value,
     ).toBe('37')
   } finally {
-    await act(() => root.unmount())
+    await unmountDialogRoot(root)
     container.remove()
     vi.unstubAllGlobals()
   }
@@ -223,7 +224,7 @@ test('manual pairing conflicts stay inside the staff event across tabs', async (
     )
     expect(host.textContent).not.toContain('#prior123')
   } finally {
-    await act(() => root.unmount())
+    await unmountDialogRoot(root)
     query.mockReset()
     host.remove()
     vi.unstubAllGlobals()

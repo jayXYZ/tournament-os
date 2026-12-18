@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CopyTournamentDialog } from './copy-tournament-dialog'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { clone, query, navigate } = vi.hoisted(() => ({
   clone: vi.fn(),
@@ -68,7 +69,7 @@ beforeEach(async () => {
   await act(() => container.querySelector('button')!.click())
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
 })
