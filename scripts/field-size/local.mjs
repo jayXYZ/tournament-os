@@ -1,0 +1,187 @@
+import { spawn, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ConvexClient, ConvexHttpClient } from "convex/browser";
+
+const url = "http://127.0.0.1:43781";
+const issuer = "https://field.invalid";
+
+// No deployment selector, project env files, or shared database. The temporary
+// project lives under the repo so the bundler can resolve workspace dependencies.
+export async function isolated(run) {
+  const binary =
+    process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
+  if (!binary)
+    throw Error("Set FIELD_BACKEND to the convex-local-backend executable");
+  const name = "field-" + randomBytes(6).toString("hex");
+  const instance = [
+    "--instance-name",
+    name,
+    "--instance-secret",
+    randomBytes(32).toString("hex"),
+  ];
+  const key = execFileSync(binary, ["keygen", "admin-key", ...instance], {
+    encoding: "utf8",
+  }).trim();
+  const cwd = mkdtempSync(resolve("node_modules/.field-"));
+  // Keep the executor's Unix socket path short even in deep worktrees.
+  const scratch = mkdtempSync("/tmp/field-");
+  const env = { PATH: process.env.PATH, HOME: cwd, TMPDIR: scratch };
+  const backend = spawn(
+    binary,
+    [
+      ...instance,
+      "--disable-beacon",
+      "--interface",
+      "127.0.0.1",
+      "--port",
+      "43781",
+      "--site-proxy-port",
+      "43782",
+    ],
+    { cwd, env, detached: true, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  let tail = "";
+  backend.stderr.on("data", (chunk) => {
+    tail = (tail + chunk).slice(-1500);
+  });
+  const stopped = once(backend, "exit");
+  // The backend starts a Node action executor that inherits stderr. Stop
+  // our entire private process group before removing its database and socket.
+  let killed = false;
+  function killGroup() {
+    if (killed || !backend.pid) return;
+    killed = true;
+    try {
+      process.kill(-backend.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  function stop() {
+    process.exitCode = 130;
+    killGroup();
+  }
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  let peak = 0;
+  const guard = setInterval(() => {
+    try {
+      const dirs = execFileSync("du", ["-sk", cwd, scratch], {
+        encoding: "utf8",
+      })
+        .trim()
+        .split("\n");
+      peak = Math.max(
+        peak,
+        dirs.reduce((sum, line) => sum + parseInt(line, 10), 0),
+      );
+    } catch {
+      console.error("Unable to measure disposable data");
+      stop();
+    }
+    if (peak > 1024 * 1024) {
+      console.error("Disposable data exceeded 1 GiB");
+      stop();
+    }
+  }, 1000);
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (backend.exitCode !== null || backend.signalCode) throw Error(tail);
+      const response = await fetch(url + "/instance_name", {
+        redirect: "error",
+        signal: AbortSignal.timeout(500),
+      }).catch(() => null);
+      if (response && (await response.text()) === name) break;
+      if (i === 99) throw Error("Local instance not ready: " + tail);
+      await sleep(100);
+    }
+    for (const item of ["package.json", "convex.json", "convex"]) {
+      cpSync("packages/backend/" + item, cwd + "/" + item, {
+        recursive: true,
+        filter: (path) => !path.endsWith("/crons.ts"),
+      });
+    }
+    symlinkSync(
+      resolve("packages/backend/node_modules"),
+      cwd + "/node_modules",
+    );
+    function cli(...args) {
+      return execFileSync(resolve("node_modules/.bin/convex"), args, {
+        cwd,
+        env: {
+          ...env,
+          CONVEX_SELF_HOSTED_URL: url,
+          CONVEX_SELF_HOSTED_ADMIN_KEY: key,
+          CONVEX_DISABLE_TELEMETRY: "1",
+        },
+        timeout: 60000,
+        stdio: "pipe",
+      });
+    }
+    cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
+    cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
+    const client = (subject) => {
+      const http = new ConvexHttpClient(url, {
+        logger: false,
+        fetch: (input, init) => {
+          if (killed || backend.exitCode !== null || backend.signalCode)
+            throw Error("Local backend stopped");
+          return fetch(input, {
+            ...init,
+            redirect: "error",
+            signal: AbortSignal.timeout(30000),
+          });
+        },
+      });
+      if (subject)
+        http.setAdminAuth(key, {
+          issuer,
+          subject,
+          name: subject,
+          email: subject + "@field.invalid",
+          emailVerified: true,
+        });
+      return http;
+    };
+    // Only the odd field needs a private read for the first bye. Subsequent
+    // rounds can use the same ranked standings the scorekeeper sees.
+    function initialRanking() {
+      const rows = JSON.parse(
+        cli(
+          "data",
+          "tournamentRegistrations",
+          "--format",
+          "json",
+          "--limit",
+          "17",
+        ),
+      );
+      return rows
+        .sort(
+          (a, b) =>
+            b.tiebreakRandom - a.tiebreakRandom || a._id.localeCompare(b._id),
+        )
+        .map((row) => row._id);
+    }
+    const live = new ConvexClient(url);
+    try {
+      await run({ client, live, url, initialRanking });
+    } finally {
+      await live.close();
+    }
+  } finally {
+    clearInterval(guard);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    killGroup();
+    await stopped;
+    backend.stderr.destroy();
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
+    console.log("cleaned up, sampled peak KiB", peak);
+  }
+}
