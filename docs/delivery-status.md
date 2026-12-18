@@ -1296,6 +1296,26 @@ and `1332eee8b47a`. The new audit variants require no database reset.
   functions. That run, native device checks and the full Milestone 2
   rehearsal remain open. No deployment or shared data changed.
 
+## F22 visiting staff, local checks (2026-12-17)
+
+On the pilot base `7b1fd44b`, the implementation at `7ac5b848` ran on
+an isolated anonymous Convex backend with synthetic identities. Two
+independent clients subscribed as the same scorekeeper. Both saw the
+assignment waiting for publication, live and then unavailable after the
+Owner revoked it during play. The second client's stale score was refused.
+
+At `e091d9e5`, `pnpm check` and `pnpm build:web` passed. The focused
+Convex run passed 29 tests across event staff, F7, return contracts and
+extensions. These covered two live sibling events, private links, player
+rights, archived workspaces, venue isolation, stale edits and journal
+attribution. A mounted web component test used simulated query updates
+to check removal of unsaved inputs and table data. See the
+[role matrix and operating steps](event-staff.md).
+
+No Clerk browser rehearsal, shared deployment, real invitations, payments
+or external delivery were involved. This checks connected clients. An
+offline tab can retain data it received until it reconnects.
+
 ## F10 conduct, local integration checks (2026-12-13)
 
 Tested `feat/m2-conduct` with F9 at `94629af1`, including F8 and F11.
