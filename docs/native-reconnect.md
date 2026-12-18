@@ -91,3 +91,24 @@ without creating user profiles.
 The fixtures do not exercise real socket timing, device suspension, native
 screen readers, payment processing or push delivery. No simulator, hosted
 backend, credentials or deployment were used for these checks.
+
+### Combined registration and reconnect checks on 2026-12-18
+
+Tested merge `fe855980317588b7edc36d5e0aeebba56630aa35` combines native
+`f424bbe958eb65750c765bf76361350b0bb4e827` with the pinned registration-only
+revision `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07`. Pilot base
+`67c47fb3025d67c3c857b62e0b312193c93a6046` was already present.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependencies, formatting, types,
+lint and all 2,492 tests (174 shared, 1,169 backend, 510 core, 125 native
+and 514 web). Focused runs also passed the 125 native tests, 374 core
+join-action and player-write tests and 158 backend tests for registration,
+invitations, waitlists, guest enrollment, decklists and viewer identity.
+
+Synthetic fixtures exercised an offline viewer switch, a mismatched subject
+on resume, a changed admission revision, a revoked Claim, private answer
+replacement and loss of access, cancellation review, previous-deck selection
+and local Life Tracker use. HTTP tests blocked a sharing decision while
+offline and rejected the prior viewer’s decision on reconnect. The local
+fixture limits above apply to this revision too. These checks do not establish
+deployment or real-device behavior.
