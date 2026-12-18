@@ -128,3 +128,12 @@ answers stayed out of Claim, consent and identity checks. A viewer change
 after simulated consent acceptance prevented confirmation on the new
 account. It cannot undo an accepted decision. Fee observation and eligibility
 logic matched the pinned revision. The same local fixture limits apply.
+
+### Pilot base through #132 on 2026-12-18
+
+After merging pilot `e835dbf7658cd7007c7a404a19b2c860235c4fd0` into the
+local admission integration, `VITEST_MAX_WORKERS=2 pnpm check` passed on
+`4eaa40ab30f9cdad401bb493192d8d5782f57d56` with 2,540 tests. The merge
+kept automatic and reviewed standings coverage for successive rewinds.
+The registration-only dependency is in this tested branch and was still
+outside that pilot base. The same local fixture limits apply.
