@@ -175,6 +175,7 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
 }
 
 async function rehearse({ client, live, url, initialRanking }, size) {
+  const bracketFirst = process.argv.includes("--bracket-first");
   const staff = Array.from({ length: width }, () => client("Staff"));
   const owner = staff[0],
     spectator = client();
@@ -193,19 +194,27 @@ async function rehearse({ client, live, url, initialRanking }, size) {
       format: "standard",
       playerCapacity: size,
       startDate: Date.now() + 3600000,
-      phases: [
-        {
-          phaseOrder: 1,
-          phaseRoundMode: "fixed",
-          phaseTotalRounds: 3,
-          phaseCutoff: { kind: "top_X_players", playerCount: 8 },
-        },
-        {
-          phaseOrder: 2,
-          phaseType: "single_elimination",
-          phaseRoundMode: "dynamic",
-        },
-      ],
+      phases: bracketFirst
+        ? [
+            {
+              phaseOrder: 1,
+              phaseType: "single_elimination",
+              phaseRoundMode: "dynamic",
+            },
+          ]
+        : [
+            {
+              phaseOrder: 1,
+              phaseRoundMode: "fixed",
+              phaseTotalRounds: 3,
+              phaseCutoff: { kind: "top_X_players", playerCount: 8 },
+            },
+            {
+              phaseOrder: 2,
+              phaseType: "single_elimination",
+              phaseRoundMode: "dynamic",
+            },
+          ],
     },
   );
   const event = { tournamentId };
@@ -246,6 +255,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     byes = new Set();
   const current = () => owner.query(rounds.getCurrentRound, event);
   const seats = (roundId) => owner.query(rounds.listRoundPairings, { roundId });
+  let roundId;
   async function advance(label) {
     await settle();
     const { advanceTarget } = await board();
@@ -265,8 +275,54 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     assert.notEqual(next._id, roundId);
     return next._id;
   }
-  let ranking = size % 2 ? initialRanking() : [],
-    roundId;
+  if (bracketFirst) {
+    const first = await owner.mutation(rounds.startTournament, event);
+    roundId = first;
+    const rows = await seats(first);
+    checkSeats(rows, ids, ids[0]);
+    const matches = rows.filter((r) => r.players.length === 2);
+    await publishAndScore({ live, page, roundId: first, rows, matches, staff });
+    async function complete(label) {
+      await settle();
+      await measure(label, () =>
+        owner.mutation(rounds.completeRound, { roundId: first }),
+      );
+      const result = await owner.query(rounds.listRoundStandings, {
+        roundId: first,
+      });
+      assert.equal(result.length, size);
+      const winners = new Set(rows.map((r) => r.players[0].playerId));
+      for (const row of result)
+        assert.equal(
+          row.registrationStatus,
+          winners.has(row.standing.playerId) ? "active" : "eliminated",
+        );
+      return result.map((row) => row.standing.playerId);
+    }
+    const original = await complete("bracket completion");
+    const second = await advance("bracket advance");
+    assert(second);
+    const originalSeats = draw(await seats(second));
+    await settle();
+    assert.equal(
+      await measure("bracket rewind", () =>
+        owner.mutation(rounds.rewindLatestRound, event),
+      ),
+      first,
+    );
+    assert.equal((await board()).field.active, size);
+    assert.equal(
+      (await spectator.query(publicResults.getPublicStandings, page)).standings,
+      null,
+    );
+    assert.deepEqual(await complete("bracket recompletion"), original);
+    const regenerated = await advance("bracket regeneration");
+    assert(regenerated && regenerated !== second);
+    assert.deepEqual(draw(await seats(regenerated)), originalSeats);
+    console.log("bracket rewind and regeneration verified", size);
+    return;
+  }
+  let ranking = size % 2 ? initialRanking() : [];
   for (let n = 1; n <= 3; n++) {
     console.log("Swiss", n);
     roundId =
@@ -469,7 +525,11 @@ const sizes = [17, 128, 512, 2048];
 const selected = process.argv
   .slice(2)
   .filter(
-    (arg) => arg !== "--browser" && arg !== "--metrics" && arg !== "--paced",
+    (arg) =>
+      arg !== "--bracket-first" &&
+      arg !== "--browser" &&
+      arg !== "--metrics" &&
+      arg !== "--paced",
   )
   .map(Number);
 for (const size of selected.length ? selected : sizes) {
