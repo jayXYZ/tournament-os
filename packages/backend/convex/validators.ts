@@ -44,6 +44,7 @@ export const publicationSettings = v
   .object({
     pairingsAudience: publicationAudience,
     standingsAudience: publicationAudience,
+    reviewStandings: v.boolean(),
     decklistAudience: publicationAudience,
     decklistPublication,
   })
@@ -187,6 +188,27 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("eliminated"),
   v.literal("disqualified"),
 );
+
+export const releasedStanding = v.object({
+  rank: v.number(),
+  matchPoints: v.number(),
+  matchWins: v.number(),
+  matchLosses: v.number(),
+  matchDraws: v.number(),
+  opponentMatchWinPct: v.number(),
+  gameWinPct: v.number(),
+  opponentGameWinPct: v.number(),
+  playoffStatus: v.union(
+    v.literal("not_started"),
+    v.literal("active"),
+    v.literal("eliminated"),
+    v.literal("cut"),
+    v.literal("champion"),
+    v.null(),
+  ),
+  eliminatedInRoundNumber: v.union(v.number(), v.null()),
+  registrationStatus: tournamentParticipationStatusValidator,
+});
 
 export const attendanceTotalsValidator = v.object({
   checkedIn: v.number(),
@@ -982,6 +1004,12 @@ export const tournamentAuditEventValidator = v.union(
     tableNumber: v.union(v.number(), v.null()),
     players: v.array(auditPlayerRefValidator),
     isBye: v.boolean(),
+  }),
+  v.object({
+    type: v.literal("standings_released"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    final: v.boolean(),
   }),
   v.object({
     type: v.literal("round_completed"),

@@ -27,6 +27,7 @@ const policies = storedDoc("tournaments").pick(
   "registrationFields",
   "pairingsAudience",
   "standingsAudience",
+  "reviewStandings",
   "decklistAudience",
   "decklistPublication",
   "roundDurationMs",
