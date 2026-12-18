@@ -517,6 +517,73 @@ test("future numbering leaves held tables, fixed displacement and Swiss re-pairi
   ]);
 });
 
+test("standings review cannot unlock released tables or reveal the next held move", async () => {
+  const { t, staff, event, pairs, ids } = await field();
+  await staff.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  await staff.mutation(lifecycle.setStartingTable, {
+    ...event,
+    table: 101,
+    expectedTable: 1,
+  });
+  const first = await staff.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, event.tournamentId);
+  const [played] = await pairs(first);
+  const movePlayed = () =>
+    staff.mutation(rounds.changeTable, change(played, 800));
+  await expect(movePlayed()).rejects.toThrow(/published/);
+  const next = await staff.mutation(rounds.generateNextRound, event);
+  const [held] = await pairs(next);
+  const entrant = t.withIdentity(
+    playerIdentity(ids.indexOf(held.players[0].playerId) + 1),
+  );
+  const {
+    tournament: { publicCode },
+  } = await staff.query(rounds.getPairingsBoard, event);
+  const publicMatches = () =>
+    t.query(publicResults.getPublicMatches, { publicCode, roundId: next });
+  const match = () => entrant.query(player.getMyCurrentMatch, event);
+  await staff.mutation(rounds.changeTable, change(held, 800));
+  const preview = await staff.query(rounds.previewStandings, {
+    roundId: first,
+  });
+  expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+  await staff.mutation(rounds.releaseStandings, {
+    roundId: first,
+    expectedToken: preview!.token,
+  });
+  const released = await entrant.query(player.getLatestStandings, event);
+  expect(released?.roundNumber).toBe(1);
+  expect(JSON.stringify(released)).not.toMatch(
+    /tableNumber|startingTable|matchId/,
+  );
+  expect(await match()).toMatchObject({ kind: "pairings_pending" });
+  expect(await publicMatches()).toEqual(
+    await t.query(publicResults.getPublicMatches, {
+      publicCode,
+      roundId: first,
+    }),
+  );
+  expect(JSON.stringify(await publicMatches())).not.toContain(next);
+  await expect(movePlayed()).rejects.toThrow(/published/);
+  await staff.mutation(rounds.publishPairings, { roundId: next });
+  expect(await match()).toMatchObject({
+    kind: "match",
+    match: { tableNumber: 800 },
+  });
+  expect((await publicMatches())?.matches.map((m) => m.tableNumber)).toContain(
+    800,
+  );
+  expect(await entrant.query(player.getLatestStandings, event)).toEqual(
+    released,
+  );
+  await staff.mutation(rounds.rewindLatestRound, event);
+  expect(await entrant.query(player.getLatestStandings, event)).toBeNull();
+  await expect(movePlayed()).rejects.toThrow(/published/);
+});
+
 test("held Swiss swaps and moves invalidate paper and review, stay private until release and survive reopening", async () => {
   const { t, staff, event, pairs, print, ids } = await field();
   const roundId = await staff.mutation(rounds.startTournament, event);

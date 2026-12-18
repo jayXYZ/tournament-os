@@ -15,7 +15,11 @@ import LifeTrackerScreen from "@/app/(tabs)/life-tracker";
 import SettingsScreen from "@/app/(tabs)/(settings)/settings";
 import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
+vi.mock("@/lib/player-connection", () => ({
+  usePlayerConnection: () => mocks.network(),
+}));
 const mocks = vi.hoisted(() => ({
+  network: vi.fn(),
   archives: new Map<string, string>(),
   backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
@@ -203,6 +207,12 @@ function openHistory(player: 1 | 2) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "test-session",
+    subject: "a",
+    status: "live",
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.archives.clear();
@@ -993,4 +1003,79 @@ test("a silently truncated archive stays pending until the file is verified", ()
   expect(
     document.querySelector('[aria-label*="Player 1 at 19, Player 2 at 20"]'),
   ).toBeTruthy();
+});
+
+test("a cold offline launch keeps life totals available without a roster, timer or private settings", () => {
+  mocks.network.mockReturnValue({
+    live: false,
+    status: "offline",
+    scope: null,
+  });
+  mocks.viewer.mockReturnValue("ready");
+  mocks.user.mockReturnValue({ id: "player", fullName: "Private Player" });
+  act(() => root.render(<HomeScreen />));
+  expect(document.body.textContent).toContain("Reconnecting automatically");
+  expect(document.body.textContent).not.toContain("No active tournaments");
+  act(() => root.render(<SettingsScreen />));
+  expect(document.body.textContent).not.toContain("Private Player");
+  act(() => root.render(<NotificationsScreen />));
+  expect(document.body.textContent).toContain("Offline");
+  render();
+  expect(button("Player 1 settings")).toBeTruthy();
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+  expect(mocks.current).not.toHaveBeenCalled();
+});
+
+test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(() => {
+      throw new Error("private list diagnostic");
+    });
+    const home = () => act(() => root.render(<HomeScreen />));
+    home();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load your tournaments",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /private list diagnostic|No active tournaments/,
+    );
+    act(() => button("Scan a QR code").click());
+    expect(mocks.navigate).toHaveBeenCalledWith("/scan");
+    const loadMore = vi.fn();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingFirstPage",
+      results: [],
+      loadMore,
+    });
+    act(() => button("Retry").click());
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "CanLoadMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("Load more to keep looking");
+    act(() => button("Load more tournaments").click());
+    expect(loadMore).toHaveBeenCalledOnce();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("No active tournaments");
+    expect(button("Scan a QR code to join")).toBeTruthy();
+  } finally {
+    quiet.mockRestore();
+  }
 });

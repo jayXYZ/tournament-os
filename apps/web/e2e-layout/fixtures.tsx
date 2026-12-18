@@ -15,6 +15,7 @@ export const useAuth = () => ({ isLoaded: true, isSignedIn: signedIn })
 export const useClerk = () => ({})
 export const useUser = () => ({
   user: {
+    id: 'fixture-player',
     firstName: 'Casey',
     primaryEmailAddress: { emailAddress: 'casey@example.test' },
   },
@@ -84,13 +85,16 @@ const convention = {
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
+const roster = location.search.includes('roster')
 const tournament = {
+  reviewStandings: location.search.includes('review'),
+  automaticWaitlist: roster,
   ...convention,
   _id: 'cup',
   name: 'Friday Night Championship',
-  format: 'modern',
-  decklistRequired: true,
-  lifecycle: 'in_progress',
+  format: roster ? 'registration only' : 'modern',
+  decklistRequired: !roster,
+  lifecycle: roster ? 'registration' : 'in_progress',
   roundTimer: {
     kind: 'running',
     roundId: 'r2',
@@ -109,8 +113,17 @@ const event = {
   organizationName: organization.name,
   registeredCount: 24,
   publication: { standings: true, pairings: true },
-  convention: null,
+  convention:
+    signedIn && !roster && location.search.includes('conflict')
+      ? {
+          publicCode: convention.publicCode,
+          name: convention.name,
+          myBadgeCompsThisEvent: false,
+          scheduleWarning: 'both_live',
+        }
+      : null,
   badgeGate: null,
+  joinAccess: { invited: false, canClaim: false },
 }
 const plannedRounds = location.search.includes('ready') ? 15 : 5
 const phase = {
@@ -134,6 +147,7 @@ const round = {
 }
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
+  playerId: 'reg' + i,
   name: 'Player ' + (i + 1),
   matchPoints: 3,
   matchWins: 1,
@@ -154,6 +168,7 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   name,
   playerName: name,
   registrationId: 'reg' + i,
+  playerId: 'reg' + i,
   isBye: false,
   gameWins: null,
   gameLosses: null,
@@ -187,6 +202,24 @@ const answers: Record<string, unknown> = {
   'payments/queries:getMyEntryOrder': null,
   'organizations:getArchiveBlocker': null,
   'tournaments/registrations:getLateEntrySeats': null,
+  'personalInvitations:canSend': false,
+  'tournaments/rounds:previewStandings': {
+    token: 'local-review',
+    roundNumber: 1,
+    final: false,
+    rows,
+  },
+  'tournaments/rounds:getRoundPrint': {
+    kind: 'standings',
+    tournament: tournament.name,
+    revision: 1,
+    phase: 'Swiss',
+    round: 'Round 1',
+    rows: rows.map((row) => ({
+      ...row,
+      player: { name: row.name, number: row.rank },
+    })),
+  },
 
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
@@ -196,6 +229,7 @@ const answers: Record<string, unknown> = {
   'tournaments/decklists:listMissingDecklists': [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
+  'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
   'organizations:listMine': [{ organization, membership: { role: 'owner' } }],
   'organizations:listMembers': [],
@@ -243,6 +277,7 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/rounds:getPairingsBoard': {
     tournament,
+    advanceTarget: 'local-round-2',
     rewind: { eligible: false },
     field: {
       active: 24,
@@ -263,12 +298,19 @@ const answers: Record<string, unknown> = {
         phase,
         timeline: { startRoundNumber: 1, plannedRoundCount: plannedRounds },
         rounds: [
-          { ...round, _id: 'r1', roundNumber: 1, roundStatus: 'completed' },
+          {
+            ...round,
+            _id: 'r1',
+            roundNumber: 1,
+            roundName: 'Round 1',
+            roundStatus: 'completed',
+          },
           round,
         ],
       },
     ],
     nextStep: {
+      roundId: round._id,
       kind: manualPairing ? 'publishPairings' : 'completeRound',
       ready: location.search.includes('ready'),
       reason: manualPairing ? '2 unpaired players' : 'Matches pending',
@@ -289,6 +331,7 @@ const answers: Record<string, unknown> = {
     ],
   },
 
+  'tournaments/registrations:roundFavorites': ['reg0'],
   'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
     standing,
     playerName: standing.name,
@@ -309,6 +352,18 @@ export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   const key = getFunctionName(ref)
   if (!(key in answers)) throw new Error('Missing layout fixture: ' + key)
   return answers[key] ?? null
+}
+export function useQuery_experimental({
+  query,
+  args,
+}: {
+  query: FunctionReference<'query'>
+  args: unknown
+}) {
+  const data = useQuery(query, args)
+  return data === undefined
+    ? { status: 'pending' }
+    : { status: 'success', data }
 }
 const empty = {
   status: 'Exhausted',
@@ -331,21 +386,61 @@ const pages: Record<string, Array<unknown>> = {
     },
   ],
   'tournaments/registrations:listRegistrationPage': [
-    { registration, playerName: player.name },
+    {
+      registration,
+      playerName: player.name,
+      favorite: true,
+      favoriteMembershipId: 'member',
+    },
+    ...(roster
+      ? [
+          {
+            registration: {
+              _id: 'waiting',
+              entryStatus: 'waitlisted',
+              waitlistTicket: 9,
+            },
+            favorite: false,
+            favoriteMembershipId: 'member',
+            playerName: 'Waiting Player',
+          },
+        ]
+      : []),
   ],
 }
 export function usePaginatedQuery(
   ref: FunctionReference<'query'>,
-  args: { lifecycle?: string } | 'skip',
+  args: { lifecycle?: string; favorites?: object } | 'skip',
 ) {
   if (
     args === 'skip' ||
     (args.lifecycle && args.lifecycle !== tournament.lifecycle)
   )
     return empty
-  return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
+  const key = getFunctionName(ref)
+  const results = pages[key] ?? empty.results
+  if (
+    key === 'tournaments/registrations:listRegistrationPage' &&
+    args.favorites
+  )
+    return {
+      ...empty,
+      results: results.filter((row) => (row as { favorite: boolean }).favorite),
+    }
+  return { ...empty, results }
 }
 const write = () => Promise.resolve(null)
-export const useMutation = () => write
-export const useAction = useMutation
+// Let the motion check inspect pending feedback before the local write resolves.
+function advance() {
+  return new Promise<void>((resolve) => {
+    const request = new CustomEvent('layout-advance', {
+      cancelable: true,
+      detail: resolve,
+    })
+    if (window.dispatchEvent(request)) resolve()
+  })
+}
+export const useMutation = (ref: FunctionReference<'mutation'>) =>
+  getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
+export const useAction = () => write
 export const useConvex = () => ({ query: write })

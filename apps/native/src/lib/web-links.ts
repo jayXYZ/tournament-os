@@ -1,5 +1,4 @@
-// Pages the app hands off to the web until it can do the job itself:
-// paying an entry fee (until in-app Checkout lands) and a convention's page.
+// The web payment fallback and convention handoff.
 // The origin is optional configuration; without it the hand-off buttons are
 // left out rather than pointing somewhere wrong.
 const webOrigin = process.env.EXPO_PUBLIC_WEB_ORIGIN?.replace(/\/+$/, "");

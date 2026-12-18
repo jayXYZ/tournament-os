@@ -9,7 +9,11 @@ import { cutoff } from "./conductRetention";
 import { userError } from "./errors";
 import { requireCurrentPhase } from "./phases";
 import { requirePageSize } from "./pagination";
-import { requireOrganizerAccess, type TournamentAccess } from "./tournaments";
+import {
+  requireCompetition,
+  requireOrganizerAccess,
+  type TournamentAccess,
+} from "./tournaments";
 
 type Target = Pick<Doc<"conductSubjects">, "tournamentId" | "registrationId">;
 type Access = TournamentAccess & { entrant: Doc<"tournamentRegistrations"> };
@@ -23,6 +27,7 @@ async function requireSubject(
   scope: "confirmed" | "eventHistory" = "confirmed",
 ): Promise<Access> {
   const access = await requireOrganizerAccess(ctx, args.tournamentId);
+  requireCompetition(access.tournament);
   const entrant = await ctx.db.get(args.registrationId);
   if (
     !entrant ||

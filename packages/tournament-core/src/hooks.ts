@@ -216,6 +216,64 @@ export function useMyDecklist(
   return atDeadline(view, clock);
 }
 
+// Mount only while choosing a source. The editor watches the live deadline
+// and closes the picker. Keep its pagination clock stable in the meantime.
+export function usePreviousDecklists(
+  destinationId: Id<"tournamentRegistrations">,
+) {
+  const [now] = useState(Date.now);
+  const [sourceId, select] = useState<Id<"tournamentRegistrations"> | null>(
+    null,
+  );
+  const { results, status, loadMore } = useEventPages(
+    api.tournaments.decklists.listMyPreviousDecklists,
+    useAuthedQueryArgs({ destinationId, now }),
+  );
+  const source = useQuery(
+    api.tournaments.decklists.getMyPreviousDecklist,
+    useAuthedQueryArgs(sourceId ? { destinationId, now, sourceId } : null),
+  );
+  const choices = results.map((row) => ({
+    id: row.registrationId,
+    label: [
+      row.deckName,
+      row.tournamentName,
+      row.format.charAt(0).toUpperCase() + row.format.slice(1),
+      new Date(row.startDate).toLocaleString(undefined, {
+        timeZone: row.timeZone,
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  // Parallel events can share a title, format and start time. Use the
+  // registration reference from the receipt to distinguish those choices.
+  const counts = new Map<string, number>();
+  for (const { label } of choices)
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const choice of choices) {
+    if (counts.get(choice.label) !== 1)
+      choice.label += " · #" + choice.id.slice(0, 8);
+  }
+  const selected = choices.find((choice) => choice.id === sourceId);
+  // A withdrawn entry must be chosen again if it is later reinstated.
+  if (sourceId && !selected) select(null);
+  return {
+    choices,
+    status,
+    loadMore,
+    select,
+    selected,
+    source: selected ? source : undefined,
+  };
+}
+
 export function useStaffDecklist(
   registrationId: Id<"tournamentRegistrations">,
   clock: number,

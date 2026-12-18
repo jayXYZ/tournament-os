@@ -294,6 +294,27 @@ round. History includes unreported matches and the drop action. Deck appears
 for events collecting lists. Drafts live in memory for this registration
 until the screen closes or access changes.
 
+### Recovering from a failed read
+
+Use **Retry** to reload a failed panel. After an interrupted submission,
+check the current registration, result or saved deck before submitting again.
+**Retry account setup** runs the sign-in check and can claim an enrollment.
+If you dismiss that warning and registrations are missing, reopen the app
+to check again. **Back to tournaments** leaves the event and any scanner
+under it. Leaving an editor can discard local changes.
+
+**Check saved answers** reloads private registration details with sharing
+and deletion controls closed. If previous decklists fail to load, cancel the
+picker to keep working with the current list.
+
+On a [sandbox checkout return](../../docs/payments.md#native-tournament-checkout),
+**Check payment status** only reloads the order. Wait for confirmation if
+you just paid. **Retry payment** starts another checkout attempt for the
+current order.
+
+See the [recovery checks and gaps](../../docs/native-recovery.md) and
+[offline behavior](../../docs/native-reconnect.md).
+
 ### Registered player rehearsal
 
 Run `pnpm --filter @paper-pairings/native test` for isolated route tests
@@ -340,8 +361,10 @@ Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)
 merged in PR #51. The [iOS simulator](../../docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04)
 and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-maestro)
-exercised scanner flows. Physical camera checks remain open, as do the
-[native payment return flow and universal links](../../docs/plans/qr-join.md).
+exercised scanner flows. Physical camera checks and universal links remain
+open. [Native tournament Checkout](../../docs/payments.md#native-tournament-checkout)
+is disabled by default. Keep the web handoff configured. Native returns
+still need sandbox, wallet and physical device verification.
 
 Run `pnpm build:native` from the repository root to export the same iOS
 and Android bundles as CI. Verify device behavior and Sentry capture

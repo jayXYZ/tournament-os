@@ -8,6 +8,14 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import {
+  FavoriteMark,
+  FavoritesFilter,
+  NoFavorites,
+  RoundFavoritesProvider,
+  useRoundFavorites,
+} from './favorites'
+import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
@@ -37,6 +45,7 @@ export function StandingsView({
     tournamentId,
   })
 
+  const tournament = board?.tournament
   const phases = board?.phases ?? []
   const navigation = useTournamentRoundNavigation(
     phases,
@@ -47,6 +56,13 @@ export function StandingsView({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-end gap-2 empty:hidden">
+        {board && tournament?.reviewStandings && navigation.selectedRound && (
+          <StandingsReview
+            key={navigation.selectedRound._id}
+            board={board}
+            roundId={navigation.selectedRound._id}
+          />
+        )}
         <RoundPrintDialog
           tournamentId={tournamentId}
           kind="standings"
@@ -57,6 +73,12 @@ export function StandingsView({
           }
         />
       </div>
+      {board && tournament?.reviewStandings && navigation.selectedRound && (
+        <p className="text-sm text-muted-foreground">
+          This table and its printout show staff results. Check the release
+          before posting copies.
+        </p>
+      )}
       {board === undefined ? (
         <TableLoadingSkeleton />
       ) : !navigation.selectedRound ? (
@@ -103,6 +125,7 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       })
       return (
         <p className="font-medium text-foreground">
+          <FavoriteMark seat={row.original.standing.playerId} />
           {displayPlayerName(row.original.playerName)}
           {statusLabel ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -180,6 +203,8 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
     roundId,
   })
 
+  const favorites = useRoundFavorites(roundId)
+
   if (standings === undefined) {
     return <TableLoadingSkeleton />
   }
@@ -195,16 +220,42 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   }
 
   return (
-    <DataTable
-      columns={standingColumns}
-      data={standings}
-      className="min-w-[640px]"
-      noResultsLabel="No players match your search."
-      toolbar={(table) => (
-        <DataTableToolbar
-          search={columnSearch(table.getColumn('player'), 'Search players')}
-        />
-      )}
-    />
+    <RoundFavoritesProvider value={favorites.seats}>
+      <DataTable
+        columns={standingColumns}
+        data={
+          favorites.only
+            ? standings.filter((row) =>
+                favorites.seats.has(row.standing.playerId),
+              )
+            : standings
+        }
+        className="min-w-[640px]"
+        noResultsLabel={
+          favorites.only ? (
+            favorites.loading ? (
+              'Loading favorites…'
+            ) : (
+              <NoFavorites />
+            )
+          ) : (
+            'No players match your search.'
+          )
+        }
+        toolbar={(table) => (
+          <DataTableToolbar
+            search={columnSearch(table.getColumn('player'), 'Search players')}
+          >
+            <FavoritesFilter
+              active={favorites.only}
+              onChange={(next) => {
+                table.setPageIndex(0)
+                favorites.setOnly(next)
+              }}
+            />
+          </DataTableToolbar>
+        )}
+      />
+    </RoundFavoritesProvider>
   )
 }

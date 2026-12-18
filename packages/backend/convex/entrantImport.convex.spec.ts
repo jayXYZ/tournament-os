@@ -42,7 +42,7 @@ async function event(playerCount = 2) {
 }
 
 test("UTF-8 BOM, CRLF, blank lines, escaped quotes, multiline records and malformed quotes", () => {
-  const rows = parseEntrants(
+  const { records: rows } = parseEntrants(
     '\uFEFF"Name", Email\r\n\r\n"García, ""Jo""",\r\n"A\nB",x@test.dev\rC"x,\n"D"oops,\n"E,',
   );
   expect(rows).toMatchObject([

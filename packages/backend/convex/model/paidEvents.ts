@@ -1,3 +1,4 @@
+import { intakeComplete } from "./registrationFields";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
@@ -77,6 +78,9 @@ export async function isEntrySeatable(
 ) {
   if (
     owner.event.lifecycle !== "registration" ||
+    (owner.kind === "tournament" &&
+      entry.kind === "tournament" &&
+      !intakeComplete(owner.event, entry.registration)) ||
     entry.registration.entryStatus !== "pending" ||
     !hasCapacityAvailable(owner.event)
   ) {

@@ -1,0 +1,55 @@
+# Native player recovery
+
+These checks use local fixtures, simulated provider responses and DOM-backed
+native controls in [the native tests](../apps/native/tests). Run them with
+`VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/native test`. See also
+[what the app retains while offline](native-reconnect.md).
+
+| Workflow              | Cases checked locally                                                                                                                                                                        | Test file                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Home and navigation   | Failed list keeps Scan available. Sparse and loading pages stay distinct from an exhausted list. Lost event access clears the tab selection.                                                 | `life-tracker`, `player`                 |
+| Sign-in               | A mismatched identity needs fresh verification. A failed sign-in sheet can close or retry. A failed enrollment check leaves navigation mounted and waits for explicit setup retry.           | `player-connection`                      |
+| Scanner               | Failed permission checks, requests, preview mounting and Settings handoff. Late grants lose to a newer denial. Typed codes still open Join.                                                  | `scanner`                                |
+| Join                  | Pending resolution, missing code, cancelled registration, failed access and a different code. Retrying a lookup never registers the player.                                                  | `offline-actions`                        |
+| Registration privacy  | Lost access, a failed read or a session change closes private answers and deletion prompts. A late sharing refusal cannot update the next session.                                           | `offline-actions`, `registration-fields` |
+| Payment returns       | Interrupted return, failed status check, pending lookup, missing order, unavailable event and late checkout response. Checking status never launches checkout.                               | `payment-return`                         |
+| Event and Match       | Private link sign-in, failed access, a changed seat and a replaced notification pairing. A failed match read cancels drop confirmation. Pending submissions stay locked through panel retry. | `player`                                 |
+| Standings and History | Loading, failed reads, no released round, an empty round and an empty match log. Retry reloads the affected panel.                                                                           | `player`                                 |
+| Deck                  | Pending, no submission, unavailable seat, draft retention on failed reads, pending saves and shared list revocation. A failed previous list lookup leaves the current deck usable.           | `player`                                 |
+| Notifications         | Failed, pending and empty device lists leave account edits intact. Lost registration clears event edits.                                                                                     | `offline-actions`                        |
+
+## Remaining checks
+
+Verify on isolated iOS and Android builds that large text, screen readers,
+keyboard movement, safe areas, camera permissions and stack dismissal work
+together. Exercise Clerk’s native sign-in and iOS profile sheets, real socket
+timing and notification links on those builds. React error boundaries can
+handle render failures but cannot recover from a native process crash.
+The [sandbox and hardware checkout checks](pilot-device-checks.md#native-tournament-checkout)
+remain open. No device, hosted service, payment or push delivery was used
+for this record.
+
+## Local verification on 2026-12-18
+
+Implementation `c9d687ec17b332714f888355c161b772107d1074` builds on the pinned
+reconnect commit `f424bbe958eb65750c765bf76361350b0bb4e827`. The targeted
+native suite passed all 122 tests. `VITEST_MAX_WORKERS=2 pnpm check` passed
+dependency, formatting, type and lint checks and all 2,355 tests (174 shared,
+1,081 backend, 505 core, 122 native and 473 web).
+
+## Combined preparation on 2026-12-18
+
+The recovery branch started at `db34158a6ac8470b2ec8889684f9082172fdf0ca`.
+Fetched dev `67c47fb3025d67c3c857b62e0b312193c93a6046` was already present.
+Merge `684c41b54ab4ac7f9d4b243d270ba63bfb9e244e` added the pinned checkout
+branch at `f1414b075dd1348446d2ebc2c5eab918b87b32bd`.
+
+At `d0f4ac929803d2159cb6dbb30a58130c98dd316f`, focused runs with two Vitest
+workers passed 104 native tests across seven files and 20 core tests in
+`player-writes` and `payment-return`. These tests simulated the browser,
+account changes, interrupted responses and HTTP requests. They did not
+measure performance or enable native checkout in any build or deployment.
+
+On that same implementation, `VITEST_MAX_WORKERS=2 pnpm check` passed the
+dependency, formatting, type and lint checks and all 2,619 tests (174 shared,
+1,209 backend, 522 core, 166 native and 548 web).

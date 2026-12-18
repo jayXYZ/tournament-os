@@ -114,10 +114,14 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'completeRound':
       return {
         headline: roundHeadline,
-        actionLabel: 'Hold to complete round and post standings',
+        actionLabel: tournament.reviewStandings
+          ? 'Hold to complete round'
+          : 'Hold to complete round and post standings',
         successLabel: 'Round completed',
         hint: step.ready
-          ? 'All results are in. Posts standings and readies the next round.'
+          ? tournament.reviewStandings
+            ? 'Completes the round and holds standings for review.'
+            : 'All results are in. Posts standings and readies the next round.'
           : liveRound
             ? `Available once all ${liveRound.tableCount} results are in.`
             : step.reason,
@@ -128,7 +132,9 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         headline: `${roundHeadline} complete`,
         ...generation,
         hint: step.ready
-          ? 'Pairs the next round from the posted standings.'
+          ? tournament.reviewStandings
+            ? 'Pairs the next round without releasing standings.'
+            : 'Pairs the next round from the posted standings.'
           : step.reason,
         body: 'between-rounds',
       }
@@ -138,7 +144,9 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
         actionLabel: 'Hold to complete tournament',
         successLabel: 'Tournament completed',
         hint: step.ready
-          ? 'Posts final standings and closes the event.'
+          ? tournament.reviewStandings
+            ? 'Closes the event. Release final standings separately.'
+            : 'Posts final standings and closes the event.'
           : step.reason,
         body: 'final-round-complete',
       }

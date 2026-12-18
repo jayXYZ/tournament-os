@@ -1,8 +1,8 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, Navigate, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
-import { SearchX } from 'lucide-react'
+import { ReceiptText, SearchX } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { useMyRegistration } from '@paper-pairings/core'
+import { paymentAppLink, useMyRegistration } from '@paper-pairings/core'
 import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PaymentReturnCopy } from '@/components/shared/payment-return'
@@ -20,9 +20,21 @@ import { useMyEntryOrder } from '@/hooks/use-my-order'
 // and outcome UI live in components/shared/payment-return.tsx; this route
 // supplies the tournament queries, copy, and links.
 export const Route = createFileRoute('/tournaments/$tournamentId/payment')({
-  validateSearch: paymentReturnSearch,
+  validateSearch: tournamentPaymentSearch,
   component: RouteComponent,
 })
+
+export function tournamentPaymentSearch(search: Record<string, unknown>) {
+  return {
+    ...paymentReturnSearch(search),
+    returnTo: search.returnTo === 'app' ? 'app' : undefined,
+    attempt:
+      search.returnTo === 'app' && typeof search.attempt === 'string'
+        ? search.attempt
+        : undefined,
+    cancelled: search.cancelled === true || search.cancelled === 'true',
+  }
+}
 
 const copy: PaymentReturnCopy = {
   noOrderDescription:
@@ -31,16 +43,18 @@ const copy: PaymentReturnCopy = {
     'Payment received and your seat is confirmed. See you at the event.',
   paidUnconfirmedTitle: 'Payment received — seat not confirmed',
   paidUnconfirmedDescription:
-    'Your seat could not be confirmed when the payment landed — the event may have filled up, closed, or your entry may have changed during checkout — so the payment is being refunded in full automatically.',
-  partialRefundTitle: 'Entry cost refunded',
+    'We can’t tell whether you’ll get a refund. If you expected a seat or have questions about the charge, contact the organizer.',
+  partialRefundTitle: 'Partial refund',
   partialRefundDescription:
-    'Your entry cost was refunded; the platform and payment processing fees are not refunded on a repeat drop.',
+    'Part of your entry payment was refunded. Contact the organizer if you have questions about the amount.',
   notCompletedDescription:
     "This checkout didn't finish. You can start again from the event page.",
 }
 
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
+  const { attempt, cancelled } = Route.useSearch()
+  const appLink = attempt && paymentAppLink(publicCode, attempt, cancelled)
 
   return (
     <SiteShell
@@ -56,9 +70,18 @@ function RouteComponent() {
         </SiteShellBackLink>
       }
     >
-      <PaymentReturnAuthGate>
-        <PaymentOutcome publicCode={publicCode} />
-      </PaymentReturnAuthGate>
+      {appLink ? (
+        <PaymentOutcomeCard
+          icon={<ReceiptText aria-hidden="true" />}
+          title="Check your payment in the app"
+          description="Return to Paper Pairings to see your current registration and payment status. You can also close this browser."
+          backLink={<a href={appLink}>Return to the app</a>}
+        />
+      ) : (
+        <PaymentReturnAuthGate>
+          <PaymentOutcome publicCode={publicCode} />
+        </PaymentReturnAuthGate>
+      )}
     </SiteShell>
   )
 }
@@ -86,6 +109,14 @@ function PaymentOutcome({ publicCode }: { publicCode: string }) {
       />
     )
   }
+  if (event.tournament.format === 'registration only')
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
   return (
     <OrderOutcome tournamentId={event.tournament._id} backLink={backLink} />
   )

@@ -17,6 +17,7 @@ import {
   adjustConfirmedRegistrationCount,
   hasCapacityAvailable,
   registrationNameStamp,
+  registrationForParticipant,
 } from "./registrations";
 import {
   adjustTicketTypeConfirmedCount,
@@ -672,6 +673,105 @@ export async function badgeChildEventAdmission(
   };
 }
 
+function activeEntry(
+  entry: Doc<"tournamentRegistrations">,
+  tournament: Doc<"tournaments">,
+) {
+  if (
+    entry.waitlistTicket !== undefined &&
+    entry.waitlistTicket <= (tournament.closedThrough ?? 0)
+  )
+    return false;
+  if (entry.entryStatus === "confirmed")
+    return entry.participationStatus === "active";
+  return (
+    tournament.lifecycle === "registration" &&
+    (entry.entryStatus === "pending" || entry.entryStatus === "waitlisted")
+  );
+}
+
+// Called only inside an authorized event view with a visible parent. Never
+// expose a sibling, its visibility, or even the size of the convention.
+async function scheduleWarning(
+  ctx: QueryCtx,
+  target: Doc<"tournaments">,
+  participantId: Id<"participants">,
+): Promise<"same_start" | "both_live" | "incomplete" | undefined> {
+  if (
+    target.pendingCleanup ||
+    (target.lifecycle !== "registration" && target.lifecycle !== "in_progress")
+  )
+    return;
+
+  const mine = await registrationForParticipant(ctx, target._id, participantId);
+  // An open event can be joined for the first time or rejoined after
+  // cancellation. Once play starts only an active seat can conflict.
+  if (!mine || mine.entryStatus === "cancelled") {
+    if (target.lifecycle !== "registration") return;
+  } else if (!activeEntry(mine, target)) return;
+
+  // Start near the target for large accounts. Read BOTH sides: batch
+  // rescheduling can leave the indexed start on either side of the truth.
+  const limit = 64;
+  const upcoming = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+      (q) =>
+        q
+          .eq("participantId", participantId)
+          .eq("tournamentEnded", undefined)
+          .gte("tournamentStartDate", target.startDate),
+    )
+    .take(limit + 1);
+  const earlier =
+    upcoming.length > limit
+      ? []
+      : await ctx.db
+          .query("tournamentRegistrations")
+          .withIndex(
+            "by_participantId_and_tournamentEnded_and_tournamentStartDate",
+            (q) =>
+              q
+                .eq("participantId", participantId)
+                .eq("tournamentEnded", undefined)
+                .lt("tournamentStartDate", target.startDate),
+          )
+          .order("desc")
+          .take(limit + 1 - upcoming.length);
+  const entries = [...upcoming, ...earlier];
+  const matches = await Promise.all(
+    entries.slice(0, limit).map(async (entry) => {
+      if (
+        entry.tournamentId === target._id ||
+        entry.entryStatus === "cancelled" ||
+        entry.entryStatus === "rejected"
+      )
+        return;
+      const other = await ctx.db.get(entry.tournamentId);
+      if (
+        !other ||
+        other.format === "registration only" ||
+        other.pendingCleanup ||
+        other.conventionId !== target.conventionId ||
+        (other.lifecycle !== "registration" &&
+          other.lifecycle !== "in_progress") ||
+        !activeEntry(entry, other)
+      )
+        return;
+      if (
+        target.lifecycle === "in_progress" &&
+        other.lifecycle === "in_progress"
+      )
+        return "both_live";
+      if (other.startDate === target.startDate) return "same_start";
+    }),
+  );
+  if (matches.includes("both_live")) return "both_live";
+  if (matches.includes("same_start")) return "same_start";
+  return entries.length > limit ? "incomplete" : undefined;
+}
+
 // Shared by the event page and personal invitation preview invalidation.
 // The badge warning applies even if a private convention must stay unnamed.
 // Registration and checkout enforce eligibility again at submission.
@@ -679,25 +779,33 @@ export async function eventConventionDetails(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   viewer: Doc<"users"> | null,
+  purpose: "viewer" | "admission",
 ) {
+  if (tournament.format === "registration only")
+    return { convention: null, badgeGate: null };
   const parent =
     tournament.conventionId && (await ctx.db.get(tournament.conventionId));
   if (!parent) return { convention: null, badgeGate: null };
   const user = viewer ?? (await currentUserOrNull(ctx));
-  const badge = user ? await badgeForUser(ctx, parent._id, user._id) : null;
+  const participant = user && (await participantForUser(ctx, user._id));
+  const badge = participant
+    ? await badgeForParticipant(ctx, parent._id, participant._id)
+    : null;
   const admission = await badgeChildEventAdmission(ctx, tournament, badge);
-  const visible = await conventionVisibleTo(
-    ctx,
-    parent,
-    user?._id ?? null,
-    badge,
-  );
+  // Waitlist promotion checks only the ticket gate. Never read or return
+  // the candidate's personal schedule during a background admission.
+  const visible =
+    purpose === "viewer" &&
+    (await conventionVisibleTo(ctx, parent, user?._id ?? null, badge));
   return {
     convention: visible
       ? {
           name: parent.name,
           publicCode: parent.publicCode,
           myBadgeCompsThisEvent: admission.compsThisEvent,
+          scheduleWarning: participant
+            ? await scheduleWarning(ctx, tournament, participant._id)
+            : undefined,
         }
       : null,
     badgeGate: childEventBadgeGate(parent, badge, admission.coversThisEvent),
@@ -740,6 +848,8 @@ export async function attachTournamentToConvention(
   if (args.tournament.organizationId !== args.convention.organizationId) {
     throw new Error("Tournament belongs to a different organization");
   }
+  if (args.tournament.format === "registration only")
+    throw userError("Registration-only events must stay standalone.");
   if (
     args.convention.lifecycle === "completed" ||
     args.convention.lifecycle === "cancelled"

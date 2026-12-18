@@ -74,12 +74,8 @@ export function LiveStatusBand({
           to="/admin/tournaments/$tournamentId/timer"
           params={{ tournamentId: publicCode }}
           className="group -m-1 block rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={
-            timer.phase === 'idle'
-              ? 'Round timer not started: open timer controls'
-              : `Round timer ${timer.formatted}: open timer controls`
-          }
         >
+          <span className="sr-only">Round timer: open timer controls. </span>
           {timer.phase === 'idle' ? (
             <BandFigure value="Not started" small />
           ) : (

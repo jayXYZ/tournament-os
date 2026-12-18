@@ -20,6 +20,7 @@ import {
   matchHasEnteredResult,
   matchPlayers,
   playerMatchInRound,
+  requireCompetition,
   requireRound,
   roundMatches,
   roundMatchesWithPlayers,
@@ -52,6 +53,7 @@ async function requireHeldRound(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
+  requireCompetition(tournament);
   const phase = await requirePhase(ctx, round.tournamentPhaseId);
   if (isPairingsVisibleToPlayers(round)) {
     throw userError(PAIRINGS_LOCKED_AFTER_PUBLISH);

@@ -20,6 +20,7 @@ const app = defineApp({
     // endpoint's signing secret. Optional so deployments without payments
     // still deploy; payment functions refuse with an actionable error when
     // unset (see convex/stripe/config.ts).
+    NATIVE_ENTRY_CHECKOUT: v.optional(v.string()),
     STRIPE_SECRET_KEY: v.optional(v.string()),
     STRIPE_WEBHOOK_SECRET: v.optional(v.string()),
     // Signing secret of the v2 thin-event destination for connected-account

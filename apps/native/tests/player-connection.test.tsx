@@ -1,0 +1,323 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  PlayerConnectionProvider,
+  usePlayerConnection,
+} from "@/lib/player-connection";
+import { SessionSetup } from "@/components/session-setup";
+import { SignInButton } from "@/components/sign-in-button";
+import { ConnectionStatus } from "@/components/connection-status";
+
+const mocks = vi.hoisted(() => ({
+  socket: vi.fn(),
+  auth: vi.fn(),
+  user: vi.fn(),
+  observation: vi.fn(),
+  restart: vi.fn(),
+  readiness: vi.fn(),
+  state: vi.fn(),
+  authView: vi.fn(),
+  guest: vi.fn(),
+  write: vi.fn(),
+}));
+vi.mock("@clerk/expo", () => ({
+  useAuth: mocks.auth,
+  useUser: mocks.user,
+  useClerk: () => ({ signOut: vi.fn() }),
+}));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useQuery: mocks.guest,
+  useMutation: () => {
+    return () => {
+      throw new Error("Unexpected realtime write");
+    };
+  },
+  useConvexConnectionState: mocks.socket,
+  useConvexAuth: mocks.readiness,
+  useQuery_experimental: mocks.observation,
+}));
+vi.mock("@paper-pairings/core", async (original) => ({
+  ...(await original<typeof import("@paper-pairings/core")>()),
+  useLivePlayerWrite: () => mocks.write,
+  useRestartConvexAuth: () => mocks.restart,
+}));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("@clerk/expo/native", () => ({ AuthView: mocks.authView }));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaView: (await import("react-native")).View,
+  useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
+}));
+vi.mock("react-native", async (original) => ({
+  ...(await original<typeof import("react-native")>()),
+  AppState: { addEventListener: mocks.state },
+}));
+let root: Root;
+let state: ReturnType<typeof usePlayerConnection>;
+function Probe() {
+  state = usePlayerConnection();
+  return state.live ? <span>Live</span> : <ConnectionStatus />;
+}
+function render() {
+  act(() =>
+    root.render(
+      <PlayerConnectionProvider>
+        <Probe />
+      </PlayerConnectionProvider>,
+    ),
+  );
+}
+function viewer(id: string, sessionId: string) {
+  mocks.auth.mockReturnValue({
+    isLoaded: true,
+    isSignedIn: true,
+    userId: id,
+    sessionId,
+  });
+  mocks.user.mockReturnValue({ user: { id } });
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.resetAllMocks();
+  mocks.state.mockReturnValue({ remove: vi.fn() });
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: true,
+  });
+  mocks.readiness.mockReturnValue({ isLoading: false, isAuthenticated: true });
+  viewer("a", "original");
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("cold auth has a bounded wait, recovery and automatic refresh", () => {
+  mocks.auth.mockReturnValue({ isLoaded: false });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state.scope).toBeNull();
+  expect(mocks.observation.mock.lastCall?.[0].args).toBe("skip");
+  act(() => vi.advanceTimersByTime(8000));
+  expect(document.body.textContent).toContain("Check your connection");
+  act(() => document.querySelector<HTMLElement>("[role=button]")!.click());
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  viewer("a", "original");
+  mocks.observation.mockReturnValue({
+    status: "error",
+    error: new Error("private"),
+  });
+  render();
+  expect(document.body.textContent).not.toContain("private");
+  expect(state.live).toBe(false);
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state.live).toBe(true);
+});
+test("a reopened socket and a foreground return both require new observations", () => {
+  render();
+  const scope = state.scope;
+  expect(scope).toBeTruthy();
+  const first = mocks.observation.mock.lastCall?.[0].args.observation;
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state).toMatchObject({ scope, live: false, status: "offline" });
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  const next = mocks.observation.mock.lastCall?.[0].args.observation;
+  expect(next).toBeGreaterThan(first);
+  expect(state).toMatchObject({ scope, live: false, status: "checking" });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state.live).toBe(true);
+  mocks.observation.mockReturnValue({ status: "pending" });
+  act(() => mocks.state.mock.calls[0][1]("active"));
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
+    next,
+  );
+  expect(state).toMatchObject({ scope, live: false });
+});
+test("mismatched Clerk user, swapped session, server refusal and sign-out all lose private scope", () => {
+  render();
+  const original = state.scope;
+  viewer("a", "new");
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state.scope).toBeNull();
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state.scope).not.toBe(original);
+  viewer("b", "other");
+  mocks.user.mockReturnValue({ user: { id: "a" } });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state.scope).toBeNull();
+  expect(mocks.observation.mock.lastCall?.[0].args).toBe("skip");
+  viewer("b", "other");
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({
+    scope: null,
+    live: false,
+    status: "unverified",
+  });
+  mocks.observation.mockReturnValue({ status: "success", data: "b" });
+  render();
+  expect(state.live).toBe(true);
+  mocks.auth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+  render();
+  expect(state.scope).toBeNull();
+  mocks.readiness.mockReturnValue({ isLoading: false, isAuthenticated: false });
+  mocks.observation.mockReturnValue({ status: "success", data: null });
+  render();
+  expect(state).toMatchObject({ scope: "public", live: true, subject: null });
+});
+
+test("first socket setup becomes a clear offline state without blocking local tools", () => {
+  mocks.socket.mockReturnValue({
+    connectionCount: 0,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(document.body.textContent).toContain("Connecting…");
+  expect(document.body.textContent).not.toContain("Offline");
+  act(() => vi.advanceTimersByTime(8000));
+  expect(document.body.textContent).toContain("Reconnecting automatically");
+  expect(state.scope).toBeNull();
+  expect(document.body.textContent).toContain("Life Tracker still works");
+});
+
+function tap(label: string) {
+  const target = [
+    ...document.querySelectorAll<HTMLElement>("[role=button]"),
+  ].find((el) => el.textContent === label);
+  if (!target) throw new Error("Missing " + label);
+  act(() => target.click());
+}
+
+test("retry after an identity mismatch requests a fresh observation and a new handshake", () => {
+  mocks.observation.mockReturnValue({
+    status: "success",
+    data: "someone else",
+  });
+  render();
+  const previous = mocks.observation.mock.lastCall?.[0].args.observation;
+  mocks.observation.mockReturnValue({ status: "pending" });
+  tap("Try again");
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
+    previous,
+  );
+  expect(state.scope).toBeNull();
+});
+
+test("the account setup query can fail without removing navigation or automatically repeating setup", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const show = () =>
+    act(() =>
+      root.render(
+        <PlayerConnectionProvider>
+          <span>Navigation</span>
+          <SessionSetup />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  try {
+    mocks.write.mockResolvedValue(undefined);
+    mocks.guest.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    expect(document.body.textContent).toContain("Navigation");
+    expect(document.body.textContent).toContain(
+      "Some registrations may be missing",
+    );
+    expect(document.body.textContent).not.toContain("private diagnostic");
+    mocks.guest.mockReturnValue(false);
+    show();
+    expect(mocks.write).not.toHaveBeenCalled();
+    tap("Retry account setup");
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toBe("Navigation");
+    mocks.guest.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    show();
+    tap("Dismiss");
+    expect(document.body.textContent).toBe("Navigation");
+    expect(mocks.write).toHaveBeenCalledOnce();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a sign-in sheet render failure is private, dismissible and retryable", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.authView.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    act(() => root.render(<SignInButton />));
+    expect(mocks.authView).not.toHaveBeenCalled();
+    tap("Sign in");
+    expect(document.body.textContent).toContain("Couldn’t open your account");
+    expect(document.body.textContent).not.toContain("private diagnostic");
+    tap("Close");
+    expect(document.body.textContent).not.toContain(
+      "Couldn’t open your account",
+    );
+    tap("Sign in");
+    mocks.authView.mockReturnValue(<span>Account form</span>);
+    tap("Retry");
+    expect(document.body.textContent).toContain("Account form");
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a viewer change offline clears the previous session before the new socket can expose data", () => {
+  render();
+  const first = state.scope;
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state).toMatchObject({ live: false, scope: first });
+  viewer("b", "second");
+  render();
+  expect(state.scope).toBeNull();
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  expect(state).toMatchObject({ live: false, scope: null });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({
+    live: false,
+    scope: null,
+    status: "unverified",
+  });
+  mocks.observation.mockReturnValue({ status: "success", data: "b" });
+  render();
+  expect(state).toMatchObject({ live: true, subject: "b" });
+  expect(state.scope).toBeTruthy();
+  expect(state.scope).not.toBe(first);
+});

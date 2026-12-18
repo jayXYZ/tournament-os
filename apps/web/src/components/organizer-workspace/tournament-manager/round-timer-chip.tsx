@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { useRoundTimer } from '@paper-pairings/core'
 import { Timer } from 'lucide-react'
 
 import {
@@ -8,7 +9,7 @@ import {
 
 import { inProgressRound } from './pairings-board'
 import type { PairingsBoard } from './pairings-board'
-import { RoundTimerIndicator } from '@/components/shared/round-timer-indicator'
+import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { isTournamentEnded } from '@/components/tournaments'
 
 // The tournament's timer, but only while it belongs to the round actually in
@@ -35,30 +36,37 @@ export function RoundTimerChip({
   publicCode: string
 }) {
   const { lifecycle, roundDurationMs } = board.tournament
+  const timer = useRoundTimer(activeRoundTimer(board))
   if (isTournamentEnded(lifecycle)) {
     return null
   }
-  const timer = activeRoundTimer(board)
+  const duration = formatTimer(roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)
+  const label =
+    timer.phase === 'idle'
+      ? `Not started ${duration}`
+      : timer.phase === 'paused'
+        ? `Paused ${timer.formatted}`
+        : timer.formatted
 
   return (
     <Link
       to="/admin/tournaments/$tournamentId/timer"
       params={{ tournamentId: publicCode }}
-      aria-label="Round timer: open timer controls"
-      className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+      aria-label={`Round timer: open timer controls, ${label}`}
+      className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iris-11"
     >
       {/* Sized on the button metrics (h-7, px-2.5) so the chip sits flush
           with the advance button beside it in the progress strip. */}
-      {timer ? (
-        <RoundTimerIndicator
-          timer={timer}
+      {timer.phase !== 'idle' ? (
+        <RoundTimerPill
+          snapshot={timer}
           className="h-7 bg-background px-2.5 transition-colors hover:bg-input/50"
         />
       ) : (
         <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-input/50">
           <Timer className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="font-normal">Not started</span>
-          {formatTimer(roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
+          {duration}
         </span>
       )}
     </Link>

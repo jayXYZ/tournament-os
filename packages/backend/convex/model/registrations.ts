@@ -259,6 +259,7 @@ export async function organizerDropToken(
       registration._id,
       registration.participantId,
       registration.updatedAt,
+      registration.admissionRevision,
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
@@ -433,6 +434,7 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  busy = false,
 ) {
   const approveEffect = registrationApproveEffect(
     tournament.lifecycle,
@@ -440,14 +442,17 @@ export function entryReviewActions(
   );
   return {
     approveEffect:
-      approveEffect !== null && hasCapacityAvailable(tournament)
+      approveEffect !== null &&
+      hasCapacityAvailable(tournament) &&
+      !busy &&
+      !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
-    waitlistEffect: registrationWaitlistEffect(
-      tournament.lifecycle,
-      registration,
-    ),
+    waitlistEffect:
+      tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
+        ? null
+        : registrationWaitlistEffect(tournament.lifecycle, registration),
   };
 }
 
@@ -645,8 +650,17 @@ export async function paginateRegistrationHistory(
   filter: RegistrationFilter | undefined,
   paginationOpts: PaginationOptions,
   payment?: ReadonlyArray<PaymentOrderStatus>,
+  automaticWaitlist = false,
 ) {
-  const walk = registrationHistoryWalk(ctx, tournamentId, filter);
+  const walk =
+    automaticWaitlist && filter === "waitlisted"
+      ? ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+            q.eq("tournamentId", tournamentId).gt("waitlistTicket", 0),
+          )
+          .order("asc")
+      : registrationHistoryWalk(ctx, tournamentId, filter);
   if (payment === undefined || payment.length === 0) {
     return await walk.paginate(paginationOpts);
   }
@@ -752,6 +766,13 @@ export async function pendingReviewCount(
   };
 }
 
+export function registrationSearchTag(search: string) {
+  return search
+    .trim()
+    .match(/^#\s*([a-z0-9]{8})$/i)?.[1]
+    .toLowerCase();
+}
+
 // Name search across the full registration history. The search index
 // prefix-matches the last term, which suits name-as-you-type, and results
 // are relevance-ordered and bounded to one page — the caller never has to
@@ -773,13 +794,13 @@ export async function searchRegistrationHistory(
 ) {
   // The roster's short registration tag also distinguishes duplicate names.
   // Only confirmed seats have tags. This walk is bounded by event capacity.
-  const tag = search.trim().match(/^#\s*([a-z0-9]{8})$/i)?.[1];
+  const tag = registrationSearchTag(search);
   if (tag) {
     const field = await participantRegistrations(ctx, tournamentId);
     return field
       .filter(
         (row) =>
-          row._id.slice(0, 8).toLowerCase() === tag.toLowerCase() &&
+          row._id.slice(0, 8).toLowerCase() === tag &&
           (!filter ||
             filter === "confirmed" ||
             filter === row.participationStatus ||

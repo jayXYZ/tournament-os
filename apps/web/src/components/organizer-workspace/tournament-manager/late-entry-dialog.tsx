@@ -8,6 +8,7 @@ import { ENROLLMENT_NAME_MAX_LENGTH } from './enrollment-dialogs'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { FormEvent } from 'react'
+import { useRegistrationInputs } from '@/components/registration-fields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,9 +29,11 @@ type Preview = FunctionReturnType<typeof roster.previewLateEntry>
 
 export function LateEntryDialog({
   tournamentId,
+  fields,
   onAdmitted,
 }: {
   tournamentId: Id<'tournaments'>
+  fields?: Parameters<typeof useRegistrationInputs>[0]
   onAdmitted: (registrationId: Id<'tournamentRegistrations'>) => void
 }) {
   const seats = useQuery(roster.getLateEntrySeats, { tournamentId })
@@ -40,6 +43,7 @@ export function LateEntryDialog({
   const reviewRequest = useRef(0)
   const [reviewing, setReviewing] = useState(false)
   const busy = reviewing || admitting
+  const { inputs, answers, clear } = useRegistrationInputs(fields, busy, true)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -55,6 +59,7 @@ export function LateEntryDialog({
     reviewRequest.current++
     setReviewing(false)
     setOpen(false)
+    clear()
     setName('')
     setEmail('')
     setReason('')
@@ -67,6 +72,7 @@ export function LateEntryDialog({
     if (busy) return
     const player = {
       displayName: name.trim(),
+      answers,
       email: email.trim() || undefined,
     }
     if (!preview) {
@@ -236,6 +242,7 @@ export function LateEntryDialog({
                   name alone creates a new guest.
                 </FieldDescription>
               </Field>
+              {inputs}
             </>
           )}
           <DialogFooter>

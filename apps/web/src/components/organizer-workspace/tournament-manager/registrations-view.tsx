@@ -20,6 +20,8 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { FavoriteButton, FavoritesFilter, NoFavorites } from './favorites'
+import { RosterDownload } from './registration-controls'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { OrganizerDropDialog } from './organizer-drop-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
@@ -52,6 +54,16 @@ import type {
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  SharedRegistrationDetails,
+  useRegistrationInputs,
+} from '@/components/registration-fields'
+import {
   paymentFilterOptions,
   paymentLabel,
   paymentStatusPresentation,
@@ -83,6 +95,8 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
 
 type RegistrationRow = {
+  favorite: boolean
+  favoriteMembershipId: Id<'organizationMemberships'>
   registration: Doc<'tournamentRegistrations'>
   // The organizer label: the player's name, or the entry's email while it
   // has none (an entry enrolled by email, or a nameless account).
@@ -173,6 +187,13 @@ function statusFilterTone(filter: RegistrationFilter): StatusTone {
   return statusTone[filter === 'awaiting_review' ? 'pending' : filter]
 }
 
+const rosterFilters = new Set([
+  'awaiting_review',
+  'confirmed',
+  'waitlisted',
+  'cancelled',
+  'rejected',
+])
 const statusFilterOptions: Array<DataTableFilterOption> = (
   Object.keys(statusFilterLabel) as Array<RegistrationFilter>
 ).map((filter) => ({
@@ -238,23 +259,35 @@ const emptyFilterCopy: Record<
 }
 
 export function RegistrationsView({
-  tournamentId,
+  tournament,
   filter: requestedFilter,
   setFilter,
 }: {
-  tournamentId: Id<'tournaments'>
+  tournament: Doc<'tournaments'>
   filter: RegistrationFilter | undefined
   setFilter: (value: RegistrationFilter | undefined) => void
 }) {
   const [inspecting, setInspecting] =
     useState<Id<'tournamentRegistrations'> | null>(null)
-  const attendance = useQuery(api.tournaments.registrations.getAttendance, {
-    tournamentId,
-  })
+  const tournamentId = tournament._id
+  const registrationOnly = tournament.format === 'registration only'
+  const live = !registrationOnly && tournament.lifecycle === 'in_progress'
+  const collectsDecklists = !registrationOnly && tournament.decklistRequired
+  const attendance = useQuery(
+    api.tournaments.registrations.getAttendance,
+    registrationOnly
+      ? 'skip'
+      : {
+          tournamentId,
+        },
+  )
   // A saved awaiting link must not hide the field after play starts or
   // another organizer turns check-in off.
   const filter =
-    requestedFilter === 'awaiting_check_in' && attendance?.canRecord === false
+    (registrationOnly &&
+      requestedFilter &&
+      !rosterFilters.has(requestedFilter)) ||
+    (requestedFilter === 'awaiting_check_in' && attendance?.canRecord === false)
       ? undefined
       : requestedFilter
   // The Payment chip's selected labels, and the order statuses they stand
@@ -267,12 +300,16 @@ export function RegistrationsView({
     () => paymentStatusesForLabels(paymentLabels),
     [paymentLabels],
   )
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+  const search = searchTerm.trim()
   const { results, status, loadMore } = usePaginatedQuery(
     api.tournaments.registrations.listRegistrationPage,
     {
       tournamentId,
       filter,
       payment,
+      favorites: favoritesOnly ? { search } : undefined,
     },
     { initialNumItems: REGISTRATION_PAGE_SIZE },
   )
@@ -295,17 +332,14 @@ export function RegistrationsView({
   useEffect(() => {
     if (emptyWindow) loadMore(REGISTRATION_PAGE_SIZE)
   }, [emptyWindow, loadMore])
-  const setup = useQuery(api.tournaments.lifecycle.getTournamentSetup, {
-    tournamentId,
-  })
 
   // The paginated list only holds the pages loaded so far, so filtering it
   // client-side would falsely report a player on an unloaded page as "no
   // match". While a term is active the table instead shows a server-side
   // search over the full history, bounded to one page of best matches.
-  const [searchTerm, setSearchTerm] = useState('')
-  const search = searchTerm.trim()
-  const searching = search !== ''
+  // A favorites search stays paginated across the private list, even when
+  // the same name fills more than a page of ordinary results.
+  const searching = !favoritesOnly && search !== ''
   const searchResults = useQuery(
     api.tournaments.registrations.searchRegistrations,
     searching ? { tournamentId, search, filter, payment } : 'skip',
@@ -349,6 +383,10 @@ export function RegistrationsView({
 
   const cachedSearchRows =
     lastSearchResults.current !== null &&
+    // Search rows include private stars. Only reuse them while the live
+    // roster still identifies the same organizer membership.
+    lastSearchResults.current.rows[0]?.favoriteMembershipId ===
+      results[0]?.favoriteMembershipId &&
     lastSearchResults.current.tournamentId === tournamentId &&
     lastSearchResults.current.filter === filter &&
     lastSearchResults.current.paymentKey === paymentKey
@@ -370,7 +408,16 @@ export function RegistrationsView({
     <section className="flex flex-col gap-4">
       <SectionHeader
         title="Player registrations"
-        description="Review and manage the players signed up for this tournament."
+        actions={
+          registrationOnly ? (
+            <RosterDownload tournament={tournament} />
+          ) : undefined
+        }
+        description={
+          registrationOnly
+            ? 'Review applications and manage the roster for this event.'
+            : 'Review and manage the players signed up for this tournament.'
+        }
       />
       {attendance ? (
         <AttendanceSummary
@@ -378,37 +425,51 @@ export function RegistrationsView({
           summary={attendance}
           onShowAwaiting={() => {
             handleSearchTermChange('')
+            setFavoritesOnly(false)
             setPaymentLabels([])
             setFilter('awaiting_check_in')
           }}
         />
       ) : null}
-      {setup?.tournament.decklistRequired ? (
-        <MissingDecklists
-          tournament={setup.tournament}
-          inspect={setInspecting}
-        />
+      {collectsDecklists ? (
+        <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
-      {setup?.tournament.decklistRequired ? (
+      {collectsDecklists ? (
         <FlaggedDecklists
-          tournamentId={setup.tournament._id}
+          tournamentId={tournament._id}
           inspect={setInspecting}
         />
       ) : null}
-      {inspecting ? (
+      {!registrationOnly && inspecting ? (
         <DecklistReview
           key={inspecting}
           registrationId={inspecting}
           close={() => setInspecting(null)}
         />
       ) : null}
+      {tournament.automaticWaitlist &&
+      tournament.lifecycle === 'registration' ? (
+        <p className="text-sm text-muted-foreground">
+          Waitlist tickets advance in order. Moving an application to the
+          waitlist approves automatic admission when a spot opens.
+          {!!tournament.entryFeeCents &&
+            ' Unpaid offers expire after 24 hours.'}
+        </p>
+      ) : null}
       <div>
         <RegistrationsTable
-          live={setup?.tournament.lifecycle === 'in_progress'}
+          registrationOnly={registrationOnly}
+          live={live}
           checkIn={attendance?.canRecord ?? false}
-          collectsDecklists={setup?.tournament.decklistRequired ?? false}
+          collectsDecklists={collectsDecklists}
+          fields={tournament.registrationFields}
           inspect={setInspecting}
           registrations={rows}
+          favoritesOnly={favoritesOnly}
+          onFavoritesChange={(next) => {
+            lastSearchResults.current = null
+            setFavoritesOnly(next)
+          }}
           filter={filter}
           onFilterChange={setFilter}
           paymentLabels={paymentLabels}
@@ -417,38 +478,51 @@ export function RegistrationsView({
           onSearchTermChange={handleSearchTermChange}
           searchPending={searching && searchResults === undefined}
           listPending={listPending}
-          showPaymentColumn={(setup?.tournament.entryFeeCents ?? 0) > 0}
+          showPaymentColumn={
+            !registrationOnly && (tournament.entryFeeCents ?? 0) > 0
+          }
           actions={
             <>
-              {(setup?.tournament.lifecycle === 'registration' ||
-                setup?.tournament.lifecycle === 'in_progress') && (
+              {(tournament.lifecycle === 'registration' || live) && (
                 <EntrantImportDialog
-                  key={`csv-${tournamentId}`}
+                  key={`csv-${tournamentId}-${tournament.lifecycle}`}
+                  fields={tournament.registrationFields}
                   tournamentId={tournamentId}
-                  inProgress={setup.tournament.lifecycle === 'in_progress'}
+                  mode={
+                    registrationOnly ? 'roster' : live ? 'late' : 'registration'
+                  }
                 />
               )}
-              {setup?.tournament.lifecycle === 'in_progress' ? (
+              {live ? (
                 <LateEntryDialog
+                  fields={tournament.registrationFields}
                   key={tournamentId}
                   tournamentId={tournamentId}
                   onAdmitted={(registrationId) => {
                     setFilter(undefined)
+                    setFavoritesOnly(false)
                     setPaymentLabels([])
                     handleSearchTermChange(decklistTag(registrationId))
                   }}
                 />
               ) : (
                 <>
-                  {setup?.tournament.lifecycle === 'registration' && (
+                  {tournament.lifecycle === 'registration' && (
                     <InviteByEmail
                       key={tournamentId}
                       tournamentId={tournamentId}
                     />
                   )}
-                  <EnrollPlayerDialog tournament={setup?.tournament} />
-                  <AddGuestDialog tournament={setup?.tournament} />
-                  <RegistrationSettingsMenu tournament={setup?.tournament} />
+                  {(!registrationOnly ||
+                    tournament.lifecycle === 'registration') && (
+                    <>
+                      <EnrollPlayerDialog tournament={tournament} />
+                      <AddGuestDialog tournament={tournament} />
+                    </>
+                  )}
+                  {!registrationOnly && (
+                    <RegistrationSettingsMenu tournament={tournament} />
+                  )}
                 </>
               )}
             </>
@@ -459,8 +533,14 @@ export function RegistrationsView({
             className="mt-4"
             status={status}
             onLoadMore={() => loadMore(REGISTRATION_PAGE_SIZE)}
-            label="Load older registrations"
-            loadingLabel="Loading older registrations…"
+            label={
+              favoritesOnly ? 'Load more favorites' : 'Load older registrations'
+            }
+            loadingLabel={
+              favoritesOnly
+                ? 'Loading favorites…'
+                : 'Loading older registrations…'
+            }
           />
         ) : null}
       </div>
@@ -484,6 +564,7 @@ function RegistrationSettingsMenu({
   const canGenerate =
     tournament !== undefined &&
     tournament.isTestEvent &&
+    !tournament.registrationFields &&
     (tournament.lifecycle === 'registration' ||
       tournament.lifecycle === 'setup') &&
     remainingSeats > 0
@@ -537,18 +618,24 @@ function RegistrationSettingsMenu({
 // disabled while the visible rows are stale search results — see
 // RegistrationsTable's `actionsDisabled` usage below.
 function getRegistrationColumns({
+  registrationOnly,
   live,
   checkIn,
+  fields,
   collectsDecklists,
   inspect,
   actionsDisabled,
+  returnFocus,
   showPaymentColumn,
 }: {
+  registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   actionsDisabled: boolean
+  returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
 }): Array<ColumnDef<RegistrationRow>> {
   const paymentColumn: Array<ColumnDef<RegistrationRow>> = showPaymentColumn
@@ -587,15 +674,27 @@ function getRegistrationColumns({
       meta: { className: 'w-full' },
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-2">
+          <FavoriteButton
+            row={row.original}
+            returnFocus={returnFocus}
+            disabled={actionsDisabled}
+            name={displayPlayerName(row.original.playerName)}
+          />
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
-          {row.original.registration.fixedTable !== undefined ? (
+          {row.original.registration.waitlistTicket ? (
+            <Badge variant="outline">
+              Waitlist ticket {row.original.registration.waitlistTicket}
+            </Badge>
+          ) : null}
+          {!registrationOnly &&
+          row.original.registration.fixedTable !== undefined ? (
             <Badge variant="outline">
               Fixed table {row.original.registration.fixedTable}
             </Badge>
           ) : null}
-          {row.original.registration.lateEntry ? (
+          {!registrationOnly && row.original.registration.lateEntry ? (
             <Badge variant="secondary">
               Late entry · Eligible from round{' '}
               {row.original.registration.lateEntry.roundIds.length + 1}
@@ -606,10 +705,11 @@ function getRegistrationColumns({
               {decklistTag(row.original.registration._id)}
             </span>
           ) : null}
-          {(collectsDecklists &&
+          {!registrationOnly &&
+          ((collectsDecklists &&
             row.original.registration.participationStatus === 'active') ||
-          row.original.registration.decklistId ||
-          row.original.registration.decklistException ? (
+            row.original.registration.decklistId ||
+            row.original.registration.decklistException) ? (
             <Button
               type="button"
               size="sm"
@@ -647,7 +747,9 @@ function getRegistrationColumns({
       // pages.
       meta: { className: 'w-32' },
       cell: ({ row }) => {
-        const status = effectiveRegistrationStatus(row.original.registration)
+        const status = registrationOnly
+          ? row.original.registration.entryStatus
+          : effectiveRegistrationStatus(row.original.registration)
         return (
           <div className="flex flex-col gap-1">
             <StatusDot tone={statusTone[status]} className="capitalize">
@@ -673,6 +775,8 @@ function getRegistrationColumns({
       meta: { className: 'text-right' },
       cell: ({ row }) => (
         <ManagePlayerMenu
+          registrationOnly={registrationOnly}
+          fields={fields}
           key={row.original.registration._id}
           live={live}
           row={row.original}
@@ -684,11 +788,15 @@ function getRegistrationColumns({
 }
 
 function RegistrationsTable({
+  registrationOnly,
   live,
   checkIn,
+  fields,
   collectsDecklists,
   inspect,
   registrations,
+  favoritesOnly,
+  onFavoritesChange,
   filter,
   onFilterChange,
   paymentLabels,
@@ -700,11 +808,15 @@ function RegistrationsTable({
   showPaymentColumn,
   actions,
 }: {
+  registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   registrations: Array<RegistrationRow> | undefined
+  favoritesOnly: boolean
+  onFavoritesChange: (next: boolean) => void
   filter: RegistrationFilter | undefined
   onFilterChange: (filter: RegistrationFilter | undefined) => void
   paymentLabels: Array<string>
@@ -716,7 +828,8 @@ function RegistrationsTable({
   showPaymentColumn: boolean
   actions?: React.ReactNode
 }) {
-  const searching = searchTerm.trim() !== ''
+  const filterButton = useRef<HTMLButtonElement>(null)
+  const searching = !favoritesOnly && searchTerm.trim() !== ''
   // `registrations` may still be the previous term's rows, kept on screen
   // (via RegistrationsView's lastSearchResults cache) so the table doesn't
   // flash empty on every keystroke. While that's true, those rows are not
@@ -726,19 +839,25 @@ function RegistrationsTable({
   const columns = useMemo(
     () =>
       getRegistrationColumns({
+        registrationOnly,
         live,
         checkIn,
+        fields,
         collectsDecklists,
         inspect,
         actionsDisabled: searchPending,
+        returnFocus: favoritesOnly ? filterButton : undefined,
         showPaymentColumn,
       }),
     [
+      registrationOnly,
       live,
       checkIn,
+      fields,
       collectsDecklists,
       inspect,
       searchPending,
+      favoritesOnly,
       showPaymentColumn,
     ],
   )
@@ -760,6 +879,8 @@ function RegistrationsTable({
     )
   ) : listPending ? (
     'Loading registrations…'
+  ) : favoritesOnly ? (
+    <NoFavorites />
   ) : registrations.length === 0 ? (
     filter === undefined && paymentLabels.length === 0 ? (
       <TableEmptyState
@@ -805,13 +926,16 @@ function RegistrationsTable({
         // TanStack column filters, which would only re-filter the rows the
         // server already cut to a page (or to the search's best matches)
         // and so could report a player on a later page as "no match".
-        toolbar={() => {
+        toolbar={(table) => {
           const filters: Array<DataTableFilterDef> = [
             {
               id: 'status',
               label: 'Status',
-              options:
-                !checkIn && filter !== 'awaiting_check_in'
+              options: registrationOnly
+                ? statusFilterOptions.filter((option) =>
+                    rosterFilters.has(option.value),
+                  )
+                : !checkIn && filter !== 'awaiting_check_in'
                   ? statusFilterOptions.filter(
                       (option) => option.value !== 'awaiting_check_in',
                     )
@@ -842,7 +966,16 @@ function RegistrationsTable({
               }}
               filters={filters}
               actions={actions}
-            />
+            >
+              <FavoritesFilter
+                active={favoritesOnly}
+                buttonRef={filterButton}
+                onChange={(next) => {
+                  table.setPageIndex(0)
+                  onFavoritesChange(next)
+                }}
+              />
+            </DataTableToolbar>
           )
         }}
       />
@@ -864,12 +997,16 @@ const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
 }
 
 function ManagePlayerMenu({
+  registrationOnly,
+  fields,
   live,
   row,
   disabled,
 }: {
+  registrationOnly: boolean
   live: boolean
   row: RegistrationRow
+  fields: Doc<'tournaments'>['registrationFields']
   // True while `row` is a stale search result (a previous term's row kept
   // on screen to avoid flicker — see RegistrationsTable) rather than a
   // confirmed match for what's currently typed. A stale row's identity is
@@ -898,6 +1035,15 @@ function ManagePlayerMenu({
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [seating, setSeating] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
+  const [reversing, setReversing] = useState(false)
+  const canReverse = !!fields && row.approveEffect === 'rejected' && !disabled
+  if (reversing && !canReverse) setReversing(false)
+  const { inputs, answers } = useRegistrationInputs(
+    reversing ? fields : undefined,
+    busy,
+    true,
+  )
   const [naming, setNaming] = useState(false)
 
   // Invalidate the old confirmation when eligibility changes, without
@@ -907,8 +1053,18 @@ function ManagePlayerMenu({
   const dropToken = disabled || row.dropEffect === null ? null : row.dropToken
   if (reviewedDrop && reviewedDrop !== dropToken) setReviewedDrop(null)
 
+  if (
+    registrationOnly &&
+    !row.nameEffect &&
+    !row.dropEffect &&
+    !row.approveEffect &&
+    !row.rejectEffect &&
+    !row.waitlistEffect
+  )
+    return null
   const showFixedTable =
-    row.canSetFixedTable || row.registration.fixedTable !== undefined
+    !registrationOnly &&
+    (row.canSetFixedTable || row.registration.fixedTable !== undefined)
   if (seating && (!showFixedTable || disabled)) setSeating(false)
 
   // Whether the row can be dropped — and whether that cancels the entry
@@ -959,6 +1115,16 @@ function ManagePlayerMenu({
           }}
         >
           <DropdownMenuGroup>
+            {fields &&
+              row.registration.entryStatus !== 'cancelled' &&
+              row.registration.entryStatus !== 'rejected' && (
+                <DropdownMenuItem
+                  disabled={disabled || busy}
+                  onSelect={() => setShowDetails(true)}
+                >
+                  View shared registration details
+                </DropdownMenuItem>
+              )}
             {showFixedTable ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
@@ -972,11 +1138,13 @@ function ManagePlayerMenu({
                     : 'Edit fixed table'}
               </DropdownMenuItem>
             ) : null}
-            <ConductItems
-              live={live && row.registration.entryStatus === 'confirmed'}
-              disabled={disabled || busy}
-              open={setConduct}
-            />
+            {!registrationOnly && (
+              <ConductItems
+                live={live && row.registration.entryStatus === 'confirmed'}
+                disabled={disabled || busy}
+                open={setConduct}
+              />
+            )}
             {/* Naming appears only while the server offers it: an entry
                 still awaiting player details, in an event still running. */}
             {row.nameEffect !== null ? (
@@ -994,14 +1162,18 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 disabled={disabled || busy}
                 onSelect={() =>
-                  runReview(
-                    () =>
-                      approveRegistration({
-                        registrationId: row.registration._id,
-                      }),
-                    approvedMessage,
-                    'Could not approve registration.',
-                  )
+                  canReverse
+                    ? setReversing(true)
+                    : runReview(
+                        () =>
+                          approveRegistration({
+                            expectedRevision:
+                              row.registration.admissionRevision,
+                            registrationId: row.registration._id,
+                          }),
+                        approvedMessage,
+                        'Could not approve registration.',
+                      )
                 }
               >
                 <UserCheck />
@@ -1015,6 +1187,7 @@ function ManagePlayerMenu({
                   runReview(
                     () =>
                       waitlistRegistration({
+                        expectedRevision: row.registration.admissionRevision,
                         registrationId: row.registration._id,
                       }),
                     `${name} has been moved to the waitlist.`,
@@ -1026,7 +1199,7 @@ function ManagePlayerMenu({
                 Move to waitlist
               </DropdownMenuItem>
             ) : null}
-            {row.canReinstate ? (
+            {!registrationOnly && row.canReinstate ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
                 onSelect={() => setConfirmingReinstate(true)}
@@ -1041,9 +1214,9 @@ function ManagePlayerMenu({
               onSelect={() => setReviewedDrop(dropToken)}
             >
               <UserMinus />
-              Drop player
+              {registrationOnly ? 'Cancel registration' : 'Drop player'}
             </DropdownMenuItem>
-            {row.disqualifyEffect === 'disqualify' ? (
+            {!registrationOnly && row.disqualifyEffect === 'disqualify' ? (
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
@@ -1067,6 +1240,49 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {showDetails && !disabled && (
+        <SharedRegistrationDetails
+          name={name}
+          registrationId={row.registration._id}
+          close={() => setShowDetails(false)}
+        />
+      )}
+      {reversing && canReverse && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!busy) setReversing(open)
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>Approve {name}?</DialogTitle>
+            <DialogDescription>
+              Rejection erased the original answers. Collect fresh details
+              before approving this entry.
+            </DialogDescription>
+            {inputs}
+            <Button
+              disabled={busy}
+              onClick={() =>
+                runReview(
+                  async () => {
+                    await approveRegistration({
+                      expectedRevision: row.registration.admissionRevision,
+                      registrationId: row.registration._id,
+                      answers: answers ?? {},
+                    })
+                    setReversing(false)
+                  },
+                  approvedMessage,
+                  'Could not approve registration.',
+                )
+              }
+            >
+              Approve registration
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
       {seating && showFixedTable && !disabled ? (
         <FixedTableDialog
           clearOnly={!row.canSetFixedTable}
@@ -1102,6 +1318,7 @@ function ManagePlayerMenu({
       ) : null}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
+          registrationOnly={registrationOnly}
           open={naming}
           onOpenChange={setNaming}
           registrationId={row.registration._id}
@@ -1109,7 +1326,7 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.canReinstate ? (
+      {!registrationOnly && row.canReinstate ? (
         <ConfirmActionDialog
           open={confirmingReinstate}
           onOpenChange={setConfirmingReinstate}
@@ -1135,7 +1352,13 @@ function ManagePlayerMenu({
           name={name}
           dropToken={reviewedDrop}
           action={
-            cancelsEntry ? 'cancel' : row.dropWouldConcede ? 'concede' : 'drop'
+            registrationOnly
+              ? 'remove'
+              : cancelsEntry
+                ? 'cancel'
+                : row.dropWouldConcede
+                  ? 'concede'
+                  : 'drop'
           }
           close={() =>
             setReviewedDrop((current) =>
@@ -1160,7 +1383,10 @@ function ManagePlayerMenu({
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."
           onConfirm={async () => {
-            await rejectRegistration({ registrationId: row.registration._id })
+            await rejectRegistration({
+              expectedRevision: row.registration.admissionRevision,
+              registrationId: row.registration._id,
+            })
             toast.success(`${name}'s registration has been rejected.`)
           }}
         />

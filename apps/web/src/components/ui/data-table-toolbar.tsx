@@ -92,6 +92,7 @@ export function columnSearch(
 export function DataTableToolbar({
   search,
   filters = [],
+  children,
   actions,
   className,
 }: {
@@ -101,6 +102,7 @@ export function DataTableToolbar({
     placeholder?: string
     label?: string
   }
+  children?: React.ReactNode
   filters?: Array<DataTableFilterDef>
   actions?: React.ReactNode
   className?: string
@@ -139,6 +141,7 @@ export function DataTableToolbar({
         </InputGroup>
       ) : null}
 
+      {children}
       {visible.map((filter) =>
         filter.kind === 'dateRange' ? (
           <DataTableDateRangeFilter
@@ -180,7 +183,9 @@ export function DataTableToolbar({
       ) : null}
 
       {actions ? (
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
+        </div>
       ) : null}
     </div>
   )
@@ -258,6 +263,7 @@ function FilterChip({
   contentClassName?: string
   children: React.ReactNode
 }) {
+  const trigger = React.useRef<HTMLButtonElement>(null)
   const active = summary !== null
   const IdleIcon =
     filter.icon ?? (filter.kind === 'dateRange' ? CalendarDays : Plus)
@@ -271,6 +277,7 @@ function FilterChip({
           <Button
             type="button"
             variant="outline"
+            ref={trigger}
             aria-label={
               active
                 ? `${filter.label}: ${summary}`
@@ -285,7 +292,7 @@ function FilterChip({
               {rotates || !active ? (
                 <IdleIcon
                   className={cn(
-                    'size-3.5 transition-transform duration-200 ease-out',
+                    'size-3.5 transition-transform duration-(--motion-panel) ease-out',
                     active && 'rotate-45',
                   )}
                 />
@@ -302,15 +309,17 @@ function FilterChip({
             ) : null}
           </Button>
         </PopoverTrigger>
-        {/* Sits exactly over the icon circle at the trigger's pl-1. The
-            circle only shows on hover or focus, so at rest the × reads as
-            part of the chip. */}
+        {/* Center the 28px hit area on the 20px icon, leaving the label
+            clickable. Restore focus before the clear button disappears. */}
         {active ? (
           <button
             type="button"
             aria-label={`Clear ${filter.label.toLowerCase()} filter`}
-            onClick={onClear}
-            className="absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full outline-none transition-colors duration-200 hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            onClick={() => {
+              trigger.current?.focus()
+              onClear()
+            }}
+            className="absolute top-1/2 left-0 size-7 -translate-y-1/2 rounded-(--radius-2) outline-none transition-colors duration-(--motion-panel) hover:bg-gray-a4 focus-visible:bg-gray-a4 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-iris-11"
           />
         ) : null}
       </div>

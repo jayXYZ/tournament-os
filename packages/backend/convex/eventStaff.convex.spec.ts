@@ -72,6 +72,51 @@ async function setup(playerNames?: string[]) {
   };
 }
 
+test.each(["judge", "scorekeeper", "coverage"] as const)(
+  "a visiting %s assignment is independent of private registration access",
+  async (role) => {
+    const { owner, event, publicCode, visit } = await setup();
+    const { invites, registrations } = api.tournaments;
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const { client, read } = await visit(role, 10);
+    expect(await read()).toMatchObject({ role });
+    expect(
+      await client.query(invites.resolveJoinCode, { code: publicCode }),
+    ).toBeNull();
+    expect(
+      await client.query(lifecycle.getPublicTournament, { publicCode }),
+    ).toBeNull();
+    await expect(
+      client.mutation(registrations.registerSelf, event),
+    ).rejects.toThrow("Tournament is not open for registration");
+    expect(
+      await client.query(registrations.getMyRegistration, event),
+    ).toBeNull();
+
+    const inviteCode = await owner.mutation(
+      invites.regenerateInviteLink,
+      event,
+    );
+    expect(
+      (
+        await client.query(lifecycle.getPublicTournament, {
+          publicCode,
+          inviteCode,
+        })
+      )?.joinAccess,
+    ).toEqual({ invited: true, canClaim: false });
+    await client.mutation(registrations.registerSelf, { ...event, inviteCode });
+    expect(await read()).toBeNull();
+    expect(
+      (await client.query(lifecycle.getPublicTournament, { publicCode }))
+        ?.joinAccess,
+    ).toEqual({ invited: false, canClaim: false });
+  },
+);
+
 test("private tournament: published live tables only, separate permissions and attributed writes", async () => {
   const {
     t,
@@ -332,6 +377,53 @@ test("visiting grants cannot read either private list or replace a reviewed exte
     minutes: 0,
     edit: null,
   });
+});
+
+test("event roles cannot preview, print or approve a held standing even with the organizer's token", async () => {
+  const { owner, visit, event, start, publicCode } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+    standingsAudience: "registered",
+  });
+  const judge = await visit("judge", 10);
+  const keeper = await visit("scorekeeper", 11);
+  const coverage = await visit("coverage", 12);
+  const roundId = await start();
+  await keeper.client.mutation(staff.recordScore, {
+    ...(await keeper.edit()),
+    ...score,
+  });
+  await owner.mutation(rounds.completeRound, { roundId });
+  const approval = await owner.query(rounds.previewStandings, { roundId });
+  const release = { roundId, expectedToken: approval!.token };
+  for (const { client } of [judge, keeper, coverage]) {
+    await expect(
+      client.query(rounds.previewStandings, { roundId }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      client.query(rounds.listRoundStandings, { roundId }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      client.query(rounds.getRoundPrint, {
+        ...event,
+        roundId,
+        kind: "standings",
+        requestKey: "staff",
+      }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      client.mutation(rounds.releaseStandings, release),
+    ).rejects.toThrow("Unauthorized");
+  }
+  await owner.mutation(rounds.releaseStandings, release);
+  for (const { client } of [judge, keeper, coverage]) {
+    expect(
+      await client.query(api.tournaments.publicResults.getPublicStandings, {
+        publicCode,
+      }),
+    ).toBeNull();
+  }
 });
 
 test("direct links, sibling isolation and revocation during play, including a regrant", async () => {

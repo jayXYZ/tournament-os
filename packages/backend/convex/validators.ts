@@ -44,6 +44,7 @@ export const publicationSettings = v
   .object({
     pairingsAudience: publicationAudience,
     standingsAudience: publicationAudience,
+    reviewStandings: v.boolean(),
     decklistAudience: publicationAudience,
     decklistPublication,
   })
@@ -95,7 +96,7 @@ export const stripeTransfersCapabilityStatusValidator = v.union(
   v.literal("unsupported"),
 );
 
-export const tournamentFormatValidator = v.union(
+export const competitiveFormatValidator = v.union(
   v.literal(tournamentFormats[0]),
   v.literal(tournamentFormats[1]),
   v.literal(tournamentFormats[2]),
@@ -104,6 +105,11 @@ export const tournamentFormatValidator = v.union(
   v.literal(tournamentFormats[5]),
   v.literal(tournamentFormats[6]),
   v.literal(tournamentFormats[7]),
+);
+
+export const tournamentFormatValidator = v.union(
+  competitiveFormatValidator,
+  v.literal("registration only"),
 );
 
 // Who can see the tournament. Independent of lifecycle: "public" events appear
@@ -187,6 +193,27 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("eliminated"),
   v.literal("disqualified"),
 );
+
+export const releasedStanding = v.object({
+  rank: v.number(),
+  matchPoints: v.number(),
+  matchWins: v.number(),
+  matchLosses: v.number(),
+  matchDraws: v.number(),
+  opponentMatchWinPct: v.number(),
+  gameWinPct: v.number(),
+  opponentGameWinPct: v.number(),
+  playoffStatus: v.union(
+    v.literal("not_started"),
+    v.literal("active"),
+    v.literal("eliminated"),
+    v.literal("cut"),
+    v.literal("champion"),
+    v.null(),
+  ),
+  eliminatedInRoundNumber: v.union(v.number(), v.null()),
+  registrationStatus: tournamentParticipationStatusValidator,
+});
 
 export const attendanceTotalsValidator = v.object({
   checkedIn: v.number(),
@@ -293,6 +320,14 @@ export const venueAddress = v.object({
 });
 export const venueChoice = v.union(v.id("venues"), venueAddress, v.null());
 
+export const scheduleWarningValidator = v.optional(
+  v.union(
+    v.literal("same_start"),
+    v.literal("both_live"),
+    v.literal("incomplete"),
+  ),
+);
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
@@ -303,7 +338,7 @@ export const tournamentCreationArgs = {
   timeZone: v.optional(v.string()),
   venue: v.optional(venueChoice),
   playerCapacity: v.number(),
-  format: tournamentFormatValidator,
+  format: competitiveFormatValidator,
   decklistRequired: v.optional(v.boolean()),
   enforceDecklistLegality: v.optional(v.boolean()),
   phases: v.array(
@@ -984,6 +1019,12 @@ export const tournamentAuditEventValidator = v.union(
     isBye: v.boolean(),
   }),
   v.object({
+    type: v.literal("standings_released"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    final: v.boolean(),
+  }),
+  v.object({
     type: v.literal("round_completed"),
     roundId: v.id("tournamentRounds"),
     roundNumber: v.number(),
@@ -995,6 +1036,8 @@ export const tournamentAuditEventValidator = v.union(
     reopenedRoundId: v.union(v.id("tournamentRounds"), v.null()),
     reopenedRoundNumber: v.union(v.number(), v.null()),
   }),
+  v.object({ type: v.literal("registration_closed") }),
+  v.object({ type: v.literal("roster_exported"), count: v.number() }),
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),
   v.object({

@@ -1,3 +1,6 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RetryBoundary } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
@@ -26,9 +29,16 @@ import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function HomeScreen() {
   usePublishTabTournament();
+  const { live, scope } = usePlayerConnection();
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <HomeContent />
+      {live ? (
+        <RetryBoundary key={scope}>
+          <HomeContent />
+        </RetryBoundary>
+      ) : (
+        <ConnectionStatus />
+      )}
     </SafeAreaView>
   );
 }
@@ -40,8 +50,6 @@ function HomeContent() {
   const tabInset = useTabScrollInset();
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
-
-  const { results: tournaments, status, loadMore } = useMyTournaments();
 
   if (viewer === "pending") {
     return (
@@ -124,82 +132,94 @@ function HomeContent() {
         </Pressable>
       </View>
 
-      {status === "LoadingFirstPage" ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={palette.mutedForeground} />
-        </View>
-      ) : (
-        <FlatList
-          contentInsetAdjustmentBehavior="automatic"
-          data={tournaments}
-          keyExtractor={(item) => item.tournament._id}
-          contentContainerStyle={[
-            styles.list,
-            { paddingBottom: 24 + tabInset },
-          ]}
-          ListFooterComponent={
-            status === "CanLoadMore" ? (
-              <Button label="Load more tournaments" onPress={loadMore} />
-            ) : status === "LoadingMore" ? (
-              <ActivityIndicator color={palette.mutedForeground} />
-            ) : null
-          }
-          ListEmptyComponent={
-            status === "Exhausted" ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyTitle}>No active tournaments</Text>
-                <Text style={styles.emptyBody}>
-                  When you register for an event it’ll show up here.
-                </Text>
-                <Button
-                  label="Scan a QR code to join"
-                  onPress={openScanner}
-                  style={styles.emptyAction}
-                />
-              </View>
-            ) : status === "CanLoadMore" ? (
-              <Text style={styles.emptyBody}>
-                No active tournaments found so far. Load more to keep looking.
-              </Text>
-            ) : null
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-              onPress={() =>
-                // Routes carry the public code, not the Convex id, so links
-                // are interchangeable with the web app's player pages.
-                router.push({
-                  pathname: "/tournaments/[code]",
-                  params: { code: item.tournament.publicCode },
-                })
-              }
-            >
-              <Text style={styles.cardTitle}>{item.tournament.name}</Text>
-              <Text style={styles.cardOrg}>
-                {formatEventDate(
-                  item.tournament.startDate,
-                  item.tournament.timeZone,
-                )}
-              </Text>
-              {item.tournament.venue && (
-                <Text style={styles.cardOrg}>
-                  {formatVenue(item.tournament.venue)}
-                </Text>
-              )}
-              {item.organizationName ? (
-                <Text style={styles.cardOrg}>{item.organizationName}</Text>
-              ) : null}
-              <Badge tone="outline" style={styles.cardStatus}>
-                {item.tournament.lifecycle === "in_progress"
-                  ? "In progress"
-                  : "Registration"}
-              </Badge>
-            </Pressable>
-          )}
-        />
-      )}
+      <RetryBoundary message="Couldn’t load your tournaments. You can still scan an event code.">
+        <TournamentList openScanner={openScanner} />
+      </RetryBoundary>
     </>
+  );
+}
+
+function TournamentList({ openScanner }: { openScanner: () => void }) {
+  const tabInset = useTabScrollInset();
+  const router = useRouter();
+  const { results: tournaments, status, loadMore } = useMyTournaments();
+  return status === "LoadingFirstPage" ? (
+    <View style={styles.centered}>
+      <ActivityIndicator
+        accessibilityLabel="Loading tournaments"
+        color={palette.mutedForeground}
+      />
+    </View>
+  ) : (
+    <FlatList
+      contentInsetAdjustmentBehavior="automatic"
+      data={tournaments}
+      keyExtractor={(item) => item.tournament._id}
+      contentContainerStyle={[styles.list, { paddingBottom: 24 + tabInset }]}
+      ListFooterComponent={
+        status === "CanLoadMore" ? (
+          <Button label="Load more tournaments" onPress={loadMore} />
+        ) : status === "LoadingMore" ? (
+          <ActivityIndicator
+            accessibilityLabel="Loading more tournaments"
+            color={palette.mutedForeground}
+          />
+        ) : null
+      }
+      ListEmptyComponent={
+        status === "Exhausted" ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No active tournaments</Text>
+            <Text style={styles.emptyBody}>
+              When you register for an event it’ll show up here.
+            </Text>
+            <Button
+              label="Scan a QR code to join"
+              onPress={openScanner}
+              style={styles.emptyAction}
+            />
+          </View>
+        ) : status === "CanLoadMore" ? (
+          <Text style={styles.emptyBody}>
+            No active tournaments found so far. Load more to keep looking.
+          </Text>
+        ) : null
+      }
+      renderItem={({ item }) => (
+        <Pressable
+          style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+          onPress={() =>
+            // Routes carry the public code, not the Convex id, so links
+            // are interchangeable with the web app's player pages.
+            router.push({
+              pathname: "/tournaments/[code]",
+              params: { code: item.tournament.publicCode },
+            })
+          }
+        >
+          <Text style={styles.cardTitle}>{item.tournament.name}</Text>
+          <Text style={styles.cardOrg}>
+            {formatEventDate(
+              item.tournament.startDate,
+              item.tournament.timeZone,
+            )}
+          </Text>
+          {item.tournament.venue && (
+            <Text style={styles.cardOrg}>
+              {formatVenue(item.tournament.venue)}
+            </Text>
+          )}
+          {item.organizationName ? (
+            <Text style={styles.cardOrg}>{item.organizationName}</Text>
+          ) : null}
+          <Badge tone="outline" style={styles.cardStatus}>
+            {item.tournament.lifecycle === "in_progress"
+              ? "In progress"
+              : "Registration"}
+          </Badge>
+        </Pressable>
+      )}
+    />
   );
 }
 

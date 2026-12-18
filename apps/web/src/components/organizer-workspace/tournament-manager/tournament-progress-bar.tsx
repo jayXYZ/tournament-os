@@ -466,7 +466,7 @@ function PhaseSection({
                 >
                   <span
                     className={cn(
-                      'block h-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                      'block h-full bg-primary transition-[width] duration-(--motion-slow) ease-out motion-reduce:transition-none',
                       isBetweenRoundTarget
                         ? 'w-1/2'
                         : filled
@@ -500,7 +500,7 @@ function PhaseSection({
 }
 
 const nodeClassName =
-  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-300 ease-out motion-reduce:transition-none'
+  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-slow) ease-out motion-reduce:transition-none'
 
 const nodeEntranceClassName =
   'animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none'
@@ -567,7 +567,7 @@ function PlayerMeetingNode({
             'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             completed
               ? completedNodeClassName
-              : 'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
+              : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
             isCurrent && viewingNodeClassName,
           )}
         >
@@ -729,21 +729,21 @@ function InertNode({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          aria-label={tooltip.replaceAll(' · ', ', ')}
           aria-current={isBetweenRounds ? 'step' : undefined}
           className={cn(
             nodeClassName,
             upcomingNodeClassName,
             dashed && 'border-dashed',
             pill && 'px-2',
-            isBetweenRounds && 'relative',
+            'relative',
           )}
         >
-          {label}
+          <span aria-hidden>{label}</span>
+          <span className="sr-only">{tooltip.replaceAll(' · ', ', ')}</span>
           {isBetweenRounds ? (
             <span
               aria-hidden
-              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-200 ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
+              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-(--motion-panel) ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
             />
           ) : null}
         </span>
