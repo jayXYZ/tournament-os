@@ -276,3 +276,40 @@ warnings in both directions even while their registration still said
 pending. Fresh applications and offers still counted. These were isolated
 tests with synthetic players and local orders. No live checkout, deployment,
 external delivery or hardware test was involved.
+
+## Local integration through #133 on December 18, 2026
+
+Starting from `ce4be1caac4ea809198aa93deed167a01606fe3d`, the scheduling
+branch merged pilot `bbf78aaf0a377d9fe27057bbd54a838b675c4984` at
+`4c15c51a23006e3fe2deaed085e782aa40d581fa`, then organizer favorites
+`16f0c71c113d4c89d91b454a3ed062b34ea88a8d`. The tested merge was
+`179f3633cecdafac1303bf87ce6c70f5c90d95b2`. Native reconnect stayed at
+`aa0dd5a986fa1bad877ee4250e41a94ceb7ea2e2`. All earlier delivery records
+were retained.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and lint
+checks and 2,593 tests in 173 files. The overlapping focused runs passed
+221 web, 290 backend, 59 native and 394 shared player tests. They covered
+venue-local starts, invitation answers, offer retirement, simulated checkout,
+roster eligibility, private favorite controls, standings focus and reconnect.
+
+- Chromium 151 passed 120 page scans at 390 and 1,440 CSS pixels across
+  both themes. Each of the eight conflict cases showed one warning status.
+  The 12 filtered and 24 unfiltered ranks retained their visible labels
+  and expanded tiebreakers. Tab and Shift+Tab stayed inside both dialogs.
+- The [popup and tab checks](design/web-popup-tab-audit.md) retained their
+  original limits. The browser verified 92 popup opens and focus returns,
+  including the original 60. Across 96 tab captures the lowest text contrast
+  was 11.87:1 and the lowest sampled focus contrast was 6.07:1.
+- Axe reported no violations. Its incomplete checks included 144 closed
+  popup references, 72 tab contrast observations, 56 hidden focus checks
+  and 56 obscured sidebar contrast observations. References can repeat
+  across states. They do not count additional popup opens.
+- The eight Chromium keyboard cases passed for 17 and 2,048 players.
+  Chromium 151 and WebKit 26.5 each passed layout checks for 42 states
+  at 11 sizes in both themes. Focus and motion passed at three sizes
+  with standard and reduced motion.
+
+These checks used synthetic data and in-memory browser routes. They did
+not exercise assistive technology, physical devices or printing, provider
+sessions, external delivery, real payments or a shared deployment.
