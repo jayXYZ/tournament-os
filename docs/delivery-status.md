@@ -1938,6 +1938,78 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## Android startup after camera denial, 2026-12-18
+
+The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
+six cold relaunches after denial. **The crash remains open.** This used
+a signed-out fixture and the scanner deep link. It did not exercise
+Clerk sign-in, authenticated navigation, Maestro, camera capture, a
+release build or physical hardware.
+
+| Install | First launch PID | First relaunch PID | Second relaunch PID |
+| ------- | ---------------- | ------------------ | ------------------- |
+| 1       | 2654             | 3513               | 3966                |
+| 2       | 4313             | 4916               | 5224                |
+| 3       | 5586             | 6177               | 6462                |
+
+On every launch, `pidof com.paperpairings.app` returned the same PID at
+the development launcher and after home and the scanner rendered. The
+first refusal left Allow camera available. Accessibility snapshots showed
+“Camera access is off”, “Open Settings” and “Type a code instead” after
+the second refusal and on re-entering the scanner after each restart.
+`adb -s emulator-5636 logcat -b crash -d` was empty at the end.
+
+### Build identity
+
+Local debug build at `bd352735042112e6b0971167ad837715e0a376ca`,
+`com.paperpairings.app` 0.1.0 (1). From a fresh native directory, Expo
+56.0.23 prebuild (`--platform android --no-install`) and Gradle 9.3.1
+(`:app:assembleDebug --offline --max-workers=2 --no-daemon --build-cache`
+with `-PreactNativeArchitectures=arm64-v8a -PreactNativeDevServerPort=18936`)
+succeeded with JDK 17. Expo's bundled template identified itself as
+57.0.9 and suggested newer dependencies. The build kept the locked Expo
+and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
+
+- The APK and first installed `base.apk` shared SHA-256
+  `529e5960b5bb43987013c4ef6334ab8d1ce564c20f92d2588defb60c52933ce4`.
+  Gradle linked `expo-blur` 56.0.4 and the APK contained `ExpoBlurTargetView`.
+  The merged MainActivity manifest included `fontScale` and the packaged
+  mask was `0xc0000fb0` (includes `0x40000000`). No live text resize here.
+- Packaged arm64 `libreactnative.so` build ID
+  `156a9f475237d6c326fbf9b0893d3bf9646f8e00` matches the prefix in the
+  [earlier crash record](#android-font-changes-and-maestro).
+
+### Isolated setup and procedure
+
+1. Create a disposable Pixel 8 AVD with
+   `system-images;android-36;default;arm64-v8a` revision 2. This run used
+   emulator 37.3.10, Android 16 build `BE2A.250530.026.D1`, two cores,
+   3 GiB RAM and host graphics. The new `emulator-5636` was offline during
+   boot (69 s). Confirm the AVD name and `sys.boot_completed=1` before
+   installing. Scope installs and port forwarding to the new serial.
+2. In a temporary project under `apps/native/e2e/`, copy the native
+   `src`, assets, TypeScript and Metro configs. Use Expo Router with
+   `main` set to a local `index.js` importing `expo-router/entry`.
+   A preflight bundle request
+   with the hoisted router entry as `main` returned HTTP 404. The local
+   entry returned 200 before the first launch. Resolve `@clerk/expo` and
+   its subpaths to a local stub with a pass-through provider, loaded
+   signed-out hooks, no user or token and empty auth views. Use dummy
+   public settings, Convex at unused `http://127.0.0.1:18937`, dotenv and
+   telemetry off, no Sentry DSN and uploads disabled.
+3. Start Metro with `EXPO_OFFLINE=1 EXPO_NO_METRO_LAZY=1`, IPv4 first,
+   `--localhost --dev-client --scheme exp+paper-pairings-native --port 18936`
+   and reverse TCP 18936 on that emulator. Wait for Development Servers
+   before opening
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A18936`.
+   Dismiss the first-run menu and verify the signed-out home and tabs.
+4. Open `paperpairings://scan`. On each fresh install, tap Allow camera,
+   deny the Android prompt and repeat once. From the blocked scanner, relaunch
+   the package with agent-device `open --relaunch` twice per install,
+   repeating the launcher, home and scanner checks each time. Uninstall
+   before each reinstall to clear Expo permission history. Remove the
+   reverse mapping, Metro server, temporary project and AVD afterward.
+
 ## Swiss rematch avoidance, 2026-12-17
 
 Local A2 verification on `test/pilot-swiss-verification` used the pairing
