@@ -661,6 +661,62 @@ bundles built locally. Native cache restart and partial writes were
 tested with a mocked Expo filesystem. No device or browser session was
 used for this verification.
 
+## Chromium restart and Standard follow-up, 2026-12-18 UTC
+
+The [catalog browser suite](../apps/web/e2e/README.md#card-catalog-and-browser-restart)
+passed both cases in 25.5 seconds at 04:25 UTC. The tested tree matches
+`cd81e170e75c29e871add1a38d1283a6242633b4` (web app at `243d0f72` plus
+the tests and guide). Vite served `http://localhost:3128` on macOS 27.2.1.
+Playwright 1.62.1 used headless Chromium 151.0.7922.34, tracing off,
+and separate Clerk development sessions for the event. The pilot was
+`dev:perceptive-guanaco-394` (`https://perceptive-guanaco-394.convex.cloud`).
+The deployed backend SHA was unavailable. No deployment changed.
+
+**Manual refresh.** After `pnpm cards:status` returned no catalog, the
+coordinating agent ran `pnpm cards:refresh` once around 04:17 UTC. The
+cause of the missing catalog was not established. This was separate from
+[Thursday's scheduled run](#scheduled-scryfall-refresh-2026-12-17).
+Read-only status checks confirmed `scryfall-1797545178881-55d96dfe35ba5cb6`
+from the [22:06 UTC export](https://data.scryfall.io/default-cards/default-cards-20261217220618.jsonl.gz)
+on December 17, with no delayed flag. The gameplay SHA-256
+`f9047915e6de3744ea195add62d8f3e9651468391d507407c84bef09dbb2049a`
+and all six counts matched Thursday's earlier export. Standard had 5,459,
+Modern 23,003, Pioneer 15,371, Legacy 32,427, Vintage 32,445 and Premodern 5,375.
+
+**Browser restart passed.** The signed-out checker began with an empty
+temporary profile. Outgoing Convex sync frames showed one
+`cardCatalog:preview` request. IndexedDB held 311,348 gzip bytes whose
+decoded SHA-256 matched the requested hash. After Chromium exited, a
+new process opened the same profile. The record was present before the
+checker opened. Both processes subscribed to `cardCatalog:latest`, rated
+60 Islands legal and flagged Black Lotus as outside Standard. The second
+process made zero preview requests. The profile was removed after the run.
+
+**Standard enforcement passed.** A new free, unlisted test event
+`6H9HZ5` used one synthetic player. The editor flagged an invented name
+as unverifiable. The player did not submit that draft. With 59 Islands
+and one Black Lotus, the editor showed Illegal and Convex refused the
+save with `DECKLIST_REFUSED` and rule `ineligible`. The draft remained
+editable. Replacing it with 60 Islands saved revision 1. The organizer
+added one Forest to the sideboard and supplied a correction reason.
+Staff could still inspect the original 60 Islands with no Forest. The
+player saw the corrected sideboard without reloading. The audit query
+returned exactly two `decklist_submitted` entries, player 60/0 and
+organizer 60/1. Both recorded legal Standard verdicts with enforcement
+on and the manual release above. Single-card autocomplete was blocked
+during the correction.
+
+During test development one background profile update hit the shared
+`upsertMe` rate limit. The final run used in-app manager links to reduce
+sign-in writes and passed without rate-limit errors. No limits were reset.
+Three earlier synthetic fixtures remain, two unlisted with registration
+open and one unpublished.
+
+This was a focused follow-up to the [17-player rehearsal](#milestone-1-rehearsal-2026-12-12).
+It did not repeat the tournament or change earlier events. Native cache
+persistence, physical iOS and Android checks, camera scanning, printer
+output and paper posting remain unverified by this run.
+
 ## Native player rehearsal, 2026-12-12
 
 Maestro 2.12.1 ran on an iPhone 17 Pro simulator with iOS 26.5, Clerk
