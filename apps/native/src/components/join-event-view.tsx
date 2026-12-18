@@ -255,6 +255,15 @@ function LiveJoin({
     }
   };
 
+  const filing =
+    entering && answers
+      ? {
+          answers: {
+            ...answers,
+            publisherId: answers.publisherId?.trim() || undefined,
+          },
+        }
+      : {};
   const register = async () => {
     // The action, not the event's approval setting, says whether this files
     // an application: an approved entry the viewer's badge now comps takes
@@ -270,14 +279,7 @@ function LiveJoin({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
-          ...(entering && answers
-            ? {
-                answers: {
-                  ...answers,
-                  publisherId: answers.publisherId?.trim() || undefined,
-                },
-              }
-            : {}),
+          ...filing,
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
@@ -489,7 +491,7 @@ function LiveJoin({
                       tournamentId: tournament._id,
                       inviteCode,
                       expectedRevision: registration?.admissionRevision,
-                      ...(entering ? { answers } : {}),
+                      ...filing,
                       expectedOrderId:
                         action.kind === "completePayment"
                           ? order?.orderId

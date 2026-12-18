@@ -847,3 +847,99 @@ test.each(["join", "retry"])(
     expect(mock.open).not.toHaveBeenCalled();
   },
 );
+
+test.each(["  ", " SYN-123 "])(
+  "native filing normalizes the optional publisher ID %j like registration",
+  async (input) => {
+    const qualifier = {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        registrationFields: {
+          publisher: "optional",
+          eligibility: "required",
+        } as const,
+        detailsMarkdown: "Finalists only.",
+      },
+    };
+    render(
+      <JoinEventView
+        event={qualifier}
+        signedIn
+        registration={null}
+        inviteCode="PRIVATE123"
+      />,
+    );
+    expect(text()).toContain("Finalists only.");
+    act(() => {
+      const field = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Publisher ID"]',
+      )!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(field, input);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() =>
+      container.querySelector<HTMLElement>('[role="checkbox"]')!.click(),
+    );
+    mock.start.mockResolvedValueOnce({ kind: "registered" });
+    await act(async () => click("with Stripe"));
+    expect(mock.start.mock.calls[0]![0].answers).toEqual({
+      publisherId: input.trim() || undefined,
+      eligible: true,
+    });
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
+test.each(["matching", "other order", "later revision"])(
+  "a versioned re-entry accepts only the first observed admission and the returned order (%s)",
+  async (scenario) => {
+    const entry = (
+      entryStatus: "cancelled" | "pending",
+      admissionRevision: string,
+    ) => (
+      <JoinEventView
+        event={event}
+        signedIn
+        registration={
+          { _id: "entry", entryStatus, admissionRevision } as NonNullable<
+            Parameters<typeof JoinEventView>[0]["registration"]
+          >
+        }
+        inviteCode="PRIVATE123"
+      />
+    );
+    const response = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(response.promise);
+    render(entry("cancelled", "reviewed"));
+    await act(async () => click("with Stripe"));
+    expect(mock.start.mock.calls[0]![0].expectedRevision).toBe("reviewed");
+    mock.order.mockReturnValue({
+      purpose: "registration",
+      orderId: "order",
+      status: "requires_payment",
+      amountBreakdown: {
+        totalCents: 2194,
+        entryFeeCents: 2000,
+        platformFeeCents: 100,
+        processingFeeCents: 94,
+      },
+    });
+    render(entry("pending", "new"));
+    if (scenario === "later revision") render(entry("pending", "replacement"));
+    const appOrderId = scenario === "other order" ? "other" : "order";
+    await act(async () => response.resolve({ ...result, appOrderId }));
+    if (scenario === "matching") {
+      expect(mock.open).toHaveBeenCalledExactlyOnceWith(result.url);
+      act(() => {
+        intent();
+      });
+    } else {
+      expect(mock.open).not.toHaveBeenCalled();
+      expect(mock.push).not.toHaveBeenCalled();
+    }
+  },
+);

@@ -66,18 +66,22 @@ export function useEntryCheckout(
   useLayoutEffect(() => {
     const request = pending.current;
     if (!request) return;
+    // Re-entry moves a cancelled filing to pending and rotates its
+    // revision. Only a sent first filing can adopt the new order. Its ID
+    // must still match the authenticated response before the browser opens.
+    if (request.sent && !request.orderId && target?.orderId) {
+      request.orderId = target.orderId;
+      request.admissionRevision = target.admissionRevision;
+    }
     if (
       !target ||
       request.admissionRevision !== target.admissionRevision ||
-      (request.orderId !== target.orderId &&
-        (!request.sent || !!request.orderId))
+      request.orderId !== target.orderId
     ) {
       pending.current = null;
       setError(
         "Checkout wasn’t opened. Check your registration before retrying.",
       );
-    } else if (target.orderId) {
-      request.orderId = target.orderId;
     }
   }, [target]);
   const enabled = nativeCheckoutEnabled() && live && !!subject && focused;

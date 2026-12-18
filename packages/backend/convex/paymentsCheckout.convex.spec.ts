@@ -2353,4 +2353,166 @@ test("native waitlist retry binds the open offer, current admission and expiry w
     view!.admissionRevision!,
   );
   expect(await orderCount(t)).toBe(1);
+  // The scheduled expiry may be late. Even an exact order and revision
+  // cannot authorize a new session at the deadline.
+  const beforeExpiry = await latestOrderFor(t, tournamentId, 1);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(order.offerExpiresAt!);
+    await expect(player.action(start, args)).rejects.toThrow(
+      "check your payment offer",
+    );
+    expect(await latestOrderFor(t, tournamentId, 1)).toEqual(beforeExpiry);
+    expect(gatewayState.sessions).toHaveLength(2);
+    expect(gatewayState.expired).toEqual(["cs_test_1"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("native re-entry after an optional invitation expires needs the reviewed cancellation and preserves erased intake on retry", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  try {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      collect: true,
+    });
+    const identity = { ...playerIdentity(1), emailVerified: true };
+    const player = t.withIdentity(identity);
+    const { registrations, registrationFields } = api.tournaments;
+    const checkout = api.payments.checkout.createEntryCheckout;
+    await t
+      .withIdentity(organizerIdentity)
+      .mutation(api.personalInvitations.send, {
+        tournamentId,
+        email: identity.email,
+      });
+    const [invite] = await t.run((ctx) =>
+      ctx.db.query("personalInvitations").take(1),
+    );
+    const personalInvitation = invite.reference!;
+    await player.action(checkout, {
+      tournamentId,
+      personalInvitation,
+      answers: { publisherId: "SYN-FIRST" },
+    });
+    const entry = async () =>
+      (await player.query(registrations.getMyRegistration, { tournamentId }))!;
+    const first = await entry();
+    expect(first.admissionRevision).toBeTruthy();
+    const original = await latestOrderFor(t, tournamentId, 1);
+    await player.mutation(registrations.cancelMyRegistration, {
+      tournamentId,
+      expectedRevision: first.admissionRevision,
+    });
+    const cancelled = await entry();
+    expect(cancelled.admissionRevision).not.toBe(first.admissionRevision);
+    const app = {
+      tournamentId,
+      expectedSubject: identity.subject,
+      returnTo: "app" as const,
+      expectedRevision: cancelled.admissionRevision,
+    };
+    // No expiry job has run. The old link cannot authorize a new filing.
+    vi.setSystemTime(invite.expiresAt);
+    const answers = { publisherId: "SYN-SECOND" };
+    await expect(
+      player.action(checkout, { ...app, personalInvitation, answers }),
+    ).rejects.toThrow("invitation is unavailable");
+    await expect(
+      player.action(checkout, {
+        ...app,
+        expectedRevision: first.admissionRevision,
+        answers,
+      }),
+    ).rejects.toThrow("Registration changed");
+    await expect(
+      player.action(checkout, { ...app, expectedOrderId: original._id }),
+    ).rejects.toThrow("order changed");
+    await expect(player.action(checkout, app)).rejects.toThrow("publisher ID");
+    expect(await entry()).toEqual(cancelled);
+    expect(gatewayState.sessions).toHaveLength(1);
+
+    // The reviewed entry independently allows a fresh filing without the link.
+    const result = await player.action(checkout, { ...app, answers });
+    const pending = await entry();
+    expect(pending._id).toBe(first._id);
+    expect(pending.admissionRevision).not.toBe(cancelled.admissionRevision);
+    const order = await latestOrderFor(t, tournamentId, 1);
+    expect(order._id).not.toBe(original._id);
+    expect(result).toMatchObject({ kind: "checkout", appOrderId: order._id });
+    const target = { registrationId: pending._id };
+    const mine = () => player.query(registrationFields.mine, target);
+    const filed = (await mine())!;
+    expect(filed).toMatchObject({ answers, shared: false });
+    await player.mutation(registrationFields.decide, {
+      ...target,
+      answerId: filed.answerId,
+      revision: filed.revision,
+      decision: "delete",
+    });
+    const retry = {
+      ...app,
+      expectedOrderId: order._id,
+      expectedRevision: pending.admissionRevision,
+    };
+    await player.action(checkout, { ...retry, answers });
+    expect(await mine()).toBeNull();
+    expect((await latestOrderFor(t, tournamentId, 1))._id).toBe(order._id);
+    expect(gatewayState.sessions).toHaveLength(3);
+    const sessions = JSON.stringify(gatewayState.sessions);
+    expect(sessions).not.toMatch(/SYN-|publisherId/);
+    for (const value of [
+      personalInvitation,
+      cancelled.admissionRevision!,
+      pending.admissionRevision!,
+    ])
+      expect(sessions).not.toContain(value);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the app checkout action cannot claim or charge a registration-only staff enrollment", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(lifecycle.createRegistrationEvent, {
+    organizationId,
+    name: "Roster",
+    startDate: START_DATE,
+    playerCapacity: 12,
+  });
+  await owner.mutation(lifecycle.publishTournament, { tournamentId });
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    tournamentId,
+    email: identity.email,
+  });
+  const before = await registrationRows(t, tournamentId);
+  const start = () =>
+    player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+      expectedSubject: identity.subject,
+      returnTo: "app",
+    });
+  await expect(start()).rejects.toThrow("no entry fee");
+  expect(await registrationRows(t, tournamentId)).toEqual(before);
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      tournamentId,
+      claimOnly: true,
+      personalInvitation: "expired",
+    }),
+  ).toBe(registrationId);
+  await expect(start()).rejects.toThrow("no entry fee");
+  expect(await registrationRows(t, tournamentId)).toHaveLength(1);
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
 });

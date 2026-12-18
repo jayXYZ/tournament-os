@@ -490,10 +490,14 @@ If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
 A first app filing requires that there is still no open order. If another
 checkout starts during account verification, review that order before
-retrying. The app hides retry when the event fills or closes, badge requirements
-change, or an offer expires. A withdrawal, changed admission or replacement
-order observed during the request invalidates the handoff. The order ID
-stays in the authenticated response and never enters a redirect. A confirmed
+retrying. Re-entry after a cancellation requires fresh registration details.
+The new filing can change the admission revision before the app receives
+the checkout response. The app opens the browser only if the new order
+it observed matches that response. A later admission change, withdrawal
+or replacement order cancels the handoff. A retry uses the existing filing
+even if its private answers were erased. The app hides retry when the event
+fills or closes, badge requirements change, or an offer expires. The order
+ID stays in the authenticated response and never enters a redirect. A confirmed
 seat without a linked payment, such as a claimed guest seat, appears as
 confirmed without claiming a charge.
 **Back to event** leaves the order alone. A paid order without a confirmed
