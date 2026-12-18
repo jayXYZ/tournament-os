@@ -457,14 +457,19 @@ returned Stripe page in
 [Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
 Both provider redirects use the public tournament payment page. Tap
 **Return to the app** there, even when the browser is signed out.
-The link includes only the Public Code, a random attempt ID and an optional
+The web page can display a well-formed app link even with both switches
+off. The switches govern starting Checkout and opening the native status
+screen. The link includes only the Public Code, a random attempt ID and an optional
 cancellation hint. The ID matches an open browser in memory. It cannot
 identify a player, fetch an order or authorize a payment. Web entry and
 badge Checkout retain their existing success and cancel URLs.
 
-The app opens one status screen. Android opening a Custom Tab does not
-finish Checkout. Foregrounding after leaving the app, closing Safari or a
-matching return resumes the order lookup. Cold links and foreground
+The app opens one status screen. Opening an Android Custom Tab does not
+finish Checkout. The app resumes the order lookup on Android foreground
+after leaving the app, on iOS when Safari closes, or on either platform
+after a matching return. If Android split-screen keeps the app active,
+close the Custom Tab and tap **Check payment status**. This refreshes the
+order without starting another payment. Cold links and foreground
 returns wait for account verification. Only the current player's order
 can show a retry, including its frozen total and any offer deadline.
 Organizer charge fee observations have no effect on that total or on
@@ -475,6 +480,12 @@ cancellation policy without claiming the previous refund arrived.
 App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
+The app hides retry when the event fills or closes, badge requirements
+change, or an offer expires. A withdrawal, changed admission or replacement
+order observed during the request invalidates the handoff. The order ID
+stays in the authenticated response and never enters a redirect. A confirmed
+seat without a linked payment, such as a claimed guest seat, appears as
+confirmed without claiming a charge.
 **Back to event** leaves the order alone. A paid order without a confirmed
 seat does not by itself establish a refund. A partial refund does not
 identify the portion returned.

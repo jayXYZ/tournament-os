@@ -34,7 +34,11 @@ function subscribe(listener: () => void) {
   };
 }
 function publish(browser: Browser | null, requesting = false) {
-  snapshot = { browser, requesting, revision: snapshot.revision + 1 };
+  snapshot = {
+    browser,
+    requesting,
+    revision: snapshot.revision + (requesting ? 0 : 1),
+  };
   for (const notify of listeners) notify();
 }
 export function useCheckoutBrowser() {

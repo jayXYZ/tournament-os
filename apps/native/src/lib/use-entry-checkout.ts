@@ -12,16 +12,37 @@ import {
   useCheckoutBrowser,
 } from "./checkout-browser";
 
+type Target = { orderId?: string; admissionRevision?: string };
+
 // A double tap can arrive before React disables the button. A change of
 // screen or account during the request must invalidate the handoff too.
-export function useEntryCheckout(code: string, retry = false) {
+export function useEntryCheckout(
+  code: string,
+  target: Target | null,
+  retry = false,
+) {
   const { live, scope: viewer, subject } = usePlayerConnection();
   const focused = useIsFocused();
   const router = useRouter();
   const start = useLiveEntryCheckout(subject);
   const { browser, requesting: busy } = useCheckoutBrowser();
   const [error, setError] = useState<string>();
-  const pending = useRef<object | null>(null);
+  const pending = useRef<Target | null>(null);
+  // A first filing may acquire its order before the HTTP response arrives.
+  // Once observed, never hand off a different or closed order.
+  useLayoutEffect(() => {
+    const request = pending.current;
+    if (!request) return;
+    if (
+      !target ||
+      request.admissionRevision !== target.admissionRevision ||
+      (request.orderId && request.orderId !== target.orderId)
+    ) {
+      pending.current = null;
+    } else if (target.orderId) {
+      request.orderId = target.orderId;
+    }
+  });
   const enabled = nativeCheckoutEnabled() && live && !!subject && focused;
   const scope = JSON.stringify([code, viewer, enabled]);
   const [lastScope, setLastScope] = useState(scope);
@@ -37,13 +58,14 @@ export function useEntryCheckout(code: string, retry = false) {
 
   async function pay(args: Parameters<typeof start>[0]) {
     if (
+      !target ||
       !enabled ||
       !subject ||
       AppState.currentState !== "active" ||
       !beginCheckoutRequest()
     )
       return;
-    const request = {};
+    const request = { ...target };
     pending.current = request;
     setError(undefined);
     try {
@@ -52,6 +74,7 @@ export function useEntryCheckout(code: string, retry = false) {
         () => pending.current === request && AppState.currentState === "active",
       );
       if (pending.current !== request || result.kind === "registered") return;
+      if (request.orderId && request.orderId !== result.appOrderId) return;
       if (!result.appReturnId || AppState.currentState !== "active")
         throw new Error();
       openCheckoutBrowser(code, subject, result.appReturnId, result.url);

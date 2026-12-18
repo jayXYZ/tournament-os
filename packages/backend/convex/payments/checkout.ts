@@ -594,6 +594,7 @@ const entryCheckoutOutcome = v.union(
     kind: v.literal("checkout"),
     url: v.string(),
     appReturnId: v.optional(v.string()),
+    appOrderId: v.optional(v.id("paymentOrders")),
   }),
   v.object({ kind: v.literal("registered") }),
 );
@@ -670,7 +671,8 @@ export const createEntryCheckout = action({
       eventUrl,
       appReturnId,
     );
-    if (appReturnId) return { kind: "checkout", url, appReturnId };
+    if (appReturnId)
+      return { kind: "checkout", url, appReturnId, appOrderId: begin.orderId };
     return { kind: "checkout", url };
   },
 });

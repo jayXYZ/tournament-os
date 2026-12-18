@@ -56,3 +56,14 @@ test('ordinary or malformed returns preserve the web account gate', () => {
     expect(content.textContent).toBe('Web account gate')
   }
 })
+
+test('default search retains only the existing session ID and adds no cancel flag', () => {
+  const original = { session_id: 'cs_example' }
+  expect(tournamentPaymentSearch(original)).toStrictEqual(original)
+  expect(
+    tournamentPaymentSearch({ ...original, cancelled: true }),
+  ).toStrictEqual(original)
+  expect(
+    tournamentPaymentSearch({ returnTo: 'app', attempt }).cancelled,
+  ).toBeUndefined()
+})

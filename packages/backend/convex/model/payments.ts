@@ -24,6 +24,9 @@ import {
   ownerRefundsQuery,
   ownerRefundsWithStripeIdQuery,
 } from "./paidEventOwner";
+import type { eventConventionDetails } from "./conventions";
+import { intakeComplete } from "./registrationFields";
+import { hasCapacityAvailable } from "./registrations";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -145,6 +148,39 @@ export const OPEN_ORDER_STATUSES = [
 
 export function isOpenOrderStatus(status: Doc<"paymentOrders">["status"]) {
   return (OPEN_ORDER_STATUSES as readonly string[]).includes(status);
+}
+
+export const retryBlock = v.optional(
+  v.union(
+    v.literal("full"),
+    v.literal("closed"),
+    v.literal("badge"),
+    v.literal("included"),
+    v.literal("review"),
+  ),
+);
+
+// An open order can outlive the conditions that allowed it. These are
+// display hints only. Checkout checks the current admission transactionally.
+export function paymentRetryBlock(
+  event: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  order: Doc<"paymentOrders">,
+  details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
+): Infer<typeof retryBlock> {
+  if (event.lifecycle !== "registration") return "closed";
+  if (!hasCapacityAvailable(event)) return "full";
+  if (details?.badgeGate) return "badge";
+  if (details?.convention?.myBadgeCompsThisEvent) return "included";
+  if (
+    registration.entryStatus !== "pending" ||
+    !intakeComplete(event, registration) ||
+    (event.automaticWaitlist &&
+      (!order.offerExpiresAt ||
+        order.offerGeneration !== (event.offerGeneration ?? 0)))
+  )
+    return "review";
+  return undefined;
 }
 
 export async function ordersForRegistration(

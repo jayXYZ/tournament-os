@@ -101,13 +101,7 @@ function JoinDraft(props: JoinProps) {
     setAnswers(undefined);
   }
   if (!live) return <ConnectionStatus />;
-  const Join =
-    nativeCheckoutEnabled() &&
-    props.signedIn &&
-    (props.event.tournament.entryFeeCents ?? 0) > 0
-      ? SandboxJoin
-      : LiveJoin;
-  return <Join {...props} answers={answers} setAnswers={setAnswers} />;
+  return <ConnectedJoin {...props} answers={answers} setAnswers={setAnswers} />;
 }
 
 type DraftProps = JoinProps & {
@@ -115,10 +109,53 @@ type DraftProps = JoinProps & {
   setAnswers: (value: Answers | undefined) => void;
 };
 
+type ActionProps = DraftProps & {
+  order: ReturnType<typeof useMyEntryOrder>;
+  action: JoinAction;
+};
+
+function ConnectedJoin(props: DraftProps) {
+  const { event, signedIn, registration } = props;
+  const { tournament, convention } = event;
+  const isPaid = (tournament.entryFeeCents ?? 0) > 0;
+  // Rounded up, as on the web: the order's cancel outcome reads as a
+  // promise, so its clock never runs behind the server's. The order is the
+  // clock's only reader here, so where it is skipped (a free event, a
+  // signed-out viewer) the clock stands still rather than re-rendering the
+  // whole view once a minute.
+  const wantsOrder = isPaid && signedIn;
+  const now = useClientClock({ round: "up", enabled: wantsOrder });
+  const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
+  const action = deriveJoinAction({
+    tournament,
+    signedIn,
+    joinAccess: event.joinAccess,
+    registration,
+    order,
+    badgeGate: event.badgeGate,
+    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
+    spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
+  });
+
+  const Join = nativeCheckoutEnabled() && wantsOrder ? SandboxJoin : LiveJoin;
+  return <Join {...props} order={order} action={action} />;
+}
+
 // Keep the request alive as a new filing becomes a pending order.
-function SandboxJoin(props: DraftProps) {
+function SandboxJoin(props: ActionProps) {
   const { tournament } = props.event;
-  const checkout = useEntryCheckout(tournament.publicCode);
+  const checkout = useEntryCheckout(
+    tournament.publicCode,
+    props.action.kind === "pay" || props.action.kind === "completePayment"
+      ? {
+          orderId:
+            props.action.kind === "completePayment"
+              ? props.order?.orderId
+              : undefined,
+          admissionRevision: props.registration?.admissionRevision,
+        }
+      : null,
+  );
   const refundFlag = useMyRefundFlag(tournament._id);
   return <LiveJoin {...props} checkout={checkout} refundFlag={refundFlag} />;
 }
@@ -134,7 +171,9 @@ function LiveJoin({
   setAnswers,
   checkout,
   refundFlag,
-}: DraftProps & {
+  order,
+  action,
+}: ActionProps & {
   checkout?: ReturnType<typeof useEntryCheckout>;
   refundFlag?: ReturnType<typeof useMyRefundFlag>;
 }) {
@@ -145,7 +184,6 @@ function LiveJoin({
     organizationName,
     registeredCount,
     convention: summary,
-    badgeGate,
   } = event;
   const registrationOnly = tournament.format === "registration only";
   const convention = registrationOnly ? null : summary;
@@ -153,15 +191,7 @@ function LiveJoin({
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
-  // Rounded up, as on the web: the order's cancel outcome reads as a
-  // promise, so its clock never runs behind the server's. The order is the
-  // clock's only reader here, so where it is skipped (a free event, a
-  // signed-out viewer) the clock stands still rather than re-rendering the
-  // whole view once a minute.
   const { subject } = usePlayerConnection();
-  const wantsOrder = isPaid && signedIn;
-  const now = useClientClock({ round: "up", enabled: wantsOrder });
-  const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
   const write = useLivePlayerWrite(subject);
   const mounted = useRef(false);
@@ -173,17 +203,6 @@ function LiveJoin({
   }, []);
   const { toast, show, dismiss } = useToast();
   const [busy, setBusy] = useState(false);
-
-  const action = deriveJoinAction({
-    tournament,
-    signedIn,
-    joinAccess: event.joinAccess,
-    registration,
-    order,
-    badgeGate,
-    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
-    spotsLeft,
-  });
 
   const fields = tournament.registrationFields;
   const entering =

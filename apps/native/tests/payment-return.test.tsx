@@ -146,6 +146,7 @@ const attempt = "bbbbbbbb-2222-4444-8888-111111111111";
 const result = {
   kind: "checkout",
   appReturnId: attempt,
+  appOrderId: "order",
   url: "https://checkout.stripe.com/c/pay/fixture",
 };
 const path = `paperpairings://tournaments/ABC123/payment?attempt=${attempt}`;
@@ -547,6 +548,7 @@ test("cold offer return shows the server warnings and submits only the current o
     },
   });
   render();
+  mock.start.mockResolvedValueOnce({ ...result, appOrderId: "offer" });
   expect(text()).toContain("Schedule conflict");
   expect(text()).toContain("only the entry cost");
   expect(text()).toContain("Pay by");
@@ -586,6 +588,7 @@ test("warm return waits for foreground verification and never reuses the earlier
 });
 
 test("a paid queue waits for an offer, then pays the observed admission without claiming a pending refund arrived", async () => {
+  mock.start.mockResolvedValueOnce({ ...result, appOrderId: "offer" });
   const queued = {
     ...event,
     tournament: { ...event.tournament, automaticWaitlist: true },
@@ -632,4 +635,131 @@ test("a paid queue waits for an offer, then pays the observed admission without 
   act(() => {
     intent();
   });
+});
+
+test.each(["canceled", "paid", "replacement", "new admission", "full"])(
+  "a delayed retry cannot reopen the browser after a live change: %s",
+  async (change) => {
+    const pending = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(pending.promise);
+    render();
+    const before = mock.query.mock.calls.at(-1)![1].observation;
+    await act(async () => click("Retry payment"));
+    expect(mock.query.mock.calls.at(-1)![1].observation).toEqual(before);
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: change === "paid",
+      retryBlocked: change === "full" ? "full" : undefined,
+      admissionRevision: change === "new admission" ? "new" : undefined,
+      order: {
+        status:
+          change === "paid" || change === "canceled"
+            ? change
+            : "awaiting_payment",
+        orderId: change === "replacement" ? "other" : "order",
+        totalCents: 2194,
+      },
+    });
+    render();
+    if (change === "full") {
+      expect(text()).toContain("tournament is full");
+      expect(text()).not.toContain("Retry payment");
+    }
+    // Even if the original view returns, a revoked request stays revoked.
+    status("awaiting_payment");
+    render();
+    await act(async () => pending.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+    expect(mock.push).not.toHaveBeenCalled();
+    expect(mock.start).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("a live offer withdrawal invalidates the join request before the browser opens", async () => {
+  const pending = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(pending.promise);
+  mock.order.mockReturnValue({
+    purpose: "registration",
+    status: "requires_payment",
+    orderId: "order",
+    amountBreakdown: {
+      totalCents: 2194,
+      entryFeeCents: 2000,
+      platformFeeCents: 100,
+      processingFeeCents: 94,
+    },
+  });
+  render(
+    <JoinEventView
+      event={event}
+      signedIn
+      registration={
+        { _id: "entry", entryStatus: "pending" } as NonNullable<
+          Parameters<typeof JoinEventView>[0]["registration"]
+        >
+      }
+      inviteCode="PRIVATE123"
+    />,
+  );
+  await act(async () => click("with Stripe"));
+  mock.order.mockReturnValue(null);
+  render(join);
+  await act(async () => pending.resolve(result));
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.push).not.toHaveBeenCalled();
+});
+
+test("a claimed seat with no linked order reports the seat without asserting a charge", () => {
+  mock.query.mockReturnValue({
+    tournamentId: "event",
+    name: "Cup",
+    confirmed: true,
+    order: null,
+  });
+  render();
+  expect(text()).toContain("Your seat is confirmed");
+  expect(text()).not.toMatch(
+    /Payment received|Retry payment|account you used to pay/,
+  );
+});
+
+test("a mismatched checkout response never opens a replacement order", async () => {
+  mock.start.mockResolvedValueOnce({ ...result, appOrderId: "other" });
+  render();
+  await act(async () => click("Retry payment"));
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(text()).toContain("Retry payment");
+});
+
+test("Android split-screen can recheck without a background event or a second checkout", async () => {
+  mock.platform = "android";
+  mock.open.mockResolvedValueOnce({ type: "opened" });
+  render();
+  await act(async () => click("Retry payment"));
+  expect(mock.states.size).toBe(1);
+  status("paid", true);
+  act(() => click("Check payment status"));
+  expect(text()).toContain("Your seat is confirmed");
+  expect(mock.states.size).toBe(0);
+  expect(mock.start).toHaveBeenCalledOnce();
+  expect(mock.dismiss).not.toHaveBeenCalled();
+  expect(intent()).toBeNull();
+});
+
+test("expired offers have no retry button even before the expiry sweep runs", () => {
+  mock.query.mockReturnValue({
+    tournamentId: "event",
+    name: "Cup",
+    confirmed: false,
+    order: {
+      status: "requires_payment",
+      orderId: "order",
+      totalCents: 2194,
+      offerExpiresAt: -1,
+    },
+  });
+  render();
+  expect(text()).toContain("offer has expired");
+  expect(text()).not.toContain("Retry payment");
 });

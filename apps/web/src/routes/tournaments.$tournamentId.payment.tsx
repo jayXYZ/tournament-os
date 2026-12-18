@@ -24,15 +24,21 @@ export const Route = createFileRoute('/tournaments/$tournamentId/payment')({
   component: RouteComponent,
 })
 
-export function tournamentPaymentSearch(search: Record<string, unknown>) {
+export function tournamentPaymentSearch(search: Record<string, unknown>): {
+  session_id?: string
+  returnTo?: 'app'
+  attempt?: string
+  cancelled?: true
+} {
+  if (search.returnTo !== 'app' || typeof search.attempt !== 'string')
+    return paymentReturnSearch(search)
   return {
-    ...paymentReturnSearch(search),
-    returnTo: search.returnTo === 'app' ? 'app' : undefined,
-    attempt:
-      search.returnTo === 'app' && typeof search.attempt === 'string'
-        ? search.attempt
+    returnTo: 'app',
+    attempt: search.attempt,
+    cancelled:
+      search.cancelled === true || search.cancelled === 'true'
+        ? true
         : undefined,
-    cancelled: search.cancelled === true || search.cancelled === 'true',
   }
 }
 
@@ -54,7 +60,8 @@ const copy: PaymentReturnCopy = {
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
   const { attempt, cancelled } = Route.useSearch()
-  const appLink = attempt && paymentAppLink(publicCode, attempt, cancelled)
+  const appLink =
+    attempt && paymentAppLink(publicCode, attempt, cancelled === true)
 
   return (
     <SiteShell

@@ -1650,6 +1650,17 @@ test("approval mode: a payment on a full event is refused before Checkout", asyn
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(2);
 
+  expect(
+    await t
+      .withIdentity(playerIdentity(3))
+      .query(api.payments.queries.getMyEntryPayment, {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: playerIdentity(3).subject,
+      }),
+  ).toMatchObject({
+    retryBlocked: "full",
+    order: { status: "requires_payment" },
+  });
   // The third approval stands, but its payment could only be refunded by
   // the webhook: Checkout refuses it at capacity, as it does a direct
   // checkout, and the approved entry stays payable for a seat that frees.
@@ -1830,6 +1841,7 @@ test("native private entry returns only to the public code and observes the curr
       .query(query, { publicCode, expectedSubject: playerIdentity(2).subject }),
   ).toBeNull();
   const order = await latestOrderFor(t, tournamentId, 1);
+  expect(result.appOrderId).toBe(order._id);
   expect(await player.query(query, view)).toEqual({
     tournamentId,
     name: "Paid Cup",
@@ -2056,6 +2068,12 @@ test.each([false, true])(
     expect(await player.action(checkout, event)).toEqual({
       kind: "registered",
     });
+    expect(
+      await player.query(api.payments.queries.getMyEntryPayment, {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: identity.subject,
+      }),
+    ).toMatchObject({ confirmed: true, order: null });
     const mine = await player.query(privacy.mine, target);
     expect(mine).toMatchObject({ answers, shared: false, revision: 0 });
     expect(await owner.query(privacy.shared, target)).toBeNull();
