@@ -275,6 +275,15 @@ belongs to the entry: reinstating or re-approving it never bills it, even
 after a Claim, until the player re-enters on their own. The name an
 organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
+
+**CSV import** batches Enrollment for one tournament. Before play, a row
+with both fields enrolls by email and immediately names the entry for this
+event through Continue as guest if it needs a name. A batch never checks
+anyone in. During play, every imported row follows Late Entry, including
+its reviewed losses and reason. Import skips possible name collisions for
+individual review. A matching name alone never links identities. See the
+[organizer instructions](docs/entrant-import.md).
+
 _Avoid_: guest registration (a Guest is who, Enrollment is how), manual
 add, invite (an Enrollment seats; the shareable Invite Link is how a player
 seats themself)
