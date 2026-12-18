@@ -47,6 +47,13 @@ const bundle = await build({
     },
   },
 })
+// The router links app.css itself. Include side-effect imports such as
+// round-sheet.css that Vite would normally link from its generated HTML.
+const styles = [
+  ...bundle.output.find((item) => item.isEntry).viteMetadata.importedCss,
+]
+  .map((file) => `<link rel="stylesheet" href="/${file}">`)
+  .join('')
 const assets = new Map(
   bundle.output.map((item) => ['/' + item.fileName, item.code ?? item.source]),
 )
@@ -57,7 +64,7 @@ export async function serve(route) {
   if (route.request().isNavigationRequest())
     return route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><script type="module" src="/main.js"></script>',
+      body: `<!doctype html>${styles}<script type="module" src="/main.js"></script>`,
     })
   const body = assets.get(url.pathname)
   if (!body) return route.fulfill({ status: 204 })
