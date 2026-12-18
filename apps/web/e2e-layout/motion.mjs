@@ -111,8 +111,7 @@ async function exercise(page, open, reduce, width) {
       await page.emulateMedia({ reducedMotion: 'reduce' })
     }
     await surface.waitFor({ state: 'detached' })
-    // The mobile sheet opens from an external button.
-    await closed(selector === '[data-mobile=true]' ? null : trigger, baseline)
+    await closed(trigger, baseline)
     if (flip) await page.emulateMedia({ reducedMotion: 'no-preference' })
   }
 
@@ -220,7 +219,7 @@ async function exercise(page, open, reduce, width) {
   assert.notEqual(await preview.innerText(), before)
   await check()
   await page.keyboard.press('Escape')
-  await closed(null, beforeReport)
+  await closed(report, beforeReport)
   await report.click({ trial: true })
 
   await open('/tournaments/LOCAL/decklist')
