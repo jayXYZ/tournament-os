@@ -186,6 +186,7 @@ async function check(browser, size, playerView, dark) {
   await expect(rows.first()).toBeFocused();
   await page.evaluate(() => window.renderField(0));
   await expect(list).toHaveCount(0);
+  await expect(page.getByText("No players hold a placement.")).toBeVisible();
   await key("Tab");
   await expect(page.getByRole("link")).toBeFocused();
   await page.evaluate(() => window.renderField(3));
