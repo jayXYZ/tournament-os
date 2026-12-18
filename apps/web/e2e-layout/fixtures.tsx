@@ -246,6 +246,7 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/rounds:getPairingsBoard': {
     tournament,
+    advanceTarget: 'local-round-2',
     rewind: { eligible: false },
     field: {
       active: 24,
@@ -266,12 +267,19 @@ const answers: Record<string, unknown> = {
         phase,
         timeline: { startRoundNumber: 1, plannedRoundCount: plannedRounds },
         rounds: [
-          { ...round, _id: 'r1', roundNumber: 1, roundStatus: 'completed' },
+          {
+            ...round,
+            _id: 'r1',
+            roundNumber: 1,
+            roundName: 'Round 1',
+            roundStatus: 'completed',
+          },
           round,
         ],
       },
     ],
     nextStep: {
+      roundId: round._id,
       kind: manualPairing ? 'publishPairings' : 'completeRound',
       ready: location.search.includes('ready'),
       reason: manualPairing ? '2 unpaired players' : 'Matches pending',
@@ -355,6 +363,17 @@ export function usePaginatedQuery(
   return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
 }
 const write = () => Promise.resolve(null)
-export const useMutation = () => write
-export const useAction = useMutation
+// Let the motion check inspect pending feedback before the local write resolves.
+function advance() {
+  return new Promise<void>((resolve) => {
+    const request = new CustomEvent('layout-advance', {
+      cancelable: true,
+      detail: resolve,
+    })
+    if (window.dispatchEvent(request)) resolve()
+  })
+}
+export const useMutation = (ref: FunctionReference<'mutation'>) =>
+  getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
+export const useAction = () => write
 export const useConvex = () => ({ query: write })

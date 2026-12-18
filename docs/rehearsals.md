@@ -231,11 +231,14 @@ with earlier [facts](outbox.md) lack the new version counter.
   exercise the local write throttle. Registration and scoring waves run
   at the same concurrency either way.
 - `--browser` mounts the web public results component and app styles in
-  fresh headless Chromium against that instance. It checks keyboard round
-  navigation, name search, standings traversal and expansion, accessibility
-  tree state and horizontal fit at 360 × 740. Repeat with actual assistive
-  technology, the complete app and real devices before relying on this
-  workflow at an event.
+  fresh headless Chromium against that instance at 360 × 740 in light and
+  dark themes. It checks keyboard round navigation, name search, horizontal
+  fit and the accessibility tree. Tab into the first standing, expand with
+  Space, jump to the last rank with End and expand with Enter. Move up one
+  rank, Tab out, return with Shift+Tab and press Home. The first standing
+  should still be expanded. See the [standings checks](design/README.md#public-and-player-standings)
+  for controlled updates and player navigation. Repeat with assistive
+  technology and real devices before relying on this workflow at an event.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).

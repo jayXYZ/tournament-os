@@ -118,8 +118,11 @@ export function ScoreSlipResult({
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
   if (row.matchStatus !== 'completed') {
+    // Expose the full status on navigation without a live announcement per row.
     return (
       <span
+        role="status"
+        aria-live="off"
         aria-label={
           pendingLabel === 'Awaiting' ? 'Awaiting result' : pendingLabel
         }
@@ -128,7 +131,7 @@ export function ScoreSlipResult({
           className,
         )}
       >
-        {pendingLabel}
+        <span aria-hidden>{pendingLabel}</span>
       </span>
     )
   }
