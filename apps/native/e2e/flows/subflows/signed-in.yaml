@@ -2,6 +2,9 @@
 appId: com.paperpairings.app
 ---
 - runFlow: launch.yaml
+# The previous session can already show "Your tournaments". Require a
+# signed-out home before minting a ticket so that home cannot pass our wait.
+- runFlow: sign-out.yaml
 - runFlow: sign-in.yaml
 - extendedWaitUntil:
     visible: "Your tournaments"

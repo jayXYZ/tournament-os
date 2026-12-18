@@ -93,6 +93,44 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Repeating the live access check
+
+Use the [local run and score ledger](delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
+for a worked example. Start with empty disposable storage on loopback.
+Keep the normal Convex authorization checks and use separate synthetic
+identities. Keep delivery, monitoring, traces and request logging off.
+
+1. Give one staff member a player seat in the event and active Staff
+   membership in both organizations. Give a different account Staff
+   membership only in the second organization. Confirm the grants with
+   `organizations.listMine`. Use a separate player as the warning subject.
+2. Leave the warning visible in Registrations. In a second window for the
+   same staff member, open a DQ review from Pairings without submitting.
+   Check that `tournaments.conduct.session` is live. Retain the original
+   `tournaments.adjudication.preview` review token, subject, match and decision
+   for the stale write check. Compare `tournaments.player.getMyCurrentMatch`
+   before and after.
+3. In the disposable backend copy only, run a temporary `internalMutation`
+   from the local fixture client. Resolve the synthetic user by token
+   identifier. Check the event organization, find its membership by
+   organization and user ID, verify active Staff status and delete just
+   that row with `ctx.db.delete`. The [in-memory fixture](../packages/backend/convex/conduct.convex.spec.ts)
+   demonstrates the same removal in convex-test. Leave both windows
+   connected. A reload, sign-out or revoked invitation cannot establish
+   that the open views clear on their own.
+4. Check the original windows before opening direct links. Expect
+   `tournaments.lifecycle.getManagedTournament` and `tournaments.conduct.session`
+   to return null and `tournaments.conduct.history` to deny both accounts.
+   As the removed staff member, submit the saved decision through
+   `tournaments.conduct.record` and separately through
+   `tournaments.adjudication.record`. Require an authorization refusal
+   for each. A validation error or stale score alone cannot establish
+   that access was denied.
+5. Compare the saved result, registration status, conduct entries and read
+   counts before an authorized reviewer opens history again. Confirm the
+   second organization and the original player seat still work. Dispose of
+   the fixture and its keys.
+
 ## Milestone 3 rehearsal
 
 Hold, release, retry and rewind a round. Check who sees each assignment

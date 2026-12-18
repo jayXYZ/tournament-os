@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `4a1cd56d`. Local
-`pnpm check` passed all 2,356 tests at `4a1cd56d` on 2026-12-18. Keep
+The dev branch includes the following work through `29ddb5bd`. Local
+`pnpm check` passed all 2,383 tests at `29ddb5bd` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -109,6 +109,21 @@ until they pass on the intended build and equipment.
   Tournament and badge pages avoid promising a refund when the order and
   registration cannot establish one. A partial refund does not identify
   which fees or entry costs were returned.
+- [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
+  (#120). Three installs and six relaunches reached the scanner with
+  simulated sign-out and no live backend. The intermittent crash remains
+  open. Check the normal startup path on release hardware.
+- [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
+  (#121). Escape returned focus after closing the organizer sidebar or
+  player report dialog in 24 Chromium and WebKit cases. Verify on devices.
+- [Guest claims and private joins](docs/delivery-status.md#guest-claim-and-private-join-checks-2026-12-17)
+  (#122). Register and checkout reuse a seat claimed at sign-in. Web and
+  native check private invitations separately from organizer access.
+  Reseed earlier claims before testing. Verify both Clerk token paths.
+- [Web dialog test cleanup](docs/delivery-status.md#web-dialog-cleanup-local-checks-2026-12-18)
+  (#123). Dialog tests wait for focus restoration before closing the test
+  page. The initial venue checks caught a pending focus event in six runs.
+  All six passed after the fix.
 
 ## Next priorities
 
