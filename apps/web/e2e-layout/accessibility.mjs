@@ -169,6 +169,21 @@ async function exercise(page, session, [path, , role, name], id) {
   }
   if (path.endsWith('/play')) {
     assert.equal(property(ax('status'), 'live'), 'polite')
+    if (page.viewportSize().width < 1024)
+      await button('Standings').press('Enter')
+  }
+  if (path === player || path.endsWith('/play')) {
+    if (path === player)
+      await page.getByRole('tab', { name: 'Standings' }).click()
+    const label = `Rank 1 Player 1${path === player ? '' : ' (you)'} 1–0–0 3`
+    await button(label).press('Enter')
+    await audit(page, id + ' expanded standings')
+    const expanded = (await tree(session))(
+      'button',
+      label + ' OMW 50.0% · GW 50.0% · OGW 50.0%',
+    )
+    assert.equal(property(expanded, 'expanded'), true)
+    assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
   }
   if (path.endsWith('/decklist')) {
     ax('combobox', 'Add cards to maindeck')

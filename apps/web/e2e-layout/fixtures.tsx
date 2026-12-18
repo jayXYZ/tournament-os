@@ -284,6 +284,12 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:getPublicStandings': {
+    standings: {
+      roundName: 'Round 1',
+      rows: rows.map(({ isMe: _isMe, ...row }) => row),
+    },
+  },
   'tournaments/publicResults:getPublicMatches': {
     phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
     round: { ...round, ...phase, roundId: round._id },
