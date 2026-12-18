@@ -326,13 +326,24 @@ test("tab changes preserve scores only for the same match and show released resu
     roundNumber: 1,
     rows: [
       { ...row, rank: 1, name: "Alice" },
-      { ...row, rank: 2, name: "Bob", isMe: true },
+      {
+        ...row,
+        rank: 2,
+        name: "Bob",
+        isMe: true,
+        registrationStatus: "eliminated",
+        playoffStatus: "eliminated",
+        eliminatedInRoundNumber: null,
+      },
     ],
   });
   render();
   await tap("Find my row");
   expect(document.body.textContent).toContain("After round 1");
   expect(document.body.textContent).toContain("#2 · Bob (you)");
+  expect(document.body.textContent).toContain("Bob (you) · Eliminated");
+  expect(document.body.textContent).not.toContain("Eliminated R");
+  expect(document.body.textContent).not.toContain("Missed cut");
   expect(document.body.textContent).not.toContain("Alice");
   mocks.history.mockReturnValue([
     { roundNumber: 1, result: "pending" },
