@@ -319,7 +319,10 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual(['1Ada1–0–03', '2BrookDropped0–1–00'])
+    expect(standingRows).toEqual([
+      'Rank 1Ada1–0–03',
+      'Rank 2BrookDropped0–1–00',
+    ])
   })
 
   test('before a round completes there are no standings yet', () => {
