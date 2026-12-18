@@ -48,6 +48,7 @@ import type * as model_fixedTables from "../model/fixedTables.js";
 import type * as model_invitationMail from "../model/invitationMail.js";
 import type * as model_invites from "../model/invites.js";
 import type * as model_lateEntry from "../model/lateEntry.js";
+import type * as model_latestStanding from "../model/latestStanding.js";
 import type * as model_manualPairing from "../model/manualPairing.js";
 import type * as model_matchResults from "../model/matchResults.js";
 import type * as model_nameStamps from "../model/nameStamps.js";
@@ -173,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   "model/invitationMail": typeof model_invitationMail;
   "model/invites": typeof model_invites;
   "model/lateEntry": typeof model_lateEntry;
+  "model/latestStanding": typeof model_latestStanding;
   "model/manualPairing": typeof model_manualPairing;
   "model/matchResults": typeof model_matchResults;
   "model/nameStamps": typeof model_nameStamps;
