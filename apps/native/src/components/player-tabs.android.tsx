@@ -1,6 +1,6 @@
 import { BlurTargetView, BlurView } from "expo-blur";
 import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   Keyboard,
@@ -177,7 +177,7 @@ function GlassBar({
                 pressed && styles.pressed,
               ]}
             >
-              <SymbolView
+              <ControlSymbol
                 name={{ android: icon }}
                 size={27}
                 tintColor={color}
