@@ -10,6 +10,7 @@ import {
   scoreKey,
 } from "./report-result-scoreboard";
 
+const dimensions = vi.hoisted(() => ({ fontScale: 1 }));
 const report = vi.hoisted(() => vi.fn());
 const focus = vi.hoisted(() => vi.fn());
 vi.mock("@paper-pairings/core", async (original) => ({
@@ -25,6 +26,7 @@ vi.mock("react-native", () => {
   const box = ({ children }: Children) => <div>{children}</div>;
   return {
     Platform: { OS: "android" },
+    useWindowDimensions: () => dimensions,
     AccessibilityInfo: {
       isReduceMotionEnabled: async () => true,
       addEventListener: () => ({ remove: vi.fn() }),
@@ -91,16 +93,19 @@ vi.mock("react-native", () => {
       onPress,
       onLongPress,
       onAccessibilityTap,
+      accessibilityLabel,
       disabled,
     }: Children & {
       ref?: Ref<HTMLButtonElement>;
       onPress?: () => void;
       onLongPress?: () => void;
       onAccessibilityTap?: () => void;
+      accessibilityLabel?: string;
       disabled: boolean;
     }) => (
       <button
         ref={ref}
+        aria-label={accessibilityLabel}
         disabled={disabled}
         onClick={onPress ?? onAccessibilityTap}
         onContextMenu={onLongPress}
@@ -156,6 +161,7 @@ async function render(hidden = false, match = action) {
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
+  dimensions.fontScale = 1;
   root = createRoot(document.body);
   await render();
 });
@@ -275,7 +281,11 @@ test.each([0, 2])(
     expect(document.body.textContent).toContain(`2–1–${gameDraws}`);
     await press("Hold to submit result");
     expect(report).not.toHaveBeenCalled();
-    await press("Hold to submit result");
+    const armed = document.querySelector(
+      'button[aria-label="Hold to submit result"]',
+    );
+    expect(armed?.textContent).toBe("Double tap again to confirm");
+    await press("Double tap again to confirm");
     expect(report).toHaveBeenCalledExactlyOnceWith({
       matchId: "match",
       myGameWins: 2,
@@ -284,3 +294,22 @@ test.each([0, 2])(
     });
   },
 );
+
+test("resizing with a long opponent name keeps the score but disarms the hold", async () => {
+  const opponentName = "Alexandria Silverwood Montgomery de la Cruz";
+  const match = { ...action, opponentName };
+  await render(false, match);
+  await press("Increase Game wins for " + opponentName);
+  await press("Hold to submit result");
+  expect(document.body.textContent).toContain("Double tap again to confirm");
+  dimensions.fontScale = 2;
+  await render(false, match);
+  expect(document.body.textContent).toContain(
+    "0–1–0 · " + opponentName + " wins",
+  );
+  expect(document.body.textContent).not.toContain(
+    "Double tap again to confirm",
+  );
+  await press("Hold to submit result");
+  expect(report).not.toHaveBeenCalled();
+});

@@ -100,7 +100,14 @@ function HomeContent() {
       <View style={styles.header}>
         <BrandMark size={36} />
         <View style={styles.headerText}>
-          <Text style={styles.greeting}>Your tournaments</Text>
+          <Text
+            accessibilityRole="header"
+            adjustsFontSizeToFit
+            numberOfLines={2}
+            style={styles.greeting}
+          >
+            Your tournaments
+          </Text>
           <Text style={styles.subtitle}>Active registrations</Text>
         </View>
         <Pressable
@@ -165,6 +172,7 @@ function HomeContent() {
           }
           renderItem={({ item }) => (
             <Pressable
+              accessibilityRole="button"
               style={({ pressed }) => [styles.card, pressed && styles.pressed]}
               onPress={() =>
                 // Routes carry the public code, not the Convex id, so links
@@ -249,9 +257,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scanButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: palette.inputMuted,

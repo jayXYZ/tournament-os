@@ -130,6 +130,18 @@ Tournament opens the home list until the player selects an event. Switching
 tabs and returning to Tournament keeps the event and its selected page open.
 Tapping Tournament again stays in the event. Use Back to return to the list.
 
+The app keeps its black background under both system appearances. At larger
+text sizes the event tabs can wrap into two rows. Match shows the opponent's
+full name above the score, even when the column label is shortened. Tap the
+upper or lower half of a score to change it. The oversized counters keep their
+display size while the result preview scales with system text. After changing
+text size, check the preview again before submitting.
+
+When checking a build, try changing text size with an unsent score and with
+a Deck draft. Check that you can still read the focused field above the
+keyboard, switch to History and return to the same draft. Scroll to the last
+control on each page and check that it clears the tab bar.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
