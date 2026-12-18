@@ -148,6 +148,44 @@ does: `POST https://api.clerk.com/v1/sign_in_tokens` with `{ "user_id": … }`.
 Tickets are single-use credentials: the route never logs, stores, or shows
 one. A release build (`__DEV__` false) sends either link home and does nothing.
 
+## Local preview restart
+
+Use an idle simulator or emulator with the Paper Pairings development client
+already installed. The [standalone Expo project](e2e/preview-restart/index.tsx)
+loads the production `nativePreview` adapter and core without mounting the
+player app, signing in or contacting a backend. It redirects `Paths.cache`
+within its own JS runtime to a fresh subdirectory of the real Expo cache.
+The synthetic gzip file stays there until the OS evicts it.
+
+From the repository root after `pnpm install`, start a separate Metro server.
+Keep this process running through both launches. The UUID selects the same
+test directory on each launch. Disabling lazy bundling avoids resolving the
+dynamic filesystem import relative to the nested project.
+
+```sh
+NODE_OPTIONS=--dns-result-order=ipv4first PREVIEW_RUN=$(uuidgen) \
+  EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 EXPO_NO_METRO_LAZY=1 CI=1 \
+  pnpm --filter @paper-pairings/native exec expo start e2e/preview-restart \
+  --localhost --dev-client --scheme exp+paper-pairings-native --port 8097
+```
+
+1. On Android only, check `adb -s <serial> reverse --list` for conflicts,
+   then run `adb -s <serial> reverse tcp:8097 tcp:8097`.
+2. Open the development client with
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8097`.
+   Record the app PID, UUID and SHA-256. Require **PASS cold**, file absent
+   before loading, one pull and 48 matching bytes afterward.
+3. Terminate the app process and open the same link again. In T3, use the
+   device's bound `agent-device open com.paperpairings.app --relaunch --metro-host 127.0.0.1 --metro-port 8097 --launch-url '<link>'`
+   for each launch. Verify a different PID with `ps` on the simulator host
+   or `adb -s <serial> shell pidof com.paperpairings.app` on Android.
+   A JS reload does not qualify. Require **PASS warm** with the same UUID,
+   hash, 48 matching bytes and card, file present before loading and zero
+   pulls. A warm pull returns null so a fallback cannot supply the card.
+4. Stop Metro, remove only the reverse you added with
+   `adb -s <serial> reverse --remove tcp:8097` and shut down any devices
+   you started. Restart Metro with a new UUID for another pair of launches.
+
 ## Device E2E (Maestro)
 
 The join, scanner and player flows run on an iOS simulator or Android
