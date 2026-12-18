@@ -371,3 +371,23 @@ These checks used synthetic data, captured invitations, payment mocks and
 component rendering. They did not exercise a live browser, device, delivery
 provider, payment gateway or deployment. Later F19 and F23 changes require
 separate verification.
+
+## Guest re-entry after staff cancellation, 2026-12-18
+
+On `faf06884`, both new regression cases reproduced a retry loop. The
+account saw no entry, but signing in or claiming a single event during
+registration transferred a cancelled Guest row with its own revision.
+The player could never supply that revision.
+
+Revision `6a18eb5aa1123b20968863d1b43c36e7f834b018` checks the account's
+entry before either transfer on standalone events. Both paths reused
+the cancelled row once, including when another event prevented a whole
+Guest merge. Claim alone could not restore the seat. A stale retry after
+withdrawal failed, and a rejected Guest still received the decline message.
+
+With `VITEST_MAX_WORKERS=2`, the focused command
+`pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment participants invitations waitlist registrationFields paymentsCheckout`
+passed 162 tests. `pnpm check` passed all checks and 2,535 tests (174 shared,
+1,206 backend, 506 tournament core, 109 native and 540 web). Verification
+used synthetic fixtures and mocks without live sign-in, delivery, payments,
+device testing or deployment.
