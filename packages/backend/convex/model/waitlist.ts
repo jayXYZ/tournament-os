@@ -1,0 +1,255 @@
+import { intakeComplete } from "./registrationFields";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { auditPlayerRef, logAuditEvent } from "./auditLog";
+import {
+  eventConventionDetails,
+  participantBadgeCompsChildEvent,
+} from "./conventions";
+import { userError } from "./errors";
+import { recordFact } from "./outbox";
+import { setRegistrationState } from "./participation";
+import {
+  createEntryOrder,
+  isPaidEvent,
+  isOpenOrderStatus,
+  patchOrder,
+} from "./payments";
+import { adjustConfirmedRegistrationCount } from "./registrations";
+
+type Tournament = Doc<"tournaments">;
+type Registration = Doc<"tournamentRegistrations">;
+
+export function requireRevision(
+  registration: Registration | null,
+  expected?: string,
+) {
+  if (registration?.admissionRevision !== expected)
+    throw userError(
+      "Registration changed. Review your current entry and try again.",
+    );
+}
+
+export async function configureAdmission(
+  ctx: MutationCtx,
+  t: Tournament,
+  args: { inviteOnly?: boolean; automaticWaitlist?: boolean },
+) {
+  const changed =
+    (args.inviteOnly !== undefined && args.inviteOnly !== !!t.inviteOnly) ||
+    (args.automaticWaitlist !== undefined &&
+      args.automaticWaitlist !== !!t.automaticWaitlist);
+  if (!changed) return {};
+  const existing = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
+      q.eq("tournamentId", t._id),
+    )
+    .first();
+  if (existing)
+    throw userError(
+      "Set invitation and automatic waitlist rules before the first registration.",
+    );
+  return {
+    inviteOnly: args.inviteOnly ?? t.inviteOnly,
+    automaticWaitlist: args.automaticWaitlist ?? t.automaticWaitlist,
+  };
+}
+
+// An open order can outlive its deadline or registration period until
+// scheduled cleanup runs. Re-check before charging or comping that offer.
+export function currentOffer(
+  t: Tournament,
+  order: Doc<"paymentOrders"> | null,
+  now: number,
+) {
+  return (
+    order?.offerExpiresAt !== undefined &&
+    order.offerExpiresAt > now &&
+    order.offerGeneration === (t.offerGeneration ?? 0)
+  );
+}
+
+// Offers pace admission, never increment the seat count. Only the payment
+// webhook can convert a payable offer into a confirmed registration.
+export function roomForOffer(t: Tournament) {
+  return t.confirmedRegistrationCount + (t.openOffers ?? 0) < t.playerCapacity;
+}
+export function nextWaiting(ctx: QueryCtx, t: Tournament) {
+  return ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+      q.eq("tournamentId", t._id).gt("waitlistTicket", t.closedThrough ?? 0),
+    )
+    .first();
+}
+export async function queueBusy(ctx: QueryCtx, t: Tournament) {
+  return (
+    !!t.automaticWaitlist && (!roomForOffer(t) || !!(await nextWaiting(ctx, t)))
+  );
+}
+export async function takeTicket(ctx: MutationCtx, t: Tournament) {
+  const ticket = (t.lastTicket ?? 0) + 1;
+  await ctx.db.patch(t._id, { lastTicket: ticket });
+  return ticket;
+}
+export async function requestPromotion(ctx: MutationCtx, t: Tournament) {
+  if (t.automaticWaitlist && t.lifecycle === "registration")
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.registrations.advanceWaitlist,
+      { tournamentId: t._id },
+    );
+}
+
+export async function closeWaiting(ctx: MutationCtx, t: Tournament) {
+  if (!t.automaticWaitlist) return;
+  await ctx.db.patch(t._id, {
+    closedThrough: t.lastTicket ?? 0,
+    offerGeneration: (t.offerGeneration ?? 0) + 1,
+  });
+  await requestPromotion(ctx, t);
+}
+
+async function expireWaiting(ctx: MutationCtx, row: Registration) {
+  await setRegistrationState(ctx, row._id, {
+    entryStatus: "cancelled",
+    cancellationFact: "removed",
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: row.tournamentId,
+    actorRole: "system",
+    event: { type: "registration_cancelled", player: auditPlayerRef(row) },
+  });
+}
+
+// One small transaction per ticket. Never pass a candidate to the next job:
+// an intervening cancellation, payment, rewind or settings edit may change it.
+export async function advanceWaitlist(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const t = await ctx.db.get(tournamentId);
+  if (!t?.automaticWaitlist || t.pendingCleanup) return;
+  const row = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+      q.eq("tournamentId", t._id).gt("waitlistTicket", 0),
+    )
+    .first();
+  if (!row) return;
+  if (row.waitlistTicket! <= (t.closedThrough ?? 0)) {
+    await expireWaiting(ctx, row);
+  } else {
+    if (
+      t.lifecycle !== "registration" ||
+      !roomForOffer(t) ||
+      (await ctx.db.get(t.organizationId))?.status !== "active"
+    )
+      return;
+    const participant = await ctx.db.get(row.participantId);
+    const user = participant?.userId && (await ctx.db.get(participant.userId));
+    if (
+      !user ||
+      !intakeComplete(t, row) ||
+      (await eventConventionDetails(ctx, t, user)).badgeGate !== null
+    ) {
+      await expireWaiting(ctx, row);
+    } else {
+      const player = auditPlayerRef(row);
+      const compedByBadge =
+        isPaidEvent(t) &&
+        (await participantBadgeCompsChildEvent(ctx, t, row.participantId));
+      await recordFact(ctx, t._id, {
+        kind: "approved",
+        registrationId: row._id,
+      });
+      await logAuditEvent(ctx, {
+        tournamentId,
+        actorRole: "system",
+        event: {
+          type: "registration_approved",
+          player,
+          previousEntryStatus: "waitlisted",
+          compedByBadge: compedByBadge || undefined,
+        },
+      });
+      if (isPaidEvent(t) && !compedByBadge && !row.entryFeeExempt) {
+        await setRegistrationState(ctx, row._id, {
+          entryStatus: "pending",
+          awaitingReview: false,
+        });
+        await offerPayment(ctx, t, row);
+      } else {
+        await setRegistrationState(ctx, row._id, {
+          entryStatus: "confirmed",
+          participationStatus: "active",
+          tournamentStartDate: t.startDate,
+        });
+        await adjustConfirmedRegistrationCount(ctx, t, 1, Date.now());
+      }
+    }
+  }
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.registrations.advanceWaitlist,
+    { tournamentId },
+  );
+}
+
+export async function offerPayment(
+  ctx: MutationCtx,
+  t: Tournament,
+  row: Registration,
+) {
+  const order = await createEntryOrder(ctx, {
+    owner: { kind: "tournament", event: t },
+    registration: row,
+    purpose: t.registrationRequiresApproval ? "post_approval" : "registration",
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: t._id,
+    actorRole: "system",
+    event: {
+      type: "payment_requested",
+      player: auditPlayerRef(row),
+      totalCents: order.amountBreakdown.totalCents,
+    },
+  });
+}
+
+export async function expireOffer(ctx: MutationCtx, id: Id<"paymentOrders">) {
+  const order = await ctx.db.get(id);
+  if (
+    !order?.tournamentId ||
+    !order.offerExpiresAt ||
+    order.offerExpiresAt > Date.now() ||
+    !isOpenOrderStatus(order.status)
+  )
+    return;
+  const row = await ctx.db.get(order.registrationId);
+  await patchOrder(ctx, order, { status: "expired", updatedAt: Date.now() });
+  if (order.stripeCheckoutSessionId)
+    await ctx.scheduler.runAfter(
+      0,
+      internal.payments.checkout.expireAbandonedSession,
+      { sessionId: order.stripeCheckoutSessionId },
+    );
+  if (
+    row &&
+    "tournamentId" in row &&
+    row.entryStatus === "pending" &&
+    !row.awaitingReview
+  ) {
+    await setRegistrationState(ctx, row._id, {
+      entryStatus: "cancelled",
+      cancellationFact: "checkout_closed",
+    });
+    await logAuditEvent(ctx, {
+      tournamentId: row.tournamentId,
+      actorRole: "system",
+      event: { type: "registration_cancelled", player: auditPlayerRef(row) },
+    });
+  }
+}

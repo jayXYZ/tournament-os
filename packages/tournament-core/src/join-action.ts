@@ -23,6 +23,8 @@ export type RegistrationAction =
   // in for every lifecycle.
   | { kind: "unverified" }
   | { kind: "signIn" }
+  | { kind: "personalInvitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   | { kind: "claim" }
   | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
@@ -114,6 +116,8 @@ export type JoinAction =
   // Something the decision depends on is still loading.
   | { kind: "loading" }
   | { kind: "signIn" }
+  | { kind: "personalInvitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   | { kind: "claim" }
   | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
@@ -173,8 +177,12 @@ export type RegistrationActionInput = {
     | "lifecycle"
     | "entryFeeCents"
     | "registrationRequiresApproval"
+    | "inviteOnly"
+    | "automaticWaitlist"
+    | "queueBusy"
   >;
   viewer: ViewerAuthGate;
+  personalInvitation?: string;
   // The server checks for an existing Guest seat and a private-event
   // invitation independently. Staff page access alone grants neither.
   joinAccess: PlayerTournamentEvent["joinAccess"];
@@ -282,6 +290,7 @@ function deriveForViewer(
     badgeGate,
     badgeCompsThisEvent,
     spotsLeft,
+    personalInvitation,
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
@@ -375,6 +384,8 @@ function deriveForViewer(
   if (!open) {
     return { kind: "closed" };
   }
+  if (tournament.inviteOnly && !personalInvitation)
+    return { kind: "personalInvitationRequired" };
   if (
     registration === null &&
     tournament.visibility === "private" &&
@@ -382,11 +393,7 @@ function deriveForViewer(
   ) {
     return { kind: "inviteRequired" };
   }
-  // registerSelf and the checkout both refuse a full event, applications
-  // included (registrations.ts requireCapacityAvailable).
-  if (spotsLeft === 0) {
-    return { kind: "full" };
-  }
+  if (spotsLeft === 0 && !tournament.automaticWaitlist) return { kind: "full" };
   if (badgeGate !== null) {
     return { kind: "badgeBlocked", reason: badgeGate };
   }
@@ -396,6 +403,13 @@ function deriveForViewer(
   if (tournament.registrationRequiresApproval) {
     return { kind: "requestToRegister", comped };
   }
+  if (tournament.automaticWaitlist)
+    return {
+      kind: "joinQueue",
+      waiting: spotsLeft === 0 || !!tournament.queueBusy,
+      payable: isPaid && !comped,
+      comped,
+    };
   if (isPaid && !comped) {
     return {
       kind: "pay",

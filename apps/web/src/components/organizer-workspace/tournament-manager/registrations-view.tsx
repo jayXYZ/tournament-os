@@ -413,6 +413,13 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
+      {setup?.tournament.automaticWaitlist ? (
+        <p className="text-sm text-muted-foreground">
+          Waitlist tickets advance in order. Moving an application to the
+          waitlist approves automatic admission when a spot opens. Unpaid offers
+          expire after 24 hours.
+        </p>
+      ) : null}
       <div>
         <RegistrationsTable
           live={setup?.tournament.lifecycle === 'in_progress'}
@@ -607,6 +614,11 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.waitlistTicket ? (
+            <Badge variant="outline">
+              Waitlist ticket {row.original.registration.waitlistTicket}
+            </Badge>
+          ) : null}
           {row.original.registration.fixedTable !== undefined ? (
             <Badge variant="outline">
               Fixed table {row.original.registration.fixedTable}
@@ -916,11 +928,24 @@ function ManagePlayerMenu({
   const { busy, run } = useBusyAction()
 
   const [conduct, setConduct] = useState<Mode>()
-  const [confirmingReinstate, setConfirmingReinstate] = useState(false)
+  const [reviewedReinstate, setReviewedReinstate] = useState<RegistrationRow>()
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
-  const [confirmingReject, setConfirmingReject] = useState(false)
+  // A live promotion can turn a decline into removal and a refund. Pin
+  // the reviewed admission even when the new state also says "decline".
+  const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
+  if (
+    reviewedReject &&
+    (disabled ||
+      reviewedReject.registration._id !== row.registration._id ||
+      reviewedReject.registration.admissionRevision !==
+        row.registration.admissionRevision ||
+      reviewedReject.rejectEffect !== row.rejectEffect ||
+      reviewedReject.paymentStatus !== row.paymentStatus ||
+      reviewedReject.playerName !== row.playerName)
+  )
+    setReviewedReject(undefined)
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [reviewedVersion, setReviewedVersion] = useState<number>()
@@ -939,7 +964,16 @@ function ManagePlayerMenu({
 
   // Invalidate the old confirmation when eligibility changes, without
   // remounting a private draft open on this same registration.
-  if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
+  if (
+    reviewedReinstate &&
+    (disabled ||
+      !row.canReinstate ||
+      reviewedReinstate.registration._id !== row.registration._id ||
+      reviewedReinstate.registration.admissionRevision !==
+        row.registration.admissionRevision ||
+      reviewedReinstate.playerName !== row.playerName)
+  )
+    setReviewedReinstate(undefined)
 
   const dropToken = disabled || row.dropEffect === null ? null : row.dropToken
   if (reviewedDrop && reviewedDrop !== dropToken) setReviewedDrop(null)
@@ -1046,6 +1080,8 @@ function ManagePlayerMenu({
                     : runReview(
                         () =>
                           approveRegistration({
+                            expectedRevision:
+                              row.registration.admissionRevision,
                             registrationId: row.registration._id,
                           }),
                         approvedMessage,
@@ -1064,6 +1100,7 @@ function ManagePlayerMenu({
                   runReview(
                     () =>
                       waitlistRegistration({
+                        expectedRevision: row.registration.admissionRevision,
                         registrationId: row.registration._id,
                       }),
                     `${name} has been moved to the waitlist.`,
@@ -1078,7 +1115,7 @@ function ManagePlayerMenu({
             {row.canReinstate ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
-                onSelect={() => setConfirmingReinstate(true)}
+                onSelect={() => setReviewedReinstate(row)}
               >
                 <UserCheck />
                 Reinstate player
@@ -1106,7 +1143,7 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
-                onSelect={() => setConfirmingReject(true)}
+                onSelect={() => setReviewedReject(row)}
               >
                 <UserX />
                 Reject registration
@@ -1143,6 +1180,7 @@ function ManagePlayerMenu({
                 runReview(
                   async () => {
                     await approveRegistration({
+                      expectedRevision: row.registration.admissionRevision,
                       registrationId: row.registration._id,
                       answers: answers ?? {},
                       filingVersion: reviewedVersion,
@@ -1201,10 +1239,12 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.canReinstate ? (
+      {reviewedReinstate ? (
         <ConfirmActionDialog
-          open={confirmingReinstate}
-          onOpenChange={setConfirmingReinstate}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReinstate(undefined)
+          }}
           icon={<UserCheck />}
           title={`Reinstate ${name}?`}
           description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
@@ -1212,7 +1252,9 @@ function ManagePlayerMenu({
           failureMessage="Could not reinstate player."
           onConfirm={async () => {
             await reinstateRegistration({
-              registrationId: row.registration._id,
+              registrationId: reviewedReinstate.registration._id,
+              expectedRevision:
+                reviewedReinstate.registration.admissionRevision,
               expectedEffect: 'reinstate',
             })
             toast.success(`${name} has been reinstated.`)
@@ -1237,10 +1279,12 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.rejectEffect !== null ? (
+      {reviewedReject && row.rejectEffect !== null ? (
         <ConfirmActionDialog
-          open={confirmingReject}
-          onOpenChange={setConfirmingReject}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReject(undefined)
+          }}
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}
@@ -1252,7 +1296,10 @@ function ManagePlayerMenu({
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."
           onConfirm={async () => {
-            await rejectRegistration({ registrationId: row.registration._id })
+            await rejectRegistration({
+              expectedRevision: reviewedReject.registration.admissionRevision,
+              registrationId: reviewedReject.registration._id,
+            })
             toast.success(`${name}'s registration has been rejected.`)
           }}
         />

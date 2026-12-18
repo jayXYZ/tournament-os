@@ -1,6 +1,7 @@
+import { currentOffer, requireRevision } from "../model/waitlist";
+import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
 import { registrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "../model/registrationFields";
-import { requirePersonal } from "../model/personalInvitations";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -45,8 +46,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
-import { heldOrClaimedEntry } from "../model/roster";
-import { requireTournament } from "../model/tournaments";
+import { admissionContext, heldOrClaimedEntry } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
@@ -98,13 +98,18 @@ export const beginEntryCheckout = internalMutation({
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
-    const user = await ensureCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
-    if (args.personalInvitation !== undefined)
-      await requirePersonal(ctx, tournament, args.personalInvitation);
+    const { user, tournament, beforeClaim } = await admissionContext(
+      ctx,
+      args.tournamentId,
+    );
+    const invitation =
+      args.personalInvitation !== undefined
+        ? await requirePersonal(ctx, tournament, args.personalInvitation)
+        : undefined;
     if (!isPaidEvent(tournament)) {
       throw userError("This event has no entry fee");
     }
@@ -151,6 +156,17 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
+    requireRevision(beforeClaim, args.expectedRevision);
+    if (
+      tournament.automaticWaitlist &&
+      !currentOffer(tournament, order, Date.now())
+    )
+      throw userError("Register first or check your payment offer.");
+    if (!existing || existing.entryStatus === "cancelled") {
+      if (tournament.inviteOnly && !invitation)
+        throw userError("Use your personal invitation to register.");
+      await acceptPersonal(ctx, invitation, user._id);
+    }
     if (tournament.registrationRequiresApproval) {
       // Approval mode: the free application was filed by registerSelf and
       // approveEntry created the payable order. Without one, this player has
@@ -195,6 +211,7 @@ export const beginEntryCheckout = internalMutation({
         const registrationId = await ctx.db.insert("tournamentRegistrations", {
           tournamentId: args.tournamentId,
           participantId: participant._id,
+          admissionRevision: invitation ? crypto.randomUUID() : undefined,
           tournamentStartDate: tournament.startDate,
           entryStatus: "pending",
           ...registrationNameStamp(user),
@@ -211,6 +228,9 @@ export const beginEntryCheckout = internalMutation({
           entryStatus: "pending",
           awaitingReview: false,
           ...registrationNameStamp(user),
+          ...(invitation && !registration.admissionRevision
+            ? { admissionRevision: crypto.randomUUID() }
+            : {}),
           // Paying their own way back in, under their own name: an earlier
           // enrollment's fee exemption does not carry over (schema
           // entryFeeExempt), nor does a name an organizer gave the entry
@@ -427,6 +447,16 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    if (order.offerExpiresAt && order.tournamentId) {
+      const t = await ctx.db.get(order.tournamentId);
+      if (
+        !t ||
+        t.lifecycle !== "registration" ||
+        (t.offerGeneration ?? 0) !== order.offerGeneration ||
+        order.offerExpiresAt <= Date.now()
+      )
+        return false;
+    }
     // A rival begin superseded this attempt; its attach owns the order now.
     if (order.checkoutAttempt !== args.checkoutAttempt) {
       return false;
@@ -556,6 +586,7 @@ export const createEntryCheckout = action({
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
@@ -569,6 +600,7 @@ export const createEntryCheckout = action({
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
+        expectedRevision: args.expectedRevision,
         answers: args.answers,
       },
     );

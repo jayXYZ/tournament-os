@@ -32,11 +32,15 @@ publisher membership, adjudicate eligibility or submit a report.
    grant access to answers. If an entry is rejected or cancelled again,
    reopen its current review before submitting replacement answers. A
    form from a previous review cannot recreate the erased filing.
-5. Players enter details when registering or applying. Direct paid entry
-   collects them on the web before Checkout. Native applicants can read
-   the event details as plain text before confirming eligibility. The native
-   payment handoff carries no answers. Standard fee, capacity, approval, badge, invitation,
-   late entry and refund rules still apply.
+5. Players enter details when registering or applying. With the
+   [automatic waitlist](invitation-email.md#automatic-waitlist) enabled,
+   web and native collect them when requesting entry, even at capacity.
+   Native applicants can read the event details as plain text before
+   confirming eligibility. A paid offer uses this same filing.
+   Without the automatic waitlist, direct paid entry collects details
+   on the web before Checkout. The native payment handoff carries no
+   answers. Standard fee, capacity,
+   approval, badge, invitation, late entry and refund rules still apply.
 
 ## Claim an existing seat
 

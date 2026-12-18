@@ -31,8 +31,8 @@ preserves the record and defines the evidence needed for the next pass.
 
 Current-release sandbox verification and live-mode readiness remain open in
 roadmap section 9. The setup instructions below describe required
-configuration. Native players can join free events and apply for approval
-in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
+configuration. Native players can join free events, apply for approval and
+request a place on an automatic waitlist in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
 opens the web event page for payment. Returning directly to the app after
 Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
 
@@ -276,6 +276,13 @@ owning event and related records before returning references.
   `paymentOrders` row. Seats are taken exclusively by the webhook, which
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
+  With an [automatic waitlist](invitation-email.md#automatic-waitlist),
+  each open order counts against further offers for up to 24 hours.
+  It remains outside the confirmed-seat count. Unpaid session expiry
+  or failure closes even a post-approval offer on these events. Retries
+  do not extend the deadline. The webhook checks both the deadline and
+  the registration period before seating. Other events retain the usual
+  post-approval retry policy.
 - **Refunds** — a player's first pre-deadline cancel refunds in full, with
   the non-returnable processing estimate deducted from the organizer's
   payout; a repeat cancel (derived from refund records per participant)

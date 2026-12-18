@@ -109,6 +109,8 @@ function SettingsForm({
     tournament.decklistDeadline === undefined
       ? ''
       : venueInput(tournament.decklistDeadline, basics.timeZone)
+  const [inviteOnly, setInviteOnly] = useState<boolean>()
+  const [automaticWaitlist, setAutomaticWaitlist] = useState<boolean>()
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
     useState<boolean>()
   const { busy, run } = useBusyAction()
@@ -167,11 +169,15 @@ function SettingsForm({
               ? venueTimestamp(deadline, basics.timeZone)
               : null,
         registrationRequiresApproval,
+        inviteOnly,
+        automaticWaitlist,
         registrationFields: editable ? change : undefined,
       })
       setDraft({})
       setChange(undefined)
       setRegistrationRequiresApproval(undefined)
+      setInviteOnly(undefined)
+      setAutomaticWaitlist(undefined)
       setFormat(undefined)
       setEnforce(undefined)
       setPublication({})
@@ -324,6 +330,43 @@ function SettingsForm({
               />
             </Field>
 
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <FieldContent>
+                <FieldLabel htmlFor="invite-only">Invite only</FieldLabel>
+                <FieldDescription>
+                  Require a personal email link for self-registration, including
+                  re-entry. Shared links still show the event. Set before the
+                  first entry.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="invite-only"
+                checked={inviteOnly ?? tournament.inviteOnly ?? false}
+                disabled={disabled}
+                onCheckedChange={setInviteOnly}
+              />
+            </Field>
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <FieldContent>
+                <FieldLabel htmlFor="automatic-waitlist">
+                  Automatic waitlist
+                </FieldLabel>
+                <FieldDescription>
+                  At capacity, queue direct entries in order. With approval on,
+                  moving an application to the waitlist approves it for
+                  automatic promotion. Payment offers last 24 hours. No status
+                  emails. Set before the first entry.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="automatic-waitlist"
+                checked={
+                  automaticWaitlist ?? tournament.automaticWaitlist ?? false
+                }
+                disabled={disabled}
+                onCheckedChange={setAutomaticWaitlist}
+              />
+            </Field>
             <FieldSet>
               <FieldLegend>Registration fields</FieldLegend>
               <FieldDescription>

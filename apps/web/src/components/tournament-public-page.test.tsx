@@ -160,7 +160,7 @@ const feePreview = {
 type Lifecycle = Doc<'tournaments'>['lifecycle']
 type Row = Pick<
   Doc<'tournamentRegistrations'>,
-  'entryStatus' | 'participationStatus' | 'awaitingReview'
+  'entryStatus' | 'participationStatus' | 'awaitingReview' | 'admissionRevision'
 >
 type Order = {
   orderId: string
@@ -183,6 +183,8 @@ type Scenario = {
   lifecycle?: Lifecycle
   paid?: boolean
   approval?: boolean
+  automaticWaitlist?: boolean
+  inviteOnly?: boolean
   spotsLeft?: number
   viewer?: Gate
   registration?: Row | null | undefined
@@ -213,6 +215,8 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     enforceDecklistLegality: true,
     registrationFields: scenario.fields,
     registrationRequiresApproval: scenario.approval ?? false,
+    automaticWaitlist: scenario.automaticWaitlist,
+    inviteOnly: scenario.inviteOnly,
     entryFeeCents: scenario.paid ? 1500 : undefined,
     confirmedRegistrationCount: 0,
     seed: 1,
@@ -1289,7 +1293,11 @@ describe('RegistrationPanel actions', () => {
           />,
         ),
       )
-      await click(paid ? 'Register — $16.52' : 'Register for this event')
+      await click(
+        paid
+          ? 'Accept invitation and pay — $16.52'
+          : 'Accept invitation · Register for this event',
+      )
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
@@ -1299,6 +1307,20 @@ describe('RegistrationPanel actions', () => {
       })
     },
   )
+
+  test('invite only keeps shared access read-only and a full paid queue requests no checkout', async () => {
+    render({ inviteOnly: true, paid: true })
+    expect(container.textContent).toContain('Open your personal invitation')
+    expect(container.textContent).not.toContain('Register —')
+    render({ automaticWaitlist: true, paid: true, spotsLeft: 0 })
+    await click('Join waitlist')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+    })
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('24 hours')
+  })
 
   test('a free registration calls registerSelf with the invite code', async () => {
     state.registerSelf.mockResolvedValue('registration-1')
@@ -1647,6 +1669,57 @@ describe('qualifier registration', () => {
         answers: { publisherId: 'SYN-123', eligible: true },
       })
       expect(window.location.href).not.toContain('SYN-123')
+    },
+  )
+  test.each([true, false])(
+    'personal qualifier re-entry forwards the current revision and answers, queue %s',
+    async (automaticWaitlist) => {
+      setScenario({
+        fields: { publisher: 'off', eligibility: 'required' },
+        paid: true,
+        inviteOnly: true,
+        visibility: 'private',
+        joinAccess: { invited: true, canClaim: false },
+        automaticWaitlist,
+        spotsLeft: automaticWaitlist ? 0 : 1,
+        registration: {
+          entryStatus: 'cancelled',
+          admissionRevision: 'current',
+        },
+      })
+      state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+      act(() =>
+        root.render(
+          <TournamentPublicPageContent
+            publicCode={publicCode}
+            invitation={{
+              reference: 'link',
+              event: state.answers.event as Core.PlayerTournamentEvent,
+            }}
+          />,
+        ),
+      )
+      act(() =>
+        container
+          .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+          .click(),
+      )
+      await click(
+        automaticWaitlist
+          ? 'Accept invitation · Join waitlist'
+          : 'Accept invitation and pay — $16.52',
+      )
+      expect(
+        automaticWaitlist ? state.registerSelf : state.createEntryCheckout,
+      ).toHaveBeenCalledWith({
+        tournamentId,
+        personalInvitation: 'link',
+        expectedRevision: 'current',
+        answers: { eligible: true },
+      })
+      expect(
+        automaticWaitlist ? state.createEntryCheckout : state.registerSelf,
+      ).not.toHaveBeenCalled()
     },
   )
   test('sharing controls follow the live answer version and disappear on deletion', async () => {

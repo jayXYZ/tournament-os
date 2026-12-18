@@ -92,6 +92,8 @@ test.each(["closed", "full", "badge"])(
       tournament: {
         ...event.tournament,
         entryFeeCents: 1500,
+        inviteOnly: true,
+        automaticWaitlist: true,
         lifecycle: gate === "closed" ? "in_progress" : "registration",
       },
       registeredCount: gate === "full" ? 8 : 1,
@@ -146,4 +148,27 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
   ]);
   render(ready);
   expect(checkbox()?.textContent).toContain("☐");
+});
+
+test("a full paid qualifier collects its answers before queueing and never opens Checkout", async () => {
+  const button = render({
+    ...event,
+    tournament: {
+      ...event.tournament,
+      automaticWaitlist: true,
+      entryFeeCents: 1500,
+      registrationFields: { publisher: "off", eligibility: "required" },
+    },
+    registeredCount: 8,
+    joinAccess: { invited: true, canClaim: false },
+  });
+  expect(button?.textContent).toBe("Join waitlist");
+  act(() => document.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+  await act(async () => button!.click());
+  expect(register).toHaveBeenCalledWith({
+    tournamentId: "event",
+    inviteCode: "ABCDEFGHJK",
+    answers: { eligible: true },
+  });
+  expect(open).not.toHaveBeenCalled();
 });

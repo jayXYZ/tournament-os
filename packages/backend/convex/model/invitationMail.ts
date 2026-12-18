@@ -208,6 +208,9 @@ export async function checkMail(
     "You're invited to " +
       tournament.name +
       ". Sign in with this verified email address to register. This link does not reserve a seat.",
+    tournament.automaticWaitlist
+      ? "At capacity, approved entries wait in order. Check your status on the event page. No automatic email follows."
+      : "",
     tournament.registrationRequiresApproval
       ? "Organizer approval is required."
       : "",

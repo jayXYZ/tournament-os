@@ -48,6 +48,7 @@ const entryOrder = v.union(
     purpose: paymentOrderPurposeValidator,
     amountBreakdown: priceBreakdown,
     orderId: v.id("paymentOrders"),
+    offerExpiresAt: v.optional(v.number()),
     cancelOutcome: v.union(cancellationOutcome, v.null()),
   }),
 );
@@ -94,6 +95,7 @@ async function entryOrderView(
   }
   return {
     orderId: order._id,
+    offerExpiresAt: order.offerExpiresAt,
     status: order.status,
     purpose: order.purpose,
     amountBreakdown: project(priceBreakdown, order.amountBreakdown),

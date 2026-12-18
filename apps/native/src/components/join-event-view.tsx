@@ -104,7 +104,9 @@ export function JoinEventView({
   const fields = tournament.registrationFields;
   const entering =
     fields &&
-    (action.kind === "register" || action.kind === "requestToRegister") &&
+    (action.kind === "register" ||
+      action.kind === "requestToRegister" ||
+      action.kind === "joinQueue") &&
     (!registration || registration.entryStatus === "cancelled");
   if (!entering && answers) setAnswers(undefined);
 
@@ -143,6 +145,7 @@ export function JoinEventView({
         registerSelf({
           tournamentId: tournament._id,
           inviteCode,
+          expectedRevision: registration?.admissionRevision,
           ...(entering && answers
             ? {
                 answers: {
@@ -157,14 +160,18 @@ export function JoinEventView({
       "Could not register.",
     );
     // An application stays here and turns into its live pending state.
-    if (ok && !application) {
+    if (ok && !application && action.kind !== "joinQueue") {
       onOpenEvent?.();
     }
   };
 
   const withdraw = () =>
     void run(
-      () => cancelRegistration({ tournamentId: tournament._id }),
+      () =>
+        cancelRegistration({
+          tournamentId: tournament._id,
+          expectedRevision: registration?.admissionRevision,
+        }),
       "Your registration has been withdrawn.",
       "Could not withdraw your registration.",
     );
@@ -264,6 +271,18 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {action.kind === "waitlisted" && registration?.waitlistTicket ? (
+          <Text style={styles.muted}>
+            Ticket {registration.waitlistTicket}. Check here for promotion. No
+            email is sent.
+          </Text>
+        ) : null}
+        {action.kind === "completePayment" && order?.offerExpiresAt ? (
+          <Text style={styles.muted}>
+            Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your seat
+            is confirmed only after payment.
+          </Text>
+        ) : null}
         {entering && tournament.detailsMarkdown && (
           <View style={styles.card}>
             <Text style={styles.eyebrow}>Event details</Text>
@@ -380,6 +399,38 @@ function ActionSection({
         <View style={styles.section}>
           <SignInButton label="Sign in to register" />
           <Text style={styles.muted}>{spots}</Text>
+        </View>
+      );
+    case "personalInvitationRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite only. Open your personal invitation email and sign in on the
+          web with the verified address it was sent to.
+        </Text>
+      );
+    case "joinQueue":
+      return (
+        <View style={styles.section}>
+          <Button
+            label={
+              action.waiting
+                ? "Join waitlist"
+                : action.payable
+                  ? "Request payment offer"
+                  : "Register for this event"
+            }
+            busy={busy}
+            onPress={onRegister}
+          />
+          <Text style={styles.muted}>
+            When full, eligible entries wait in order. Check back here for
+            promotion. No email is sent.
+            {action.payable
+              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
+              : action.comped
+                ? " Included with your badge."
+                : ""}
+          </Text>
         </View>
       );
     case "inviteRequired":

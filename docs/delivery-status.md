@@ -19,6 +19,165 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 on pilot readiness through #140, 2026-12-18
+
+Merge `e706b0b46bfb71f0122be3475b5b76a4eba834c7` combined reviewed
+F19 at `785d252e` with `dev/pilot-readiness` at `af390f69`. The only
+conflict was this record. Both histories were retained. Applying the
+approved `16c3cd44..785d252e` changes independently to the new base and
+inserting the original F19 records produced the same Git tree as the
+merge, including native join, large-draw rewind cleanup and F23.
+
+Focused checks passed 759 tests (200 backend, 366 core, 6 native and
+187 web). `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting,
+type and lint checks and all 2,543 tests (174 shared, 1,216 backend, 506
+core, 111 native and 536 web). Timeouts were unchanged. The checks used
+local synthetic data, capture and mocked gateways. They did not exercise
+a deployment, external delivery, real payments, an authenticated browser
+or a physical device.
+
+## F19 optional invitation and reinstatement retries, 2026-12-18
+
+At `b4afc8c5`, three isolated cases reproduced stale submissions. A free
+or paid optional invitation could recreate a cancelled entry and private
+answers. A saved restoration request could undo a later competitive drop.
+
+At `efa355207f3ceeb134208aabf5fbba77595ffd6d` on
+`feat/pilot-invitations-waitlist`, those cases passed. They cover both a
+first registration and accepting an invitation on an existing cancelled
+entry. A current submission still allows deliberate re-entry. The web
+test verifies that a changed admission dismisses an open reinstatement
+confirmation and that a new confirmation sends the reviewed revision.
+
+Focused runs passed 164 backend, 175 web and 6 native tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,537 tests (174 shared, 1,213 backend, 506 core,
+108 native and 536 web). Timeouts were unchanged. These were local checks
+with synthetic data, captured delivery and mocked gateways. No deployment,
+external delivery, live payment, signed-in browser or device was used.
+
+## F19 after the second review and F23 integration, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, 142 focused backend tests passed
+at `c2ae1b7e2ac735f627e2d9998080f5a78da1ee58`. The tests cover re-entry
+after Claim, converting a live offer to a badge-covered seat while offers
+fill capacity, and refusing a replayed restoration after payment expiry.
+
+Merge `a09c156779a6c04deb769342734b2f7a8b880a2b` added F23 at
+`16c3cd44c58c69623ab8c60d88a7df277190ce70`, including F26 and F2.
+Native join keeps event details, normalized answers, Claim and admission
+revisions. Organizer reviews check both the admission revision and the
+version of a replacement filing. A checkout retry with the current
+revision reuses the order, ignores resubmitted answers and leaves revoked
+sharing off. A stale revision still fails. Focused checks passed 209
+backend, 366 core, 6 native and 179 web tests. A syntax check and an
+offline mock exercised the standings recovery rename callback, retained
+ranks and scores, and viewer markers for late entry, disqualification
+and automatic third place.
+
+The first full check stopped at an unused test fixture in backend lint.
+At `84cdd991ae4d6755b8444deec49f3c98ede8df8c`, the test also checks
+that stale checkout leaves acceptance intact and answers erased. All 23
+waitlist tests passed. `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+formatting, type and lint checks and all 2,533 tests (174 shared, 1,210
+backend, 506 core, 108 native and 535 web). Timeouts were unchanged.
+
+These checks used local synthetic fixtures, capture and mocked gateways.
+No deployment, external mail, live payment, authenticated browser, physical
+device or full field-size rehearsal was exercised.
+
+## F19 admission fixes after first review, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, the full check passed 2,494 tests
+at `36ab18da2c915f941cb01442045492bd065d8e8c`. Regression cases cover
+a badge replacing a live offer, a late payment queued for refund, expiry
+before the scheduled job, rejection during promotion, removing a draft,
+optional invitation re-entry and preserving form focus during a refresh.
+
+At `faf96accb84fb90bf9f4b2a8d124bec96937e104`, the subscription uses
+stored invitation status. A delayed expiry test verifies that preview
+and admission still refuse an expired link. Focused runs passed 117
+backend and 169 web tests. The full check passed 2,495 tests (174
+shared, 1,186 backend, 506 core, 108 native and 521 web).
+
+Both full runs used `VITEST_MAX_WORKERS=2 pnpm check` with unchanged
+timeouts. Dependency, formatting, type and lint checks passed. These
+local checks used synthetic data, capture and mocked gateways. They did
+not exercise external mail, a deployed backend, live payments, real
+sessions or physical devices.
+
+## F19 integration before council, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, merge
+`8840feb5baec59290f6a8d37be8ec40138a38894` combined pilot dev through
+`a9163025` with pinned F23 at `05e7024a`, including F26. All 885 focused
+tests passed, including delayed Swiss cleanup, Claim retries, filing
+privacy, ordered promotion and payment expiry. The full check passed
+2,482 tests. Fee reconciliation records observations without a payment
+status transition. The fee tests used a mocked gateway.
+
+After merging dev through `e835dbf7` (#132), the full check on
+`842f8f2dc5d1c98a183943765e4a65e1e320bd06` passed all 2,485 tests
+(174 shared, 1,180 backend, 506 core, 108 native and 517 web).
+Both runs used `VITEST_MAX_WORKERS=2 pnpm check`, including dependency,
+formatting, type and lint checks. Synthetic fixtures and local tests
+only. No shared deployment, authenticated browser, device, external
+delivery or live payment. Neither run measures deployment contention.
+
+## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
+
+**Local integration only.** Tested merge
+`f86aaba3647be23af295aa72898f65c3d678e75b` on
+`feat/pilot-invitations-waitlist`. Its parents are F19 at
+`13694d53a28859716cac022ff4873a3f86afadbe` and registration fields at
+`fc7c1d2551ba3b2d9fc5b35cf66c340fe2bc75c4`, including Claim, standings
+review, names and scale. Pilot dev through `67c47fb3` already included
+CSV enrollment. F29 is outside this run. Council and PR remain on hold.
+
+- Resolved conflicts in registration, checkout, organizer controls, schema,
+  projections, copy settings and the shared join decision. Both clients
+  needed to collect qualifier answers for automatic queue submissions.
+  Claim discards the form. Promotion checks filing completion even when
+  answers have been erased. Paid promotion after staff review uses a
+  post-approval order.
+- With `VITEST_MAX_WORKERS=2`, focused runs passed 175 backend, 366 core,
+  148 web and 7 native tests. Combined fixtures covered public and private
+  access, signed-out and unverified viewers, live and stale links, Claim,
+  failed submissions, re-entry, copying policies without data, deleted
+  answers and payment retries. Duplicate expiry and promotion jobs against
+  two outstanding offers advanced one waiting applicant and preserved
+  the other ticket without taking a seat or generating status mail.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and 2,424 tests (174 shared, 1,149 backend, 505 core, 104
+  native and 492 web).
+- Synthetic convex-test fixtures, local capture, mocked gateways and DOM
+  tests only. No deployment, live payment, external delivery, device or
+  authenticated browser session. Deployment contention, provider identity
+  claims, inbox delivery and live payment timing remain unverified.
+
+## Tournament invitations and automatic waitlist, 2026-12-18
+
+**Local preparation only.** Tested `fa5c1c4681bd2646ec36171502dcc8b3531e6df5`
+on `feat/pilot-invitations-waitlist` with `dev/pilot-readiness` through
+`67c47fb3`, including CSV enrollment. The separate Claim, registration
+fields and registration-only branches were outside this run.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,339 tests and the dependency,
+  formatting, type and lint checks.
+- With `VITEST_MAX_WORKERS=2`, targeted backend tests passed 83 cases,
+  web tests passed 151 and the shared web/native join decision passed 364.
+  These subsets overlap the workspace check.
+- [Isolated Convex scenarios](../packages/backend/convex/waitlist.convex.spec.ts)
+  exercised named drafts, verified acceptance and privacy, double submission,
+  competing last-seat requests, cancellation and re-entry, CSV and Guest Claim,
+  review order, badge changes, capacity growth, payment offer and session
+  expiry, duplicate jobs and closure followed by rewind. Concurrent requests
+  ran against convex-test. This does not measure deployed contention.
+- Used synthetic identities, local mail capture, mocked network access and
+  unpaid order fixtures. No shared deployment, live payment, external mail,
+  authenticated browser or physical device was used. Deployed Clerk claims,
+  inbox delivery and payment-provider behavior remain unverified.
+
 ## F23 with native layout and combined rehearsal changes, 2026-12-18
 
 **Local branch only.** From reviewed F23 head `16c3cd44`, merge

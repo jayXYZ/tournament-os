@@ -80,6 +80,9 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  // The first optional personal invitation can be accepted on re-entry.
+  admissionRevision?: string;
+  waitlistTicket?: number;
   seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
   // Set by organizer enrollment, cleared (explicit undefined) by a player's
@@ -240,6 +243,14 @@ async function patchRegistrationRow(
       : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
+    ...(existing.admissionRevision &&
+    (existing.entryStatus !== update.entryStatus ||
+      existing.awaitingReview !== (awaitingReview || undefined))
+      ? { admissionRevision: crypto.randomUUID() }
+      : {}),
+    ...(existing.waitlistTicket && update.entryStatus !== "waitlisted"
+      ? { waitlistTicket: undefined }
+      : {}),
     ...(factVersion === undefined ? {} : { factVersion }),
     ...(endFiling
       ? { intakeChecked: undefined, staffFilingToken: undefined }
