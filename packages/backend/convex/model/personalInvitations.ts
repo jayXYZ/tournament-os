@@ -73,35 +73,32 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     viewer && tournament.lifecycle !== "setup"
       ? await registrationForUser(ctx, tournament._id, viewer._id)
       : null;
-  if (
-    entry &&
-    !(
-      tournament.inviteOnly &&
-      entry.entryStatus === "cancelled" &&
-      (await isCurrent(ctx, invitation, tournament))
-    )
-  )
+  // A cancelled entrant can still accept a new invitation. Subscribe to
+  // its stored state here. The preview and admission mutations also check
+  // the deadline, including while the scheduled expiry is delayed.
+  const current = await isCurrent(ctx, invitation, tournament);
+  if (entry && (entry.entryStatus !== "cancelled" || !current))
     return { kind: "entry" as const, publicCode: tournament.publicCode };
-  if (!(await isCurrent(ctx, invitation, tournament))) return null;
+  if (!current) return null;
   const { convention, badgeGate } = await eventConventionDetails(
     ctx,
     tournament,
     viewer,
     "viewer",
   );
-  // A warning-only refresh may reuse the mounted form. Scope it to this
-  // invitation, viewer, event, admission and access to the parent. Neither
-  // digest grants access to the private preview or discloses its contents.
+  // Keep the form mounted when another player takes a seat or a warning
+  // changes. Reset private answers when the recipient, link, admission
+  // rules or parent access change. Neither digest grants preview access.
   const scope = [
     reference,
     invitation._id,
     invitation.version,
     viewer?._id,
     tournament._id,
-    tournament.updatedAt,
-    tournament.confirmedRegistrationCount,
-    tournament.openOffers,
-    tournament.lastTicket,
+    tournament.registrationRequiresApproval,
+    tournament.registrationFields,
+    tournament.detailsMarkdown,
+    tournament.entryFeeCents,
     tournament.automaticWaitlist,
     tournament.inviteOnly,
     entry?.admissionRevision,
@@ -110,7 +107,15 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   ];
   const [formRevision, revision] = await Promise.all([
     digestRevision(scope),
-    digestRevision([...scope, convention?.scheduleWarning]),
+    digestRevision([
+      ...scope,
+      tournament.updatedAt,
+      tournament.playerCapacity,
+      tournament.confirmedRegistrationCount,
+      tournament.openOffers,
+      tournament.lastTicket,
+      convention?.scheduleWarning,
+    ]),
   ]);
   return { kind: "check" as const, formRevision, revision };
 }
@@ -277,7 +282,7 @@ export async function changeInvitation(
     invitation.version === version &&
     action !== "resend"
   ) {
-    if (action === "revoke") await ctx.db.patch(id, { status: "revoked" });
+    if (action === "revoke") await ctx.db.delete(id);
     else
       await issue(ctx, tournament, invitation.email, invitation, "issue", {
         listName: invitation.listName,

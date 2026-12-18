@@ -20,8 +20,15 @@ member of the active organization can run it on the web.
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
    remains in Activity and the entry leaves the download. A participant
-   can apply again while registration is open.
-5. In **Overview**, select **Close registration** and confirm. Resolve pending
+   can apply again while registration is open. To enroll them again by
+   email, open their cancelled row, select **Re-enroll by email**, confirm
+   the address and collect fresh details. A previous enrollment form
+   cannot undo a later withdrawal. Name-only guests have no email to
+   confirm. Reinstatement applies only to competitive events.
+   If a promotion, withdrawal or re-entry changes the decision, review
+   the current entry before retrying.
+5. In **Overview**, select **Close registration**, review the confirmed count
+   and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
    permanent and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
@@ -29,8 +36,20 @@ member of the active organization can run it on the web.
    can return by event link, and the event leaves their active list.
 6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
-   downloads. Published events cannot be deleted. Close, cancel or remove
-   unused drafts as appropriate before [archiving](organization-archive.md).
+   downloads. Published events cannot be deleted. For an unpublished draft,
+   use **Delete this event**. Drafts cannot be cancelled. Resolve open events
+   and drafts before [archiving](organization-archive.md).
+
+If a player changes their email after Claim, confirm their current address
+before using **Re-enroll by email**. If an address is ambiguous or points
+to another registration, ask the player to register directly with fresh
+details. Do not reuse an earlier form or CSV. A later holder of the old
+address can register on their own under the normal admission rules.
+
+The roster keeps an event-specific digest of the first staff enrollment
+address on the registration, including enrollment through CSV. It blocks
+reuse of the original form after an address change. The digest is
+pseudonymous data, stays out of downloads and never grants Claim.
 
 ## Invitations, waiting and private answers
 
@@ -48,8 +67,10 @@ silently discards a ticket. Cancellation ends the queue.
 
 [Registration fields](registration-fields.md) apply to applications,
 waitlist requests, staff enrollment and CSV import. Collect required answers
-before admission. A matching account can **Claim** an existing seat without
-resubmitting answers, even after closure. During registration the holder
+before admission. Put eligibility criteria in the event details so native
+players can read them before confirming. A matching account can **Claim**
+an existing seat without resubmitting answers, even after the invitation
+expires or the event closes. During registration the holder
 can see the original answers and optionally share them with current active
 organization Owners. Sharing starts off. Admin and Staff roles confer no
 access to saved answers. Closing or cancelling immediately ends reads and
@@ -88,7 +109,8 @@ request checks the current account, active membership and active organization
 on the server. The CSV covers every confirmed entry in this event, regardless
 of table filters, search or pagination. The server records the actor, time
 and count in Activity when it creates the CSV. It cannot confirm that the
-browser saved the file.
+browser saved the file. Filenames use the UTC download time and omit the
+event name and code.
 
 | Column       | Value                                                                          | Who can download                                      | When                                                                          |
 | ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -108,9 +130,12 @@ download excludes publisher IDs, eligibility and sharing choices.
 Names may repeat. Claims or account updates can change names after closure
 without changing who was admitted. Row numbers are unsuitable for matching
 people across files. Import the file as UTF-8 comma-separated text with
-double-quoted names. Embedded quotes are doubled, control characters and
-line breaks become spaces, and names starting with anything other than a
-letter or number get a leading apostrophe to prevent spreadsheet formulas.
+double-quoted names. Embedded quotes are doubled. Direction controls and
+invisible separators are removed. Joiners within names and emoji remain.
+Control characters and line breaks become spaces. Blank or formatting-only
+names become `Name withheld`. Names starting with anything
+other than a letter or number get a leading apostrophe to prevent
+spreadsheet formulas.
 
 ## Integration notes
 
@@ -289,3 +314,214 @@ This was a local check with synthetic fixtures, captured invitations,
 mocked payments and DOM or component rendering. It did not exercise a live
 browser, device, email provider, payment gateway or deployment. No council
 review or pull request was part of this check.
+
+## Council verification through pilot readiness #132, 2026-12-18
+
+Revision `4b8a45c23c6492780c26656d6819c0f4532bf09c` merged pilot readiness
+`e835dbf7658cd7007c7a404a19b2c860235c4fd0` into the pinned branch. The first
+round of focused checks passed 360 backend, 221 web and 45 native tests.
+The workspace run started on that revision passed 2,517 tests. The first
+review edits began while its web tests were finishing.
+
+An intermediate run during the fixes timed out at 120 seconds in the
+2,048-player consecutive Swiss rewinds case with standings review off.
+The same case passed with the original timeout in the clean run on
+`c9c42ad5c102d78ca2a384883b0caee1e164a9a7`. That revision passed
+`VITEST_MAX_WORKERS=2 pnpm check` with 2,521 tests. Focused runs covering
+the changes used the same worker limit.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly invitations waitlist registrationFields cloneTournament`
+  passed 99 tests. They covered draft visibility, stale admission decisions,
+  changed confirmed counts, Claim with an expired invitation and CSV safety.
+  An earlier edit applied the count check to copy previews by mistake.
+  The rerun verified that only closing a roster requires the count.
+- `pnpm --filter @paper-pairings/web test registration-controls organizer-drop tournament-public-page`
+  passed 161 tests, including dismissal of stale rejection and closure
+  dialogs and the timestamped download filename.
+- `pnpm --filter @paper-pairings/native test player.test` passed 45 tests on
+  the preceding native changes in `e785afdf`. The event details appeared
+  before the eligibility confirmation. Native code was unchanged at
+  `c9c42ad5`.
+
+Revision `907826eb5051779a7fbee87e60ba5e3a74a7ecce` passed
+`VITEST_MAX_WORKERS=2 pnpm check` with all 2,521 tests, including the
+2,048-player case at its original timeout. The focused reruns used the
+same worker limit.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly drops guestEnrollment registrationFields waitlist`
+  passed 88 tests. These included refusing a stale staff restore after a
+  second withdrawal and preserving name joiners in the CSV while removing
+  directional overrides.
+- `pnpm --filter @paper-pairings/native test player.test` passed 45 tests
+  after updating the full-event message.
+
+These checks used local synthetic fixtures, captured invitations, payment
+mocks and DOM rendering. They did not exercise a live browser, native
+device, shared deployment, external delivery or payment gateway.
+
+## Invitation and roster integration through #133, 2026-12-18
+
+Revision `0f4773797c7285354479716fb653e645faad0aa1` includes pilot readiness
+`bbf78aaf0a377d9fe27057bbd54a838b675c4984` and the local F19 pin
+`85349fb30fc18fc1c6dbf74f0374efae24d88baa`. All commands used
+`VITEST_MAX_WORKERS=2` and the original timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly invitations waitlist registrationFields drops`
+  passed 106 tests. A stale approval left a replacement application pending.
+  Expired invitations failed before scheduled cleanup. Staff could not skip
+  the first ticket after a withdrawal. Pending applications, outstanding
+  tickets and a changed confirmed count each blocked closure.
+- `pnpm --filter @paper-pairings/web test organizer-drop registration-controls invitation-route tournament-public-page`
+  passed 170 tests. A regression test first reproduced an approval dialog
+  retaining private answers after a new rejection on the same row. The
+  corrected dialog preserves the draft on an unchanged refresh and clears
+  it when the reviewed admission changes. A promotion also dismisses a
+  pending rejection, including a promotion to a payment offer.
+- `pnpm check` passed dependency, formatting, type and lint checks and
+  all 2,532 tests (174 shared, 1,203 backend, 506 tournament core, 109 native
+  and 540 web).
+
+These checks used synthetic data, captured invitations, payment mocks and
+component rendering. They did not exercise a live browser, device, delivery
+provider, payment gateway or deployment. Later F19 and F23 changes require
+separate verification.
+
+## Guest re-entry after staff cancellation, 2026-12-18
+
+On `faf06884`, both new regression cases reproduced a retry loop. The
+account saw no entry, but signing in or claiming a single event during
+registration transferred a cancelled Guest row with its own revision.
+The player could never supply that revision.
+
+Revision `6a18eb5aa1123b20968863d1b43c36e7f834b018` checks the account's
+entry before either transfer on standalone events. Both paths reused
+the cancelled row once, including when another event prevented a whole
+Guest merge. Claim alone could not restore the seat. A stale retry after
+withdrawal failed, and a rejected Guest still received the decline message.
+
+With `VITEST_MAX_WORKERS=2`, the focused command
+`pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment participants invitations waitlist registrationFields paymentsCheckout`
+passed 162 tests. `pnpm check` passed all checks and 2,535 tests (174 shared,
+1,206 backend, 506 tournament core, 109 native and 540 web). Verification
+used synthetic fixtures and mocks without live sign-in, delivery, payments,
+device testing or deployment.
+
+## F19, F23 and standings CSV integration through #135, 2026-12-18
+
+Revision `7d0ea309501300b74d4a37283f7fd8f8e98f37e4` includes pilot readiness
+`d38fbf575a2e2805d9299c8df8d6baa183af8ebf` and the local F19 pin
+`b4afc8c56b72bf828d2daaa919879b163fb68c6c`, including F23 and F2.
+All commands used `VITEST_MAX_WORKERS=2` and the original timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields invitations waitlist paymentsCheckout standingsCsv cloneTournament`
+  passed 187 tests. They covered the account entry before Claim, expired
+  links and payment offers, stale checkout retries and ordered promotion.
+  Unresolved applications and tickets blocked closure, as did a changed
+  confirmed count. Once closed, a standalone roster refused stale staff
+  answer removal and returned no standings CSV preview or download.
+  Archiving removed the staff filing token and private answers.
+- `pnpm --filter @paper-pairings/web test organizer-drop registration-controls invitation-route tournament-public-page decklist-review standings-export standings-view`
+  passed 190 tests. A new filing version or admission revision invalidated
+  an open reversal and cleared its draft. Ordinary refresh kept the draft.
+  The roster download remained separate from competitive prize sheets.
+- `pnpm --filter @paper-pairings/native test player.test join-event`
+  passed 51 tests covering eligibility details, private answers, Claim,
+  the paid queue and the standalone participant view through closure.
+- `pnpm check` passed dependency, formatting, type and lint checks plus
+  2,573 tests (174 shared, 1,230 backend, 506 tournament core, 109 native
+  and 554 web).
+
+The checks used synthetic fixtures, captured invitations, mock payment
+flows and component rendering. No live browser, device, provider or
+deployment was used.
+
+## Staff re-enrollment and native event details, 2026-12-18
+
+Revision `8b4416a4c550c47017f3d0cabb6580919645bb0a` passed the following
+checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport waitlist paymentsCheckout`
+  passed 136 tests. A previous enrollment form could not reverse a
+  withdrawal after Claim. Reviewing the cancelled entry allowed a fresh
+  filing. A different email, a newer withdrawal or closure blocked reuse.
+  A reviewed CSV could reuse a cancelled row once. The initial fixture
+  missed the required name column and was corrected before the rerun.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls`
+  passed 47 tests. A newer withdrawal dismissed the re-enrollment form
+  and discarded its private answers.
+- `pnpm --filter @paper-pairings/native test join-event player.test`
+  passed 51 tests. Standalone details stayed visible without a qualifier
+  form, after confirmation and after closure.
+- `pnpm check` passed all checks and 2,575 tests (174 shared, 1,231 backend,
+  506 tournament core, 109 native and 555 web).
+
+These were synthetic local tests with mocked services and rendered
+components. No live browser, device, provider or deployment was used.
+
+## Enrollment retries and queue retirement, 2026-12-18
+
+A regression test reproduced an old staff enrollment recreating a guest
+and erased answers after Claim, withdrawal and a change of account email
+on `2e1590840c6b4c9423cc9a9bc3982d700a675ee0`.
+
+On `fecb0d09ac66643f74f0dcd59d20030024739660`,
+`pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist`
+passed 143 tests. The original request failed even after a different
+account acquired the old address. The CSV preview flagged the duplicate,
+the roster export stayed empty and the new holder could not Claim.
+Reviewing the cancelled entry allowed staff to file fresh, unshared
+answers for the original player at their current address. The full
+`pnpm check` passed 2,576 tests.
+
+Merge `36603a2b53d671e73cc725da42edce78acf66e8b` incorporated F19 at
+`785d252edeb319f9e3a9358cdad067dbdbed4887`.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist invitations drops`
+  passed 198 tests. Staff could not take a vacated seat ahead of the
+  queue. After cancellation, delayed promotion jobs retired both tickets
+  and stale approvals failed. The event refused downloads, the archive
+  job erased private answers and no competitive or payment rows appeared.
+  Normal closure required resolved tickets and preserved the confirmed
+  roster. Optional invitations, checkout expiry and competitive
+  reinstatement retries also passed.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls invitation-route tournament-public-page`
+  passed 193 tests, including separate review of standalone re-enrollment
+  and competitive reinstatement.
+- `pnpm --filter @paper-pairings/native test join-event player.test`
+  passed 51 tests covering participant details, admission and closure.
+- `pnpm check` passed dependency, formatting, type and lint checks plus
+  2,581 tests (174 shared, 1,236 backend, 506 tournament core, 109 native
+  and 556 web).
+
+Both runs used `VITEST_MAX_WORKERS=2`, unchanged timeouts, synthetic
+fixtures, captured invitations, mocked payments and rendered components.
+No live browser, device, provider or deployment was used.
+
+## Pilot readiness integration through #141, 2026-12-18
+
+Merge `056d2d7b94cee4aa36bfe86b1e11c80222eb5db5` joined
+`cf6c391214653afece60af4a3d2f110ce34bc095` with dev at
+`2b6c1c5c84dda9062a0f5b79d78836f15be812f1`. The native player test
+kept both the window dimensions mock and the registration actions.
+Comparing zero-context diffs against the F19 pin and then dev showed
+identical added and removed lines across the feature.
+
+With `VITEST_MAX_WORKERS=2` and unchanged timeouts the following passed.
+
+- `pnpm --filter @paper-pairings/native test join-event player.test report-result-scoreboard`
+  passed 59 tests, including live type changes, draft preservation,
+  registration-only event details and withdrawal.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls invitation-route tournament-public-page copy-tournament-dialog standings-export`
+  passed 207 tests for staff and participant screens, including reviewed
+  re-enrollment, closing and separate competitive downloads.
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport paymentsCheckout returnContracts waitlist invitations drops cloneTournament standingsCsv fieldSize`
+  passed 234 tests. Coverage included mailbox reassignment after Claim,
+  answer privacy, export access, ticket retirement, checkout expiry and
+  2,048-player recovery.
+- `pnpm check` passed dependency, formatting, type and lint checks and
+  2,587 tests (174 shared, 1,239 backend, 506 tournament core, 112 native
+  and 556 web).
+
+These checks used synthetic local fixtures, captured mail, mock payments
+and rendered components. They did not exercise a live device, browser,
+external service or deployment.

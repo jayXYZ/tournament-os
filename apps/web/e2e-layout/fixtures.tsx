@@ -399,6 +399,22 @@ const answers: Record<string, unknown> = {
       ]
     : [],
 }
+// The CSV rehearsal supplies synthetic results from the Convex specs.
+const replay = (
+  window as Window & {
+    standingsReplay?: {
+      board: unknown
+      rows: unknown
+      query: (args: unknown) => Promise<unknown>
+    }
+  }
+).standingsReplay
+if (replay) {
+  answers['tournaments/rounds:getPairingsBoard'] = replay.board
+  answers['tournaments/rounds:listRoundStandings'] = replay.rows
+  answers['tournaments/rounds:previewStandings'] = null
+}
+
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined
   const key = getFunctionName(ref)
@@ -495,4 +511,9 @@ function advance() {
 export const useMutation = (ref: FunctionReference<'mutation'>) =>
   getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
 export const useAction = () => write
-export const useConvex = () => ({ query: write })
+export const useConvex = () => ({
+  query: (ref: FunctionReference<'query'>, args: unknown) =>
+    replay && getFunctionName(ref) === 'tournaments/rounds:getStandingsCsv'
+      ? replay.query(args)
+      : write(),
+})

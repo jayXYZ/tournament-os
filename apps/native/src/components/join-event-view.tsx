@@ -209,7 +209,14 @@ function LiveJoin({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
-          ...(entering ? { answers } : {}),
+          ...(entering && answers
+            ? {
+                answers: {
+                  ...answers,
+                  publisherId: answers.publisherId?.trim() || undefined,
+                },
+              }
+            : {}),
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
@@ -362,6 +369,17 @@ function LiveJoin({
             is confirmed only after payment.
           </Text>
         ) : null}
+        {(((registrationOnly || entering) &&
+          tournament.detailsMarkdown?.trim()) ||
+          (entering && fields.eligibility !== "off")) && (
+          <View style={styles.card}>
+            <Text style={styles.eyebrow}>Event details</Text>
+            <Text selectable style={styles.detailValue}>
+              {tournament.detailsMarkdown?.trim() ||
+                "Ask the organizer for the eligibility rules before confirming."}
+            </Text>
+          </View>
+        )}
         {entering && (
           <RegistrationInputs
             fields={fields}
@@ -382,6 +400,7 @@ function LiveJoin({
           </Text>
         )}
         <ActionSection
+          registrationOnly={registrationOnly}
           action={action}
           busy={busy}
           spotsLeft={spotsLeft}
@@ -440,6 +459,7 @@ function CancelRegistration({
 }
 
 function ActionSection({
+  registrationOnly,
   action,
   busy,
   spotsLeft,
@@ -453,6 +473,7 @@ function ActionSection({
   onOpenEvent,
   onOpenWeb,
 }: {
+  registrationOnly: boolean;
   action: JoinAction;
   busy: boolean;
   spotsLeft: number;
@@ -501,7 +522,9 @@ function ActionSection({
       return (
         <View style={styles.loadingRow}>
           <ActivityIndicator color={palette.mutedForeground} />
-          <Text style={styles.muted}>Checking your registration</Text>
+          <Text style={[styles.muted, { flexShrink: 1 }]}>
+            Checking your registration
+          </Text>
         </View>
       );
     case "signIn":
@@ -639,7 +662,7 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Button
-            label="Tournament is full"
+            label={registrationOnly ? "Event is full" : "Tournament is full"}
             variant="outline"
             disabled
             onPress={() => {}}

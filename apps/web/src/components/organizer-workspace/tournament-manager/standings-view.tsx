@@ -15,6 +15,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef, Row } from '@tanstack/react-table'
@@ -62,15 +63,30 @@ export function StandingsView({
     'completed',
     roundSelection,
   )
+  // Pairings can leave the timeline on a phase with no completed round.
+  // Keep the previous phase's sheet available without moving the timeline.
+  const exportRound =
+    navigation.selectedRound ??
+    phases
+      .flatMap(({ rounds }) => rounds)
+      .filter((round) => round.roundStatus === 'completed')
+      .at(-1)
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2 empty:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {board && tournament?.reviewStandings && navigation.selectedRound && (
           <StandingsReview
             key={navigation.selectedRound._id}
             board={board}
             roundId={navigation.selectedRound._id}
+          />
+        )}
+        {board && tournament && (
+          <StandingsExport
+            key={tournamentId}
+            board={board}
+            roundId={exportRound?._id}
           />
         )}
         <RoundPrintDialog
@@ -211,9 +227,9 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
 // TanStack's filtered model keeps the original rank order before sorting
 // and paging. Read it live, independently of the pinned release preview.
 function FavoriteRanks({ rows }: { rows: Array<Row<StandingRow>> }) {
-  if (!rows.length) return <NoFavorites />
   return (
     <StandingsRows
+      emptyMessage="No favorites match this view. Close Browse ranks to change your filters."
       rows={rows.map(
         ({ original: { standing, playerName, registrationStatus } }) => ({
           ...standing,
@@ -288,6 +304,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={favorites.loading}
                     data-sentry-block
                     data-sentry-element="Control"
                   >

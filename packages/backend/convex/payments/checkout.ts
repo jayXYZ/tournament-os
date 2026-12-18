@@ -1,4 +1,4 @@
-import { requireRevision } from "../model/waitlist";
+import { currentOffer, requireRevision } from "../model/waitlist";
 import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
 import { registrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "../model/registrationFields";
@@ -46,8 +46,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
-import { heldOrClaimedEntry } from "../model/roster";
-import { requireTournament } from "../model/tournaments";
+import { admissionContext, heldOrClaimedEntry } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
@@ -103,8 +102,10 @@ export const beginEntryCheckout = internalMutation({
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
-    const user = await ensureCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
+    const { user, tournament, beforeClaim } = await admissionContext(
+      ctx,
+      args.tournamentId,
+    );
     const invitation =
       args.personalInvitation !== undefined
         ? await requirePersonal(ctx, tournament, args.personalInvitation)
@@ -155,13 +156,10 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
-    requireRevision(existing, args.expectedRevision);
+    requireRevision(beforeClaim, args.expectedRevision);
     if (
       tournament.automaticWaitlist &&
-      (!order ||
-        !order.offerExpiresAt ||
-        order.offerExpiresAt <= Date.now() ||
-        order.offerGeneration !== (tournament.offerGeneration ?? 0))
+      !currentOffer(tournament, order, Date.now())
     )
       throw userError("Register first or check your payment offer.");
     if (!existing || existing.entryStatus === "cancelled") {
@@ -213,9 +211,7 @@ export const beginEntryCheckout = internalMutation({
         const registrationId = await ctx.db.insert("tournamentRegistrations", {
           tournamentId: args.tournamentId,
           participantId: participant._id,
-          admissionRevision: tournament.inviteOnly
-            ? crypto.randomUUID()
-            : undefined,
+          admissionRevision: invitation ? crypto.randomUUID() : undefined,
           tournamentStartDate: tournament.startDate,
           entryStatus: "pending",
           ...registrationNameStamp(user),
@@ -232,6 +228,9 @@ export const beginEntryCheckout = internalMutation({
           entryStatus: "pending",
           awaitingReview: false,
           ...registrationNameStamp(user),
+          ...(invitation && !registration.admissionRevision
+            ? { admissionRevision: crypto.randomUUID() }
+            : {}),
           // Paying their own way back in, under their own name: an earlier
           // enrollment's fee exemption does not carry over (schema
           // entryFeeExempt), nor does a name an organizer gave the entry
@@ -257,8 +256,8 @@ export const beginEntryCheckout = internalMutation({
         args.answers,
       );
     } else {
-      if (args.answers)
-        throw userError("Registration already filed. Refresh before paying.");
+      // A lost response may cause a replay with the original form. Reuse
+      // the existing intake receipt even after erasure. Never refile it.
       requireIntake(tournament, registration);
     }
     order ??= await createEntryOrder(ctx, {

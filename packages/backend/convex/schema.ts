@@ -1113,6 +1113,8 @@ export default defineSchema({
     waitlistTicket: v.optional(v.number()),
     admissionRevision: v.optional(v.string()),
     intakeChecked: v.optional(v.literal(true)),
+    // Independent of whether staff supplied answers or a player erased them.
+    staffFilingToken: v.optional(v.string()),
     // Last domain event on this entry's stream. No facts yet means zero.
     factVersion: v.optional(v.number()),
     // Staff-only request. Player and paper views use the actual match table.
@@ -1223,8 +1225,8 @@ export default defineSchema({
     // can also exempt an already linked player, so fee treatment alone
     // cannot establish this. Cleared when the seat is released.
     claimedGuestSeat: v.optional(v.literal(true)),
-    // Event-scoped digest for CSV replay after a claim and address change.
-    // Never used to associate a player with an account.
+    // Event-scoped digest for CSV and standalone staff enrollment replay
+    // after Claim and an address change. Never used to establish ownership.
     csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
@@ -1239,6 +1241,7 @@ export default defineSchema({
     // startDate column exists so a reschedule's sync batches can range-read
     // only rows whose denormalized copy is stale (see
     // syncRegistrationStartDatesBatch).
+    .index("by_tournamentId_and_csvEmailKey", ["tournamentId", "csvEmailKey"])
     .index("by_tournamentId_and_waitlistTicket", [
       "tournamentId",
       "waitlistTicket",
@@ -1447,6 +1450,8 @@ export default defineSchema({
       "roundNumber",
     ]),
 
+  // A rewound bye can outlive its round until scheduled cleanup. Read by
+  // ID through requireMatch (see liveMatch) or verify the round is live.
   tournamentMatches: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
@@ -1505,8 +1510,8 @@ export default defineSchema({
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
   // _creationTime is the entry timestamp). Tournament deletion drains revisions first.
-  // Large Swiss rewinds retire matches immediately and schedule removal
-  // of their automatic revisions and seats by immutable ID.
+  // Large rewinds retire the round immediately and schedule removal
+  // of automatic revisions, seats and excess bye matches by immutable ID.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),

@@ -19,14 +19,23 @@ import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import { useState } from "react";
-import { Keyboard, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { parseDecklist, boardCardCount } from "@paper-pairings/shared/decklist";
 import { issueText } from "@paper-pairings/shared/decklist-legality";
 import { nativePreview } from "@/lib/card-preview";
 import { nativeDecklistActions } from "@/lib/decklist";
 import { useClientClock } from "@/lib/client-clock";
+import { tabClearance } from "@/lib/tab-spacing";
 import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
 
@@ -86,6 +95,27 @@ export function Deck(props: Seat & { collects: boolean }) {
   );
 }
 
+// Android draws edge to edge. The stack already reserves the floating
+// bar height and the safe area covers the system navigation buttons.
+// The IME height excludes those buttons and replaces the floating bar.
+function useDeckKeyboardInset() {
+  const [height, setHeight] = useState(() =>
+    Platform.OS === "android" ? (Keyboard.metrics()?.height ?? 0) : 0,
+  );
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const show = Keyboard.addListener("keyboardDidShow", (e) =>
+      setHeight(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height ? Math.max(0, height - tabClearance + 8) : 0;
+}
+
 function DeckContent({
   tournamentId,
   registrationId,
@@ -107,6 +137,8 @@ function DeckContent({
 }) {
   const { live } = usePlayerConnection();
   const now = useClientClock();
+  const keyboardInset = useDeckKeyboardInset();
+  const { fontScale } = useWindowDimensions();
   const saved = useMyDecklist(tournamentId, now);
   if (!live && !saved) return null;
   if (saved === undefined)
@@ -149,6 +181,10 @@ function DeckContent({
   }
   return (
     <ScrollView
+      // iOS can reuse stale line heights after a Dynamic Type change.
+      // Refresh the layout while the draft stays in Deck.
+      key={Platform.OS === "ios" ? fontScale : undefined}
+      style={{ marginBottom: keyboardInset }}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"

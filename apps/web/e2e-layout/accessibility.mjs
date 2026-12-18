@@ -53,7 +53,11 @@ const cases = [
     'Review standings',
     'searchbox',
     'Search players',
-    [['Print', 'Print preview', 'Sheet preview']],
+    [
+      ['Review standings', 'Standings after round 1', 'Standings preview'],
+      ['Export CSV', 'Export standings', 'Snapshot'],
+      ['Print', 'Print preview', 'Sheet preview'],
+    ],
   ],
   [
     organizer + '/pairings?ready',

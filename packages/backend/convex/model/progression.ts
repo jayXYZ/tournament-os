@@ -806,6 +806,7 @@ export async function advanceReviewedStep(
 export async function closeRegistration(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
+  expectedCount: number,
 ) {
   if (
     tournament.format !== "registration only" ||
@@ -813,6 +814,10 @@ export async function closeRegistration(
   ) {
     throw userError("Only an open registration-only event can be closed.");
   }
+  if (expectedCount !== tournament.confirmedRegistrationCount)
+    throw userError(
+      "The confirmed count changed. Review the roster before closing registration.",
+    );
   for (const status of ["pending", "waitlisted"] as const) {
     const unresolved = await ctx.db
       .query("tournamentRegistrations")
@@ -823,7 +828,7 @@ export async function closeRegistration(
       .first();
     if (unresolved)
       throw userError(
-        "Approve or reject all pending and waitlisted entries before closing registration.",
+        "Resolve all pending and waitlisted entries before closing registration.",
       );
   }
   await closeWaiting(ctx, tournament);
@@ -1409,6 +1414,12 @@ export async function cancelTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  // A cancelled event is discoverable. A draft must stay unpublished.
+  if (
+    tournament.format === "registration only" &&
+    tournament.lifecycle === "setup"
+  )
+    throw userError("Delete the unpublished draft instead of cancelling it.");
   if (tournament.lifecycle === "completed") {
     throw userError("Completed tournaments cannot be cancelled");
   }
@@ -1550,12 +1561,14 @@ export async function cleanupRewoundRows(
   args: {
     seats: Id<"tournamentMatchPlayers">[];
     automatic: Id<"tournamentMatches">[];
+    byes: Id<"tournamentMatches">[];
     standings: Id<"roundStandings">[];
   },
 ) {
   for (const id of args.standings) await ctx.db.delete(id);
   for (const id of args.seats) await ctx.db.delete(id);
   for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
+  for (const id of args.byes) await ctx.db.delete(id);
 }
 
 export async function rewindLatestRound(
@@ -1606,15 +1619,21 @@ export async function rewindLatestRound(
     reopenedRound: previousRound,
   });
 
-  // A full Swiss draw alone costs 3,072 deletes. Promoting standings
-  // after a DQ or admission, or deleting a retained snapshot on another
-  // rewind, can add 2,048 more. Retire every match now so nothing can
-  // read or change it. Retired seats, automatic revisions and standings
-  // can drain later. Even 1,024 players can exhaust the budget with
-  // concessions plus a full standings invalidation and status repair.
+  // In either format a full draw costs 3,072 deletes before automatic
+  // revisions, retained standings or repairs to the promoted snapshot.
+  // Even 1,024 players can exhaust the budget with concessions.
   const deferred =
-    phase.phaseType === SWISS_FORMAT &&
     tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+  // Only manual Swiss byes can push a draw past 1,024 matches. Keep
+  // synchronous match deletes within that bound even when a late entry
+  // forces a full standings rebuild. Removing the round retires these
+  // byes immediately (see liveMatch). All two-player matches go now.
+  const deferByes = matchesWithPlayers.length > MAX_TOURNAMENT_PLAYERS / 2;
+  const byes: Id<"tournamentMatches">[] = [];
+  for (const { match } of matchesWithPlayers) {
+    if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
+    else await ctx.db.delete(match._id);
+  }
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),
   );
@@ -1625,13 +1644,14 @@ export async function rewindLatestRound(
     ? (await standingsInRankOrder(ctx, round._id)).map((row) => row._id)
     : [];
   if (deferred) {
-    // At most 512 each of seats, standings and automatic revisions.
+    // At most 512 each of seats, standings, byes and automatic revisions.
     // Each revision also takes one unique read. Only immutable IDs
     // cross the scheduling boundary, never reusable round numbers.
     const batch = 512;
     for (
       let i = 0;
-      i < Math.max(seats.length, automatic.length, standings.length);
+      i <
+      Math.max(seats.length, automatic.length, byes.length, standings.length);
       i += batch
     ) {
       await ctx.scheduler.runAfter(
@@ -1640,12 +1660,12 @@ export async function rewindLatestRound(
         {
           seats: seats.slice(i, i + batch),
           automatic: automatic.slice(i, i + batch),
+          byes: byes.slice(i, i + batch),
           standings: standings.slice(i, i + batch),
         },
       );
     }
-  } else await cleanupRewoundRows(ctx, { seats, automatic, standings });
-  for (const { match } of matchesWithPlayers) await ctx.db.delete(match._id);
+  } else await cleanupRewoundRows(ctx, { seats, automatic, byes, standings });
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",
@@ -1683,9 +1703,8 @@ export async function rewindLatestRound(
     }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
-    ...(tournament.reviewStandings && {
-      standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
-    }),
+    // Revoke CSV previews in both release modes, including identical replays.
+    standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
     updatedAt: now,
   });
 

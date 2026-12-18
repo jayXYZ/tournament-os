@@ -266,6 +266,10 @@ test('browse ranks follows live favorites across pages, renames and approval', a
   expect(ranks()).toHaveLength(0)
   expect(dialog.textContent).toContain('No favorites match')
   expect(dialog.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement).toBe(dialog.querySelector('[role=status]'))
+  db.ids = ['south-4']
+  await render()
+  expectFocus(4)
   expect(db.save).not.toHaveBeenCalled()
 })
 

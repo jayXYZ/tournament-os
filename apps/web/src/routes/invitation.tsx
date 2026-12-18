@@ -131,14 +131,14 @@ function Preview({
     setFailedRevision(undefined)
     setAttempt((value) => value + 1)
   }
-  // Keep the original deadline running through a warning refresh. A slow
+  // Keep the original deadline running through a refresh. A slow
   // response cannot extend access or reopen an expired invitation.
   const expiresAt = preview && preview !== 'error' ? preview.expiresAt : null
   useEffect(() => {
     if (expiresAt === null) return
     const timeout = window.setTimeout(
       () => setPreview(null),
-      expiresAt - performance.now(),
+      Math.max(0, expiresAt - performance.now()),
     )
     return () => window.clearTimeout(timeout)
   }, [expiresAt])
@@ -185,8 +185,8 @@ function Preview({
     )
   if (preview === undefined) return <Checking />
   if (!preview) return <Unavailable />
-  // Only the advisory can change within one mounted form. Hide the old
-  // warning immediately without dropping draft answers or pending actions.
+  // Refresh capacity and schedule changes in place. Hide the old warning
+  // immediately without dropping draft answers or pending actions.
   const { event } = preview
   const current =
     preview.revision === revision || !event.convention

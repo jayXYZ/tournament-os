@@ -139,7 +139,7 @@ export function FavoriteMark({ seat }: { seat: Seat }) {
     >
       <Star
         aria-hidden
-        className="mr-1 inline size-4 fill-current text-iris-a11"
+        className="pointer-events-none mr-1 inline size-4 fill-current text-iris-a11"
       />
     </span>
   ) : null

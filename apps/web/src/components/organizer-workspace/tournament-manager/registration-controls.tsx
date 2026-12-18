@@ -34,6 +34,7 @@ export function RegistrationControls({
         <PublishTournamentButton tournament={tournament} />
         {lifecycle === 'registration' && (
           <ConfirmActionDialog
+            key={tournament.confirmedRegistrationCount}
             trigger={
               <Button>
                 <Lock />
@@ -41,11 +42,14 @@ export function RegistrationControls({
               </Button>
             }
             title={`Close registration for ${tournament.name}?`}
-            description="This permanently stops sign-ups, withdrawals and staff changes to admission. Confirmed entries stay on the roster. Entries without a display name will appear as Name withheld in downloads."
+            description={`Confirmed entries will stay on the roster (${tournament.confirmedRegistrationCount} total). This permanently stops sign-ups, withdrawals and staff changes to admission. Entries without a display name will appear as Name withheld in downloads.`}
             actionLabel="Close registration"
             failureMessage="Could not close registration."
             onConfirm={async () => {
-              await close({ tournamentId })
+              await close({
+                tournamentId,
+                expectedCount: tournament.confirmedRegistrationCount,
+              })
               toast.success('Registration closed.')
             }}
           />
@@ -77,7 +81,9 @@ export function RosterDownload({
     try {
       const link = document.createElement('a')
       link.href = url
-      link.download = 'confirmed-roster.csv'
+      // Distinguish downloads without putting a private event name or code on disk.
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+      link.download = `confirmed-roster-${timestamp}.csv`
       link.click()
     } finally {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
