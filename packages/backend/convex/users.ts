@@ -207,6 +207,7 @@ export const getPublicPlayerResults = query({
       profileEvent.extend({
         registrationStatus: v.null(),
         matchesVisible: v.boolean(),
+        standingsPending: v.optional(v.literal(true)),
       }),
       profileEvent.extend({
         matchesVisible: v.boolean(),
@@ -350,6 +351,7 @@ export const getPublicPlayerResults = query({
                 ...event,
                 registrationStatus: null,
                 matchesVisible: audience.pairings,
+                standingsPending: true as const,
               };
             return {
               ...event,

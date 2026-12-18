@@ -620,20 +620,20 @@ boards without exposing the original or reason.
 By default, standings update automatically after each completed round.
 Before play, staff may instead choose **After staff review**. In that mode
 only an explicit release of the latest completed round updates standings.
-Until then, web, native, profiles and results exports show the last approved
+Until then, web, native, profiles and the public results API show the last approved
 ranks, records, tiebreakers and statuses, or none before the first release.
 An approved table keeps those values even when later pairings reveal a cut,
 a late entry changes ranks or a player drops or is disqualified. Staff can
 release a revised table for the same round. Names still follow the account.
 Organization members use live standings for pairing, adjudication and
 printing. A visiting event assignment grants no permission to preview,
-print or release standings.
+print, export or release standings.
 
 Closing the event in review mode leaves final standings pending until
 staff release them, including any champion. An earlier release stays
 labelled by round. Cancellation freezes publication. Neither releasing
-standings nor holding them changes access to pairings, match history,
-the decklist directory or an opponent's list on Match.
+standings nor holding them changes access to Player Meeting seats, pairings,
+match history, the decklist directory or an opponent's list on Match.
 
 Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
@@ -654,10 +654,25 @@ unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
+When staff select an older round, they see its stored standings names
+until that round becomes current again.
 An event-local name stays with that entry. Otherwise the name keeps
 following the account after completion or cancellation. The event page’s
 matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
+
+**Standings CSV**:
+Organization members can download a scorekeeper’s prize sheet for a
+completed round with released standings. With staff review, each round
+keeps its approved places and scores. Only the latest completed round
+can be approved again. A later disqualification can therefore leave a
+player in an earlier approved file even after a newer release excludes
+them. Automatic exports and staff printouts always remove disqualified
+players and close the gaps. Each name comes from that round's stored stamp,
+with email-shaped names withheld and the printed event-local number
+appended. A phase export uses the last round of a completed phase.
+A final export requires completed play and released final standings.
+Rewind invalidates open export previews.
 
 ### Containers
 
@@ -670,8 +685,16 @@ _Avoid_: event as a synonym for tournament specifically
 **Registration-only Event**:
 A free, standalone event for collecting a roster. It uses tournament
 registration and visibility rules. It has no convention, phases, play or
-competitive record. Publication opens registration. Staff resolve all pending
-and waitlisted entries before closing registration permanently. The event then
+competitive record. An unpublished draft can be deleted but cannot be
+cancelled. Publication opens registration. Admission decisions and withdrawals
+apply only to the entry version reviewed. A new application checks the
+account's entry before Claim. A cancelled Guest entry can be reused, but
+a rejection still bars self-registration. Staff re-enrollment by email
+requires a review of the current cancelled entry and fresh details.
+An earlier enrollment cannot create another Guest after Claim and an
+email change. Reinstatement is competitive-only. Staff resolve all pending
+and waitlisted entries before closing registration permanently. Staff must
+confirm again if the confirmed count changes. The event then
 appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing
 admission. Cancellation also ends admission and disables downloads.

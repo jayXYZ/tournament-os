@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
+import { currentUserOrNull } from "./model/access";
+import { eventConventionDetails } from "./model/conventions";
 import {
   organizerIdentity,
   playerIdentity,
@@ -176,6 +178,21 @@ test("only the player sees a generic warning, with no sibling details or enrollm
   expect(await read(t)).toBeNull();
 });
 
+test("background waitlist admission never returns a visible parent or a player warning", async () => {
+  const { player, a, b, register, warning } = await fixture();
+  await register(b);
+  expect(await warning()).toBe("same_start");
+  const admission = await player.run(async (ctx) =>
+    eventConventionDetails(
+      ctx,
+      (await ctx.db.get("tournaments", a))!,
+      await currentUserOrNull(ctx),
+      "admission",
+    ),
+  );
+  expect(admission).toEqual({ convention: null, badgeGate: null });
+});
+
 test("attach, detach and stale copies on either side never replace authoritative starts", async () => {
   const { t, owner, a, b, get, register, warning, createParent, conventionId } =
     await fixture();
@@ -250,6 +267,72 @@ test("closed automatic waitlist tickets stop counting before the cleanup worker 
   expect(await warning()).toBeUndefined();
 });
 
+test.each([false, true])(
+  "rewind retires an automatic payment offer on either side before the order sweep (approval %s)",
+  async (registrationRequiresApproval) => {
+    vi.useFakeTimers();
+    try {
+      const { t, owner, player, other, a, b, register, warning, get, read } =
+        await fixture();
+      const event = { tournamentId: b };
+      await owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        automaticWaitlist: true,
+        registrationRequiresApproval,
+      });
+      await rawSeed(
+        t,
+        "Offer payment locally without a connected account",
+        (ctx) => ctx.db.patch(b, { entryFeeCents: 1500 }),
+      );
+      for (const displayName of ["River", "Lake"])
+        await owner.mutation(registrations.addGuest, { ...event, displayName });
+      await register(a);
+      const offer = await register(b);
+      if (registrationRequiresApproval) {
+        const entry = await player.query(
+          registrations.getMyRegistration,
+          event,
+        );
+        await owner.mutation(registrations.approveRegistration, {
+          registrationId: offer,
+          expectedRevision: entry!.admissionRevision,
+        });
+      }
+      const siblingPage = { publicCode: (await get(b)).publicCode };
+      const reverse = async () =>
+        (await player.query(lifecycle.getPublicTournament, siblingPage))
+          ?.convention?.scheduleWarning;
+      expect(await warning()).toBe("same_start");
+      expect(await reverse()).toBe("same_start");
+      await owner.mutation(api.tournaments.rounds.startTournament, event);
+      await owner.mutation(api.tournaments.rounds.rewindLatestRound, event);
+      expect((await t.run((ctx) => ctx.db.get(offer)))?.entryStatus).toBe(
+        "pending",
+      );
+      expect(await warning()).toBeUndefined();
+      expect(await reverse()).toBeUndefined();
+      const fresh = await other.mutation(registrations.registerSelf, event);
+      expect((await read(other))?.convention?.scheduleWarning).toBe(
+        "same_start",
+      );
+      if (registrationRequiresApproval) {
+        const entry = await other.query(registrations.getMyRegistration, event);
+        expect(entry?.awaitingReview).toBe(true);
+        await owner.mutation(registrations.approveRegistration, {
+          registrationId: fresh,
+          expectedRevision: entry!.admissionRevision,
+        });
+        expect((await read(other))?.convention?.scheduleWarning).toBe(
+          "same_start",
+        );
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 test("only simultaneous live play proves overlap at different starts", async () => {
   const { t, owner, a, b, register, warning } = await fixture();
   const mine = await register(a);
@@ -288,7 +371,7 @@ test("only simultaneous live play proves overlap at different starts", async () 
 test("an oversized personal schedule reports a partial check without asserting a conflict", async () => {
   const { t, b, register, warning } = await fixture();
   const id = await register(b);
-  await rawSeed(
+  const otherId = await rawSeed(
     t,
     "Exceed the bounded lookup without rate-limited event creation",
     async (ctx) => {
@@ -298,18 +381,36 @@ test("an oversized personal schedule reports a partial check without asserting a
       const { _id: rowId, _creationTime: _created, ...row } = entry;
       await ctx.db.patch(_id, { startDate: startDate + 1 });
       await ctx.db.patch(rowId, { tournamentStartDate: startDate + 1 });
+      let otherId = id;
       for (let n = 1; n <= 64; n++) {
         const tournamentId = await ctx.db.insert("tournaments", {
           ...base,
           publicCode: specPublicCode(n),
           conventionId: undefined,
         });
-        await ctx.db.insert("tournamentRegistrations", {
+        otherId = await ctx.db.insert("tournamentRegistrations", {
           ...row,
           tournamentId,
         });
       }
+      return otherId;
     },
+  );
+  expect(await warning()).toBe("incomplete");
+  // Split the budget across the two index ranges. A stale child can be
+  // the last candidate checked, or the first unread row.
+  await rawSeed(
+    t,
+    "Only one earlier candidate fits the remaining budget",
+    async (ctx) => {
+      await ctx.db.patch(otherId, { tournamentStartDate: startDate - 2 });
+      await ctx.db.patch(id, { tournamentStartDate: startDate - 1 });
+      await ctx.db.patch(b, { startDate });
+    },
+  );
+  expect(await warning()).toBe("same_start");
+  await rawSeed(t, "The conflict now lies beyond the 64 candidates", (ctx) =>
+    ctx.db.patch(id, { tournamentStartDate: startDate - 3 }),
   );
   expect(await warning()).toBe("incomplete");
 });
@@ -343,7 +444,39 @@ test("a private personal invitation preview refreshes on a sibling registration"
   await player.mutation(registrations.cancelMyRegistration, {
     tournamentId: b,
   });
-  expect(await state()).not.toEqual(revision);
+  const refreshed = await state();
+  expect(refreshed).not.toEqual(revision);
+  if (revision?.kind !== "check" || refreshed?.kind !== "check")
+    throw Error("Expected preview revisions");
+  expect(refreshed.formRevision).toBe(revision.formRevision);
+  expect(refreshed.revision).not.toBe(revision.revision);
+  // Seat counts and capacity both change updatedAt. Refresh the private
+  // snapshot without replacing the recipient's registration form.
+  await owner.mutation(registrations.addGuest, {
+    tournamentId: a,
+    displayName: "River",
+  });
+  const filled = await state();
+  if (filled?.kind !== "check") throw Error("Expected a private preview");
+  expect(filled.revision).not.toBe(refreshed.revision);
+  expect(filled.formRevision).toBe(refreshed.formRevision);
+  expect((await preview())?.event.registeredCount).toBe(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: a,
+    playerCapacity: 20,
+  });
+  const larger = await state();
+  if (larger?.kind !== "check") throw Error("Expected a private preview");
+  expect(larger.revision).not.toBe(filled.revision);
+  expect(larger.formRevision).toBe(filled.formRevision);
+  expect((await preview())?.event.tournament.playerCapacity).toBe(20);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: a,
+    registrationRequiresApproval: true,
+  });
+  expect(await state()).not.toMatchObject({
+    formRevision: revision.formRevision,
+  });
   expect((await preview())?.event.convention?.scheduleWarning).toBeUndefined();
   await register(b);
   expect((await preview())?.event.convention?.scheduleWarning).toBe(

@@ -23,6 +23,8 @@ import {
   hasPriorPlayerCancelFullRefund,
   playerEntryOrder,
   isOpenOrderStatus,
+  paymentRetryBlock,
+  retryBlock,
   paidEntryCancelOutcome,
 } from "../model/payments";
 import {
@@ -164,6 +166,7 @@ export const getMyEntryPayment = query({
       name: v.string(),
       confirmed: v.boolean(),
       admissionRevision: v.optional(v.string()),
+      retryBlocked: retryBlock,
       scheduleWarning: scheduleWarningValidator,
       repeatDropFeesKept: v.optional(v.boolean()),
       order: v.union(
@@ -198,6 +201,10 @@ export const getMyEntryPayment = query({
       tournamentId: tournament._id,
       name: tournament.name,
       confirmed,
+      retryBlocked:
+        payable && registration
+          ? paymentRetryBlock(tournament, registration, order, details)
+          : undefined,
       admissionRevision: registration?.admissionRevision,
       scheduleWarning: details?.convention?.scheduleWarning,
       repeatDropFeesKept:

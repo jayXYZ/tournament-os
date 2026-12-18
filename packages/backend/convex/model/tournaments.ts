@@ -14,6 +14,8 @@ import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
   MAX_MATCHES_PER_PLAYER,
+  MAX_ROUNDS,
+  phasesInOrder,
   requireCurrentPhase,
   type TournamentPhaseInput,
   writePhases,
@@ -193,11 +195,23 @@ export async function setTableEmpty(
   return match._id;
 }
 
+// Only byes can outlive their round. Rewind deletes every other match
+// in the same transaction. Extend this guard if more deletes are deferred.
+async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
+  const match = await ctx.db.get(matchId);
+  if (
+    match?.currentResultKind === "bye" &&
+    !(await ctx.db.get(match.tournamentRoundId))
+  )
+    return null;
+  return match;
+}
+
 export async function requireMatch(
   ctx: QueryCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const match = await ctx.db.get(matchId);
+  const match = await liveMatch(ctx, matchId);
   if (!match) {
     throw new Error("Match not found");
   }
@@ -293,17 +307,73 @@ export async function playerMatchInRound(
   registrationId: Id<"tournamentRegistrations">,
   roundId: Id<"tournamentRounds">,
 ) {
-  const playerRows = await ctx.db
+  const myRow = await seatInRound(ctx, registrationId, roundId);
+  if (!myRow) return null;
+  const match = await liveMatch(ctx, myRow.tournamentMatchId);
+  return match?.tournamentRoundId === roundId ? { match, myRow } : null;
+}
+
+function seatInRound(
+  ctx: QueryCtx,
+  playerId: Id<"tournamentRegistrations">,
+  roundId: Id<"tournamentRounds">,
+) {
+  return ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
-    .take(MAX_MATCHES_PER_PLAYER);
-  for (const myRow of playerRows) {
-    const match = await ctx.db.get(myRow.tournamentMatchId);
-    if (match && match.tournamentRoundId === roundId) {
-      return { match, myRow };
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId).eq("tournamentRoundId", roundId),
+    )
+    .unique();
+}
+
+// Seats waiting for cleanup can fill the history range. On overflow
+// seek only surviving rounds.
+async function candidateSeats(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .take(MAX_MATCHES_PER_PLAYER + 1);
+  if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
+  const live: typeof rows = [];
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    const rounds = await ctx.db
+      .query("tournamentRounds")
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(MAX_ROUNDS);
+    for (const round of rounds) {
+      const seat = await seatInRound(ctx, playerId, round._id);
+      if (seat) live.push(seat);
     }
   }
-  return null;
+  return live;
+}
+
+// Resolve seats against their parent here so every history consumer sees
+// the removal immediately, even when all cleanup jobs are still pending.
+export async function playerSeatHistory(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const seats = await candidateSeats(ctx, tournamentId, playerId);
+  const rows = await Promise.all(
+    seats.map(async (playerRow) => {
+      const match = await liveMatch(ctx, playerRow.tournamentMatchId);
+      if (
+        match?.tournamentId !== tournamentId ||
+        match.tournamentRoundId !== playerRow.tournamentRoundId
+      )
+        return null;
+      return { playerRow, match };
+    }),
+  );
+  return rows.filter((row) => row !== null);
 }
 
 export async function roundMatchesWithPlayers(

@@ -111,16 +111,28 @@ function EnrollmentDialog({
 
 // "Enroll player": seat a player by email. The entry is confirmed now and
 // shows as "Awaiting player details" until it has a name.
-export function EnrollPlayerDialog({
-  tournament,
-}: {
-  tournament: Doc<'tournaments'> | undefined
-}) {
+type EmailEnrollment =
+  | { tournament: Doc<'tournaments'> | undefined; review?: never }
+  | {
+      tournament?: never
+      review: {
+        tournamentId: Id<'tournaments'>
+        fields: Doc<'tournaments'>['registrationFields']
+        name: string
+        revision: string
+        close: () => void
+      }
+    }
+
+export function EnrollPlayerDialog({ tournament, review }: EmailEnrollment) {
   const enrollPlayer = useMutation(api.tournaments.registrations.enrollPlayer)
   const [open, setOpen] = useState(false)
+  const tournamentId = review?.tournamentId ?? tournament?._id
+  const registrationOnly =
+    !!review || tournament?.format === 'registration only'
   const { busy, run } = useBusyAction()
   const { inputs, answers, clear } = useRegistrationInputs(
-    tournament?.registrationFields,
+    review?.fields ?? tournament?.registrationFields,
     busy,
     true,
   )
@@ -128,15 +140,16 @@ export function EnrollPlayerDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!tournament) {
+    if (!tournamentId) {
       return
     }
     await run(async () => {
       const trimmedEmail = email.trim()
       await enrollPlayer({
-        tournamentId: tournament._id,
+        tournamentId,
         email: trimmedEmail,
         answers,
+        expectedRevision: review?.revision,
       })
       // Same words whoever the email belongs to, and whether or not the
       // entry already has a name (a cancelled, named entry re-enrolled keeps
@@ -145,31 +158,37 @@ export function EnrollPlayerDialog({
       setEmail('')
       clear()
       setOpen(false)
+      review?.close()
     }, 'Could not enroll player.')
   }
 
   return (
     <EnrollmentDialog
-      open={open}
+      open={!!review || open}
       onOpenChange={(next) => {
         clear()
         setOpen(next)
+        if (!next) review?.close()
       }}
       trigger={
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!canEnroll(tournament)}
-        >
-          <UserPlus data-icon="inline-start" />
-          Enroll player
-        </Button>
+        !review && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canEnroll(tournament)}
+          >
+            <UserPlus data-icon="inline-start" />
+            Enroll player
+          </Button>
+        )
       }
-      title="Enroll a player"
+      title={review ? `Re-enroll ${review.name}?` : 'Enroll a player'}
       description={
-        tournament?.format === 'registration only'
-          ? 'Confirm a place by email. The email is never included in the roster download.'
-          : 'Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them.'
+        review
+          ? 'Confirm the email for this cancelled entry. Use only fresh details supplied by the player.'
+          : registrationOnly
+            ? 'Confirm a place by email. The email is never included in the roster download.'
+            : 'Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them.'
       }
       input={
         <>
@@ -179,7 +198,10 @@ export function EnrollPlayerDialog({
               id="enroll-player-email"
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                if (registrationOnly) clear()
+                setEmail(event.target.value)
+              }}
               placeholder="jordan@example.com"
               autoComplete="off"
               disabled={busy}
@@ -190,7 +212,7 @@ export function EnrollPlayerDialog({
               the app signed in with this email, or until you name them with
               &ldquo;Continue as guest&rdquo;. The app doesn&apos;t email the
               player, so let them know.{' '}
-              {tournament?.format === 'registration only'
+              {registrationOnly
                 ? 'Unnamed entries appear as “Name withheld” in downloads.'
                 : "Play can't start while an entrant has no name."}
             </FieldDescription>
@@ -198,7 +220,7 @@ export function EnrollPlayerDialog({
           {inputs}
         </>
       }
-      submitLabel="Enroll player"
+      submitLabel={review ? 'Re-enroll player' : 'Enroll player'}
       busy={busy}
       onSubmit={handleSubmit}
     />

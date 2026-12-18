@@ -204,7 +204,7 @@ describe('before the event starts', () => {
   test('says where results will appear and asks the server for nothing', () => {
     render('registration')
     expect(text()).toContain(
-      'They appear here once the event begins, and update live as results come in.',
+      'Pairings and standings appear here when released.',
     )
     expect(state.calls).toEqual([])
   })
@@ -319,7 +319,10 @@ describe('standings', () => {
     const standingRows = Array.from(
       container.querySelectorAll('button[aria-expanded]'),
     ).map((row) => clean(row.textContent))
-    expect(standingRows).toEqual(['1Ada1–0–03', '2BrookDropped0–1–00'])
+    expect(standingRows).toEqual([
+      'Rank 1Ada1–0–03',
+      'Rank 2BrookDropped0–1–00',
+    ])
   })
 
   test('a completed event does not call an earlier release final', () => {

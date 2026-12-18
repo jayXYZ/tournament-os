@@ -130,6 +130,19 @@ Tournament opens the home list until the player selects an event. Switching
 tabs and returning to Tournament keeps the event and its selected page open.
 Tapping Tournament again stays in the event. Use Back to return to the list.
 
+The app keeps its black background under both system appearances. Wider
+labels such as Standings get more room in the event tabs. At larger text
+sizes the tabs can wrap into two rows. Match shows the opponent's
+full name above the score, even when the column label is shortened. Tap the
+upper or lower half of a score to change it. The oversized counters keep their
+display size while the result preview scales with system text. After changing
+text size, check the preview again before submitting.
+
+When checking a build, try changing text size with an unsent score and with
+a Deck draft. Check that you can still read the focused field above the
+keyboard, switch to History and return to the same draft. Scroll to the last
+control on each page and check that it clears the tab bar.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
@@ -207,12 +220,16 @@ NODE_OPTIONS=--dns-result-order=ipv4first PREVIEW_RUN=$(uuidgen) \
 
 The join, scanner and player flows run on an iOS simulator or Android
 emulator with [Maestro](https://maestro.dev). The runner in `e2e/run.mjs`
-drives one flow per scenario in `e2e/flows/`.
+drives one flow per scenario in `e2e/flows/`. Use a dedicated test device
+with no personal session. Session links sign out the current account.
+Keep Maestro output and artifacts private. They can include sign-in links
+and invite codes.
 
 ```sh
 pnpm dev:native                                  # Metro, in its own terminal
 pnpm --filter @paper-pairings/native e2e:ios     # every flow
 pnpm --filter @paper-pairings/native e2e:ios 05-comped.yaml 14-signed-out-then-sign-in.yaml
+pnpm --filter @paper-pairings/native e2e:ios 10-private-invite.yaml 21-scan-typed.yaml
 
 # Android example with an installed development build and Metro on port 8081
 adb -s emulator-5554 reverse tcp:8081 tcp:8081
@@ -241,6 +258,22 @@ Each run:
 4. runs `maestro test` against the selected device, with the camera
    permission allowed on every launch unless a flow sets
    `CAMERA_PERMISSION` (`deny` or `unset`; `flows/subflows/launch.yaml`).
+   On iOS, the test launch hides Expo’s floating Tools button, which can
+   cover the scanner button on a fresh install.
+
+Before requesting a ticket, the shared setup waits for signed-out home,
+signing out first if needed. This keeps the previous account’s home from
+satisfying the next sign-in wait. Flows 10 and 14 sign in over a join screen
+and wait for the same code to resolve again.
+
+Flows 10 and 21 each register the player in a different fresh private event.
+Flow 10 checks the Public Code signed out and as a signed-in stranger before
+joining by Invite Link. Flow 21 types a dashed invite in the scanner, joins,
+returns home and types that event’s Public Code to use “Open the event”.
+Both scanner paths must return home with one Back action. After a successful
+run the runner checks each selected private seat for confirmed entry and
+active participation. The Public Code must then admit that player and stay
+hidden from anonymous viewers.
 
 Prerequisites:
 

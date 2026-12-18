@@ -1468,7 +1468,12 @@ test("a Claim preview uses only the current viewer's eligible address and never 
   expect(await confirmedCount(t, tournamentId)).toBe(0);
 });
 
-test("a player registering into an event where a guest the Claim could not merge holds their entry takes that entry, never a second seat", async () => {
+test.each([false, true])(
+  "a player registering into an event where a guest the Claim could not merge holds their entry takes that entry, never a second seat (automatic waitlist %s)",
+  exerciseTargetedClaim,
+);
+
+async function exerciseTargetedClaim(automaticWaitlist: boolean) {
   const t = createConvexTest();
   const { tournamentId: shared, organizationId } = await seedOpenTournament(t);
   const enrolledIn = await createOpenTournament(t, organizationId, "Enrolled");
@@ -1482,6 +1487,11 @@ test("a player registering into an event where a guest the Claim could not merge
     organizer.mutation(api.tournaments.registrations.enrollPlayer, {
       tournamentId,
       email: playerIdentity(1).email,
+    });
+  if (automaticWaitlist)
+    await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId: cancelledIn,
+      automaticWaitlist,
     });
   // One Guest, enrolled in three events: seated in two, and in the third
   // named for the event and then removed.
@@ -1561,6 +1571,18 @@ test("a player registering into an event where a guest the Claim could not merge
   expect(await confirmedCount(t, enrolledIn)).toBe(1);
   expect(await organizerRegistrationRows(t, enrolledIn)).toHaveLength(1);
 
+  // This account cannot see the Guest's cancellation revision. A stale
+  // Claim must fail, but an intentional new registration can take it over.
+  const target = { tournamentId: cancelledIn };
+  expect(
+    await player.query(api.tournaments.registrations.getMyRegistration, target),
+  ).toBeNull();
+  await expect(
+    player.mutation(api.tournaments.registrations.registerSelf, {
+      ...target,
+      claimOnly: true,
+    }),
+  ).rejects.toThrow("no longer available");
   // The removed entry is re-entered the same way a cancelled row of the
   // account's own would be: on the player's terms and under their name.
   expect(
@@ -1578,6 +1600,12 @@ test("a player registering into an event where a guest the Claim could not merge
   expect(reentered?.entryFeeExempt).toBeUndefined();
   expect(reentered?.organizerNamed).toBeUndefined();
   expect(reentered?.participantId).toBe(claimedSeat?.participantId);
+  if (automaticWaitlist) {
+    expect(reentered?.admissionRevision).toBeTruthy();
+    await expect(
+      player.mutation(api.tournaments.registrations.registerSelf, target),
+    ).rejects.toThrow("changed");
+  }
   expect(await confirmedCount(t, cancelledIn)).toBe(1);
   expect(await organizerRegistrationRows(t, cancelledIn)).toHaveLength(1);
 
@@ -1594,7 +1622,7 @@ test("a player registering into an event where a guest the Claim could not merge
       playerIdentity(1).email,
     );
   });
-});
+}
 
 test("an organizer's name for an entry ends with the entry: an account holder's cancellation or re-entry drops it for the account's name", async () => {
   const t = createConvexTest();

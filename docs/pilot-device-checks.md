@@ -117,6 +117,8 @@ build identifiers and outcomes. Omit secrets and checkout URLs.
       return against foregrounding in both orders. Repeat taps, replay an
       old return during a retry and after Back, and switch accounts and
       events. Check one screen, one active attempt and no unexpected reopen.
+      In Android split-screen, close the Custom Tab without backgrounding
+      the app. Tap **Check payment status** and confirm no new checkout.
 - [ ] Delay the webhook and disconnect. Confirm no premature success,
       retry while a payment is processing and check only one charge.
       Restore delivery and check the live seat update. Repeat with a

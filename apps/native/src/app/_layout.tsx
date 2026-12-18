@@ -1,3 +1,4 @@
+import { useConvexConnectionState } from "convex/react";
 import {
   PlayerConnectionProvider,
   usePlayerConnection,
@@ -119,9 +120,11 @@ function SessionSetup() {
 }
 
 function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
+  const { connectionCount } = useConvexConnectionState();
   const { failure, retry } = useEnsureUserRow(
     useLivePlayerWrite(subject),
     live,
+    connectionCount,
   );
   const insets = useSafeAreaInsets();
   if (!failure || !live) {

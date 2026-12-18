@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, query, paginate } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -25,7 +26,11 @@ vi.mock('convex/react', () => ({
   usePaginatedQuery: paginate,
 }))
 vi.mock('./settings/publish-tournament-button', () => ({
-  PublishTournamentButton: () => null,
+  PublishTournamentButton: () => (
+    <button type="button" data-publish>
+      Publish
+    </button>
+  ),
 }))
 vi.mock('./settings/visibility-select', () => ({
   VisibilitySelect: () => null,
@@ -67,10 +72,51 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
+})
+
+test('publication waits for qualifier fields to save', async () => {
+  const setup = {
+    ...tournament,
+    lifecycle: 'setup' as const,
+    confirmedRegistrationCount: 0,
+  }
+  act(() => root.render(<TournamentSettingsCard tournament={setup} />))
+  expect(container.querySelector('[data-publish]')).not.toBeNull()
+  const select = container.querySelector<HTMLSelectElement>(
+    '#registration-publisher + select',
+  )!
+  act(() => {
+    select.value = 'required'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(container.textContent).toContain(
+    'Save registration fields before publishing',
+  )
+  expect(container.querySelector('[data-publish]')).toBeNull()
+  let finish!: () => void
+  const saving = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  mutate.mockReturnValueOnce(saving)
+  act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(container.querySelector('[data-publish]')).toBeNull()
+  expect(mutate.mock.calls[0][0].registrationFields).toEqual({
+    expected: null,
+    next: { publisher: 'required', eligibility: 'off' },
+  })
+  await act(async () => {
+    finish()
+    await saving
+  })
+  expect(container.querySelector('[data-publish]')).not.toBeNull()
 })
 
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {

@@ -20,6 +20,7 @@ export function PublishTournamentButton({
     return null
   }
 
+  const roster = tournament.format === 'registration only'
   return (
     <ConfirmActionDialog
       trigger={
@@ -32,10 +33,12 @@ export function PublishTournamentButton({
       title={`Publish ${tournament.name}?`}
       description="Publishing opens registration. Who can see the event is controlled by its visibility setting: public events appear in listings, unlisted events are reachable by link, and private events stay hidden."
       actionLabel="Publish"
-      failureMessage="Could not publish tournament."
+      failureMessage={
+        roster ? 'Could not publish event.' : 'Could not publish tournament.'
+      }
       onConfirm={async () => {
         await publishTournament({ tournamentId: tournament._id })
-        toast.success('Tournament published.')
+        toast.success(roster ? 'Event published.' : 'Tournament published.')
       }}
     />
   )

@@ -20,6 +20,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
 | `registerSelf` / `cancelRegistration` | Tournament entries and convention badges share these two budgets         |
+| `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |
@@ -35,7 +36,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
-| `checkChargeFee`                      | Owner or Admin charge fee check (40 burst, 120/hour, one GET at most)    |
+| `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
 
 CSV confirmation rechecks the preview first to determine the exact number of

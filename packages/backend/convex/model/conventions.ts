@@ -12,6 +12,7 @@ import type { AuditActorRole } from "./auditLog";
 import { conventionAuditPlayerRef, logConventionAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import { ensureParticipantForUser, participantForUser } from "./participants";
+import { latestOrderForRegistration } from "./payments";
 import { mintUniquePublicCode } from "./publicCodes";
 import {
   adjustConfirmedRegistrationCount,
@@ -673,7 +674,8 @@ export async function badgeChildEventAdmission(
   };
 }
 
-function activeEntry(
+async function activeEntry(
+  ctx: QueryCtx,
   entry: Doc<"tournamentRegistrations">,
   tournament: Doc<"tournaments">,
 ) {
@@ -684,10 +686,21 @@ function activeEntry(
     return false;
   if (entry.entryStatus === "confirmed")
     return entry.participationStatus === "active";
-  return (
-    tournament.lifecycle === "registration" &&
-    (entry.entryStatus === "pending" || entry.entryStatus === "waitlisted")
-  );
+  if (tournament.lifecycle !== "registration") return false;
+  if (entry.entryStatus !== "pending")
+    return entry.entryStatus === "waitlisted";
+  // Starting retires automatic offers immediately. After a rewind the
+  // pending row can outlive its offer until the close-order sweep runs.
+  // No earlier generation exists before the first queue closure.
+  if (
+    tournament.automaticWaitlist &&
+    tournament.offerGeneration &&
+    !entry.awaitingReview
+  ) {
+    const order = await latestOrderForRegistration(ctx, entry._id);
+    return order?.offerGeneration === tournament.offerGeneration;
+  }
+  return true;
 }
 
 // Called only inside an authorized event view with a visible parent. Never
@@ -708,7 +721,7 @@ async function scheduleWarning(
   // cancellation. Once play starts only an active seat can conflict.
   if (!mine || mine.entryStatus === "cancelled") {
     if (target.lifecycle !== "registration") return;
-  } else if (!activeEntry(mine, target)) return;
+  } else if (!(await activeEntry(ctx, mine, target))) return;
 
   // Start near the target for large accounts. Read BOTH sides: batch
   // rescheduling can leave the indexed start on either side of the truth.
@@ -748,7 +761,7 @@ async function scheduleWarning(
         entry.entryStatus === "rejected"
       )
         return;
-      const other = await ctx.db.get(entry.tournamentId);
+      const other = await ctx.db.get("tournaments", entry.tournamentId);
       if (
         !other ||
         other.format === "registration only" ||
@@ -756,7 +769,7 @@ async function scheduleWarning(
         other.conventionId !== target.conventionId ||
         (other.lifecycle !== "registration" &&
           other.lifecycle !== "in_progress") ||
-        !activeEntry(entry, other)
+        !(await activeEntry(ctx, entry, other))
       )
         return;
       if (
