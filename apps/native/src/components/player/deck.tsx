@@ -25,6 +25,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -135,6 +136,7 @@ function DeckContent({
 }) {
   const now = useClientClock();
   const keyboardInset = useDeckKeyboardInset();
+  const { fontScale } = useWindowDimensions();
   const saved = useMyDecklist(tournamentId, now);
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
@@ -157,6 +159,9 @@ function DeckContent({
     );
   return (
     <ScrollView
+      // iOS can reuse stale line heights after a Dynamic Type change.
+      // Refresh the layout while the draft stays in Deck.
+      key={Platform.OS === "ios" ? fontScale : undefined}
       style={{ marginBottom: keyboardInset }}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="on-drag"
