@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -806,6 +807,10 @@ test("Claim links an existing filing only, preserves revocation and cannot reviv
   );
   expect(await records()).toEqual([]);
   await cancelRegistrationAsPlayer(player, event.tournamentId);
+  const released = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(released?.claimedGuestSeat).toBeUndefined();
+  expect(released?.intakeChecked).toBeUndefined();
+  expect(released?.factVersion).toBe(2);
   await expect(
     player.mutation(roster.registerSelf, { ...claim, answers }),
   ).rejects.toThrow("no longer available");
@@ -864,5 +869,232 @@ test("an optional CSV admission with no answers stays empty through sign-in and 
   expect(await records()).toEqual([]);
   expect((await owner.query(imports.preview, file)).rows[0].status).toBe(
     "duplicate",
+  );
+});
+
+test("approved standings keep ranks private until release while CSV claims, names and rewind follow the current seat", async () => {
+  const { t, owner, player, other, event, tournament, records } = await setup();
+  const { publicResults, player: entrant } = api.tournaments;
+  const page = { publicCode: tournament.publicCode };
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+    standingsAudience: "event",
+    pairingsAudience: "event",
+  });
+  await owner.mutation(lifecycle.updatePairingsAutoPublish, {
+    ...event,
+    autoPublishPairings: false,
+  });
+  const load = async (rows: string[], late = false) => {
+    const file = { ...event, csv: csvHeader + rows.join("\n") };
+    const review = await owner.query(imports.preview, file);
+    expect(review.rows.every((r) => r.status === "ready")).toBe(true);
+    expect(
+      await owner.mutation(imports.confirm, {
+        ...file,
+        token: review.token,
+        reason: late ? "Transit delay" : undefined,
+      }),
+    ).toBe(rows.length);
+    expect(
+      (await owner.query(imports.preview, file)).rows.every(
+        (r) => r.status === "duplicate",
+      ),
+    ).toBe(true);
+  };
+  await load([
+    ",player1@example.test,yes,SYN-ONE",
+    "Event alias,player2@example.test,yes,SYN-TWO",
+    "River,,yes,SYN-THREE",
+    "Morgan,,yes,SYN-FOUR",
+  ]);
+  const [one, two] = await records();
+  const target = { registrationId: one.registrationId };
+  const claim = { ...event, claimOnly: true };
+  expect(await player.mutation(roster.registerSelf, claim)).toBe(
+    one.registrationId,
+  );
+  const version = { ...target, answerId: one._id };
+  await player.mutation(privacy.decide, {
+    ...version,
+    revision: 0,
+    decision: "share",
+  });
+  expect(await owner.query(privacy.shared, target)).toEqual(one.answers);
+  const standings = async () =>
+    (await t.query(publicResults.getPublicStandings, page))?.standings;
+  const mine = () => player.query(entrant.getLatestStandings, event);
+
+  const first = await owner.mutation(rounds.startTournament, event);
+  const preview = (roundId: typeof first) =>
+    owner.query(rounds.previewStandings, { roundId });
+  const release = (roundId: typeof first, expectedToken: string) =>
+    owner.mutation(rounds.releaseStandings, { roundId, expectedToken });
+  await playOutCurrentRound(t, event.tournamentId);
+  const held = (await preview(first))!;
+  expect(held.rows).toHaveLength(4);
+  expect(await standings()).toBeNull();
+  expect(await mine()).toBeNull();
+  await other.mutation(api.users.upsertMe, {});
+  expect(await other.mutation(roster.registerSelf, claim)).toBe(
+    two.registrationId,
+  );
+  expect(await other.query(entrant.getLatestStandings, event)).toBeNull();
+  expect(await other.query(privacy.mine, target)).toBeNull();
+  expect(
+    await owner.query(privacy.shared, { registrationId: two.registrationId }),
+  ).toBeNull();
+  await release(first, held.token);
+  const approved = (await standings())!;
+  expect(approved.rows).toEqual(held.rows);
+  expect(
+    (await other.query(entrant.getLatestStandings, event))?.rows.find(
+      (r) => r.isMe,
+    )?.name,
+  ).toBe("Event alias");
+
+  // Importing two late rows must leave the published four-player table intact.
+  const second = await owner.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, event.tournamentId);
+  const old = (await preview(second))!;
+  await load(
+    ["Late alias,player3@example.test,yes,SYN-FIVE", "Lane,,yes,SYN-SIX"],
+    true,
+  );
+  expect(await standings()).toEqual(approved);
+  await expect(release(second, old.token)).rejects.toThrow("changed");
+  const late = t.withIdentity({
+    ...playerIdentity(3),
+    name: "Private account name",
+  });
+  const lateId = await late.mutation(roster.registerSelf, claim);
+  expect(
+    await late.query(privacy.mine, { registrationId: lateId }),
+  ).toMatchObject({ shared: false, answers: { publisherId: "SYN-FIVE" } });
+  const frozen = await late.query(entrant.getLatestStandings, event);
+  expect(frozen?.roundNumber).toBe(1);
+  expect(frozen?.rows).toHaveLength(4);
+  expect(frozen?.rows.some((r) => r.isMe)).toBe(false);
+
+  // Account names follow sign-in. A name assigned for this event wins.
+  const beforeRename = (await preview(second))!;
+  const renamed = t.withIdentity({
+    ...playerIdentity(1),
+    name: "Current name",
+  });
+  await renamed.mutation(api.users.upsertMe, {});
+  await t
+    .withIdentity({ ...playerIdentity(2), name: "Hidden by alias" })
+    .mutation(api.users.upsertMe, {});
+  await expect(release(second, beforeRename.token)).rejects.toThrow("changed");
+  const expected = approved.rows.map((row) =>
+    row.name === "Player 1" ? { ...row, name: "Current name" } : row,
+  );
+  expect((await standings())?.rows).toEqual(expected);
+  const revised = (await preview(second))!;
+  expect(revised.rows).toHaveLength(6);
+  expect(revised.rows.map((row) => row.name).sort()).toEqual([
+    "Current name",
+    "Event alias",
+    "Lane",
+    "Late alias",
+    "Morgan",
+    "River",
+  ]);
+  await release(second, revised.token);
+  expect((await standings())?.rows).toEqual(revised.rows);
+
+  // Reopening round two promotes round one and revokes the newer approval.
+  const third = await owner.mutation(rounds.generateNextRound, event);
+  expect(
+    (await t.query(publicResults.getPublicMatches, { ...page, roundId: third }))
+      ?.round?.roundId,
+  ).toBe(second);
+  await renamed.mutation(privacy.decide, {
+    ...version,
+    revision: 1,
+    decision: "withdraw",
+  });
+  expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(second);
+  expect(await standings()).toEqual({ ...approved, rows: expected });
+  expect((await mine())?.roundNumber).toBe(1);
+  expect((await mine())?.rows.find((row) => row.isMe)?.name).toBe(
+    "Current name",
+  );
+  expect(
+    await owner.query(rounds.listRoundStandings, { roundId: second }),
+  ).toEqual([]);
+  const live = await owner.query(rounds.listRoundStandings, { roundId: first });
+  expect(live).toHaveLength(6);
+  expect(live.map((row) => row.playerName)).toContain("Current name");
+  const historical = await t.query(publicResults.getPublicMatches, {
+    ...page,
+    roundId: first,
+  });
+  expect(
+    historical?.matches.flatMap((m) => m.players.map((p) => p.name)).sort(),
+  ).toEqual(["Event alias", "Morgan", "Player 1", "River"]);
+  await owner.mutation(rounds.completeRound, { roundId: second });
+  await expect(release(second, revised.token)).rejects.toThrow("changed");
+  expect((await standings())?.rows).toEqual(expected);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  expect(await renamed.query(privacy.mine, target)).toMatchObject({
+    shared: false,
+    revision: 2,
+    answers: one.answers,
+  });
+  const paper = await owner.query(rounds.getRoundPrint, {
+    ...event,
+    roundId: second,
+    kind: "standings",
+    requestKey: "preview",
+  });
+  expect(paper?.kind).toBe("standings");
+  const replacement = await preview(second);
+  expect(replacement?.rows).toHaveLength(6);
+
+  // Competitive dropout keeps the seat and filing. The late player's
+  // status and record are absent from the four-player approved snapshot.
+  await organizerDrop(owner, lateId);
+  expect(await t.run((ctx) => ctx.db.get(lateId))).toMatchObject({
+    intakeChecked: true,
+    claimedGuestSeat: true,
+    factVersion: 3,
+    participationStatus: "dropped",
+  });
+  expect(
+    await late.query(privacy.mine, { registrationId: lateId }),
+  ).toMatchObject({ shared: false, answers: { publisherId: "SYN-FIVE" } });
+  await owner.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, event.tournamentId);
+  await owner.mutation(lifecycle.completeTournament, event);
+  expect(await late.query(privacy.mine, { registrationId: lateId })).toBeNull();
+  const profile = (
+    await late.query(api.users.getPublicPlayerResults, {
+      publicCode: String((await late.query(api.users.me, {}))!.publicCode),
+      paginationOpts: { cursor: null, numItems: 5 },
+    })
+  ).page[0];
+  expect(profile?.registrationStatus).toBeNull();
+  expect(profile).not.toHaveProperty("finalRank");
+  expect(profile).not.toHaveProperty("matchPoints");
+  expect((await standings())?.rows).toEqual(expected);
+  const surfaces = [
+    replacement,
+    profile,
+    held,
+    approved,
+    frozen,
+    revised,
+    historical,
+    live,
+    paper,
+    await mine(),
+    await t.run((ctx) => ctx.db.query("roundStandings").take(20)),
+    await t.run((ctx) => ctx.db.query("domainEvents").take(60)),
+  ];
+  expect(JSON.stringify(surfaces)).not.toMatch(
+    /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Private account name|Hidden by alias/,
   );
 });

@@ -78,6 +78,17 @@ answers** here without seeing values. This also works after a claim. It
 does not reveal account linkage or permit deleting self-filed answers.
 Confirm the request outside the app without collecting new identifiers.
 
+## Standings review
+
+Releasing standings never shares registration answers. Keep private values
+out of names and printed materials. With **After staff review** enabled, an
+import can change the staff standings while players still see the earlier
+approved field. A later Claim does not publish the new entrant's ranking.
+A change to an account name updates displayed standings unless the entry
+has its own event name. Check the latest preview again after an import
+or a rename. A rewind revokes the reopened round's approval. Review and
+release its replacement separately.
+
 ## Data lifetime and limits
 
 - A private row belongs to one filing. The server checks both its unique
