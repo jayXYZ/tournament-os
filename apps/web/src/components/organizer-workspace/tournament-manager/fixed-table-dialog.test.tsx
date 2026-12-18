@@ -4,11 +4,18 @@ import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
+import { FixedTableNotices } from './fixed-table-notices'
+import { RegistrationsView } from './registrations-view'
 import { FixedTableDialog } from './fixed-table-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const save = vi.hoisted(() => vi.fn())
-vi.mock('convex/react', () => ({ useMutation: () => save }))
+const roster = vi.hoisted(() => vi.fn())
+vi.mock('convex/react', () => ({
+  useMutation: () => save,
+  useQuery: () => undefined,
+  usePaginatedQuery: roster,
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 
 test('staff can retry a conflict, replace paper, or clear the reviewed request', async () => {
@@ -19,17 +26,19 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
   const render = (fixedTable?: number) =>
     act(() =>
       root.render(
-        <FixedTableDialog
-          name="Bo"
-          close={close}
-          restoreFocus={vi.fn()}
-          registration={
-            {
-              _id: 'abcd1234seat',
-              fixedTable,
-            } as Doc<'tournamentRegistrations'>
-          }
-        />,
+        <FixedTableNotices>
+          <FixedTableDialog
+            name="Bo"
+            close={close}
+            restoreFocus={vi.fn()}
+            registration={
+              {
+                _id: 'abcd1234seat',
+                fixedTable,
+              } as Doc<'tournamentRegistrations'>
+            }
+          />
+        </FixedTableNotices>,
       ),
     )
   const button = (label: string) =>
@@ -64,6 +73,7 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
       expect.stringContaining('Replace printed sheets'),
     )
     expect(close).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain('changed for #abcd1234')
     await act(() => root.render(null))
     await render(37)
     await act(() => button('Clear request').click())
@@ -82,6 +92,65 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
     )
     expect(button('Clear request').disabled).toBe(true)
     expect(button('Save fixed table').disabled).toBe(true)
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('the roster shows the request and opens the tagged editor from Manage', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  roster.mockReturnValue({
+    status: 'Exhausted',
+    results: [
+      {
+        registration: {
+          _id: 'abcd1234seat',
+          entryStatus: 'confirmed',
+          participationStatus: 'active',
+          fixedTable: 37,
+        },
+        playerName: 'Bo',
+        canSetFixedTable: true,
+        nameEffect: null,
+        dropEffect: null,
+        disqualifyEffect: null,
+        approveEffect: null,
+        rejectEffect: null,
+        waitlistEffect: null,
+      },
+    ],
+  })
+  try {
+    await act(() =>
+      root.render(
+        <RegistrationsView
+          tournamentId={'event' as Doc<'tournaments'>['_id']}
+          filter={undefined}
+          setFilter={vi.fn()}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain('Fixed table 37')
+    const trigger = container.querySelector('button[aria-label="Manage Bo"]')!
+    await act(() => {
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      )
+    })
+    const edit = Array.from(
+      document.querySelectorAll<HTMLElement>('[role=menuitem]'),
+    ).find((item) => item.textContent.includes('Edit fixed table'))!
+    await act(() => edit.click())
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+      'Bo #abcd1234',
+    )
+    expect(
+      document.querySelector<HTMLInputElement>('[role=dialog] input')?.value,
+    ).toBe('37')
   } finally {
     await act(() => root.unmount())
     container.remove()

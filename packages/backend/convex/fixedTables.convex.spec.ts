@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -242,7 +243,11 @@ test("staff only, valid numbers, stale edits, frozen event and tableless Swiss b
   expect(rows.map((r) => r.match.tableNumber)).toEqual([undefined, 1, 2]);
   expect(await print(roundId)).toMatchObject({ byes: [{ name: "Player 5" }] });
   await staff.mutation(lifecycle.cancelTournament, event);
-  await expect(set(id, null, 1)).rejects.toThrow(/no longer/);
+  await expect(set(id, 2, 1)).rejects.toThrow(/no longer/);
+  const frozen = await print(roundId);
+  expect(await set(id, null, 1)).toBe(false);
+  expect(await print(roundId)).toEqual(frozen);
+  await expect(set(id, 2)).rejects.toThrow(/no longer/);
 });
 
 test("an inconsistent held round cannot print, publish or release on completion", async () => {
@@ -353,4 +358,84 @@ test("a numbered match with a missing seat cannot print or release", async () =>
   await expect(
     staff.mutation(rounds.publishPairings, { roundId }),
   ).rejects.toThrow(/fixed tables/);
+});
+
+test("Swiss winner keeps their request through the cut, rewind and fresh bracket draw", async () => {
+  const t = createConvexTest(true);
+  const staff = t.withIdentity(organizerIdentity);
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Cut",
+    playerCount: 8,
+    autoPublishPairings: false,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: { kind: "top_X_players", playerCount: 4 },
+      },
+      {
+        phaseOrder: 2,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const event = { tournamentId };
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first] = await staff.query(rounds.listRoundPairings, { roundId });
+  const registrationId = first.players[0].playerId;
+  await staff.mutation(registrations.setFixedTable, {
+    registrationId,
+    table: 37,
+    expectedTable: null,
+  });
+  await playOutCurrentRound(t, tournamentId);
+  const draw = async () => {
+    const bracket = await staff.mutation(rounds.generateNextRound, event);
+    const rows = await staff.query(rounds.listRoundPairings, {
+      roundId: bracket,
+    });
+    expect(rows).toHaveLength(2);
+    const row = rows.find((r) =>
+      r.players.some((p) => p.playerId === registrationId),
+    )!;
+    expect(row.match.tableNumber).toBe(37);
+    return [row.match.bracketSeat, ...row.players.map((p) => p.playerId)];
+  };
+  const original = await draw();
+  await staff.mutation(rounds.rewindLatestRound, event);
+  await staff.mutation(rounds.completeRound, { roundId });
+  expect(await draw()).toEqual(original);
+});
+
+test("departures keep a request for reinstatement or permit private removal", async () => {
+  const { staff, ids, event, set, pairs } = await field();
+  const id = ids[0];
+  await set(id, 37);
+  await staff.mutation(rounds.startTournament, event);
+  await staff.mutation(registrations.dropRegistration, { registrationId: id });
+  await expect(set(id, 2, 37)).rejects.toThrow(/no longer/);
+  await staff.mutation(rounds.rewindLatestRound, event);
+  await staff.mutation(registrations.reinstateRegistration, {
+    registrationId: id,
+  });
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  expect(
+    (await pairs(roundId)).find((r) => r.players.some((p) => p.playerId === id))
+      ?.match.tableNumber,
+  ).toBe(37);
+  await adjudicate(staff, { kind: "dq", registrationId: id, reason: "Test" });
+  await expect(set(id, 2, 37)).rejects.toThrow(/no longer/);
+  await set(id, null, 37);
+  const other = (await pairs(roundId)).find((r) => r.match.tableNumber !== 37)!
+    .players[0].playerId;
+  await set(other, 38);
+  await staff.mutation(registrations.dropRegistration, {
+    registrationId: other,
+  });
+  await set(other, null, 38);
+  expect((await pairs(roundId)).map((row) => row.match.tableNumber)).toContain(
+    37,
+  );
 });

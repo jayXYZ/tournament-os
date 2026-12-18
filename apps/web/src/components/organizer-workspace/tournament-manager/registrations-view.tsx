@@ -898,6 +898,10 @@ function ManagePlayerMenu({
   // remounting a private draft open on this same registration.
   if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
 
+  const showFixedTable =
+    row.canSetFixedTable || row.registration.fixedTable !== undefined
+  if (seating && (!showFixedTable || disabled)) setSeating(false)
+
   // Whether the row can be dropped — and whether that cancels the entry
   // (freeing the seat) or records a competitive drop — is server-computed on
   // the row, so the wording always matches what the server would do.
@@ -946,15 +950,17 @@ function ManagePlayerMenu({
           }}
         >
           <DropdownMenuGroup>
-            {row.canSetFixedTable ? (
+            {showFixedTable ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
                 onSelect={() => setSeating(true)}
               >
                 <Table2 />
-                {row.registration.fixedTable === undefined
-                  ? 'Set fixed table'
-                  : 'Edit fixed table'}
+                {!row.canSetFixedTable
+                  ? 'Clear fixed table'
+                  : row.registration.fixedTable === undefined
+                    ? 'Set fixed table'
+                    : 'Edit fixed table'}
               </DropdownMenuItem>
             ) : null}
             <ConductItems
@@ -1052,8 +1058,9 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {seating && row.canSetFixedTable && !disabled ? (
+      {seating && showFixedTable && !disabled ? (
         <FixedTableDialog
+          clearOnly={!row.canSetFixedTable}
           registration={row.registration}
           name={name}
           close={() => setSeating(false)}

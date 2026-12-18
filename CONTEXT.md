@@ -138,7 +138,8 @@ cannot move, even to free a table for someone else. New manual Swiss
 pairings count up from the initial number of contested matches, skipping
 occupied tables unless a fixed request takes precedence.
 Released rounds keep their table
-numbers, including when reopened. Only staff see the request. Players,
+numbers, including when reopened. Staff may erase a private request
+even after the event ends. Only staff see the request. Players,
 spectators and paper receive the ordinary match assignment.
 
 **Rewind**:

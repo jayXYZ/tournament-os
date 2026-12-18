@@ -2,7 +2,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "./errors";
 import { currentPhaseOrNull } from "./phases";
-import { participantRegistrations } from "./registrations";
+import {
+  registrationOrganizerLabel,
+  participantRegistrations,
+} from "./registrations";
 import type { RoundMatchWithPlayers } from "./standings";
 import {
   isPairingsVisibleToPlayers,
@@ -19,7 +22,7 @@ type Contest = {
 };
 
 function label(player: Registration) {
-  return `${player.playerName ?? "Player"} #${player._id.slice(0, 8)}`;
+  return `${registrationOrganizerLabel(player) ?? "Player"} #${player._id.slice(0, 8)}`;
 }
 
 // Opponents and bracket positions are final before this pass. Reserve tables
@@ -153,8 +156,7 @@ export function canSetFixedTable(
     tournament.lifecycle !== "completed" &&
     tournament.lifecycle !== "cancelled" &&
     registration.entryStatus === "confirmed" &&
-    (registration.participationStatus === "active" ||
-      registration.fixedTable !== undefined)
+    registration.participationStatus === "active"
   );
 }
 
@@ -164,7 +166,10 @@ export async function setFixedTable(
   registration: Registration,
   args: { table: number | null; expectedTable: number | null },
 ) {
-  if (!canSetFixedTable(tournament, registration))
+  if (
+    !canSetFixedTable(tournament, registration) &&
+    !(args.table === null && registration.fixedTable !== undefined)
+  )
     throw userError("This registration can no longer change tables.");
   if ((registration.fixedTable ?? null) !== args.expectedTable)
     throw userError(
@@ -176,8 +181,14 @@ export async function setFixedTable(
   ) {
     throw userError("Enter a table number from 1 to 9999.");
   }
-  if (args.table === args.expectedTable) return false;
-  await ctx.db.patch(registration._id, { fixedTable: args.table ?? undefined });
+  if (args.table !== args.expectedTable) {
+    await ctx.db.patch(registration._id, {
+      fixedTable: args.table ?? undefined,
+    });
+  }
+  // Staff can erase a private request even after cancellation or completion.
+  // No historical match, result or sheet changes as part of that removal.
+  if (tournament.lifecycle !== "in_progress") return false;
   const phase = await currentPhaseOrNull(ctx, tournament._id);
   if (!phase?.phaseCurrentRound) return false;
   const round = await requireRound(ctx, phase.phaseCurrentRound);

@@ -86,9 +86,17 @@ effect on the next draw. An entered score, forfeit or no-show locks
 that table even during a hold. If a request would move it, arrange another
 suitable table or set the request after release for the next round.
 
-Only the number is saved. Leave out personal details and reasons. Clear
-unneeded requests before completing or cancelling the event. Afterwards
-the number stays on the frozen staff roster with the registration.
+Only the number is saved. Leave out personal details and reasons. The
+number stays on the staff roster until cleared. Staff can still clear
+requests for inactive players or after completion or cancellation. This
+leaves historical tables intact.
+
+A refused draw stays visible while you navigate to Registrations. Search
+by name or #tag. A changed or cleared request applies until staff update
+it again. For a one-match change, restore the original request after
+release. The reminder lists affected #tags in this open workspace only.
+It disappears on dismissal, reload or leaving the event. Confirm any
+outstanding changes with the next scorekeeper before handing over.
 
 - [ ] Use separate staff and player accounts. Give two players on different
       held tables the same number. Check the refusal, find the players by
