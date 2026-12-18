@@ -321,6 +321,9 @@ done
   retired rows still exist after regeneration or the
   second rewind, verifies their removal and rechecks replacement seats.
   Omit the flag to exercise normal scheduling.
+- Check scheduled job failures separately. A permanently failed batch
+  leaves its rows hidden but still stored. Tournament deletion follows
+  surviving rounds and matches and cannot reclaim those rows.
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).

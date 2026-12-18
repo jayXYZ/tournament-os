@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
+import { rankedRegistrationsForPairing } from "./model/pairing";
 import { finalStandingForRegistration } from "./model/playerResults";
+import { recomputeStatsThroughRound } from "./model/standings";
 import {
   rawSeed,
   reviewAndDrop,
@@ -317,6 +319,22 @@ test("a Swiss restart ignores retired seats and survives their scheduled deletio
       match: { _id: newBye.match._id },
     });
     expect(await history()).toMatchObject([{ isBye: true, roundNumber: 1 }]);
+    // No cumulative snapshot yet. Both history paths must count only the new bye.
+    const stats = await t.run(async (ctx) =>
+      (await recomputeStatsThroughRound(ctx, tournamentId, 1)).get(id),
+    );
+    expect(stats).toMatchObject({ byeCount: 1, matchWins: 1, opponentIds: [] });
+    const pairingHistory = await t.run(async (ctx) => {
+      const [ranked] = await rankedRegistrationsForPairing(ctx, {
+        registrations: [(await ctx.db.get(id))!],
+        previousRoundId: fresh,
+      });
+      return {
+        byeCount: ranked.byeCount,
+        opponentIds: [...ranked.opponentIds],
+      };
+    });
+    expect(pairingHistory).toEqual({ byeCount: 1, opponentIds: [] });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await retired()).toEqual({
       seats: 0,
