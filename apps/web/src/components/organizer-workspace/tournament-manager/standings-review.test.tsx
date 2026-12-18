@@ -26,6 +26,15 @@ function render(token: string) {
     token,
     final: true,
     roundNumber: 2,
+    unranked: [
+      {
+        name: 'Jules',
+        matchWins: 1,
+        matchLosses: 1,
+        matchDraws: 0,
+        matchPoints: 3,
+      },
+    ],
     rows: [
       {
         name: token,
@@ -66,6 +75,9 @@ test('staff cannot release a replacement through an open confirmation', async ()
   await act(() => button('Review standings').click())
   const dialog = () => document.querySelector('[role="dialog"]')!
   expect(dialog().textContent).toContain('registered players')
+  expect(dialog().textContent).toContain('Unranked profile records')
+  expect(dialog().textContent).toContain('Jules')
+  expect(dialog().textContent).toContain('3 pts')
   expect(dialog().textContent).toContain('Alex')
   await render('Robin')
   expect(dialog().textContent).toContain('Alex')
