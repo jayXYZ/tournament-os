@@ -119,7 +119,13 @@ async function exercise(page, open, reduce, width) {
   await open('/admin')
   const create = button('Create new tournament')
   await timing(create, '0.1s', 'transitionDuration')
-  await dismiss(create, '[role=dialog]', '0.2s', !reduce)
+  // Exercise the ordinary exit and rapid preference changes on reopen.
+  await dismiss(create, '[role=dialog]', '0.2s')
+  if (!reduce) {
+    for (let i = 0; i < 3; i++) {
+      await dismiss(create, '[role=dialog]', '0.2s', true)
+    }
+  }
   await dismiss(button('Open user menu'), '[role=menu]', '0.1s')
   if (width < 768) {
     const trigger = page.locator('header [data-sidebar=trigger]')

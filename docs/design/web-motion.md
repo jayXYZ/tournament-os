@@ -28,11 +28,13 @@ indicator (120 ms) and results received bar (500 ms) use
 `motion-reduce:transition-none`. The sidebar wordmark's 75 ms delay only
 applies with `motion-safe`. A zero duration alone still allows a delay.
 
-- Keep exit names on Radix surfaces. If the preference changes mid-exit,
-  Presence needs the matching animation event to unmount the portal.
-  Avoid global animation resets and never hide a control until an animation
-  finishes. The motion tokens inherit through the document without a new
-  media listener.
+- Use `data-closed:animate-dismiss` on portaled surfaces. Radix Presence
+  waits for an event that matches the current exit name. Chromium can skip
+  that event if the preference changes to reduce before the first exit
+  frame and the duration becomes zero. The reduced exit uses a separate
+  1 ms animation with zero opacity throughout. This lets the portal unmount
+  without visible movement. Avoid global animation resets. The motion tokens
+  inherit through the document without a new media listener.
 - Use `motion-safe` for decorative loops. Skeletons and loading icons stay
   visible when static. Keep loading labels, progress values and live regions.
   Sonner reduces individual toasts and the app removes stack travel. Leave
@@ -110,6 +112,18 @@ layout cases with the shipping viewport and reduced motion (40 states,
 The repository check passed 2,293 tests. The five focused suites above
 also passed separately (49 tests), including stale targets, review focus
 and confirmation. These test counts refer to the named revision.
+
+### Dismissal follow-up, 2026-12-18
+
+At `a17aecb21efd6d284bb4c0c44d915447dea2e8f4`, Chromium left the creation
+dialog mounted during a switch to reduced motion at 1440 × 900. An isolated
+repeat captured cancellation of the entrance with no exit event for the
+dialog or backdrop. The earlier passes above missed this intermittent case.
+The runner now checks a regular dismissal and repeats the switch on three
+successive openings in every normal-motion case. To reproduce manually,
+open Create new tournament on `/admin`, press Escape immediately and enable
+reduced motion during the exit. Check that the dialog and backdrop detach,
+focus returns and the menu opens.
 
 ## Limits
 
