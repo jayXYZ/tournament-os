@@ -6,7 +6,7 @@ import type { FunctionArgs } from "convex/server";
 
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { nextUserPublicCode } from "./model/users";
@@ -498,5 +498,82 @@ export async function cancelBadgeAsPlayer(
     expectedCancellation: order?.cancelOutcome
       ? { orderId: order.orderId, outcome: order.cancelOutcome }
       : undefined,
+  });
+}
+
+type PaymentEvent =
+  | { tournamentId: Id<"tournaments"> }
+  | { conventionId: Id<"conventions"> };
+
+// Read the return page as the payer, including the public event lookup.
+// A stored order alone doesn't prove that the page can display it.
+export async function paymentReturnForPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  event: PaymentEvent,
+) {
+  const id = "tournamentId" in event ? event.tournamentId : event.conventionId;
+  const publicCode = await player.run(
+    async (ctx) => (await ctx.db.get(id))!.publicCode,
+  );
+  const now = Date.now();
+  if ("tournamentId" in event) {
+    const page = await player.query(
+      api.tournaments.lifecycle.getPublicTournament,
+      { publicCode },
+    );
+    if (page?.tournament._id !== id) throw new Error("Tournament unavailable");
+    return {
+      entry: await player.query(
+        api.tournaments.registrations.getMyRegistration,
+        event,
+      ),
+      order: await player.query(api.payments.queries.getMyEntryOrder, {
+        ...event,
+        now,
+      }),
+    };
+  }
+  const page = await player.query(
+    api.conventions.lifecycle.getPublicConvention,
+    { publicCode },
+  );
+  if (page?.convention._id !== id) throw new Error("Convention unavailable");
+  return {
+    entry: await player.query(api.conventions.registrations.getMyBadge, event),
+    order: await player.query(api.payments.queries.getMyBadgeOrder, {
+      ...event,
+      now,
+    }),
+  };
+}
+
+// With the scheduler paused after a repeat cancellation, run the event's
+// cancellation sweep and settle just the fee remainder through the mock.
+export async function refundFeesFirst(
+  t: TestConvex<typeof schema>,
+  event: PaymentEvent,
+  orderId: Id<"paymentOrders">,
+) {
+  const owner = t.withIdentity(organizerIdentity);
+  if ("tournamentId" in event) {
+    await owner.mutation(api.tournaments.lifecycle.cancelTournament, event);
+  } else {
+    await owner.mutation(api.conventions.lifecycle.cancelConvention, event);
+  }
+  await t.mutation(internal.payments.refunds.cancelEventPaymentsSweep, event);
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
+      .take(4),
+  );
+  const fees = rows.find(
+    (row) =>
+      row.reason === "tournament_cancelled" ||
+      row.reason === "convention_cancelled",
+  );
+  if (!fees) throw new Error("No fee remainder queued");
+  await t.action(internal.payments.refunds.executeRefund, {
+    refundId: fees._id,
   });
 }

@@ -11,7 +11,6 @@ import {
 } from "./phases";
 import {
   MAX_TOURNAMENT_PLAYERS,
-  nonActiveParticipationStatuses,
   participantRegistrations,
 } from "./registrations";
 import { roundMatchesWithPlayers } from "./tournaments";
@@ -134,33 +133,39 @@ export async function standingsInRankOrder(
     .take(MAX_TOURNAMENT_PLAYERS);
 }
 
-// Rewrites a round's rows so the given statuses are stamped and every
+export type StandingStamps = Pick<
+  Doc<"roundStandings">,
+  "participationStatus" | "playerName"
+>;
+
+// Rewrites a round's rows so the given names and statuses are stamped and every
 // disqualified row sits after the ranked ones, each group keeping its
 // existing order. Patches only the rows that change. `standings` must be the
 // round's rows in rank order.
 async function restackStandings(
   ctx: MutationCtx,
   standings: Doc<"roundStandings">[],
-  statusFor: (
-    standing: Doc<"roundStandings">,
-  ) => NonNullable<Doc<"roundStandings">["participationStatus"]>,
+  stampsFor: (standing: Doc<"roundStandings">) => StandingStamps,
 ) {
   const ranked: typeof standings = [];
   const tail: typeof standings = [];
   for (const standing of standings) {
-    (statusFor(standing) === "disqualified" ? tail : ranked).push(standing);
+    const { participationStatus } = stampsFor(standing);
+    (participationStatus === "disqualified" ? tail : ranked).push(standing);
   }
   const now = Date.now();
   for (const [index, standing] of [...ranked, ...tail].entries()) {
-    const participationStatus = statusFor(standing);
+    const { participationStatus = "active", playerName } = stampsFor(standing);
     if (
       standing.rank !== index + 1 ||
       standing.sortKey !== index + 1 ||
+      standing.playerName !== playerName ||
       standing.participationStatus !== participationStatus
     ) {
       await ctx.db.patch(standing._id, {
         rank: index + 1,
         sortKey: index + 1,
+        playerName,
         participationStatus,
         updatedAt: now,
       });
@@ -205,8 +210,11 @@ export async function moveDisqualifiedToStandingsTail(
     await standingsInRankOrder(ctx, latestRound._id),
     (standing) =>
       standing.playerId === registrationId
-        ? "disqualified"
-        : (standing.participationStatus ?? "active"),
+        ? {
+            participationStatus: "disqualified",
+            playerName: standing.playerName,
+          }
+        : standing,
   );
 }
 
@@ -276,24 +284,14 @@ export async function deleteStandingsForRound(
   }
 }
 
-// Invalidates the standings of a round a rewind is reopening, then repairs the
-// participation status denormalized onto the rows this promotes to "latest
-// completed round" — the rows every player's standings query will now read.
-// Called only by restoreEliminationsForRewind (model/participation.ts), which
-// restores the rewound rounds' eliminations first so the repair below reads
-// registrations the rewind has already corrected.
-//
-// Only the latest completed round's rows are kept current (see
-// model/participation.ts), so the promoted rows still hold whatever
-// status they carried when their round stopped being the latest: a player
-// dropped while the deleted round was on screen would silently read as active
-// again. Reading them back from the live registrations closes that window.
-// replaceStandingsForRound needs no equivalent — it rewrites the same round's
-// rows from the live registrations in the same transaction.
+// Only the latest completed standings track name and participation changes.
+// On rewind, promote the prior round with the corrected registration stamps
+// in the same transaction. Pairing names remain historical.
 export async function invalidateReopenedStandings(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
+  stamps: ReadonlyMap<Id<"tournamentRegistrations">, StandingStamps>,
 ) {
   // Invalidate large snapshots atomically. Deleting all 2,048 rows on
   // top of the registration or seat writes cannot fit in one rewind.
@@ -335,12 +333,11 @@ export async function invalidateReopenedStandings(
       return;
     }
   }
-  const nonActive = await nonActiveParticipationStatuses(ctx, tournament._id);
-  await restackStandings(
-    ctx,
-    standings,
-    (row) => nonActive.get(row.playerId) ?? "active",
-  );
+  await restackStandings(ctx, standings, (row) => {
+    const registration = stamps.get(row.playerId);
+    if (!registration) throw new Error("Standing missing its registration");
+    return registration;
+  });
 }
 
 // Invalidate standings previews only. Pairing sheets and slips keep

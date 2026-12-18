@@ -56,9 +56,27 @@ name: Typed codes on the scanner, a link from elsewhere, and back to the scanner
 - waitForAnimationToEnd
 - tapOn:
     id: "scan-code-input"
-- inputText: ${INVITE_PRIVATE.slice(0, 5) + "-" + INVITE_PRIVATE.slice(5)}
+- inputText: ${INVITE_SCAN_PRIVATE.slice(0, 5) + "-" + INVITE_SCAN_PRIVATE.slice(5)}
 - tapOn: "Continue"
 - extendedWaitUntil:
     visible: "Register for this event"
     timeout: 30000
-- assertVisible: "E2E Private Event"
+- assertVisible: "E2E Scan Private Event"
+- tapOn: "Register for this event"
+- runFlow: subflows/scan-event-back-home.yaml
+# Now the seated player can use the private event's Public Code alone.
+- tapOn: "Scan a QR code"
+- tapOn: "Type a code instead"
+- waitForAnimationToEnd
+- tapOn:
+    id: "scan-code-input"
+- inputText: ${CODE_SCAN_PRIVATE}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Open the event"
+    timeout: 30000
+- assertVisible: "You’re registered"
+- assertVisible: "E2E Scan Private Event"
+- assertNotVisible: "Register for this event"
+- tapOn: "Open the event"
+- runFlow: subflows/scan-event-back-home.yaml

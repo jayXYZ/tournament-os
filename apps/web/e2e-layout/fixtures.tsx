@@ -111,6 +111,7 @@ const event = {
   publication: { standings: true, pairings: true },
   convention: null,
   badgeGate: null,
+  joinAccess: { invited: false, canClaim: false },
 }
 const plannedRounds = location.search.includes('ready') ? 15 : 5
 const phase = {

@@ -1090,7 +1090,7 @@ export default defineSchema({
     // players without reviving voluntary drops or disqualifications.
     eliminatedByRoundId: v.optional(v.id("tournamentRounds")),
     // The player-safe display name (user.name or an organizer-typed name —
-    // never an email) stamped at registration time and copied onto standings
+    // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
     // row. Absent when the entry has no usable name yet — an account with no
@@ -1155,6 +1155,11 @@ export default defineSchema({
     // start charging. A player's own re-entry (registerSelf, checkout)
     // clears it: they come back in under the event's ordinary terms.
     entryFeeExempt: v.optional(v.literal(true)),
+    // Only a confirmed seat moved from a Guest. A retry after sign-in
+    // returns it just like a Claim in the same transaction. An organizer
+    // can also exempt an already linked player, so fee treatment alone
+    // cannot establish this. Cleared when the seat is released.
+    claimedGuestSeat: v.optional(v.literal(true)),
     // Event-scoped digest for CSV replay after a claim and address change.
     // Never used to associate a player with an account.
     csvEmailKey: v.optional(v.string()),
@@ -1483,8 +1488,8 @@ export default defineSchema({
     // The player-safe name, copied from the registration when the standings
     // row is written so the standings list query renders names without a
     // per-row user join, and re-stamped on the latest completed round's row
-    // when the account's name changes (syncRegistrationNameStamps). Absent
-    // only when the registration had no player-safe name as the row was
+    // after a rename (syncRegistrationNameStamps) or when rewind promotes
+    // that round. Absent only if the registration had no name as the row was
     // written — an entry enrolled by email that nobody named, which the
     // start and meeting gates keep out of play; both standings queries treat
     // the stamp as final (no read-through).

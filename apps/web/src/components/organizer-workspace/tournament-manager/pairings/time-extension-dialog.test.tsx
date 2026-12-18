@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TimeExtensionDialog } from './time-extension-dialog'
 import type { PairingRow } from './pairing-row'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // The dialog works on the match as it was when it opened. When another staff
 // member's change arrives underneath it, no button may change what it does:
@@ -74,7 +75,7 @@ function mount(pairingRow: PairingRow) {
 }
 
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   document.body.innerHTML = ''
   mutations.calls.length = 0
