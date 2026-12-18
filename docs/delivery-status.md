@@ -989,3 +989,25 @@ all six reported totals — Standard 5,459, Modern 23,003, Pioneer 15,371,
 Legacy 32,427, Vintage 32,445 and Premodern 5,375.
 
 Verification was read-only. No manual refresh, deployment or reset ran.
+
+## F20a fixed tables, isolated branch checks (2026-12-17)
+
+On `feat/pilot-accessible-seating` at `fc68fb93`, `pnpm check` passed
+(2,118 tests across five workspaces). The backend functions also loaded
+on an anonymous local Convex instance with a dummy issuer. No shared
+deployment or external delivery was used. The optional registration field
+needs no reset.
+
+- In-memory Convex tests exercised Swiss table displacement, break and
+  re-pair, stale release, a later round and rewind. Bracket tests checked
+  seed positions, opening byes, advancement and redraw. Incompatible
+  requests rolled back, including on automatic publication. A deliberately
+  inconsistent hold blocked print, release and completion.
+- Web component tests exercised staff edits, conflict feedback and print
+  previews by surname, by table and as slips on held and released data.
+  Web and native player components displayed the same table in successive
+  rounds after release. Player and public query checks found no request
+  metadata. These component tests used simulated subscriptions.
+- Still open for F20a: live multi-client checks, physical venue access,
+  Letter/A4 paper and device announcements on iOS and Android. Follow the
+  [fixed table checklist](pilot-device-checks.md#fixed-accessible-tables).
