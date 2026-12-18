@@ -19,6 +19,33 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 qualifier fields, isolated preparation, 2026-12-18
+
+**Branch only. CSV and council pending.** Tested
+`feat/pilot-registration-fields` at `e0f0c7153b9275c0dc3b9643c11f74fa9b2b5f54`
+with `dev/pilot-readiness` through `143c4409`. See the
+[operating and retention policy](registration-fields.md).
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type,
+  lint and all 2,327 tests (174 shared, 1,080 backend, 502 core, 98 native
+  and 473 web). Targeted runs passed 39 backend registration, payment
+  and return-contract tests, 134 web event and copy-dialog tests and one
+  native registration test. The web and native component tests use a DOM.
+- A separate anonymous Convex backend on `127.0.0.1:39723` with a dummy
+  issuer accepted the schema and functions. Only synthetic fixtures and
+  mocked payments were used. No shared deployment, provider delivery,
+  browser session or device run.
+- Tests covered private defaults, owner demotion, visiting roles, stale
+  sharing decisions, guest deletion, claims, late seats, cancelled and
+  rejected entry reuse, checkout retries, event copies, completion,
+  cancellation and hard deletion. A simulated application filed 180 days
+  early spent 60 days in review and 150 days on the waitlist, including
+  a 30-day postponement. Shared answers remained readable at approval
+  and expired on the overdue event. A separate test reached the 365-day cap.
+- F18 and the separate Claim changes were inspected only. Combined CSV
+  mapping, errors, duplicate handling and confirmation remain unverified,
+  as do future F2 and roster export surfaces. No council round or PR.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
