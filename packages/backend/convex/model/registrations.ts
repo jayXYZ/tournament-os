@@ -243,6 +243,35 @@ export function registrationDropEffect(
     : "drop";
 }
 
+// Compare the organizer's review with the write transaction. An entry can
+// be claimed or re-entered under the same id. A replacement held match can
+// carry the same warning. Keep names, emails and order ids out of the token.
+export async function organizerDropToken(
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  concessionMatchId?: Id<"tournamentMatches">,
+) {
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  if (!effect) return null;
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      registration._id,
+      registration.participantId,
+      registration.updatedAt,
+      registration.playerName,
+      registration.organizerLabel,
+      registration.participationStatus,
+      effect,
+      effect === "cancel" ? tournament.entryFeeCents : null,
+      effect === "cancel" ? registration.paymentStatus : null,
+      effect === "cancel" ? registration.seatOrderId : null,
+      concessionMatchId,
+    ]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
 // What the organizer "disqualify" action would do to a registration right
 // now, or null when the action is unavailable. A disqualification exists
 // only while the tournament is live (CONTEXT.md "Disqualification (DQ)"),

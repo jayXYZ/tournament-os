@@ -10,6 +10,7 @@ import {
   seedStartedTournament,
 } from "./adjudicationFixtures.runtime";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -153,9 +154,7 @@ test("participation changes invalidate a reviewed correction even if the result 
     matchId,
     absent: [{ registrationId, drop: true }],
   });
-  await staff.mutation(registrations.dropRegistration, {
-    registrationId: registrationIds[1],
-  });
+  await organizerDrop(staff, registrationIds[1]);
   await expect(staff.mutation(adjudication.record, stale)).rejects.toThrow(
     /changed/,
   );
@@ -368,7 +367,10 @@ test("DQ survives return to registration and its occupied seat cannot be reused"
     staff.mutation(registrations.reinstateRegistration, { registrationId }),
   ).rejects.toThrow();
   await expect(
-    staff.mutation(registrations.dropRegistration, { registrationId }),
+    staff.mutation(registrations.dropRegistration, {
+      registrationId,
+      expectedDropToken: "invalid",
+    }),
   ).rejects.toThrow();
   await expect(
     staff.mutation(registrations.rejectRegistration, { registrationId }),
@@ -747,7 +749,7 @@ test.each([true, false])(
     const staff = t.withIdentity(organizerIdentity);
     await staff.mutation(rounds.startTournament, { tournamentId });
     await playOutCurrentRound(t, tournamentId);
-    await staff.mutation(registrations.dropRegistration, { registrationId });
+    await organizerDrop(staff, registrationId);
     const roundId = await staff.mutation(rounds.generateNextRound, {
       tournamentId,
     });

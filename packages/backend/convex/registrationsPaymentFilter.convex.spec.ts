@@ -9,6 +9,8 @@ import {
   registrationNameStamp,
 } from "./model/registrations";
 import {
+  organizerDrop,
+  reviewOrganizerDrop,
   cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
@@ -538,6 +540,35 @@ test("a payment-filtered page reads a bounded window; the search filters inside 
   expect(names(both)).toContain("Player 0");
 });
 
+test("a payment dispute invalidates the organizer's refund confirmation", async () => {
+  const t = createConvexTest();
+  const tournamentId = await seedPaidTournament(t);
+  const staff = t.withIdentity(organizerIdentity);
+  const order = await beginCheckout(t, tournamentId, 1);
+  await completePayment(t, order, "review");
+  const registrationId = order.registrationId as Id<"tournamentRegistrations">;
+  const paid = await reviewOrganizerDrop(staff, registrationId);
+  await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+    stripeEventId: "evt_review_dispute",
+    stripeChargeId: "ch_review",
+  });
+  await expect(
+    staff.mutation(api.tournaments.registrations.dropRegistration, paid),
+  ).rejects.toThrow("changed");
+  expect(await t.run((ctx) => ctx.db.get(registrationId))).toMatchObject({
+    entryStatus: "confirmed",
+    paymentStatus: "disputed",
+  });
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+        .first(),
+    ),
+  ).toBeNull();
+});
+
 test("attendance cannot buy a seat, change a paid order or refund it", async () => {
   const t = createConvexTest();
   const tournamentId = await seedPaidTournament(t);
@@ -579,6 +610,6 @@ test("attendance cannot buy a seat, change a paid order or refund it", async () 
         .take(2),
     );
   expect(await refunds()).toHaveLength(0);
-  await owner.mutation(roster.dropRegistration, { registrationId });
+  await organizerDrop(owner, registrationId);
   expect(await refunds()).toHaveLength(1);
 });

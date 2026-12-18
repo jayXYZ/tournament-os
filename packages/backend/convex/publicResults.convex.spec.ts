@@ -14,6 +14,7 @@ import type { Id } from "./_generated/dataModel";
 import { publicPlayerName } from "./model/publicResults";
 import schema from "./schema";
 import {
+  organizerDrop,
   currentRound,
   organizerIdentity,
   playOutCurrentRound,
@@ -958,9 +959,7 @@ test("holding a second cut keeps the first cut visible in both standings", async
     { roundId: finalId },
   );
   const finalist = final.players[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: finalist.playerId,
-  });
+  await organizerDrop(organizer, finalist.playerId);
   const dropped = await read();
   for (const standings of [dropped.public?.standings, dropped.registered]) {
     expect(

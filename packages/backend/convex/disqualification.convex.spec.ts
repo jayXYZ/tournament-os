@@ -592,6 +592,7 @@ test("only an organizer can disqualify, only in play, and there is no way back",
   for (const refused of [
     disqualify(organizer, registrationIds[0]),
     organizer.mutation(api.tournaments.registrations.dropRegistration, {
+      expectedDropToken: "invalid",
       registrationId: registrationIds[0],
     }),
     organizer.mutation(api.tournaments.registrations.reinstateRegistration, {

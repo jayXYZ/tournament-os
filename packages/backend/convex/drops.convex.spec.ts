@@ -14,12 +14,14 @@ import type { Id } from "./_generated/dataModel";
 import { setRegistrationState } from "./model/participation";
 import schema from "./schema";
 import {
+  organizerDrop,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
   playerIdentity,
   seedTournamentWithPlayers,
   reviewAndDrop,
+  reviewOrganizerDrop,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
@@ -155,11 +157,7 @@ test("an organizer mid-round drop concedes with the organizer as actor", async (
   const { tournamentId, registrationIds } = await seedStartedTournament(t, 4);
   const match = await matchForPlayer(t, tournamentId, 1, registrationIds[1]);
 
-  await t
-    .withIdentity(organizerIdentity)
-    .mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId: registrationIds[1],
-    });
+  await organizerDrop(t.withIdentity(organizerIdentity), registrationIds[1]);
 
   const stored = await matchState(t, match._id);
   expect(stored.match?.currentResultKind).toBe("concession");
@@ -440,9 +438,7 @@ test("an eliminated player cannot self-drop, but the organizer can drop them", a
   // survives the drop, so reinstating returns the player to eliminated —
   // never to active play.
   const organizer = t.withIdentity(organizerIdentity);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(organizer, registrationIds[0]);
   expect(
     await t.run(async (ctx) => ctx.db.get(registrationIds[0])),
   ).toMatchObject({
@@ -527,6 +523,47 @@ async function auditEventsOfType(
   return page.page.filter((row) => row.event.type === type);
 }
 
+test("organizer confirmation cannot change players or cross start and rewind", async () => {
+  const t = createConvexTest();
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Organizer review",
+    playerCount: 4,
+    autoPublishPairings: false,
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const drop = api.tournaments.registrations.dropRegistration;
+  const cancel = await reviewOrganizerDrop(staff, registrationIds[0]);
+  await expect(
+    staff.mutation(drop, { ...cancel, registrationId: registrationIds[1] }),
+  ).rejects.toThrow("changed");
+
+  await staff.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await expect(staff.mutation(drop, cancel)).rejects.toThrow("changed");
+  const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  expect((await matchState(t, match._id)).revisions).toHaveLength(0);
+
+  const competitive = await reviewOrganizerDrop(staff, registrationIds[0]);
+  await staff.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  await expect(staff.mutation(drop, competitive)).rejects.toThrow("changed");
+  expect(
+    await auditEventsOfType(t, tournamentId, "registration_cancelled"),
+  ).toHaveLength(0);
+  expect(
+    await auditEventsOfType(t, tournamentId, "player_dropped"),
+  ).toHaveLength(0);
+  await organizerDrop(staff, registrationIds[0]);
+  await expect(staff.mutation(drop, cancel)).rejects.toThrow(
+    "cannot be dropped",
+  );
+  expect(
+    await auditEventsOfType(t, tournamentId, "registration_cancelled"),
+  ).toHaveLength(1);
+});
+
 test("a held pairing replacement invalidates a review even with the same warning", async () => {
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedStartedTournament(
@@ -538,6 +575,7 @@ test("a held pairing replacement invalidates a review even with the same warning
   const organizer = t.withIdentity(organizerIdentity);
   const me = t.withIdentity(playerIdentity(1));
   const match = await matchForPlayer(t, tournamentId, 1, registrationIds[0]);
+  const pairedReview = await reviewOrganizerDrop(organizer, registrationIds[0]);
   const old = await me.query(api.tournaments.player.getMyCurrentMatch, {
     tournamentId,
   });
@@ -569,6 +607,10 @@ test("a held pairing replacement invalidates a review even with the same warning
     api.tournaments.rounds.breakPairing,
     { matchId: match._id },
   );
+  const unpairedReview = await reviewOrganizerDrop(
+    organizer,
+    registrationIds[0],
+  );
   const newMatch = await organizer.mutation(
     api.tournaments.rounds.pairPlayers,
     {
@@ -577,6 +619,15 @@ test("a held pairing replacement invalidates a review even with the same warning
       playerTwoRegistrationId: registrationIds[other - 1],
     },
   );
+  // Neither a different concession nor a newly added one was authorized.
+  for (const review of [pairedReview, unpairedReview]) {
+    await expect(
+      organizer.mutation(
+        api.tournaments.registrations.dropRegistration,
+        review,
+      ),
+    ).rejects.toThrow("changed");
+  }
   const next = await me.query(api.tournaments.player.getMyCurrentMatch, {
     tournamentId,
   });

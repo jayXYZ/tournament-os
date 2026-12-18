@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
   playerIdentity,
@@ -298,9 +299,7 @@ test("a short Top 8 opens with a seeded bye and a departed winner gives a subseq
     roundId: quarterfinal,
   });
   expect(bye.players[0].isBye).toBe(true);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: bye.players[0].playerId,
-  });
+  await organizerDrop(organizer, bye.players[0].playerId);
   await playOutCurrentRound(t, tournamentId);
   const semifinal = await organizer.mutation(rounds.generateNextRound, {
     tournamentId,

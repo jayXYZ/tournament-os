@@ -39,6 +39,13 @@ increase text size and use VoiceOver or TalkBack.
       Check the action, event and round, then cancel and check focus returns.
       Repeat with voice control and a screen reader. Change the target from a
       second session and confirm that the old dialog closes without acting.
+- [ ] In Registrations, open **Drop player**. From a second test session,
+      start play, replace a held pairing or make the player ineligible.
+      Check each change closes the original dialog without submitting it.
+      Restore eligibility and verify the dialog stays closed. Reopen it
+      and check the player, cancellation or refund, and concession warning
+      before confirming. Repeat with a private ruling draft open and check
+      that the draft and fixed table request survive the pairing change.
 - [ ] Finish a hold and release outside the button. Once the next action
       is ready, activate it once with a screen reader. Check that the first
       activation opens its confirmation without executing the action.

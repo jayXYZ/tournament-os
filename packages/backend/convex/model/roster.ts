@@ -19,7 +19,10 @@ import {
 import { userError } from "./errors";
 import { requirePersonal } from "./personalInvitations";
 import { inviteCodeGrantsAccess } from "./invites";
-import { concedeUnfinishedMatchOnDrop } from "./matchResults";
+import {
+  concedeUnfinishedMatchOnDrop,
+  unfinishedMatchForDrop,
+} from "./matchResults";
 import {
   claimGuestEntryInTournament,
   createGuestParticipant,
@@ -44,6 +47,7 @@ import {
   registrationApproveEffect,
   registrationCancelEffect,
   registrationDropEffect,
+  organizerDropToken,
   registrationHasUsableName,
   registrationNameEffect,
   registrationOrganizerLabel,
@@ -97,6 +101,47 @@ export type RosterTransitionArgs = {
   actorRole: AuditActorRole;
 };
 
+// The roster and the unnamed-entry shortcut both require a fresh review.
+// A no-show has its own reviewed adjudication and already recorded result.
+export async function dropReviewedRegistration(
+  ctx: MutationCtx,
+  args: RosterTransitionArgs & {
+    actorRole: "organizer";
+    expectedDropToken: string;
+  },
+) {
+  const { tournament, registration } = args;
+  if (
+    tournament.lifecycle !== "registration" &&
+    tournament.lifecycle !== "in_progress"
+  ) {
+    throw userError("Tournament is no longer accepting roster changes");
+  }
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  if (!effect) {
+    throw userError("Registration cannot be dropped in its current state");
+  }
+  const concession =
+    effect === "drop"
+      ? await unfinishedMatchForDrop(ctx, tournament, registration)
+      : null;
+  const token = await organizerDropToken(
+    tournament,
+    registration,
+    concession?.match._id,
+  );
+  if (args.expectedDropToken !== token) {
+    throw userError(
+      "The entry or pairing changed. Review the player before dropping.",
+    );
+  }
+  if (effect === "cancel") {
+    await cancelEntry(ctx, args);
+  } else {
+    await applyDrop(ctx, args, concession);
+  }
+}
+
 // A player's exit from active play (see CONTEXT.md "Drop"): the seat is
 // kept, the record freezes and keeps feeding former opponents' tiebreakers,
 // and the player's own unfinished match in the open round is conceded. Who
@@ -113,7 +158,7 @@ export async function dropPlayer(
       | { actorRole: "organizer" }
     ),
 ) {
-  const { tournament, registration, actor, actorRole } = args;
+  const { tournament, registration, actorRole } = args;
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }
@@ -135,6 +180,19 @@ export async function dropPlayer(
   ) {
     throw userError("Registration cannot be dropped in its current state");
   }
+  const concession = await unfinishedMatchForDrop(
+    ctx,
+    tournament,
+    registration,
+  );
+  await applyDrop(ctx, args, concession);
+}
+
+async function applyDrop(
+  ctx: MutationCtx,
+  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  concession: Awaited<ReturnType<typeof unfinishedMatchForDrop>>,
+) {
   await setRegistrationState(ctx, registration._id, {
     entryStatus: "confirmed",
     participationStatus: "dropped",
@@ -155,12 +213,14 @@ export async function dropPlayer(
   });
   // A drop during the player's own unfinished match concedes it (see
   // CONTEXT.md "Concession"), recorded with the drop's actor.
-  await concedeUnfinishedMatchOnDrop(ctx, {
-    tournament,
-    registration,
-    actor,
-    actorRole,
-  });
+  if (concession) {
+    await concedeUnfinishedMatchOnDrop(ctx, {
+      concession,
+      registration,
+      actor,
+      actorRole,
+    });
+  }
 }
 
 // The way back from a drop. Reinstating undoes only the drop: a player who

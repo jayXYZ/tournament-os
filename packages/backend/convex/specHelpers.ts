@@ -406,6 +406,43 @@ export async function currentRound(
   });
 }
 
+// Read the organizer's actual roster projection before sending the command.
+export async function reviewOrganizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const tournamentId = await organizer.query(
+    async (ctx) => (await ctx.db.get(registrationId))!.tournamentId,
+  );
+  const readPage = (cursor: string | null) =>
+    organizer.query(api.tournaments.registrations.listRegistrationPage, {
+      tournamentId,
+      paginationOpts: { cursor, numItems: 100 },
+    });
+  let cursor: string | null = null;
+  do {
+    const page = await readPage(cursor);
+    const row = page.page.find(
+      (entry) => entry.registration._id === registrationId,
+    );
+    if (row?.dropToken)
+      return { registrationId, expectedDropToken: row.dropToken };
+    if (row || page.isDone) break;
+    cursor = page.continueCursor;
+  } while (cursor);
+  throw new Error("Organizer drop unavailable");
+}
+
+export async function organizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.dropRegistration,
+    await reviewOrganizerDrop(organizer, registrationId),
+  );
+}
+
 export async function reviewAndDrop(
   player: Pick<TestConvex<typeof schema>, "query" | "mutation">,
   tournamentId: Id<"tournaments">,

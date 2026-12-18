@@ -69,7 +69,8 @@ function AwaitingEntrantRow({
     api.tournaments.registrations.dropRegistration,
   )
   const [naming, setNaming] = useState(false)
-  const [removing, setRemoving] = useState(false)
+  const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
+  if (reviewedDrop && reviewedDrop !== entrant.dropToken) setReviewedDrop(null)
   const label = entrant.label ?? 'Unnamed entry'
   const registrationId: Id<'tournamentRegistrations'> = entrant.registrationId
 
@@ -91,7 +92,8 @@ function AwaitingEntrantRow({
           variant="ghost"
           size="sm"
           aria-label={`Remove ${label}`}
-          onClick={() => setRemoving(true)}
+          disabled={!entrant.dropToken}
+          onClick={() => setReviewedDrop(entrant.dropToken)}
         >
           <UserMinus />
         </Button>
@@ -102,20 +104,28 @@ function AwaitingEntrantRow({
         registrationId={registrationId}
         currentLabel={label}
       />
-      <ConfirmActionDialog
-        open={removing}
-        onOpenChange={setRemoving}
-        icon={<UserMinus />}
-        destructive
-        title={`Remove ${label}?`}
-        description="Their entry will be cancelled and their seat freed. They can be enrolled again later."
-        actionLabel="Remove entry"
-        failureMessage="Could not remove entry."
-        onConfirm={async () => {
-          await dropRegistration({ registrationId })
-          toast.success(`${label}'s entry has been removed.`)
-        }}
-      />
+      {reviewedDrop && reviewedDrop === entrant.dropToken ? (
+        <ConfirmActionDialog
+          key={reviewedDrop}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedDrop(null)
+          }}
+          icon={<UserMinus />}
+          destructive
+          title={`Remove ${label}?`}
+          description="Their entry will be cancelled and their seat freed. They can be enrolled again later."
+          actionLabel="Remove entry"
+          failureMessage="Could not remove entry."
+          onConfirm={async () => {
+            await dropRegistration({
+              registrationId,
+              expectedDropToken: reviewedDrop,
+            })
+            toast.success(`${label}'s entry has been removed.`)
+          }}
+        />
+      ) : null}
     </li>
   )
 }
