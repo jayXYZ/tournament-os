@@ -94,7 +94,7 @@ export const ui = StyleSheet.create({
   },
   error: { color: palette.destructive, fontSize: 16 },
   button: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
