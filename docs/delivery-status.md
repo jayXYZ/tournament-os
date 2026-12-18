@@ -3526,3 +3526,54 @@ Native checkout remains disabled by default. No deployment, external
 delivery, real provider, wallet or device was used. The
 [isolated sandbox and physical checks](pilot-device-checks.md#native-tournament-checkout)
 and release review remain open.
+
+## Native checkout after pilot dev integration, 2026-12-18
+
+On `feat/pilot-native-checkout-return`, merge `9bed774447f2c4e3084ade377bbd9cf873171ce0`
+combined the earlier preparation at `f1414b07` with pilot dev at `bbf78aaf`
+through #133. It retains the convention scheduling dependencies at
+`8d3293ae` and the charge reconciliation history. This local verification
+does not establish that every dependency has landed on dev.
+
+- The merged accessibility fixtures initially selected the pairing print
+  response on the standings screen. With the correct sheet, its light
+  focus outline measured 2.46:1. The same focus style as the other print
+  controls brought the outline to 6.07:1 in light and 8.36:1 in dark.
+  The isolated Chromium 151.0.7922.34 accessibility run passed 104 page
+  and 88 popup scans. Axe marked 140 closed references and 72 contrast
+  samples incomplete. The [popup and tab checks](design/web-popup-tab-audit.md)
+  exercised named controls and sampled rendered colors. The extra screens
+  have separate limits from the baseline and timer cases.
+- At `d11cb165b4c9bbe01746bf615d7a511efe7f1640`, 918 focused tests
+  passed with two workers (50 native, 419 core, 271 backend and 178 web).
+  A delayed Checkout response could previously launch the browser after
+  withdrawal. Synthetic fixtures now cover withdrawal, a replacement order,
+  a changed admission, payment and an event filling during retry. Other
+  checks covered a confirmed seat without a purchase, a Custom Tab closed
+  without backgrounding the app, the default web return URL and unchanged
+  badge payments.
+- At `dc2d1eefa227be4b300dd6a4678efe24f12b0a78`, the focused suites
+  passed 922 tests with two workers (53 native, 419 core, 272 backend
+  and 178 web). A new order observed while checking the account stopped
+  the app action before send. If the web order reached the server first,
+  the attempted app filing left the existing session and order untouched.
+  A live update from the app's own filing after send still opened Checkout
+  once. Mid-minute offer expiry removed payment actions from both screens
+  and prevented a delayed handoff. The web route tests used TanStack
+  search matching to check malformed and ordinary returns.
+- At the same revision, `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,627 tests.
+  This included 1,217 backend tests with the existing scale timeouts.
+- Expo SDK 56 exported iOS and Android offline at `dc2d1eef` with one
+  Metro worker and no dotenv file. SHA-256 prefixes for the iOS and
+  Android Hermes bundles were `1302726a8098` and `d16ab8ef3b79` with the build
+  switch unset, `9dd2cb49ff3e` and `aaf434f9faec` with `sandbox`.
+  An earlier export that reused the default Metro cache still compiled
+  the sandbox switch as false on iOS. The recorded runs used separate
+  temporary directories. In the Hermes bytecode, `nativeCheckoutEnabled`
+  returned false in both default bundles and true in both sandbox bundles.
+
+Both native switches remain off by default. The app tests used DOM fixtures
+and mocked browser events. No deployment, real provider, external delivery,
+wallet or physical device was used. The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
+remain open.

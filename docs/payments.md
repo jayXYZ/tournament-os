@@ -442,6 +442,12 @@ app returns with non-test keys. Configure the same HTTPS site for
 delivery before testing. Remove the server switch to stop new app attempts.
 An already issued session can still complete and needs its webhook.
 
+Use a fresh Metro cache for each build when changing the app switch.
+For local offline exports, set a different `TMPDIR` for each run. A cached
+transform can retain the previous switch value. Check the compiled Hermes
+function `nativeCheckoutEnabled` in each bundle and verify the payment
+buttons on both devices before using the sandbox.
+
 The app offers **Pay with Stripe** alongside web payment for direct entry,
 approved applications and active payment offers. A claimed seat needs no
 Checkout. File required answers with the first entry or application only.
