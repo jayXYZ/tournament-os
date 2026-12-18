@@ -138,14 +138,12 @@ const StandingsRow = memo(function StandingsRow({
   const record = formatRecord(row.matchWins, row.matchLosses, row.matchDraws)
   const points =
     row.matchPoints === 1 ? '1 match point' : `${row.matchPoints} match points`
-  const label = [
-    `Rank ${row.rank} ${name}${row.isMe ? ' (you)' : ''}`,
-    statusLabel,
-    `record ${record}`,
-    points,
-  ]
+  // Keep the visible row text contiguous in the name for voice commands.
+  // Explain the compact scores separately, including on non-tab-stop rows.
+  const detailsId = useId()
+  const details = [`record ${record}`, points]
   if (expanded) {
-    label.push(
+    details.push(
       `OMW, opponents’ match-win percentage ${formatPercent(row.opponentMatchWinPct)}`,
       `GW, game-win percentage ${formatPercent(row.gameWinPct)}`,
       `OGW, opponents’ game-win percentage ${formatPercent(row.opponentGameWinPct)}`,
@@ -167,15 +165,15 @@ const StandingsRow = memo(function StandingsRow({
           event.currentTarget.focus({ preventScroll: true })
           setExpanded((value) => !value)
         }}
-        aria-label={label.filter(Boolean).join(', ')}
         aria-expanded={expanded}
-        aria-describedby={hintId}
+        aria-describedby={hintId ? `${detailsId} ${hintId}` : detailsId}
         className={cn(
-          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring',
+          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)]',
           row.isMe ? 'border-primary bg-primary/5' : 'border-border',
         )}
       >
         <span className="flex items-center gap-3">
+          <span className="sr-only">Rank </span>
           <span className="w-9 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
             {row.rank}
           </span>
@@ -210,6 +208,9 @@ const StandingsRow = memo(function StandingsRow({
           </span>
         ) : null}
       </button>
+      <span hidden id={detailsId}>
+        {details.join(', ')}
+      </span>
     </li>
   )
 })

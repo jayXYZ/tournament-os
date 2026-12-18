@@ -211,9 +211,17 @@ test('preview, cancel and declined replacement preserve existing cards without s
   click('Paste list')
   paste('4 Island\nUnknown header\nSideboard\n1 Plains')
   expect(container.textContent).toContain('Line 2')
+  const input = container.querySelector('textarea')!
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(
+    document.getElementById(input.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toContain('Line 2')
   click('Replace draft')
   expect(container.querySelector('textarea')).not.toBeNull()
   paste('60 Mountain')
+  expect(input.getAttribute('aria-invalid')).toBe('false')
+  expect(input.hasAttribute('aria-describedby')).toBe(false)
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   click('Replace draft')
   expect(confirm).toHaveBeenCalledOnce()

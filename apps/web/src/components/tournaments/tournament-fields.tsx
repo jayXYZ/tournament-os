@@ -118,7 +118,7 @@ export function RoundConfigurationFields({
   return (
     <div className={cn('grid gap-4 md:grid-cols-[1fr_120px]', className)}>
       <Field data-disabled={disabled || undefined}>
-        <FieldLabel>Rounds</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-round-mode`}>Rounds</FieldLabel>
         <Select
           value={value.roundMode}
           onValueChange={(roundMode) =>
@@ -129,7 +129,7 @@ export function RoundConfigurationFields({
           }
           disabled={disabled}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger id={`${idPrefix}-round-mode`} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

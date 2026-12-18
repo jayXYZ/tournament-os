@@ -179,6 +179,24 @@ async function exercise(page, mobile, open) {
   await closed(report)
   await noKeyboardInput()
 
+  // Simulate navigation claiming focus after the portal leaves the DOM,
+  // before Radix calls the report dialog's close autofocus handler.
+  const destination = mobile
+    ? button('Match')
+    : page.getByRole('link', { name: 'Event page', exact: true })
+  const target = await destination.elementHandle()
+  await report.press('Enter')
+  await focused(more)
+  await dialog.evaluate((surface, control) => {
+    surface.addEventListener(
+      'focusScope.autoFocusOnUnmount',
+      () => control.focus(),
+      { capture: true, once: true },
+    )
+  }, target)
+  await press('Escape')
+  await closed(destination)
+
   await open('/tournaments/LOCAL')
   await page.getByRole('link', { name: 'Open my player view' }).first().click()
   await report.press('Enter')
