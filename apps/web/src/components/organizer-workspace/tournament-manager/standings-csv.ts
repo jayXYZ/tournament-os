@@ -11,10 +11,11 @@ const header =
 function text(value: string) {
   // Quoting alone doesn't prevent spreadsheet formula evaluation. Check
   // past spaces, tabs, line breaks, invisible marks and other controls.
-  // Normalize only for detection so the file keeps the original spelling.
+  // Decompose for detection only. Recomposition can hide a leading '='
+  // when it combines with a slash into '≠'.
   const formula =
     /^[\s\p{Cc}\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]*[=+@-]/u
-  const prefix = formula.test(value.normalize('NFKC')) ? "'" : ''
+  const prefix = formula.test(value.normalize('NFKD')) ? "'" : ''
   return `"${prefix}${value.replaceAll('"', '""')}"`
 }
 

@@ -87,7 +87,17 @@ test('spreadsheet text is neutralized after controls, filenames are bounded, rec
 })
 
 test('detects compatibility formulas behind invisible characters without rewriting names', () => {
-  const names = ['\ufe0f＝1', '\u2800＋1', '\u3164－1', '\u200b＠name']
+  const names = [
+    '\ufe0f＝1',
+    '\u2800＋1',
+    '\u3164－1',
+    '\u200b＠name',
+    '=\u03381',
+    '\u200b=\u03381',
+    '＝\u03381',
+    '\ufe66\u03381',
+    '\u207c\u03381',
+  ]
   const { csv, name } = standingsFile({
     ...file,
     event: 'São Paulo',

@@ -54,10 +54,16 @@ unapproved standings. Exports for rounds 1–3, the Swiss and bracket
 phase exports and the final followed print order. The Swiss snapshot
 remained unchanged after the final.
 
+At `5709b332`, including the integration branch through #133, 13 backend
+CSV tests, 25 focused web tests and all six browser downloads passed.
+These checks included Swiss export with an open quarterfinal selected,
+historical disqualifications in both release modes and independent
+placement checks for all eight bracket players.
+
 These checks used local fixtures only. No shared deployment, participant
 files, spreadsheet application or physical printout was tested. Repeat
 the full check and browser rehearsal after F26 lands on the integration
-branch, before review and handoff.
+branch, before merging F2.
 
 ## Guest Claim and private join checks, 2026-12-17
 

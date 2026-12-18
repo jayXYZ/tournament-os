@@ -26,8 +26,9 @@ players regardless of screen order, search or page.
 
 The [organizer query](../../../packages/backend/convex/model/standingsCsv.ts)
 checks membership through its [adapter](../../../packages/backend/convex/tournaments/rounds.ts)
-and rechecks the release and selected snapshot on download. Rewind
-invalidates a preview even after identical results are entered again.
+and rechecks the release and selected snapshot on download. A rewind
+invalidates all open export previews for the event, even after identical
+results are entered again.
 In review mode, held changes to scores and ranks stay out of the file.
 Only the latest completed round can be approved again. An older
 approved sheet keeps its released ranks even after a newer round records

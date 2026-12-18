@@ -430,6 +430,25 @@ test("a cut rewind revokes the phase token even after reapproval and identical s
   expect(await f.read(f.first, "phase", swiss.token)).toBeNull();
 });
 
+test("automatic phase and final sheets require the last round of their scope", async () => {
+  const f = await field(false, true);
+  await f.finish();
+  const quarter = await f.next();
+  await f.finish();
+  await f.next();
+  await f.finish();
+  const last = await f.next();
+  await f.finish();
+  await f.owner.mutation(lifecycle.completeTournament, f.args);
+  expect(await f.read(f.first, "phase")).not.toBeNull();
+  expect(await f.read(f.first, "final")).toBeNull();
+  expect(await f.read(quarter, "round")).not.toBeNull();
+  expect(await f.read(quarter, "phase")).toBeNull();
+  expect(await f.read(quarter, "final")).toBeNull();
+  expect(await f.read(last, "phase")).not.toBeNull();
+  expect(await f.read(last, "final")).not.toBeNull();
+});
+
 test.each(["completed", "cancelled"])(
   "automatic %s event allows staff and admins to export only released scopes",
   async (lifecycleState) => {

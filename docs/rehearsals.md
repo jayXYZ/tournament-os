@@ -70,7 +70,8 @@ Organization owners, admins and staff can export from the web workspace.
 A visiting scorekeeper needs an organizer to prepare the file.
 
 1. [Import synthetic entrants](entrant-import.md), complete Swiss and
-   release standings if review is enabled. In **Standings → Export CSV**,
+   release standings if review is enabled. Approve any round you need
+   to export before the next round completes. In **Standings → Export CSV**,
    check **Through round N** or choose the completed Swiss phase.
    Confirm the event, phase, tournament-wide round and player count.
 2. Choose **Download CSV**. Keep this copy for Swiss prizes. Compare
