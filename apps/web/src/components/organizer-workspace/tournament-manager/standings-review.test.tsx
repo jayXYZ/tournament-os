@@ -167,6 +167,40 @@ test('a loading preview disables release without announcing a change', async () 
   expect(document.querySelector('[role="alert"]')).toBeNull()
 })
 
+test('an open review explains why a skipped preview cannot be released', async () => {
+  await render('Alex')
+  await act(() => button('Review standings').click())
+  mocks.read.mockReturnValue(undefined)
+  const next = {
+    ...board.phases[0].rounds[0],
+    _id: 'next' as typeof roundId,
+    roundNumber: 3,
+  }
+  const advanced = {
+    ...board,
+    phases: [{ ...board.phases[0], rounds: [...board.phases[0].rounds, next] }],
+  }
+  await act(() =>
+    root.render(<StandingsReview roundId={roundId} board={advanced} />),
+  )
+  expect(mocks.read).toHaveBeenLastCalledWith(expect.anything(), 'skip')
+  expect(button('Release final standings').disabled).toBe(true)
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    'Select round 3',
+  )
+  const cancelled = {
+    ...advanced,
+    tournament: { ...board.tournament, lifecycle: 'cancelled' as const },
+  }
+  await act(() =>
+    root.render(<StandingsReview roundId={roundId} board={cancelled} />),
+  )
+  expect(button('Release final standings').disabled).toBe(true)
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    'Cancellation closed publication.',
+  )
+})
+
 test('a release by another organizer returns focus to the status on close', async () => {
   await render('Alex')
   await act(() => button('Review standings').click())

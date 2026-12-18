@@ -1786,6 +1786,14 @@ and 68 accessibility scans passed with the same manual checks. A separate
 The runner expected nine active players despite 15 byes and one match
 winner advancing.
 
+At `eca5f7d8`, after the bye-count fix in `9242c11a`, the 17- and
+128-player bracket rehearsals passed approval, rewind, recompletion and
+draw regeneration. All 15 byes and the match winner advanced at 17.
+These runs used synthetic Convex Test data and direct query refreshes
+without a live subscription. The two-worker workspace check passed 2,440
+tests. The 502 focused tests, nine keyboard cases, 24 focus cases and 68
+accessibility scans passed with the same manual checks as `5c5800b2`.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
