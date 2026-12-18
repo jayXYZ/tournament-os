@@ -91,6 +91,7 @@ export function JoinEventView({
   const action = deriveJoinAction({
     tournament,
     signedIn,
+    joinAccess: event.joinAccess,
     registration,
     order,
     badgeGate,
@@ -143,6 +144,7 @@ export function JoinEventView({
           tournamentId: tournament._id,
           inviteCode,
           ...(entering ? { answers } : {}),
+          ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
@@ -362,6 +364,16 @@ function ActionSection({
           <SignInButton label="Sign in to register" />
           <Text style={styles.muted}>{spots}</Text>
         </View>
+      );
+    case "inviteRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite required to register for this private event.
+        </Text>
+      );
+    case "claim":
+      return (
+        <Button label="Claim your seat" busy={busy} onPress={onRegister} />
       );
     case "register":
       return (

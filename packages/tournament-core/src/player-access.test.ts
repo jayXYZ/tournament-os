@@ -51,6 +51,7 @@ const event: PlayerTournamentEvent = {
   organizationName: null,
   convention: null,
   badgeGate: null,
+  joinAccess: { invited: false, canClaim: false },
 };
 
 const confirmed: PlayerRegistration = {

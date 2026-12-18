@@ -47,7 +47,7 @@ import {
 } from "../model/registrations";
 import { heldOrClaimedEntry } from "../model/roster";
 import { requireTournament } from "../model/tournaments";
-import { ensureCurrentUser, signInCurrentUser } from "../model/users";
+import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
 import { requireStripeSecretKey, requireWebAppOrigin } from "../stripe/config";
@@ -87,8 +87,7 @@ function entryBlocksCheckout(
 }
 
 // What the entry begin hands the action: a checkout to mint a session for,
-// or the registration an enrolled player already holds — handed to them by
-// the Claim in that very begin, with nothing to pay.
+// or a claimed seat with nothing to pay.
 type EntryCheckoutBegin =
   | ({ kind: "checkout"; tournamentPublicCode: string } & CheckoutBegin)
   | { kind: "registered"; registrationId: Id<"tournamentRegistrations"> };
@@ -102,34 +101,21 @@ export const beginEntryCheckout = internalMutation({
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
-    const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
+    const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     if (args.personalInvitation !== undefined)
       await requirePersonal(ctx, tournament, args.personalInvitation);
     if (!isPaidEvent(tournament)) {
       throw userError("This event has no entry fee");
     }
-    // The row this checkout acts on (model/roster.ts heldOrClaimedEntry):
-    // the account's, or — when it holds none — the entry a Guest carrying
-    // its email holds here, claimed now. As in registerSelf, the Claim is
-    // how an enrolled entry becomes the player's own, and filing a pending
-    // row beside it would seat the same person twice once paid and leave
-    // the guest unclaimable. A confirmed entry either Claim handed the
-    // player in this call — the sign-in's just above, or the targeted one —
-    // is their registration: an enrolled seat has nothing to pay for, so
-    // the begin answers with it and the hand-over commits. Refusing it as
-    // already registered would roll the hand-over back with the refusal,
-    // and the paid-event page offers nothing but this checkout, so the
-    // player would be told "already registered" by a page that still shows
-    // them unregistered — for good, when a collision in another event keeps
-    // the guest from the sign-in's Claim.
-    const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
+    // The confirmed seat may have been claimed here or by an earlier
+    // sign-in. Neither case needs a payment order or a gateway session.
+    const existing = await heldOrClaimedEntry(ctx, {
       tournament,
       user,
-      claimedBySignIn: claimedRegistrationIds,
       now: Date.now(),
     });
-    if (claimedHere && existing?.entryStatus === "confirmed") {
+    if (existing?.claimedGuestSeat && existing.entryStatus === "confirmed") {
       return { kind: "registered", registrationId: existing._id };
     }
     // Same admission gates as registerSelf: open lifecycle, and a private
@@ -555,10 +541,8 @@ async function mintAndAttachSession(
 }
 
 // What a paid entry's checkout comes to: the Stripe-hosted Checkout URL the
-// client redirects to, or — for a player an organizer enrolled, whose seat
-// the Claim handed them in this very call (beginEntryCheckout) — their
-// registration, already confirmed, with nothing to pay and no page to go
-// to. The client's live registration query shows the seat from here.
+// client redirects to, or confirmation of an already claimed seat.
+// The live registration query shows the seat. This response needs no ID.
 const entryCheckoutOutcome = v.union(
   v.object({ kind: v.literal("checkout"), url: v.string() }),
   v.object({ kind: v.literal("registered") }),

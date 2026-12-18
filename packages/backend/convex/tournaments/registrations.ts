@@ -74,7 +74,7 @@ import {
   waitlistEntry,
   type RosterTransitionArgs,
 } from "../model/roster";
-import { ensureCurrentUser, signInCurrentUser } from "../model/users";
+import { ensureCurrentUser } from "../model/users";
 import {
   requireOrganizerAccess,
   requireTournament,
@@ -217,11 +217,12 @@ export const registerSelf = mutation({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
+    claimOnly: v.optional(v.boolean()),
   },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
-    const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
+    const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     return await registerEntry(ctx, {
       answers: args.answers,
@@ -229,7 +230,7 @@ export const registerSelf = mutation({
       user,
       inviteCode: args.inviteCode,
       personalInvitation: args.personalInvitation,
-      claimedBySignIn: claimedRegistrationIds,
+      claimOnly: args.claimOnly,
     });
   },
 });
