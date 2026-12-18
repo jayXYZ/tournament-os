@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { checkNative, checkWeb, graph, measure } from "./budgets.mjs";
+
+function fixture(t) {
+  t.mock.method(console, "log", () => {});
+  const dir = mkdtempSync(join(tmpdir(), "pp-budget-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("static graphs deduplicate cycles, shared parents and styles, excluding dynamic imports", () => {
+  const manifest = {
+    entry: {
+      file: "entry.js",
+      imports: ["shared"],
+      assets: ["app.css", "font.woff2"],
+      dynamicImports: ["route"],
+    },
+    shared: { file: "shared.js", imports: ["entry"] },
+    layout: { file: "layout.js", imports: ["shared"], css: ["layout.css"] },
+    route: { file: "page.js", imports: ["shared"], css: ["layout.css"] },
+  };
+  const entry = graph(manifest, ["entry"]);
+  assert.deepEqual(
+    entry,
+    new Set(["entry.js", "shared.js", "app.css", "font.woff2"]),
+  );
+  assert.deepEqual(
+    graph(manifest, ["layout", "route"]).difference(entry),
+    new Set(["layout.js", "page.js", "layout.css"]),
+  );
+  delete manifest.shared;
+  assert.throws(
+    () => graph(manifest, ["entry"]),
+    /Missing Vite manifest entry shared/,
+  );
+});
+
+test("raw, per-file gzip and file counts pass at their limits and report every overage", (t) => {
+  const dir = fixture(t);
+  const files = new Set(["one.js", "two.js"]);
+  for (const file of files) writeFileSync(join(dir, file), "abc");
+  const compressed = 2 * gzipSync("abc").length;
+  const exact = measure(dir);
+  exact.check("entry", files, 6, compressed, 2);
+  exact.finish();
+  const over = measure(dir);
+  over.check("entry", files, 5, compressed - 1, 1);
+  assert.throws(
+    () => over.finish(),
+    /entry bytes 6 > 5 .*\nentry gzip .*\nentry files 2 > 1/,
+  );
+});
+
+test("a tree-shaken build with no lazy routes fails even when tiny", (t) => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, ".vite"));
+  for (const file of ["main.js", "app.css", "font.woff2"])
+    writeFileSync(join(dir, file), "x");
+  writeFileSync(
+    join(dir, ".vite/manifest.json"),
+    JSON.stringify({
+      "src/client.tsx": {
+        file: "main.js",
+        isEntry: true,
+        assets: ["app.css", "font.woff2"],
+      },
+    }),
+  );
+  assert.throws(() => checkWeb(dir), /Expected lazy chunk src\/routes\/index/);
+});
+
+test("both platform exports must exist, with separate Hermes and shared asset limits", (t) => {
+  const dir = fixture(t);
+  const fileMetadata = {};
+  const check = () => checkNative(dir, ["x"]);
+  writeFileSync(join(dir, "font"), "a");
+  for (const platform of ["ios", "android"]) {
+    const path = "_expo/static/js/" + platform;
+    mkdirSync(join(dir, path), { recursive: true });
+    const bundle = path + "/entry-test.hbc";
+    writeFileSync(join(dir, bundle), "x");
+    fileMetadata[platform] = { bundle, assets: [{ path: "font" }] };
+    writeFileSync(join(dir, "metadata.json"), JSON.stringify({ fileMetadata }));
+    if (platform === "ios") assert.throws(check, /Missing android Hermes/);
+  }
+  check();
+  assert.throws(
+    () => checkNative(dir, ["absent"]),
+    /Missing offline configuration/,
+  );
+  writeFileSync(join(dir, "font"), Buffer.alloc(3000000));
+  assert.throws(check, /ios assets bytes .*\nandroid assets bytes/);
+  rmSync(join(dir, fileMetadata.ios.bundle));
+  assert.throws(check, /ENOENT/);
+});
