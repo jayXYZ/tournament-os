@@ -62,6 +62,17 @@ export type PaymentReturnCopy = {
   notCompletedDescription: string
 }
 
+// The flag includes pending refunds. It describes the next cancellation,
+// not whether the player received money for the previous one.
+export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
+  return (
+    <p className="w-full text-sm text-muted-foreground">
+      If you pay and cancel again by the refund deadline, only the {cost} cost
+      is refundable.
+    </p>
+  )
+}
+
 // The server-computed consequence of cancelling right now (see
 // getMyEntryOrder), so page copy can never promise something the cancel
 // mutation won't do. Only the partial-refund line differs per entry kind

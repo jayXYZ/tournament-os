@@ -1149,6 +1149,9 @@ test.each([
     await cancelRegistrationAsPlayer(asPlayer, tournamentId);
     const [refund] = await refundsFor(t, orderId);
     await parkByHand(t, refund!._id);
+    const flag = () =>
+      asPlayer.query(api.payments.queries.getMyRefundFlag, { tournamentId });
+    expect(await flag()).toEqual({ repeatDropFeesKept: true });
 
     gatewayState.existingRefund = {
       stripeRefundId: "re_found",
@@ -1168,6 +1171,9 @@ test.each([
       attemptCount: MAX_REFUND_ATTEMPTS,
     });
     expect((await latestOrder(t, tournamentId)).status).toBe(orderStatus);
+    expect(await flag()).toEqual({
+      repeatDropFeesKept: stripeStatus !== "failed",
+    });
     expect(await refundAuditCounts(t, tournamentId)).toEqual(audits);
     // A settled row leaves the payout card; a processing one stays on it,
     // with its check, until Stripe's final report arrives.

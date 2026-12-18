@@ -355,9 +355,47 @@ test("a payment landing after badges sell out refunds instead of overselling", a
     conventionId,
   });
   expect(
+    await player.query(api.payments.queries.getMyBadgeRefundFlag, {
+      conventionId,
+    }),
+  ).toEqual({ repeatDropFeesKept: false });
+  expect(
     (await t.run(async (ctx) => ctx.db.get(conventionId)))
       ?.confirmedRegistrationCount,
   ).toBe(1);
+});
+
+test("the badge warning starts before the player refund settles and remains after settlement", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, ticketTypeId } = await seedPaidConvention(
+    t,
+    organizationId,
+  );
+  const order = await buyBadge(t, conventionId, ticketTypeId, 1, "badge");
+  const player = t.withIdentity(playerIdentity(1));
+  const flag = () =>
+    player.query(api.payments.queries.getMyBadgeRefundFlag, { conventionId });
+
+  expect(await flag()).toEqual({ repeatDropFeesKept: false });
+  await cancelBadgeAsPlayer(player, conventionId);
+  const refund = await t.run((ctx) =>
+    ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_orderId", (q) => q.eq("orderId", order._id))
+      .unique(),
+  );
+  expect(refund).toMatchObject({
+    reason: "player_cancel",
+    kind: "full",
+    status: "pending",
+  });
+  expect(gatewayState.refunds).toHaveLength(0);
+  expect(await flag()).toEqual({ repeatDropFeesKept: true });
+
+  await drainScheduler(t);
+  expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("refunded");
+  expect(await flag()).toEqual({ repeatDropFeesKept: true });
 });
 
 async function queueRepeatBadgeCancellation() {
