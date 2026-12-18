@@ -181,14 +181,15 @@ export async function recovery({
         "tournamentMatchPlayers",
         "matchResultRevisions",
         "roundStandings",
-      ].map(
-        (table) =>
-          pendingData(table, 8193).filter((row) =>
-            table === "roundStandings"
-              ? retiredRounds.has(row.tournamentRoundId)
-              : stale.has(row.tournamentMatchId ?? row._id),
-          ).length,
-      );
+      ].map((table) => {
+        const rows = pendingData(table, 8193);
+        assert(rows.length <= 8192, `${table} exceeds the cleanup probe bound`);
+        return rows.filter((row) =>
+          table === "roundStandings"
+            ? retiredRounds.has(row.tournamentRoundId)
+            : stale.has(row.tournamentMatchId ?? row._id),
+        ).length;
+      });
     }
     const before = counts();
     assert.deepEqual(before, [

@@ -3257,7 +3257,10 @@ pnpm exec node scripts/field-size/run.mjs 17 --bracket-drops --review-standings 
 pnpm exec node scripts/field-size/run.mjs 17 --manual-byes --review-standings --metrics --serial-registration
 ```
 
-**Limits.** Both probes used free, open registration and impersonated
+**Limits.** The full bracket runs with F26 used serial self-drops.
+The concurrent drop conflicts observed at `359290d3` remain unresolved
+and were not retested at full scale with F26. Both probes used free,
+open registration and impersonated
 loopback identities. Only the disposable scheduler delayed cleanup by
 30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
 deletes and 512 revision lookups. These are bounds from the code.

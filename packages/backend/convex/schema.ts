@@ -1398,6 +1398,8 @@ export default defineSchema({
       "roundNumber",
     ]),
 
+  // A rewound bye can outlive its round until scheduled cleanup. Read by
+  // ID through requireMatch (see liveMatch) or verify the round is live.
   tournamentMatches: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
