@@ -368,6 +368,28 @@ describe('Open in the app', () => {
     )
   }
 
+  test('a private invite handoff keeps Claim available on a full paid event', async () => {
+    setScenario({
+      paid: true,
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: true },
+      spotsLeft: 0,
+    })
+    state.registerSelf.mockResolvedValue('registration-1')
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(appLink()?.getAttribute('href')).toBe(
+      'paperpairings://join/ABCDEFGHJK',
+    )
+    await click('Claim your seat')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+      claimOnly: true,
+    })
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+  })
+
   test('a signed-out public join keeps web sign-in', async () => {
     setScenario({ viewer: 'signedOut' })
     state.resolveJoinCode.mockReturnValue({ publicCode })
@@ -379,7 +401,10 @@ describe('Open in the app', () => {
   })
 
   test('a live invite opens the same code and still registers on the web', async () => {
-    setScenario({})
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: false },
+    })
     state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
     show(inviteCode, inviteCode)
     expect(state.resolveJoinCode).toHaveBeenCalledWith({ code: inviteCode })
@@ -391,11 +416,28 @@ describe('Open in the app', () => {
       tournamentId,
       inviteCode,
     })
+  })
 
-    // The event may still be readable after a rotation or revocation.
+  test('rotation removes both the handoff and first admission for staff who can still view the page', () => {
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: false },
+    })
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(appLink()).not.toBeNull()
+    expect(button('Register for this event').disabled).toBe(false)
+
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: false, canClaim: false },
+    })
     state.resolveJoinCode.mockReturnValue(null)
     show(inviteCode, inviteCode)
     expect(appLink()).toBeNull()
+    expect(panel()).toEqual([
+      'note: Invite required to register for this private event.',
+    ])
   })
 
   test('an invite search parameter alone never triggers an app link', () => {

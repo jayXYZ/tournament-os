@@ -1186,6 +1186,141 @@ test("a visiting judge needs independent admission and Claim retries preserve th
   expect(gatewayState.refunds).toEqual([]);
 });
 
+test("private CSV seats survive Claim and email changes without duplicate admission or payment", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const { entrantImport, invites, lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const event = { tournamentId };
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
+  });
+  await owner.mutation(registrations.setCheckInEnabled, {
+    ...event,
+    enabled: true,
+  });
+  const file = { ...event, csv: "name,email\r\n," + identity.email };
+  const { token } = await owner.query(entrantImport.preview, file);
+  expect(await owner.mutation(entrantImport.confirm, { ...file, token })).toBe(
+    1,
+  );
+  const [guest] = await registrationRows(t, tournamentId);
+  const registrationId = guest._id;
+  expect(guest.csvEmailKey).toEqual(expect.any(String));
+  expect(guest.claimedGuestSeat).toBeUndefined();
+  await owner.mutation(registrations.setAttendance, {
+    ...event,
+    registrationId,
+    expectedRevision: 0,
+    decision: { kind: "checked_in" },
+  });
+  const beforeClaim = await reviewOrganizerDrop(owner, registrationId);
+
+  // A matching Guest alone cannot open a private page. A live invite can.
+  const inviteCode = await owner.mutation(invites.regenerateInviteLink, event);
+  const page = lifecycle.getPublicTournament;
+  expect(await player.query(page, { publicCode })).toBeNull();
+  expect(
+    (await player.query(page, { publicCode, inviteCode }))?.joinAccess,
+  ).toEqual({ invited: true, canClaim: true });
+  await player.mutation(api.users.upsertMe, {});
+  const reviewed = await reviewOrganizerDrop(owner, registrationId);
+  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  expect(claimed).toMatchObject({
+    csvEmailKey: guest.csvEmailKey,
+    claimedGuestSeat: true,
+    entryFeeExempt: true,
+    playerName: identity.name,
+    entryStatus: "confirmed",
+    attendance: { kind: "checked_in" },
+    attendanceRevision: 1,
+  });
+  expect(claimed?.participantId).not.toBe(guest.participantId);
+
+  // The same account keeps its seat after invite rotation and an address
+  // change. The digest must never authorize a new holder of the old email.
+  const live = await owner.mutation(invites.regenerateInviteLink, event);
+  const moved = t.withIdentity({ ...identity, email: "moved@example.test" });
+  await moved.mutation(api.users.upsertMe, {});
+  expect(
+    (await moved.query(page, { publicCode, inviteCode }))?.joinAccess,
+  ).toEqual({ invited: false, canClaim: false });
+  expect(await moved.mutation(registrations.registerSelf, event)).toBe(
+    registrationId,
+  );
+  expect(
+    await moved.mutation(registrations.registerSelf, {
+      ...event,
+      inviteCode,
+      claimOnly: true,
+    }),
+  ).toBe(registrationId);
+  expect(
+    await moved.action(api.payments.checkout.createEntryCheckout, event),
+  ).toEqual({ kind: "registered" });
+  const other = t.withIdentity({
+    ...playerIdentity(2),
+    email: identity.email,
+    emailVerified: true,
+  });
+  await other.mutation(api.users.upsertMe, {});
+  expect(await other.query(page, { publicCode })).toBeNull();
+  expect(
+    (await other.query(page, { publicCode, inviteCode: live }))?.joinAccess,
+  ).toEqual({ invited: true, canClaim: false });
+  await expect(
+    other.mutation(registrations.registerSelf, {
+      ...event,
+      inviteCode: live,
+      claimOnly: true,
+    }),
+  ).rejects.toThrow("no longer available to claim");
+
+  // An email-only file cannot be deduplicated by matching a name.
+  await expect(
+    owner.mutation(entrantImport.confirm, { ...file, token }),
+  ).rejects.toThrow("preview changed");
+  const replay = await owner.query(entrantImport.preview, file);
+  expect(replay.rows[0]).toMatchObject({
+    status: "duplicate",
+    detail: expect.stringContaining("Previously imported email"),
+  });
+  await expect(
+    owner.mutation(entrantImport.confirm, { ...file, token: replay.token }),
+  ).rejects.toThrow("at least one new entrant");
+  await expect(
+    owner.mutation(registrations.dropRegistration, beforeClaim),
+  ).rejects.toThrow("changed");
+  expect(await registrationRows(t, tournamentId)).toEqual([claimed]);
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(1);
+  await owner.mutation(registrations.dropRegistration, reviewed);
+  const [cancelled] = await registrationRows(t, tournamentId);
+  expect(cancelled).toMatchObject({
+    _id: registrationId,
+    entryStatus: "cancelled",
+    csvEmailKey: guest.csvEmailKey,
+    attendanceRevision: 2,
+  });
+  expect(cancelled.claimedGuestSeat).toBeUndefined();
+  expect(cancelled.attendance).toBeUndefined();
+  expect((await owner.query(entrantImport.preview, file)).rows[0].status).toBe(
+    "duplicate",
+  );
+  expect(
+    (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+  ).toBe(0);
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
+  expect(gatewayState.refunds).toEqual([]);
+});
+
 test.each([true, false])(
   "checkout returns the claimed seat without payment (separate sign-in %s)",
   async (priorSignIn) => {
