@@ -143,6 +143,76 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Combined local rehearsal
+
+Use the [runner](../scripts/pilot/run.mjs) from the repository root with
+installed workspace dependencies, Playwright Chromium, Python 3, Poppler
+`pdftotext` and an existing local Convex binary. Use two unused consecutive
+loopback ports. The web origin `127.0.0.1:49723` is fulfilled in memory
+by Playwright. No web server or environment file is needed. Keep separate
+from field-size probes and run one copy at a time.
+
+```sh
+git rev-parse HEAD
+export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
+FIELD_PORT=49721 RAYON_NUM_THREADS=2 GOMAXPROCS=2 pnpm exec node scripts/pilot/run.mjs
+```
+
+Use the exit status and both cleanup messages. The runner uses the
+[field-size isolation helper](../scripts/field-size/local.mjs) twice.
+It copies backend sources without crons, creates fresh instance keys and
+installs only the local test issuer and [fixture](../scripts/pilot/fixture.ts)
+in each temporary project. Leave provider credentials and delivery
+configuration unset. The web entry bundles the route tree and CSS with
+local Clerk and Start adapters. It does not run hosted login or SSR.
+The synthetic tokens expire after 30 minutes. Restart the run with
+fresh identities if a pause takes it past that limit.
+The app can revoke pending invitations only. To simulate losing active
+access, the temporary fixture deletes Staff B's membership in the event
+organization and leaves the sibling organization alone.
+
+1. Run the free 17-entry Standard exercise. The scorekeeper checks the
+   field, prior pairs and lowest eligible bye before every Swiss release,
+   including edits and replacements. A repeat fails this specific
+   zero-repeat fixture. Use the manual procedure above on other fields.
+   Assign one person to discard superseded sheets at the venue. The runner
+   compares extracted PDF rows in memory and retains no print files.
+   During the odd replacement draw it takes the spectator context
+   offline and closes its existing sync socket. Check the disconnected
+   state before and after publication, then require a new connection
+   and the correct bye on the same page.
+2. Run the two four-player A1/A6 events using the same
+   [browser steps](../apps/web/e2e/two-staff.ts) as the hosted spec.
+   Authenticated setup and the independent audit read use local clients.
+   Then play both [adjudication cases](../apps/web/e2e/adjudication.ts)
+   from published pairings in separate one-round four-guest events.
+   Compare the awards, correction, participation and DQ against the
+   visible journal, roster and placements.
+3. After teardown, regenerate the 17-entry field from scratch. Replay
+   the saved results and participation decisions, checking each draw
+   before publication. The [calculator](../scripts/pilot/ranks.py)
+   consumes only entry order, round records and DQ exclusion. It derives
+   the late loss for entry 17 and keeps nonqualifiers in Swiss order.
+   This checks competitive reconstruction. It cannot restore a database.
+
+Record the application SHA separately from the verification changes,
+the binary, browser and event codes, and the reviewed draws, corrections
+and limits. Each `scores` row gives table (0 for bye), lower and higher
+entry numbers, their game wins and drawn games. The first round-one ledger
+is superseded. See the [worked example](delivery-status.md#combined-local-rehearsal-2026-12-18).
+Keep credentials, raw logs and private history out of the record.
+
+To compare two successful runs, filter their local logs to the numbered
+draw reviews, score ledgers and final standings. This includes discarded
+draws and the replay. Event codes and browser timings vary between runs.
+For example, in Bash or zsh with `before` and `after` set to the log paths,
+check that both filters produce rows and inspect any differences.
+
+```sh
+rows='^(scores |review [0-9]|[0-9]+ [a-zA-Z]+.*#)'
+diff -u <(grep -E "$rows" "$before") <(grep -E "$rows" "$after")
+```
+
 ### Repeating the first pairing release
 
 Use a fresh free Standard event with eight confirmed synthetic players,
@@ -365,8 +435,8 @@ with earlier [facts](outbox.md) lack the new version counter.
 
 ### Swiss recovery under roster changes
 
-Use one recovery flag per run. These probes stop before the cut and skip
-browser checks. Run sizes and probes sequentially on the same loopback
+Use one recovery flag per run. Only the bracket probe continues into
+elimination. Run sizes and probes sequentially on the same loopback
 setup as above. Keep the eight-client waves and the four-second pauses
 for the large field.
 
@@ -408,10 +478,12 @@ done
   that first release even while two invalid snapshots remain. Cleanup
   must leave the earlier approval intact. When a probe recompletes a round,
   the old approval token must fail before a fresh release.
-- Swiss rewinds above 512 confirmed players remove the round and
-  matches immediately. Each scheduled mutation deletes up to 512 old
-  seats, 512 automatic revisions and 512 retired standings rows. The
-  latter apply to removed rounds with a retained snapshot (above
+- Above 512 confirmed players, both formats remove the round and
+  two-player matches immediately. A draw with more than 1,024 matches
+  also retires all its byes by removing their round. Each scheduled
+  mutation deletes up to 512 seats, 512 automatic revisions, 512 bye
+  matches and 512 retired standings rows by immutable ID. The standings
+  rows belong to removed rounds with a retained snapshot (above
   1,024 players). `--delay-cleanup` changes
   only the disposable schedule from zero to 30 seconds. It checks that
   retired rows still exist after regeneration or the
@@ -423,6 +495,41 @@ done
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
+
+### Bracket concessions and manual Swiss byes
+
+Use the same loopback setup. These checks focus on transaction limits.
+Register serially to reduce contention, then score and drop in waves of
+eight. The controls run at 17. Omit `--review-standings` to check automatic
+standings publication.
+
+```sh
+for probe in --bracket-drops --manual-byes; do
+  pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics --review-standings
+  pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --review-standings --serial-registration --paced --delay-cleanup
+done
+```
+
+- `--bracket-drops` sends the full field into elimination after two Swiss
+  rounds without a cut. One self-drop per contested table finishes the
+  opener. All results are automatic, so both the held second bracket
+  round and the reopened opener can be rewound. In review mode, approve
+  rounds one and three and hold round two. Both rewinds must show the
+  first approval. Check that drops survive, a rename reaches that approval,
+  the old round-two preview fails after recompletion and the new bracket
+  seats only continuing players. Add `--serial-drops` to the full-field
+  command for a separate control with one self-drop at a time. Record
+  any concurrent failures separately.
+- `--manual-byes` follows `--late` with one change. Before admitting the
+  guest, break each two-player table in held round three and assign
+  both players byes. Run those edits serially because they update the same
+  pairing revision. The automatic bye selection rule does not constrain
+  manual awards to unpaired, eligible players. The guest misses the round
+  and cannot receive a bye. Verify that the old match ID is unusable,
+  the guest enters the redraw and only fresh approval changes the
+  previously approved standings.
+- For both probes, check the new draw before cleanup, then confirm the
+  retired rows drain to zero without changing the replacement.
 
 ### Standings names and match-player reads
 

@@ -27,6 +27,7 @@ export default function HomeStack() {
         options={{
           headerShown: true,
           title: "Tournament",
+          headerBackButtonDisplayMode: "minimal",
           contentStyle: { paddingBottom: tabClearance },
           headerStyle: { backgroundColor: palette.background },
           headerTintColor: palette.foreground,

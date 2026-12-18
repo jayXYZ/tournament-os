@@ -236,8 +236,11 @@ function TournamentContent({
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
+  // Remeasure native labels after a live type change. Let wider labels
+  // claim more room before wrapping, keeping the active panel mounted.
   const tabBar = (
     <View
+      key={fontScale}
       accessibilityRole="tablist"
       style={{
         flexDirection: "row",
@@ -261,7 +264,7 @@ function TournamentContent({
             {
               paddingHorizontal: 3,
               flexGrow: 1,
-              flexBasis: width / fontScale < 375 ? "45%" : 0,
+              flexBasis: width / fontScale < 375 ? "45%" : "auto",
             },
             tab === name && ui.selected,
           ]}
