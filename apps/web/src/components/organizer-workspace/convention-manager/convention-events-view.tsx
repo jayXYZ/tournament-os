@@ -197,7 +197,7 @@ function ChildEventRow({
               </Button>
             }
             icon={<Unlink />}
-            title={`Detach ${tournament.name} {tournament.venue && <span className="block text-xs font-normal">{formatVenue(tournament.venue)}</span>}?`}
+            title={`Detach ${tournament.name}?`}
             description="The tournament becomes a standalone event again. Nothing about its registrations or schedule changes."
             actionLabel="Detach"
             failureMessage="Could not detach the tournament."

@@ -353,3 +353,52 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
     startDate: Date.UTC(2027, 0, 2, 3),
   })
 })
+
+test('a same-zone venue draft saves the start shown after another organizer moves the event across zones', async () => {
+  const venue = {
+    name: 'East Hall',
+    street: '4 Elm',
+    city: 'Rye',
+    region: 'NY',
+    postalCode: '',
+    country: 'US',
+  }
+  paginate.mockReturnValue({
+    results: [{ _id: 'east', timeZone: 'America/New_York', address: venue }],
+  })
+  const render = (timeZone: string, hour: number) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={{
+            ...tournament,
+            timeZone,
+            startDate: Date.UTC(2027, 0, 2, hour),
+          }}
+        />,
+      ),
+    )
+  render('America/New_York', 15)
+  const select = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    select.value = 'east'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  render('America/Los_Angeles', 18)
+  expect(
+    container.querySelector<HTMLInputElement>('#settings-start')!.value,
+  ).toBe('2027-01-02T10:00')
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.value,
+  ).toBe('America/New_York')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'east',
+    timeZone: 'America/New_York',
+    startDate: Date.UTC(2027, 0, 2, 15),
+  })
+})

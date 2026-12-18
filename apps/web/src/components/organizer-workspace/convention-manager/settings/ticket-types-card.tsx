@@ -13,7 +13,7 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
-  formatConventionDateRange,
+  formatAdmissionWindow,
   formatSaleWindow,
 } from '@/components/conventions/convention-display'
 import {
@@ -140,9 +140,9 @@ export function TicketTypesCard({
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Admission ·{' '}
-                  {formatConventionDateRange(
-                    ticketType.admissionStartDate ?? convention.startDate,
-                    ticketType.admissionEndDate ?? convention.endDate,
+                  {formatAdmissionWindow(
+                    ticketType.admissionStartDate,
+                    ticketType.admissionEndDate,
                     convention.timeZone,
                   )}
                 </p>

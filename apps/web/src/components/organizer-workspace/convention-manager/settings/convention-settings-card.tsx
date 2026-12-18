@@ -113,9 +113,11 @@ export function ConventionSettingsCard({
             </div>
             {place.timeZone !== convention.timeZone && (
               <p role="status">
-                Start and end stay at the times shown in the new zone. Ticket
-                windows, refunds and existing events keep their original
-                instants.
+                Start and end stay at the times shown in the new zone. Existing
+                events and explicit deadlines keep their instants. The default
+                refund cutoff follows the new start. Sales without a set end
+                follow the admission cutoff or, if unset, the new convention
+                end.
               </p>
             )}
             <div className="grid gap-4 md:grid-cols-3">

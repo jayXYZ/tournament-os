@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ConventionSettingsCard } from './convention-settings-card'
 import { RefundPolicyCard } from './refund-policy-card'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { formatSaleWindow } from '@/components/conventions/convention-display'
+import {
+  formatAdmissionWindow,
+  formatSaleWindow,
+} from '@/components/conventions/convention-display'
 
 const { mutate, error } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -123,4 +126,18 @@ test('ticket windows and refund edits use the convention zone', async () => {
     conventionId: 'con',
     refundDeadline: Date.parse('2027-03-12T14:00Z'),
   })
+})
+
+test('admission labels only restrict the bounds explicitly set on the ticket', () => {
+  const { startDate, endDate, timeZone } = convention
+  expect(formatAdmissionWindow(null, null, timeZone)).toBe('All event dates')
+  expect(formatAdmissionWindow(startDate, undefined, timeZone)).toMatch(
+    /^From .*10:30 AM EST \(America\/New_York\)$/,
+  )
+  expect(formatAdmissionWindow(undefined, endDate, timeZone)).toMatch(
+    /^Through .*10:30 AM EDT \(America\/New_York\)$/,
+  )
+  expect(formatAdmissionWindow(startDate, endDate, timeZone)).toMatch(
+    /EST.*EDT/,
+  )
 })

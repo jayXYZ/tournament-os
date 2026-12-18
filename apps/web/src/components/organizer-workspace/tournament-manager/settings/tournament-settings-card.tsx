@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { venueInput, venueTimestamp } from '@/lib/venue-time'
+import { editedTimestamp, venueInput, venueTimestamp } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -121,13 +121,17 @@ function SettingsForm({
       await updateTournamentSetup({
         tournamentId: tournament._id,
         name: draft.name,
-        ...(draft.venue !== undefined && {
+        // A live change can move the saved zone even when the draft venue
+        // originally shared it. Resolve the start the organizer actually sees.
+        ...(draft.timeZone !== undefined && {
           venue: draft.venue,
           timeZone: basics.timeZone,
-        }),
-        ...(draft.startDateTime !== undefined && {
-          startDate: venueTimestamp(draft.startDateTime, basics.timeZone),
-          timeZone: basics.timeZone,
+          startDate: editedTimestamp(
+            basics.startDateTime,
+            basics.timeZone,
+            tournament.startDate,
+            tournament.timeZone,
+          ),
         }),
         playerCapacity:
           draft.playerCapacity === undefined

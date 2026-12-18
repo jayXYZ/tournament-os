@@ -21,6 +21,7 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { Notifications } from '@/components/settings/notifications'
 import {
+  formatAdmissionWindow,
   formatConventionDateRange,
   formatSaleWindow,
 } from '@/components/conventions/convention-display'
@@ -498,19 +499,14 @@ function TicketTypeRow({
             {ticketType.description}
           </p>
         ) : null}
-        {ticketType.admissionStartDate !== null ||
-        ticketType.admissionEndDate !== null ? (
-          <p className="text-sm text-muted-foreground">
-            Admits{' '}
-            {formatConventionDateRange(
-              // An unset bound is open-ended, matching the server gate: it
-              // admits from the convention's start / through its end.
-              ticketType.admissionStartDate ?? convention.startDate,
-              ticketType.admissionEndDate ?? convention.endDate,
-              convention.timeZone,
-            )}
-          </p>
-        ) : null}
+        <p className="text-sm text-muted-foreground">
+          Admission ·{' '}
+          {formatAdmissionWindow(
+            ticketType.admissionStartDate,
+            ticketType.admissionEndDate,
+            convention.timeZone,
+          )}
+        </p>
         <p className="text-sm text-muted-foreground">
           Sales ·{' '}
           {formatSaleWindow(

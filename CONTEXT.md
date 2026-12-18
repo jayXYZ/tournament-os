@@ -323,8 +323,10 @@ event can see the address assigned to it.
 
 Enter schedule times and deadlines in the event zone. A new wall time must
 identify exactly one instant. The editor rejects skipped and repeated times.
-Changing zones keeps the displayed start and end wall times. Existing ticket
-windows and deadlines retain their instants unless edited. Schedule date
+Changing zones keeps the displayed start and end wall times. Explicit ticket
+windows and deadlines retain their instants unless edited. The default
+convention refund cutoff follows its start. Sales without a set end close
+at the admission cutoff or, if unset, the convention end. Schedule date
 filters use the viewer's day, including when the venue is across midnight.
 City matches the full city name ignoring case and differences in spacing.
 
@@ -549,7 +551,8 @@ A convention's badge offering, with its own price, optional capacity, sale
 and admission windows, and included Child Events. An included child event
 admits the badge holder without an entry fee. Sale windows determine when
 the type can be purchased; admission windows determine which dates it covers.
-Types share the convention's visibility and overall attendee capacity.
+Each missing admission bound is open-ended, even for child events outside
+the convention dates. Types share the convention's visibility and overall attendee capacity.
 
 **Child Event**:
 A tournament held at a convention (`tournaments.conventionId`). It remains a
