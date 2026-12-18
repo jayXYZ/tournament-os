@@ -235,6 +235,95 @@ call, provider delivery or restore. Continue manual Swiss pairing review
 until the separate rematch gate passes. Keep conduct data synthetic pending
 the access and retention decision.
 
+## First pairing release on loopback, 2026-12-18
+
+**All eight swaps and four controls updated the open Player View in
+18.8–25.4 ms against a 4.5-second deadline.** Web and backend sources
+were `dev/pilot-readiness` at
+`f2105e5f8a10f8443ccc1664eca0de48656946f5` (through #125). This independent
+check did not reproduce a stale assignment. The [earlier GY4RMC timeout](#related-checks-and-limits)
+at `768d0194` remains unexplained and unverified.
+
+Each event started with the observed player at table 2. The page's only
+current-match answers were `pairings_pending` and then `match`. Neither the
+held query nor the visible page disclosed a table or opponent, including
+after Admin's swap. Both matches kept their players. On Owner's release
+the live match and registration IDs matched the staff draw. The visible
+table and opponent agreed with both sources without a reload.
+
+The first six rows used fresh events in one database. After the edit or
+control, the test harness received the staff draw separately from the
+player queries. For the last six we restarted with empty storage and
+withheld the staff draw from the browser until publication. Before and
+after the edit or control we also verified that player history was empty,
+the public query for the held round returned `round: null` and `matches: []`,
+and the staff board refused the player. Opponents are synthetic. Each
+suffix follows `Player` in both the query and the visible card.
+
+| Event    | Viewport | Held edit    | Table | Opponent | Ack (ms) | Live (ms) | Card (ms) |
+| -------- | -------- | ------------ | ----: | -------- | -------: | --------: | --------: |
+| `PHZV92` | 1280×800 | Swap 2 and 1 |     1 | 1H       |     12.2 |      20.3 |      24.3 |
+| `5Y48XW` | 1280×800 | Swap 2 and 1 |     1 | 2F       |     10.6 |      19.5 |      22.3 |
+| `GA8Q03` | 1280×800 | None         |     2 | 3F       |     10.5 |      18.5 |      21.5 |
+| `FQZMP4` | 390×844  | Swap 2 and 1 |     1 | 4C       |     10.4 |      16.7 |      18.8 |
+| `T067PM` | 390×844  | Swap 2 and 1 |     1 | 5F       |     15.0 |      22.8 |      25.4 |
+| `TMV716` | 390×844  | None         |     2 | 6E       |     12.4 |      19.8 |      22.2 |
+| `6PW3YS` | 1280×800 | Swap 2 and 1 |     1 | 1E       |     11.2 |      19.2 |      22.5 |
+| `S4DMJ4` | 1280×800 | Swap 2 and 1 |     1 | 2D       |     10.5 |      19.2 |      21.9 |
+| `CF8RE5` | 1280×800 | None         |     2 | 3A       |     10.6 |      18.4 |      21.2 |
+| `86KKA0` | 390×844  | Swap 2 and 1 |     1 | 4A       |     11.2 |      17.2 |      19.3 |
+| `2A471X` | 390×844  | Swap 2 and 1 |     1 | 5G       |     10.1 |      17.2 |      19.2 |
+| `FD6HM0` | 390×844  | None         |     2 | 6B       |     11.1 |      18.0 |      20.2 |
+
+**A text check can miss a correct card.** Once each card appeared we
+looked for an element in **Current match** whose trimmed `textContent`
+equalled the table label alone. All 12 checks missed. We repeated that
+search for a full 4.5 seconds on two open cards only. Neither `6PW3YS`
+(`Table 1`) nor `TMV716` (`Table 2`) matched. In `6PW3YS` the visible
+title had two lines,
+`Table 1` and `vs Player1E`. The [card](../apps/web/src/components/player-controller/current-match-card.tsx)
+nests the opponent in a span, so the title's `textContent` was
+`Table 1vs Player1E`. The delivery record merged in #124 lacks the original
+locator and live response. This possible false negative cannot establish
+what happened in `GY4RMC`.
+
+Between `768d0194` and `f2105e5f` the current-match query, player view
+model, presenter and title markup were unchanged. The card gained dialog
+focus handling. The staff draw used for comparison did change.
+`rounds.listRoundPairings` now reads the round's match-player rows in
+one indexed range by `tournamentRoundId` and groups them by match.
+The earlier version read players separately for each match. This run
+used a different browser and fresh draws. It did not isolate the effect
+of the new index, retest the earlier build or exercise staff browser controls.
+
+To [repeat the release](rehearsals.md#repeating-the-first-pairing-release),
+use a new organization, accounts and event for each row (capacity 16).
+Both runs used macOS 27.2.1 arm64, Node 26.13.1, pnpm 11.9.0, Convex JS
+1.42.0 and local backend `precompiled-2026-12-17-eff3605` on
+`127.0.0.1:48360` (site 48361). Each used a disposable backend copy with
+fresh instance keys, inline RS256 test keys, audience `convex`, no crons,
+disabled beacon and closed outbound proxy. Separate authenticated HTTP
+clients ran staff operations. No shared deployment, hosted auth, payment
+or external delivery was used.
+
+A temporary Vite 8.0.16 entry at `http://localhost:48362` mounted
+`getRouter()`, both stylesheets and the real Convex client with local
+Start and Clerk adapters. T3's incognito Chromium preview (Chrome 152
+user agent, America/New_York) ran the player route. All times use browser
+`performance.now()` from the publish request to a local Node relay.
+Ack includes the round trip to the relay, which awaited the Owner
+client's mutation. Live is the page's `watchQuery` update (`observation: 1`,
+reading `localQueryResult()` before forwarding the callback). Card is the
+first `MutationObserver` callback with the title and subtitle visible.
+We compared `[data-slot="card-title"]` via `innerText`. The temporary
+entry, adapters and timing harness stayed out of git. We did not
+measure paint or exercise production SSR.
+Hosted latency, mobile devices and the full pilot rehearsal remain open.
+
+At `ed608f98` (documentation only over `f2105e5f`),
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,383 tests. Focused runs
+on the tested sources passed 75 backend, 30 core and 36 web tests.
+
 ## Milestone 2 on the merged pilot branch, 2026-12-18
 
 **The [Milestone 2 web run](rehearsals.md#milestone-2-rehearsal) passed
@@ -393,6 +482,8 @@ percentages.
   table and opponent. A round 2 swap updated the open screen on release.
   Repeat the first release without reloading and compare the live match
   response with the rendered assignment if it stalls.
+  The [2026-12-18 follow-up on #125](#first-pairing-release-on-loopback-2026-12-18)
+  compared both on fresh events and did not reproduce the timeout.
   A remote list correction replaced the board, dismissed the extension
   draft and invalidated the stale grant request.
   Only the two opponents received the fresh seven minutes. Player queries
