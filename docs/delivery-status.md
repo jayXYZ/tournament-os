@@ -19,6 +19,27 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 with native layout and combined rehearsal changes, 2026-12-18
+
+**Local branch only.** From reviewed F23 head `16c3cd44`, merge
+`36be8535` added #138 at `b46b8a045d403080c64a9b7d67f915c1b2bc9b06`.
+Merge `d7f17c52d0fea4b26fb964def99a649b2de8fa2f` added #136 at
+`34a3bc50d75e50021d0afd9ab213ed7bf150081e`. Both include #137.
+The earlier delivery records matched byte-for-byte. Reapplying the
+reviewed F23 diff (`8fe51f7a` to `16c3cd44`) to the combined dependency
+tree `73ecdb1f` in a temporary index produced the exact tested tree
+`5b79a38c841c216e6e7b0fb806b57f83b585409b`.
+
+At `d7f17c52`, focused runs passed 58 native, 199 web and 154 backend
+tests with two Vitest workers. Coverage included native join, player views
+and score entry, qualifier access and retention, mocked checkout retries,
+entrant import, held standings and released CSV privacy.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,502 tests (174 shared, 1,186 backend, 505 core,
+110 native and 527 web).
+These checks used synthetic local fixtures. No device, browser, combined
+live rehearsal, shared deployment or external provider was used.
+
 ## F23 with F26 review and F2 standings CSV, 2026-12-18
 
 **Local branch only.** Starting at `3ee5105a` on
