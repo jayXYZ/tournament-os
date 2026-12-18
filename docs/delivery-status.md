@@ -1719,6 +1719,37 @@ Shared deployments, JWT verification, subscriber load, physical devices,
 assistive technology and the subsequent voice-control changes remain
 outside this verification.
 
+## F26 consecutive Swiss rewinds, 2026-12-18
+
+On `feat/pilot-standings-review`, `674d93e47b3bb9d8cc7c4aab6a795d6ce2640f92`
+combined pilot `1d53ee91` and recovery `4ea82cec`. With
+`VITEST_MAX_WORKERS=2`, 522 focused tests and all 2,434 workspace
+tests in `pnpm check` passed.
+
+- The 1,025-player field spec ran with automatic publication and with
+  staff approval. In review mode, staff released three rounds. Rewinding
+  held round four restored the round-two approval. Removing round three
+  restored round one. The public and entrant tables matched the earlier
+  approvals, and the profile projection used the same round and record.
+  A rename reached round one while the removed round's rows and the
+  reopened round's invalid snapshot still existed. A subsequent drop
+  changed the live status but left the approval intact. Scheduled cleanup
+  removed the retired row and preserved the earlier release.
+- A temporary in-memory adapter ran the [four recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+  at 17 players in both modes. The first late-entry attempt used a stale
+  fixture roster after rewind. Refreshing the adapter's roster after
+  rewind let all eight cases pass.
+- At 2,048, the in-memory `--automatic-third --review-standings` run
+  scored two rounds, recorded 1,024 concessions in round three and
+  approved each table. Both rewinds restored the expected ranks. A
+  rename reached the approved first round without publishing the later
+  drops. All 2,048 retired round-three rows were present before scheduled
+  cleanup and none remained afterward. The entrant table stayed identical.
+
+These checks used synthetic identities, Convex Test and controlled timers.
+The adapter refreshed queries directly. No deployment, network subscription,
+live transaction budget or wall-clock cleanup timing was tested.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
