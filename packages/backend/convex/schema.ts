@@ -451,9 +451,25 @@ export default defineSchema({
     stripePaymentIntentId: v.optional(v.string()),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
+    // Reporting only. Settlement always uses the original amountBreakdown.
+    chargeFee: v.optional(
+      v.object({
+        chargeId: v.string(),
+        paymentIntentId: v.string(),
+        balanceTransactionId: v.string(),
+        totalCents: v.number(),
+        estimatedCents: v.number(),
+        actualCents: v.number(),
+        checkedAt: v.number(),
+      }),
+    ),
     paidAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_paidAt", ["organizationId", "paidAt"])
+    .index("by_chargeFee_balanceTransactionId", [
+      "chargeFee.balanceTransactionId",
+    ])
     .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
