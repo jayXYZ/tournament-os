@@ -15,9 +15,11 @@ exceptions, and submitted lists needing review.
 
 While submissions are open, choose **Use a previous decklist** in the
 destination event. Pick another tournament and confirm the copy. Web asks
-before replacing a draft. Finish or cancel a paste first. On native, choose
-a source before editing. To start over, review the saved version and confirm
-that you want to discard the draft.
+before replacing a draft. Finish or cancel a paste first. **Discard copied
+draft** reloads the list on file or an empty editor. It cannot recover
+unsaved edits you chose to replace. On native, choose a source before
+editing. To start over, review the saved version and confirm that you want
+to discard the draft.
 
 The picker includes the signed-in player's confirmed entries with a list
 on file, even after the source event ends or if sharing is private. It uses

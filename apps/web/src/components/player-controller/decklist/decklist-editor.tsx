@@ -426,8 +426,14 @@ export function DecklistEditor({
             setRefused(null)
             setBoard('maindeck')
             setFlash(null)
+            toast.success('Decklist copied to your draft.')
           }}
         />
+      ) : null}
+      {baseline === null && !stale && !submitting && paste === null ? (
+        <Button type="button" variant="outline" onClick={loadLatest}>
+          Discard copied draft
+        </Button>
       ) : null}
       {!staff && (submissionOpen || paste !== null) ? (
         paste === null ? (
@@ -577,28 +583,38 @@ type PickerProps = {
 
 function PreviousDecklists(props: PickerProps) {
   const [open, setOpen] = useState(false)
-  return open ? (
-    <CatchBoundary
-      getResetKey={() => props.destinationId}
-      errorComponent={() => (
-        <div role="alert" className="grid gap-2 text-sm">
-          Could not load previous decklists. Your draft is still here.
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setOpen(false)}
-          >
-            Close
-          </Button>
-        </div>
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        Use a previous decklist
+      </Button>
+      {open && (
+        <CatchBoundary
+          getResetKey={() => props.destinationId}
+          errorComponent={() => (
+            <div role="alert" className="grid gap-2 text-sm">
+              Could not load previous decklists. Your draft is still here.
+              <Button type="button" variant="outline" onClick={close}>
+                Close
+              </Button>
+            </div>
+          )}
+        >
+          <DecklistPicker {...props} close={close} />
+        </CatchBoundary>
       )}
-    >
-      <DecklistPicker {...props} close={() => setOpen(false)} />
-    </CatchBoundary>
-  ) : (
-    <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-      Use a previous decklist
-    </Button>
+    </>
   )
 }
 

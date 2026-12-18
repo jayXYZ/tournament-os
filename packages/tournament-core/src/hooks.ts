@@ -238,7 +238,7 @@ export function usePreviousDecklists(
     label: [
       row.deckName,
       row.tournamentName,
-      row.format,
+      row.format.charAt(0).toUpperCase() + row.format.slice(1),
       new Date(row.startDate).toLocaleString(undefined, {
         timeZone: row.timeZone,
         year: "numeric",
@@ -262,6 +262,8 @@ export function usePreviousDecklists(
       choice.label += " · #" + choice.id.slice(0, 8);
   }
   const selected = choices.find((choice) => choice.id === sourceId);
+  // A withdrawn entry must be chosen again if it is later reinstated.
+  if (sourceId && !selected) select(null);
   return {
     choices,
     status,

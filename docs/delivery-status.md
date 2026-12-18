@@ -1314,6 +1314,10 @@ loaded the functions with a dummy issuer.
   again after #110 merged. The integrated reader and test file matched
   the second scratch run byte for byte.
 
+At `b3627b19`, the same full check passed 2,268 tests and the focused
+suites passed 191. The additional web and native cases checked labels
+for simultaneous events and what stays on file until resubmission.
+
 These checks used synthetic data and simulated client subscriptions.
 No authenticated browser, native device, shared deployment or external
 delivery was exercised.

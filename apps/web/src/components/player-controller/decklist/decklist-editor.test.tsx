@@ -273,10 +273,12 @@ test('choosing a corrected deck requires an explicit replacement, then rechecks 
     now: Date.now(),
   })
   click('Cancel')
+  expect(document.activeElement?.textContent).toBe('Use a previous decklist')
   expect(container.textContent).toContain('61')
   expect(container.textContent).not.toContain('Forest')
   choose()
   click('Replace draft')
+  expect(document.activeElement?.textContent).toBe('Use a previous decklist')
   expect(mutate).not.toHaveBeenCalled()
   expect(container.querySelector('select')?.value).toBe(companion)
   expect(container.textContent).toContain('mana value 3')
@@ -379,6 +381,53 @@ test('reuse is unavailable during paste, after cutoff and while resolving a stal
   render(1, 'Island', true)
   expect(container.textContent).not.toContain('Use a previous decklist')
   expect(container.textContent).toContain('Forest')
+})
+
+test('look past empty pages, forget a withdrawn selection and discard a copy without submitting', () => {
+  const loadMore = vi.fn()
+  pages.mockReturnValue({ results: [], status: 'CanLoadMore', loadMore })
+  previous.mockReturnValue({
+    maindeck: [{ name: 'Forest', quantity: 60 }],
+    sideboard: [],
+  })
+  render(1, 'Island', true)
+  click('Use a previous decklist')
+  expect(loadMore).toHaveBeenCalledWith(25)
+  expect(container.textContent).not.toContain('No previous submissions.')
+  const result = {
+    results: [
+      {
+        registrationId: 'earlier',
+        tournamentName: 'Earlier cup',
+        format: 'modern',
+        startDate: 1,
+        timeZone: 'UTC',
+      },
+    ],
+    status: 'Exhausted',
+  }
+  function choose() {
+    pages.mockReturnValue(result)
+    render(1, 'Island', true)
+    expect(container.textContent).not.toContain('Copy to draft')
+    const button = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Earlier cup · Modern'),
+    )!
+    act(() => button.click())
+    expect(container.textContent).toContain('Copy to draft')
+  }
+  choose()
+  pages.mockReturnValue({ results: [], status: 'Exhausted' })
+  render(1, 'Island', true)
+  expect(container.textContent).toContain('No previous submissions.')
+  choose()
+  click('Copy to draft')
+  expect(container.textContent).toContain('Forest')
+  click('Discard copied draft')
+  expect(container.textContent).toContain('Island')
+  expect(container.textContent).not.toContain('Forest')
+  expect(container.textContent).toContain('On file')
+  expect(mutate).not.toHaveBeenCalled()
 })
 
 test('same-day choices show the event time and distinguish simultaneous unnamed decks', () => {
