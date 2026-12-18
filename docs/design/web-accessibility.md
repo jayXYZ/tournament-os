@@ -119,3 +119,83 @@ implementation on the pilot base.
 - The fixtures do not exercise signed-in service traffic, actual saves,
   cross-client updates or deployment behavior. Record the release revision
   and environment in [delivery status](../delivery-status.md) when tested.
+
+## Combined browser verification
+
+On 2026-12-18 the local checks used
+`732972f302f5b018b6fed038758708957f67f9ca` on
+`fix/pilot-web-accessibility`. The branch already included
+`dev/pilot-readiness` at `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+The following revisions identify the tested inputs.
+
+| Work                                                       | Revision                                   |
+| ---------------------------------------------------------- | ------------------------------------------ |
+| Web accessibility                                          | `4932d93f718170649f2ebad2e0fb112bb14e206a` |
+| Standings keyboard navigation including field-size changes | `c21008f88ce3f8d2a67245dbc0b74f8c4995a22e` |
+| Dialog focus                                               | `fb2c9503285df4ab760b25b276d222c1b7579b54` |
+| Reduced motion                                             | `6381fdbc147935ac83d0c363e56de32a7da6059e` |
+
+The [earlier motion run](web-motion.md#limits) recorded focus on the body
+after Escape at `0b146fbf`. With the dialog fix included, the combined
+[focus suite](../../apps/web/e2e-layout/focus.mjs) passed all 24 cases
+in Chromium 151.0.7922.34 and WebKit 26.5. Each engine ran both themes
+and motion preferences at 390 × 844, 667 × 375 and 1440 × 900. Escape
+restored visible keyboard focus to the mobile sidebar toggle at the two
+narrow widths and to Report result at all three widths. Reopening the
+report reset the draft. Browser Back with the report open focused the
+event page's main landmark. WebKit used Option+Tab for button traversal
+on this Mac.
+
+The [standings runner](../../scripts/standings-keyboard/run.mjs) passed
+eight Chromium cases at 360 × 740 across public and player views, both
+themes and fields of 17 and 2,048 players. It checked one Tab stop,
+arrow and boundary navigation, expansion, browser Find, focus and
+accessibility tree output during list changes.
+
+The reduced-motion layout run passed all 1,760 combinations across
+Chromium and WebKit, including the keyboard checks against measured bars.
+The player could navigate between ranks with the arrow keys, expand the
+last rank, leave through the fixed phone navigation and return to the same
+expanded rank above the footer.
+
+Chromium passed all 48 accessibility scans with reduced motion. The
+contrast samples matched the earlier table. Across these scans axe
+reported 934 passing target checks and 1,584 passing contrast checks.
+It left 44 popup references and 40 contrast checks on tabs and their
+counts for manual review. The 100 focused tests below passed, and
+`VITEST_MAX_WORKERS=2 pnpm check` passed with 2,332 tests.
+
+The first motion run timed out in Chromium at 1440 × 900 in dark mode.
+When switching from normal to reduced motion during the exit of Create
+new tournament, the dialog still had `data-state="closed"` in the DOM
+after 4.5 seconds. A local probe repeated this sequence 24 times on
+the same route, viewport and theme without reproducing the timeout.
+The full motion rerun passed all 24 combinations in Chromium and WebKit
+at the same revision with unchanged assertions and timeouts. The suite
+now requires Escape focus restoration for the mobile sidebar and score
+dialog in addition to checking portal and listener cleanup. The cause of
+the intermittent create-dialog timeout remains unknown. Repeat the
+mid-exit motion change on the release build.
+
+Repeat the combined checks from the root with the browser builds above.
+Run each command separately.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web test \
+  tournament-progress-bar.test.tsx player-controller.test.tsx \
+  score-entry-dialog.test.tsx decklist-editor.test.tsx \
+  tournament-public-results.test.tsx standings-rows.test.tsx \
+  progression-timeline.test.ts table-tools.test.tsx
+pnpm exec node scripts/standings-keyboard/run.mjs
+pnpm --filter @paper-pairings/web test:layout --focus
+pnpm --filter @paper-pairings/web test:motion
+pnpm --filter @paper-pairings/web test:accessibility
+pnpm --filter @paper-pairings/web test:layout
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
+The browser suites used synthetic data. The large standings cases used
+component fixtures and the layout cases used the smaller route fixtures.
+This run did not repeat the field-size backend rehearsal. No live services,
+payments, deliveries or deployments were involved. The [manual checks](#exceptions-and-manual-checks)
+remain open, including physical input, voice control and screen readers.

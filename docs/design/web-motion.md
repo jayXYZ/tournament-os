@@ -125,3 +125,11 @@ and confirmation. These test counts refer to the named revision.
   cancellation and toast swiping on physical devices. Repeat on the deployed
   revision with real OS settings, hosted authentication and live data before
   claiming release coverage.
+
+## Later Escape focus checks
+
+The Escape issue above describes the isolated motion revision. On
+`732972f3`, the [combined browser checks](web-accessibility.md#combined-browser-verification)
+included the dialog fix. Escape returned focus to the mobile sidebar
+toggle and Report result. The motion suite now requires both returns
+alongside portal and listener cleanup.
