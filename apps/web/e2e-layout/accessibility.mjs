@@ -308,7 +308,8 @@ try {
         const [path, label] = entry
         const id = [path, colorScheme, size[0]].join(' ')
         try {
-          await page.goto('http://layout.test' + path)
+          // Print preview uses crypto.randomUUID(), which needs a secure context.
+          await page.goto('https://layout.test' + path)
           await page.waitForFunction(
             ([theme, text]) =>
               document.documentElement.classList.contains(theme) &&
