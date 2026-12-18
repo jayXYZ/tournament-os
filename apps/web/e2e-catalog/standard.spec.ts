@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { signInWithTicket } from '../e2e/clerk-ticket'
-import { devDeployment } from '../e2e/dev-deployment'
+import { devDeployment, openDevPage } from '../e2e/dev-deployment'
 import {
   ORGANIZATION_NAME,
   createTestTournament,
@@ -30,11 +30,16 @@ test('Standard refuses an illegal draft and preserves the player submission afte
   const release = JSON.parse(
     (await dev.cli('run', 'cardCatalog:latest')) || 'null',
   )
+  // Match decklist-coverage.reviewAfter. Its transitive JSON import cannot
+  // be loaded by Playwright's Node ESM runner without an import attribute.
   const reviewAfter = 9 * 24 * 60 * 60 * 1000
+  const now = Date.now()
   if (
     !release?.contentHash ||
     release.delayed ||
-    Date.now() - release.updatedAt >= reviewAfter
+    !Number.isFinite(release.updatedAt) ||
+    now < release.updatedAt ||
+    now - release.updatedAt >= reviewAfter
   )
     throw new Error(
       'Expected a current development catalog before creating a test event',
@@ -44,7 +49,7 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     firstName: 'E2E',
     lastName: 'Organizer',
   })
-  await owner.goto('/admin')
+  await openDevPage(owner, '/admin')
   await ensureOrganization(owner)
   await expect(
     owner.getByRole('button', { name: ORGANIZATION_NAME }),
@@ -78,12 +83,12 @@ test('Standard refuses an illegal draft and preserves the player submission afte
     .click()
   await expect(owner.getByText('Tournament published.')).toBeVisible()
 
-  await player.goto(`/tournaments/${code}`)
+  await openDevPage(player, `/tournaments/${code}`)
   await player.getByRole('button', { name: 'Register for this event' }).click()
   await expect(
     player.getByRole('button', { name: 'Cancel registration' }),
   ).toBeVisible()
-  await player.goto(`/tournaments/${code}/decklist`)
+  await openDevPage(player, `/tournaments/${code}/decklist`)
   await expect(
     player.getByText(/standard · Format legality enforced/i),
   ).toBeVisible()
