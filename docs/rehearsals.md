@@ -42,6 +42,25 @@ search cutoff or partial result to flag. A failed generation rolls back
 the round and publication together. This guarantee applies to the
 generated draw with its original field and history. See the [local checks and limits](delivery-status.md#swiss-rematch-avoidance-2026-12-17).
 
+## Standings review
+
+1. Before play, open **Settings → Publication → Release standings**, choose
+   **After staff review** and save. Check the standings audience separately.
+   Leave **After each round** selected for automatic publication.
+2. Complete a round. In **Standings**, select the latest completed round.
+   The table and print preview are staff copies. Use **Review standings**
+   to check what players will see, including ranks and tiebreakers. Keep
+   unreleased printouts at the staff desk.
+3. Choose **Release standings**. Check the event page and a registered
+   player's Standings tab. Continue play independently of approval.
+   If a new cut is held, its eliminations stay hidden in the release.
+   Publishing pairings alone leaves the approved table unchanged.
+4. Recheck after a correction, late entry or rewind. Close stale previews
+   and review again. Replace old paper copies. Cancellation closes release.
+5. After completing the tournament, use **Review standings → Release final
+   standings**. Check the champion where applicable and compare a player's
+   profile record with the final table.
+
 ## Milestone 2 rehearsal
 
 Use one merged build, a free best-of-three Swiss event with a cut, Owner,

@@ -16,7 +16,7 @@ import {
   canViewHistory,
   decodeProfileResultsCursor,
   encodeProfileResultsCursor,
-  finalStandingForRegistration,
+  profileStanding,
   matchLogForRegistration,
   profileReader,
   qualifyingCompletedTournament,
@@ -205,11 +205,12 @@ export const getPublicPlayerResults = query({
     v.union(
       profileEvent.extend({
         registrationStatus: v.null(),
-        matchesVisible: v.literal(true),
+        matchesVisible: v.boolean(),
       }),
       profileEvent.extend({
         matchesVisible: v.boolean(),
         registrationStatus: tournamentParticipationStatusValidator,
+        provisionalRound: v.optional(v.number()),
         finalRank: v.union(v.number(), v.null()),
         matchPoints: v.number(),
         matchWins: v.number(),
@@ -338,15 +339,27 @@ export const getPublicPlayerResults = query({
                 matchesVisible: true as const,
               };
             }
-            const standing = await finalStandingForRegistration(
+            const standing = await profileStanding(
               ctx,
-              tournament._id,
+              tournament,
               registration._id,
             );
+            if (tournament.reviewStandings && !standing)
+              return {
+                ...event,
+                registrationStatus: null,
+                matchesVisible: audience.pairings,
+              };
             return {
               ...event,
               matchesVisible: audience.pairings,
-              registrationStatus: registration.participationStatus ?? "active",
+              ...(standing?.provisionalRound && {
+                provisionalRound: standing.provisionalRound,
+              }),
+              registrationStatus:
+                standing?.registrationStatus ??
+                registration.participationStatus ??
+                "active",
               finalRank: standing?.rank ?? null,
               matchPoints: standing?.matchPoints ?? 0,
               matchWins: standing?.matchWins ?? 0,

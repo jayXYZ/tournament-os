@@ -13,6 +13,7 @@ import { subject, change } from "./conductValues";
 
 import {
   publicationSettings,
+  releasedStanding,
   venueAddress,
   missedRoundsValidator,
   attendanceDecisionValidator,
@@ -1304,6 +1305,10 @@ export default defineSchema({
     // Absent while generated pairings are organizer-only. Setting this makes
     // the round visible to players through their subscribed queries.
     pairingsPublishedAt: v.optional(v.number()),
+    // Manual standings releases only. Reopening retires this approval.
+    standingsRelease: v.optional(
+      v.object({ revision: v.number(), final: v.boolean() }),
+    ),
     // Set on the first manual edit. Release, results and clock changes leave
     // the generated pairing sheet valid.
     pairingRevision: v.optional(v.number()),
@@ -1420,6 +1425,8 @@ export default defineSchema({
     .index("by_playerId", ["playerId"]),
 
   roundStandings: defineTable({
+    // Competition values at staff approval. Names still follow the account.
+    released: v.optional(releasedStanding),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     tournamentRoundId: v.id("tournamentRounds"),

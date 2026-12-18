@@ -1,12 +1,20 @@
 import { v, type Infer } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
+import { logAuditEvent } from "./auditLog";
+import { userError } from "./errors";
 import { registrationByDecklistCode } from "./decklists";
 import { participantRegistrations } from "./registrations";
 import { latestCompletedRoundContext } from "./phases";
 import { loadPhaseBoards } from "./progression";
-import { standingsForDisplay, type DisplayStanding } from "./standings";
+import {
+  standingsInRankOrder,
+  displayRows,
+  standingsForDisplay,
+  type DisplayStanding,
+} from "./standings";
 import {
   isPairingsVisibleToPlayers,
   roundMatchesWithPlayers,
@@ -85,23 +93,167 @@ function standingRowProjection(standing: DisplayStanding, heldCut: boolean) {
   };
 }
 
-// Both standings use the latest completed round, only if released. Every
-// entrant subscribes, so use the standings stamps and the phase walk alone.
-// There is no roster scan, even during a hold.
+// A release always targets the newest completed round. The pairing gate
+// applies even to a fresh approval made while the next cut is held.
+function cutIsHeld(opener: Doc<"tournamentRounds"> | null) {
+  return opener !== null && !isPairingsVisibleToPlayers(opener);
+}
+
+// A release can trail the computed field by several rounds. Even the
+// newest completed round may have been promoted by a rewind after a name
+// change. Join only names from the bounded field for both preview and read.
+async function currentNames(ctx: QueryCtx, tournamentId: Id<"tournaments">) {
+  return new Map(
+    (await participantRegistrations(ctx, tournamentId)).map((r) => [
+      r._id,
+      r.playerName,
+    ]),
+  );
+}
+
+export async function standingsReview(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  roundId: Id<"tournamentRounds">,
+) {
+  if (
+    !tournament.reviewStandings ||
+    tournament.pendingCleanup ||
+    (tournament.lifecycle !== "in_progress" &&
+      tournament.lifecycle !== "completed")
+  )
+    return null;
+  const latest = await latestCompletedRoundContext(ctx, tournament._id);
+  if (
+    !latest ||
+    latest.round._id !== roundId ||
+    !isPairingsVisibleToPlayers(latest.round)
+  )
+    return null;
+  const { round, nextPhaseOpener } = latest;
+  const held = cutIsHeld(nextPhaseOpener);
+  const raw = await standingsInRankOrder(ctx, roundId);
+  if (raw.length === 0) return null;
+  const ranked = await displayRows(ctx, tournament, round, raw);
+  // DQs have no place in the table but keep a frozen record on profiles.
+  const rows = [
+    ...ranked,
+    ...raw.filter((row) => row.participationStatus === "disqualified"),
+  ].map((standing) => {
+    const { name, ...values } = standingRowProjection(standing, held);
+    return {
+      id: standing._id,
+      playerId: standing.playerId,
+      name,
+      values,
+      previous: standing.released,
+    };
+  });
+  const final = tournament.lifecycle === "completed";
+  const release = round.standingsRelease;
+  const changed =
+    release?.final !== final ||
+    rows.some(
+      ({ values, previous }) =>
+        !previous ||
+        (Object.keys(values) as (keyof typeof values)[]).some(
+          (key) => values[key] !== previous[key],
+        ),
+    );
+  if (!changed) return null;
+  const names = await currentNames(ctx, tournament._id);
+  for (const row of rows) row.name = names.get(row.playerId) ?? null;
+
+  // Row ids change on recompletion, even with identical scores and clock.
+  // Bind the confirmation to this exact preview and prior approval.
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      roundId,
+      final,
+      release?.revision,
+      tournament.progressionRevision,
+      nextPhaseOpener?._id,
+      held,
+      rows.map(({ id, name, values }) => [id, name, values]),
+    ]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const token = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  return { round, final, rows, token };
+}
+
+export async function releaseStandings(
+  ctx: MutationCtx,
+  { tournament, user }: { tournament: Doc<"tournaments">; user: Doc<"users"> },
+  roundId: Id<"tournamentRounds">,
+  expectedToken: string,
+) {
+  const review = await standingsReview(ctx, tournament, roundId);
+  if (!review || review.token !== expectedToken)
+    throw userError(
+      "Standings changed. Review the latest round before releasing.",
+    );
+  const { round, rows, final } = review;
+  await mapAsyncInBatches(rows, DATABASE_IO_BATCH_SIZE, ({ id, values }) =>
+    ctx.db.patch(id, { released: values }),
+  );
+  await ctx.db.patch(roundId, {
+    standingsRelease: {
+      revision: (round.standingsRelease?.revision ?? 0) + 1,
+      final,
+    },
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: {
+      type: "standings_released",
+      roundId,
+      roundNumber: round.roundNumber,
+      final,
+    },
+  });
+}
+
+export async function releasedRound(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+) {
+  if (!playHasStarted(tournament)) return null;
+  const latest = await latestCompletedRoundContext(
+    ctx,
+    tournament._id,
+    tournament.reviewStandings,
+  );
+  return latest && isPairingsVisibleToPlayers(latest.round) ? latest : null;
+}
+
 export async function releasedStandings(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
 ) {
-  if (!playHasStarted(tournament)) {
-    return null;
-  }
-  const latest = await latestCompletedRoundContext(ctx, tournament._id);
-  if (!latest || !isPairingsVisibleToPlayers(latest.round)) {
-    return null;
-  }
+  const latest = await releasedRound(ctx, tournament);
+  if (!latest) return null;
   const { round, nextPhaseOpener } = latest;
-  const heldCut =
-    nextPhaseOpener !== null && !isPairingsVisibleToPlayers(nextPhaseOpener);
+  if (tournament.reviewStandings) {
+    const names = await currentNames(ctx, tournament._id);
+    const standings = await standingsInRankOrder(ctx, round._id);
+    const rows = standings
+      .flatMap(({ playerId, released }) =>
+        released && released.registrationStatus !== "disqualified"
+          ? [
+              {
+                playerId,
+                row: { ...released, name: names.get(playerId) ?? null },
+              },
+            ]
+          : [],
+      )
+      .sort((a, b) => a.row.rank - b.row.rank);
+    return { round, rows };
+  }
+  const heldCut = cutIsHeld(nextPhaseOpener);
   const standings = await standingsForDisplay(ctx, tournament, round);
   return {
     round,
@@ -123,6 +275,9 @@ export async function publicStandings(
   return {
     roundNumber: latest.round.roundNumber,
     roundName: latest.round.roundName,
+    ...(tournament.reviewStandings && {
+      final: latest.round.standingsRelease?.final,
+    }),
     rows: latest.rows.map(({ row }) => ({
       ...row,
       // Entrants retain the stored name. Public results withhold addresses.

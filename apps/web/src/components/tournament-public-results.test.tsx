@@ -322,6 +322,13 @@ describe('standings', () => {
     expect(standingRows).toEqual(['1Ada1–0–03', '2BrookDropped0–1–00'])
   })
 
+  test('a completed event does not call an earlier release final', () => {
+    state.standings = { standings: { ...standings.standings, final: false } }
+    render('completed')
+    expect(text()).toContain('After Round 1')
+    expect(text()).not.toContain('Final standings')
+  })
+
   test('before a round completes there are no standings yet', () => {
     state.standings = { standings: null }
     render('completed')
@@ -332,9 +339,7 @@ describe('standings', () => {
     state.standings = { standings: null }
     state.matches = () => ({ phases: [], round: null, matches: [] })
     render('cancelled')
-    expect(text()).toContain(
-      'The event was cancelled before a round was completed.',
-    )
+    expect(text()).toContain('No standings were released before cancellation.')
     expect(text()).not.toContain('No standings yet')
     act(() => {
       const tab = Array.from(container.querySelectorAll('[role="tab"]')).find(

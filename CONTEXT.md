@@ -492,8 +492,22 @@ for each confirmed entrant except a disqualified player. A drop or
 elimination leaves the list visible. Staff corrections replace the shared
 boards without exposing the original or reason.
 
-Standings are the latest completed round's, ranked and tiebroken as
-in the Player View. Matches are listed per round, and only for rounds whose
+By default, standings update automatically after each completed round.
+Before play, staff may instead choose **After staff review**. In that mode
+only an explicit release of the latest completed round updates standings.
+Until then, web, native, profiles and results exports show the last approved
+ranks, records, tiebreakers and statuses, or none before the first release.
+An approved table keeps those values even when later pairings reveal a cut,
+a late entry changes ranks or a player drops or is disqualified. Staff can
+release a revised table for the same round. Names still follow the account.
+Staff use live standings for pairing, adjudication and printing.
+
+Closing the event in review mode leaves final standings pending until
+staff release them, including any champion. An earlier release stays
+labelled by round. Cancellation freezes publication. Neither releasing
+standings nor holding them changes pairing or match history access.
+
+Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
 organizer is absent, not shown as pending. Before play starts there is
 nothing to show; a completed or cancelled event keeps what it reached, and
@@ -506,8 +520,9 @@ live elimination counts. Pairing seeds and random tiebreakers stay out of
 these views and personal registrations. Organizers use the management
 views to review the live field and held pairings. Public results follow
 the same release rule for every viewer, including organizers.
-A Rewind reopens a finished round in public view, and standings fall back
-to the round before it.
+A Rewind reopens a finished round in public view and revokes that round's
+standings. Standings fall back to the latest earlier release, skipping
+unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 which keeps following the account after the event ends or is cancelled; a

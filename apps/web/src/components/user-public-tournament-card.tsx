@@ -69,6 +69,11 @@ export function UserPublicTournamentCard({
                 {result.registrationStatus === 'dropped' ? (
                   <Badge variant="secondary">Dropped</Badge>
                 ) : null}
+                {result.provisionalRound && (
+                  <span className="text-sm text-muted-foreground">
+                    After round {result.provisionalRound}
+                  </span>
+                )}
                 <Badge variant="secondary">
                   <Trophy aria-hidden="true" />
                   {result.finalRank !== null

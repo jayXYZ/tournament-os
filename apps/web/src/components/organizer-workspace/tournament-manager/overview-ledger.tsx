@@ -141,7 +141,7 @@ function OutstandingTablesCard({
               </EmptyMedia>
               <EmptyTitle>Every result is in</EmptyTitle>
               <EmptyDescription>
-                Complete the round to post standings and pair the next one.
+                Complete the round to calculate standings.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

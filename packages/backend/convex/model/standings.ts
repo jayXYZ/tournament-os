@@ -227,7 +227,17 @@ export async function standingsForDisplay(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
-  const rows = (await standingsInRankOrder(ctx, round._id)).filter(
+  const rows = await standingsInRankOrder(ctx, round._id);
+  return displayRows(ctx, tournament, round, rows);
+}
+
+export async function displayRows(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+  standings: Doc<"roundStandings">[],
+) {
+  const rows = standings.filter(
     (row) => row.participationStatus !== "disqualified",
   );
   if (
@@ -265,6 +275,7 @@ async function deleteStandingsForRound(
   for (const standing of standings) {
     await ctx.db.delete(standing._id);
   }
+  return standings;
 }
 
 // Deletes the standings of a round a rewind is reopening, then repairs the
@@ -339,7 +350,10 @@ export async function replaceStandingsForRound(
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
 ): Promise<MapIterator<PlayerStats>> {
-  await deleteStandingsForRound(ctx, round._id);
+  // A late admission can rebuild even an approved Swiss round. Carry
+  // forward exactly the old field until staff review the replacement.
+  const replaced = await deleteStandingsForRound(ctx, round._id);
+  const approved = new Map(replaced.map((row) => [row.playerId, row.released]));
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
@@ -376,6 +390,7 @@ export async function replaceStandingsForRound(
       ranked[index];
     const comparable = keys.get(playerStats)!;
     await ctx.db.insert("roundStandings", {
+      released: approved.get(playerStats.registration._id),
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
       tournamentRoundId: round._id,

@@ -24,6 +24,7 @@ export const getPublicStandings = query({
         v.object({
           roundNumber: v.number(),
           roundName: v.string(),
+          final: v.optional(v.boolean()),
           rows: v.array(publicStanding),
         }),
       ),

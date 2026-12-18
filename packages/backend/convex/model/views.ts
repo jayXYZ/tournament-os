@@ -10,7 +10,7 @@ import {
   tournamentRoundTimerValidator,
   matchOutcomeValidator,
   matchResultKindValidator,
-  tournamentParticipationStatusValidator,
+  releasedStanding,
 } from "../validators";
 
 // Convex 1.42 has no schema.doc(). Only project object tables here.
@@ -64,6 +64,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "autoPublishPairings",
   "pairingsAudience",
   "standingsAudience",
+  "reviewStandings",
   "decklistAudience",
   "decklistPublication",
   "decklistRequired",
@@ -216,29 +217,11 @@ export const publicHistoryRow = matchHistory.element.pick(
   "result",
 );
 
-export const displayedPlayoffStatus = v.union(
-  storedDoc("roundStandings").fields.playoffStatus,
-  v.literal("champion"),
-  v.null(),
-);
+export const displayedPlayoffStatus = releasedStanding.fields.playoffStatus;
 
-export const publicStanding = storedDoc("roundStandings")
-  .pick(
-    "rank",
-    "matchPoints",
-    "matchWins",
-    "matchLosses",
-    "matchDraws",
-    "opponentMatchWinPct",
-    "gameWinPct",
-    "opponentGameWinPct",
-  )
-  .extend({
-    playoffStatus: displayedPlayoffStatus,
-    name: v.union(v.string(), v.null()),
-    eliminatedInRoundNumber: v.union(v.number(), v.null()),
-    registrationStatus: tournamentParticipationStatusValidator,
-  });
+export const publicStanding = releasedStanding.extend({
+  name: v.union(v.string(), v.null()),
+});
 
 export const managedPhase = storedDoc("tournamentPhases").pick(
   "_id",
@@ -267,6 +250,7 @@ export const managedRound = storedDoc("tournamentRounds").pick(
   "roundName",
   "roundStatus",
   "pairingsPublishedAt",
+  "standingsRelease",
   "pairingRevision",
   "updatedAt",
 );
