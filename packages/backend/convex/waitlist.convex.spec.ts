@@ -1129,3 +1129,80 @@ test("a new checkout can claim a cancelled Guest on sign-in but a stale retry ca
   expect(await t.run((ctx) => ctx.db.get(link._id))).toEqual(accepted);
   expect(await player(1).query(privacy.mine, { registrationId })).toBeNull();
 });
+
+test.each([false, true])(
+  "replaying optional invitation acceptance after cancellation cannot refile answers, paid %s",
+  async (paid) => {
+    const {
+      event,
+      player,
+      send,
+      fee,
+      register,
+      entry,
+      revision,
+      order,
+      cancel,
+      tournament,
+    } = await fixture({ automaticWaitlist: false, qualifier: true });
+    if (paid) await fee();
+    for (const n of [1, 2]) {
+      // Include the first acceptance on a previously unversioned row.
+      if (n === 2) {
+        if (paid)
+          await player(n).mutation(checkout.beginEntryCheckout, {
+            ...event,
+            answers: filing,
+          });
+        else await register(n, undefined, filing);
+        await cancel(n);
+      }
+      const link = await send(n);
+      const args = {
+        ...event,
+        personalInvitation: link.reference,
+        answers: filing,
+        ...(await revision(n)),
+      };
+      const submit = (request: typeof args) =>
+        paid
+          ? player(n).mutation(checkout.beginEntryCheckout, request)
+          : player(n).mutation(registrations.registerSelf, request);
+      await submit(args);
+      const target = { registrationId: (await entry(n))!._id };
+      await cancel(n);
+      const closed = await order(n);
+      await expect(submit(args)).rejects.toThrow("Registration changed");
+      expect((await entry(n))?.entryStatus).toBe("cancelled");
+      expect(await player(n).query(privacy.mine, target)).toBeNull();
+      expect(await order(n)).toEqual(closed);
+      expect((await tournament())?.confirmedRegistrationCount).toBe(0);
+      await submit({ ...args, ...(await revision(n)) });
+      expect((await entry(n))?.entryStatus).toBe(
+        paid ? "pending" : "confirmed",
+      );
+      await cancel(n);
+    }
+  },
+);
+
+test("a stale restoration cannot undo a later competitive drop", async () => {
+  const { event, owner, register, entry, revision, cancel } = await fixture();
+  const registrationId = await register(1);
+  await cancel(1);
+  const restore = { registrationId, ...(await revision(1)) };
+  await register(1);
+  await register(2);
+  await owner.mutation(rounds.startTournament, event);
+  await organizerDrop(owner, registrationId);
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, restore),
+  ).rejects.toThrow("Registration changed");
+  expect((await entry(1))?.participationStatus).toBe("dropped");
+  await owner.mutation(registrations.reinstateRegistration, {
+    registrationId,
+    ...(await revision(1)),
+    expectedEffect: "reinstate",
+  });
+  expect((await entry(1))?.participationStatus).toBe("active");
+});

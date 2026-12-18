@@ -80,6 +80,8 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  // The first optional personal invitation can be accepted on re-entry.
+  admissionRevision?: string;
   waitlistTicket?: number;
   seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";

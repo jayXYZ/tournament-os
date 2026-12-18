@@ -650,8 +650,10 @@ export const reinstateRegistration = mutation({
     ) {
       throw userError("Registration cannot be reinstated in its current state");
     }
+    // A cancelled entry may have re-entered and dropped since review.
+    // Check before dispatch so a stale restore cannot undo that drop.
+    requireRevision(registration, args.expectedRevision);
     if (reinstateEffect === "restore") {
-      requireRevision(registration, args.expectedRevision);
       await restoreEntry(ctx, {
         answers: args.answers,
         filingVersion: args.filingVersion,

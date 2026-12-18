@@ -211,9 +211,7 @@ export const beginEntryCheckout = internalMutation({
         const registrationId = await ctx.db.insert("tournamentRegistrations", {
           tournamentId: args.tournamentId,
           participantId: participant._id,
-          admissionRevision: tournament.inviteOnly
-            ? crypto.randomUUID()
-            : undefined,
+          admissionRevision: invitation ? crypto.randomUUID() : undefined,
           tournamentStartDate: tournament.startDate,
           entryStatus: "pending",
           ...registrationNameStamp(user),
@@ -230,6 +228,9 @@ export const beginEntryCheckout = internalMutation({
           entryStatus: "pending",
           awaitingReview: false,
           ...registrationNameStamp(user),
+          ...(invitation && !registration.admissionRevision
+            ? { admissionRevision: crypto.randomUUID() }
+            : {}),
           // Paying their own way back in, under their own name: an earlier
           // enrollment's fee exemption does not carry over (schema
           // entryFeeExempt), nor does a name an organizer gave the entry

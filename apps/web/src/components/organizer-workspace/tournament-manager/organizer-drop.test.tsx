@@ -509,3 +509,34 @@ test.each(['pending', 'confirmed'])(
     })
   },
 )
+
+test('reinstatement submits the reviewed admission and closes if it changes', async () => {
+  const dropped = (admissionRevision: string) => ({
+    ...active,
+    registration: {
+      ...seat,
+      participationStatus: 'dropped',
+      admissionRevision,
+    },
+    dropEffect: null,
+    dropToken: null,
+    canReinstate: true,
+  })
+  await render(dropped('original'))
+  await selectAction('Reinstate player')
+  expect(dialog()?.textContent).toContain('Reinstate Bo?')
+  await render(dropped('replacement'))
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Reinstate player')
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedEffect: 'reinstate',
+    expectedRevision: 'replacement',
+  })
+})

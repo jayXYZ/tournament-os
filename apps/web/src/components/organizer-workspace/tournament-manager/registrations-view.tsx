@@ -981,7 +981,7 @@ function ManagePlayerMenu({
   const { busy, run } = useBusyAction()
 
   const [conduct, setConduct] = useState<Mode>()
-  const [confirmingReinstate, setConfirmingReinstate] = useState(false)
+  const [reviewedReinstate, setReviewedReinstate] = useState<RegistrationRow>()
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
@@ -1033,7 +1033,13 @@ function ManagePlayerMenu({
 
   // Invalidate the old confirmation when eligibility changes, without
   // remounting a private draft open on this same registration.
-  if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
+  if (
+    reviewedReinstate &&
+    (registrationOnly ||
+      !row.canReinstate ||
+      admissionChanged(reviewedReinstate))
+  )
+    setReviewedReinstate(undefined)
 
   const dropToken = disabled || row.dropEffect === null ? null : row.dropToken
   if (reviewedDrop && reviewedDrop !== dropToken) setReviewedDrop(null)
@@ -1196,7 +1202,7 @@ function ManagePlayerMenu({
             {!registrationOnly && row.canReinstate ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
-                onSelect={() => setConfirmingReinstate(true)}
+                onSelect={() => setReviewedReinstate(row)}
               >
                 <UserCheck />
                 Reinstate player
@@ -1333,10 +1339,12 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {!registrationOnly && row.canReinstate ? (
+      {!registrationOnly && reviewedReinstate ? (
         <ConfirmActionDialog
-          open={confirmingReinstate}
-          onOpenChange={setConfirmingReinstate}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReinstate(undefined)
+          }}
           icon={<UserCheck />}
           title={`Reinstate ${name}?`}
           description="Undo the drop on this seat. Results, missed rounds and any elimination stay on record."
@@ -1344,7 +1352,9 @@ function ManagePlayerMenu({
           failureMessage="Could not reinstate player."
           onConfirm={async () => {
             await reinstateRegistration({
-              registrationId: row.registration._id,
+              registrationId: reviewedReinstate.registration._id,
+              expectedRevision:
+                reviewedReinstate.registration.admissionRevision,
               expectedEffect: 'reinstate',
             })
             toast.success(`${name} has been reinstated.`)

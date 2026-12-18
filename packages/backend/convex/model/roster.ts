@@ -847,9 +847,9 @@ export async function admissionContext(
   tournamentId: Id<"tournaments">,
 ) {
   const tournament = await requireTournament(ctx, tournamentId);
-  const viewer = usesAdmissionRevision(tournament)
-    ? await currentUserOrNull(ctx)
-    : null;
+  // Even with both switches off, a previous personal invitation may
+  // have versioned this entry. Ordinary re-entry must honor it too.
+  const viewer = await currentUserOrNull(ctx);
   const beforeClaim = viewer
     ? await registrationForUser(ctx, tournamentId, viewer._id)
     : null;
@@ -910,16 +910,16 @@ export async function heldOrClaimedEntry(
 
 // Standalone rosters reuse a row after withdrawal, even without a queue.
 // Bind each later decision to the admission that was actually reviewed.
-function usesAdmissionRevision(tournament: Doc<"tournaments">) {
-  return (
-    tournament.format === "registration only" ||
+function initialAdmissionRevision(
+  tournament: Doc<"tournaments">,
+  invited = false,
+) {
+  return tournament.format === "registration only" ||
     tournament.automaticWaitlist ||
-    tournament.inviteOnly
-  );
-}
-
-function initialAdmissionRevision(tournament: Doc<"tournaments">) {
-  return usesAdmissionRevision(tournament) ? crypto.randomUUID() : undefined;
+    tournament.inviteOnly ||
+    invited
+    ? crypto.randomUUID()
+    : undefined;
 }
 
 // A signed-in player's own entry into the event (the registerSelf endpoint):
@@ -1083,7 +1083,7 @@ export async function registerEntry(
       ...admission,
       ...nameStamp,
       awaitingReview: requiresApproval ? true : undefined,
-      admissionRevision: initialAdmissionRevision(tournament),
+      admissionRevision: initialAdmissionRevision(tournament, !!invitation),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, String(user.publicCode)),
       updatedAt: now,
@@ -1092,6 +1092,9 @@ export async function registerEntry(
     await setRegistrationState(ctx, existing._id, {
       ...admission,
       ...nameStamp,
+      ...(invitation && !existing.admissionRevision
+        ? { admissionRevision: crypto.randomUUID() }
+        : {}),
       // A player's own re-entry is under the event's ordinary terms and
       // under the player's own name: an earlier enrollment's fee exemption
       // does not carry over, and neither does the name an organizer gave

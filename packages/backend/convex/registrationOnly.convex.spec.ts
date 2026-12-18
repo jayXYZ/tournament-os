@@ -1553,6 +1553,80 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   ).toBeNull();
 });
 
+test("staff cannot bypass waiting players and a delayed promotion retires tickets after cancellation", async () => {
+  vi.useFakeTimers();
+  try {
+    const { t, owner, player, event } = await setup();
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      automaticWaitlist: true,
+      playerCapacity: 2,
+      registrationFields: { expected: null, next: requiredFields },
+    });
+    await owner.mutation(lifecycle.publishTournament, event);
+    const account = (n: number) => t.withIdentity(playerIdentity(n));
+    const entry = (n: number) =>
+      account(n).query(registrations.getMyRegistration, event);
+    for (const n of [1, 2, 3, 4])
+      await account(n).mutation(registrations.registerSelf, {
+        ...event,
+        answers: { publisherId: "SYN-" + n, eligible: true },
+      });
+    const waiting = [(await entry(3))!, (await entry(4))!];
+    expect(waiting.map((row) => row.waitlistTicket)).toEqual([1, 2]);
+    await player.mutation(registrations.cancelMyRegistration, {
+      ...event,
+      expectedRevision: (await entry(1))!.admissionRevision,
+    });
+    // The seat is free but a promotion is still pending.
+    await expect(
+      owner.mutation(registrations.enrollPlayer, {
+        ...event,
+        email: playerIdentity(1).email,
+        expectedRevision: (await entry(1))!.admissionRevision,
+        answers: { publisherId: "SYN-REVIEW", eligible: true },
+      }),
+    ).rejects.toThrow("Players are waiting");
+    const { page } = await owner.query(registrations.listRegistrationPage, {
+      ...event,
+      paginationOpts,
+    });
+    expect(page.some((row) => row.canReenrollByEmail)).toBe(false);
+    await owner.mutation(lifecycle.cancelTournament, event);
+    const advance = () =>
+      t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
+    for (const ticket of waiting) {
+      await advance();
+      const retired = await t.run((ctx) => ctx.db.get(ticket._id));
+      expect(retired?.entryStatus).toBe("cancelled");
+      expect(retired?.waitlistTicket).toBeUndefined();
+      expect(retired?.admissionRevision).not.toBe(ticket.admissionRevision);
+      await expect(
+        owner.mutation(registrations.approveRegistration, {
+          registrationId: ticket._id,
+          expectedRevision: ticket.admissionRevision,
+        }),
+      ).rejects.toThrow("changed");
+    }
+    await advance();
+    expect(await t.run((ctx) => ctx.db.get(event.tournamentId))).toMatchObject({
+      lifecycle: "cancelled",
+      closedThrough: 2,
+      confirmedRegistrationCount: 1,
+    });
+    await expect(
+      owner.mutation(registrations.exportRoster, event),
+    ).rejects.toThrow();
+    await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
+    expect(
+      await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+    ).toBeNull();
+    await expectNoCompetitionOrPayments(t);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("personal invitations and automatic tickets admit in order and copy only the venue and policies", async () => {
   vi.useFakeTimers();
   vi.stubEnv("INVITATION_MAIL_MODE", "capture");
@@ -1688,6 +1762,11 @@ test("personal invitations and automatic tickets admit in order and copy only th
     await owner.mutation(lifecycle.closeRegistration, {
       ...event,
       expectedCount: 2,
+    });
+    expect(await t.run((ctx) => ctx.db.get(event.tournamentId))).toMatchObject({
+      lifecycle: "completed",
+      closedThrough: 2,
+      confirmedRegistrationCount: 2,
     });
     await expect(register(6, outstanding.reference)).rejects.toThrow(
       "unavailable",
