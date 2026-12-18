@@ -64,7 +64,31 @@ available for inspection.
 Run `pnpm test:e2e free-approval --trace off` from the root. The spec
 uses a separate empty browser context and a development sign-in ticket
 for each synthetic applicant. It inherits the organizer's Vite origin.
-Run one suite at a time per checkout to avoid overwriting organizer state.
+Keep tracing off to avoid recording tickets. Run one suite at a time per
+checkout to avoid overwriting organizer state.
+
+To reproduce the isolated development run, save this temporary config as
+`apps/web/.cache/playwright.approval.local.ts` (create the directory if
+needed). It refuses to reuse an existing server on port 4387.
+
+```ts
+import config from '../playwright.config'
+const baseURL = 'http://localhost:4387'
+export default {
+  ...config,
+  testDir: '../e2e',
+  use: { ...config.use, baseURL, actionTimeout: 25000 },
+  webServer: {
+    command: 'cd .. && pnpm dev --port 4387 --strictPort',
+    url: baseURL,
+    timeout: 120000,
+  },
+}
+```
+
+From the root, run
+`pnpm test:e2e free-approval --config .cache/playwright.approval.local.ts --trace off --max-failures=1`.
+Remove the temporary config after the run, before linting.
 
 Each case creates a free two-seat test event, enables approval in Settings
 and opens registration. The organizer reviews named rows while the players

@@ -51,9 +51,11 @@ const test = base.extend<{
   },
   applicant: async ({ browser, page, manager, baseURL }, use) => {
     await section(page, 'Settings').click()
-    await page
-      .getByRole('switch', { name: 'Require registration approval' })
-      .click()
+    const approval = page.getByRole('switch', {
+      name: 'Require registration approval',
+    })
+    await approval.check()
+    await expect(approval).toBeChecked()
     await page
       .getByRole('button', { name: 'Save settings', exact: true })
       .click()
@@ -79,7 +81,7 @@ const test = base.extend<{
   },
 })
 
-// Each applicant signs in by ticket inside the test.
+// Traces would capture applicant sign-in tickets passed to page.evaluate.
 test.use({ trace: 'off' })
 
 async function openApplicant(
@@ -106,7 +108,7 @@ async function openApplicant(
   const withdraw = player.getByRole('button', { name: 'Withdraw registration' })
   const status = (value: string) =>
     expect(row.getByText(value, { exact: true })).toBeVisible()
-  async function apply() {
+  async function apply(expectedPending: number) {
     await request.click()
     await expect(
       player.getByText('Registration pending organizer approval'),
@@ -114,7 +116,9 @@ async function openApplicant(
     await expect(withdraw).toBeEnabled()
     await status('pending')
     await expect(
-      organizer.getByLabel('1 registrations awaiting review'),
+      organizer.getByLabel(
+        new RegExp(`^${expectedPending} registrations? awaiting review$`),
+      ),
     ).toBeVisible()
   }
   async function approve() {
@@ -122,7 +126,7 @@ async function openApplicant(
     await clickMenuItem(organizer, 'Approve registration')
     await status('active')
     await expect(
-      organizer.getByLabel(/registrations awaiting review/),
+      organizer.getByLabel(/registrations? awaiting review/),
     ).toHaveCount(0)
     await expect(
       player.getByText("You're registered", { exact: true }),
@@ -136,16 +140,19 @@ test('a free approval takes a seat and waitlist promotion needs a vacancy', asyn
   applicant,
 }) => {
   const waiting = await applicant('Wendy')
-  await waiting.apply()
+  await waiting.apply(1)
+  const admitted = await applicant('Avery')
+  await admitted.apply(2)
+
   await waiting.manage.click()
   await clickMenuItem(page, 'Move to waitlist')
   await waiting.status('waitlisted')
-  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
+  await expect(
+    page.getByLabel(/^1 registrations? awaiting review$/),
+  ).toBeVisible()
   await expect(waiting.player.getByText("You're on the waitlist")).toBeVisible()
   await expect(waiting.withdraw).toBeEnabled()
 
-  const admitted = await applicant('Avery')
-  await admitted.apply()
   await expect(waiting.player.getByText('0 of 2 registered')).toBeVisible()
   await admitted.approve()
   await expect(waiting.player.getByText('1 of 2 registered')).toBeVisible()
@@ -175,6 +182,7 @@ test('a free approval takes a seat and waitlist promotion needs a vacancy', asyn
   await expect(admitted.request).toBeEnabled()
   await expect(waiting.player.getByText('1 of 2 registered')).toBeVisible()
   await waiting.status('waitlisted')
+  await expect(waiting.player.getByText("You're on the waitlist")).toBeVisible()
   await waiting.approve()
   await expect(admitted.player.getByText('2 of 2 registered')).toBeVisible()
   await expect(
@@ -191,11 +199,11 @@ test('only the organizer can reverse a rejected application', async ({
   applicant,
 }) => {
   const declined = await applicant('Riley')
-  await declined.apply()
+  await declined.apply(1)
   await declined.withdraw.click()
   await declined.status('cancelled')
-  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
-  await declined.apply()
+  await expect(page.getByLabel(/registrations? awaiting review/)).toHaveCount(0)
+  await declined.apply(1)
   await declined.manage.click()
   await clickMenuItem(page, 'Reject registration')
   const dialog = page.getByRole('alertdialog', {
@@ -206,7 +214,7 @@ test('only the organizer can reverse a rejected application', async ({
   ).toBeVisible()
   await dialog.getByRole('button', { name: 'Reject registration' }).click()
   await declined.status('rejected')
-  await expect(page.getByLabel(/registrations awaiting review/)).toHaveCount(0)
+  await expect(page.getByLabel(/registrations? awaiting review/)).toHaveCount(0)
   const notice = declined.player.getByText('Your registration was declined')
   await expect(notice).toBeVisible()
   await declined.player.reload()
