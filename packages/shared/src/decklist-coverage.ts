@@ -83,3 +83,14 @@ export function readCatalog(release: {
 // Measure from Scryfall's export time. Allow a weekly cycle plus two days
 // for bulk publication and scheduling lag. Failed imports flag delay immediately.
 export const reviewAfter = 9 * 24 * 60 * 60 * 1000;
+
+export function isCatalogDelayed(
+  catalog: Pick<Catalog, "updatedAt" | "delayed">,
+  now: number,
+) {
+  return (
+    !!catalog.delayed ||
+    now < catalog.updatedAt ||
+    now - catalog.updatedAt >= reviewAfter
+  );
+}
