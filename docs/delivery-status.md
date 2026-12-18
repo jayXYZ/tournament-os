@@ -942,8 +942,8 @@ as unverifiable. The player did not submit that draft. With 59 Islands
 and one Black Lotus, the editor showed Illegal and Convex refused the
 save. The browser console reported `DECKLIST_REFUSED` with rule
 `ineligible`. The draft remained editable. Replacing it with 60 Islands
-saved revision 1. The organizer
-added one Forest to the sideboard and supplied a correction reason.
+saved revision 1. The organizer added one Forest to the sideboard
+and supplied a correction reason.
 Staff could still inspect the original 60 Islands with no Forest. The
 player saw the corrected sideboard without reloading. The audit query
 returned exactly two `decklist_submitted` entries, player 60/0 and
@@ -956,6 +956,12 @@ During test development one background profile update hit the shared
 sign-in writes and passed without rate-limit errors. No limits were reset.
 Three earlier synthetic fixtures remain, two unlisted with registration
 open and one unpublished.
+
+At 04:29 UTC both cases passed again in 24.1 seconds on `873cdaf0`
+after integrating `8483afda` and tightening the catalog and connection
+checks. Event `E6K6A0` reproduced both saved verdicts and the refusal.
+The cold and restarted processes again made one and zero preview queries
+respectively. Neither run covered the later venue changes in #97.
 
 This check followed up on the [December 17 rehearsal](#organizer-adjudication-and-standard-rehearsal-2026-12-17)
 with 17 players. The catalog was unavailable during that event (`34M3S9`).
