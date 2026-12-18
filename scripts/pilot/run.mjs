@@ -297,6 +297,7 @@ await local(async (env) => {
       (r) => r.event.type === "player_disqualified",
     );
     const [loss] = ofType("match_lost_to_disqualification");
+    assert.equal(decision.event.reason, "Formal disqualification");
     for (const e of [decision.event, loss]) {
       assert.equal(e.player.registrationId, ids[dq - 1]);
       assert.equal(e.matchId, dqMatch._id);
@@ -324,6 +325,7 @@ await local(async (env) => {
     });
     assert.deepEqual(penalty.page[0].outcome, {
       kind: "dq",
+      dqReason: "Fixture",
       auditEventId: decision._id,
       revisionId: loss.revisionId,
     });
