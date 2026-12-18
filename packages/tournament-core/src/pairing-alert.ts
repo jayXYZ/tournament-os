@@ -127,12 +127,13 @@ export function useMatchDuringReconnect(
   view: MyCurrentMatch | undefined,
   registrationId: MyCurrentMatch["myRegistrationId"],
   connectionCount: number,
+  reconnecting = false,
 ) {
   const current = view?.myRegistrationId === registrationId ? view : undefined;
   const [last, setLast] = useState({ connectionCount, current });
   if (
     view === undefined &&
-    last.connectionCount !== connectionCount &&
+    (reconnecting || last.connectionCount !== connectionCount) &&
     last.current?.myRegistrationId === registrationId
   )
     return last.current;

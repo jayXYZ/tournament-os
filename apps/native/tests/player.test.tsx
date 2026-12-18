@@ -1476,9 +1476,12 @@ test("registration-only links stay on the roster after sign-up and close, includ
   expect(button("Confirm cancellation")).toBeTruthy();
   disconnect();
   expect(document.body.textContent).not.toMatch(
-    /registered|Roster|Confirm cancellation/,
+    /registered|Roster|Confirm cancellation|Check in at the library entrance/,
   );
   reconnect();
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toContain("Confirm cancellation");
   expect(mocks.cancel).not.toHaveBeenCalled();
   await tap("Cancel registration");
@@ -1719,6 +1722,23 @@ test("offline only the last table survives, then a pending observation cannot re
   expect(document.body.textContent).not.toContain("Drop from event");
   await tap("Match");
   expect(document.body.textContent).toContain("Refreshing pairing");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).not.toMatch(/Private opponent|Table 37/);
+  for (const side of ["You", "Opponent"]) {
+    const stepper = document.querySelector(
+      `[aria-label="Game wins for ${side}"]`,
+    );
+    // React Native Web exposes disabled on the two Pressable hit areas.
+    const targets = Array.from(stepper?.children ?? []).slice(-2);
+    expect(
+      targets.map((target) => target.getAttribute("aria-disabled")),
+    ).toEqual(["true", "true"]);
+    for (const target of targets) {
+      await act(async () => (target as HTMLElement).click());
+    }
+    expect(document.body.textContent).toContain("1–0–0");
+  }
   await tap("Hold to submit result");
   expect(mocks.report).not.toHaveBeenCalled();
   mocks.current.mockReturnValue(match);
@@ -1755,6 +1775,13 @@ test("an open draft can change offline, but saved lists, submission and stale de
     /Submissions open|Submit decklist|Review saved version|Deadline/,
   );
   type("Deck name", "In memory");
+  const offlineField = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(offlineField);
+  expect(input("Deck name").value).toBe("In memory");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(document.body.textContent).not.toContain("Submit decklist");
   mocks.network.mockReturnValue({
     live: false,
     scope: "test-session",
@@ -1853,6 +1880,43 @@ test("previous deck selection closes offline and cannot transfer across viewers 
   );
   expect(mocks.previous).not.toHaveBeenCalled();
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("skipped private subscriptions during token loss keep only the last table and mounted drafts", async () => {
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, tableNumber: 16 },
+    opponent: { name: "Private opponent" },
+  });
+  render();
+  await enterWin();
+  await build();
+  type("Deck name", "Unsaved");
+  disconnect();
+  mocks.access.mockReturnValue({ state: "unverified", event: null });
+  mocks.current.mockReturnValue(undefined);
+  mocks.saved.mockReturnValue(undefined);
+  render();
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(document.body.textContent).not.toMatch(
+    /Submit decklist|Review saved version/,
+  );
+  await tap("Match");
+  expect(document.body.textContent).toContain("Last seen · Round 1 · Table 16");
+  expect(document.body.textContent).not.toMatch(
+    /Private opponent|Hold to submit/,
+  );
+  mocks.access.mockReturnValue({ state: "loading", event: null });
+  render();
+  mocks.current.mockReturnValue(match);
+  mocks.access.mockReturnValue(access);
+  mocks.saved.mockReturnValue(saved);
+  reconnect();
+  expect(document.body.textContent).toContain("1–0–0");
+  await tap("Deck");
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(mocks.report).not.toHaveBeenCalled();
 });
 
 test("the confirmed player sees a live convention conflict until it clears", () => {

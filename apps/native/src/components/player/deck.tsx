@@ -1,3 +1,4 @@
+import { MountedRead } from "@/lib/mounted-read";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -116,16 +117,7 @@ function useDeckKeyboardInset() {
   return height ? Math.max(0, height - tabClearance + 8) : 0;
 }
 
-function DeckContent({
-  tournamentId,
-  registrationId,
-  collects,
-  sharing,
-  save,
-  submit,
-  editor,
-  update,
-}: Seat & {
+type DeckContentProps = Seat & {
   collects: boolean;
   editor: Editor | null;
   update: Update;
@@ -134,12 +126,37 @@ function DeckContent({
     actions: ReturnType<typeof nativeDecklistActions>,
   ) => void;
   submit: ReturnType<typeof useSubmitMyDecklist>;
-}) {
+};
+
+function DeckContent(props: DeckContentProps) {
   const { live } = usePlayerConnection();
   const now = useClientClock();
+  const saved = useMyDecklist(props.tournamentId, now);
+  return (
+    <MountedRead
+      value={saved}
+      pending={!live && !!props.editor && saved === undefined}
+    >
+      {(read) => <DeckBody {...props} now={now} saved={read} />}
+    </MountedRead>
+  );
+}
+
+function DeckBody({
+  now,
+  saved,
+  tournamentId,
+  registrationId,
+  collects,
+  sharing,
+  save,
+  submit,
+  editor,
+  update,
+}: DeckContentProps & { now: number; saved: PlayerDeck | null | undefined }) {
+  const { live } = usePlayerConnection();
   const keyboardInset = useDeckKeyboardInset();
   const { fontScale } = useWindowDimensions();
-  const saved = useMyDecklist(tournamentId, now);
   if (!live && !saved) return null;
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
@@ -160,25 +177,7 @@ function DeckContent({
       editor.saving === "submitted" &&
       saved.revision !== editor.draft.expectedRevision
     );
-  if (!live) {
-    if (!editing) return null;
-    return (
-      <ScrollView
-        contentContainerStyle={ui.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={ui.title}>Local draft</Text>
-        <Text style={ui.text}>
-          {editor.saving
-            ? "Check the saved version after reconnecting."
-            : "Changes stay on this screen. Reconnect to check the deadline and submit."}
-        </Text>
-        <EditDeck
-          {...{ tournamentId, now, saved, editor, update, open, save, submit }}
-        />
-      </ScrollView>
-    );
-  }
+  if (!live && !editing) return null;
   return (
     <ScrollView
       // iOS can reuse stale line heights after a Dynamic Type change.
@@ -190,39 +189,55 @@ function DeckContent({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={ui.content}
     >
-      <Text accessibilityRole="header" style={ui.title}>
-        {editing
-          ? "Your draft"
-          : saved.decklist
-            ? "Saved decklist"
-            : "Decklist"}
-      </Text>
-      {sharing && (
-        <Text style={ui.muted} accessibilityLiveRegion="polite">
-          {sharing}
-        </Text>
-      )}
-      <Text style={ui.text}>
-        {!collects
-          ? "This event no longer collects decklists."
-          : open
-            ? "Submissions open"
-            : "Submissions closed"}
-      </Text>
-      {collects && (
-        <Text style={ui.muted}>
-          {saved.deadline === undefined
-            ? "Deadline is the start of play."
-            : "Deadline · " + formatEventDate(saved.deadline, saved.timeZone)}
-        </Text>
-      )}
-      {saved.exception && (
-        <Text style={ui.text}>
-          {saved.exception === "paper"
-            ? "Paper decklist on file"
-            : "Guest exception"}{" "}
-          · No submission needed
-        </Text>
+      {!live && editor ? (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            Local draft
+          </Text>
+          <Text style={ui.text}>
+            {editor.saving
+              ? "Check the saved version after reconnecting."
+              : "Changes stay on this screen. Reconnect to check the deadline and submit."}
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            {editing
+              ? "Your draft"
+              : saved.decklist
+                ? "Saved decklist"
+                : "Decklist"}
+          </Text>
+          {sharing && (
+            <Text style={ui.muted} accessibilityLiveRegion="polite">
+              {sharing}
+            </Text>
+          )}
+          <Text style={ui.text}>
+            {!collects
+              ? "This event no longer collects decklists."
+              : open
+                ? "Submissions open"
+                : "Submissions closed"}
+          </Text>
+          {collects && (
+            <Text style={ui.muted}>
+              {saved.deadline === undefined
+                ? "Deadline is the start of play."
+                : "Deadline · " +
+                  formatEventDate(saved.deadline, saved.timeZone)}
+            </Text>
+          )}
+          {saved.exception && (
+            <Text style={ui.text}>
+              {saved.exception === "paper"
+                ? "Paper decklist on file"
+                : "Guest exception"}{" "}
+              · No submission needed
+            </Text>
+          )}
+        </>
       )}
       {editing ? (
         <EditDeck

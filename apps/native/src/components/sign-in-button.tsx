@@ -21,6 +21,7 @@ export function SignInButton({
   return (
     <>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           pressed && styles.pressed,
