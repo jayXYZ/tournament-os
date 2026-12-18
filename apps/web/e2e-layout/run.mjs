@@ -125,6 +125,8 @@ const sizes = [
   [1024, 768, 24, 32, 20, 18],
   [1440, 900, 0, 0, 0, 0],
   [1024, 680, 0, 59, 21, 59],
+  [1024, 768, 0, 0, 0, 0],
+  [1280, 800, 0, 0, 0, 0],
 ]
 
 async function serve(route) {
@@ -213,6 +215,23 @@ function checkLayout([width, height, top, right, bottom, left]) {
       check(
         rect.height > 40 && rect.bottom <= height - bottom + 1,
         'workspace height ' + el.dataset.slot,
+      )
+  }
+  if (
+    width >= 1024 &&
+    !left &&
+    !right &&
+    location.pathname === '/admin/tournaments/LOCAL'
+  ) {
+    const band = document.querySelector('[aria-label="Live status"]')
+    check(
+      band && getComputedStyle(band).flexDirection === 'row',
+      'stacked desktop status',
+    )
+    for (const cell of band?.children ?? [])
+      check(
+        cell.scrollWidth <= cell.clientWidth + 1,
+        'desktop status cell overflow',
       )
   }
   const breadcrumb = document.querySelector('header [data-slot=breadcrumb]')
@@ -328,8 +347,18 @@ async function exercise(page, size, engine) {
       (el) => el === document.activeElement,
       await trigger.elementHandle(),
     )
+    return bounds
   }
   const button = (name) => page.getByRole('button', { name, exact: true })
+  if (width === 1280) {
+    await open('/dev/theme')
+    const sheet = await overlay(
+      button('Match details').first(),
+      '[data-slot=sheet-content]',
+    )
+    assert(sheet.width <= 384, 'desktop sheet width ' + sheet.width)
+    return
+  }
   await open('/admin')
   await overlay(button('Create new tournament'), '[role=dialog]')
   await overlay(button('Open user menu'), '[role=menu]')
@@ -527,6 +556,7 @@ async function run(engine) {
       sizes[1],
       sizes[2],
       sizes[6],
+      sizes[10],
     ].entries()) {
       await page.emulateMedia({ colorScheme: index % 2 ? 'dark' : 'light' })
       try {

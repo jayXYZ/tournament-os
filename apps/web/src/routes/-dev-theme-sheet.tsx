@@ -901,7 +901,7 @@ function Panel() {
               </BreadcrumbList>
             </Breadcrumb>
             <Pagination>
-              <PaginationContent>
+              <PaginationContent className="flex-wrap justify-center">
                 <PaginationItem>
                   <PaginationPrevious href="#" />
                 </PaginationItem>

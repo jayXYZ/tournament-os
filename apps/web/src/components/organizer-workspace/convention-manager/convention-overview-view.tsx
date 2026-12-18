@@ -135,7 +135,7 @@ export function ConventionOverviewView() {
         }
       />
 
-      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,13.5rem),1fr))]">
         <StatCard
           icon={<CalendarDays className="size-4" />}
           label="Dates"

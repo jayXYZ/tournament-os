@@ -584,6 +584,8 @@
   }
 }
 
+/* Keep this limit above utility layers. Caller height caps based on the
+   whole viewport can otherwise put the dialog under a cutout. */
 .safe-dialog {
   top: calc((100% + var(--safe-top) - var(--safe-bottom)) / 2);
   left: calc((100% + var(--safe-left) - var(--safe-right)) / 2);
@@ -594,7 +596,6 @@
 
 .safe-sheet {
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
-  max-width: 100%;
   max-height: 100dvh;
   overflow-y: auto;
 }
