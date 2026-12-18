@@ -14,7 +14,7 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `87cf31a0`. Local
+The dev branch includes the following work through `a9163025`. Local
 `pnpm check` passed all 2,405 tests at `87cf31a0` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
@@ -147,6 +147,10 @@ until they pass on the intended build and equipment.
   (#129). At `87cf31a0`, Chromium passed eight cases across player and
   public views, both themes and fields of 17 and 2,048. Check spoken
   labels and navigation with a screen reader on the intended equipment.
+- [First-round table swaps](docs/delivery-status.md#first-pairing-release-on-loopback-2026-12-18)
+  (#130). At `f2105e5f`, eight swaps and four controls updated the open
+  player view without reloading. The table and opponent stayed hidden
+  until release. The original timeout in #124 remains unexplained.
 
 ## Next priorities
 
