@@ -212,6 +212,17 @@ async function exercise(page, session, [path, , role, name], id) {
     await filter.press('Space')
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
     await audit(page, id + ' favorites')
+    if (path.endsWith('/standings?review')) {
+      const browse = button('Browse ranks')
+      await tabTo(page, filter, browse)
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
+      await dialog.waitFor()
+      await audit(page, id + ' browse ranks')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert(await browse.evaluate((el) => el === document.activeElement))
+    }
     await filter.press('Enter')
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
   }

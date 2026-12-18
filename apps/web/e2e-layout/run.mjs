@@ -561,8 +561,48 @@ async function run(engine) {
               )
             }
             if (path.endsWith('?review')) {
-              assert.equal(await page.locator('tbody tr').count(), 1)
+              assert.equal(await page.locator('tbody tr').count(), 12)
               const dialog = page.getByRole('dialog')
+              const browse = page.getByRole('button', { name: 'Browse ranks' })
+              await browse.press('Enter')
+              await dialog.waitFor()
+              const ranks = dialog.locator('ol li button')
+              assert.equal(await ranks.count(), 12)
+              assert.equal(
+                await dialog.getByText('Unranked entrant').count(),
+                0,
+              )
+              await ranks.first().focus()
+              for (const [key, rank] of [
+                ['PageDown', 22],
+                ['End', 24],
+                ['ArrowUp', 22],
+                ['Home', 2],
+                ['ArrowDown', 4],
+              ]) {
+                await page.keyboard.press(key)
+                assert.match(
+                  await dialog
+                    .locator('button:focus')
+                    .getAttribute('aria-label'),
+                  new RegExp('^Rank ' + rank + ' Player ' + rank + ','),
+                )
+              }
+              await page.keyboard.press('Space')
+              assert.equal(
+                await ranks.nth(1).getAttribute('aria-expanded'),
+                'true',
+              )
+              await page.keyboard.press('Escape')
+              await dialog.waitFor({ state: 'hidden' })
+              assert(
+                await browse.evaluate((el) => el === document.activeElement),
+              )
+              const search = page.getByRole('searchbox', {
+                name: 'Search players',
+              })
+              await search.fill('Player 24')
+              assert.equal(await page.locator('tbody tr').count(), 1)
               for (const name of ['Review standings', 'Print']) {
                 await page
                   .getByRole('button', { name, exact: true })
@@ -574,6 +614,10 @@ async function run(engine) {
                 )
                 assert.equal(await entries.count(), 24)
                 assert.doesNotMatch(await dialog.innerHTML(), /favorite/i)
+                assert.equal(
+                  await dialog.getByText('Unranked entrant').count(),
+                  review ? 1 : 0,
+                )
                 if (review) {
                   await entries.first().press('End')
                   assert(
@@ -590,6 +634,7 @@ async function run(engine) {
                 await page.keyboard.press('Escape')
                 await dialog.waitFor({ state: 'hidden' })
               }
+              await search.fill('')
             }
             if (path.endsWith('standings'))
               assert.equal(await page.locator('tbody tr').count(), 1)

@@ -214,6 +214,15 @@ const answers: Record<string, unknown> = {
     roundNumber: 1,
     final: false,
     rows,
+    unranked: [
+      {
+        name: 'Unranked entrant',
+        matchWins: 0,
+        matchLosses: 1,
+        matchDraws: 0,
+        matchPoints: 0,
+      },
+    ],
   },
   'tournaments/rounds:getRoundPrint': {
     kind: 'standings',
@@ -343,7 +352,9 @@ const answers: Record<string, unknown> = {
     ],
   },
 
-  'tournaments/registrations:roundFavorites': ['reg0'],
+  'tournaments/registrations:roundFavorites': tournament.reviewStandings
+    ? rows.filter((row) => row.rank % 2 === 0).map((row) => row.playerId)
+    : ['reg0'],
   'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
     standing,
     playerName: standing.name,
