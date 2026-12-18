@@ -68,3 +68,29 @@ tournaments supply the current parent, lifecycle and start. The indexed
 registration date may lag a reschedule and only affects lookup order.
 Unrelated or inactive entries can consume this budget. Large accounts can
 miss a conflict beyond the limit. No public list or roster scan is needed.
+
+## Local verification on December 18, 2026
+
+Tested implementation `1baf356570e9e4dab59fd2318252273ae8f96fdd` on
+`dev/pilot-readiness` base `67c47fb3025d67c3c857b62e0b312193c93a6046`
+with Node 26.13.1 and pnpm 11.9.0.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type and
+lint checks and all 2,350 tests in 154 files. The focused runs below also
+passed with two workers.
+
+| Surface | Test filters                                                                                               | Tests | Coverage                                                                                                                                                   |
+| ------- | ---------------------------------------------------------------------------------------------------------- | ----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend | `conventionSchedule paymentsCheckout discovery cloneTournament conventions.convex`                         |    80 | Venue reuse, independent starts, entry states, visibility, invitation refresh, attachment, lifecycle, stale dates, overflow and mocked payment fulfillment |
+| Web     | `create-tournament-dialog tournament-public-page venue-time copy-tournament-dialog player-controller.test` |   148 | DST, rescheduling, override and copy behavior, registration and checkout actions, score draft preservation                                                 |
+| Native  | `convention-join player`                                                                                   |    44 | Free entry, approval, mocked web handoff, live warning and dismissal on schedule change                                                                    |
+
+With `TZ=Asia/Kathmandu` and one worker, all 11 web tests matching
+`create-tournament-dialog venue-time` also passed. This checks venue time
+handling with the host clock in a different zone.
+
+The Convex functions loaded on a disposable loopback backend with an empty
+database and test issuer. Backend scenarios used isolated Convex tests,
+captured invitations and a mock payment gateway. Web and native checks
+used DOM rendering. No shared deployment, device run, live checkout or
+external delivery was involved.
