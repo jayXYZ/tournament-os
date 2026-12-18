@@ -954,8 +954,8 @@ during the correction.
 During test development one background profile update hit the shared
 `upsertMe` rate limit. The final run used in-app manager links to reduce
 sign-in writes and passed without rate-limit errors. No limits were reset.
-Three earlier synthetic fixtures remain, two unlisted with registration
-open and one unpublished.
+Three earlier unlisted fixtures remain. Registration is open on `N8XTXX`
+and `ZFWATC`, and `MQYA1E` is unpublished.
 
 At 04:29 UTC both cases passed again in 24.1 seconds on `873cdaf0`
 after integrating `8483afda` and tightening the catalog and connection
@@ -966,6 +966,11 @@ respectively. Neither run covered the later venue changes in #97.
 This check followed up on the [December 17 rehearsal](#organizer-adjudication-and-standard-rehearsal-2026-12-17)
 with 17 players. The catalog was unavailable during that event (`34M3S9`).
 Its two submissions and staff correction remain **unverified** at save.
+A read-only check at 04:30 UTC still found the completed event and its
+test workspace, created at 03:13 UTC before the manual refresh. This
+does not establish when or why the catalog disappeared. Check catalog
+status again before the release rehearsal.
+
 This run did not repeat the tournament or change earlier events. Native cache
 persistence, physical iOS and Android checks, camera scanning, printer
 output and paper posting remain unverified by this run.
