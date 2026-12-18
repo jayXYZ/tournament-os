@@ -19,6 +19,52 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 after the web accessibility audit, 2026-12-18
+
+**Branch verification only.** On `feat/pilot-registration-fields`, merge
+`d572dc28` brought in dev through #133 at `bbf78aaf`. Merge
+`2a026be3c2ae47ca8f0534019055e9704f190ea6` added the pinned standings
+review revision `eca5f7d8accd87fb2b416c4131c9c1066cc73506`. At that
+merge, 135 backend, 169 web and 6 native focused tests passed.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,470 tests.
+
+At `76d60190fc02e080f7b4f4ec11d1366f3383d594` after review fixes,
+focused runs passed 72 backend, 144 web and 6 native tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,475 tests.
+
+- With eligibility as the only optional field, staff removal was available
+  for both blank and populated filings, including after Claim and player
+  erasure. A spent removal token could not erase a replacement filing.
+  Revocation and deletion remained available after the player exhausted
+  the separate sharing budget.
+- Stale approval of a rejected application failed. A deliberate reversal
+  with an empty optional filing succeeded. A competitive reinstatement
+  refused fresh answers. The native join screen showed the event rules,
+  and Settings prevented publication during an unsaved field change.
+
+The second review identified two additional replay paths. At
+`ed8851b33a3d1d69dc7446473b52f00a76bc8751`, 74 backend, 194 web and 6
+native focused tests passed. The workspace check then caught a missing
+field in the web roster type. After the type-only correction at
+`e2a1fc0a618a66fbddc280a5829d06be3a62a894`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+lint checks and all 2,478 tests (174 shared, 1,172 backend, 505 core,
+107 native and 520 web).
+
+- A second rejection or cancellation invalidated the first replacement
+  form. The web roster closed the superseded review and cleared its draft.
+  Direct and post-approval Checkout retries with identical or changed
+  inputs kept the same order, left the existing details intact and never
+  restored deleted answers. No private values reached the mock gateway.
+- The 1,026-player test exercised held standings, name changes, Claim,
+  CSV replay and private filings before and after deferred Swiss cleanup.
+  Qualification used the cutoff reader. No playoff started in this fixture.
+- Only synthetic local tests ran, with mocked checkout and component tests.
+  No deployment, browser or device exercise, external delivery or real
+  payment. Real use still requires confirming the identity provider's
+  email verification policy. Claim rejects explicit false and continues
+  to accept an absent verification flag.
+
 ## F23 local check with merged Swiss recovery (#131), 2026-12-18
 
 **Local branch only.** Tested `feat/pilot-registration-fields` at
