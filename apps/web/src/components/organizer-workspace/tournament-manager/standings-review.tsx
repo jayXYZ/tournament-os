@@ -106,7 +106,8 @@ export function StandingsReview({
                 {board.tournament.standingsAudience === 'registered'
                   ? 'registered players'
                   : 'event page visitors'}
-                . Held pairings stay private.
+                . Results can appear on eligible profiles after the event
+                closes. Held pairings stay private.
               </DialogDescription>
             </DialogHeader>
             <div

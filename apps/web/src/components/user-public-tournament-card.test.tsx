@@ -46,6 +46,7 @@ test('profile placement and round history follow separate permissions, including
       'Union Hall, 4 Test St, Rye, NY 10580, US',
     )
     expect(container.textContent).not.toMatch(/#|Unranked|pts|Dropped/)
+    expect(container.textContent).not.toContain('No standings released')
     act(() => container.querySelector('button')!.click())
     expect(query).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('Loading round results')
@@ -72,20 +73,27 @@ test('profile placement and round history follow separate permissions, including
     expect(container.textContent).not.toContain('Loading round results')
     expect(container.querySelector('button')).toBeNull()
     expect(query).toHaveBeenCalledOnce()
-    act(() =>
-      root.render(
-        <UserPublicTournamentCard
-          publicCode="123"
-          result={{ ...event, registrationStatus: null, matchesVisible: false }}
-        />,
-      ),
-    )
-    expect(container.textContent).toContain(
-      'No standings released for this player yet.',
-    )
-    expect(container.textContent).not.toMatch(/#|Unranked|pts|Dropped/)
-    expect(container.querySelector('button')).toBeNull()
-    expect(query).toHaveBeenCalledOnce()
+    for (const matchesVisible of [true, false]) {
+      act(() =>
+        root.render(
+          <UserPublicTournamentCard
+            publicCode="123"
+            result={{
+              ...event,
+              registrationStatus: null,
+              matchesVisible,
+              standingsPending: true,
+            }}
+          />,
+        ),
+      )
+      expect(container.textContent).toContain(
+        'No standings released for this player yet.',
+      )
+      expect(container.textContent).not.toMatch(/#|Unranked|pts|Dropped/)
+      expect(!!container.querySelector('button')).toBe(matchesVisible)
+    }
+    expect(query).toHaveBeenCalledTimes(2)
   } finally {
     act(() => root.unmount())
     vi.unstubAllGlobals()

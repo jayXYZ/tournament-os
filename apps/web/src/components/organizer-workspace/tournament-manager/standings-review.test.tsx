@@ -79,6 +79,7 @@ test('staff cannot release a replacement through an open confirmation', async ()
   await act(() => button('Review standings').click())
   const dialog = () => document.querySelector('[role="dialog"]')!
   expect(dialog().textContent).toContain('registered players')
+  expect(dialog().textContent).toContain('eligible profiles')
   expect(dialog().textContent).toContain('Unranked profile records')
   expect(dialog().textContent).toContain('Jules')
   expect(dialog().textContent).toContain('3 pts')

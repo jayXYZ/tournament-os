@@ -237,6 +237,7 @@ test("completion with no release hides placement, record and status until final 
   expect(profile).toMatchObject({
     registrationStatus: null,
     matchesVisible: true,
+    standingsPending: true,
   });
   for (const field of [
     "matchPoints",

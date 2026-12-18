@@ -1777,6 +1777,15 @@ separate Chromium reproduction with 17 ranked and 24 unranked records
 showed that Tab from the final ranked player moved to Close while the
 last unranked record was still out of view.
 
+At `78645963`, 343 focused web, native and core tests and all 2,440
+workspace tests passed. The nine Chromium keyboard cases included the
+mixed approval preview. Tab reached the unranked heading, End exposed the
+last record and Escape restored focus to the opener. The 24 focus cases
+and 68 accessibility scans passed with the same manual checks. A separate
+17-player in-memory bracket rehearsal failed at the preview assertion.
+The runner expected nine active players despite 15 byes and one match
+winner advancing.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
