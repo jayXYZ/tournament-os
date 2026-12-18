@@ -85,6 +85,9 @@ async function check(browser, size, playerView, dark) {
   );
   await key("PageDown");
   await expect(rows.nth(10)).toBeFocused();
+  await expect(rows.nth(10)).toHaveAccessibleName(
+    /^Rank 11 Player 11 0–0–1 1$/,
+  );
   await key("PageUp");
   await expect(rows.first()).toBeFocused();
   await key("PageUp");
@@ -125,12 +128,15 @@ async function check(browser, size, playerView, dark) {
   expect(property(last, "expanded")).toBe(true);
   expect(last.name.value.includes("(you)")).toBe(playerView);
   expect(last.name.value).toContain(`Rank ${size} Player ${size}`);
-  expect(last.name.value).toContain("record 0–0–1, 1 match point");
-  expect(last.name.value).toContain(
+  expect(last.name.value).toContain("0–0–1 1 OMW 50.0% · GW 50.0% · OGW 50.0%");
+  expect(buttons[1].description.value).toBe("record 0–0–1, 1 match point");
+  expect(last.description.value).toContain("Page Up or Page Down");
+  expect(last.description.value).toContain("record 0–0–1, 1 match point");
+  expect(last.description.value).toContain(
     "OMW, opponents’ match-win percentage 50.0%",
   );
-  expect(last.name.value).toContain("GW, game-win percentage 50.0%");
-  expect(last.name.value).toContain(
+  expect(last.description.value).toContain("GW, game-win percentage 50.0%");
+  expect(last.description.value).toContain(
     "OGW, opponents’ game-win percentage 50.0%",
   );
 
@@ -141,11 +147,20 @@ async function check(browser, size, playerView, dark) {
   await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
   await expect(rows.first()).toContainText("· GW 62.5% ·");
   await expect(rows.last()).toContainText("Eliminated");
+  await expect(rows.last()).toHaveAccessibleName(
+    /Eliminated.*0–0–2 2 OMW 50.0% · GW 62.5% · OGW 50.0%/,
+  );
+  await expect(rows.last()).toHaveAccessibleDescription(
+    /record 0–0–2, 2 match points.*GW, game-win percentage 62.5%/,
+  );
   await expectClearOfBars(rows.last());
   await key("ArrowDown");
   await expect(rows.last()).toBeFocused();
   await key("ArrowUp");
   await expect(rows.nth(size - 2)).toBeFocused();
+  await expect(rows.nth(size - 2)).toHaveAccessibleName(
+    new RegExp(`^Rank ${size - 1} Player ${size - 1} Eliminated`),
+  );
   await key("Tab");
   await expect(page.getByRole("link", { name: "After results" })).toBeFocused();
   // Do not pull a reader back to standings when focus has left the list.

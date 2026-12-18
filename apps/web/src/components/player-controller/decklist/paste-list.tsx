@@ -76,6 +76,8 @@ export function PasteList({
         </p>
         <Textarea
           id={id}
+          aria-invalid={errors.length > 0}
+          aria-describedby={errors.length ? id + '-first-error' : undefined}
           className="max-h-48 font-mono"
           value={text}
           autoComplete="off"
@@ -98,9 +100,12 @@ export function PasteList({
       </Field>
       <div aria-live="polite" className="max-h-60 overflow-auto wrap-anywhere">
         {errors.length ? (
-          <ul className="text-destructive">
-            {errors.slice(0, 50).map((error) => (
-              <li key={error.line}>
+          <ul className="text-red-11">
+            {errors.slice(0, 50).map((error, index) => (
+              <li
+                key={error.line}
+                id={index === 0 ? id + '-first-error' : undefined}
+              >
                 Line {error.line} · {error.message}
               </li>
             ))}
