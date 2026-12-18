@@ -1,7 +1,6 @@
 import { copyFileSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { isolated } from "../field-size/local.mjs";
-import { ConvexHttpClient } from "convex/browser";
 import { internal } from "../../packages/backend/convex/_generated/api.js";
 
 const issuer = "https://field.invalid";
@@ -48,7 +47,8 @@ export async function local(run) {
     async ({ client, url }) => {
       const fixture = client("Fixture");
       const actor = (sub) => {
-        const http = new ConvexHttpClient(url, { logger: false });
+        // No subject means the guarded local client gets no admin identity.
+        const http = client();
         if (sub) http.setAuth(token(sub));
         return http;
       };

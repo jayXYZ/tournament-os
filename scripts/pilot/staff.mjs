@@ -110,7 +110,7 @@ export async function exercise(open, owner, staff, organizationId) {
       autoPublishPairings: false,
     });
     await owner.mutation(lifecycle.publishTournament, event);
-    for (const displayName of ["One", "Two", "Three", "Four"])
+    for (const displayName of ["Seat01", "Seat02", "Seat03", "Seat04"])
       await staff.mutation(registrations.addGuest, { ...event, displayName });
     const roundId = await owner.mutation(rounds.startTournament, event);
     const board = () => owner.query(rounds.getPairingsBoard, event);

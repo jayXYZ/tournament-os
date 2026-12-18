@@ -115,6 +115,13 @@ await local(async (env) => {
     await publicPage.evaluate(() => window.disconnect());
     await publicPage.waitForFunction(() => !window.connected());
     await publish(odd.id);
+    // A separate signed-out reader must already see the new round while
+    // the disconnected tab still has the previous one.
+    const published = await spectator.query(publicResults.getPublicMatches, {
+      publicCode,
+      roundId: odd.id,
+    });
+    assert.equal(published.round?.roundId, odd.id);
     await expect(visible.getByText("1 of 1 round")).toBeVisible();
     assert.equal(await publicPage.evaluate(() => window.connected()), false);
     await publicPage.context().setOffline(false);

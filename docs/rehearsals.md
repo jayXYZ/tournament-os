@@ -95,6 +95,9 @@ configuration unset. The web entry bundles the route tree and CSS with
 local Clerk and Start adapters. It does not run hosted login or SSR.
 The synthetic tokens expire after 30 minutes. Restart the run with
 fresh identities if a pause takes it past that limit.
+The app can revoke pending invitations only. To simulate losing active
+access, the temporary fixture deletes Staff B's membership in the event
+organization and leaves the sibling organization alone.
 
 1. Run the free 17-entry Standard exercise. The scorekeeper checks the
    field, prior pairs and lowest eligible bye before every Swiss release,
