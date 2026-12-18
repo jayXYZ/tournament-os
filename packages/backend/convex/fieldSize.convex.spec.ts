@@ -155,14 +155,25 @@ test.each([17, 2048])(
     await owner.mutation(rounds.completeRound, { roundId });
     expect(await cut()).toEqual(bracket);
     await expectStream(4);
-    // Reopen the quarterfinal. Rename and drop a qualifier while the
-    // invalidated snapshot is still newer than the promoted Swiss standings.
+    // A rename before rewind has reached only the quarterfinal standings.
     await playOutCurrentRound(t, tournamentId);
     await owner.mutation(rounds.generateNextRound, event);
-    await owner.mutation(rounds.rewindLatestRound, event);
     const leader = ranking[0];
+    const identity = playerIdentity(registrationIds.indexOf(leader) + 1);
+    await t
+      .withIdentity({ ...identity, name: "Before rewind" })
+      .mutation(api.users.upsertMe, {});
+    await owner.mutation(rounds.rewindLatestRound, event);
+    expect((await publicResults())?.standings?.rows[0].name).toBe(
+      "Before rewind",
+    );
+    expect(
+      (await entrant.query(player.getLatestStandings, event))?.rows[0].name,
+    ).toBe("Before rewind");
+    // Rename again and drop while the invalidated snapshot is newer than
+    // the promoted Swiss standings.
     const renamed = t.withIdentity({
-      ...playerIdentity(registrationIds.indexOf(leader) + 1),
+      ...identity,
       name: "Changed name",
     });
     await renamed.mutation(api.users.upsertMe, {});
