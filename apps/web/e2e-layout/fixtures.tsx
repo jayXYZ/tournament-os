@@ -86,6 +86,12 @@ const convention = {
   confirmedRegistrationCount: 24,
 }
 const roster = location.search.includes('roster')
+const timerState = new URLSearchParams(location.search).get('timer')
+const clock = {
+  roundId: 'r2',
+  durationMs: 3000000,
+  startedAt: Date.now() - 600000,
+}
 const tournament = {
   reviewStandings: location.search.includes('review'),
   automaticWaitlist: roster,
@@ -95,12 +101,12 @@ const tournament = {
   format: roster ? 'registration only' : 'modern',
   decklistRequired: !roster,
   lifecycle: roster ? 'registration' : 'in_progress',
-  roundTimer: {
-    kind: 'running',
-    roundId: 'r2',
-    durationMs: 3000000,
-    endsAt: Date.now() + 2400000,
-  },
+  roundTimer:
+    timerState === 'idle'
+      ? undefined
+      : timerState === 'paused'
+        ? { ...clock, kind: 'paused', remainingMs: 754000 }
+        : { ...clock, kind: 'running', endsAt: Date.now() + 2400000 },
 }
 const registration = {
   _id: 'reg',
@@ -209,18 +215,6 @@ const answers: Record<string, unknown> = {
     final: false,
     rows,
   },
-  'tournaments/rounds:getRoundPrint': {
-    kind: 'standings',
-    tournament: tournament.name,
-    revision: 1,
-    phase: 'Swiss',
-    round: 'Round 1',
-    rows: rows.map((row) => ({
-      ...row,
-      player: { name: row.name, number: row.rank },
-    })),
-  },
-
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
     canManage: true,
@@ -243,6 +237,46 @@ const answers: Record<string, unknown> = {
   'conventions/ticketTypes:listTicketTypesForOrganizer': [],
   'conventions/ticketTypes:listPublicTicketTypes': [],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
+  'tournaments/lifecycle:previewTournamentCopy': {
+    name: tournament.name,
+    timeZone: tournament.timeZone,
+    visibility: tournament.visibility,
+    start: '2030-01-11T18:00',
+    revision: 'local',
+    decklistRequired: true,
+  },
+  'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')
+    ? {
+        kind: 'standings',
+        tournament: tournament.name,
+        revision: 1,
+        phase: 'Swiss',
+        round: 'Round 1',
+        rows: rows.map((row) => ({
+          ...row,
+          player: { name: row.name, number: row.rank },
+        })),
+      }
+    : manualPairing
+      ? null
+      : {
+          kind: 'pairings',
+          tournament: tournament.name,
+          revision: 1,
+          phase: 'Swiss',
+          round: round.roundName,
+          held: false,
+          bestOf: phase.bestOf,
+          tables: [
+            {
+              table: match.tableNumber,
+              one: { name: players[0].name, number: 1 },
+              two: { name: players[1].name, number: 2 },
+            },
+          ],
+          byes: [],
+          byeLabel: 'Bye',
+        },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
   'tournaments/lifecycle:getTournamentSetup': {
@@ -317,6 +351,12 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:getPublicStandings': {
+    standings: {
+      roundName: 'Round 1',
+      rows: rows.map(({ isMe: _isMe, ...row }) => row),
+    },
+  },
   'tournaments/publicResults:getPublicMatches': {
     phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
     round: { ...round, ...phase, roundId: round._id },

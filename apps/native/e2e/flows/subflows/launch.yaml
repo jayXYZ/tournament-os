@@ -7,6 +7,12 @@ appId: com.paperpairings.app
 ---
 - launchApp:
     stopApp: true
+    # On a fresh iOS client Expo's floating Tools button covers the scanner
+    # button in the home header. Override the preference for this launch.
+    # Maestro 2.12.1 prefixes string arguments with "-" for UserDefaults
+    # but passes YAML booleans through without it.
+    arguments:
+      EXDevMenuShowFloatingActionButton: "NO"
     # Maestro allows every permission unless told otherwise; the camera
     # follows CAMERA_PERMISSION (allow, deny, or unset), which run.mjs sets
     # to allow and the scanner's permission flow overrides.

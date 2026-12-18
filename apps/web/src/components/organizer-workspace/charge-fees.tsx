@@ -65,7 +65,11 @@ function ChargeList({ organizationId, configured }: Props) {
       )}
       <ul className="w-full divide-y">
         {results.map(({ orderId, name, kind, estimatedCents, verified }) => (
-          <li key={orderId} className="flex flex-col items-start gap-1 py-3">
+          <li
+            key={orderId}
+            tabIndex={-1}
+            className="flex flex-col items-start gap-1 py-3"
+          >
             <p className="font-medium">
               {name} · {kind === 'tournament' ? 'Tournament entry' : 'Badge'}
             </p>
@@ -102,24 +106,32 @@ function ChargeList({ organizationId, configured }: Props) {
                   variant="outline"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
+                  aria-label={`Check fee for ${name}, order ${orderId}`}
+                  onClick={(event) => {
+                    // The button disappears once the fee is verified.
+                    event.currentTarget
+                      .closest('li')
+                      ?.focus({ preventScroll: true })
                     void run(async () => {
                       setNotice(null)
                       const result = await check({ organizationId, orderId })
                       setNotice({ orderId, result })
                     }, 'Could not check this fee.')
-                  }
+                  }}
                 >
                   Check fee
                 </Button>
               )
             )}
-            {notice?.orderId === orderId &&
-              (!verified ||
-                notice.result === 'mismatch' ||
-                notice.result === 'recorded') && (
-                <p role="status">{messages[notice.result]}</p>
-              )}
+            <p role="status" className="empty:sr-only">
+              {notice?.orderId === orderId &&
+                (notice.result === 'mismatch' ||
+                  (estimatedCents !== null &&
+                    (verified
+                      ? notice.result === 'recorded'
+                      : notice.result !== 'recorded'))) &&
+                messages[notice.result]}
+            </p>
           </li>
         ))}
       </ul>

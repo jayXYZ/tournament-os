@@ -324,6 +324,7 @@ function FilterChip({
         ) : null}
       </div>
       <PopoverContent
+        aria-label={`${filter.label} filter`}
         align="start"
         className={cn('gap-0 p-2', contentClassName)}
       >
@@ -378,7 +379,7 @@ export function DataTableFilter({
       onOpenChange={onOpenChange}
       contentClassName="w-56"
     >
-      <ul className="flex flex-col" role="group" aria-label={filter.label}>
+      <ul className="flex flex-col" aria-label={filter.label}>
         {filter.options.map((option) => {
           const id = `${filter.id}-${option.value}`
           const checked = selected.includes(option.value)
@@ -390,6 +391,7 @@ export function DataTableFilter({
               >
                 <Checkbox
                   id={id}
+                  className="focus-visible:[--ring:var(--iris-11)]"
                   checked={checked}
                   onCheckedChange={(next) =>
                     toggle(option.value, next === true)

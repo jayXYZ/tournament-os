@@ -104,8 +104,10 @@ transfer or payout. It does not establish settlement or clear exceptions.
   status does not prevent reading an itemized fee.
 - **Unavailable** can mean a lookup failure, missing configuration or an
   unsupported breakdown. Retry later. If it persists, have the operator
-  check the platform key, pricing plan and fee report. IC+ pricing needs
-  Stripe's Payment fees report. Empty or mixed fee details stay unresolved.
+  check the platform key, pricing plan and fee report. The server logs
+  only a failure category for thrown errors, such as access or connection.
+  IC+ pricing needs Stripe's Payment fees report. Empty or mixed fee
+  details stay unresolved.
 - **Invalid or mismatched** records require operator investigation. Verify
   the account, mode, original charge, PaymentIntent, transfer group, currency,
   amount and transaction source in Stripe. Never issue a replacement payment
@@ -116,9 +118,11 @@ transfer or payout. It does not establish settlement or clear exceptions.
   read Stripe twice, but the first verified result is final for the order.
   Escalate conflicting evidence to the platform operator.
 
-The check makes at most one [platform charge GET](https://docs.stripe.com/api/charges/retrieve)
-with `balance_transaction` expanded, using the existing platform key,
-without a connected-account header or automatic retry. It covers the
+Each check makes at most one SDK [charge lookup](https://docs.stripe.com/api/charges/retrieve)
+with `balance_transaction` expanded, using the existing platform key
+without a connected-account header. Stripe SDK 23.0.0 can retry a closed
+connection (`ECONNRESET` or `EPIPE`) once even with `maxNetworkRetries: 0`.
+Allow up to two GET attempts per check. The lookup covers the
 recorded charge on paid, refunded, partially refunded and disputed orders.
 Stray payments on superseded sessions remain separate refund cases.
 The [original charge](https://docs.stripe.com/api/charges/object) excludes
@@ -140,6 +144,11 @@ deductions after cancellation, permission and order changes during lookup,
 duplicate references, mismatches, delayed results and repeat calls.
 No Stripe API, sandbox or deployed environment participated.
 
+After integration through #119, revision `318839d0fe395d0867780959385497c07ac56cc5`
+passed `VITEST_MAX_WORKERS=2 pnpm check` (2,368 tests). Focused runs passed
+192 backend payment tests and 29 web tests covering the organization profile,
+payment returns and both routes. These checks used local fixtures only.
+
 ### Provider rehearsal still required
 
 On a named isolated sandbox and deployed SHA, verify all of the following
@@ -151,11 +160,14 @@ before relying on the view. The installed Stripe SDK is 23.0.0 with API
    `charge_read` for charge retrieval and `balance_read` for direct transaction
    retrieval. Confirm the actual expansion permissions and a refused read
    without granting connected-account access or adding write privileges.
-2. Check a direct entry, an approval entry and a badge. Compare the captured
+2. Confirm the first page and **Load more charges** show only paid orders
+   with a payment timestamp, newest first, including later refunds and disputes.
+   Check a direct entry, an approval entry and a badge. Compare the captured
    total, group, original transaction reference, fee lines, net and signed
    difference with the platform Dashboard. Include an international card
    where supported and record any simulated pricing limitations. Check
-   dynamic payment methods separately.
+   dynamic payment methods separately. Verify both [charge ID formats](https://support.stripe.com/questions/getting-started-with-stripe-through-a-third-party-platform)
+   (`ch_` and `py_`) where available.
 3. Check immediately after payment and after transaction availability.
    Record whether a delay was observed. Repeat the check and race two
    authorized viewers. Confirm one saved observation, no provider writes
@@ -430,11 +442,19 @@ app returns with non-test keys. Configure the same HTTPS site for
 delivery before testing. Remove the server switch to stop new app attempts.
 An already issued session can still complete and needs its webhook.
 
+Use a fresh Metro cache for each build when changing the app switch.
+For local offline exports, set a different `TMPDIR` for each run. A cached
+transform can retain the previous switch value. Check the compiled Hermes
+function `nativeCheckoutEnabled` in each bundle and verify the payment
+buttons on both devices before using the sandbox.
+
 The app offers **Pay with Stripe** alongside web payment for direct entry,
 approved applications and active payment offers. A claimed seat needs no
 Checkout. File required answers with the first entry or application only.
 An automatic waitlist requires a payment offer first. The server checks
-the current admission and offer deadline again on every attempt.
+the current admission and offer deadline again on every attempt. The
+sandbox app removes payment actions at the offer deadline, even before
+the server closes the offer.
 Convention schedule conflicts remain advisory.
 
 Each tap requires a live connection and a matching signed-in player.
@@ -445,14 +465,19 @@ returned Stripe page in
 [Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
 Both provider redirects use the public tournament payment page. Tap
 **Return to the app** there, even when the browser is signed out.
-The link includes only the Public Code, a random attempt ID and an optional
+The web page can display a well-formed app link even with both switches
+off. The switches govern starting Checkout and opening the native status
+screen. The link includes only the Public Code, a random attempt ID and an optional
 cancellation hint. The ID matches an open browser in memory. It cannot
 identify a player, fetch an order or authorize a payment. Web entry and
 badge Checkout retain their existing success and cancel URLs.
 
-The app opens one status screen. Android opening a Custom Tab does not
-finish Checkout. Foregrounding after leaving the app, closing Safari or a
-matching return resumes the order lookup. Cold links and foreground
+The app opens one status screen. Opening an Android Custom Tab does not
+finish Checkout. The app resumes the order lookup on Android foreground
+after leaving the app, on iOS when Safari closes, or on either platform
+after a matching return. If Android split-screen keeps the app active,
+close the Custom Tab and tap **Check payment status**. This refreshes the
+order without starting another payment. Cold links and foreground
 returns wait for account verification. Only the current player's order
 can show a retry, including its frozen total and any offer deadline.
 Organizer charge fee observations have no effect on that total or on
@@ -463,6 +488,14 @@ cancellation policy without claiming the previous refund arrived.
 App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
+A first app filing requires that there is still no open order. If another
+checkout starts during account verification, review that order before
+retrying. The app hides retry when the event fills or closes, badge requirements
+change, or an offer expires. A withdrawal, changed admission or replacement
+order observed during the request invalidates the handoff. The order ID
+stays in the authenticated response and never enters a redirect. A confirmed
+seat without a linked payment, such as a claimed guest seat, appears as
+confirmed without claiming a charge.
 **Back to event** leaves the order alone. A paid order without a confirmed
 seat does not by itself establish a refund. A partial refund does not
 identify the portion returned.

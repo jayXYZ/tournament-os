@@ -155,10 +155,11 @@ test.each([false, true])(
     const second = await owner.mutation(rounds.generateNextRound, event);
     await playOutCurrentRound(t, tournamentId);
     const third = await owner.mutation(rounds.generateNextRound, event);
-    for (const [id, name] of [
-      [1, "new@club"],
-      [2, "New"],
-    ] as const)
+    const changes = [
+      [1, "new@club", null],
+      [2, "New", "New"],
+    ] as const;
+    for (const [id, name] of changes)
       await t
         .withIdentity({ ...playerIdentity(id), name })
         .mutation(api.users.upsertMe, {});
@@ -186,6 +187,16 @@ test.each([false, true])(
       expect(registered?.roundNumber).toBe(roundNumber);
       const stored = ["New", "Player 3", "Player 4", "new@club"];
       expect(registered?.rows.map((r) => r.name).sort()).toEqual(stored);
+      for (const [id, name, publicName] of changes) {
+        const view = await t
+          .withIdentity(playerIdentity(id))
+          .query(player.getLatestStandings, event);
+        const mine = view?.rows.find((row) => row.isMe);
+        expect(mine?.name).toBe(name);
+        expect(visible?.rows.find((row) => row.rank === mine?.rank)?.name).toBe(
+          publicName,
+        );
+      }
       expect(await staffNames(roundId)).toEqual(stored);
       const sheet = await owner.query(rounds.getRoundPrint, {
         ...event,
@@ -269,3 +280,46 @@ test.each(["completed", "cancelled"])(
     ).toEqual(["Player 1", "Player 2"]);
   },
 );
+
+test("a claimed entry keeps its organizer name through account rename and rewind", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Event alias",
+    playerCount: 3,
+  });
+  const event = { tournamentId };
+  const { tournament } = await owner.query(lifecycle.getTournamentSetup, event);
+  const identity = { ...playerIdentity(4), emailVerified: true };
+  const registrationId = await owner.mutation(
+    api.tournaments.registrations.enrollPlayer,
+    {
+      ...event,
+      email: identity.email,
+    },
+  );
+  await owner.mutation(api.tournaments.registrations.continueAsGuest, {
+    registrationId,
+    displayName: "Desk alias",
+  });
+  await t.withIdentity(identity).mutation(api.users.upsertMe, {});
+  await owner.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, tournamentId);
+  await owner.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, tournamentId);
+  await owner.mutation(rounds.generateNextRound, event);
+  const entrant = t.withIdentity({ ...identity, name: "Changed account" });
+  await entrant.mutation(api.users.upsertMe, {});
+  expect((await entrant.query(api.users.me, {}))?.name).toBe("Changed account");
+  await owner.mutation(rounds.rewindLatestRound, event);
+  const registered = await entrant.query(player.getLatestStandings, event);
+  expect(registered?.roundNumber).toBe(1);
+  const mine = registered?.rows.find((row) => row.isMe);
+  expect(mine?.name).toBe("Desk alias");
+  const posted = await t.query(publicResults.getPublicStandings, {
+    publicCode: tournament.publicCode,
+  });
+  expect(
+    posted?.standings?.rows.find((row) => row.rank === mine?.rank)?.name,
+  ).toBe("Desk alias");
+});

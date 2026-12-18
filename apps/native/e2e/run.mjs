@@ -344,7 +344,7 @@ async function inParallel(tasks, limit = 6) {
 
 // Seeds one run's events under a fresh organizer and organization, through
 // the public mutations, except the payouts-ready Stripe stand-in paid
-// events need (devSeed.ts). Keep the deck event ID for the audit check.
+// events need (devSeed.ts). Keep the IDs for post-flow checks.
 async function seed(player) {
   const issuer = (
     await run(convexBin, ["env", "get", "CLERK_JWT_ISSUER_DOMAIN"], {
@@ -483,15 +483,16 @@ async function seed(player) {
         visibility: "private",
       });
     },
-    async () => {
-      ids.private = await event("E2E Private Event", {
-        visibility: "private",
+    // Both flows register the same player. Each needs a fresh private seat.
+    ...[
+      ["private", "E2E Private Event"],
+      ["scanPrivate", "E2E Scan Private Event"],
+    ].map(([key, name]) => async () => {
+      ids[key] = await event(name, { visibility: "private" });
+      invites[key] = await asOrganizer("tournaments/invites:createInviteLink", {
+        tournamentId: ids[key],
       });
-      invites.private = await asOrganizer(
-        "tournaments/invites:createInviteLink",
-        { tournamentId: ids.private },
-      );
-    },
+    }),
     async () => {
       const tournamentId = await event("E2E Rotated Invite Event", {
         visibility: "private",
@@ -628,10 +629,7 @@ async function seed(player) {
      return codes;`,
   );
 
-  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}"):`);
-  for (const [key, code] of Object.entries(codes)) {
-    console.log(`  ${key.padEnd(14)} ${code}`);
-  }
+  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}").`);
 
   const env = {
     CODE_DECK: codes.deck,
@@ -647,6 +645,8 @@ async function seed(player) {
     CODE_WENT_PRIVATE: codes.wentPrivate,
     CODE_PRIVATE: codes.private,
     INVITE_PRIVATE: invites.private,
+    CODE_SCAN_PRIVATE: codes.scanPrivate,
+    INVITE_SCAN_PRIVATE: invites.scanPrivate,
     INVITE_ROTATED_OLD: invites.rotatedOld,
     INVITE_ROTATED_NEW: invites.rotatedNew,
     INVITE_DISABLED: invites.disabled,
@@ -656,7 +656,28 @@ async function seed(player) {
     CODE_APPROVAL_FULL: codes.approvalFull,
     CODE_REGISTERED: codes.registered,
   };
-  return { env, deckId: ids.deck };
+  // Check the exact run and player, even when old events have the same title.
+  async function verifyPrivateSeat(key) {
+    const seat = await asPlayer("tournaments/registrations:getMyRegistration", {
+      tournamentId: ids[key],
+    });
+    assert.equal(seat?.entryStatus, "confirmed");
+    assert.equal(seat?.participationStatus, "active");
+    const code = codes[key];
+    const resolve = "tournaments/invites:resolveJoinCode";
+    assert.ok(
+      (await asPlayer(resolve, { code }))?.publicCode === code,
+      `${key}: expected Public Code access after registration`,
+    );
+    assert.ok(
+      (await convex(resolve, { code })) === null,
+      `${key}: expected anonymous lookup to stay hidden`,
+    );
+    console.log(
+      `${key}: active confirmed seat, player admitted, anonymous access denied.`,
+    );
+  }
+  return { env, deckId: ids.deck, verifyPrivateSeat };
 }
 
 // A save can succeed with an unverified list. Check both acceptance
@@ -721,7 +742,7 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const { env, deckId } = await seed(player);
+  const { env, deckId, verifyPrivateSeat } = await seed(player);
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,
@@ -793,12 +814,12 @@ async function main() {
     });
   });
   ticketServer.close();
-  if (
-    exitCode === 0 &&
-    (flows.includes(flowsDir) ||
-      flows.includes(path.join(flowsDir, "22-deck.yaml")))
-  ) {
-    await verifyDeckSubmissions(deckId);
+  if (exitCode === 0) {
+    const ran = (file) =>
+      flows.includes(flowsDir) || flows.includes(path.join(flowsDir, file));
+    if (ran("10-private-invite.yaml")) await verifyPrivateSeat("private");
+    if (ran("21-scan-typed.yaml")) await verifyPrivateSeat("scanPrivate");
+    if (ran("22-deck.yaml")) await verifyDeckSubmissions(deckId);
   }
   process.exit(exitCode);
 }

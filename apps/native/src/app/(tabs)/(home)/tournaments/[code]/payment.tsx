@@ -10,7 +10,7 @@ import {
 import { useConvexConnectionState, useQuery } from "convex/react";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useId, useRef } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -21,7 +21,17 @@ import {
 } from "@/lib/checkout-browser";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
-import { useEntryCheckout } from "@/lib/use-entry-checkout";
+import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
+
+const blocked = {
+  full: "This tournament is full. Check the event for available places.",
+  closed: "Registration is closed.",
+  badge: "Check your convention badge before paying.",
+  included: "Your badge includes this event. Return to the event to register.",
+  review: "Review your registration at the event before paying.",
+  expired:
+    "This payment offer has expired. Check your registration at the event.",
+};
 
 const messages = {
   loading: "Checking your payment…",
@@ -112,7 +122,6 @@ export default function PaymentScreen() {
 function Order({ code, subject }: { code: string; subject: string }) {
   const { isWebSocketConnected, connectionCount } = useConvexConnectionState();
   const { browser, revision } = useCheckoutBrowser();
-  const checkout = useEntryCheckout(code, true);
   // Re-subscribe after the browser exits. An old snapshot must not enable
   // another attempt while the transport is catching up.
   const observation = useId();
@@ -126,26 +135,59 @@ function Order({ code, subject }: { code: string; subject: string }) {
         }
       : "skip",
   );
+  const order = event?.order;
+  const state = paymentReturnState(order, event?.confirmed);
+  const block = useOfferExpired(order?.offerExpiresAt)
+    ? "expired"
+    : event?.retryBlocked;
+  const pending = state === "awaiting" || state === "required";
+  const checkout = useEntryCheckout(
+    code,
+    pending && order && !block
+      ? {
+          orderId: order.orderId,
+          offerExpiresAt: order.offerExpiresAt,
+          admissionRevision: event?.admissionRevision,
+        }
+      : null,
+    true,
+  );
   if (!isWebSocketConnected)
     return <Text style={styles.text}>Reconnect to check your payment.</Text>;
   if (browser)
-    return <Text style={styles.text}>Checkout is open in your browser.</Text>;
+    return (
+      <>
+        <Text style={styles.text}>Checkout is open in your browser.</Text>
+        {Platform.OS === "android" &&
+          browser.code === code &&
+          browser.subject === subject && (
+            <>
+              <Text style={styles.text}>Already closed the browser?</Text>
+              <Button
+                label="Check payment status"
+                onPress={() => browser.close(false)}
+              />
+            </>
+          )}
+      </>
+    );
   if (event === null)
     return (
       <Text accessibilityRole="alert" style={styles.text}>
         Event unavailable for this account.
       </Text>
     );
-  const state = paymentReturnState(event?.order, event?.confirmed);
-  const order = event?.order;
   const warning = scheduleWarningText(event ?? null);
   return (
     <>
       {event && <Text style={styles.title}>{event.name}</Text>}
       <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {messages[state]}
+        {state === "missing" && event?.confirmed
+          ? "Your seat is confirmed. There’s no payment linked to this seat."
+          : messages[state]}
       </Text>
-      {event && order && (state === "awaiting" || state === "required") && (
+      {pending && block && <Text style={styles.text}>{blocked[block]}</Text>}
+      {event && order && pending && !block && (
         <>
           {warning && (
             <Text accessibilityLiveRegion="polite" style={styles.text}>

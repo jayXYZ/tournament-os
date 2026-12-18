@@ -80,7 +80,18 @@ async function check(browser, size, playerView, dark) {
   await expect(page.getByText(/Home or End/)).toBeVisible();
   await key("Tab");
   await expect(rows.first()).toBeFocused();
-  await expect(rows.first()).toHaveAccessibleDescription(/Home or End/);
+  await expect(rows.first()).toHaveAccessibleDescription(
+    /Page Up or Page Down/,
+  );
+  await key("PageDown");
+  await expect(rows.nth(10)).toBeFocused();
+  await expect(rows.nth(10)).toHaveAccessibleName(
+    /^Rank 11 Player 11 0–0–1 1$/,
+  );
+  await key("PageUp");
+  await expect(rows.first()).toBeFocused();
+  await key("PageUp");
+  await expect(rows.first()).toBeFocused();
   await key("Space");
   await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
   await key("End");
@@ -88,10 +99,12 @@ async function check(browser, size, playerView, dark) {
   await key("Enter");
   await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
   await expect(rows.last()).toBeInViewport({ ratio: 1 });
-  const bottom = await rows
-    .last()
-    .evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(bottom).toBeLessThanOrEqual(740 - 80);
+  async function expectClearOfBars(row) {
+    const box = await row.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(72);
+    expect(box.y + box.height).toBeLessThanOrEqual(740 - 80);
+  }
+  await expectClearOfBars(rows.last());
   await expect(rows.last()).toHaveCSS("outline-width", "2px");
   await expect(list.locator('button[tabindex="0"]')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -113,28 +126,55 @@ async function check(browser, size, playerView, dark) {
   const last = buttons.at(-1);
   expect(property(last, "focused")).toBe(true);
   expect(property(last, "expanded")).toBe(true);
-  expect(last.name.value).toContain(`${size} Player ${size}`);
   expect(last.name.value.includes("(you)")).toBe(playerView);
-  expect(last.name.value).toContain("OMW 50.0% · GW 50.0% · OGW 50.0%");
+  expect(last.name.value).toContain(`Rank ${size} Player ${size}`);
+  expect(last.name.value).toContain("0–0–1 1 OMW 50.0% · GW 50.0% · OGW 50.0%");
+  expect(buttons[1].description.value).toBe("record 0–0–1, 1 match point");
+  expect(last.description.value).toContain("Page Up or Page Down");
+  expect(last.description.value).toContain("record 0–0–1, 1 match point");
+  expect(last.description.value).toContain(
+    "OMW, opponents’ match-win percentage 50.0%",
+  );
+  expect(last.description.value).toContain("GW, game-win percentage 50.0%");
+  expect(last.description.value).toContain(
+    "OGW, opponents’ game-win percentage 50.0%",
+  );
 
-  // Change the same rank in place without moving the keyboard or closing it.
+  // Releasing a cut adds labels above the focused rank, changing row heights.
   await page.evaluate(() => window.renderField(window.size, 2));
   await expect(rows.last()).toContainText("· GW 62.5% ·");
   await expect(rows.last()).toBeFocused();
   await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
   await expect(rows.first()).toContainText("· GW 62.5% ·");
+  await expect(rows.last()).toContainText("Eliminated");
+  await expect(rows.last()).toHaveAccessibleName(
+    /Eliminated.*0–0–2 2 OMW 50.0% · GW 62.5% · OGW 50.0%/,
+  );
+  await expect(rows.last()).toHaveAccessibleDescription(
+    /record 0–0–2, 2 match points.*GW, game-win percentage 62.5%/,
+  );
+  await expectClearOfBars(rows.last());
   await key("ArrowDown");
   await expect(rows.last()).toBeFocused();
   await key("ArrowUp");
   await expect(rows.nth(size - 2)).toBeFocused();
+  await expect(rows.nth(size - 2)).toHaveAccessibleName(
+    new RegExp(`^Rank ${size - 1} Player ${size - 1} Eliminated`),
+  );
   await key("Tab");
   await expect(page.getByRole("link", { name: "After results" })).toBeFocused();
-  await page.evaluate(() => window.renderField(window.size, 1));
+  // Do not pull a reader back to standings when focus has left the list.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    window.renderField(window.size, 1);
+  });
   await expect(rows.last()).toContainText("· GW 50.0% ·");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.getByRole("link")).toBeFocused();
   await key("Shift+Tab");
   await expect(rows.nth(size - 2)).toBeFocused();
-  await key("ArrowDown");
+  await expect(rows.nth(size - 2)).toHaveAccessibleDescription(/Home or End/);
+  await key("PageDown");
   await expect(rows.last()).toBeFocused();
   await key("Space");
   await expect(rows.last()).toHaveAttribute("aria-expanded", "false");
@@ -142,10 +182,7 @@ async function check(browser, size, playerView, dark) {
   await key("ArrowUp");
   await expect(rows.first()).toBeFocused();
   await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
-  const top = await rows
-    .first()
-    .evaluate((el) => el.getBoundingClientRect().top);
-  expect(top).toBeGreaterThanOrEqual(72);
+  await expectClearOfBars(rows.first());
   // Exercise Chromium's text search on a row outside the Tab order.
   expect(await page.evaluate(() => window.find(`Player ${window.size}`))).toBe(
     true,

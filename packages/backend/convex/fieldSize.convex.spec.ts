@@ -1,7 +1,11 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
+import { rankedRegistrationsForPairing } from "./model/pairing";
 import { profileStanding } from "./model/playerResults";
+import { recomputeStatsThroughRound } from "./model/standings";
 import {
+  rawSeed,
+  reviewAndDrop,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -295,3 +299,276 @@ test("a full opening bracket can be completed again after rewinding round two", 
     2,
   );
 }, 120000);
+
+test("a Swiss restart ignores retired seats and survives their scheduled deletion", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Swiss recovery",
+    playerCount: 1025,
+  });
+  const event = { tournamentId };
+  const old = await owner.mutation(rounds.startTournament, event);
+  const rows = await owner.query(rounds.listRoundPairings, { roundId: old });
+  const bye = rows.find((r) => r.players[0].isBye)!;
+  const id = bye.players[0].playerId;
+  const entrant = t.withIdentity(
+    playerIdentity(registrationIds.indexOf(id) + 1),
+  );
+  const history = () => entrant.query(player.getMyMatchHistory, event);
+  const retired = () =>
+    t.run(async (ctx) => ({
+      seats: (
+        await ctx.db
+          .query("tournamentMatchPlayers")
+          .withIndex(
+            "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+            (q) => q.eq("tournamentRoundId", old),
+          )
+          .take(1026)
+      ).length,
+      match: !!(await ctx.db.get(bye.match._id)),
+      revision: !!(await ctx.db.get(bye.match.currentResultRevisionId!)),
+    }));
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBeNull();
+    expect(await retired()).toEqual({
+      seats: 1025,
+      match: false,
+      revision: true,
+    });
+    expect(await history()).toEqual([]);
+    const fresh = await owner.mutation(rounds.startTournament, event);
+    const replacement = await owner.query(rounds.listRoundPairings, {
+      roundId: fresh,
+    });
+    const newBye = replacement.find((r) => r.players[0].isBye)!;
+    expect(newBye.players[0].playerId).toBe(id);
+    expect(newBye.match._id).not.toBe(bye.match._id);
+    expect(await entrant.query(player.getMyCurrentMatch, event)).toMatchObject({
+      kind: "match",
+      match: { _id: newBye.match._id },
+    });
+    expect(await history()).toMatchObject([{ isBye: true, roundNumber: 1 }]);
+    // No cumulative snapshot yet. Both history paths must count only the new bye.
+    const stats = await t.run(async (ctx) =>
+      (await recomputeStatsThroughRound(ctx, tournamentId, 1)).get(id),
+    );
+    expect(stats).toMatchObject({ byeCount: 1, matchWins: 1, opponentIds: [] });
+    const pairingHistory = await t.run(async (ctx) => {
+      const [ranked] = await rankedRegistrationsForPairing(ctx, {
+        registrations: [(await ctx.db.get(id))!],
+        previousRoundId: fresh,
+      });
+      return {
+        byeCount: ranked.byeCount,
+        opponentIds: [...ranked.opponentIds],
+      };
+    });
+    expect(pairingHistory).toEqual({ byeCount: 1, opponentIds: [] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await retired()).toEqual({
+      seats: 0,
+      match: false,
+      revision: false,
+    });
+    expect(
+      await owner.query(rounds.listRoundPairings, { roundId: fresh }),
+    ).toEqual(replacement);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
+test("retired seats cannot crowd a live match out of the history limit", async () => {
+  const t = createConvexTest(true);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "History",
+    playerCount: 2,
+  });
+  const event = { tournamentId };
+  const owner = t.withIdentity(organizerIdentity);
+  const entrant = t.withIdentity(playerIdentity(1));
+  const old = await owner.mutation(rounds.startTournament, event);
+  const [{ match }] = await owner.query(rounds.listRoundPairings, {
+    roundId: old,
+  });
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await rawSeed(
+    t,
+    "Simulate a backlog larger than a full history without running 128 full-field rewinds",
+    async (ctx) => {
+      for (let i = 0; i < 128; i++)
+        await ctx.db.insert("tournamentMatchPlayers", {
+          tournamentRoundId: old,
+          tournamentMatchId: match._id,
+          playerId: registrationIds[0],
+          isBye: true,
+          updatedAt: match.updatedAt,
+        });
+    },
+  );
+  const fresh = await owner.mutation(rounds.startTournament, event);
+  const [replacement] = await owner.query(rounds.listRoundPairings, {
+    roundId: fresh,
+  });
+  expect(await entrant.query(player.getMyCurrentMatch, event)).toMatchObject({
+    kind: "match",
+    match: { _id: replacement.match._id },
+  });
+  expect(await entrant.query(player.getMyMatchHistory, event)).toMatchObject([
+    { roundNumber: 1, isBye: false },
+  ]);
+});
+
+test.each([false, true])(
+  "consecutive rewinds promote live standings ahead of two invalid snapshots (review %s)",
+  async (reviewStandings) => {
+    const t = createConvexTest(true);
+    const owner = t.withIdentity(organizerIdentity);
+    const { tournamentId, registrationIds } = await seedTournamentWithPlayers(
+      t,
+      {
+        name: "Successive rewinds",
+        playerCount: 1025,
+        autoPublishPairings: false,
+        phases: [
+          { phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 4 },
+        ],
+      },
+    );
+    const event = { tournamentId };
+    if (reviewStandings) {
+      await owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+        ...event,
+        reviewStandings: true,
+      });
+    }
+    const { tournament } = await owner.query(
+      api.tournaments.lifecycle.getTournamentSetup,
+      event,
+    );
+    const publicStandings = async () =>
+      (
+        await t.query(api.tournaments.publicResults.getPublicStandings, {
+          publicCode: tournament.publicCode,
+        })
+      )?.standings;
+    const first = await owner.mutation(rounds.startTournament, event);
+    async function release(roundId: typeof first) {
+      if (reviewStandings) {
+        const preview = await owner.query(rounds.previewStandings, { roundId });
+        await owner.mutation(rounds.releaseStandings, {
+          roundId,
+          expectedToken: preview!.token,
+        });
+      }
+      return (await publicStandings())!;
+    }
+    await playOutCurrentRound(t, tournamentId);
+    const firstTable = await release(first);
+    const second = await owner.mutation(rounds.generateNextRound, event);
+    await playOutCurrentRound(t, tournamentId);
+    const secondTable = await release(second);
+    const third = await owner.mutation(rounds.generateNextRound, event);
+    const draw = await owner.query(rounds.listRoundPairings, {
+      roundId: third,
+    });
+    for (const {
+      players: [, loser],
+    } of draw) {
+      if (!loser) continue;
+      const entrant = t.withIdentity(
+        playerIdentity(registrationIds.indexOf(loser.playerId) + 1),
+      );
+      await reviewAndDrop(entrant, tournamentId);
+    }
+    await owner.mutation(rounds.completeRound, { roundId: third });
+    expect((await release(third)).roundNumber).toBe(3);
+    await owner.mutation(rounds.generateNextRound, event);
+    const id = draw[0].players[0].playerId;
+    const row = (roundId: typeof first) =>
+      t.run((ctx) =>
+        ctx.db
+          .query("roundStandings")
+          .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+            q.eq("tournamentRoundId", roundId).eq("playerId", id),
+          )
+          .unique(),
+      );
+    const stale = await row(third);
+    expect(stale).not.toBeNull();
+    const profile = () =>
+      t.run(async (ctx) =>
+        profileStanding(ctx, (await ctx.db.get(tournamentId))!, id),
+      );
+    const identity = playerIdentity(registrationIds.indexOf(id) + 1);
+    const entrant = t.withIdentity(identity);
+    async function expectApproval(table: typeof firstTable) {
+      if (!reviewStandings) return;
+      expect(await publicStandings()).toEqual(table);
+      const mine = (await entrant.query(player.getLatestStandings, event))!;
+      expect(mine.roundNumber).toBe(table.roundNumber);
+      expect(mine.rows.map(({ isMe: _isMe, ...values }) => values)).toEqual(
+        table.rows,
+      );
+      const me = mine.rows.find((r) => r.isMe)!;
+      expect(await profile()).toMatchObject({
+        provisionalRound: table.roundNumber,
+        rank: me.rank,
+        matchPoints: me.matchPoints,
+        registrationStatus: me.registrationStatus,
+      });
+    }
+    vi.useFakeTimers();
+    try {
+      expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(third);
+      await expectApproval(secondTable);
+      expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
+        second,
+      );
+      await expectApproval(firstTable);
+      expect(await t.run((ctx) => ctx.db.get(third))).toBeNull();
+      expect(
+        (await t.run((ctx) => ctx.db.get(second)))?.standingsRelease,
+      ).toBeUndefined();
+      const originalName = (await row(first))!.playerName;
+      const renamed = t.withIdentity({
+        ...identity,
+        name: "Live",
+      });
+      await renamed.mutation(api.users.upsertMe, {});
+      await organizerDrop(owner, id);
+      expect(await row(third)).toEqual(stale);
+      expect((await row(second))?.playerName).not.toBe("Live");
+      expect(await row(first)).toMatchObject({
+        playerName: "Live",
+        participationStatus: "dropped",
+      });
+      const posted = await renamed.query(player.getLatestStandings, event);
+      expect(posted?.roundNumber).toBe(1);
+      expect(posted?.rows.find((r) => r.isMe)).toMatchObject({
+        name: "Live",
+        registrationStatus: reviewStandings ? "active" : "dropped",
+      });
+      const current = {
+        ...firstTable,
+        rows: firstTable.rows.map((r) =>
+          r.name === originalName ? { ...r, name: "Live" } : r,
+        ),
+      };
+      await expectApproval(current);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await row(third)).toBeNull();
+      expect(await row(second)).not.toBeNull();
+      await expectApproval(current);
+      expect(await renamed.query(player.getLatestStandings, event)).toEqual(
+        posted,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+  120000,
+);

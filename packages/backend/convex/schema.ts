@@ -1502,8 +1502,9 @@ export default defineSchema({
   // entry or override — the adjudication record behind the denormalized
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
-  // _creationTime is the entry timestamp). Removing a match drains its
-  // revisions first, across scheduled batches for long histories.
+  // _creationTime is the entry timestamp). Tournament deletion drains revisions first.
+  // Large Swiss rewinds retire matches immediately and schedule removal
+  // of their automatic revisions and seats by immutable ID.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),
@@ -1548,6 +1549,10 @@ export default defineSchema({
       "tournamentMatchId",
       "playerId",
     ])
+    .index("by_playerId_and_tournamentRoundId", [
+      "playerId",
+      "tournamentRoundId",
+    ])
     .index("by_playerId", ["playerId"]),
 
   roundStandings: defineTable({
@@ -1560,8 +1565,8 @@ export default defineSchema({
     // The player-safe name, copied from the registration when the standings
     // row is written so the standings list query renders names without a
     // per-row user join, and re-stamped on the latest completed round's row
-    // when the account's name changes (syncRegistrationNameStamps). Absent
-    // only when the registration had no player-safe name as the row was
+    // after a rename (syncRegistrationNameStamps) or when rewind promotes
+    // that round. Absent only if the registration had no name as the row was
     // written — an entry enrolled by email that nobody named, which the
     // start and meeting gates keep out of play; both standings queries treat
     // the stamp as final (no read-through).

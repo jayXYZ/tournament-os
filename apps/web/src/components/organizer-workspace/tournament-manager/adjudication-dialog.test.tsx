@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AdjudicationDialog } from './adjudication-dialog'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { save, preview, success } = vi.hoisted(() => ({
   save: vi.fn(),
@@ -40,7 +41,7 @@ beforeEach(() => {
   preview.mockReturnValue(details)
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.unstubAllGlobals()
 })
 function button(label: string) {
