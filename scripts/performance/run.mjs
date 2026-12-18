@@ -21,6 +21,7 @@ const prefix = target === "web" ? "VITE" : "EXPO_PUBLIC";
 Object.assign(process.env, {
   PP_BUNDLE_CHECK: "1",
   CI: "true",
+  EXPO_OFFLINE: "1",
   EXPO_NO_DOTENV: "1",
   EXPO_NO_TELEMETRY: "1",
   SENTRY_DISABLE_AUTO_UPLOAD: "true",
