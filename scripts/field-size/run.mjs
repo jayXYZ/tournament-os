@@ -184,8 +184,12 @@ assert(
       !process.argv.some((a) => ["--browser", "--bracket-first"].includes(a))),
 );
 const probe = probes[0];
+if (process.argv.includes("--delay-cleanup")) assert(probe);
 
-async function rehearse({ client, live, url, initialRanking, roster }, size) {
+async function rehearse(
+  { client, live, url, initialRanking, roster, pendingData },
+  size,
+) {
   const bracketFirst = process.argv.includes("--bracket-first");
   const staff = Array.from({ length: width }, () => client("Staff"));
   const owner = staff[0],
@@ -271,6 +275,8 @@ async function rehearse({ client, live, url, initialRanking, roster }, size) {
   if (probe)
     return recovery({
       probe,
+      pendingData,
+      extra: client("Extra"),
       roster,
       ids,
       entrants,
@@ -568,6 +574,7 @@ const selected = process.argv
   .filter(
     (arg) =>
       arg !== probe &&
+      arg !== "--delay-cleanup" &&
       arg !== "--bracket-first" &&
       arg !== "--browser" &&
       arg !== "--metrics" &&

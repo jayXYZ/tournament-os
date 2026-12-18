@@ -1,7 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
-  MAX_MATCHES_PER_PLAYER,
   latestCompletedRound,
   MAX_ROUNDS,
   phasesInOrder,
@@ -14,7 +13,7 @@ import {
   nonActiveParticipationStatuses,
   participantRegistrations,
 } from "./registrations";
-import { roundMatchesWithPlayers } from "./tournaments";
+import { playerSeatHistory, roundMatchesWithPlayers } from "./tournaments";
 
 export type RoundMatchWithPlayers = Awaited<
   ReturnType<typeof roundMatchesWithPlayers>
@@ -716,18 +715,13 @@ export async function accumulatePlayerHistory(
   applyMisses(playerStats, Math.min(missed, throughRoundNumber));
   // A snapshot predating this entry has no matches for this player.
   if (missed >= throughRoundNumber) return;
-  const playerRows = await ctx.db
-    .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) =>
-      q.eq("playerId", playerStats.registration._id),
-    )
-    .take(MAX_MATCHES_PER_PLAYER);
+  const playerRows = await playerSeatHistory(
+    ctx,
+    tournamentId,
+    playerStats.registration._id,
+  );
 
-  for (const playerRow of playerRows) {
-    const match = await ctx.db.get(playerRow.tournamentMatchId);
-    if (!match || match.tournamentId !== tournamentId) {
-      continue;
-    }
+  for (const { playerRow, match } of playerRows) {
     if (match.matchStatus !== "completed") {
       continue;
     }

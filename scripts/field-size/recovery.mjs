@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { api } from "../../packages/backend/convex/_generated/api.js";
 const { rounds, registrations, player, adjudication, publicResults } =
@@ -54,6 +55,8 @@ function oracle(roster, history) {
 
 export async function recovery({
   probe,
+  pendingData,
+  extra,
   roster,
   ids,
   entrants,
@@ -128,6 +131,38 @@ export async function recovery({
     assert.equal(next.pairingsPublishedAt, undefined);
     return next._id;
   }
+  const removed = [];
+  let drainAt;
+  // In this isolated event at most four full draws can coexist, counting
+  // the regenerated one. Inspect only the discarded IDs.
+  async function checkCleanup() {
+    if (!pendingData || field.length <= 1024) return;
+    const stale = new Set(
+      removed.flatMap((rows) => rows.map((r) => r.match._id)),
+    );
+    function counts() {
+      return [
+        "tournamentMatches",
+        "tournamentMatchPlayers",
+        "matchResultRevisions",
+      ].map(
+        (table) =>
+          pendingData(table, 8192).filter((row) =>
+            stale.has(row.tournamentMatchId ?? row._id),
+          ).length,
+      );
+    }
+    const before = counts();
+    assert.deepEqual(before, [
+      0,
+      removed.flat().reduce((n, row) => n + row.players.length, 0),
+      removed.flat().filter((row) => row.match.currentResultRevisionId).length,
+    ]);
+    console.log("pending matches, seats, revisions", before);
+    await sleep(Math.max(0, drainAt - Date.now()));
+    assert.deepEqual(counts(), [0, 0, 0]);
+    console.log("cleanup verified");
+  }
   async function rewind(n) {
     await settle();
     const result = await attempt("rewind " + n, () =>
@@ -136,11 +171,18 @@ export async function recovery({
     if (result === undefined) {
       assert.equal((await current())._id, roundIds[n - 1]);
       assert.deepEqual(await seats(roundIds[n - 1]), history[n - 1]);
+      if (late)
+        assert.deepEqual(
+          roster().find((r) => r._id === late).lateEntry.roundIds,
+          roundIds,
+        );
       if (n > 1) await verify(n - 1);
       else assert.equal(await posted(), null);
       console.log("rollback verified");
       return false;
     }
+    removed.push(history[n - 1]);
+    drainAt = Date.now() + 33000;
     assert.equal(result, roundIds[n - 2] ?? null);
     const state = await board();
     assert.equal(state.field.confirmed, field.length);
@@ -205,7 +247,17 @@ export async function recovery({
       ids.filter((id) => !dropped.has(id)),
       ids[0],
     );
-    if (await rewind(2)) await rewind(1);
+    if ((await rewind(2)) && (await rewind(1))) {
+      for (const id of [ids.find((id) => !dropped.has(id)), [...dropped][0]]) {
+        const c = entrants[ids.indexOf(id)];
+        assert.deepEqual(await c.query(player.getMyMatchHistory, event), []);
+        assert.equal(
+          (await c.query(player.getMyCurrentMatch, event)).kind,
+          "not_started",
+        );
+      }
+      await checkCleanup();
+    }
     return;
   }
   await settle();
@@ -227,12 +279,20 @@ export async function recovery({
       1,
     );
   } else {
+    await assert.rejects(
+      extra.mutation(registrations.registerSelf, event),
+      /not open for registration/,
+    );
     const args = { ...event, player: { displayName: "Late Guest" } };
     const expected = await owner.query(registrations.previewLateEntry, args);
     assert.equal(expected.seatsRemaining, 1);
     assert.deepEqual(
       expected.rounds.map((r) => r.state),
       ["completed", "completed", "held"],
+    );
+    await assert.rejects(
+      entrants[0].query(registrations.previewLateEntry, args),
+      /Unauthorized/,
     );
     const result = await measure("admission", () =>
       owner.mutation(registrations.admitLatePlayer, {
@@ -250,6 +310,10 @@ export async function recovery({
       roundIds,
     );
     assert.equal(await owner.query(registrations.getLateEntrySeats, event), 0);
+    await assert.rejects(
+      owner.query(registrations.previewLateEntry, args),
+      /at capacity/,
+    );
   }
   history.push(await seats(held));
   checkSeats(history[2], ids, ids[0]);
@@ -285,5 +349,32 @@ export async function recovery({
     else assert.equal(a.playerId, ranking.findLast((s) => !s.byes).id);
   }
   await verify(2);
+  const entrant = entrants[ids.findIndex((id) => id !== dq)];
+  assert.equal(
+    (await entrant.query(player.getMyCurrentMatch, event)).kind,
+    "pairings_pending",
+  );
+  assert.deepEqual(
+    (await entrant.query(player.getMyMatchHistory, event)).map(
+      (row) => row.roundNumber,
+    ),
+    [1, 2],
+  );
+  assert.deepEqual(
+    (await entrant.query(player.getLatestStandings, event)).rows.map(
+      (r) => r.name,
+    ),
+    ranking.map((s) => s.name),
+  );
+  if (dq)
+    assert.equal(
+      (await entrants[ids.indexOf(dq)].query(player.getMyCurrentMatch, event))
+        .kind,
+      "no_match",
+    );
+  const published = await spectator.query(publicResults.getPublicMatches, page);
+  assert.equal(published.round.roundId, roundIds[1]);
+  await checkCleanup();
+  assert.deepEqual(await seats(regenerated), rows);
   console.log("regeneration verified", probe, ranking.length);
 }

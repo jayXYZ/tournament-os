@@ -53,6 +53,7 @@ import {
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
   participantRegistrations,
@@ -1492,6 +1493,17 @@ export async function advance(
   };
 }
 
+export async function cleanupRewoundSeats(
+  ctx: MutationCtx,
+  args: {
+    seats: Id<"tournamentMatchPlayers">[];
+    automatic: Id<"tournamentMatches">[];
+  },
+) {
+  for (const id of args.seats) await ctx.db.delete(id);
+  for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
+}
+
 export async function rewindLatestRound(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
@@ -1541,16 +1553,35 @@ export async function rewindLatestRound(
     reopenedRound: previousRound,
   });
 
-  for (const { match, players } of matchesWithPlayers) {
-    for (const player of players) {
-      await ctx.db.delete(player._id);
+  // A full Swiss draw alone costs 3,072 deletes. Promoting standings
+  // after a DQ or admission, or deleting a retained snapshot on another
+  // rewind, can add 2,048 more. Retire every match now so nothing can
+  // read or change it. Its seats and automatic revisions can drain later.
+  const deferred =
+    phase.phaseType === SWISS_FORMAT &&
+    tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2;
+  const seats = matchesWithPlayers.flatMap(({ players }) =>
+    players.map((p) => p._id),
+  );
+  const automatic = matchesWithPlayers
+    .filter(({ match }) => match.currentResultRevisionId)
+    .map(({ match }) => match._id);
+  if (deferred) {
+    // Up to 512 seat deletes, 512 unique revision reads and 512 deletes
+    // per scheduled transaction. No cursor or reliance on round numbers.
+    const batch = 512;
+    for (let i = 0; i < Math.max(seats.length, automatic.length); i += batch) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.tournaments.rounds.cleanupRewoundSeats,
+        {
+          seats: seats.slice(i, i + batch),
+          automatic: automatic.slice(i, i + batch),
+        },
+      );
     }
-    // Entered results block rewind. No revision exists at an untouched table.
-    if (match.currentResultRevisionId) {
-      await deleteResultRevisionsForMatch(ctx, match._id);
-    }
-    await ctx.db.delete(match._id);
-  }
+  } else await cleanupRewoundSeats(ctx, { seats, automatic });
+  for (const { match } of matchesWithPlayers) await ctx.db.delete(match._id);
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",

@@ -140,6 +140,17 @@ export async function isolated(run) {
         writeFileSync(path, instrumented);
       }
     }
+    const delayCleanup = process.argv.includes("--delay-cleanup");
+    if (delayCleanup) {
+      const path = cwd + "/convex/model/progression.ts";
+      const source = readFileSync(path, "utf8");
+      const delayed = source.replace(
+        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundSeats,)/,
+        "runAfter(30000,$1",
+      );
+      if (source === delayed) throw Error("Missing cleanup schedule");
+      writeFileSync(path, delayed);
+    }
     symlinkSync(
       resolve("packages/backend/node_modules"),
       cwd + "/node_modules",
@@ -184,18 +195,12 @@ export async function isolated(run) {
       return http;
     };
     // Only the local oracle sees registration seeds and missed-round IDs.
-    function roster(limit = 2048) {
+    function data(table, limit) {
       return JSON.parse(
-        cli(
-          "data",
-          "tournamentRegistrations",
-          "--format",
-          "json",
-          "--limit",
-          String(limit),
-        ),
+        cli("data", table, "--format", "json", "--limit", String(limit)),
       );
     }
+    const roster = (limit = 2048) => data("tournamentRegistrations", limit);
     function initialRanking() {
       const rows = roster(17);
       return rows
@@ -207,7 +212,14 @@ export async function isolated(run) {
     }
     const live = new ConvexClient(url);
     try {
-      await run({ client, live, url, initialRanking, roster });
+      await run({
+        client,
+        live,
+        url,
+        initialRanking,
+        roster,
+        pendingData: delayCleanup ? data : null,
+      });
     } finally {
       await live.close();
     }
