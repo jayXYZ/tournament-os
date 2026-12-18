@@ -2,17 +2,13 @@ import { MountedRead } from "@/lib/mounted-read";
 import type { FunctionReturnType } from "convex/server";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { useAuth } from "@clerk/expo";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
-import { useViewerAuthGate } from "@paper-pairings/core";
 import { useQuery } from "convex/react";
 import { useLocalSearchParams } from "expo-router";
 import { Linking, Text, View } from "react-native";
 import { Action, ui, RetryBoundary } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
-import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
-import { useAppAuth } from "@/lib/use-app-auth";
 import { webConventionUrl } from "@/lib/web-links";
 import { EventScreen } from "./tournaments/[code]";
 
@@ -20,22 +16,18 @@ export default function Notice() {
   const { reference } = useLocalSearchParams<{
     reference: string;
   }>();
-  const { userId } = useAuth();
-  const { scope, live } = usePlayerConnection();
-  const gate = useViewerAuthGate(useAppAuth());
-  usePublishTabTournament(undefined, gate !== "ready");
-  if (!scope || (!live && !userId)) return <ConnectionStatus />;
-  if (live && gate === "unverified") return <UnverifiedViewerShell />;
-  if (gate === "signedOut")
+  const { scope, live, subject } = usePlayerConnection();
+  usePublishTabTournament(undefined, !scope || !subject);
+  if (!scope || (!live && !subject)) return <ConnectionStatus />;
+  if (!subject)
     return (
       <View style={ui.content}>
         <Text style={ui.text}>Sign in to open this notification.</Text>
         <SignInButton />
       </View>
     );
-  if (live && gate !== "ready") return <Text style={ui.muted}>Loading…</Text>;
   return (
-    <RetryBoundary key={scope + userId + ":" + reference}>
+    <RetryBoundary key={scope + ":" + reference}>
       <Destination reference={reference ?? ""} />
     </RetryBoundary>
   );

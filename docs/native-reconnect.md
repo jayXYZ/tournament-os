@@ -65,12 +65,14 @@ A token refresh can fail during a longer outage. As long as Clerk still
 reports the same signed-in user and session, the app can retain the last
 mounted event and drafts while authenticated queries are skipped. If token
 refresh fails before the socket detects an outage, the app checks the
-subject on that socket. It keeps the form while the check is pending and
-clears it on a confirmed refusal or session change. On the next socket
-it restarts authentication once if needed and allows eight
-seconds for recovery. It discards the retained session on failure, timeout
-or identity change. A pending event read still blocks live controls after
-identity recovers. A resolved denial takes effect immediately.
+subject on that socket. Convex can clear authentication itself on token
+failure, so an anonymous reply can mean the socket survived the outage.
+The app keeps the form while the probe is pending. It restarts authentication
+once on an anonymous reply or when a new socket opens, allowing eight
+seconds for the handshake. A different viewer, session change, failed
+probe or recovery timeout discards the retained state. Live controls still
+require a fresh matching identity and current event access. A resolved
+denial takes effect immediately.
 
 The Player View rules in [CONTEXT.md](../CONTEXT.md) still apply. A fresh
 match observation establishes the pairing alert baseline silently.
@@ -95,7 +97,9 @@ attempt. If a Guest entry appears during setup, the app checks whether
 it still needs claiming once setup succeeds. A new Guest cannot bypass
 the wait for a fresh connection after a transport failure. A server refusal
 requires a manual **Try again**. This recovery never resends an explicit
-Claim, registration, consent or competitive action.
+Claim, registration, consent or competitive action. As on web, automatic
+setup observes a change from no Guest to a Guest. If consecutive enrollments
+leave that signal continuously true, use the explicit Claim flow.
 
 These signals describe the app's connection to Convex. A radio outage can
 precede socket failure detection. The app cannot guarantee immediate

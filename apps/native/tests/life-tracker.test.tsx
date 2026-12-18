@@ -443,30 +443,38 @@ test("Settings and Notifications stay available to a signed-out player", () => {
   );
 });
 
-test("Notifications closes an open sign-in sheet offline and offers a fresh sign-in on return", () => {
-  mocks.viewer.mockReturnValue("signedOut");
-  function show(live: boolean) {
-    mocks.network.mockReturnValue({
-      live,
-      scope: "public",
-      subject: null,
-      status: live ? "live" : "offline",
-    });
-    act(() => root.render(<NotificationsScreen />));
-  }
-  const sheet = () => document.querySelector('[aria-label="Clerk sign-in"]');
-  show(true);
-  act(() => button("Sign in").click());
-  expect(sheet()).not.toBeNull();
-  show(false);
-  expect(sheet()).toBeNull();
-  expect(document.body.textContent).toContain("Offline");
-  expect(document.body.textContent).not.toContain("Sign in");
-  show(true);
-  expect(sheet()).toBeNull();
-  act(() => button("Sign in").click());
-  expect(sheet()).not.toBeNull();
-});
+test.each([
+  { name: "Notifications", Screen: NotificationsScreen },
+  { name: "Notice", Screen: Notice },
+])(
+  "$name closes an open sign-in sheet offline and offers a fresh sign-in on return",
+  ({ Screen }) => {
+    mocks.viewer.mockReturnValue("signedOut");
+    // A pending Clerk task can have a user before sign-in completes.
+    mocks.user.mockReturnValue({ id: "pending" });
+    function show(live: boolean) {
+      mocks.network.mockReturnValue({
+        live,
+        scope: "public",
+        subject: null,
+        status: live ? "live" : "offline",
+      });
+      act(() => root.render(<Screen />));
+    }
+    const sheet = () => document.querySelector('[aria-label="Clerk sign-in"]');
+    show(true);
+    act(() => button("Sign in").click());
+    expect(sheet()).not.toBeNull();
+    show(false);
+    expect(sheet()).toBeNull();
+    expect(document.body.textContent).toContain("Offline");
+    expect(document.body.textContent).not.toContain("Sign in");
+    show(true);
+    expect(sheet()).toBeNull();
+    act(() => button("Sign in").click());
+    expect(sheet()).not.toBeNull();
+  },
+);
 
 test.each([1, 2])(
   "Player %i can open and dismiss settings without changing the game",

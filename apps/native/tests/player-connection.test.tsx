@@ -351,7 +351,7 @@ test("token loss before socket failure preserves recovery while an identity prob
   expect(state).toMatchObject({ live: true, scope });
 });
 
-test.each(["refusal", "session change"])(
+test.each(["foreign viewer", "session change"])(
   "an unresolved token refresh loses retained access on %s",
   (reason) => {
     render();
@@ -361,8 +361,8 @@ test.each(["refusal", "session change"])(
     });
     mocks.observation.mockReturnValue({ status: "pending" });
     render();
-    if (reason === "refusal")
-      mocks.observation.mockReturnValue({ status: "success", data: null });
+    if (reason === "foreign viewer")
+      mocks.observation.mockReturnValue({ status: "success", data: "b" });
     else viewer("a", "new-session");
     render();
     expect(state).toMatchObject({ scope: null, live: false });
@@ -374,3 +374,94 @@ test.each(["refusal", "session change"])(
     expect(state.scope).toBeNull();
   },
 );
+
+test("a surviving socket can recover after Convex clears auth, without making a stale read live", () => {
+  render();
+  const scope = state.scope;
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  act(() => vi.advanceTimersByTime(9000));
+  act(() => document.querySelector<HTMLElement>("[role=button]")!.click());
+  expect(mocks.restart).not.toHaveBeenCalled();
+  mocks.observation.mockReturnValue({ status: "success", data: null });
+  render();
+  expect(state).toMatchObject({ scope, live: false, status: "checking" });
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  const probe = mocks.observation.mock.lastCall?.[0].args.observation;
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: true });
+  render();
+  act(() => vi.advanceTimersByTime(7000));
+  expect(state).toMatchObject({ scope, live: false });
+  mocks.readiness.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(mocks.observation.mock.lastCall?.[0].args.observation).toBeGreaterThan(
+    probe,
+  );
+  expect(state).toMatchObject({ scope, live: false });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  act(() => vi.advanceTimersByTime(8000));
+  expect(state).toMatchObject({ scope, live: true });
+  expect(mocks.restart).toHaveBeenCalledOnce();
+});
+
+test.each(["timeout", "foreign viewer", "session change", "sign-out"])(
+  "same-socket recovery drops retained work on %s",
+  (reason) => {
+    render();
+    const scope = state.scope;
+    mocks.readiness.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+    });
+    mocks.observation.mockReturnValue({ status: "success", data: null });
+    render();
+    expect(state).toMatchObject({ scope, live: false });
+    act(() => vi.advanceTimersByTime(7000));
+    if (reason === "timeout") {
+      act(() => vi.advanceTimersByTime(1000));
+      expect(state.status).toBe("unverified");
+    } else if (reason === "foreign viewer") {
+      mocks.observation.mockReturnValue({ status: "success", data: "b" });
+    } else if (reason === "session change") viewer("a", "new-session");
+    else {
+      mocks.auth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+      mocks.observation.mockReturnValue({ status: "pending" });
+    }
+    render();
+    expect(state).toMatchObject({ scope: null, live: false });
+    expect(mocks.restart).toHaveBeenCalledOnce();
+  },
+);
+
+test("an interrupted same-socket recovery gets a fresh deadline on the new socket", () => {
+  render();
+  const scope = state.scope;
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "success", data: null });
+  render();
+  act(() => vi.advanceTimersByTime(7000));
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  act(() => vi.advanceTimersByTime(9000));
+  expect(state).toMatchObject({ scope, live: false, status: "offline" });
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  act(() => vi.advanceTimersByTime(7000));
+  expect(mocks.restart).toHaveBeenCalledTimes(2);
+  expect(state).toMatchObject({ scope, live: false, status: "checking" });
+  mocks.readiness.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({ scope, live: true });
+});
