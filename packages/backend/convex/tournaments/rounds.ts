@@ -5,6 +5,10 @@ import { mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
+import {
+  standingsReview,
+  releaseStandings as release,
+} from "../model/publicResults";
 import { readRoundPrint, roundPrint } from "../model/roundPrint";
 import {
   assignByeManually,
@@ -49,6 +53,7 @@ import {
   setTableEmpty as setTableEmptyTransition,
 } from "../model/tournaments";
 import {
+  publicStanding,
   displayedPlayoffStatus,
   managedTournament,
   project,
@@ -629,5 +634,48 @@ export const getRoundPrint = query({
     )
       return null;
     return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
+  },
+});
+
+export const previewStandings = query({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      token: v.string(),
+      final: v.boolean(),
+      roundNumber: v.number(),
+      rows: v.array(publicStanding),
+    }),
+  ),
+  handler: async (ctx, { roundId }) => {
+    const round = await requireRound(ctx, roundId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    const review = await standingsReview(ctx, tournament, roundId);
+    if (!review) return null;
+    return {
+      token: review.token,
+      final: review.final,
+      roundNumber: round.roundNumber,
+      rows: review.rows.flatMap(({ name, values }) =>
+        values.registrationStatus === "disqualified"
+          ? []
+          : [{ name, ...values }],
+      ),
+    };
+  },
+});
+
+export const releaseStandings = mutation({
+  args: { roundId: v.id("tournamentRounds"), expectedToken: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { roundId, expectedToken }) => {
+    const round = await requireRound(ctx, roundId);
+    const access = await requireOrganizerAccess(ctx, round.tournamentId);
+    await release(ctx, access, roundId, expectedToken);
+    return null;
   },
 });

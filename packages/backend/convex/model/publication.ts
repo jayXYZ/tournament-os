@@ -71,13 +71,14 @@ export async function publicationForViewer(
   tournament: Tournament,
   access: Pick<
     Awaited<ReturnType<typeof tournamentViewAccess>>,
-    "viewer" | "confirmed"
+    "viewer" | "confirmed" | "invited"
   >,
 ) {
   if (tournament.format === "registration only")
     return {
       tournament,
       viewer: access.viewer,
+      invited: access.invited === true,
       publication: {
         ...resultsAudience(tournament, false),
         decklists: undefined,
@@ -109,5 +110,5 @@ export async function publicationForViewer(
         }
       : undefined,
   };
-  return { tournament, viewer, publication };
+  return { tournament, viewer, publication, invited: access.invited === true };
 }

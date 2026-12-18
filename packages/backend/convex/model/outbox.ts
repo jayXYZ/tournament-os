@@ -57,6 +57,42 @@ export async function renewCaptureEligibility(
     });
 }
 
+// A field-sized transition already holds each distinct registration. Write
+// the returned version with the status in that same patch. Opening a range
+// per stream here would exhaust the transaction budget on a full cut.
+export async function recordParticipationChange(
+  ctx: MutationCtx,
+  registration: Doc<"tournamentRegistrations">,
+  status: NonNullable<Doc<"tournamentRegistrations">["participationStatus"]>,
+) {
+  const version = (registration.factVersion ?? 0) + 1;
+  await insertFact(ctx, registration.tournamentId, registration._id, version, {
+    kind: "participation_changed",
+    registrationId: registration._id,
+    status,
+  });
+  return version;
+}
+
+async function insertFact(
+  ctx: MutationCtx,
+  ownerId: Doc<"domainEvents">["ownerId"],
+  stream: string,
+  version: number,
+  fact: Fact,
+  occurredAt = Date.now(),
+) {
+  return await ctx.db.insert("domainEvents", {
+    ownerId,
+    stream,
+    version,
+    occurredAt,
+    schemaVersion: 1,
+    correlationId: correlationId(ctx),
+    fact,
+  });
+}
+
 export async function recordFact(
   ctx: MutationCtx,
   ownerId: Doc<"domainEvents">["ownerId"],
@@ -78,16 +114,22 @@ export async function recordFact(
             ? fact.roundId
             : ownerId;
   const version = 1 + (await latestVersion(ctx, stream));
+  if ("registrationId" in fact) {
+    const id = ctx.db.normalizeId(
+      "tournamentRegistrations",
+      fact.registrationId,
+    );
+    if (id) await ctx.db.patch(id, { factVersion: version });
+  }
   const occurredAt = Date.now();
-  const eventId = await ctx.db.insert("domainEvents", {
+  const eventId = await insertFact(
+    ctx,
     ownerId,
     stream,
     version,
-    occurredAt,
-    schemaVersion: 1,
-    correlationId: correlationId(ctx),
     fact,
-  });
+    occurredAt,
+  );
 
   if (fact.kind === "invitation_requested") return eventId;
 

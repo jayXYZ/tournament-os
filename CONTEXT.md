@@ -160,8 +160,9 @@ move through this control. A recorded result or award locks the table
 against any move, including displacement by a fixed request. The separate
 Swiss pairing break and Rewind rules for automatic results still apply.
 
-Replace pairing sheets and result slips after any move. Only release
-reveals the final assignments and can trigger pairing alerts. Released
+Replace pairing sheets and result slips after any move. Only pairing
+publication reveals the final assignments and can trigger pairing alerts.
+Holding or releasing standings never changes which tables can move. Released
 rounds keep their table numbers, including when reopened. A redraw
 after Rewind uses the current event setting and fixed requests.
 
@@ -278,12 +279,15 @@ organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
 
 **CSV import** batches Enrollment for one tournament or open
-Registration-only Event. Before play, a row with both fields enrolls by
+Registration-only Event. Before play, a row with both a name and an email enrolls by
 email and immediately names the entry for this event through Continue as
 guest if it needs a name. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
-individual review. A matching name alone never links identities. See the
+individual review. A matching name alone never links identities. Optional
+and required qualifier columns follow the same rules as individual Enrollment.
+Preview maps columns without displaying private answers. Neither import
+nor a subsequent Claim grants sharing permission. See the
 [organizer instructions](docs/entrant-import.md).
 
 _Avoid_: guest registration (a Guest is who, Enrollment is how), manual
@@ -331,8 +335,11 @@ own registration or checkout into an event where a Guest carrying their
 email holds an entry takes that entry over first, whatever kept the Guest
 unclaimed, so the player is never seated twice in one event — a confirmed
 entry taken over this way simply is the registration, for the checkout as
-for the registration, never a refusal. A Claim changes neither admission
-nor fee treatment. An organizer's name for an entry
+for the registration. This also holds if a separate sign-in already claimed
+that seat. Releasing it ends that guarantee. On an event page the player
+can already open, “Claim your seat” links an existing confirmed seat even
+when registration is full, closed or badge-gated. A Claim changes neither
+admission nor fee treatment. An organizer's name for an entry
 labels a Guest's entry: it ends when an account holder's entry is cancelled
 or re-entered by the player, and a cancelled entry handed to an account
 takes the account's name — organizers name guests, not account holders.
@@ -348,7 +355,7 @@ See the [private history policy](docs/audit-policy.md#private-conduct-history).
 **Invite Link**:
 A tournament's shared join code, minted and rotated by organizers. Anyone
 holding it can view the event page and register (or apply, under approval
-mode) whatever the event's visibility. Rotating or disabling the link
+mode) whatever the event's visibility, except that Invite Only requires a Personal Invitation to register. Rotating or disabling the link
 kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
@@ -364,6 +371,26 @@ exemption and never changes a Guest or an entry decision. Resending replaces
 the link. Revocation, seven days or registration closing ends access through
 that link, even after rewind. Shared Invite Links and Join QR codes rotate
 independently.
+
+**Invitation List**:
+An organizer's private group of Personal Invitations to one tournament.
+Each address has one current invitation, optionally labeled with a list and
+a player name. Drafts stay private and confer no access. The name never
+replaces the player's account name. List order has no admission priority.
+
+**Acceptance**:
+A verified recipient explicitly submits an entry through the personal link.
+Acceptance records the first successful submission for that invitation,
+including applications, waitlist entries and unpaid orders. Opening the link,
+receiving email and claiming an existing seat do not count. Resend keeps the
+acceptance record. A replacement after closure starts fresh. Revocation and
+expiry stop future use of the link and leave filed entries intact.
+
+**Invite Only**:
+An optional tournament rule requiring a current Personal Invitation for
+self-registration and re-entry. Shared links and QR codes still grant their
+usual viewing access. Organizers retain Enrollment and review powers.
+Guest Claim and paying an existing order do not require a new invitation.
 
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
@@ -391,11 +418,12 @@ round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
 calendar days, so a change in UTC offset does not shift the wall clock.
 
-A copy begins in setup with a new Public Code. Invite Links, Personal
-Invitations, event-specific access, registrations, fixed table requests,
-rounds, table moves, counters, lists, payments, results and clocks stay
-with the original. Organization roles still apply. Copies do not create a
-recurring series.
+A copy begins in setup with a new Public Code. It keeps the standings
+review setting and starts with no approvals or standings. Invite Links,
+Personal Invitations, event-specific access, registrations, fixed table
+requests, rounds, table moves, counters, lists, payments, results and clocks
+stay with the original. Organization roles still apply. Copies do not create
+a recurring series.
 
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility and approval
@@ -417,6 +445,17 @@ public poster, and rotating or disabling the invite revokes a private one.
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
 rejected). Independent of competitive state.
 
+**Registration fields**:
+A tournament may collect a publisher ID and an eligibility confirmation.
+Both default off and can be optional or required. The draft locks these
+settings at publication or first enrollment. Admission checks required
+answers once per filing, including staff and late entry. A Claim, approval,
+waitlist promotion or payment retry continues that filing. Cancellation
+and rejection erase it. Restoring or re-entering requires a new filing.
+Only the account holding the entry can choose to share answers with the
+organization's owners. Sharing is always optional and starts off. See
+[qualifier intake and deletion](docs/registration-fields.md).
+
 **Approval Mode**:
 An event setting (`registrationRequiresApproval`) under which registering
 files a pending application rather than taking a seat, and the organizer
@@ -428,6 +467,16 @@ The pending applications an organizer has yet to decide (approve, reject, or
 waitlist). A pending entry that is instead awaiting its payment — approved on
 a paid event, or filed by a direct checkout — is not in the queue.
 _Avoid_: pending list (ambiguous between the queue and every pending row)
+
+**Automatic Waitlist**:
+An optional tournament rule. When seats or payment offers fill the field,
+direct registrations join the queue. In Approval Mode applications still
+enter the Review Queue. Moving one to the automatic waitlist authorizes
+promotion. The next eligible ticket takes a free seat or receives a payment
+offer. Ticket numbers increase in transaction order, including on re-entry.
+They show priority, not the number still ahead. Registration closing ends
+all outstanding tickets and offers, even after rewind. See the
+[operating rules](docs/invitation-email.md#automatic-waitlist).
 
 **Participation Status**:
 A confirmed player's competitive state (active, dropped, eliminated,
@@ -518,8 +567,11 @@ next round, no match this round, or their live match.
 During a hold, entrants can see their own eligibility in their registration
 and Player View, including whether dropping would concede. They can see
 that a round is pending, but its opponents and tables stay hidden. Their
-standings mark their own row and use the stored names. Even that row
-follows the Public Results release rule for a cut.
+standings mark their own row and use the stored display names, including
+email-shaped text entered as a name. A contact email never fills in for a
+missing name. The event page withholds email-shaped names even for a
+confirmed entrant. Both views follow the Public Results release rule for
+a cut, including on the entrant’s own row.
 _Avoid_: current match (as a concept name), play surface
 
 A new live assignment appears on Match and is announced once. On another
@@ -553,8 +605,25 @@ for each confirmed entrant except a disqualified player. A drop or
 elimination leaves the list visible. Staff corrections replace the shared
 boards without exposing the original or reason.
 
-Standings are the latest completed round's, ranked and tiebroken as
-in the Player View. Matches are listed per round, and only for rounds whose
+By default, standings update automatically after each completed round.
+Before play, staff may instead choose **After staff review**. In that mode
+only an explicit release of the latest completed round updates standings.
+Until then, web, native, profiles and results exports show the last approved
+ranks, records, tiebreakers and statuses, or none before the first release.
+An approved table keeps those values even when later pairings reveal a cut,
+a late entry changes ranks or a player drops or is disqualified. Staff can
+release a revised table for the same round. Names still follow the account.
+Organization members use live standings for pairing, adjudication and
+printing. A visiting event assignment grants no permission to preview,
+print or release standings.
+
+Closing the event in review mode leaves final standings pending until
+staff release them, including any champion. An earlier release stays
+labelled by round. Cancellation freezes publication. Neither releasing
+standings nor holding them changes access to pairings, match history,
+the decklist directory or an opponent's list on Match.
+
+Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
 organizer is absent, not shown as pending. Before play starts there is
 nothing to show; a completed or cancelled event keeps what it reached, and
@@ -567,12 +636,15 @@ live elimination counts. Pairing seeds and random tiebreakers stay out of
 these views and personal registrations. Organizers use the management
 views to review the live field and held pairings. Public results follow
 the same release rule for every viewer, including organizers.
-A Rewind reopens a finished round in public view, and standings fall back
-to the round before it.
+A Rewind reopens a finished round in public view and revokes that round's
+standings. Standings fall back to the latest earlier release, skipping
+unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
-which keeps following the account after the event ends or is cancelled; a
-round's matches carry the name as it stood when the round was paired.
+including when an earlier round becomes current again after a Rewind.
+An event-local name stays with that entry. Otherwise the name keeps
+following the account after completion or cancellation. The event page’s
+matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
 
 ### Containers
@@ -607,7 +679,9 @@ convention's page. Random codes keep anyone from counting
 through unlisted events, but random guessing still finds them, so unlisted
 means obscure, not protected. A private event's code opens it only for
 the players and organizers who could already see it. For a private
-tournament, everyone else needs an Invite Link or Personal Invitation. A private convention has
+tournament, everyone else needs an Invite Link or Personal Invitation.
+Organizers can view the event, but need an invitation for their own first
+registration under the same rules as other players. A private convention has
 no invite, and admits only its organizing team and its badge holders.
 Players have a numeric public code of their own for profile URLs, which is
 a different thing.

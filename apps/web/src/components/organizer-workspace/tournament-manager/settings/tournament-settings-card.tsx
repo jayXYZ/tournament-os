@@ -109,11 +109,23 @@ function SettingsForm({
     tournament.decklistDeadline === undefined
       ? ''
       : venueInput(tournament.decklistDeadline, basics.timeZone)
+  const [inviteOnly, setInviteOnly] = useState<boolean>()
+  const [automaticWaitlist, setAutomaticWaitlist] = useState<boolean>()
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
     useState<boolean>()
   const { busy, run } = useBusyAction()
 
   const registrationOnly = tournament.format === 'registration only'
+  type Fields = NonNullable<Doc<'tournaments'>['registrationFields']>
+  const [change, setChange] = useState<{
+    expected: Fields | null
+    next: Fields
+  }>()
+  const editable =
+    tournament.lifecycle === 'setup' &&
+    tournament.confirmedRegistrationCount === 0
+  const fields = (editable ? change?.next : undefined) ??
+    tournament.registrationFields ?? { publisher: 'off', eligibility: 'off' }
   const disabled = locked || busy
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -143,6 +155,7 @@ function SettingsForm({
         decklistRequired: collect,
         pairingsAudience: publication.pairingsAudience,
         standingsAudience: publication.standingsAudience,
+        reviewStandings: publication.reviewStandings,
         decklistPublication: decklistRequired
           ? publication.decklistPublication
           : undefined,
@@ -157,9 +170,15 @@ function SettingsForm({
               ? venueTimestamp(deadline, basics.timeZone)
               : null,
         registrationRequiresApproval,
+        inviteOnly,
+        automaticWaitlist,
+        registrationFields: editable ? change : undefined,
       })
       setDraft({})
+      setChange(undefined)
       setRegistrationRequiresApproval(undefined)
+      setInviteOnly(undefined)
+      setAutomaticWaitlist(undefined)
       setFormat(undefined)
       setEnforce(undefined)
       setPublication({})
@@ -312,6 +331,89 @@ function SettingsForm({
                 aria-label="Require registration approval"
               />
             </Field>
+
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <FieldContent>
+                <FieldLabel htmlFor="invite-only">Invite only</FieldLabel>
+                <FieldDescription>
+                  Require a personal email link for self-registration, including
+                  re-entry. Shared links still show the event. Set before the
+                  first entry.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="invite-only"
+                checked={inviteOnly ?? tournament.inviteOnly ?? false}
+                disabled={disabled}
+                onCheckedChange={setInviteOnly}
+              />
+            </Field>
+            <Field orientation="horizontal" data-disabled={disabled}>
+              <FieldContent>
+                <FieldLabel htmlFor="automatic-waitlist">
+                  Automatic waitlist
+                </FieldLabel>
+                <FieldDescription>
+                  At capacity, queue direct entries in order. With approval on,
+                  moving an application to the waitlist approves it for
+                  automatic promotion. No status emails. Set before the first
+                  entry.
+                  {!registrationOnly && ' Payment offers last 24 hours.'}
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="automatic-waitlist"
+                checked={
+                  automaticWaitlist ?? tournament.automaticWaitlist ?? false
+                }
+                disabled={disabled}
+                onCheckedChange={setAutomaticWaitlist}
+              />
+            </Field>
+            <FieldSet>
+              <FieldLegend>Registration fields</FieldLegend>
+              <FieldDescription>
+                Set these before publishing or adding players. List eligibility
+                rules in event details. Sharing with organization owners is the
+                player’s choice. Answers expire at event close or within a year,
+                with earlier cleanup for overdue events.
+              </FieldDescription>
+              {(['publisher', 'eligibility'] as const).map((key) => (
+                <Field key={key} className="max-w-sm">
+                  <FieldLabel htmlFor={'registration-' + key}>
+                    {key === 'publisher'
+                      ? 'Publisher ID'
+                      : 'Eligibility confirmation'}
+                  </FieldLabel>
+                  <Select
+                    disabled={!editable || busy}
+                    value={fields[key]}
+                    onValueChange={(value) => {
+                      if (
+                        value === 'off' ||
+                        value === 'optional' ||
+                        value === 'required'
+                      )
+                        setChange({
+                          expected: change
+                            ? change.expected
+                            : (tournament.registrationFields ?? null),
+                          next: { ...fields, [key]: value },
+                        })
+                    }}
+                  >
+                    <SelectTrigger id={'registration-' + key}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="off">Off</SelectItem>
+                      <SelectItem value="optional">Optional</SelectItem>
+                      <SelectItem value="required">Required</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ))}
+            </FieldSet>
 
             {!registrationOnly && (
               <>

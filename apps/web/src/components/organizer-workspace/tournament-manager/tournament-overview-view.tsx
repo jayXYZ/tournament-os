@@ -260,8 +260,9 @@ function StateCard({
       title = `${describeCurrentRound(board)} complete`
       // A later phase with its own player meeting is seated before it is
       // paired, so the card names that step rather than the next round.
-      text =
-        board.nextStep.kind === 'startPlayerMeeting'
+      text = tournament.reviewStandings
+        ? 'Review and release standings separately. You can continue play while standings are held.'
+        : board.nextStep.kind === 'startPlayerMeeting'
           ? 'Standings are posted. Start the player meeting to seat the next phase; the seats fix who made the cut, and its first round is paired from them.'
           : 'Standings are posted. Generate the next round when the room is ready; drops made now are reflected in the new pairings.'
       action = (
@@ -274,8 +275,9 @@ function StateCard({
       break
     case 'final-round-complete':
       title = `${describeCurrentRound(board)} complete`
-      text =
-        'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
+      text = tournament.reviewStandings
+        ? 'Complete the tournament, then review and release final standings.'
+        : 'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -286,7 +288,9 @@ function StateCard({
       break
     case 'finished':
       title = 'Tournament complete'
-      text = 'Final standings are posted and the event is closed.'
+      text = tournament.reviewStandings
+        ? 'The event is closed. Check final publication in Standings.'
+        : 'Final standings are posted and the event is closed.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>

@@ -19,6 +19,262 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
+
+**Local integration only.** Tested merge
+`f86aaba3647be23af295aa72898f65c3d678e75b` on
+`feat/pilot-invitations-waitlist`. Its parents are F19 at
+`13694d53a28859716cac022ff4873a3f86afadbe` and registration fields at
+`fc7c1d2551ba3b2d9fc5b35cf66c340fe2bc75c4`, including Claim, standings
+review, names and scale. Pilot dev through `67c47fb3` already included
+CSV enrollment. F29 is outside this run. Council and PR remain on hold.
+
+- Resolved conflicts in registration, checkout, organizer controls, schema,
+  projections, copy settings and the shared join decision. Both clients
+  needed to collect qualifier answers for automatic queue submissions.
+  Claim discards the form. Promotion checks filing completion even when
+  answers have been erased. Paid promotion after staff review uses a
+  post-approval order.
+- With `VITEST_MAX_WORKERS=2`, focused runs passed 175 backend, 366 core,
+  148 web and 7 native tests. Combined fixtures covered public and private
+  access, signed-out and unverified viewers, live and stale links, Claim,
+  failed submissions, re-entry, copying policies without data, deleted
+  answers and payment retries. Duplicate expiry and promotion jobs against
+  two outstanding offers advanced one waiting applicant and preserved
+  the other ticket without taking a seat or generating status mail.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and 2,424 tests (174 shared, 1,149 backend, 505 core, 104
+  native and 492 web).
+- Synthetic convex-test fixtures, local capture, mocked gateways and DOM
+  tests only. No deployment, live payment, external delivery, device or
+  authenticated browser session. Deployment contention, provider identity
+  claims, inbox delivery and live payment timing remain unverified.
+
+## Tournament invitations and automatic waitlist, 2026-12-18
+
+**Local preparation only.** Tested `fa5c1c4681bd2646ec36171502dcc8b3531e6df5`
+on `feat/pilot-invitations-waitlist` with `dev/pilot-readiness` through
+`67c47fb3`, including CSV enrollment. The separate Claim, registration
+fields and registration-only branches were outside this run.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,339 tests and the dependency,
+  formatting, type and lint checks.
+- With `VITEST_MAX_WORKERS=2`, targeted backend tests passed 83 cases,
+  web tests passed 151 and the shared web/native join decision passed 364.
+  These subsets overlap the workspace check.
+- [Isolated Convex scenarios](../packages/backend/convex/waitlist.convex.spec.ts)
+  exercised named drafts, verified acceptance and privacy, double submission,
+  competing last-seat requests, cancellation and re-entry, CSV and Guest Claim,
+  review order, badge changes, capacity growth, payment offer and session
+  expiry, duplicate jobs and closure followed by rewind. Concurrent requests
+  ran against convex-test. This does not measure deployed contention.
+- Used synthetic identities, local mail capture, mocked network access and
+  unpaid order fixtures. No shared deployment, live payment, external mail,
+  authenticated browser or physical device was used. Deployed Clerk claims,
+  inbox delivery and payment-provider behavior remain unverified.
+
+## F23 with pinned standings review, scale and names, 2026-12-18
+
+**Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
+at `267d7e60c0c2f90a13e843f2c568fe862ffb9eee`. The starting Claim and
+F23 revision was `663e2361c83b3982c43cf46db234d552e4b0ad48`, already
+including pilot dev through `67c47fb3`. Merge `7ba0783a` added F26 at
+`cc2a7b53743cfab0ede02a3d643eff631b33ba42`. Merge `68a70fa3` added
+standings names at `3b98e14bc79021782468ee92af649f965c266a9b`. Both
+included scale revision `89137283a388ddeadf5483910d42659f5fa1bbe0`.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,404 tests (174 shared, 1,135 backend, 504 core,
+  103 native and 488 web).
+- Focused tests with `VITEST_MAX_WORKERS=2` passed 232 backend, 423 core,
+  46 native and 180 web cases. Scale fixtures included a 2,048-player cut
+  and opening bracket, retained rows, redraw and fresh release checks.
+- A separate six-player qualifier exercised required CSV answers before
+  play and on late entry. Claim and sign-in kept event names. Account
+  renames updated standings and invalidated stale previews while matches
+  kept the original paired names. Rewind restored the earlier four-player
+  approval while staff saw six current entrants. Recompletion rejected
+  the old approval. The held final kept a late player's placement and
+  points off their profile.
+- The qualifier checked private and explicitly shared answers, revocation,
+  event closure, participation versions, public and entrant reads, staff
+  previews, print data and stored standings. Claim still accepts an absent
+  email verification flag and rejects an explicit false.
+- Synthetic in-memory Convex fixtures, mocked payments and DOM components
+  only. No deployment, external delivery, real account, device or browser
+  session. The full-size fixtures did not collect qualifier answers. No
+  repeat of the separate SQLite load rehearsals, concurrency measurements
+  or provider verification. F19 integration remains separate.
+
+## F23 and pinned Guest Claim integration, 2026-12-18
+
+**Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
+at `5ceacb0f87c205fb9a43945a56d983ac2f14aaf4`. The base was
+`dev/pilot-readiness` at `67c47fb3`. Merge `150deabc` preserved the
+history of the pinned `fix/pilot-claim-and-join` dependency at
+`6f87334ad03edb5e648f0667e0f35e698ecb8097`.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,376 tests (174 shared, 1,110 backend, 504 core,
+  103 native and 485 web).
+- Focused tests with `VITEST_MAX_WORKERS=2` passed 205 backend, 393 core,
+  179 web and six native cases.
+- A stale Claim could neither create nor restore a seat. Free re-entry
+  required fresh answers. Claim and repeated sign-ins preserved the existing
+  filing, including empty optional CSV filings. Guest answers remained
+  private until a separate player decision. Revocation and deletion
+  survived retries. A later holder of the old email could neither read
+  answers nor grant access.
+- Mocked checkout claimed a private paid CSV seat both directly and after
+  a separate sign-in. Retries preserved the seat and import digest with zero
+  orders, gateway sessions or refunds. A visiting scorekeeper could neither
+  enter without independent admission nor read the shared filing. CSV
+  replay still skipped duplicates after an account email change.
+- DOM tests exercised the #112 invite link and Claim on the web and the
+  native join form. Both clients discarded unsent answers when a Claim
+  replaced the form. Test identities and data were synthetic. No browser
+  session, device run, provider call, delivery or deployment. Email trust
+  depends on the [existing Claim rules](registration-fields.md#claim-an-existing-seat).
+  Later dependency combinations and future exports remain untested.
+
+## F23 registration fields with F18 imports, 2026-12-18
+
+**Branch only. Council pending.** Tested `feat/pilot-registration-fields`
+at `7dc71df0297070ca05675f3de4415f2374853704` with `dev/pilot-readiness`
+through `67c47fb3`, including the F18 merge at `11bfe1ce`. See the
+[CSV guide](entrant-import.md#qualifier-fields) and
+[registration policy](registration-fields.md).
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,348 tests (174 shared, 1,096 backend, 502 core,
+  98 native and 478 web).
+- With `VITEST_MAX_WORKERS=2`, targeted runs passed 85 backend tests,
+  139 web tests and one native test. The isolated anonymous Convex backend
+  at `127.0.0.1:39723` accepted the combined schema and functions using a
+  dummy issuer.
+- Synthetic pre-start and late batches covered mapped and omitted columns,
+  malformed rows, missing required values, duplicate conflicts, changed
+  files, loss review, confirmation, replay and claims. A configured batch
+  admitted 100 entrants with transaction limits enabled. Reusing a cancelled
+  entry started private. A new draft retained field modes without entrants,
+  filings or sharing grants. Tests also checked that previews, activity,
+  roster pages and standings excluded private answers.
+- Web and native tests used a DOM. Payments were mocked. No shared deployment,
+  external delivery, browser session or device run. The separate Claim branch
+  was not merged. Future F2 and roster export files remain unverified.
+  No council round or PR at this revision.
+
+## F23 qualifier fields, isolated preparation, 2026-12-18
+
+**Branch only. CSV and council pending.** Tested
+`feat/pilot-registration-fields` at `e0f0c7153b9275c0dc3b9643c11f74fa9b2b5f54`
+with `dev/pilot-readiness` through `143c4409`. See the
+[operating and retention policy](registration-fields.md).
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type,
+  lint and all 2,327 tests (174 shared, 1,080 backend, 502 core, 98 native
+  and 473 web). Targeted runs passed 39 backend registration, payment
+  and return-contract tests, 134 web event and copy-dialog tests and one
+  native registration test. The web and native component tests use a DOM.
+- A separate anonymous Convex backend on `127.0.0.1:39723` with a dummy
+  issuer accepted the schema and functions. Only synthetic fixtures and
+  mocked payments were used. No shared deployment, provider delivery,
+  browser session or device run.
+- Tests covered private defaults, owner demotion, visiting roles, stale
+  sharing decisions, guest deletion, claims, late seats, cancelled and
+  rejected entry reuse, checkout retries, event copies, completion,
+  cancellation and hard deletion. A simulated application filed 180 days
+  early spent 60 days in review and 150 days on the waitlist, including
+  a 30-day postponement. Shared answers remained readable at approval
+  and expired on the overdue event. A separate test reached the 365-day cap.
+- F18 and the separate Claim changes were inspected only. Combined CSV
+  mapping, errors, duplicate handling and confirmation remain unverified,
+  as do future F2 and roster export surfaces. No council round or PR.
+
+## Guest Claim and private join checks, 2026-12-17
+
+On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
+`pnpm check` passed with 2,172 tests. Focused runs passed 121 backend,
+384 core, 121 web and four native tests. The web and native tests used
+DOM-backed components. They exercised **Claim your seat** when full,
+closed or badge-gated, plus **Invite required** for staff without a grant.
+In-memory Convex tests covered collisions, cancellation, invitation
+validation, email verification and unchanged account timestamps. Fake
+checkout returned `registered` with zero orders and zero gateway sessions
+for both a prior sign-in and a Claim during checkout.
+
+An isolated anonymous Convex instance on `127.0.0.1:3212` loaded the schema
+and functions with a dummy issuer. Synthetic players filled both seats at
+`JRR8SQ` through email enrollment. One signed in separately and one claimed
+through Register. Retries returned the original registration IDs and the
+count stayed at two. After the event went private the organizer could view
+it without an invitation grant and an outsider could no longer see it.
+
+No shared deployment, real sign-in, external delivery, live payment,
+browser session or physical device was used. The optional Claim marker
+applies to seats claimed with this revision. Reset and reseed pre-production
+fixtures to exercise earlier claims under the new rules.
+
+### Claim integration with visiting staff and drop review, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `5f2f7febb8c37109d6e0180c8d696f0a72b828f7`,
+including `dev/pilot-readiness` through `55fb219a`, targeted runs with
+`VITEST_MAX_WORKERS=2` passed 150 backend, 393 core, 150 web and 44
+native tests. All four packages passed type checks. The changed tests
+passed lint and formatting checks.
+
+- A private event stayed hidden by public code for a visiting judge,
+  scorekeeper and coverage helper. Registration required independent
+  admission. A live Invite Link allowed registration and confirmation
+  suspended the visitor's board access.
+- Mocked checkout refused the judge before enrollment. After enrollment
+  and a separate sign-in, Register and checkout preserved the same seat,
+  attendance override and revision. The earlier cancellation review failed.
+  A review taken after Claim survived both retries and released the seat
+  and attendance. No orders, payment sessions or refunds were created.
+- A disposable web tree combining `7c978975` with the open-in-app branch
+  at `49fb9a30` passed type checking and 140 join route and event page
+  tests. Two additional temporary tests passed for a paid Claim alongside
+  a live handoff and a revoked invite on a still-readable page. The branch
+  was left separate.
+
+These were local Convex fixtures and DOM-backed client tests with mocked
+providers. No shared deployment, external delivery, real payment, browser
+session or physical device was used. F18 integration remains untested.
+
+### CSV Claim and mobile handoff integration, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `7b28835efe3b92c1004964ecca2fe674586f40fb`,
+including #112 and #116, `VITEST_MAX_WORKERS=2 pnpm check` passed all
+2,348 tests. Focused runs passed 172 backend, 393 core, 167 web and 44
+native tests. The subsequent readiness sync through `67c47fb3` changed
+only the roadmap.
+
+- The private paid CSV fixture checked in an email-only Guest before
+  sign-in. After Claim, invite rotation and an account email change, Register
+  and mocked checkout returned the same seat with its attendance intact.
+  The new holder of the old address could not claim it. Stale and repeated
+  CSV confirmations added no seats. The pre-Claim cancellation review
+  failed and the post-Claim review succeeded. Releasing the seat cleared
+  attendance and the Claim marker while retaining the CSV digest. No
+  orders, payment sessions or refunds were created.
+- An anonymous Convex instance at `127.0.0.1:3210` loaded both schema
+  fields with a dummy issuer. A synthetic CSV filled private event
+  `F62HGN`. The invite opened the Claim, sign-in linked the checked-in
+  seat, and retries after an email change returned its original ID.
+  Reimport previews flagged both rows as duplicates before and after
+  a reviewed cancellation reduced the seat count from two to one.
+- Headless Chromium and WebKit ran the merged web routes using temporary
+  in-memory service fixtures adapted from the layout suite. At 390 px the
+  app link carried the invite and the web Claim passed that invite with
+  `claimOnly`. The link disappeared at 768 px and on a copied URL opened
+  in a fresh tab. A same-tab reload can retain the join history marker.
+  Staff joining by public code saw the invitation requirement.
+
+The browser checks inspected the app link without launching a native app.
+Native tests used DOM-backed components. No shared deployment, real
+account session, external delivery, real payment or physical device was used.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
@@ -1117,6 +1373,99 @@ printer was configured, so the system dialog, physical output and paper
 posting remain unverified. Keep a paper fallback. The separate Maestro
 fixture, Android, physical devices and accessibility checks remain open.
 
+## F26 local standings review, 2026-12-17
+
+On `feat/pilot-standings-review`, `pnpm check` passed at `7c4ec603` with
+2,170 tests. Rebasing onto `ecb3137f` produced `7bd1eefe` with identical
+implementation and tests. Only the upstream roadmap changed.
+
+- An isolated anonymous Convex instance at `http://127.0.0.1:34726`
+  accepted the schema and functions. A synthetic organizer and two players
+  completed a free Swiss round. Public and player queries returned no standings
+  until release. Closing the event kept the released round provisional.
+  Approving the final preview changed the public label to final.
+- Ten Convex tests covered automatic publication, staff and audience gates,
+  staff printing, stale approvals, held cuts, profiles, name changes, late
+  entry, disqualification, replacement, rewind, cancellation and finals.
+  Web tests checked a stale dialog and provisional results on a closed event.
+- In a separate local copy, 114 backend, 22 web and 37 native tests passed
+  with the code from F21 (`2664062d`), event staff (`f1aed786`) and
+  reinstatement (`808c51a4`) over the fixed-table and registration base.
+  An additional check found that F21 omitted `reviewStandings` from its
+  copy policy. Both weekly-copy cases failed until the local experiment
+  added that setting to the allowlist. All 20 cloning and review tests then
+  passed. That adjustment belongs in integration once the cloning code lands.
+
+These checks used synthetic data, a placeholder issuer and component tests.
+They did not exercise a shared deployment, external delivery, a browser,
+physical printing or a native device.
+
+## F26 pilot integration, 2026-12-18
+
+On `feat/pilot-standings-review`, `pnpm check` passed all 2,270 tests at
+`a2e8fcec` on the pilot base through `2b252a38`. After #111, the native
+typecheck and 259 targeted tests passed at `871ea80d`. After #112, the
+web typecheck and 395 targeted tests passed at `c10de313` on `56576f9e`
+(169 backend, 186 web including the public page and join route, 40 native).
+All runs used `VITEST_MAX_WORKERS=2`.
+
+- F21 copies the standings review setting into a fresh draft. The original
+  keeps its rounds, approvals and standings. Changing the setting invalidates
+  a pending copy.
+- Visiting judges, scorekeepers and coverage staff cannot read, print or
+  approve held standings. Event roles alone grant no registered-only access.
+- The decklist directory opens at the configured time. Opponent access
+  follows published pairings and ends after the result, even during a hold.
+- The organizer drop tests use the current confirmation token. A reinstated
+  player outside a no-cut bracket stays dropped in the released standings
+  until a new approval shows the correct eliminated placement.
+
+These checks used isolated fixtures. They did not include the pending
+event-scale branch, shared deployments, external delivery or device runs.
+
+## F26 with the frozen field-size candidate, 2026-12-18
+
+On `feat/pilot-standings-review`, `54e0a4fa` merged scale candidate
+`89137283` after pilot `143c4409`. The checks below used
+`VITEST_MAX_WORKERS=2`.
+
+- At `bf235d8d`, 425 targeted tests and all 2,331 workspace tests passed.
+  The suites covered a held table move, published tables staying locked
+  through review and rewind, visiting staff permissions, private deck checks,
+  copying policy without approvals, reinstated placement and retained rows.
+- After pilot `67c47fb3` (#116), 79 targeted backend tests and all 2,347
+  tests in `pnpm check` passed at `5108e3b1`. A batch of late entrants stayed
+  out of the approved standings until staff released the revised field.
+
+The [field-size runner](rehearsals.md#milestone-4-local-field-sizes) used
+SQLite Convex `precompiled-2026-12-17-eff3605` on separate loopback ports.
+The 2,048-player runs used `--review-standings --paced --metrics` with
+eight scoring clients. Some runs overlapped. Local identities bypassed JWT
+verification. No shared backend, paid entry, delivery, browser or device
+was involved.
+
+- With eight concurrent registrations per wave, the Swiss runs at
+  `eac0d396` and `bf235d8d` required 1 and 32 serial retries respectively.
+  The bracket opener at `44d151e7` required 13. All three verified the
+  standings after recovery and exited nonzero for those registration
+  conflicts. Automatic Swiss and bracket runs passed at 17 on `bf235d8d`.
+- With `--serial-registration --bracket-first` at `9bc507cc`, 2,048
+  registrations and 1,024 scores passed without retries. Rewind revoked
+  the release. Recompletion reproduced the placements, rejected the old
+  approval token and required fresh approval before the same redraw.
+- The Swiss control at `9bc507cc` stopped when SQLite removed a journal
+  during disk sampling. At `ea937914`, a simulated missing journal in a
+  17-player run verified the bounded retry and cleanup.
+- At `ea937914`, the 2,048-player Swiss control with `--serial-registration`
+  completed all registrations, 3,072 Swiss results and seven playoff
+  results without retries. Public and entrant rows matched each approved
+  preview. Both rewinds revoked the reopened release. Recompletion required
+  fresh approval. The held Top 8 draw stayed private. Publishing pairings
+  kept the approved rows unchanged until staff released the 2,040
+  eliminations. Closing left that table provisional until the final release
+  matched all staff placements. The final release used 2,116 queries and
+  wrote 2,050 documents. The disposable instance was removed.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
@@ -1859,6 +2208,239 @@ still need review before real data is used.
 - Local web build and native iOS and Android exports passed. The authenticated
   deployment rehearsal with live subscriptions and native device checks
   remain open. No shared data or deployment changed.
+
+## Milestone 4 field sizes, 2026-12-18
+
+On `test/pilot-event-scale`, backend `fdc580b4` and runner `4e55ab97`
+completed all four local tournaments, including the regenerated Top 8
+and all seven playoff results. One 2,048-player registration needed a
+retry. No hosted target, shared data, payment or delivery was involved.
+
+**Baseline.** On December 17, `ecb3137f` (including #96 and #99) with the
+`bec756dc` runner passed at 17, 128 and 512 using
+`pnpm exec node scripts/field-size/run.mjs --browser`. At 2,048, all
+registrations and 3,072 individual Swiss scores succeeded. Two real
+mutations exceeded 4,096 queries. Rewinding held round three failed at
+700 ms while looking up revisions. The same round and draw remained.
+Advancing to Top 8 failed at 431 ms while eliminating nonqualifiers.
+Round three stayed complete with the same ranking, 2,048 active and no
+playoff round. Neither run used fixture enrollment or the
+[previously limited bulk scorer](#swiss-rematch-avoidance-2026-12-17).
+
+**Local setup.** The [loopback commands](rehearsals.md#milestone-4-local-field-sizes)
+ran on an M4 Pro, macOS 27.2.1, Node 26.13.1, pnpm 11.9.0 and SQLite Convex
+`precompiled-2026-12-17-eff3605`. Each field started empty with synthetic
+identities. Waves used up to eight HTTP clients, one organizer for scores
+and one anonymous live observer. These are single-run client milliseconds.
+Four-second pauses between heavy operations at 512 and 2,048 are excluded.
+Some registration time overlapped local tests.
+
+| Players | Register total / p95 | Pair R1 / R2 / R3 | Scoring per round / worst p95 | Publish / live tail maxima | Complete / read standings maxima |
+| ------: | -------------------: | ----------------: | ----------------------------: | -------------------------: | -------------------------------: |
+|      17 |            790 / 483 |      13 / 13 / 13 |                       18 / 18 |                    22 / 12 |                           16 / 8 |
+|     128 |          4,959 / 297 |      23 / 31 / 31 |                  173–181 / 26 |                    26 / 17 |                          30 / 14 |
+|     512 |         28,329 / 528 |     67 / 102 / 93 |                  763–858 / 30 |                    67 / 42 |                         117 / 32 |
+|   2,048 |        104,223 / 443 |   225 / 360 / 426 |              4,154–8,233 / 89 |                  362 / 105 |                        563 / 211 |
+
+| Players | Held rewind / redraw | Cut / rewind / recomplete / regenerate | Complete tournament |
+| ------: | -------------------: | -------------------------------------: | ------------------: |
+|      17 |              14 / 12 |                      15 / 15 / 12 / 15 |                  10 |
+|     128 |              36 / 31 |                      53 / 53 / 31 / 53 |                  11 |
+|     512 |             138 / 93 |                   180 / 282 / 99 / 221 |                  32 |
+|   2,048 |            656 / 668 |                  587 / 646 / 502 / 670 |                  18 |
+
+**Transaction usage at 2,048.** Each change stayed atomic. The local
+backend charges queries for patches and deletes that the limit-enabled
+test harness misses. Adapter metrics included access, audit and fact writes.
+
+| Mutation           | Queries (limit 4,096) | Documents read / written |  Bytes read / written |
+| ------------------ | --------------------: | -----------------------: | --------------------: |
+| Held Swiss rewind  |                 3,146 |           12,308 / 3,079 |     4,815,455 / 2,351 |
+| Top 8              |                 2,109 |            8,199 / 4,099 | 3,874,870 / 1,744,251 |
+| Cut rewind         |                 2,126 |            6,177 / 4,101 | 3,682,345 / 1,614,978 |
+| Swiss recompletion |                 2,119 |           11,283 / 4,101 | 6,710,313 / 1,594,988 |
+| Regenerated Top 8  |                 2,109 |            8,198 / 4,098 | 4,046,190 / 1,743,952 |
+
+- All seats, fixed table, ranks, points, opponents and live scores matched.
+  No repeated Swiss pairs across 24, 192, 768 and 3,072 matches. The odd
+  field awarded three distinct byes to the lowest eligible player.
+  Held draws stayed hidden. Rewind restored the field and prior public
+  standings. Redraw reproduced the tables and bracket. Champion and final
+  places agreed. Overcapacity, unauthorized staff access and stale scores
+  were refused.
+- Headless Chromium 151.0.7922.34 at 360 × 740 passed keyboard round
+  navigation, name search, tab switching and row expansion without page
+  overflow. The accessibility tree exposed search value, ranks and expanded
+  details. Reaching the last standing from the first took 2,047 Tabs at
+  capacity. Only the web results component ran. Actual screen readers,
+  devices, the full app, thousands of observers and hosted capacity remain
+  unverified.
+- **Residual limits.** One `registerSelf` exhausted conflict retries at
+  2,048. Serial recovery took 15 ms and the runner exited nonzero. Earlier
+  runs also saw contention on the tournament document at 512 and 2,048.
+  Repeat the large-field command without `--paced` to probe the separate
+  local 4 MiB/s write throttle. During development `TooManyWrites` blocked
+  recompletion at 512 and immediate cut rewind at 2,048. The conflicts
+  and throttle depend on timing. Peak sampled disk use was 217,384 KiB.
+  The runner removed each instance.
+
+At `551b20f2`, 91 targeted tests and all 2,159 workspace tests passed.
+The 17 and 2,048 regressions use `registerSelf` with transaction limits,
+check registration fact versions 1–4 after each transition and exclude
+reopened standings from staff, entrant, public and profile reads.
+**Reset older pre-production databases**
+for required seat round IDs and [registration fact counters](outbox.md).
+
+```sh
+pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts swiss.convex.spec.ts swissRematches.convex.spec.ts fixedTables.convex.spec.ts publicResults.convex.spec.ts outbox.convex.spec.ts users-profile.convex.spec.ts publication.convex.spec.ts
+pnpm check
+```
+
+### Bracket-first rewind after #101–103
+
+On the same local binary, `a356dc45` included `dev/pilot-readiness`
+at `e86296d8`. The [bracket-first probe](rehearsals.md#milestone-4-local-field-sizes)
+passed at 17. At 2,048 the first round completed (2,817 queries) and the
+second rewound (2,631). Repeating completion failed on a registration patch
+at the 4,096-query limit. All 1,024 results had been entered individually.
+
+At `9d873f4e`, inserting bracket standings with the correct exit status
+avoided per-loser lookups and repairs. Large bracket rewinds deleted 512
+old rows and hid the remainder until replacement. The same 2,048-player
+probe used the following transactions. All registrations and scores passed
+on the first attempt. The repeated standings and regenerated draw matched.
+
+| Operation               |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------- | --: | ------: | -----------------------: | --------------------: |
+| Complete opener         | 545 |   1,093 |            6,158 / 4,100 | 2,342,488 / 2,324,966 |
+| Rewind second round     | 454 |   3,144 |            6,164 / 4,104 |   2,646,004 / 777,090 |
+| Recomplete opener       | 723 |   2,629 |            9,231 / 5,637 | 4,608,335 / 2,325,291 |
+| Regenerate second round | 210 |   1,090 |            4,105 / 1,540 |   1,580,782 / 470,748 |
+
+The 17-player bracket probe and Swiss event through final standings also
+passed. At 2,048 the Swiss run completed through all seven playoff results
+and final places without retries. The Top 8 cut, rewind, Swiss recompletion
+and regeneration used 2,109 / 2,126 / 2,119 / 2,109 queries respectively.
+Client times were 1,113 / 3,049 / 2,079 / 5,564 ms on a busy host. Both
+runs removed their disposable data. The following probes used the same
+`FIELD_BACKEND` as above. The focused run passed 65 tests at `9d873f4e`.
+The two-worker workspace check passed 2,189 tests at `d4ffb0e1` after
+#104 and #105. After the next pilot merge (`f25daec1`, through #111),
+the organizer drop regression obtains the roster confirmation token.
+The full-field measurements above predate those subsequent merges.
+
+```sh
+pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 17 --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --paced --metrics
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts bracketFirstPhase.convex.spec.ts publicResults.convex.spec.ts forfeits.convex.spec.ts drops.convex.spec.ts outbox.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
+The bracket probe stops after regenerating round two. Full-field rewind
+after a high-ranked DQ, late entry, or a second rewind of an automatically
+scored round may require extra writes and remains unmeasured. The semifinal
+rewind after a cut ran only in the test harness. Local identities bypassed
+JWT verification. The four-size timings and Chromium checks above remain
+specific to their original builds.
+
+## Standings names and match-player reads, local checks (2026-12-18)
+
+**Scope.** Synthetic accounts and guests only. The starting tree
+`a8922a6d` combined pilot `143c4409` with scale candidate `89137283`.
+With that backend the new audience tests passed, but both rename tests
+failed. After two completed Swiss rounds, changing two names and rewinding
+a held or released third round restored the old first-round names. One
+old name became visible on the event page even though the current name
+was email-shaped.
+
+**Audience checks.** The [standing name tests](../packages/backend/convex/standingsNames.convex.spec.ts)
+compare both audience settings before and after pairing release. Each row
+assumes only the stated access at a public event.
+
+| Viewer                    | Management and Player View                                                                                                  | Event-page results                                                      |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Owner                     | Stored standings names and held pairings in management. No entrant view.                                                    | Same release and redaction rules as a spectator.                        |
+| Active organization Staff | Same management reads as Owner. No entrant view.                                                                            | Same as Owner.                                                          |
+| Visiting judge            | No managed standings, held tables or entrant view. Visiting board shows released tables with address-shaped names withheld. | No additional rights.                                                   |
+| Confirmed entrant         | Stored display names, including email-shaped text, and a self marker. No management access.                                 | Can read registered-only results. Names still redacted, no self marker. |
+| Signed-out spectator      | Neither management nor entrant access.                                                                                      | Event audience only. Held round IDs fall back to the prior release.     |
+
+The [visiting staff tests](../packages/backend/convex/eventStaff.convex.spec.ts)
+also cover Scorekeeper and Coverage. The contact fallback removed in #39
+and the public name filter in #52 address different cases. No contact
+field supplies a missing name. An address entered **as a display name**
+can still be seen by other entrants, including when it matches an enrollment
+address. #52's last review and #59's Player View rule preserve the stored
+text there. Public results withhold text with characters on both sides of
+`@`, including spaces and single-label domains. A leading handle passes.
+No access or redaction rule changed.
+
+**Repair.** Rewind carries the confirmed registration names and corrected
+participation states into the newly current standings together. It patches
+only changed rows and keeps roster reads out of standings subscriptions.
+Older selected standings keep their stamps until promoted. Standings
+print previews withhold email-shaped text. Event-page matches keep their
+pairing names. Tests cover changes in both directions across the filter,
+recompletion, later sign-in after completion or cancellation and a rename
+on each side of a playoff rewind at 17 and 2,048.
+
+**Local capacity probe.** At `220f1608`, Convex local backend
+`precompiled-2026-12-17-eff3605` ran on 127.0.0.1 ports 45161 and 45162
+with disposable SQLite storage. The [read probe](rehearsals.md#standings-names-and-match-player-reads)
+used 2,048 separate self-registrations, 1,024 two-player tables per Swiss
+round and individual 2–0 results in rounds one and two. It changed one
+account name while round three was held. Pairings in the first two rounds
+were explicitly released. Round three had no scores.
+
+The disposable copy measured `ctx.meta.getTransactionMetrics()` after each
+handler and on either side of the match-player index read. The first two
+rows are **included** in the relevant totals. Counts are per execution.
+The public request for held round two returned scored round one.
+
+| Operation                                 | Database queries | Documents read | Bytes read |
+| ----------------------------------------- | ---------------: | -------------: | ---------: |
+| Unscored seats alone                      |                1 |          2,048 |    629,674 |
+| Scored seats alone                        |                1 |          2,048 |    801,706 |
+| Owner pairings, held first round          |               65 |          3,077 |    913,708 |
+| Public matches, first round held          |               61 |              3 |      1,129 |
+| Public matches, first round just released |               63 |          3,075 |    913,456 |
+| Public matches, second round held         |               63 |          3,076 |  1,172,812 |
+| Public standings, third round held        |               62 |          2,053 |  1,520,263 |
+| Entrant standings, third round held       |               77 |          2,056 |  1,520,985 |
+| Rewind third round                        |            3,145 |         12,309 |  4,779,543 |
+| Public standings after rewind             |               62 |          2,052 |  1,450,410 |
+| Entrant standings after rewind            |               77 |          2,055 |  1,451,132 |
+| Owner standings after rewind              |               67 |          2,053 |  1,450,357 |
+| Public matches, reopened second round     |               63 |          3,076 |  1,172,904 |
+| Entrant history, two rounds               |               88 |             19 |      6,320 |
+
+Rewind wrote 3,080 documents (3,015 bytes including deletes as reported
+by the backend). It left 951 of 4,096 database queries. All three
+standings views carried the new name in round one. The reopened second
+round showed the original pairing name. Sampled peak disk usage was
+113,196 KiB. The runner removed its instance.
+
+**Limits.** This run preceded CSV integration and the configurable port
+option. Short generated names, serial writes, one rename and a single
+viewer per read do not measure mass renames, a high-ranked DQ, the
+late-entry rebuild, repeated rewinds, long histories, subscriber fan-out
+or hosted capacity. Each additional changed row can cost a patch. The
+existing sign-in walk is capped at 1,024 tournament registrations per
+account. Local identity simulation bypassed token verification. No devices,
+external delivery, hosted backend or independent standings review mode
+were exercised.
+
+**Integration checks.** `3218fa9f` includes pilot `67c47fb3` through #116.
+The full workspace check passed all 2,335 tests, including 1,089 backend
+tests. All 119 tests in the 11 focused suites passed. The 16-player loopback
+smoke check passed with the configurable port and removed its data.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test standingsNames.convex.spec.ts fieldSize.convex.spec.ts publicResults.convex.spec.ts publication.convex.spec.ts tournaments-player-identity.convex.spec.ts eventStaff.convex.spec.ts roundPrint.convex.spec.ts returnContracts.convex.spec.ts drops.convex.spec.ts disqualification.convex.spec.ts lateEntry.convex.spec.ts
+FIELD_PORT=45161 pnpm exec node scripts/field-size/reads.mjs 16 --metrics
+VITEST_MAX_WORKERS=2 pnpm check
+```
 
 ## Scheduled Scryfall refresh, 2026-12-17
 

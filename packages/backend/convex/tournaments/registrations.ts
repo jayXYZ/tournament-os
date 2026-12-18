@@ -1,3 +1,10 @@
+import { registrationAnswers } from "../registrationValues";
+import {
+  advanceWaitlist as advance,
+  expireOffer as expire,
+  queueBusy,
+  requireRevision,
+} from "../model/waitlist";
 import {
   canSetFixedTable,
   setFixedTable as reserveTable,
@@ -11,6 +18,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   mutation,
+  internalMutation,
   query,
   type MutationCtx,
   type QueryCtx,
@@ -74,7 +82,7 @@ import {
   waitlistEntry,
   type RosterTransitionArgs,
 } from "../model/roster";
-import { ensureCurrentUser, signInCurrentUser } from "../model/users";
+import { ensureCurrentUser } from "../model/users";
 import {
   requireCompetition,
   requireOrganizerAccess,
@@ -93,6 +101,8 @@ const registrationRow = v.object({
   registration: storedDoc("tournamentRegistrations").pick(
     "_id",
     "_creationTime",
+    "waitlistTicket",
+    "admissionRevision",
     "tournamentId",
     "participantId",
     "tournamentStartDate",
@@ -148,6 +158,7 @@ async function registrationRows(
   tournament: Doc<"tournaments">,
   registrations: Array<Doc<"tournamentRegistrations">>,
 ) {
+  const busy = await queueBusy(ctx, tournament);
   // One open-round scan serves every row's concession fact below.
   const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
   const dropTokens = await Promise.all(
@@ -198,7 +209,7 @@ async function registrationRows(
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration),
+    ...entryReviewActions(tournament, registration, busy),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order
@@ -214,21 +225,26 @@ async function registrationRows(
 // seat counter, and the audit event.
 export const registerSelf = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
+    claimOnly: v.optional(v.boolean()),
   },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
-    const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
+    const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
     return await registerEntry(ctx, {
+      answers: args.answers,
       tournament,
       user,
       inviteCode: args.inviteCode,
       personalInvitation: args.personalInvitation,
-      claimedBySignIn: claimedRegistrationIds,
+      expectedRevision: args.expectedRevision,
+      claimOnly: args.claimOnly,
     });
   },
 });
@@ -285,6 +301,7 @@ export const admitLatePlayer = mutation({
 // player details until the player signs in or the organizer names them.
 export const enrollPlayer = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     email: v.string(),
   },
@@ -296,6 +313,7 @@ export const enrollPlayer = mutation({
       args.tournamentId,
     );
     return await enrollPlayerByEmail(ctx, {
+      answers: args.answers,
       tournament,
       actor: user,
       email: args.email,
@@ -308,6 +326,7 @@ export const enrollPlayer = mutation({
 // addGuest. The guest is confirmed, seated, and ready to play.
 export const addGuest = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     displayName: v.string(),
   },
@@ -319,6 +338,7 @@ export const addGuest = mutation({
       args.tournamentId,
     );
     return await addGuestEntry(ctx, {
+      answers: args.answers,
       tournament,
       actor: user,
       displayName: args.displayName,
@@ -352,7 +372,11 @@ export const continueAsGuest = mutation({
 });
 
 export const cancelMyRegistration = mutation({
-  args: { tournamentId: v.id("tournaments"), expectedCancellation },
+  args: {
+    tournamentId: v.id("tournaments"),
+    expectedCancellation,
+    expectedRevision: v.optional(v.string()),
+  },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
@@ -366,6 +390,7 @@ export const cancelMyRegistration = mutation({
     if (!registration) {
       throw userError("Active registration not found");
     }
+    requireRevision(registration, args.expectedRevision);
     await requireCancellationQuote(
       ctx,
       { kind: "tournament", event: tournament },
@@ -436,6 +461,7 @@ export const listRegistrationPage = query({
       args.filter,
       args.paginationOpts,
       args.payment,
+      tournament.automaticWaitlist,
     );
     return {
       ...page,
@@ -543,7 +569,11 @@ const entryReviewMutation = (
   verb: (ctx: MutationCtx, args: RosterTransitionArgs) => Promise<void>,
 ) =>
   mutation({
-    args: { registrationId: v.id("tournamentRegistrations") },
+    args: {
+      registrationId: v.id("tournamentRegistrations"),
+      expectedRevision: v.optional(v.string()),
+      answers: v.optional(registrationAnswers),
+    },
     returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
       const registration = await requireRegistration(ctx, args.registrationId);
@@ -551,7 +581,11 @@ const entryReviewMutation = (
         ctx,
         registration.tournamentId,
       );
+      requireRevision(registration, args.expectedRevision);
+      if (args.answers && verb !== approveEntry)
+        throw userError("This action does not collect registration fields.");
       await verb(ctx, {
+        answers: args.answers,
         tournament,
         registration,
         actor: user,
@@ -567,6 +601,7 @@ export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
   args: {
+    answers: v.optional(registrationAnswers),
     registrationId: v.id("tournamentRegistrations"),
     // A stale drop action must never retake a cancelled seat or open an order.
     expectedEffect: v.optional(v.literal("reinstate")),
@@ -590,6 +625,7 @@ export const reinstateRegistration = mutation({
     }
     if (reinstateEffect === "restore") {
       await restoreEntry(ctx, {
+        answers: args.answers,
         tournament,
         registration,
         actor: user,
@@ -686,4 +722,15 @@ export const exportRoster = mutation({
   returns: v.string(),
   handler: async (ctx, { tournamentId }) =>
     exportRosterCsv(ctx, await requireOrganizerAccess(ctx, tournamentId)),
+});
+
+export const advanceWaitlist = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: (ctx, args) => advance(ctx, args.tournamentId),
+});
+export const expireOffer = internalMutation({
+  args: { orderId: v.id("paymentOrders") },
+  returns: v.null(),
+  handler: (ctx, args) => expire(ctx, args.orderId),
 });

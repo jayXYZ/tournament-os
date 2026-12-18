@@ -53,6 +53,16 @@ import type {
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  SharedRegistrationDetails,
+  useRegistrationInputs,
+} from '@/components/registration-fields'
+import {
   paymentFilterOptions,
   paymentLabel,
   paymentStatusPresentation,
@@ -425,12 +435,22 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
+      {tournament.automaticWaitlist &&
+      tournament.lifecycle === 'registration' ? (
+        <p className="text-sm text-muted-foreground">
+          Waitlist tickets advance in order. Moving an application to the
+          waitlist approves automatic admission when a spot opens.
+          {!!tournament.entryFeeCents &&
+            ' Unpaid offers expire after 24 hours.'}
+        </p>
+      ) : null}
       <div>
         <RegistrationsTable
           registrationOnly={registrationOnly}
           live={live}
           checkIn={attendance?.canRecord ?? false}
           collectsDecklists={collectsDecklists}
+          fields={tournament.registrationFields}
           inspect={setInspecting}
           registrations={rows}
           filter={filter}
@@ -449,6 +469,7 @@ export function RegistrationsView({
               {(tournament.lifecycle === 'registration' || live) && (
                 <EntrantImportDialog
                   key={`csv-${tournamentId}-${tournament.lifecycle}`}
+                  fields={tournament.registrationFields}
                   tournamentId={tournamentId}
                   mode={
                     registrationOnly ? 'roster' : live ? 'late' : 'registration'
@@ -457,6 +478,7 @@ export function RegistrationsView({
               )}
               {live ? (
                 <LateEntryDialog
+                  fields={tournament.registrationFields}
                   key={tournamentId}
                   tournamentId={tournamentId}
                   onAdmitted={(registrationId) => {
@@ -518,6 +540,7 @@ function RegistrationSettingsMenu({
   const canGenerate =
     tournament !== undefined &&
     tournament.isTestEvent &&
+    !tournament.registrationFields &&
     (tournament.lifecycle === 'registration' ||
       tournament.lifecycle === 'setup') &&
     remainingSeats > 0
@@ -574,6 +597,7 @@ function getRegistrationColumns({
   registrationOnly,
   live,
   checkIn,
+  fields,
   collectsDecklists,
   inspect,
   actionsDisabled,
@@ -582,6 +606,7 @@ function getRegistrationColumns({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   actionsDisabled: boolean
@@ -626,6 +651,11 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.waitlistTicket ? (
+            <Badge variant="outline">
+              Waitlist ticket {row.original.registration.waitlistTicket}
+            </Badge>
+          ) : null}
           {!registrationOnly &&
           row.original.registration.fixedTable !== undefined ? (
             <Badge variant="outline">
@@ -714,6 +744,7 @@ function getRegistrationColumns({
       cell: ({ row }) => (
         <ManagePlayerMenu
           registrationOnly={registrationOnly}
+          fields={fields}
           key={row.original.registration._id}
           live={live}
           row={row.original}
@@ -728,6 +759,7 @@ function RegistrationsTable({
   registrationOnly,
   live,
   checkIn,
+  fields,
   collectsDecklists,
   inspect,
   registrations,
@@ -745,6 +777,7 @@ function RegistrationsTable({
   registrationOnly: boolean
   live: boolean
   checkIn: boolean
+  fields: Doc<'tournaments'>['registrationFields']
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   registrations: Array<RegistrationRow> | undefined
@@ -772,6 +805,7 @@ function RegistrationsTable({
         registrationOnly,
         live,
         checkIn,
+        fields,
         collectsDecklists,
         inspect,
         actionsDisabled: searchPending,
@@ -781,6 +815,7 @@ function RegistrationsTable({
       registrationOnly,
       live,
       checkIn,
+      fields,
       collectsDecklists,
       inspect,
       searchPending,
@@ -913,6 +948,7 @@ const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
 
 function ManagePlayerMenu({
   registrationOnly,
+  fields,
   live,
   row,
   disabled,
@@ -920,6 +956,7 @@ function ManagePlayerMenu({
   registrationOnly: boolean
   live: boolean
   row: RegistrationRow
+  fields: Doc<'tournaments'>['registrationFields']
   // True while `row` is a stale search result (a previous term's row kept
   // on screen to avoid flicker — see RegistrationsTable) rather than a
   // confirmed match for what's currently typed. A stale row's identity is
@@ -948,6 +985,15 @@ function ManagePlayerMenu({
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [seating, setSeating] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
+  const [reversing, setReversing] = useState(false)
+  const canReverse = !!fields && row.approveEffect === 'rejected' && !disabled
+  if (reversing && !canReverse) setReversing(false)
+  const { inputs, answers } = useRegistrationInputs(
+    reversing ? fields : undefined,
+    busy,
+    true,
+  )
   const [naming, setNaming] = useState(false)
 
   // Invalidate the old confirmation when eligibility changes, without
@@ -1019,6 +1065,16 @@ function ManagePlayerMenu({
           }}
         >
           <DropdownMenuGroup>
+            {fields &&
+              row.registration.entryStatus !== 'cancelled' &&
+              row.registration.entryStatus !== 'rejected' && (
+                <DropdownMenuItem
+                  disabled={disabled || busy}
+                  onSelect={() => setShowDetails(true)}
+                >
+                  View shared registration details
+                </DropdownMenuItem>
+              )}
             {showFixedTable ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
@@ -1056,14 +1112,18 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 disabled={disabled || busy}
                 onSelect={() =>
-                  runReview(
-                    () =>
-                      approveRegistration({
-                        registrationId: row.registration._id,
-                      }),
-                    approvedMessage,
-                    'Could not approve registration.',
-                  )
+                  canReverse
+                    ? setReversing(true)
+                    : runReview(
+                        () =>
+                          approveRegistration({
+                            expectedRevision:
+                              row.registration.admissionRevision,
+                            registrationId: row.registration._id,
+                          }),
+                        approvedMessage,
+                        'Could not approve registration.',
+                      )
                 }
               >
                 <UserCheck />
@@ -1077,6 +1137,7 @@ function ManagePlayerMenu({
                   runReview(
                     () =>
                       waitlistRegistration({
+                        expectedRevision: row.registration.admissionRevision,
                         registrationId: row.registration._id,
                       }),
                     `${name} has been moved to the waitlist.`,
@@ -1129,6 +1190,49 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {showDetails && !disabled && (
+        <SharedRegistrationDetails
+          name={name}
+          registrationId={row.registration._id}
+          close={() => setShowDetails(false)}
+        />
+      )}
+      {reversing && canReverse && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!busy) setReversing(open)
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>Approve {name}?</DialogTitle>
+            <DialogDescription>
+              Rejection erased the original answers. Collect fresh details
+              before approving this entry.
+            </DialogDescription>
+            {inputs}
+            <Button
+              disabled={busy}
+              onClick={() =>
+                runReview(
+                  async () => {
+                    await approveRegistration({
+                      expectedRevision: row.registration.admissionRevision,
+                      registrationId: row.registration._id,
+                      answers: answers ?? {},
+                    })
+                    setReversing(false)
+                  },
+                  approvedMessage,
+                  'Could not approve registration.',
+                )
+              }
+            >
+              Approve registration
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
       {seating && showFixedTable && !disabled ? (
         <FixedTableDialog
           clearOnly={!row.canSetFixedTable}
@@ -1229,7 +1333,10 @@ function ManagePlayerMenu({
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."
           onConfirm={async () => {
-            await rejectRegistration({ registrationId: row.registration._id })
+            await rejectRegistration({
+              expectedRevision: row.registration.admissionRevision,
+              registrationId: row.registration._id,
+            })
             toast.success(`${name}'s registration has been rejected.`)
           }}
         />

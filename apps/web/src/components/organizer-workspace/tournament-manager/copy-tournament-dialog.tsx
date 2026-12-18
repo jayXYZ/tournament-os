@@ -61,7 +61,7 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
           <DialogTitle>Copy event</DialogTitle>
           <DialogDescription>
             {preview?.format === 'registration only'
-              ? 'Create a free registration-only draft with the same name, local time, venue, capacity, visibility and approval settings. The roster, event description, invitations and activity stay with the original.'
+              ? 'Create a free registration-only draft with the same name, local time, venue, capacity, visibility, invitation, waitlist and registration settings. The roster, event description, invitations and activity stay with the original.'
               : 'Create an unpublished draft with the same settings and phases. Players, staff assignments, payments and results stay with the original.'}
           </DialogDescription>
         </DialogHeader>
@@ -201,6 +201,13 @@ function CopyForm({
           <span>
             Starting table {source.startingTable ?? 1}. Fixed requests and table
             moves stay with the original.
+          </span>
+        )}
+        {source.registrationFields && (
+          <span>
+            Publisher ID {source.registrationFields.publisher} · Eligibility{' '}
+            {source.registrationFields.eligibility}. The copy excludes answers
+            and sharing choices.
           </span>
         )}
         {source.venue && <span>{formatVenue(source.venue)}</span>}

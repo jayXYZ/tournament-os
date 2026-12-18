@@ -24,8 +24,12 @@ const policies = storedDoc("tournaments").pick(
   "startingTable",
   "checkInEnabled",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
+  "registrationFields",
   "pairingsAudience",
   "standingsAudience",
+  "reviewStandings",
   "decklistAudience",
   "decklistPublication",
   "roundDurationMs",
@@ -122,6 +126,7 @@ function resolveWallTime(value: string, zone: string, label: string) {
 
 const preview = storedDoc("tournaments").pick(
   "format",
+  "registrationFields",
   "startingTable",
   "name",
   "timeZone",
@@ -205,6 +210,9 @@ export async function cloneTournament(
     const draft = await checkVenue(ctx, tournamentId, tournament.venue);
     await ctx.db.patch(tournamentId, {
       registrationRequiresApproval: tournament.registrationRequiresApproval,
+      registrationFields: tournament.registrationFields,
+      inviteOnly: tournament.inviteOnly,
+      automaticWaitlist: tournament.automaticWaitlist,
     });
     return { tournamentId, publicCode: draft.publicCode };
   }

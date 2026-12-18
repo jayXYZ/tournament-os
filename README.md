@@ -72,6 +72,7 @@ backend. Neither builds nor unit tests establish deployment readiness.
 - [Registration-only events and roster downloads](docs/registration-only.md)
 - [Payments](docs/payments.md), [refund recovery](docs/refund-recovery.md)
   and [organization archival](docs/organization-archive.md)
+- [Qualifier registration fields and deletion](docs/registration-fields.md)
 - [Visiting tournament staff](docs/event-staff.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)

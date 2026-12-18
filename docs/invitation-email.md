@@ -8,6 +8,73 @@ staff role retires its old email. Choose Resend to send the new role.
 Staff join at sign-in with the matching address and current role. Opening
 the email never activates a membership.
 
+## Named lists and acceptance
+
+In tournament settings, choose **Invite only** and **Automatic waitlist**
+independently before the first entry, including organizer enrollment.
+After the first entry, even a cancellation leaves the settings locked.
+Copies inherit these two settings. Lists, entries and queue positions stay
+with the original event. With both off, full tournaments refuse new entries
+and organizers promote waitlisted players manually.
+
+During registration open **Registrations → Invite by email**. Enter an
+address, optional player name and a list name such as “Finalists”. Choose
+**Save to list without sending** to prepare a draft, then **Send invitation**
+on a specific row. You can also send immediately. Filter by the exact
+case-sensitive list name or clear the filter to see all rows. Remove a draft
+or revoke a link to replace it. An address can appear only once per event.
+Keep these organizer-only names and addresses out of exports and logs.
+
+Only explicit sends and resends use the existing mail channel. Do not
+enable Invite only for a self-service event unless invitation delivery is
+available. Players open the email on the web, sign in with the matching
+verified address and choose **Accept invitation** with the displayed entry
+action. The acceptance time is recorded when the submission commits,
+including an application, waitlist ticket or checkout order. Check the
+roster for the current admission and payment state. An email receipt or
+link preview alone takes no seat. Neither accepting nor receiving an
+invitation waives a fee. Resending rotates the link and preserves acceptance.
+A fresh issue after revocation or expiry replaces the previous invitation
+and its displayed acceptance. Revocation leaves existing entries and orders
+intact. Re-entry into an invite-only event needs a live personal link.
+
+A [qualifier](registration-fields.md) requires a complete submission before
+the invitation can be accepted. Claim links an existing seat without a new
+filing, invitation acceptance or fee. A player who deletes their answers
+while waiting keeps their place. Promotion checks that the filing was
+completed without reading the answers. A cancelled ticket or expired
+payment offer ends that filing. A new attempt collects fresh answers.
+
+## Automatic waitlist
+
+- Each direct submission competes in database transaction order. At the
+  last free seat, one confirms and the next waits. Outstanding unpaid offers
+  count when deciding whether to issue another offer. Queued players take
+  priority over new self-registration while a vacancy is being processed.
+  List name, send time and original registration date give no preference.
+- In Approval Mode all new applications need review, even at capacity.
+  **Move to waitlist** at capacity approves the application for automatic
+  promotion. Tickets follow that decision order. Use **Reject** to bar an
+  entrant. Manual promotion cannot jump the automatic queue.
+- Review **Waitlisted** in Registrations for ticket order. Players see their
+  own ticket on web and native. Withdrawing loses priority. Re-entry uses
+  a fresh ticket if still full. Refresh stale actions before retrying.
+- A cancellation, removal, larger capacity or closed payment offer triggers
+  a fresh check. The next eligible player confirms or receives a payable
+  order. A missing account or newly failed badge gate cancels the ticket.
+  A badge that now covers the entry waives payment under the usual rules.
+  Organizers can still enroll guests and import CSVs directly while there
+  are seats and no waiting tickets. An unpaid offer does not reserve a seat
+  against an organizer enrollment.
+- Tell players to check the event page. **No automatic email follows.**
+  Pay on the web within 24 hours of an offer and before registration closes.
+  Unpaid checkout expiry or failure ends the offer early. The next ticket
+  advances. Only a successful payment that still qualifies can take a seat.
+  Late or excess payments follow the existing [refund rules](payments.md).
+- Starting play or cancelling the tournament retires the queue. Rewinding
+  cannot restore tickets, offers or links from the previous registration
+  period. Reissue invitations as needed.
+
 ## Deployment settings
 
 Keep all settings on the [Convex deployment](environment.md). Leave external

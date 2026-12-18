@@ -44,7 +44,11 @@ function PublicJoinLinkSection({
     <section className="flex flex-col gap-4">
       <SectionHeader
         title="Join link"
-        description="Anyone with this link (or the event's code) can open the event page and register. It never changes, so printed copies keep working. Making the event private is how you stop it admitting anyone — though an invite link from an earlier private spell still admits players, and this card shows it again then."
+        description={
+          tournament.inviteOnly
+            ? 'This link opens the event page. Players need a personal invitation email to register.'
+            : "Anyone with this link (or the event's code) can open the event page and register. It never changes, so printed copies keep working. Making the event private is how you stop it admitting anyone — though an invite link from an earlier private spell still admits players, and this card shows it again then."
+        }
       />
       <div className="flex flex-wrap items-center gap-2">
         <ShareLink code={tournament.publicCode} label="Join link" />
@@ -87,7 +91,9 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
           (tournament.lifecycle === 'completed' ||
             tournament.lifecycle === 'cancelled')
             ? 'Registration is closed. Existing links can still open the event page.'
-            : "Anyone with the link (or its code) can view this event and register, even while the event is private — it's how you let players into an invite-only event. Regenerating or disabling it kills every previously shared link."
+            : tournament.inviteOnly
+              ? 'This link lets anyone view the private event. Players still need a personal invitation email to register.'
+              : 'Anyone with the link (or its code) can view this event and register, even while the event is private. Regenerating or disabling it kills every previously shared link.'
         }
       />
       <div>
@@ -126,7 +132,7 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
               icon={<Link2Off />}
               destructive
               title="Disable the invite link?"
-              description="The link stops working, along with every copy you've shared and every printed QR code, and nobody new can join this private event until you create another. Players it already admitted keep their spots."
+              description="The link stops working, along with every copy you've shared and every printed QR code, but personal invitations keep working. Players it already admitted keep their spots."
               actionLabel="Disable link"
               failureMessage="Could not disable the invite link."
               onConfirm={async () => {
