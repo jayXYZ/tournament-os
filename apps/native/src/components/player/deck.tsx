@@ -1,3 +1,4 @@
+import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
@@ -103,8 +104,10 @@ function DeckContent({
   ) => void;
   submit: ReturnType<typeof useSubmitMyDecklist>;
 }) {
+  const { live } = usePlayerConnection();
   const now = useClientClock();
   const saved = useMyDecklist(tournamentId, now);
+  if (!live && !saved) return null;
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
   if (!saved || saved.registrationId !== registrationId) {
@@ -124,6 +127,25 @@ function DeckContent({
       editor.saving === "submitted" &&
       saved.revision !== editor.draft.expectedRevision
     );
+  if (!live) {
+    if (!editing) return null;
+    return (
+      <ScrollView
+        contentContainerStyle={ui.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={ui.title}>Local draft</Text>
+        <Text style={ui.text}>
+          {editor.saving
+            ? "Check the saved version after reconnecting."
+            : "Changes stay on this screen. Reconnect to check the deadline and submit."}
+        </Text>
+        <EditDeck
+          {...{ tournamentId, now, saved, editor, update, open, save, submit }}
+        />
+      </ScrollView>
+    );
+  }
   return (
     <ScrollView
       automaticallyAdjustKeyboardInsets
@@ -250,11 +272,12 @@ function EditDeck({
   update: Update;
   open: boolean;
 }) {
+  const { live } = usePlayerConnection();
   const catalog = useCardCatalog(true, nativePreview);
   const { draft, error } = editor;
   const [discarding, setDiscarding] = useState(false);
   const busy = !!editor.saving;
-  const changed = draft.expectedRevision !== saved.revision;
+  const changed = live && draft.expectedRevision !== saved.revision;
   const main = reviewBoard(draft.maindeck);
   const side = reviewBoard(draft.sideboard);
   const issue =
@@ -264,7 +287,7 @@ function EditDeck({
         ? "Add at least one maindeck card."
         : null;
 
-  if (editor.reviewing === saved.revision)
+  if (live && editor.reviewing === saved.revision)
     return (
       <>
         <Text accessibilityRole="header" style={ui.title}>
@@ -391,15 +414,17 @@ function EditDeck({
           The saved version changed. Review it before replacing it.
         </Text>
       )}
-      <Action
-        disabled={busy}
-        label="Review saved version"
-        onPress={() => {
-          Keyboard.dismiss();
-          setDiscarding(false);
-          update({ draft, error, reviewing: saved.revision });
-        }}
-      />
+      {live && (
+        <Action
+          disabled={busy}
+          label="Review saved version"
+          onPress={() => {
+            Keyboard.dismiss();
+            setDiscarding(false);
+            update({ draft, error, reviewing: saved.revision });
+          }}
+        />
+      )}
       <Text style={ui.text}>Deck name (optional)</Text>
       <TextInput
         accessibilityLabel="Deck name"
@@ -433,10 +458,12 @@ function EditDeck({
         {actions && actions.preview.status !== "legal" && (
           <View style={ui.stack}>
             <Text style={ui.text}>
-              {saved.enforceDecklistLegality &&
-              actions.preview.status === "illegal"
-                ? "Correct these violations before submitting."
-                : "You can submit this list for staff review."}
+              {!live
+                ? "Local preview using the last known rules."
+                : saved.enforceDecklistLegality &&
+                    actions.preview.status === "illegal"
+                  ? "Correct these violations before submitting."
+                  : "You can submit this list for staff review."}
             </Text>
             {actions.preview.issues.map((item, index) => (
               <Text key={index} style={ui.muted}>
@@ -445,7 +472,8 @@ function EditDeck({
             ))}
           </View>
         )}
-        {error &&
+        {live &&
+          error &&
           (!error.policyKey || error.policyKey === actions?.policyKey) && (
             <Text accessibilityRole="alert" style={ui.error}>
               {error.message}
@@ -461,20 +489,22 @@ function EditDeck({
             }}
           />
         )}
-        <Action
-          primary
-          disabled={!open || busy || changed || !!issue}
-          label={
-            busy
-              ? "Saving…"
-              : saved.decklist
-                ? "Resubmit decklist"
-                : "Submit decklist"
-          }
-          onPress={() => {
-            if (actions) void save(draft, actions);
-          }}
-        />
+        {live && (
+          <Action
+            primary
+            disabled={!open || busy || changed || !!issue}
+            label={
+              busy
+                ? "Saving…"
+                : saved.decklist
+                  ? "Resubmit decklist"
+                  : "Submit decklist"
+            }
+            onPress={() => {
+              if (actions) void save(draft, actions);
+            }}
+          />
+        )}
       </View>
     </>
   );

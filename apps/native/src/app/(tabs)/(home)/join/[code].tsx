@@ -1,3 +1,6 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RetryBoundary } from "@/components/player/controls";
 import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
 import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -18,6 +21,17 @@ import { useAppAuth } from "@/lib/use-app-auth";
 // server tells them apart; this screen never says which kind a bad code was.
 export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
+  const { live, scope } = usePlayerConnection();
+  return live ? (
+    <RetryBoundary key={scope}>
+      <ResolveJoin code={code} />
+    </RetryBoundary>
+  ) : (
+    <ConnectionStatus />
+  );
+}
+
+function ResolveJoin({ code }: { code: string }) {
   // The app's identity signal (lib/use-app-auth.ts): a session with pending
   // tasks reads as signed out here too, so the join panel offers the
   // sign-in that completes them.
@@ -68,9 +82,8 @@ function JoinEvent({
   const eventName =
     access.state === "notFound" ? undefined : access.event?.tournament.name;
   useEffect(() => {
-    if (eventName) {
-      navigation.setOptions({ title: eventName });
-    }
+    navigation.setOptions({ title: eventName ?? "Join event" });
+    return () => navigation.setOptions({ title: "Join event" });
   }, [navigation, eventName]);
 
   // Back from the event page goes home, never to this join screen (it has

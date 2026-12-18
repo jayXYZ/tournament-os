@@ -1,6 +1,6 @@
 import { useClerk } from "@clerk/expo";
 import { useRestartConvexAuth } from "@paper-pairings/core";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
@@ -22,6 +22,7 @@ export function UnverifiedViewerActions({
   return (
     <View style={[styles.row, style]}>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           styles.primary,
@@ -32,12 +33,20 @@ export function UnverifiedViewerActions({
         <Text style={styles.primaryLabel}>Try again</Text>
       </Pressable>
       <Pressable
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.button,
           styles.secondary,
           pressed && styles.pressed,
         ]}
-        onPress={() => void signOut()}
+        onPress={() =>
+          void signOut().catch(() =>
+            Alert.alert(
+              "Couldn’t sign out",
+              "Check your connection and try again.",
+            ),
+          )
+        }
       >
         <Text style={styles.secondaryLabel}>Sign out</Text>
       </Pressable>

@@ -1,12 +1,15 @@
+import type { FunctionArgs } from "convex/server";
+import { ConnectionStatus } from "@/components/connection-status";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
   deriveJoinAction,
   mutationErrorMessage,
-  useCancelMyRegistration,
+  useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
-  useRegisterSelf,
 } from "@paper-pairings/core";
 import type {
   JoinAction,
@@ -14,7 +17,7 @@ import type {
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -77,12 +80,22 @@ export function JoinEventView({
   // clock's only reader here, so where it is skipped (a free event, a
   // signed-out viewer) the clock stands still rather than re-rendering the
   // whole view once a minute.
-  const wantsOrder = isPaid && signedIn;
+  const { live, subject } = usePlayerConnection();
+  const wantsOrder = live && isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
-  const registerSelf = useRegisterSelf();
-  const cancelRegistration = useCancelMyRegistration();
+  const write = useLivePlayerWrite(subject);
+  const registerSelf = (
+    args: FunctionArgs<typeof api.tournaments.registrations.registerSelf>,
+  ) => write(api.tournaments.registrations.registerSelf, args);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { toast, show, dismiss } = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -107,6 +120,7 @@ export function JoinEventView({
     setBusy(true);
     try {
       await work();
+      if (!mounted.current) return false;
       if (success) show(success);
       return true;
     } catch (error) {
@@ -139,7 +153,10 @@ export function JoinEventView({
 
   const withdraw = () =>
     void run(
-      () => cancelRegistration({ tournamentId: tournament._id }),
+      () =>
+        write(api.tournaments.registrations.cancelMyRegistration, {
+          tournamentId: tournament._id,
+        }),
       "Your registration has been withdrawn.",
       "Could not withdraw your registration.",
     );
@@ -154,6 +171,7 @@ export function JoinEventView({
     }
   };
 
+  if (!live) return <ConnectionStatus />;
   const total = feePreview ? formatCents(feePreview.totalCents) : null;
   const entry = isPaid
     ? feePreview
