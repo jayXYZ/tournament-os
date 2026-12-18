@@ -180,6 +180,13 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
+  // One platform charge read including its balance transaction.
+  checkChargeFee: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 40,
+  },
   // One single-use Express Dashboard login link per call; same shape as the
   // status refresh — cheap, but minted under our key.
   stripeDashboardLink: {
