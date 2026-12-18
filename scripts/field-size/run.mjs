@@ -418,6 +418,51 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     const { browserCheck } = await import("./browser.mjs");
     await browserCheck(url, page.publicCode, size, cut ? 4 : 3);
   }
+  if (!cut) return;
+
+  // Finish the regenerated bracket. Players below the cut keep their Swiss
+  // places even as opponents' playoff games affect displayed percentages.
+  let remaining = ranking.slice(0, 8);
+  let final;
+  while (remaining.length > 1) {
+    final = (await current())._id;
+    const rows = await seats(final);
+    checkSeats(rows, remaining, ids[0]);
+    assert.equal(rows.length, remaining.length / 2);
+    await burst("playoff scores", rows, (row, j) =>
+      staff[j].mutation(rounds.recordMatchResult, score(row)),
+    );
+    remaining = rows.map((row) => row.players[0].playerId);
+    await settle();
+    await measure("playoff completion", () =>
+      owner.mutation(rounds.completeRound, { roundId: final }),
+    );
+    if (remaining.length > 1) {
+      const roundId = await advance("playoff advance");
+      assert(roundId);
+      await owner.mutation(rounds.publishPairings, { roundId });
+    }
+  }
+  await settle();
+  await measure("completeTournament", () =>
+    owner.mutation(lifecycle.completeTournament, event),
+  );
+  assert.equal((await board()).tournament.lifecycle, "completed");
+  const places = await owner.query(rounds.listRoundStandings, {
+    roundId: final,
+  });
+  assert.equal(places[0].standing.playerId, remaining[0]);
+  assert.equal(places[0].standing.playoffStatus, "champion");
+  assert.deepEqual(
+    places.slice(8).map((p) => p.standing.playerId),
+    ranking.slice(8),
+  );
+  const posted = await spectator.query(publicResults.getPublicStandings, page);
+  assert.deepEqual(
+    posted.standings.rows.map((p) => p.name),
+    places.map((p) => p.playerName),
+  );
+  console.log("completed and verified final places", size);
 }
 
 const sizes = [17, 128, 512, 2048];

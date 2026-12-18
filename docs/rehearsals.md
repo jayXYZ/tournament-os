@@ -150,8 +150,8 @@ the workspace Playwright Chromium build. Leave loopback ports 43781 and
 
 ```sh
 export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
-pnpm exec node scripts/field-size/run.mjs 17 128 512 --browser --metrics
-pnpm exec node scripts/field-size/run.mjs 2048 --browser --metrics --paced
+pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
+pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
@@ -170,7 +170,8 @@ installing this schema on an existing pre-production deployment.
 - The runner checks field and table coverage, one fixed table, prior
   opponents, bye order (including a local read of initial tiebreaks), scores,
   standings, access refusals, held Swiss rewind, top eight, cut rewind and
-  regeneration. A reported write conflict gets one serial retry. A read-limit
+  regeneration. It plays out the bracket, verifies the champion and compares
+  public and staff placements. A write conflict gets one serial retry. A read-limit
   refusal on held rewind or cut triggers rollback checks. Both conditions
   leave a nonzero exit even when later steps succeed.
 - Times are client milliseconds. Bursts report first-pass wall time, nearest
