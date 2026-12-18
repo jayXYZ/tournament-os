@@ -11,9 +11,14 @@ import { requirePhase } from "../model/phases";
 import { dropPlayer } from "../model/roster";
 import { registrationForUser } from "../model/registrations";
 import { matchLogForRegistration } from "../model/playerResults";
-import { releasedStandings } from "../model/publicResults";
+import {
+  publishedDecklistValidator,
+  releasedStandings,
+} from "../model/publicResults";
 import {
   currentMatchForPlayer,
+  opponentDecklist,
+  opponentDecklistLink,
   playerViewValidator,
 } from "../model/playerView";
 import {
@@ -22,6 +27,7 @@ import {
   requireMatch,
   requireRegisteredPlayer,
   requireRound,
+  requireCompetition,
   requireTournament,
 } from "../model/tournaments";
 import { ensureCurrentUser } from "../model/users";
@@ -70,6 +76,12 @@ export const getMyCurrentMatch = query({
       },
     };
   },
+});
+
+export const getOpponentDecklist = query({
+  args: opponentDecklistLink.fields,
+  returns: publishedDecklistValidator,
+  handler: opponentDecklist,
 });
 
 export const getMyMatchHistory = query({
@@ -200,6 +212,7 @@ async function requireMatchParticipant(
   }
 
   const tournament = await requireTournament(ctx, match.tournamentId);
+  requireCompetition(tournament);
   if (tournament.lifecycle !== "in_progress") {
     throw userError("Tournament is not in progress");
   }

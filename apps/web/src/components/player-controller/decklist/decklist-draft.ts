@@ -9,6 +9,7 @@ export type DraftEntry = { name: string; quantity: number }
 export type BoardId = 'maindeck' | 'sideboard'
 
 export type DecklistDraft = {
+  companion?: string
   rawText?: string
   deckName: string
   maindeck: Array<DraftEntry>
@@ -116,6 +117,10 @@ export function moveBetweenBoards(
   const to = otherBoard(from)
   return {
     ...draft,
+    companion:
+      from === 'sideboard' && draft.companion === entry.name
+        ? undefined
+        : draft.companion,
     [from]: removeFromBoard(draft[from], name),
     [to]: addToBoard(draft[to], entry.name, entry.quantity),
   }

@@ -1,3 +1,4 @@
+import { expireStaff } from "./eventStaff";
 import { purgeConductBatch } from "./conductRetention";
 import type { Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -149,6 +150,7 @@ export async function deleteTournamentOperationalDataBatch(
   tournamentId: Id<"tournaments">,
 ): Promise<boolean> {
   const pass = newDeletionPass();
+  pass.budget -= await expireStaff(ctx, tournamentId);
   const purged = await purgeConductBatch(ctx, tournamentId);
   if (!purged.done) return false;
   pass.budget -= purged.count;

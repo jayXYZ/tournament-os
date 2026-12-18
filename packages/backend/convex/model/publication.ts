@@ -33,7 +33,7 @@ export function resultsAudience(tournament: Tournament, confirmed: boolean) {
   };
 }
 
-async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
+export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
   if (
     !tournament.decklistRequired ||
     tournament.decklistPublication === "private"
@@ -74,6 +74,15 @@ export async function publicationForViewer(
     "viewer" | "confirmed"
   >,
 ) {
+  if (tournament.format === "registration only")
+    return {
+      tournament,
+      viewer: access.viewer,
+      publication: {
+        ...resultsAudience(tournament, false),
+        decklists: undefined,
+      },
+    };
   const released = await listsReleased(ctx, tournament);
   const unrestricted = resultsAudience(tournament, false);
   const needsSeat =

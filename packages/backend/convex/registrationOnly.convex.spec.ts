@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
   organizerIdentity,
+  matchForPlayer,
+  registerPlayers,
   playerIdentity,
   rawSeed,
   seedOrganizer,
@@ -160,7 +162,10 @@ test("standalone publication and closure never start competition or money moveme
       .mutation(registrations.registerSelf, event),
   ).rejects.toThrow();
   await expect(
-    owner.mutation(registrations.dropRegistration, { registrationId }),
+    owner.mutation(registrations.dropRegistration, {
+      registrationId,
+      expectedDropToken: "closed",
+    }),
   ).rejects.toThrow();
   expect(
     await player.query(registrations.getMyRegistration, event),
@@ -443,4 +448,328 @@ test("no convention attachment, cancellation keeps the roster but ends downloads
       })
     ).page,
   ).toHaveLength(1);
+});
+
+test("a cancellation needs a fresh review and cannot remove a replacement entry or a closed seat", async () => {
+  const { owner, player, event } = await setup();
+  await owner.mutation(lifecycle.publishTournament, event);
+  const registrationId = await player.mutation(
+    registrations.registerSelf,
+    event,
+  );
+  const review = async () => {
+    const {
+      page: [row],
+    } = await owner.query(registrations.listRegistrationPage, {
+      ...event,
+      paginationOpts: { ...paginationOpts, numItems: 10 },
+    });
+    expect(row).toMatchObject({
+      dropEffect: "cancel",
+      dropWouldConcede: false,
+      canSetFixedTable: false,
+      disqualifyEffect: null,
+    });
+    const args = { registrationId, expectedDropToken: row.dropToken! };
+    await expect(
+      owner.mutation(registrations.dropRegistration, args),
+    ).rejects.toThrow("Review");
+    const result = await owner.query(
+      registrations.getDropCancellationReview,
+      args,
+    );
+    expect(result?.refundCount).toBe(0);
+    return { registrationId, expectedDropToken: result!.dropToken };
+  };
+  const first = await review();
+  await owner.mutation(registrations.dropRegistration, first);
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
+  expect(await player.mutation(registrations.registerSelf, event)).toBe(
+    registrationId,
+  );
+  await expect(
+    owner.mutation(registrations.dropRegistration, first),
+  ).rejects.toThrow("Review");
+  const second = await review();
+  await owner.mutation(lifecycle.closeRegistration, event);
+  await expect(
+    owner.mutation(registrations.dropRegistration, second),
+  ).rejects.toThrow("no longer");
+  expect(await owner.mutation(registrations.exportRoster, event)).toContain(
+    "Player 1",
+  );
+});
+
+test("copying a closed list keeps scheduling and admission settings only", async () => {
+  const { owner, player, event, code, t } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationRequiresApproval: true,
+  });
+  await owner.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "private",
+  });
+  await owner.mutation(lifecycle.updateTournamentDetails, {
+    ...event,
+    detailsMarkdown: "Original only",
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const inviteCode = await owner.mutation(
+    api.tournaments.invites.createInviteLink,
+    event,
+  );
+  await owner.mutation(registrations.addGuest, {
+    ...event,
+    displayName: "Original Guest",
+  });
+  await owner.mutation(lifecycle.closeRegistration, event);
+  const source = await owner.query(lifecycle.previewTournamentCopy, event);
+  expect(source.format).toBe("registration only");
+  const args = {
+    ...event,
+    revision: source.revision,
+    date: "2031-05-24",
+    decklistDeadline: null,
+    refundDeadline: null,
+  };
+  for (const field of ["decklistDeadline", "refundDeadline"]) {
+    await expect(
+      owner.mutation(lifecycle.cloneTournament, {
+        ...args,
+        [field]: "2031-05-23T12:00:00.000",
+      }),
+    ).rejects.toThrow("Registration-only");
+  }
+  const { tournamentId, publicCode } = await owner.mutation(
+    lifecycle.cloneTournament,
+    args,
+  );
+  const copy = { tournamentId };
+  expect(publicCode).not.toBe(code.publicCode);
+  const { phases, tournament } = await owner.query(
+    lifecycle.getTournamentSetup,
+    copy,
+  );
+  expect(phases).toEqual([]);
+  expect(tournament).toMatchObject({
+    name: "Roster",
+    format: "registration only",
+    lifecycle: "setup",
+    visibility: "private",
+    registrationRequiresApproval: true,
+    playerCapacity: 12,
+    confirmedRegistrationCount: 0,
+    decklistRequired: false,
+    isTestEvent: false,
+    autoPublishPairings: false,
+  });
+  const draft = await t.run((ctx) => ctx.db.get(tournamentId));
+  for (const key of [
+    "conventionId",
+    "detailsMarkdown",
+    "entryFeeCents",
+    "decklistDeadline",
+    "refundDeadline",
+    "checkInEnabled",
+    "pairingsAudience",
+    "standingsAudience",
+    "decklistPublication",
+    "reminderMinutes",
+  ])
+    expect(draft).not.toHaveProperty(key);
+  expect(
+    (
+      await owner.query(api.tournaments.auditLog.listAuditEvents, {
+        ...copy,
+        paginationOpts,
+      })
+    ).page,
+  ).toEqual([]);
+  expect(
+    await owner.query(api.tournaments.invites.getInviteLink, copy),
+  ).toBeNull();
+  await owner.mutation(lifecycle.publishTournament, copy);
+  await expect(
+    player.mutation(registrations.registerSelf, { ...copy, inviteCode }),
+  ).rejects.toThrow();
+  expect(await owner.mutation(registrations.exportRoster, copy)).toBe(
+    "Row,Display name\r\n",
+  );
+  expect(await owner.mutation(registrations.exportRoster, event)).toContain(
+    "Original Guest",
+  );
+  await expect(owner.mutation(rounds.startTournament, copy)).rejects.toThrow(
+    "registration only",
+  );
+  await owner.mutation(lifecycle.closeRegistration, copy);
+  await t.mutation(internal.payments.payouts.startPayoutSweep, copy);
+  expect(
+    await owner.query(api.payments.payouts.getTournamentPayout, copy),
+  ).toBeNull();
+  await t.run(async (ctx) => {
+    for (const table of [
+      "eventStaff",
+      "tournamentPhases",
+      "tournamentRounds",
+      "tournamentMatches",
+      "tournamentDecklists",
+      "eventPayouts",
+      "paymentOrders",
+      "roundStandings",
+    ] as const)
+      expect(await ctx.db.query(table).first()).toBeNull();
+  });
+});
+
+test("no visiting staff assignment or competition access, even with a stale staff link", async () => {
+  const { owner, player, event, t, code, basics } = await setup();
+  const staff = api.tournaments.eventStaff;
+  const visitor = t.withIdentity(playerIdentity(22));
+  const userId = await visitor.mutation(api.users.upsertMe, {});
+  const staffCode = await visitor.mutation(staff.issueCode, {});
+  expect(await owner.query(staff.manage, event)).toBeNull();
+  await owner.mutation(lifecycle.publishTournament, event);
+  for (const role of ["judge", "scorekeeper", "coverage"] as const)
+    await expect(
+      owner.mutation(staff.assign, { ...event, code: staffCode, role }),
+    ).rejects.toThrow("Unauthorized");
+  const link = "stale-staff-link";
+  await rawSeed(
+    t,
+    "An obsolete assignment must not authorize reads or edits",
+    (ctx) =>
+      ctx.db.insert("eventStaff", {
+        ...event,
+        userId,
+        link,
+        role: "scorekeeper",
+      }),
+  );
+  expect(await visitor.query(staff.board, { link })).toBeNull();
+  expect((await visitor.query(staff.mine, { paginationOpts })).page).toEqual(
+    [],
+  );
+  await expect(
+    visitor.mutation(registrations.exportRoster, event),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    visitor.query(lifecycle.previewTournamentCopy, event),
+  ).rejects.toThrow("Unauthorized");
+  const { revision } = await owner.query(
+    lifecycle.previewTournamentCopy,
+    event,
+  );
+  const copy = await owner.mutation(lifecycle.cloneTournament, {
+    ...event,
+    revision,
+    date: "2031-05-24",
+    decklistDeadline: null,
+    refundDeadline: null,
+  });
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query("eventStaff")
+        .withIndex("by_tournamentId_and_userId", (q) =>
+          q.eq("tournamentId", copy.tournamentId),
+        )
+        .first(),
+    ),
+  ).toBeNull();
+  const registrationId = await player.mutation(
+    registrations.registerSelf,
+    event,
+  );
+  const decks = api.tournaments.decklists;
+  await expect(
+    player.mutation(decks.submitMyDecklist, {
+      ...event,
+      expectedRevision: 0,
+      maindeck: [],
+      sideboard: [],
+    }),
+  ).rejects.toThrow("registration only");
+  await expect(owner.query(decks.listMissingDecklists, event)).rejects.toThrow(
+    "registration only",
+  );
+  await expect(
+    owner.query(decks.listDecklistsForReview, {
+      ...event,
+      now: Date.now(),
+      paginationOpts,
+    }),
+  ).rejects.toThrow("registration only");
+  await expect(
+    owner.query(decks.getDecklistForRegistration, {
+      registrationId,
+      now: Date.now(),
+    }),
+  ).rejects.toThrow("registration only");
+  await expect(
+    player.query(api.tournaments.player.getLatestStandings, event),
+  ).rejects.toThrow("registration only");
+  await expect(owner.query(rounds.getCurrentRound, event)).rejects.toThrow(
+    "registration only",
+  );
+  await expect(owner.query(rounds.getPairingsBoard, event)).rejects.toThrow(
+    "registration only",
+  );
+  await expect(owner.mutation(rounds.generateNextRound, event)).rejects.toThrow(
+    "registration only",
+  );
+  await expect(
+    owner.mutation(lifecycle.updatePairingsAutoPublish, {
+      ...event,
+      autoPublishPairings: true,
+    }),
+  ).rejects.toThrow("registration only");
+  // Use a real match id from a different, competitive event. A stale roster
+  // grant cannot authorize a score, a deck read or a printable pairing sheet.
+  const tournamentId = await owner.mutation(lifecycle.createTournament, {
+    ...basics,
+    format: "standard",
+  });
+  await owner.mutation(lifecycle.publishTournament, { tournamentId });
+  const ids = await registerPlayers(t, tournamentId, 2);
+  const roundId = await owner.mutation(rounds.startTournament, {
+    tournamentId,
+  });
+  const match = await matchForPlayer(t, tournamentId, 1, ids[0]);
+  await expect(
+    visitor.mutation(staff.recordScore, {
+      link,
+      matchId: match._id,
+      expected: "old",
+      first: 2,
+      second: 0,
+      draws: 0,
+    }),
+  ).rejects.toThrow("Unauthorized");
+  expect(
+    await visitor.query(api.tournaments.player.getOpponentDecklist, {
+      matchId: match._id,
+      token: "old",
+    }),
+  ).toBeNull();
+  expect(
+    await owner.query(rounds.getRoundPrint, {
+      ...event,
+      roundId,
+      kind: "pairings",
+      requestKey: "stale",
+    }),
+  ).toBeNull();
+  await owner.mutation(lifecycle.closeRegistration, event);
+  expect(
+    await player.query(publicResults.listPublicDecklists, code),
+  ).toBeNull();
+  expect(
+    await player.query(publicResults.getPublicDecklist, {
+      ...code,
+      code: "ABC123",
+    }),
+  ).toBeNull();
 });

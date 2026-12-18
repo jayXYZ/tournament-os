@@ -18,11 +18,18 @@ export function isConstructed(
   return constructedFormats.some((candidate) => candidate === format);
 }
 
+// After the format flags, C indicates Companion, - indicates no Companion.
+// Missing keyword data leaves the ability itself for manual review.
+export function companionFlag(row: CatalogRow) {
+  return row[1][constructedFormats.length];
+}
+
 export type CatalogRow = [
   name: string,
   legality: string,
   limit: number,
-  canonical?: string,
+  canonical?: string | null,
+  companionRestriction?: string,
 ];
 export type Catalog = {
   version: string;
@@ -41,8 +48,9 @@ export function bucketFor(name: string) {
   return (hash >>> 0) % bucketCount;
 }
 
-export function bucketNumbers(lists: Boards[]) {
+export function bucketNumbers(lists: Boards[], companionHeader?: string) {
   const numbers = new Set<number>();
+  if (companionHeader) numbers.add(bucketFor(companionHeader));
   for (const list of lists)
     for (const { name } of [...list.maindeck, ...list.sideboard])
       numbers.add(bucketFor(name));

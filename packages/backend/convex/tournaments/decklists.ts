@@ -43,6 +43,7 @@ const boards = {
   deckName: v.optional(v.string()),
   maindeck: v.array(decklistCardEntryValidator),
   sideboard: v.array(decklistCardEntryValidator),
+  companion: v.optional(v.string()),
 };
 const decklistView = v.object({
   format: tournamentFormatValidator,
@@ -82,6 +83,7 @@ export const submitMyDecklist = mutation({
     if (!registration) {
       throw userError("You are not registered for this tournament");
     }
+    requireCompetition(tournament);
     return await submitDecklist(ctx, { tournament, registration, user }, args);
   },
 });
@@ -153,6 +155,7 @@ export const listMissingDecklists = query({
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await missingDecklists(ctx, tournament);
   },
 });
@@ -197,10 +200,12 @@ export const listDecklistsForReview = query({
       playerName: v.optional(v.string()),
       status: decklistStatus,
       acceptedStatus: decklistStatus,
+      companion: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await reviewDecklists(
       ctx,
       tournament,

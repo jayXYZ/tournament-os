@@ -1,0 +1,278 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getFunctionName } from 'convex/server'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
+import { RegistrationsView } from './registrations-view'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+
+const setup = vi.hoisted(() => vi.fn())
+const drop = vi.hoisted(() => vi.fn())
+const refundReview = vi.hoisted(() => vi.fn())
+const roster = vi.hoisted(() => vi.fn())
+vi.mock('convex/react', () => ({
+  useMutation: () => drop,
+  useConvex: () => ({}),
+  useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    if (args === 'skip') return undefined
+    const name = getFunctionName(ref)
+    if (name.endsWith('getDropCancellationReview')) return refundReview(args)
+    if (name.endsWith('getTournamentSetup')) return setup()
+    if (name.endsWith('conduct:session'))
+      return {
+        viewer: 'staff',
+        confirmed: true,
+        live: true,
+        name: 'Event',
+        expiresAt: null,
+      }
+    return undefined
+  },
+  usePaginatedQuery: roster,
+}))
+vi.mock('@tanstack/react-router', () => ({ Link: 'a' }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+const seat = {
+  _id: 'seat',
+  tournamentId: 'event',
+  participantId: 'guest',
+  entryStatus: 'confirmed',
+  participationStatus: 'active',
+  fixedTable: 37,
+}
+const active = {
+  registration: seat,
+  playerName: 'Bo',
+  nameEffect: null,
+  disqualifyEffect: null,
+  approveEffect: null,
+  rejectEffect: null,
+  waitlistEffect: null,
+  dropEffect: 'drop',
+  dropToken: 'between-rounds',
+  dropWouldConcede: false,
+}
+const cancel = { ...active, dropEffect: 'cancel', dropToken: 'cancel' }
+const paired = { ...active, dropWouldConcede: true, dropToken: 'match-1' }
+
+let host: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  setup.mockReturnValue({ tournament: { lifecycle: 'in_progress' } })
+  drop.mockReset()
+  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
+})
+afterEach(async () => {
+  await act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+const dialog = () => document.querySelector('[role=alertdialog]')
+async function render(row: unknown) {
+  roster.mockReturnValue({ status: 'Exhausted', results: [row] })
+  await act(() =>
+    root.render(
+      <RegistrationsView
+        tournamentId={'event' as Id<'tournaments'>}
+        filter={undefined}
+        setFilter={vi.fn()}
+      />,
+    ),
+  )
+}
+async function selectAction(label: string) {
+  await act(() => {
+    host
+      .querySelector('button[aria-label="Manage Bo"]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      )
+  })
+  const item = Array.from(
+    document.querySelectorAll<HTMLElement>('[role=menuitem]'),
+  ).find((el) => el.textContent.includes(label))!
+  await act(() => item.click())
+}
+
+test.each([
+  ['ineligible', active, { ...active, dropEffect: null, dropToken: null }],
+  [
+    'another seat',
+    active,
+    { ...active, registration: { ...seat, _id: 'other' }, dropToken: 'other' },
+  ],
+  [
+    'claimed seat',
+    active,
+    {
+      ...active,
+      registration: { ...seat, participantId: 'account' },
+      dropToken: 'claimed',
+    },
+  ],
+  [
+    'renamed player',
+    active,
+    { ...active, playerName: 'Ali', dropToken: 'renamed' },
+  ],
+  ['refund', cancel, { ...cancel, paymentStatus: 'paid', dropToken: 'refund' }],
+  ['start', cancel, active],
+  ['rewind', active, cancel],
+  ['new concession', active, paired],
+  ['replacement pairing', paired, { ...paired, dropToken: 'match-2' }],
+  ['reported result', paired, active],
+] as const)(
+  'dismisses a pending drop after a live change (%s) and requires another review',
+  async (_, before, after) => {
+    await render(before)
+    await selectAction('Drop player')
+    expect(dialog()?.textContent).toContain('Drop Bo?')
+    await render({ ...before })
+    expect(dialog()).not.toBeNull()
+    await render(after)
+    expect(dialog()).toBeNull()
+    await render(before)
+    expect(dialog()).toBeNull()
+    expect(drop).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('Fixed table 37')
+    await selectAction('Drop player')
+    expect(dialog()?.textContent).toContain('Drop Bo?')
+    await act(() =>
+      Array.from(dialog()!.querySelectorAll('button'))
+        .find((b) => b.textContent === 'Drop player')!
+        .click(),
+    )
+    expect(drop).toHaveBeenCalledExactlyOnceWith({
+      registrationId: seat._id,
+      expectedDropToken:
+        before.dropEffect === 'cancel' ? 'no-refunds' : before.dropToken,
+    })
+  },
+)
+
+test('a changed drop review preserves the same entry’s private ruling draft and fixed table', async () => {
+  await render(active)
+  await selectAction('Record warning or penalty')
+  const ruling = () =>
+    document.querySelector<HTMLTextAreaElement>('[name=ruling]')!
+  ruling().value = 'Unsubmitted ruling'
+  await render(paired)
+  expect(ruling().value).toBe('Unsubmitted ruling')
+  expect(host.textContent).toContain('Fixed table 37')
+  expect(drop).not.toHaveBeenCalled()
+})
+
+test('waits for refundable orders and dismisses a changed refund on the same seat', async () => {
+  const button = () =>
+    dialog()!.querySelector<HTMLButtonElement>(
+      '[data-slot=alert-dialog-action]',
+    )!
+  refundReview.mockReturnValue(undefined)
+  await render(cancel)
+  await selectAction('Drop player')
+  expect(button().disabled).toBe(true)
+  expect(refundReview).toHaveBeenCalledWith({
+    registrationId: seat._id,
+    expectedDropToken: cancel.dropToken,
+  })
+  refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
+  await render(cancel)
+  expect(button().disabled).toBe(false)
+  refundReview.mockReturnValue({ dropToken: 'older-order', refundCount: 1 })
+  await render(cancel)
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Drop player')
+  expect(dialog()?.textContent).toContain('full refund')
+  refundReview.mockReturnValue({ dropToken: 'another-order', refundCount: 1 })
+  await render(cancel)
+  expect(dialog()).toBeNull()
+  await selectAction('Drop player')
+  await act(() => button().click())
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedDropToken: 'another-order',
+  })
+})
+
+test('the unnamed-entry shortcut drops a stale removal review and requires fresh consent', async () => {
+  const registrationId = seat._id as Id<'tournamentRegistrations'>
+  const label = 'guest@example.test'
+  const renderCard = (dropToken: string | null) =>
+    act(() =>
+      root.render(
+        <AwaitingPlayerDetailsCard
+          publicCode="event"
+          entrants={[{ registrationId, label, dropToken }]}
+        />,
+      ),
+    )
+  const remove = () =>
+    host.querySelector<HTMLButtonElement>(
+      `button[aria-label="Remove ${label}"]`,
+    )!
+  await renderCard('original')
+  await act(() => remove().click())
+  expect(dialog()?.textContent).toContain(`Remove ${label}?`)
+  await renderCard('replacement')
+  expect(dialog()).toBeNull()
+  await renderCard('original')
+  expect(dialog()).toBeNull()
+  await act(() => remove().click())
+  await renderCard(null)
+  expect(dialog()).toBeNull()
+  expect(remove().disabled).toBe(true)
+  expect(drop).not.toHaveBeenCalled()
+  await renderCard('current')
+  await act(() => remove().click())
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId,
+    expectedDropToken: 'no-refunds',
+  })
+})
+
+test('registration only uses the reviewed cancellation token and closes stale reviews', async () => {
+  setup.mockReturnValue({
+    tournament: {
+      _id: 'event',
+      format: 'registration only',
+      lifecycle: 'registration',
+    },
+  })
+  const entry = { ...cancel, registration: { ...seat, fixedTable: undefined } }
+  await render(entry)
+  expect(host.textContent).toContain('Download confirmed roster')
+  await selectAction('Cancel registration')
+  expect(dialog()?.textContent).toContain('Remove Bo?')
+  expect(dialog()?.textContent).not.toMatch(
+    /pairing|result|Drop player|concede/i,
+  )
+  expect(refundReview).toHaveBeenCalledWith({
+    registrationId: seat._id,
+    expectedDropToken: 'cancel',
+  })
+  await render({ ...entry, dropToken: 'changed' })
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Cancel registration')
+  await act(() =>
+    Array.from(dialog()!.querySelectorAll('button'))
+      .find((b) => b.textContent === 'Remove entry')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedDropToken: 'no-refunds',
+  })
+})

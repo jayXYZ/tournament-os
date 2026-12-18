@@ -8,7 +8,6 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "android": "expo run:android",
-    "web": "expo start --web",
     "build": "expo export --platform ios --platform android",
     "reset-project": "node ./scripts/reset-project.js",
     "test": "vitest run",

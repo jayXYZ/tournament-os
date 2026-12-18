@@ -1,7 +1,7 @@
 import { categories, preferences } from "../pushValues";
 import { v, type Infer } from "convex/values";
 
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import {
   phaseAllowsMatchDraws,
@@ -12,9 +12,14 @@ import {
 } from "./phases";
 import { dropConcedesMatch, storedOutcomeForPlayer } from "./matchResults";
 import { publicIdentityForRegistration } from "./participants";
+import { currentUserOrNull } from "./access";
+import { registrationForUser } from "./registrations";
+import { listsReleased } from "./publication";
+import { decklistPlayer, publishedDecklist } from "./publicResults";
 import { isMatchFinished } from "./timer";
 import {
   isPairingsVisibleToPlayers,
+  isTwoPlayerTable,
   matchPlayers,
   playerMatchInRound,
   requireRound,
@@ -57,12 +62,18 @@ const inRound = player.extend({
   }),
 });
 
+export const opponentDecklistLink = v.object({
+  matchId: v.id("tournamentMatches"),
+  token: v.string(),
+});
+
 const opponentSummary = v.union(
   v.null(),
   v.object({
     registrationId: v.id("tournamentRegistrations"),
     name: v.union(v.string(), v.null()),
     avatarUrl: v.union(v.string(), v.null()),
+    decklist: v.optional(opponentDecklistLink),
   }),
 );
 
@@ -329,6 +340,15 @@ export async function currentMatchForPlayer(
       registrationId: opponentRow.playerId,
       name: identity.name,
       avatarUrl: identity.avatarUrl,
+      decklist: await matchDecklistLink(ctx, {
+        tournament,
+        phase,
+        round,
+        match,
+        players,
+        registration,
+        opponentId: opponentRow.playerId,
+      }),
     };
   }
 
@@ -385,4 +405,97 @@ export async function currentMatchForPlayer(
     },
     opponent,
   };
+}
+
+// Called only for the player's current released pairing. Both F12 audiences
+// admit confirmed players, including at private events without an invite.
+async function matchDecklistLink(
+  ctx: QueryCtx,
+  {
+    tournament,
+    phase,
+    round,
+    match,
+    players,
+    registration,
+    opponentId,
+  }: {
+    tournament: Doc<"tournaments">;
+    phase: Doc<"tournamentPhases">;
+    round: Doc<"tournamentRounds">;
+    match: Doc<"tournamentMatches">;
+    players: Doc<"tournamentMatchPlayers">[];
+    registration: Doc<"tournamentRegistrations">;
+    opponentId: Id<"tournamentRegistrations">;
+  },
+) {
+  if (
+    tournament.lifecycle !== "in_progress" ||
+    tournament.pendingCleanup ||
+    !(await listsReleased(ctx, tournament)) ||
+    phase.phaseStatus !== "in_progress" ||
+    round.roundStatus !== "in_progress" ||
+    round.tournamentId !== tournament._id ||
+    round.tournamentPhaseId !== phase._id ||
+    match.tournamentId !== tournament._id ||
+    match.tournamentPhaseId !== phase._id ||
+    match.matchStatus !== "upcoming" ||
+    match.currentResultRevisionId !== undefined ||
+    !isTwoPlayerTable(match, players) ||
+    registration.entryStatus !== "confirmed" ||
+    registration.participationStatus !== "active"
+  )
+    return undefined;
+  const opponent = await ctx.db.get(opponentId);
+  if (
+    !opponent ||
+    opponent.tournamentId !== tournament._id ||
+    opponent.participationStatus !== "active" ||
+    opponent.lateEntry?.roundIds.includes(round._id)
+  )
+    return undefined;
+  const player = decklistPlayer(opponent);
+  if (!player) return undefined;
+
+  // A stale-link check, never a credential. Bind both seats and the list's
+  // eligibility period without giving the match reader a directory URL.
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([match._id, registration._id, opponentId, player.code]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return {
+    matchId: match._id,
+    token: btoa(String.fromCharCode(...new Uint8Array(digest))),
+  };
+}
+
+export async function opponentDecklist(
+  ctx: QueryCtx,
+  { matchId, token }: Infer<typeof opponentDecklistLink>,
+) {
+  const user = await currentUserOrNull(ctx);
+  if (!user) return null;
+  const match = await ctx.db.get(matchId);
+  if (!match) return null;
+  const tournament = await ctx.db.get(match.tournamentId);
+  if (
+    !tournament ||
+    tournament.pendingCleanup ||
+    tournament.format === "registration only"
+  )
+    return null;
+  const registration = await registrationForUser(ctx, tournament._id, user._id);
+  if (registration?.entryStatus !== "confirmed") return null;
+
+  // Recompute the player's own view on every read. A link cannot select an
+  // opponent, follow a replacement match or bypass a hold.
+  const view = await currentMatchForPlayer(ctx, tournament, registration);
+  if (
+    view.kind !== "match" ||
+    view.match._id !== matchId ||
+    view.opponent?.decklist?.token !== token
+  )
+    return null;
+  const opponent = await ctx.db.get(view.opponent.registrationId);
+  return opponent && publishedDecklist(ctx, opponent);
 }

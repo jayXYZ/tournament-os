@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CreateTournamentDialog } from '../create-tournament-dialog'
+import { TournamentSettingsView } from './settings/tournament-settings-view'
 import { RegistrationControls } from './registration-controls'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
@@ -33,6 +34,8 @@ vi.mock('convex/react', async (original) => ({
         : mocks.close,
   useQuery: (ref: FunctionReference<'query'>) => {
     const name = getFunctionName(ref)
+    if (name.endsWith(':getTournamentSetup')) return { tournament, phases: [] }
+    if (name.endsWith(':getInviteLink')) return null
     if (name.endsWith(':getManagedTournament')) return mocks.managed()
     if (name.endsWith(':getPendingReviewCount')) return { count: 0 }
     if (name === 'cardCatalog:latest') return null
@@ -50,6 +53,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
   }: {
     select: (matches: Array<{ routeId: string }>) => boolean
   }) => select([{ routeId: mocks.route }]),
+  useNavigate: () => vi.fn(),
   useLocation: () => ({ pathname: '' }),
   useSearch: () => ({}),
   Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
@@ -63,6 +67,10 @@ vi.mock('@/components/shared/workspace-subnav', () => ({
 const tournament = {
   _id: 'event',
   name: 'Sign-up',
+  visibility: 'public',
+  publicCode: 'ABC123',
+  startDate: Date.UTC(2028, 1, 2),
+  timeZone: 'America/New_York',
   format: 'registration only',
   lifecycle: 'registration',
   playerCapacity: 12,
@@ -70,6 +78,14 @@ const tournament = {
 } as Doc<'tournaments'>
 let root: Root
 beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    },
+  )
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   mocks.managed.mockReturnValue({ tournament })
@@ -151,14 +167,6 @@ test('download uses a fresh server response and close needs confirmation', async
 })
 
 test('standalone creation discards any competition settings selected before switching modes', async () => {
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe = vi.fn()
-      unobserve = vi.fn()
-      disconnect = vi.fn()
-    },
-  )
   act(() => root.render(<CreateTournamentDialog />))
   act(() => document.querySelector('button')!.click())
   const click = (id: string) => act(() => document.getElementById(id)!.click())
@@ -192,4 +200,14 @@ test('standalone creation discards any competition settings selected before swit
     timeZone: expect.any(String),
   })
   expect(mocks.close).not.toHaveBeenCalled()
+})
+
+test('standalone settings never load visiting staff, payment or competition controls', async () => {
+  await act(() =>
+    root.render(<TournamentSettingsView tournamentId={tournament._id} />),
+  )
+  expect(document.body.textContent).toContain('Registration only')
+  expect(document.body.textContent).not.toMatch(
+    /Event staff|entry fee|payout|pairings|decklists|phase settings|reminders/i,
+  )
 })

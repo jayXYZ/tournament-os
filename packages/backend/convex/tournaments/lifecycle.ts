@@ -1,3 +1,9 @@
+import {
+  cloneArgs,
+  clonePreview,
+  cloneTournament as cloneTournamentModel,
+  previewClone,
+} from "../model/cloneTournament";
 import { venueChoice } from "../validators";
 import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
@@ -34,8 +40,8 @@ import {
   requireEntryFeeEditable,
   eventPaymentHold,
   requireEventPaymentsSettled,
-  requirePayoutsReadyOrganization,
-  requireValidEntryFee,
+  requireTournamentFee,
+  requireRefundDeadline,
 } from "../model/payments";
 import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
@@ -237,6 +243,24 @@ export const closeRegistration = mutation({
       await requireOrganizerAccess(ctx, tournamentId),
     );
     return null;
+  },
+});
+
+export const previewTournamentCopy = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: clonePreview,
+  handler: previewClone,
+});
+
+export const cloneTournament = mutation({
+  args: cloneArgs.fields,
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    publicCode: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "createTournament");
+    return cloneTournamentModel(ctx, args);
   },
 });
 
@@ -443,11 +467,7 @@ export const updateTournamentSetup = mutation({
         patch.entryFeeCents = undefined;
         patch.refundDeadline = undefined;
       } else {
-        if (tournament.isTestEvent) {
-          throw userError("Test events cannot charge an entry fee");
-        }
-        requireValidEntryFee(args.entryFeeCents);
-        await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
+        await requireTournamentFee(ctx, tournament, args.entryFeeCents);
         patch.entryFeeCents = args.entryFeeCents;
       }
     }
@@ -471,14 +491,7 @@ export const updateTournamentSetup = mutation({
         : tournament.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
       const effectiveStartDate = patch.startDate ?? tournament.startDate;
-      if (!Number.isFinite(new Date(effectiveRefundDeadline).getTime())) {
-        throw userError("Enter a valid refund deadline");
-      }
-      if (effectiveRefundDeadline > effectiveStartDate) {
-        throw userError(
-          "Refund deadline must be at or before the tournament start date",
-        );
-      }
+      requireRefundDeadline(effectiveRefundDeadline, effectiveStartDate);
     }
 
     await ctx.db.patch(args.tournamentId, patch);

@@ -22,6 +22,7 @@ import { planSingleEliminationPairings } from "./model/singleElimination";
 import { compareStandingRows } from "./model/standings";
 import { simulatedMatchResult } from "./model/testing";
 import {
+  organizerDrop,
   organizerIdentity,
   registerPlayers,
   seedOrganizer,
@@ -376,9 +377,7 @@ async function maybeDropPlayers(
       break;
     }
     if (rng() < options.rate) {
-      await authed.mutation(api.tournaments.registrations.dropRegistration, {
-        registrationId: registration._id,
-      });
+      await organizerDrop(authed, registration._id);
       remaining -= 1;
       drops += 1;
       coverageProbe.drops += 1;
@@ -427,7 +426,7 @@ function advancementValue(row: Doc<"roundStandings">, roundNumber: number) {
     return roundNumber + 1;
   }
   if (row.playoffStatus === "eliminated") {
-    return row.eliminatedInRoundNumber ?? 0;
+    return row.eliminatedInRoundNumber ?? -1;
   }
   return -1;
 }

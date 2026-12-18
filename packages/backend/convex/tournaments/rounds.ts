@@ -35,10 +35,12 @@ import {
 import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
+  organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
 import {
   matchPlayers,
+  requireCompetition,
   requireMatch,
   requireOrganizerAccess,
   requireRound,
@@ -200,6 +202,7 @@ async function requireAdjudicableMatch(
     ctx,
     match.tournamentId,
   );
+  requireCompetition(tournament);
   const round = await requireRound(ctx, match.tournamentRoundId);
   // The round check alone lets a cancelled event through: cancelling leaves
   // its current round in progress, and the record it reached is what the
@@ -333,6 +336,7 @@ export const getCurrentRound = query({
   returns: v.union(managedRound, v.null()),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const phase = await requireCurrentPhase(ctx, tournament._id);
     if (!phase.phaseCurrentRound) {
       return null;
@@ -442,6 +446,7 @@ export const getPairingsBoard = query({
       v.object({
         registrationId: v.id("tournamentRegistrations"),
         label: v.union(v.string(), v.null()),
+        dropToken: v.union(v.string(), v.null()),
       }),
     ),
   }),
@@ -474,11 +479,15 @@ export const getPairingsBoard = query({
     // them beside its refusal with the resolution each one needs. Organizer-
     // only query: the label is the enrollment email for an unnamed entry.
     // Empty whenever the roster is not loaded (in play, finished).
-    const playersAwaitingDetails = (facts.playersAwaitingDetails ?? []).map(
-      (registration) => ({
+    const playersAwaitingDetails = await Promise.all(
+      (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
+        dropToken:
+          tournament.lifecycle === "registration"
+            ? await organizerDropToken(tournament, registration)
+            : null,
         registrationId: registration._id,
         label: registrationOrganizerLabel(registration) ?? null,
-      }),
+      })),
     );
     return {
       tournament: project(managedTournament, tournament),
@@ -583,7 +592,11 @@ export const getRoundPrint = query({
   returns: roundPrint,
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    if (args.requestKey.length > 64) return null;
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
     return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
   },
 });

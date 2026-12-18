@@ -7,6 +7,7 @@ import { defaults, quietAt } from "./model/push";
 import { message, send, sendBatch, receipt } from "./model/pushProvider";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   seedTournamentWithPlayers,
@@ -693,9 +694,7 @@ test.each(["award", "empty", "cancel", "rewind", "staff score", "drop"])(
         await staff.mutation(rounds.rewindLatestRound, event);
         break;
       case "drop":
-        await staff.mutation(api.tournaments.registrations.dropRegistration, {
-          registrationId,
-        });
+        await organizerDrop(staff, registrationId);
         break;
       case "staff score": {
         const score = {

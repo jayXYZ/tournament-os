@@ -8,6 +8,7 @@ import {
   decklistSharingLabel,
   describeCurrentMatch,
   myMatchTimeExtension,
+  opponentDecklistLink,
   reportAction,
   useMatchDuringReconnect,
   useMyCurrentMatch,
@@ -16,6 +17,7 @@ import {
 } from "@paper-pairings/core";
 import type {
   CurrentMatchDescription,
+  OpponentDecklistLink,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
@@ -34,7 +36,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { PublicDecklists } from "@/components/public-decklists";
+import {
+  PublicDecklists,
+  OpponentDecklist,
+} from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -498,6 +503,10 @@ function Play({
               <CurrentMatch
                 entry={entry}
                 visible={tab === "Match"}
+                decklist={opponentDecklistLink(
+                  view,
+                  isWebSocketConnected && tab === "Match",
+                )}
                 current={current}
                 tournamentId={tournamentId}
                 registrationId={registrationId}
@@ -529,6 +538,7 @@ function Play({
 // the result lands the query flips to completed and the card returns with
 // the scoreline and its provenance badge.
 function CurrentMatch({
+  decklist,
   entry,
   visible,
   current,
@@ -540,6 +550,7 @@ function CurrentMatch({
   registrationId: Id<"tournamentRegistrations">;
   entry: ReturnType<typeof useScoreEntry>;
   visible: boolean;
+  decklist?: OpponentDecklistLink;
   current: ReturnType<typeof useMyCurrentMatch>;
   onReported: () => void;
 }) {
@@ -567,6 +578,9 @@ function CurrentMatch({
         label={description.label}
         title={description.title}
         subtitle={description.subtitle}
+        opponentAction={
+          decklist && <OpponentDecklist key={decklist.token} link={decklist} />
+        }
         body={description.body}
         onReported={onReported}
       />
