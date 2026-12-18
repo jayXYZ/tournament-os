@@ -38,14 +38,13 @@ import type {
 } from "../model/payments";
 import {
   paidEntryCancelOutcome,
-  seatOrder,
+  refundableOrdersOnExit,
   isOpenOrderStatus,
   OPEN_ORDER_STATUSES,
   ordersForRegistration,
   patchOrder,
   REFUNDS_NEEDING_ATTENTION_PAGE,
   refundsNeedingAttentionPage,
-  refundsReturningForOrder,
   syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
@@ -184,24 +183,12 @@ export async function settleOrdersOnEntryExit(
   },
 ) {
   await closeOpenOrdersForRegistration(ctx, args.registration._id);
-  // Callers pass the registration as it stood before releasing the seat.
-  // A player only confirmed the current seat purchase. Organizer removal
-  // still covers all outstanding payments on the registration.
-  const orders =
-    args.actorRole === "player"
-      ? [await seatOrder(ctx, args.registration)]
-      : await ordersForRegistration(ctx, args.registration._id);
+  const orders = await refundableOrdersOnExit(
+    ctx,
+    args.registration,
+    args.actorRole,
+  );
   for (const order of orders) {
-    if (order?.status !== "paid") {
-      continue;
-    }
-    // An order stays "paid" until its refund settles, so a second exit on
-    // the same registration (a player cancel followed by an organizer bar)
-    // must not queue another refund against money already coming back.
-    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
-      continue;
-    }
-
     if (args.actorRole === "player") {
       const outcome = await paidEntryCancelOutcome(
         ctx,

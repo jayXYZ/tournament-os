@@ -22,6 +22,7 @@ import { registrationNameStamp } from "./model/registrations";
 import schema from "./schema";
 import type { RegistrationFilter } from "./validators";
 import {
+  organizerDrop,
   insertLinkedParticipant,
   organizerIdentity,
   playerIdentity,
@@ -262,9 +263,7 @@ test("rejecting a confirmed row with a preserved drop is refused, keeping the re
 
   // The sanctioned removal instead: cancelling releases the held seat, and
   // rejecting the cancelled row still bars re-entry.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
+  await organizerDrop(organizer, registrationId);
   await organizer.mutation(api.tournaments.registrations.rejectRegistration, {
     registrationId,
   });

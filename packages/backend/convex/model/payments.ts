@@ -10,6 +10,7 @@ import type { PaginationOptions, WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { feeConfigFromEnv } from "../stripe/config";
+import type { AuditActorRole } from "./auditLog";
 import { userError } from "./errors";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
@@ -276,6 +277,36 @@ export async function refundsReturningForOrder(
     (refund) =>
       refund.status !== "failed" && refund.stripeChargeId === undefined,
   );
+}
+
+// Reviews and settlement must agree even when a prior purchase remains
+// paid on a reused registration and the newest order has expired.
+export async function refundableOrdersOnExit(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+  actorRole: AuditActorRole,
+) {
+  // Callers pass the registration as it stood before releasing the seat.
+  // A player only confirmed the current seat purchase. Organizer removal
+  // still covers all outstanding payments on the registration.
+  const orders =
+    actorRole === "player"
+      ? [await seatOrder(ctx, registration)]
+      : await ordersForRegistration(ctx, registration._id);
+  const refundable: Doc<"paymentOrders">[] = [];
+  for (const order of orders) {
+    if (order?.status !== "paid") {
+      continue;
+    }
+    // An order stays "paid" until its refund settles, so a second exit on
+    // the same registration (a player cancel followed by an organizer bar)
+    // must not queue another refund against money already coming back.
+    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
+      continue;
+    }
+    refundable.push(order);
+  }
+  return refundable;
 }
 
 // The purchase that can restore a registration: an order in "paid"

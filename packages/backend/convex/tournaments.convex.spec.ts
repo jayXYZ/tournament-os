@@ -12,6 +12,7 @@ import {
 } from "./model/registrations";
 import { generateTestResults } from "./model/testing";
 import {
+  organizerDrop,
   PUBLIC_CODE_SHAPE,
   insertLinkedParticipant,
   organizerIdentity,
@@ -3409,9 +3410,7 @@ test("rewinding a playoff restores cut players and reopens the Swiss phase", asy
   if (!droppedCutPlayer) {
     throw new Error("Expected a player below the playoff cut");
   }
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedCutPlayer.registration._id,
-  });
+  await organizerDrop(authed, droppedCutPlayer.registration._id);
 
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
@@ -3492,9 +3491,7 @@ test("reinstating a dropped eliminated player restores the elimination, not acti
 
   // Dropping a cut player then reinstating them must not revive them into
   // the bracket: the elimination survives the drop round-trip.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: firstCutPlayer._id,
-  });
+  await organizerDrop(authed, firstCutPlayer._id);
   await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
     registrationId: firstCutPlayer._id,
   });
@@ -3505,9 +3502,7 @@ test("reinstating a dropped eliminated player restores the elimination, not acti
   // Rewinding the cut restores the reinstated player like any other cut
   // player, while a still-dropped player stays dropped but sheds the
   // undone elimination so a later reinstate returns them to active play.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: secondCutPlayer._id,
-  });
+  await organizerDrop(authed, secondCutPlayer._id);
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
@@ -3593,9 +3588,7 @@ test("re-completing a rewound bracket round re-records a dropped loser's elimina
 
   // Drop the eliminated loser (preserving the elimination), then rewind the
   // semifinal: reopening the quarterfinal clears the preserved reference.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: loserId,
-  });
+  await organizerDrop(authed, loserId);
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
@@ -3842,9 +3835,7 @@ test("re-running a rewound cutoff re-records a dropped non-qualifier's eliminati
 
   // Drop the cut player, then rewind phase 2's first round: reopening the
   // phase-final round clears the preserved elimination.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: cutPlayer._id,
-  });
+  await organizerDrop(authed, cutPlayer._id);
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
@@ -3891,9 +3882,7 @@ test("a cut with no player meeting eliminates dropped players ranked above the b
   // The rank-1 player drops after the phase-final round but before the
   // next phase is paired. Nothing has frozen the entry field yet, so their
   // slot goes to the next active player instead of being held for them.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[0],
-  });
+  await organizerDrop(authed, ranked[0]);
   await authed.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
@@ -3985,9 +3974,7 @@ test("a top-8 cut eliminates a dropped player the standings rank inside the brac
   // A player inside the top 8 drops before the bracket is paired: the
   // rank-9 player backfills the vacated slot, so the bracket still seats
   // eight and the dropped player is not one of them.
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[2],
-  });
+  await organizerDrop(authed, ranked[2]);
   const quarterfinalId = await authed.mutation(
     api.tournaments.rounds.generateNextRound,
     { tournamentId },
@@ -4047,9 +4034,7 @@ test("a drop preserved by a round-one rewind can be reinstated before play resta
     authed,
     tournamentId,
   );
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedPlayer._id,
-  });
+  await organizerDrop(authed, droppedPlayer._id);
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
@@ -4120,9 +4105,7 @@ test("a drop preserved by a round-one rewind can be cancelled pre-play to free t
     authed,
     tournamentId,
   );
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedPlayer._id,
-  });
+  await organizerDrop(authed, droppedPlayer._id);
   await authed.mutation(api.tournaments.rounds.rewindLatestRound, {
     tournamentId,
   });
@@ -4142,9 +4125,7 @@ test("a drop preserved by a round-one rewind can be cancelled pre-play to free t
   // The mid-play drop still occupies its confirmed seat after the
   // rewind; dropping it again pre-play converts it to a cancelled entry.
   expect((await setup()).confirmedRegistrationCount).toBe(4);
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedPlayer._id,
-  });
+  await organizerDrop(authed, droppedPlayer._id);
   const cancelled = (await registrationsById()).get(droppedPlayer._id);
   expect(cancelled?.entryStatus).toBe("cancelled");
   expect(cancelled?.participationStatus).toBeUndefined();
@@ -4443,9 +4424,7 @@ test("top-8 single elimination walks a departed winner's seat over without resee
   if (!defeatedOpponent) {
     throw new Error("Expected the dropped winner to have an opponent");
   }
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedWinner,
-  });
+  await organizerDrop(authed, droppedWinner);
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: quarterfinalId,
   });
@@ -4579,9 +4558,7 @@ test("walkovers chain: a final can be won by walkover", async () => {
     await seedPairedQuarterfinals(t);
   const quarterfinalWinners = await recordFirstPlayerWins(authed, quarterfinal);
   // Seat 1's winner leaves before the semifinal is paired…
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: quarterfinalWinners[0],
-  });
+  await organizerDrop(authed, quarterfinalWinners[0]);
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: quarterfinalId,
   });
@@ -4600,9 +4577,7 @@ test("walkovers chain: a final can be won by walkover", async () => {
   // concedes nothing — the seat is already won.
   const walkoverSemifinalist = quarterfinalWinners[1];
   expect(semifinalWinners).toContain(walkoverSemifinalist);
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: walkoverSemifinalist,
-  });
+  await organizerDrop(authed, walkoverSemifinalist);
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: semifinalId,
   });
@@ -4664,9 +4639,7 @@ test("a bracket pair with no live player advances no seat and the walkover chain
   const quarterfinalWinners = await recordFirstPlayerWins(authed, quarterfinal);
   // Both winners headed for the same semifinal leave before it is paired.
   for (const registrationId of quarterfinalWinners.slice(0, 2)) {
-    await authed.mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId,
-    });
+    await organizerDrop(authed, registrationId);
   }
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: quarterfinalId,
@@ -4741,9 +4714,7 @@ test("a bracket with no live players refuses another round and offers completion
     await seedPairedQuarterfinals(t);
   const quarterfinalWinners = await recordFirstPlayerWins(authed, quarterfinal);
   for (const registrationId of quarterfinalWinners) {
-    await authed.mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId,
-    });
+    await organizerDrop(authed, registrationId);
   }
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: quarterfinalId,
@@ -4778,9 +4749,7 @@ test("re-completing a rewound walkover round re-records the departed winner's ex
     await seedPairedQuarterfinals(t);
   const quarterfinalWinners = await recordFirstPlayerWins(authed, quarterfinal);
   const departedWinner = quarterfinalWinners[0];
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: departedWinner,
-  });
+  await organizerDrop(authed, departedWinner);
   await authed.mutation(api.tournaments.rounds.completeRound, {
     roundId: quarterfinalId,
   });
@@ -4878,9 +4847,7 @@ test("top-8 cut promotes the next-ranked active player when a qualifier drops", 
     })
   ).map(({ standing }) => standing);
   const droppedQualifier = swissStandings[0].playerId;
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedQualifier,
-  });
+  await organizerDrop(authed, droppedQualifier);
 
   const expectedSeeds = swissStandings
     .filter((standing) => standing.playerId !== droppedQualifier)
@@ -5295,9 +5262,7 @@ test("a playoff left with fewer than two entering players can be cancelled after
 
   const registrations = await listRegistrations(authed, tournamentId);
   for (const { registration } of registrations.slice(1)) {
-    await authed.mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId: registration._id,
-    });
+    await organizerDrop(authed, registration._id);
   }
 
   await expect(
