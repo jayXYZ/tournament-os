@@ -267,9 +267,9 @@ test('the current match opens only the opponent subscription and discards replac
   ])
   expect(document.body.textContent).toContain('Island')
   expect(document.body.textContent).toContain(companion)
-  expect(
-    document.body.textContent?.match(/1 declared Companion/g),
-  ).toHaveLength(1)
+  expect(document.body.textContent.match(/1 declared Companion/g)).toHaveLength(
+    1,
+  )
   expect(document.body.textContent).toContain('Sideboard 2')
   expect(document.body.textContent).not.toContain('All players')
   expect(document.querySelector('a')).toBeNull()

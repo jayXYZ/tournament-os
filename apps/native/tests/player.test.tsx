@@ -1139,9 +1139,9 @@ test("the opponent reader follows corrections and closes on replacement or loss 
   ).toEqual([["tournaments/player:getOpponentDecklist", link]]);
   expect(document.body.textContent).toContain("60 × Island");
   expect(document.body.textContent).toContain(companion);
-  expect(
-    document.body.textContent?.match(/1 declared Companion/g),
-  ).toHaveLength(1);
+  expect(document.body.textContent.match(/1 declared Companion/g)).toHaveLength(
+    1,
+  );
   expect(document.body.textContent).toContain("Sideboard · 2");
   expect(document.body.textContent).not.toContain("All players");
   mocks.shared.mockReturnValue(deck("Forest"));
