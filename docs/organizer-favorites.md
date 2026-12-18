@@ -243,3 +243,24 @@ Tested `a99ad2ba0c30449e68d1ad92dae0f17851b293e5` with synthetic data.
 A full workspace check at the earlier `8419eaf2` timed out on the
 2,048-player consecutive rewind case with standings review enabled.
 The 120-second limit and the test remain unchanged.
+
+## Browser trace checks on December 18, 2026
+
+The next `VITEST_MAX_WORKERS=2 pnpm check` run started at `a99ad2ba`
+and passed all 2,535 tests, including the previously timed-out rewind.
+The documentation and trace regression work began while it ran. That
+check does not establish coverage of the final trace changes.
+
+Tested `666154ac7ca04d44f2537073928a566af6a5ac07` with synthetic data.
+The router enables browser performance tracing. Its interaction serializer
+runs independently of the breadcrumb filter. The installed serializer
+reproduced the leak of the private label and action before the fix. The
+controls now supply a generic element name to the serializer. The status
+icon uses an HTML wrapper because the serializer ignores that setting on
+an SVG.
+
+- All 34 focused web tests passed, including direct and nested interaction
+  targets, same-name players, star markers, enrollment and invitations.
+  The serializer ran locally without sending traces.
+- Chromium repeated 92 popup checks. Chromium and WebKit each passed
+  the layout checks for 42 route states at 11 sizes in both themes.
