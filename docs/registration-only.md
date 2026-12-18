@@ -391,3 +391,32 @@ passed 162 tests. `pnpm check` passed all checks and 2,535 tests (174 shared,
 1,206 backend, 506 tournament core, 109 native and 540 web). Verification
 used synthetic fixtures and mocks without live sign-in, delivery, payments,
 device testing or deployment.
+
+## F19, F23 and standings CSV integration through #135, 2026-12-18
+
+Revision `7d0ea309501300b74d4a37283f7fd8f8e98f37e4` includes pilot readiness
+`d38fbf575a2e2805d9299c8df8d6baa183af8ebf` and the local F19 pin
+`b4afc8c56b72bf828d2daaa919879b163fb68c6c`, including F23 and F2.
+All commands used `VITEST_MAX_WORKERS=2` and the original timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields invitations waitlist paymentsCheckout standingsCsv cloneTournament`
+  passed 187 tests. They covered the account entry before Claim, expired
+  links and payment offers, stale checkout retries and ordered promotion.
+  Unresolved applications and tickets blocked closure, as did a changed
+  confirmed count. Once closed, a standalone roster refused stale staff
+  answer removal and returned no standings CSV preview or download.
+  Archiving removed the staff filing token and private answers.
+- `pnpm --filter @paper-pairings/web test organizer-drop registration-controls invitation-route tournament-public-page decklist-review standings-export standings-view`
+  passed 190 tests. A new filing version or admission revision invalidated
+  an open reversal and cleared its draft. Ordinary refresh kept the draft.
+  The roster download remained separate from competitive prize sheets.
+- `pnpm --filter @paper-pairings/native test player.test join-event`
+  passed 51 tests covering eligibility details, private answers, Claim,
+  the paid queue and the standalone participant view through closure.
+- `pnpm check` passed dependency, formatting, type and lint checks plus
+  2,573 tests (174 shared, 1,230 backend, 506 tournament core, 109 native
+  and 554 web).
+
+The checks used synthetic fixtures, captured invitations, mock payment
+flows and component rendering. No live browser, device, provider or
+deployment was used.
