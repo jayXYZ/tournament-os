@@ -130,6 +130,7 @@ export function PlayerHome({
           {clock !== snapshot.now ? (
             <Button
               variant="link"
+              className="h-auto min-h-8 whitespace-normal"
               onClick={() => setSnapshot({ key, now: clock })}
             >
               Refresh results from {new Date(snapshot.now).toLocaleString()}

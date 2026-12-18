@@ -14,6 +14,7 @@ const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 const loadMore = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
+  useConvex: () => ({}),
   usePaginatedQuery: () => ({ status: 'CanLoadMore', results: [], loadMore }),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(ref).endsWith('getAttendance')

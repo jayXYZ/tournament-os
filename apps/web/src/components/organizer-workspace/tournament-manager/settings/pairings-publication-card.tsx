@@ -2,6 +2,7 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { StartingTable } from './starting-table'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
 import { isTournamentEnded } from '@/components/tournaments'
@@ -66,6 +67,10 @@ export function PairingsPublicationCard({
           />
         </Field>
       </div>
+      <StartingTable
+        key={`${tournament._id}-${tournament.startingTable ?? 1}`}
+        tournament={tournament}
+      />
     </section>
   )
 }

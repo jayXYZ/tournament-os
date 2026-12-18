@@ -40,7 +40,10 @@ export type DecklistCheck = DecklistPolicy & {
   issues: DecklistIssue[];
 };
 
-function delayed(catalog: Catalog, now: number) {
+export function isCatalogDelayed(
+  catalog: Pick<Catalog, "updatedAt" | "delayed">,
+  now: number,
+) {
   return (
     !!catalog.delayed ||
     now < catalog.updatedAt ||
@@ -61,7 +64,7 @@ export function decklistPolicyKey(
     policy.dataVersion,
     policy.revision,
     catalog && catalog.version === policy.dataVersion
-      ? delayed(catalog, now)
+      ? isCatalogDelayed(catalog, now)
       : "unavailable",
   ].join("/");
 }
@@ -119,7 +122,7 @@ export function checkDecklist(
   const cardIssues = issues.filter(
     (issue) => issue.rule !== "companion" && issue.rule !== "pool",
   );
-  if (cardIssues.length && delayed(catalog, now))
+  if (cardIssues.length && isCatalogDelayed(catalog, now))
     issues.unshift({ rule: "delayed", main, side });
   else if (cardIssues.some((issue) => issue.rule !== "unknown"))
     result.status = "illegal";

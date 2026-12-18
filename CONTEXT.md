@@ -129,22 +129,41 @@ order from the final Swiss standings. Their opponents' playoff results can
 change the displayed percentages but cannot reorder them.
 
 **Fixed Table**:
-Staff can record one table number on a confirmed event registration. A
-contested match uses that table after Swiss opponents or bracket seats
+An organization member can record a table number on a confirmed event
+registration. A contested match uses that table after Swiss opponents or bracket seats
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
 uses no table. Player Meeting seats are separate.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
-tables and invalidate printed sheets. A match with an entered result
-cannot move, even to free a table for someone else. New manual Swiss
-pairings count up from the initial number of contested matches, skipping
-occupied tables unless a fixed request takes precedence.
-Released rounds keep their table
-numbers, including when reopened. Staff may erase a private request
-even after the event ends. Only organization members see the request. Visiting event staff,
-players, spectators and paper receive the ordinary match assignment.
+matches and invalidate printed sheets. Organization members may erase a
+private request even after the event ends. Only organization members see
+the request. Visiting event staff, players and spectators see only released
+assignments. Printed sheets show the ordinary match assignment.
+
+**Table numbering and moves**:
+Each Swiss or bracket draw starts numbering at the event's starting table
+(default 1). Numbers are whole numbers from 1 to 9999. Reserve fixed tables
+at their absolute numbers first, then count up past occupied numbers.
+If there is too little space, refuse the draw. Each round keeps its starting
+number for held edits. New manual Swiss pairings start at that number plus
+the initial count of contested matches, skipping occupied tables and
+returning to the start only at the upper limit. Fixed requests take priority.
+
+Registration-only events have no table numbers, requests or moves.
+Only organization members can set the starting table or change assignments.
+In the current held round, they can move an unscored match to a free
+number or swap two unscored matches. A move affects only this draw.
+Opponents, seeds and bracket seats stay together. Fixed tables cannot
+move through this control. A recorded result or award locks the table
+against any move, including displacement by a fixed request. The separate
+Swiss pairing break and Rewind rules for automatic results still apply.
+
+Replace pairing sheets and result slips after any move. Only release
+reveals the final assignments and can trigger pairing alerts. Released
+rounds keep their table numbers, including when reopened. A redraw
+after Rewind uses the current event setting and fixed requests.
 
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.
@@ -160,8 +179,9 @@ tournament is final.
 **Advancing play**:
 Staff can hold the progress button or activate it once to review the action
 and target, then confirm or cancel. A change of event, phase, round or action
-cancels a hold or closes an open review. This includes switching automatic
-publication on or off during generation. If another organizer advances play
+cancels a hold or closes an open review. Changing the starting table or
+automatic publication also invalidates a draw review. Moving a held table
+invalidates the release review. If another organizer advances play
 before the command arrives, review the new step and confirm again. Rewinding a
 round or resetting its timer invalidates the earlier confirmation even when
 the same action becomes available again.
@@ -256,6 +276,16 @@ belongs to the entry: reinstating or re-approving it never bills it, even
 after a Claim, until the player re-enters on their own. The name an
 organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
+
+**CSV import** batches Enrollment for one tournament or open
+Registration-only Event. Before play, a row with both fields enrolls by
+email and immediately names the entry for this event through Continue as
+guest if it needs a name. A batch never checks
+anyone in. During play, every imported row follows Late Entry, including
+its reviewed losses and reason. Import skips possible name collisions for
+individual review. A matching name alone never links identities. See the
+[organizer instructions](docs/entrant-import.md).
+
 _Avoid_: guest registration (a Guest is who, Enrollment is how), manual
 add, invite (an Enrollment seats; the shareable Invite Link is how a player
 seats themself)
@@ -355,16 +385,17 @@ City matches the full city name ignoring case and differences in spacing.
 **Tournament Copy**:
 An active organizer can copy one event to a different date in its own
 organization. The draft keeps the venue, local start time, visibility,
-test status, entry fee, policies and phase configuration. A child stays
-under its convention, subject to the usual attachment rules. Dynamic
+test status, entry fee, starting table, policies and phase configuration.
+A child stays under its convention, subject to the usual attachment rules. Dynamic
 round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
 calendar days, so a change in UTC offset does not shift the wall clock.
 
 A copy begins in setup with a new Public Code. Invite Links, Personal
-Invitations, event-specific access, registrations, table requests, lists,
-payments, results and clocks stay with the original. Organization roles
-still apply. Copies do not create a recurring series.
+Invitations, event-specific access, registrations, fixed table requests,
+rounds, table moves, counters, lists, payments, results and clocks stay
+with the original. Organization roles still apply. Copies do not create a
+recurring series.
 
 A Registration-only Event copy stays free and standalone. It keeps only
 the name, local time and zone, venue, capacity, visibility and approval
@@ -560,7 +591,9 @@ and waitlisted entries before closing registration permanently. The event then
 appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing
 admission. Cancellation also ends admission and disables downloads.
-Visiting tournament staff roles cannot be assigned to these events.
+CSV import uses ordinary staff Enrollment during registration. Closing
+or cancelling invalidates unconfirmed previews. Visiting tournament staff
+roles cannot be assigned to these events.
 See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:

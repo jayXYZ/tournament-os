@@ -18,7 +18,7 @@ import {
   participantBadgeCompsChildEvent,
   resolveChildEventAdmission,
 } from "./conventions";
-import { userError } from "./errors";
+import { UserError, userError } from "./errors";
 import { requirePersonal } from "./personalInvitations";
 import { inviteCodeGrantsAccess } from "./invites";
 import {
@@ -1091,6 +1091,8 @@ function existingEntryBlocksEnrollment(
   }
 }
 
+export class EnrollmentConflict extends UserError {}
+
 // The row an enrollment lands on: the identity's cancelled row in this
 // tournament, to be re-entered with its seat retaken, or null for a fresh
 // insert. Every other entry status refuses (existingEntryBlocksEnrollment).
@@ -1108,7 +1110,7 @@ async function enrollmentRowFor(
     if (tournament.lifecycle === "in_progress") {
       // The review queue no longer accepts decisions during play.
       if (existing.participationStatus === "dropped") {
-        throw userError(
+        throw new EnrollmentConflict(
           "This player dropped. Reinstate their registration instead.",
         );
       }
@@ -1117,14 +1119,14 @@ async function enrollmentRowFor(
         existing.entryStatus === "waitlisted" ||
         existing.entryStatus === "rejected"
       ) {
-        throw userError(
+        throw new EnrollmentConflict(
           `A ${existing.entryStatus} registration cannot be admitted during play.`,
         );
       }
     }
     const blockedBecause = existingEntryBlocksEnrollment(existing);
     if (blockedBecause !== null) {
-      throw userError(blockedBecause);
+      throw new EnrollmentConflict(blockedBecause);
     }
   }
   return existing;

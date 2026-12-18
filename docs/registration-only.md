@@ -31,13 +31,27 @@ member of the active organization can run it on the web.
    downloads. Published events cannot be deleted. Close, cancel or remove
    unused drafts as appropriate before [archiving](organization-archive.md).
 
+## Importing a roster
+
+Active organization Owners, Admins and Staff can use **Registrations →
+Import CSV** while registration is open. Follow the [CSV import guide](entrant-import.md)
+and use the `name,email` template. Preview the file and check names, email
+addresses, duplicate warnings and remaining capacity. Confirming admits
+ready rows immediately, including when self-registration requires approval.
+Closing or cancelling discards an open review and blocks both preview and
+confirmation on the server. A previous review cannot reopen registration.
+
+The import preview shows staff the addresses supplied in the file. Keep the
+source file private. The download omits those addresses and the event-specific
+duplicate detection keys. Its two columns cannot be used as an import template.
+
 ## Copying an event
 
 Choose **Copy event** in Overview, review the date and select **Create draft**.
 The free, standalone draft keeps the name, local start time and time zone,
 venue, capacity, visibility and approval policy. Review event details before
 publishing. It has a fresh public code and no entries, description, links,
-invitations, activity, visiting roles, payments, deadlines or phases. The
+invitations, activity, visiting roles, payments, deadlines, tables or phases. The
 original event and its downloads are unchanged.
 
 ## Roster downloads
@@ -85,9 +99,8 @@ return to event details. Native stays on the registration screen.
   Confirmed participants stay on that screen even with a stale deck link.
 - The web Registrations view takes the managed tournament from its route.
   Keep enrollment and cancellation controls scoped to the selected event.
-- F18 import should use the existing admission gates, check capacity and
-  prevent duplicates. This display-name CSV has no durable identity field
-  and cannot serve as a round-trip import.
+- Starting tables, fixed requests and table moves apply only to competition.
+  A registration-only copy never inherits a table range.
 
 ## Local verification, 2026-12-18
 

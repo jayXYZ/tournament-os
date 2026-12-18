@@ -197,6 +197,12 @@ function CopyForm({
           {source.entryFeeCents ? formatCents(source.entryFeeCents) : 'Free'}
           {source.isTestEvent && ' · Test event'}
         </span>
+        {source.format !== 'registration only' && (
+          <span>
+            Starting table {source.startingTable ?? 1}. Fixed requests and table
+            moves stay with the original.
+          </span>
+        )}
         {source.venue && <span>{formatVenue(source.venue)}</span>}
         {source.conventionId && <span>Stays in the same convention.</span>}
       </div>

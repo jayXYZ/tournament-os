@@ -17,7 +17,7 @@ export function PublicSiteHeader({
       <div
         className={cn(
           pageColumnClasses,
-          'flex min-h-16 items-center justify-between gap-3',
+          'flex min-h-16 flex-wrap items-center justify-between gap-3 py-2',
         )}
       >
         <div className="flex items-center gap-3">

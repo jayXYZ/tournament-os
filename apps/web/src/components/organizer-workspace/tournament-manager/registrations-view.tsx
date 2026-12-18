@@ -24,6 +24,7 @@ import { RosterDownload } from './registration-controls'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { OrganizerDropDialog } from './organizer-drop-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
+import { EntrantImportDialog } from './entrant-import-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
 import { AdjudicationDialog } from './adjudication-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
@@ -257,6 +258,8 @@ export function RegistrationsView({
     useState<Id<'tournamentRegistrations'> | null>(null)
   const tournamentId = tournament._id
   const registrationOnly = tournament.format === 'registration only'
+  const live = !registrationOnly && tournament.lifecycle === 'in_progress'
+  const collectsDecklists = !registrationOnly && tournament.decklistRequired
   const attendance = useQuery(
     api.tournaments.registrations.getAttendance,
     registrationOnly
@@ -406,16 +409,16 @@ export function RegistrationsView({
           }}
         />
       ) : null}
-      {tournament.decklistRequired ? (
+      {collectsDecklists ? (
         <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
-      {tournament.decklistRequired ? (
+      {collectsDecklists ? (
         <FlaggedDecklists
           tournamentId={tournament._id}
           inspect={setInspecting}
         />
       ) : null}
-      {inspecting ? (
+      {!registrationOnly && inspecting ? (
         <DecklistReview
           key={inspecting}
           registrationId={inspecting}
@@ -425,9 +428,9 @@ export function RegistrationsView({
       <div>
         <RegistrationsTable
           registrationOnly={registrationOnly}
-          live={tournament.lifecycle === 'in_progress'}
+          live={live}
           checkIn={attendance?.canRecord ?? false}
-          collectsDecklists={tournament.decklistRequired}
+          collectsDecklists={collectsDecklists}
           inspect={setInspecting}
           registrations={rows}
           filter={filter}
@@ -438,10 +441,21 @@ export function RegistrationsView({
           onSearchTermChange={handleSearchTermChange}
           searchPending={searching && searchResults === undefined}
           listPending={listPending}
-          showPaymentColumn={(tournament.entryFeeCents ?? 0) > 0}
+          showPaymentColumn={
+            !registrationOnly && (tournament.entryFeeCents ?? 0) > 0
+          }
           actions={
             <>
-              {tournament.lifecycle === 'in_progress' ? (
+              {(tournament.lifecycle === 'registration' || live) && (
+                <EntrantImportDialog
+                  key={`csv-${tournamentId}-${tournament.lifecycle}`}
+                  tournamentId={tournamentId}
+                  mode={
+                    registrationOnly ? 'roster' : live ? 'late' : 'registration'
+                  }
+                />
+              )}
+              {live ? (
                 <LateEntryDialog
                   key={tournamentId}
                   tournamentId={tournamentId}
@@ -612,12 +626,13 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
-          {row.original.registration.fixedTable !== undefined ? (
+          {!registrationOnly &&
+          row.original.registration.fixedTable !== undefined ? (
             <Badge variant="outline">
               Fixed table {row.original.registration.fixedTable}
             </Badge>
           ) : null}
-          {row.original.registration.lateEntry ? (
+          {!registrationOnly && row.original.registration.lateEntry ? (
             <Badge variant="secondary">
               Late entry · Eligible from round{' '}
               {row.original.registration.lateEntry.roundIds.length + 1}
@@ -628,10 +643,11 @@ function getRegistrationColumns({
               {decklistTag(row.original.registration._id)}
             </span>
           ) : null}
-          {(collectsDecklists &&
+          {!registrationOnly &&
+          ((collectsDecklists &&
             row.original.registration.participationStatus === 'active') ||
-          row.original.registration.decklistId ||
-          row.original.registration.decklistException ? (
+            row.original.registration.decklistId ||
+            row.original.registration.decklistException) ? (
             <Button
               type="button"
               size="sm"
@@ -951,7 +967,8 @@ function ManagePlayerMenu({
   )
     return null
   const showFixedTable =
-    row.canSetFixedTable || row.registration.fixedTable !== undefined
+    !registrationOnly &&
+    (row.canSetFixedTable || row.registration.fixedTable !== undefined)
   if (seating && (!showFixedTable || disabled)) setSeating(false)
 
   // Whether the row can be dropped — and whether that cancels the entry
@@ -1071,7 +1088,7 @@ function ManagePlayerMenu({
                 Move to waitlist
               </DropdownMenuItem>
             ) : null}
-            {row.canReinstate ? (
+            {!registrationOnly && row.canReinstate ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
                 onSelect={() => setConfirmingReinstate(true)}
@@ -1088,7 +1105,7 @@ function ManagePlayerMenu({
               <UserMinus />
               {registrationOnly ? 'Cancel registration' : 'Drop player'}
             </DropdownMenuItem>
-            {row.disqualifyEffect === 'disqualify' ? (
+            {!registrationOnly && row.disqualifyEffect === 'disqualify' ? (
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
@@ -1155,7 +1172,7 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.canReinstate ? (
+      {!registrationOnly && row.canReinstate ? (
         <ConfirmActionDialog
           open={confirmingReinstate}
           onOpenChange={setConfirmingReinstate}

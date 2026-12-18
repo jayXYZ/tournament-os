@@ -106,6 +106,10 @@ async function selectAction(label: string) {
   const item = Array.from(
     document.querySelectorAll<HTMLElement>('[role=menuitem]'),
   ).find((el) => el.textContent.includes(label))!
+  if (label === 'Cancel registration')
+    expect(document.querySelector('[role=menu]')?.textContent).not.toMatch(
+      /fixed table|penalty|disqualify|drop player/i,
+    )
   await act(() => item.click())
 }
 
@@ -252,9 +256,14 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
 })
 
 test('registration only uses the reviewed cancellation token and closes stale reviews', async () => {
-  const entry = { ...cancel, registration: { ...seat, fixedTable: undefined } }
+  const entry = {
+    ...cancel,
+    canSetFixedTable: true,
+    registration: { ...seat, decklistId: 'stale' },
+  }
   await render(entry, true)
   expect(attendance).not.toHaveBeenCalled()
+  expect(host.textContent).not.toMatch(/fixed table|decklist|late entry/i)
   expect(host.textContent).toContain('Download confirmed roster')
   await selectAction('Cancel registration')
   expect(dialog()?.textContent).toContain('Remove Bo?')

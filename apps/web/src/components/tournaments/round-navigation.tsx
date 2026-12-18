@@ -48,7 +48,11 @@ export type TournamentRoundNavigationPhase = {
   rounds: Array<
     Pick<
       Doc<'tournamentRounds'>,
-      '_id' | 'pairingsPublishedAt' | 'roundNumber' | 'roundStatus'
+      | '_id'
+      | 'pairingsPublishedAt'
+      | 'pairingRevision'
+      | 'roundNumber'
+      | 'roundStatus'
     >
   >
 }

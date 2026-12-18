@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `5d3a1099`. Local
-`pnpm check` passed all 2,254 tests at `2b252a38` on 2026-12-18. Keep
+The dev branch includes the following work through `11bfe1ce`. Local
+`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -79,6 +79,22 @@ until they pass on the intended build and equipment.
   (#112). After a valid join, visitors can tap **Open in the app** or stay
   on the web. Verify live sign-in redirects and phone behavior with and
   without the app installed.
+- [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
+  (#113). Organization members can inspect both lists and grant time from
+  the pairing. A visiting judge can grant an initial extension. The visiting
+  role alone gives no access to private lists.
+- [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
+  covered portrait and landscape in both themes. Check actual screen
+  insets, menus and fixed bars on physical devices before the pilot.
+- [F20b shared halls and table changes](docs/delivery-status.md#f20b-with-f21-and-f22-2026-12-18)
+  (#115). Organizers can set the starting number and move or swap held
+  tables. Released assignments stay locked. At `51c974eb`, 53 backend and
+  29 web tests passed across table controls, staffing and deck checks.
+  Chromium and WebKit passed 1,760 layout cases with simulated insets.
+- [F18 entrant CSV import](docs/entrant-import.md) (#116). Preview up to
+  100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
+  covered invalid rows, duplicate replay and stale confirmations. Test an
+  organizer's own file before the handoff.
 
 ## Next priorities
 

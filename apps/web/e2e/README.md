@@ -3,6 +3,11 @@
 Playwright tests that drive the real web app in Chromium against the cloud
 dev Convex deployment.
 
+For the **isolated responsive suite**, run
+`pnpm --filter @paper-pairings/web test:layout` instead. It uses Chromium
+and WebKit with synthetic data and in-memory request handling. See the
+[setup and coverage](../../../docs/design/web-safe-areas.md).
+
 ## Running
 
 ```sh

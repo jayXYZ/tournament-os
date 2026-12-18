@@ -1,3 +1,5 @@
+import type { Infer } from "convex/values";
+import { checkDeckPairing, type expectedDeckCheck } from "./deckChecks";
 import { recordFact } from "./outbox";
 import {
   DEFAULT_ROUND_DURATION_MS,
@@ -287,6 +289,11 @@ export function isMatchFinished(match: Doc<"tournamentMatches">) {
   return match.matchStatus === "completed" || match.matchStatus === "cancelled";
 }
 
+type ExtensionReview = {
+  expectedRevision?: number;
+  expectedDeckCheck?: Infer<typeof expectedDeckCheck>;
+};
+
 type ExtensionAccess =
   | TournamentAccess
   | (Pick<TournamentAccess, "user" | "tournament"> & { actorRole: "judge" });
@@ -300,7 +307,7 @@ export async function setMatchTimeExtension(
   ctx: MutationCtx,
   access: ExtensionAccess,
   match: Doc<"tournamentMatches">,
-  args: { minutes: number; reason?: string; expectedRevision?: number },
+  args: ExtensionReview & { minutes: number; reason?: string },
 ) {
   if (!isValidMatchTimeExtensionMinutes(args.minutes)) {
     throw userError(
@@ -312,6 +319,7 @@ export async function setMatchTimeExtension(
     ctx,
     access.tournament,
     match,
+    args.expectedDeckCheck,
   );
   if (isMatchFinished(match)) {
     throw userError("This match is already finished");
@@ -354,12 +362,13 @@ export async function clearMatchTimeExtension(
   ctx: MutationCtx,
   access: TournamentAccess,
   match: Doc<"tournamentMatches">,
-  args: { expectedRevision?: number } = {},
+  args: ExtensionReview = {},
 ) {
   const { round, players } = await requireExtendableMatch(
     ctx,
     access.tournament,
     match,
+    args.expectedDeckCheck,
   );
   requireUnchangedExtension(match, args.expectedRevision);
   const previous = match.timeExtension;
@@ -383,6 +392,7 @@ async function requireExtendableMatch(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   match: Doc<"tournamentMatches">,
+  review?: Infer<typeof expectedDeckCheck>,
 ) {
   if (match.tournamentId !== tournament._id) {
     throw new Error("Match does not belong to this tournament");
@@ -395,6 +405,7 @@ async function requireExtendableMatch(
   if (players.length < 2 || players.some((player) => player.isBye)) {
     throw userError("A bye has no match time to extend");
   }
+  if (review) await checkDeckPairing(ctx, match, round, players, review);
   return { round, players };
 }
 

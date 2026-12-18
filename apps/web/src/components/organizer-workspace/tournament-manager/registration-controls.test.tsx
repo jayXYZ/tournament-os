@@ -208,6 +208,6 @@ test('standalone settings never load visiting staff, payment or competition cont
   )
   expect(document.body.textContent).toContain('Registration only')
   expect(document.body.textContent).not.toMatch(
-    /Event staff|entry fee|payout|pairings|decklists|phase settings|reminders/i,
+    /Event staff|entry fee|payout|pairings|decklists|phase settings|reminders|starting table/i,
   )
 })

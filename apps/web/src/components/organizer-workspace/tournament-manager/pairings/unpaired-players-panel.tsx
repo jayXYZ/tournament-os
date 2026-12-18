@@ -68,7 +68,7 @@ export function UnpairedPlayersPanel({
             key={player.registrationId}
             className="flex items-center justify-between gap-3 py-2"
           >
-            <span className="text-sm font-medium">
+            <span className="text-sm font-medium wrap-anywhere">
               {displayPlayerName(player.playerName)}
             </span>
             <Button
@@ -167,7 +167,7 @@ function PairPlayerDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="grid-cols-1 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Pair {playerName}</DialogTitle>
           <DialogDescription>

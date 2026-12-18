@@ -103,6 +103,11 @@ export function PairingsView({
                     roundId={selectedRound._id}
                     bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
                     allowDraws={allowDraws}
+                    heldRevision={
+                      canEnterResults && !isPublishedLiveRound
+                        ? (selectedRound.pairingRevision ?? 0)
+                        : undefined
+                    }
                     canEditPairings={canEditPairings}
                     canEnterResults={canEnterResults}
                     isPublishedLiveRound={isPublishedLiveRound}

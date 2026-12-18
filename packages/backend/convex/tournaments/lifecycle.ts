@@ -34,6 +34,7 @@ import {
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
 import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
@@ -523,6 +524,20 @@ export const continueRegistrationStartDateSync = internalMutation({
         args,
       );
     }
+    return null;
+  },
+});
+
+export const setStartingTable = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    table: v.number(),
+    expectedTable: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    await setStartingTableModel(ctx, tournament, args);
     return null;
   },
 });

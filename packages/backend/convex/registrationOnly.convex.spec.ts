@@ -531,6 +531,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
   await owner.mutation(lifecycle.closeRegistration, event);
   const source = await owner.query(lifecycle.previewTournamentCopy, event);
   expect(source.format).toBe("registration only");
+  expect(source.startingTable).toBeUndefined();
   const args = {
     ...event,
     revision: source.revision,
@@ -577,6 +578,7 @@ test("copying a closed list keeps scheduling and admission settings only", async
     "decklistDeadline",
     "refundDeadline",
     "checkInEnabled",
+    "startingTable",
     "pairingsAudience",
     "standingsAudience",
     "decklistPublication",
@@ -776,3 +778,147 @@ test("no visiting staff assignment or competition access, even with a stale staf
     }),
   ).toBeNull();
 });
+
+test("CSV enrollment confirms a standalone roster and never exports contact information or import keys", async () => {
+  const { t, owner, player, event } = await setup();
+  const imports = api.tournaments.entrantImport;
+  const csv = [
+    "name,email",
+    '"Lee, ""Jo""",jo@example.test',
+    ",awaiting@example.test",
+    "=1+1,",
+    "Same address,jo@example.test",
+  ].join("\r\n");
+  const input = { ...event, csv };
+  await expect(owner.query(imports.preview, input)).rejects.toThrow("closed");
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    playerCapacity: 3,
+    registrationRequiresApproval: true,
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const preview = await owner.query(imports.preview, input);
+  expect(preview).toMatchObject({
+    late: null,
+    checkIn: false,
+    seatsRemaining: 3,
+  });
+  expect(preview.rows.map((row) => row.status)).toEqual([
+    "ready",
+    "ready",
+    "ready",
+    "duplicate",
+  ]);
+  const reviewed = { ...input, token: preview.token };
+  await player.mutation(api.users.upsertMe, {});
+  await expect(player.query(imports.preview, input)).rejects.toThrow(
+    "Unauthorized",
+  );
+  await expect(player.mutation(imports.confirm, reviewed)).rejects.toThrow(
+    "Unauthorized",
+  );
+  await expect(
+    owner.mutation(imports.confirm, {
+      ...reviewed,
+      csv: csv.replace("Jo", "Mo"),
+    }),
+  ).rejects.toThrow("changed");
+  expect(await owner.mutation(imports.confirm, reviewed)).toBe(3);
+  const extra = { ...event, csv: "name,email\nExtra," };
+  const overflow = await owner.query(imports.preview, extra);
+  expect(overflow.rows[0].status).toBe("error");
+  await expect(
+    owner.mutation(imports.confirm, { ...extra, token: overflow.token }),
+  ).rejects.toThrow("Fix errors");
+  const expected = [
+    "Row,Display name",
+    '1,"Lee, ""Jo"""',
+    '2,"Name withheld"',
+    `3,"'=1+1"`,
+    "",
+  ].join("\r\n");
+  const download = () => owner.mutation(registrations.exportRoster, event);
+  expect(await download()).toBe(expected);
+  const { page } = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts: { ...paginationOpts, numItems: 10 },
+  });
+  expect(page).toHaveLength(3);
+  for (const row of page) {
+    expect(row).toMatchObject({
+      registration: { entryStatus: "confirmed" },
+      canSetFixedTable: false,
+      dropEffect: "cancel",
+    });
+    expect(row.registration).not.toHaveProperty("csvEmailKey");
+  }
+  await owner.mutation(lifecycle.closeRegistration, event);
+  await expect(
+    owner.mutation(registrations.setFixedTable, {
+      registrationId: page[0].registration._id,
+      table: 101,
+      expectedTable: null,
+    }),
+  ).rejects.toThrow("registration only");
+  expect(await download()).toBe(expected);
+  await expect(
+    player.mutation(registrations.exportRoster, event),
+  ).rejects.toThrow("Unauthorized");
+  await t.run(async (ctx) => {
+    for (const table of [
+      "tournamentPhases",
+      "tournamentRounds",
+      "tournamentMatches",
+      "roundStandings",
+      "paymentOrders",
+      "eventPayouts",
+      "tournamentDecklists",
+    ] as const)
+      expect(await ctx.db.query(table).first()).toBeNull();
+  });
+});
+
+test.each(["close", "cancel"] as const)(
+  "a prior CSV review cannot write after %s and no starting table can be assigned",
+  async (end) => {
+    const { t, owner, event } = await setup();
+    const imports = api.tournaments.entrantImport;
+    const input = {
+      ...event,
+      csv: "name,email\nWill not import,ignored@example.test",
+    };
+    const setTable = () =>
+      owner.mutation(lifecycle.setStartingTable, {
+        ...event,
+        table: 101,
+        expectedTable: 1,
+      });
+    await expect(setTable()).rejects.toThrow("registration only");
+    await owner.mutation(lifecycle.publishTournament, event);
+    await expect(setTable()).rejects.toThrow("registration only");
+    const { token } = await owner.query(imports.preview, input);
+    await owner.mutation(
+      end === "close"
+        ? lifecycle.closeRegistration
+        : lifecycle.cancelTournament,
+      event,
+    );
+    await expect(owner.query(imports.preview, input)).rejects.toThrow("closed");
+    await expect(
+      owner.mutation(imports.confirm, { ...input, token }),
+    ).rejects.toThrow("closed");
+    await expect(setTable()).rejects.toThrow("registration only");
+    const { tournament } = await owner.query(
+      lifecycle.getTournamentSetup,
+      event,
+    );
+    expect(tournament.confirmedRegistrationCount).toBe(0);
+    expect(tournament.startingTable).toBeUndefined();
+    expect(
+      await t.run((ctx) => ctx.db.query("tournamentRegistrations").first()),
+    ).toBeNull();
+    expect(
+      await t.run((ctx) => ctx.db.query("participants").first()),
+    ).toBeNull();
+  },
+);
