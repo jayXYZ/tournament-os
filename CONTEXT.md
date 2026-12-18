@@ -124,6 +124,24 @@ within each group. Everyone outside the bracket follows in their relative
 order from the final Swiss standings. Their opponents' playoff results can
 change the displayed percentages but cannot reorder them.
 
+**Fixed Table**:
+Staff can record one table number on a confirmed event registration. A
+contested match uses that table after Swiss opponents or bracket seats
+are decided. Both opponents may request the same table. Different tables
+for one match or the same table for separate matches block the draw or
+edit until staff resolve the requests. A Bye, Walkover or missed round
+uses no table. Player Meeting seats are separate.
+
+Requests survive pairing edits, cuts and Rewind. A change can move held
+tables and invalidate printed sheets. A match with an entered result
+cannot move, even to free a table for someone else. New manual Swiss
+pairings count up from the initial number of contested matches, skipping
+occupied tables unless a fixed request takes precedence.
+Released rounds keep their table
+numbers, including when reopened. Staff may erase a private request
+even after the event ends. Only staff see the request. Players,
+spectators and paper receive the ordinary match assignment.
+
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.
 Played results, Forfeits and No-Shows block Rewind. Automatic results
@@ -313,11 +331,28 @@ the link. Revocation, seven days or registration closing ends access through
 that link, even after rewind. Shared Invite Links and Join QR codes rotate
 independently.
 
+**Venue**:
+An organization can save a name, street address, city, region, postal code,
+country and IANA time zone together. An event takes its own copy. A new
+child event defaults to its convention's venue and can override it. Attaching,
+detaching or moving the parent leaves existing events unchanged. Only active
+organization members can browse saved venues. Anyone allowed to view an
+event can see the address assigned to it.
+
+Enter schedule times and deadlines in the event zone. A new wall time must
+identify exactly one instant. The editor rejects skipped and repeated times.
+Changing zones keeps the displayed start and end wall times. Explicit ticket
+windows and deadlines retain their instants unless edited. The default
+convention refund cutoff follows its start. Sales without a set end close
+at the admission cutoff or, if unset, the convention end. Schedule date
+filters use the viewer's day, including when the venue is across midnight.
+City matches the full city name ignoring case and differences in spacing.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
-printed poster uses the configured site for the event and shows the start
-in the tournament's IANA venue time zone. A public or unlisted event's QR code encodes its Public Code; a private
+printed poster uses the configured site for the event and shows the selected venue
+and start in the tournament's IANA time zone. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. An event gets
 one only while registration is open: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
@@ -534,7 +569,8 @@ A convention's badge offering, with its own price, optional capacity, sale
 and admission windows, and included Child Events. An included child event
 admits the badge holder without an entry fee. Sale windows determine when
 the type can be purchased; admission windows determine which dates it covers.
-Types share the convention's visibility and overall attendee capacity.
+Each missing admission bound is open-ended, even for child events outside
+the convention dates. Types share the convention's visibility and overall attendee capacity.
 
 **Child Event**:
 A tournament held at a convention (`tournaments.conventionId`). It remains a

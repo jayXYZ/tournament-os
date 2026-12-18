@@ -1,3 +1,4 @@
+import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   addCard,
@@ -150,7 +151,7 @@ function DeckContent({
         <Text style={ui.muted}>
           {saved.deadline === undefined
             ? "Deadline is the start of play."
-            : "Deadline · " + new Date(saved.deadline).toLocaleString()}
+            : "Deadline · " + formatEventDate(saved.deadline, saved.timeZone)}
         </Text>
       )}
       {saved.exception && (

@@ -14,8 +14,9 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-These checks landed on the dev branch at `c67ee7a6`. Keep the release
-checks below open until they pass on the intended build and equipment.
+The dev branch includes the following work through `489c36aa`. Keep
+implementation boxes open until merge to `main` and release checks open
+until they pass on the intended build and equipment.
 
 - [Authenticated adjudication and 17-player rehearsal](docs/delivery-status.md#organizer-adjudication-and-standard-rehearsal-2026-12-17)
   (#94). The journal, roster, standings and PDFs matched. The card catalog
@@ -27,6 +28,19 @@ checks below open until they pass on the intended build and equipment.
   (#96). Cross-phase history, byes and deterministic rewinds passed.
   Local runs reached 2,048 players with individual result entry. At that
   size the bulk test scorer exceeded its transaction read limit.
+- [F17 reusable venues](docs/delivery-status.md#f17-local-venue-checks-2026-12-17)
+  (#97). Events retain their own venue and time zone. City filters combine
+  with date and format. Check physical phones and a printed poster before
+  the pilot.
+- [Payout audit references](docs/audit-policy.md) and native CI guidance
+  (#98). Verify a native compile when the patched Clerk Swift dependency
+  changes.
+- [F20a fixed tables](docs/delivery-status.md#f20a-fixed-tables-isolated-branch-checks-2026-12-17)
+  (#99). Check live clients, accessible seating at the venue and physical
+  printouts before relying on the assignment at an event.
+- [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
+  (#100). Chromium covered approval, waitlisting, promotion and rejection
+  on the development deployment using the Settings publish dialog.
 
 ## Next priorities
 
@@ -287,7 +301,8 @@ The open work separates missing coverage from deployment verification.
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
 - [x] Cover paid entry and approval before payment in the opt-in
       [Stripe sandbox suite](apps/web/e2e/README.md#stripe-sandbox) (#92).
-- [ ] Extend browser coverage for free approval, waitlisting and rejection.
+- [ ] Merge the free approval, waitlisting and rejection browser tests
+      from #100 into `main`.
 - [ ] Repeat web and native join checks against the release candidate,
       including guest claims, payment handoff and scanning on physical devices (§8).
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
@@ -300,10 +315,9 @@ The open work separates missing coverage from deployment verification.
 - [ ] Restore an isolated copy of the hosted deployment. Verify users,
       competitive records, decklists, journal and queued work with external
       delivery disabled. Document the procedure and time to recover.
-- [ ] On the next relevant maintenance pass, update the payout function
-      names in [audit policy](docs/audit-policy.md) and the native test
-      comment in [CI](.github/workflows/test.yml). Verify a native compile
-      when upgrading the patched Clerk Swift dependency.
+- [ ] Merge the payout [audit policy](docs/audit-policy.md) and native
+      [CI](.github/workflows/test.yml) corrections from #98 into `main`.
+- [ ] Verify a native compile when upgrading the patched Clerk Swift dependency.
 - [ ] Before refactoring progression, roster, refund or payout logic,
       test the affected state transitions. Keep admission decisions shared
       across clients as new registration modes are added.

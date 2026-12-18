@@ -62,6 +62,7 @@ beforeEach(() => {
   )
   mutate.mockReset()
   query.mockReset()
+  paginate.mockReturnValue({ results: [], status: 'Exhausted' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -312,4 +313,96 @@ test('publication defaults, private lists, collection off and a locked event', (
     'decklist-audience',
   ])
     expect(field(name)?.disabled).toBe(true)
+})
+
+test('choosing a saved venue locks the zone and saves its local start', async () => {
+  paginate.mockReturnValue({
+    results: [
+      {
+        _id: 'hall',
+        timeZone: 'America/Los_Angeles',
+        address: {
+          name: 'Games Hall',
+          street: '1 Pine',
+          city: 'Oakland',
+          region: 'CA',
+          country: 'US',
+          postalCode: '',
+        },
+      },
+    ],
+  })
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  expect(container.querySelectorAll('#settings-venue')).toHaveLength(1)
+  const venue = container.querySelector<HTMLSelectElement>(
+    'select#settings-venue',
+  )!
+  expect(venue.disabled).toBe(false)
+  act(() => {
+    venue.value = 'hall'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.disabled,
+  ).toBe(true)
+  expect(container.textContent).toContain('Games Hall, 1 Pine, Oakland, CA, US')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'hall',
+    timeZone: 'America/Los_Angeles',
+    startDate: Date.UTC(2027, 0, 2, 3),
+  })
+})
+
+test('a same-zone venue draft saves the start shown after another organizer moves the event across zones', async () => {
+  const venue = {
+    name: 'East Hall',
+    street: '4 Elm',
+    city: 'Rye',
+    region: 'NY',
+    postalCode: '',
+    country: 'US',
+  }
+  paginate.mockReturnValue({
+    results: [{ _id: 'east', timeZone: 'America/New_York', address: venue }],
+  })
+  const render = (timeZone: string, hour: number) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={{
+            ...tournament,
+            timeZone,
+            startDate: Date.UTC(2027, 0, 2, hour),
+          }}
+        />,
+      ),
+    )
+  render('America/New_York', 15)
+  const select = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    select.value = 'east'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  render('America/Los_Angeles', 18)
+  expect(
+    container.querySelector<HTMLInputElement>('#settings-start')!.value,
+  ).toBe('2027-01-02T10:00')
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.value,
+  ).toBe('America/New_York')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'east',
+    timeZone: 'America/New_York',
+    startDate: Date.UTC(2027, 0, 2, 15),
+  })
 })

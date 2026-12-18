@@ -129,6 +129,16 @@ const access = {
   event: {
     tournament: {
       _id: "event",
+      startDate: Date.parse("2027-03-14T14:30Z"),
+      timeZone: "America/New_York",
+      venue: {
+        name: "Library",
+        street: "1 Elm",
+        city: "Rye",
+        region: "NY",
+        postalCode: "",
+        country: "US",
+      },
       publicCode: "ABC123",
       decklistRequired: true,
       lifecycle: "registration",
@@ -161,6 +171,7 @@ const saved = {
   revision: 0,
   submissionOpen: true,
   deadline: 1000,
+  timeZone: "America/New_York",
 };
 
 function render() {
@@ -237,6 +248,28 @@ test("all player panels share the registered tournament with native tabs", async
   mocks.access.mockReturnValue({ state: "notFound" });
   render();
   expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+});
+
+test("the same table appears on Match after each release and stays hidden during holds", () => {
+  for (const number of [4, 5]) {
+    const current = {
+      ...match,
+      round: { roundNumber: number, roundName: `Round ${number}` },
+      match: { ...match.match, _id: `new-${number}`, tableNumber: 37 },
+    };
+    mocks.current.mockReturnValue({ ...current, kind: "pairings_pending" });
+    render();
+    expect(document.body.textContent).not.toContain("Table 37");
+    mocks.current.mockReturnValue(current);
+    render();
+    expect(document.body.textContent).toContain("Table 37");
+    expect(document.body.textContent).not.toMatch(
+      /fixed table|accessible|reservation/i,
+    );
+    expect(mocks.announce).toHaveBeenLastCalledWith(
+      `Round ${number} · Table 37`,
+    );
+  }
 });
 
 test("a live release reaches Standings once, opens Match and retires on account change", async () => {
@@ -1041,4 +1074,22 @@ test("a notification opens only its resolved match, without inheriting a decklis
   openNotice();
   expect(document.body.textContent).toContain("Checking this pairing");
   expect(document.body.textContent).not.toContain(initialDraw);
+});
+
+test.each([
+  ["2027-03-13T15:30Z", "10:30 AM EST"],
+  ["2027-03-14T14:30Z", "10:30 AM EDT"],
+  ["2027-11-07T05:30Z", "1:30 AM EDT"],
+  ["2027-11-07T06:30Z", "1:30 AM EST"],
+])("Deck shows the venue deadline at %s", async (instant, expected) => {
+  mocks.saved.mockReturnValue({ ...saved, deadline: Date.parse(instant) });
+  await tap("Deck");
+  expect(document.body.textContent).toContain(expected + " (America/New_York)");
+});
+
+test("registration shows the venue and local time from a direct tournament link", () => {
+  expect(document.body.textContent).toContain("Library, 1 Elm, Rye, NY, US");
+  expect(document.body.textContent).toContain(
+    "10:30 AM EDT (America/New_York)",
+  );
 });

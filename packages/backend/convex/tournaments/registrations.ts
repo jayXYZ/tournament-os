@@ -1,4 +1,8 @@
 import {
+  canSetFixedTable,
+  setFixedTable as reserveTable,
+} from "../model/fixedTables";
+import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
@@ -92,6 +96,7 @@ const registrationRow = v.object({
     "participationStatus",
     "attendance",
     "attendanceRevision",
+    "fixedTable",
     "lateEntry",
     "awaitingReview",
     "eliminatedByRoundId",
@@ -110,6 +115,7 @@ const registrationRow = v.object({
     "updatedAt",
   ),
   playerName: v.optional(v.string()),
+  canSetFixedTable: v.boolean(),
   awaitingPlayerDetails: v.boolean(),
   nameEffect: v.union(v.literal("name"), v.null()),
   disqualifyEffect: v.union(v.literal("disqualify"), v.null()),
@@ -144,6 +150,7 @@ async function registrationRows(
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
   return registrations.map((registration) => ({
+    canSetFixedTable: canSetFixedTable(tournament, registration),
     registration: project(registrationRow.fields.registration, registration),
     playerName: registrationOrganizerLabel(registration),
     // Whether the entry still awaits a usable name (CONTEXT.md "Awaiting
@@ -631,5 +638,22 @@ export const setAttendance = mutation({
     const access = await requireOrganizerAccess(ctx, args.tournamentId);
     await recordAttendance(ctx, access, args);
     return null;
+  },
+});
+
+export const setFixedTable = mutation({
+  args: {
+    registrationId: v.id("tournamentRegistrations"),
+    table: v.union(v.number(), v.null()),
+    expectedTable: v.union(v.number(), v.null()),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const registration = await requireRegistration(ctx, args.registrationId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      registration.tournamentId,
+    );
+    return await reserveTable(ctx, tournament, registration, args);
   },
 });

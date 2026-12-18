@@ -267,7 +267,7 @@ export function validTicketTypeInputs(
     ["sale start", inputs.saleStartDate],
     ["sale end", inputs.saleEndDate],
   ] as const) {
-    if (value !== undefined && !Number.isFinite(value)) {
+    if (value !== undefined && !Number.isFinite(new Date(value).getTime())) {
       throw userError(`Enter a valid ${label} date`);
     }
   }

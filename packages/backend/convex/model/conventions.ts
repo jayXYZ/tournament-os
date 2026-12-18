@@ -1,3 +1,4 @@
+import { venuePatch, type VenueSelection } from "./venues";
 import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -203,7 +204,7 @@ export function validDateRange(startDate: number, endDate: number) {
 
 export async function createConvention(
   ctx: MutationCtx,
-  args: {
+  args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
     startDate: number;
@@ -220,6 +221,7 @@ export async function createConvention(
   const conventionId = await ctx.db.insert("conventions", {
     name: cleanListingName(args.name, "Convention name"),
     publicCode,
+    ...(await venuePatch(ctx, args.organizationId, args)),
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",

@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ChevronDown, ChevronUp, Trophy } from 'lucide-react'
@@ -54,6 +55,9 @@ export function UserPublicTournamentCard({
             </Link>
             <p className="mt-1 text-sm text-muted-foreground">
               {formatTournamentDateShort(result.startDate, result.timeZone)}
+              {result.venue && (
+                <span className="block">{formatVenue(result.venue)}</span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -39,6 +39,7 @@ import type * as model_deletion from "../model/deletion.js";
 import type * as model_delivery from "../model/delivery.js";
 import type * as model_discovery from "../model/discovery.js";
 import type * as model_errors from "../model/errors.js";
+import type * as model_fixedTables from "../model/fixedTables.js";
 import type * as model_invitationMail from "../model/invitationMail.js";
 import type * as model_invites from "../model/invites.js";
 import type * as model_lateEntry from "../model/lateEntry.js";
@@ -78,6 +79,7 @@ import type * as model_ticketTypes from "../model/ticketTypes.js";
 import type * as model_timer from "../model/timer.js";
 import type * as model_tournaments from "../model/tournaments.js";
 import type * as model_users from "../model/users.js";
+import type * as model_venues from "../model/venues.js";
 import type * as model_views from "../model/views.js";
 import type * as organizations from "../organizations.js";
 import type * as outbox from "../outbox.js";
@@ -111,6 +113,7 @@ import type * as tournaments_testing from "../tournaments/testing.js";
 import type * as tournaments_timer from "../tournaments/timer.js";
 import type * as users from "../users.js";
 import type * as validators from "../validators.js";
+import type * as venues from "../venues.js";
 
 import type {
   ApiFromModules,
@@ -150,6 +153,7 @@ declare const fullApi: ApiFromModules<{
   "model/delivery": typeof model_delivery;
   "model/discovery": typeof model_discovery;
   "model/errors": typeof model_errors;
+  "model/fixedTables": typeof model_fixedTables;
   "model/invitationMail": typeof model_invitationMail;
   "model/invites": typeof model_invites;
   "model/lateEntry": typeof model_lateEntry;
@@ -189,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   "model/timer": typeof model_timer;
   "model/tournaments": typeof model_tournaments;
   "model/users": typeof model_users;
+  "model/venues": typeof model_venues;
   "model/views": typeof model_views;
   organizations: typeof organizations;
   outbox: typeof outbox;
@@ -222,6 +227,7 @@ declare const fullApi: ApiFromModules<{
   "tournaments/timer": typeof tournaments_timer;
   users: typeof users;
   validators: typeof validators;
+  venues: typeof venues;
 }>;
 
 /**

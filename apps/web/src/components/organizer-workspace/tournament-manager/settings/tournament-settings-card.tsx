@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { venueInput, venueTimestamp } from '@/lib/venue-time'
+import { editedTimestamp, venueInput, venueTimestamp } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -76,10 +76,15 @@ function SettingsForm({
     playerCapacity: String(tournament.playerCapacity),
     startDateTime: venueInput(tournament.startDate, tournament.timeZone),
     timeZone: tournament.timeZone,
+    venue: tournament.venueId ?? null,
   }
   const basics = { ...saved, ...draft }
   function editBasics(next: TournamentBasicsValue) {
     setDraft({
+      ...(next.venue !== saved.venue && {
+        venue: next.venue,
+        timeZone: next.timeZone,
+      }),
       ...(next.name !== saved.name && { name: next.name }),
       ...(next.playerCapacity !== saved.playerCapacity && {
         playerCapacity: next.playerCapacity,
@@ -116,9 +121,17 @@ function SettingsForm({
       await updateTournamentSetup({
         tournamentId: tournament._id,
         name: draft.name,
-        ...(draft.startDateTime !== undefined && {
-          startDate: venueTimestamp(draft.startDateTime, basics.timeZone),
+        // A live change can move the saved zone even when the draft venue
+        // originally shared it. Resolve the start the organizer actually sees.
+        ...(draft.timeZone !== undefined && {
+          venue: draft.venue,
           timeZone: basics.timeZone,
+          startDate: editedTimestamp(
+            basics.startDateTime,
+            basics.timeZone,
+            tournament.startDate,
+            tournament.timeZone,
+          ),
         }),
         playerCapacity:
           draft.playerCapacity === undefined
@@ -175,6 +188,8 @@ function SettingsForm({
         <form onSubmit={handleSubmit}>
           <FieldGroup>
             <TournamentBasicsFields
+              organizationId={tournament.organizationId}
+              current={tournament.venue}
               disabled={disabled}
               idPrefix="settings"
               value={basics}
@@ -304,28 +319,16 @@ function SettingsForm({
               <FieldDescription>
                 These settings are not available yet.
               </FieldDescription>
-              <FieldGroup>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="settings-registration-deadline">
-                      Registration deadline
-                    </FieldLabel>
-                    <Input
-                      id="settings-registration-deadline"
-                      type="datetime-local"
-                      disabled
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settings-venue">Venue</FieldLabel>
-                    <Input
-                      id="settings-venue"
-                      placeholder="Add a location"
-                      disabled
-                    />
-                  </Field>
-                </div>
-              </FieldGroup>
+              <Field className="max-w-sm">
+                <FieldLabel htmlFor="settings-registration-deadline">
+                  Registration deadline
+                </FieldLabel>
+                <Input
+                  id="settings-registration-deadline"
+                  type="datetime-local"
+                  disabled
+                />
+              </Field>
             </FieldSet>
 
             <div className="flex justify-end">

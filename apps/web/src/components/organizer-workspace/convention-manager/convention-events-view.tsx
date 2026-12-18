@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
@@ -6,7 +7,10 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useManagedConvention } from './convention-manager-context'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import { CreateTournamentDialog } from '@/components/organizer-workspace/create-tournament-dialog'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
@@ -46,7 +50,10 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 const EVENTS_PAGE_SIZE = 50
 
 export function ConventionEventsView() {
-  const { conventionId } = useManagedConvention()
+  const { conventionId, publicCode } = useManagedConvention()
+  const managed = useQuery(api.conventions.lifecycle.getManagedConvention, {
+    publicCode,
+  })
   const {
     results: children,
     status,
@@ -69,7 +76,16 @@ export function ConventionEventsView() {
           <CardAction>
             <div className="flex items-center gap-2">
               <AttachTournamentDialog conventionId={conventionId} />
-              <CreateTournamentDialog conventionId={conventionId} />
+              {managed && (
+                <CreateTournamentDialog
+                  key={JSON.stringify([
+                    conventionId,
+                    managed.convention.venueId,
+                    managed.convention.timeZone,
+                  ])}
+                  convention={managed.convention}
+                />
+              )}
             </div>
           </CardAction>
         </CardHeader>
@@ -128,6 +144,7 @@ function ChildEventRow({
     publicCode: string
     startDate: number
     timeZone: string
+    venue?: Doc<'tournaments'>['venue']
     lifecycle:
       | 'setup'
       | 'registration'
@@ -153,7 +170,12 @@ function ChildEventRow({
           params={{ tournamentId: tournament.publicCode }}
           className="font-medium underline-offset-4 hover:underline"
         >
-          {tournament.name}
+          {tournament.name}{' '}
+          {tournament.venue && (
+            <span className="block text-xs font-normal">
+              {formatVenue(tournament.venue)}
+            </span>
+          )}
         </Link>
       </TableCell>
       <TableCell className="text-muted-foreground">
@@ -247,7 +269,12 @@ function AttachTournamentDialog({
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">
-                    {tournament.name}
+                    {tournament.name}{' '}
+                    {tournament.venue && (
+                      <span className="block text-xs font-normal">
+                        {formatVenue(tournament.venue)}
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {formatTournamentDateShort(

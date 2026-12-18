@@ -20,6 +20,7 @@ import type { DateRangeFilterValue } from '@/components/ui/data-table'
 // that is the `all` sentinel.
 export type TournamentTableSearchParams = {
   q?: string
+  city?: string
   status?: string
   format?: string
   from?: number
@@ -49,6 +50,12 @@ export function parseTournamentTableSearch(
 ): TournamentTableSearchParams {
   const params: TournamentTableSearchParams = {
     q: undefined,
+    city:
+      typeof search.city === 'string' &&
+      search.city.length > 0 &&
+      search.city.length <= 500
+        ? search.city
+        : undefined,
     status: undefined,
     format: undefined,
     from: undefined,
@@ -111,6 +118,7 @@ export function columnFiltersFromSearch(
   variant: TournamentTableVariant,
 ): ColumnFiltersState {
   const filters: ColumnFiltersState = []
+  if (params.city) filters.push({ id: 'city', value: params.city })
   if (params.q) {
     filters.push({ id: 'tournament', value: params.q })
   }
@@ -152,7 +160,7 @@ export function eventFilters(
 ) {
   const { q, from, to } = params
   return {
-    datesAndName: { q, from, to },
+    datesAndName: { q, from, to, city: params.city },
     formats: parseList(params.format, tournamentFormats),
     lifecycles: statusFilterFromSearch(params.status, variant),
   }
@@ -166,6 +174,7 @@ export function searchFromColumnFilters(
   variant: TournamentTableVariant,
 ): TournamentTableSearchParams {
   const byId = new Map(filters.map((filter) => [filter.id, filter.value]))
+  const city = byId.get('city')
   const q = byId.get('tournament')
   const status = byId.get('status')
   const format = byId.get('format')
@@ -174,6 +183,7 @@ export function searchFromColumnFilters(
   const statusList = Array.isArray(status) ? (status as Array<string>) : []
   const formatList = Array.isArray(format) ? (format as Array<string>) : []
   return {
+    city: typeof city === 'string' && city !== '' ? city : undefined,
     q: typeof q === 'string' && q !== '' ? q : undefined,
     status:
       statusList.length > 0
@@ -204,7 +214,11 @@ export function sameTournamentTableSearch(
   left: TournamentTableSearchParams,
   right: TournamentTableSearchParams,
 ) {
-  return left.q === right.q && sameTournamentTableChips(left, right)
+  return (
+    left.city === right.city &&
+    left.q === right.q &&
+    sameTournamentTableChips(left, right)
+  )
 }
 
 // The table writes its filters to the URL and only reads them back once the

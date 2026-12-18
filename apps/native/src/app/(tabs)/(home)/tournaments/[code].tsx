@@ -1,3 +1,5 @@
+import { formatVenue } from "@paper-pairings/shared";
+import { formatEventDate } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
@@ -448,6 +450,22 @@ function Play({
       >
         <View style={tab === "Match" ? ui.fill : styles.hidden}>
           <ScrollView contentContainerStyle={styles.content}>
+            {event.tournament.lifecycle === "registration" && (
+              <View>
+                <Text style={ui.muted}>
+                  Starts ·{" "}
+                  {formatEventDate(
+                    event.tournament.startDate,
+                    event.tournament.timeZone,
+                  )}
+                </Text>
+                {event.tournament.venue && (
+                  <Text style={ui.muted}>
+                    {formatVenue(event.tournament.venue)}
+                  </Text>
+                )}
+              </View>
+            )}
             <RoundTimerPill
               timer={current === undefined ? null : event.tournament.roundTimer}
               extension={myMatchTimeExtension(current)}

@@ -15,9 +15,10 @@ import type {
   TournamentCreationPhaseForm,
   TournamentFormat,
 } from '@paper-pairings/shared/tournament-creation-utils'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FormEvent } from 'react'
 import type { TournamentBasicsValue } from '@/components/tournaments'
+import { initialVenue } from '@/components/tournaments/venue-fields'
 import { TournamentBasicsFields } from '@/components/tournaments'
 import { TournamentPhaseEditor } from '@/components/tournaments/tournament-phase-editor'
 import { Button } from '@/components/ui/button'
@@ -54,7 +55,7 @@ const initialBasics: TournamentBasicsValue = {
   name: '',
   playerCapacity: '32',
   startDateTime: '',
-  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  ...initialVenue(),
 }
 
 // With a `conventionId`, the dialog creates the tournament as a child of
@@ -62,10 +63,12 @@ const initialBasics: TournamentBasicsValue = {
 // the organization comes from the convention, and the test-event flag
 // follows the convention's own, so the checkbox is hidden.
 export function CreateTournamentDialog({
-  conventionId,
+  convention,
 }: {
-  conventionId?: Id<'conventions'>
+  convention?: Doc<'conventions'>
 }) {
+  const conventionId = convention?._id
+  const defaults = { ...initialBasics, ...initialVenue(convention) }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
     api.tournaments.lifecycle.createTournamentWithPhases,
@@ -76,7 +79,7 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [basics, setBasics] = useState<TournamentBasicsValue>(initialBasics)
+  const [basics, setBasics] = useState<TournamentBasicsValue>(defaults)
   const [format, setFormat] = useState<TournamentFormat>('standard')
   const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
@@ -89,7 +92,7 @@ export function CreateTournamentDialog({
     (conventionId === undefined && !selectedOrganizationId) || busy
 
   function resetForm() {
-    setBasics(initialBasics)
+    setBasics(defaults)
     setFormat('standard')
     setDecklistRequired(false)
     setEnforce(true)
@@ -108,6 +111,7 @@ export function CreateTournamentDialog({
         name: basics.name,
         startDate: venueTimestamp(basics.startDateTime, basics.timeZone),
         timeZone: basics.timeZone,
+        venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
         decklistRequired,
@@ -154,6 +158,10 @@ export function CreateTournamentDialog({
 
           <FieldGroup>
             <TournamentBasicsFields
+              organizationId={
+                convention?.organizationId ?? selectedOrganizationId
+              }
+              current={convention?.venue}
               disabled={disabled}
               idPrefix="tournament"
               value={basics}
