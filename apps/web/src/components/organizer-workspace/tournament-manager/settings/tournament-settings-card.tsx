@@ -50,7 +50,7 @@ export function TournamentSettingsCard({
   const locked = isPreStartLocked(tournament)
   return (
     <SettingsForm
-      key={locked ? 'locked' : 'editable'}
+      key={`${tournament._id}-${locked}`}
       tournament={tournament}
       locked={locked}
     />
@@ -68,12 +68,29 @@ function SettingsForm({
     api.tournaments.lifecycle.updateTournamentSetup,
   )
 
-  const [basics, setBasics] = useState<TournamentBasicsValue>({
+  // A wall time and its zone are one edit. Untouched fields follow the
+  // subscription and never overwrite another organizer's changes on save.
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
     startDateTime: venueInput(tournament.startDate, tournament.timeZone),
     timeZone: tournament.timeZone,
-  })
+  }
+  const basics = { ...saved, ...draft }
+  function editBasics(next: TournamentBasicsValue) {
+    setDraft({
+      ...(next.name !== saved.name && { name: next.name }),
+      ...(next.playerCapacity !== saved.playerCapacity && {
+        playerCapacity: next.playerCapacity,
+      }),
+      ...((next.timeZone !== saved.timeZone ||
+        next.startDateTime !== saved.startDateTime) && {
+        timeZone: next.timeZone,
+        startDateTime: next.startDateTime,
+      }),
+    })
+  }
   const [nextFormat, setFormat] = useState<TournamentFormat>()
   const format = nextFormat ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
@@ -88,30 +105,25 @@ function SettingsForm({
       ? ''
       : venueInput(tournament.decklistDeadline, basics.timeZone)
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
-    useState(tournament.registrationRequiresApproval)
+    useState<boolean>()
   const { busy, run } = useBusyAction()
 
   const disabled = locked || busy
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    // The datetime-local input is minute-truncated, so an untouched field
-    // would round-trip as a spuriously different timestamp and trigger the
-    // backend's per-registration start-date sync. Submit the stored value
-    // unless the organizer actually picked a different time.
     await run(async () => {
-      const startDate =
-        basics.timeZone === tournament.timeZone &&
-        basics.startDateTime ===
-          venueInput(tournament.startDate, tournament.timeZone)
-          ? tournament.startDate
-          : venueTimestamp(basics.startDateTime, basics.timeZone)
       await updateTournamentSetup({
         tournamentId: tournament._id,
-        name: basics.name,
-        startDate,
-        timeZone: basics.timeZone,
-        playerCapacity: Number.parseInt(basics.playerCapacity, 10),
+        name: draft.name,
+        ...(draft.startDateTime !== undefined && {
+          startDate: venueTimestamp(draft.startDateTime, basics.timeZone),
+          timeZone: basics.timeZone,
+        }),
+        playerCapacity:
+          draft.playerCapacity === undefined
+            ? undefined
+            : Number.parseInt(draft.playerCapacity, 10),
         format: nextFormat,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
@@ -132,6 +144,8 @@ function SettingsForm({
               : null,
         registrationRequiresApproval,
       })
+      setDraft({})
+      setRegistrationRequiresApproval(undefined)
       setFormat(undefined)
       setEnforce(undefined)
       setPublication({})
@@ -164,7 +178,7 @@ function SettingsForm({
               disabled={disabled}
               idPrefix="settings"
               value={basics}
-              onChange={setBasics}
+              onChange={editBasics}
             />
             {basics.timeZone !== tournament.timeZone && (
               <FieldDescription role="status">
@@ -266,7 +280,10 @@ function SettingsForm({
               </FieldContent>
               <Switch
                 id="settings-registration-approval"
-                checked={registrationRequiresApproval}
+                checked={
+                  registrationRequiresApproval ??
+                  tournament.registrationRequiresApproval
+                }
                 disabled={disabled}
                 onCheckedChange={setRegistrationRequiresApproval}
                 aria-label="Require registration approval"
@@ -278,7 +295,7 @@ function SettingsForm({
               collects={decklistRequired}
               disabled={disabled}
               change={(patch) =>
-                setPublication((draft) => ({ ...draft, ...patch }))
+                setPublication((current) => ({ ...current, ...patch }))
               }
             />
 

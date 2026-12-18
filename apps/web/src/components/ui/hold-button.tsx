@@ -53,6 +53,7 @@ function HoldButton({
   size = 'default',
   holdDuration = 800,
   holdTarget,
+  fallbackFocusRef,
   actionLabel,
   targetLabel,
   successLabel,
@@ -67,6 +68,8 @@ function HoldButton({
   holdDuration?: number
   /** A change cancels the current gesture but preserves any success flash. */
   holdTarget: string
+  /** Remains mounted when a live update removes this action during review. */
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>
   actionLabel: string
   targetLabel: string
   /** Shown on the button and announced once `onConfirm` resolves. */
@@ -337,8 +340,9 @@ function HoldButton({
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             const button = buttonRef.current
-            if (button?.disabled) statusRef.current?.focus()
-            else button?.focus()
+            if (!button) fallbackFocusRef?.current?.focus()
+            else if (button.disabled) statusRef.current?.focus()
+            else button.focus()
           }}
         >
           <AlertDialogHeader>

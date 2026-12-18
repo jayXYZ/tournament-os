@@ -22,10 +22,75 @@ vi.mock('@/components/tournaments', () => ({
   parseRoundSelectionSearch: () => ({}),
   useTournamentRoundNavigation: () => ({}),
 }))
-vi.mock('./round-timer-chip', () => ({ RoundTimerChip: () => null }))
+vi.mock(import('./round-timer-chip'), async (original) => ({
+  ...(await original()),
+  RoundTimerChip: () => null,
+}))
 vi.mock('./attendance', () => ({}))
 vi.mock('./live-status-band', () => ({}))
 const { TournamentProgressBar } = await import('./tournament-progress-bar')
+const { RoundTimerView } = await import('./round-timer-view')
+
+test('a remote timer reset while reviewing focuses the new timer status', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  state.send.mockClear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  const render = (running: boolean) => {
+    state.board = {
+      tournament: {
+        _id: tournamentId,
+        name: 'Friday Cup',
+        roundTimer: running
+          ? {
+              kind: 'running',
+              roundId: 'r1',
+              durationMs: 60000,
+              endsAt: Date.now() + 60000,
+            }
+          : undefined,
+      },
+      phases: [
+        {
+          phase: { _id: 'p1', phaseType: 'swiss' },
+          timeline: { startRoundNumber: 1, plannedRoundCount: 3 },
+          rounds: [
+            {
+              _id: 'r1',
+              tournamentPhaseId: 'p1',
+              roundNumber: 1,
+              roundStatus: 'in_progress',
+              pairingsPublishedAt: 1,
+            },
+          ],
+        },
+      ],
+    }
+    act(() => root.render(<RoundTimerView tournamentId={tournamentId} />))
+  }
+  try {
+    render(true)
+    act(() =>
+      host
+        .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+        .click(),
+    )
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    render(false)
+    await act(() => vi.advanceTimersByTimeAsync(5))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Timer not started')
+    expect(state.send).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
 
 test.each([
   ['generateNextRound', 'publishPairings'],

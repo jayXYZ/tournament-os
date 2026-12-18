@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import {
   Link,
   useLocation,
@@ -283,16 +284,23 @@ function AdvanceStepButton({
   onAdvanced: () => void
 }) {
   const advance = useMutation(api.tournaments.rounds.advance)
+  const terminalStatus = useRef<HTMLSpanElement>(null)
   const action = advanceAction(board, density)
   if (action.kind === 'tournamentCancelled') {
-    return <Badge variant="destructive">Tournament cancelled</Badge>
+    return (
+      <span ref={terminalStatus} tabIndex={-1}>
+        <Badge variant="destructive">Tournament cancelled</Badge>
+      </span>
+    )
   }
   if (action.kind === 'tournamentCompleted') {
     return (
-      <Button type="button" disabled>
-        <Trophy />
-        Tournament complete
-      </Button>
+      <span ref={terminalStatus} tabIndex={-1}>
+        <Button type="button" disabled>
+          <Trophy />
+          Tournament complete
+        </Button>
+      </span>
     )
   }
 
@@ -336,6 +344,7 @@ function AdvanceStepButton({
       data-attention={step.ready || undefined}
     >
       <HoldButton
+        fallbackFocusRef={terminalStatus}
         actionLabel={verb.charAt(0).toUpperCase() + verb.slice(1)}
         targetLabel={[
           board.tournament.name,
