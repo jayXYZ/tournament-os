@@ -14,12 +14,13 @@ const { eventStaff: staff, lifecycle, rounds, player, timer } = api.tournaments;
 const paginationOpts = { cursor: null, numItems: 10 };
 const score = { first: 2, second: 1, draws: 0 };
 const time = { minutes: 4, reason: "Private judge call" };
-async function setup() {
+async function setup(playerNames?: string[]) {
   const t = createConvexTest();
   const owner = t.withIdentity(organizerIdentity);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Friday Cup",
     playerCount: 2,
+    playerNames,
     autoPublishPairings: false,
   });
   const event = { tournamentId };
@@ -454,4 +455,112 @@ test("replacement codes, duplicate roles, a cleared grant and a republished roun
   ).rejects.toThrow("no longer");
   expect(await t.run((ctx) => ctx.db.get(entry.matchId))).toBeNull();
   expect((await keeper.edit()).matchId).not.toEqual(entry.matchId);
+});
+
+test.each([
+  ["Sam Lee", "Sam Lee"],
+  ["Sam Lee", "SAM  LEE"],
+])(
+  "scorekeepers defer indistinguishable opponents %s and %s to an organizer",
+  async (first, second) => {
+    const { owner, event, visit, start, registrationIds } = await setup([
+      first,
+      second,
+    ]);
+    const judge = await visit("judge", 10);
+    const keeper = await visit("scorekeeper", 11);
+    await start();
+    const edit = await judge.edit();
+    expect((await keeper.read())?.round?.tables[0]).toMatchObject({
+      pending: true,
+      edit: null,
+    });
+    await expect(
+      keeper.client.mutation(staff.recordScore, {
+        ...edit,
+        link: keeper.link,
+        ...score,
+      }),
+    ).rejects.toThrow("Ask an organizer");
+    await owner.mutation(rounds.recordMatchResult, {
+      matchId: edit.matchId,
+      playerOneRegistrationId: registrationIds[0],
+      playerTwoRegistrationId: registrationIds[1],
+      playerOneGameWins: 2,
+      playerTwoGameWins: 1,
+    });
+    expect((await keeper.read())?.round?.tables[0].pending).toBe(false);
+    expect(await owner.query(rounds.getCurrentRound, event)).toBeTruthy();
+  },
+);
+
+test("visitors see released numbers only, with no fixed requests or power to advance held tables", async () => {
+  const { owner, event, visit, registrationIds } = await setup();
+  const helpers = [
+    await visit("judge", 10),
+    await visit("scorekeeper", 11),
+    await visit("coverage", 12),
+  ];
+  const roundId = await owner.mutation(rounds.startTournament, event);
+  const prior = await owner.query(rounds.getPairingsBoard, event);
+  const request = {
+    registrationId: registrationIds[0],
+    table: 37,
+    expectedTable: null,
+  };
+  const { registrations } = api.tournaments;
+  expect(await owner.mutation(registrations.setFixedTable, request)).toBe(true);
+  for (const helper of helpers) {
+    expect(await helper.read()).toEqual({
+      name: "Friday Cup",
+      role: expect.any(String),
+      round: null,
+    });
+    await expect(
+      helper.client.query(registrations.listRegistrationPage, {
+        ...event,
+        paginationOpts,
+      }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.mutation(registrations.setFixedTable, {
+        ...request,
+        table: null,
+        expectedTable: 37,
+      }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.query(rounds.getPairingsBoard, event),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.mutation(rounds.advance, {
+        ...event,
+        expectedTarget: prior.advanceTarget,
+      }),
+    ).rejects.toThrow("Unauthorized");
+  }
+  await expect(
+    owner.mutation(rounds.advance, {
+      ...event,
+      expectedTarget: prior.advanceTarget,
+    }),
+  ).rejects.toThrow();
+  await owner.mutation(rounds.publishPairings, { roundId });
+  const released = await Promise.all(helpers.map((helper) => helper.read()));
+  for (const view of released) {
+    expect(view?.round?.tables[0].table).toBe(37);
+    expect(JSON.stringify(view)).not.toMatch(
+      /fixedTable|canSetFixedTable|registrationId|accessible/i,
+    );
+  }
+  expect(
+    await owner.mutation(registrations.setFixedTable, {
+      ...request,
+      table: 94,
+      expectedTable: 37,
+    }),
+  ).toBe(false);
+  expect(await Promise.all(helpers.map((helper) => helper.read()))).toEqual(
+    released,
+  );
 });

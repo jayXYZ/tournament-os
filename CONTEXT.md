@@ -140,8 +140,8 @@ pairings count up from the initial number of contested matches, skipping
 occupied tables unless a fixed request takes precedence.
 Released rounds keep their table
 numbers, including when reopened. Staff may erase a private request
-even after the event ends. Only staff see the request. Players,
-spectators and paper receive the ordinary match assignment.
+even after the event ends. Only organization members see the request. Visiting event staff,
+players, spectators and paper receive the ordinary match assignment.
 
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.

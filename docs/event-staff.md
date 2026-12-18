@@ -37,6 +37,11 @@ restricted. It conveys no right to publish private information.
 | Judge         | Grant the first time extension with a required reason | Editable match ID and form version. The judge enters a private reason and cannot read it back. |
 | Scorekeeper   | Enter the first played score under the phase's rules  | Editable match ID and form version                                                             |
 
+If either player name is missing or the two names match, ask an organizer
+to identify the players and record the score. The visiting scorekeeper has
+no entry form for that pairing. All visitors see the released table number
+only. Fixed table requests and changes for future rounds stay private.
+
 Only organization members can correct scores, change or remove extensions,
 restore time after removal, adjudicate, change table status, run rounds or
 manage entries. Visitors gain no access to held pairings, other rounds,

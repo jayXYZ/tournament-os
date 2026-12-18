@@ -47,6 +47,15 @@ function canGrant(match: Doc<"tournamentMatches">) {
   return !match.timeExtension && timeExtensionRevision(match) === 0;
 }
 
+// Visiting scorekeepers have only the player-facing labels. Never guess
+// seat order or disclose a roster tag to distinguish identical names.
+function distinctNames(players: Doc<"tournamentMatchPlayers">[]) {
+  const names = players.map((p) =>
+    p.playerName?.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(),
+  );
+  return Boolean(names[0] && names[1] && names[0] !== names[1]);
+}
+
 export async function board(ctx: QueryCtx, { link }: { link: string }) {
   const access = await staffAccess(ctx, link);
   if (!access) return null;
@@ -90,7 +99,8 @@ export async function board(ctx: QueryCtx, { link }: { link: string }) {
         minutes: (match.timeExtension?.extensionMs ?? 0) / 60_000,
         edit:
           pending &&
-          (role === "scorekeeper" || (role === "judge" && canGrant(match)))
+          ((role === "scorekeeper" && distinctNames(players)) ||
+            (role === "judge" && canGrant(match)))
             ? {
                 matchId: match._id,
                 expected: await version(
@@ -143,6 +153,10 @@ async function editable(
   )
     throw userError("This table is no longer awaiting a result.");
   const players = await matchPlayers(ctx, match._id);
+  if (role === "scorekeeper" && !distinctNames(players))
+    throw userError(
+      "Ask an organizer to identify the players and record this score.",
+    );
   if (
     (await version(args.link, tournament, round, match, players)) !==
     args.expected

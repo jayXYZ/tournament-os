@@ -43,7 +43,10 @@ test('an open assignment discards stale entries, hides private tables on revocat
             players: [{ name: 'Avery' }, { name: 'Sky' }],
             pending: true,
             minutes: 0,
-            edit: role === 'coverage' ? null : { matchId: 'match', expected },
+            edit:
+              role === 'coverage' || !expected
+                ? null
+                : { matchId: 'match', expected },
           },
         ],
       },
@@ -77,6 +80,12 @@ test('an open assignment discards stale entries, hides private tables on revocat
     await render()
     expect(container.querySelector('[name="first"]')).toBeTruthy()
     expect(container.querySelector('[name="reason"]')).toBeNull()
+    show('scorekeeper', '')
+    await render()
+    expect(container.textContent).toContain(
+      'Ask an organizer to record this score',
+    )
+    expect(container.querySelector('form')).toBeNull()
     state.viewer = 'signedOut'
     await render()
     expect(state.read).toHaveBeenLastCalledWith(expect.anything(), 'skip')

@@ -121,6 +121,12 @@ function Tables({
                 <strong>{p.wins}</strong>
               </div>
             ))}
+            {row.pending && role === 'scorekeeper' && !row.edit && (
+              <p className="text-muted-foreground">
+                These names do not identify the players clearly. Ask an
+                organizer to record this score.
+              </p>
+            )}
             {row.edit && (
               <Entry
                 key={row.edit.matchId + row.edit.expected}
