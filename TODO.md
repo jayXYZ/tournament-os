@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `63342315`. Local
-`pnpm check` passed all 2,408 tests at `63342315` on 2026-12-18. Keep
+The dev branch includes the following work through `5a0687e0`. Local
+`pnpm check` passed all 2,409 tests at `5a0687e0` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -152,10 +152,14 @@ until they pass on the intended build and equipment.
   player view without reloading. The table and opponent stayed hidden
   until release. The original timeout in #124 remains unexplained.
 - [Full-field Swiss recovery](docs/delivery-status.md#full-field-swiss-recovery-2026-12-18)
-  (#131). Local rewinds at 2,048 players stayed within the query limit
-  after a disqualification, a late entry and consecutive rounds with
-  concessions. Three registrations needed serial retries, so two runs
+  (#131). At 2,048 players, local rewinds after a disqualification or
+  late entry and consecutive rewinds after concessions stayed within the
+  query limit. Three registrations needed serial retries, so two runs
   exited with errors. Check manual byes and elimination separately.
+- [Web accessibility](docs/design/web-accessibility.md) (#132). At
+  `5a0687e0`, 68 automated scans and eight standings keyboard cases
+  passed. The scanner left 60 popup references and 64 tab contrast
+  checks unresolved. Repeat with assistive technology on pilot equipment.
 
 ## Next priorities
 
@@ -303,10 +307,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] F22 · Assign staff to one event before inviting visiting judges,
       scorekeepers or coverage staff (§5).
 - [ ] F18 · Import an entrant CSV with preview, duplicate detection and
-      row-level errors (§3). Test alongside F2 with an organizer’s files.
-- [ ] F2 · Export Swiss, phase and final standings for the first organizer
-      who needs a prize or reporting handoff (§8). The free pilot can
-      proceed without an export.
+      row-level errors (§3). Test alongside F2 with synthetic files.
+- [ ] F2 · Export released Swiss, phase and final standings for a
+      scorekeeper’s prize sheet (§8). The free pilot can proceed without
+      an export.
 - [ ] F23 · Collect required publisher IDs, eligibility information and
       sharing choices for qualifiers that need them. Map them in F18 (§3).
 - [ ] F24 · Let a judge open both submitted lists and grant time from a
@@ -1199,9 +1203,9 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
         and rewind invalidate previews. Publication alone keeps sheets valid.
 - [ ] Verify the system print dialog and physical output on Letter and A4.
       Isolated Chromium and WebKit rendering covered all four formats (#66).
-- [ ] [F2 · Standings CSV](docs/plans/features/F2-standings-csv.md) · Confirm
-      the recipient and required columns for the first Milestone 4 handoff.
-      Test F18 import through Swiss cut and final export. Compare complete
+- [ ] [F2 · Standings CSV](docs/plans/features/F2-standings-csv.md) · Use
+      the proposed prize-sheet header and column order for the scorekeeper.
+      Test synthetic F18 files through Swiss cut and final export. Compare complete
       released snapshots with printed rankings, reject stale selections after
       rewind and exclude private identifiers. Printing and recovery remain
       independent of CSV.
