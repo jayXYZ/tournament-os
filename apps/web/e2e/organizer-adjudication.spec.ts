@@ -143,7 +143,7 @@ test('disqualification: the player loses their open match and leaves the standin
   // -- Disqualify the first player at table 1 while their match is open -----
   await page.goto(`${managerUrl}/registrations`)
   await page.getByRole('button', { name: `Manage ${tableOne.first}` }).click()
-  // The Vite router devtools can cover the last menu item on short screens.
+  // The TanStack Router devtools can cover the last menu item on short screens.
   const disqualify = page.getByRole('menuitem', { name: 'Disqualify player' })
   await expect(disqualify).toBeEnabled()
   await disqualify.press('Enter')

@@ -22,9 +22,11 @@ and say what is unknown rather than treating it as a release check.
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
-used the merged web app at `c380ff41` with Vite on localhost (ports 3184
-and 3185), Playwright 1.62.1 and headless Chromium 151.0.7922.34 on macOS
-27.2.1. Separate Clerk development sessions connected over the Internet
+used the merged web app at `c380ff41`, Playwright 1.62.1 and headless
+Chromium 151.0.7922.34 on macOS 27.2.1. Temporary local overrides ran
+Vite on localhost port 3184 for adjudication and 3185 for the rehearsal
+to avoid reusing another checkout's server on port 3000.
+Separate Clerk development sessions connected over the Internet
 to Convex `dev:perceptive-guanaco-394`. The deployed backend SHA is unknown.
 All events were free synthetic test events. Tracing was off. No deployment,
 catalog refresh, real payment or external invitation was made.
@@ -60,12 +62,14 @@ tiebreak values. The browser printed to PDF after the app's round check.
 
 - **Admission and decks.** All four organizers recorded attendance. Start
   failed with 15 of 16 checked in. Admin included the last guest by override.
-  A 59-card deck was refused. Both 60-card decks and a Staff correction
-  adding one sideboard card were **unverified** with enforcement on.
+  The size check rejected a 59-card deck. Both 60-card decks and a correction
+  by Staff adding one sideboard card were **unverified** with enforcement on.
   Player View showed the correction. The deck check reported `unavailable`
   and `cardCatalog:latest` returned null during this run, despite the earlier
-  [scheduled refresh](#scheduled-scryfall-refresh-2026-12-17). The other
-  entries had 14 guest exceptions and one paper exception.
+  [scheduled refresh](#scheduled-scryfall-refresh-2026-12-17). The reason
+  the catalog was missing is unknown. Automatic Standard card legality
+  remains untested in this run. The other entries had 14 guest exceptions
+  and one paper exception.
 - **Hold and release.** The first round's eight table assignments matched
   in PDFs before and after admission. Player View returned pending. The
   late guest took a 0–2 missed round with no table. After publication Staff
@@ -94,8 +98,8 @@ tiebreak values. The browser printed to PDF after the app's round check.
   pending pairings. Owner, Admin and Staff generated held table order,
   name order and slips. All four quarterfinals matched the published
   pairings. The journal showed a quarterfinal DQ and automatic loss.
-  The opponent advanced.
-  Completion blocked both rewind and editing the final.
+  The opponent advanced. Completion blocked both rewind and editing
+  the final.
 
 A separate Python calculation used exact fractions, game scores, the
 missed loss, double loss, bye and missed-round exclusions for opponents,
@@ -105,6 +109,8 @@ rows** (16 per round after DQ exclusion) matched on rank, record, points
 and three percentages. The champion finished 5–2–1 with 16 points. The
 public page and Letter and A4 final PDFs matched all 16 final ranks,
 records and points. Each PDF also matched all 48 displayed percentages.
+The one-off browser commands, Python calculation, saved round data and
+PDFs were local verification aids and are outside the repository.
 
 ### Isolated access checks and remaining work
 
@@ -115,8 +121,11 @@ Staff access elsewhere. The player's match remained unchanged. Stale DQ
 submission failed. Simulated subscription loss cleared open private history
 and a pending penalty review. No hosted membership was revoked.
 
-Repeat on the release candidate with identified backend and mobile builds,
-a current card catalog and live access loss in isolation. Verify the
+The [pilot](../TODO.md#before-the-pilot) and
+[Milestone 2](../TODO.md#milestone-2--competitive-operations) checks
+remain open. Repeat on the release candidate with identified backend and
+mobile builds, a current card catalog and live access loss in isolation.
+Verify the
 [device checklist](pilot-device-checks.md), including iOS and Android
 adjudication, venue network, accessibility and physical printing. Assign
 someone to replace stale sheets. This run did not exercise a human rules
