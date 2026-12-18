@@ -74,6 +74,7 @@ import {
   registrationForUser,
   registrationNameStamp,
   registrationWaitlistEffect,
+  hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
 } from "./registrations";
@@ -1395,6 +1396,28 @@ export async function seatEnrolledEntry(
   return registrationId;
 }
 
+// Only cancelled standalone rows can offer this review. Never return the
+// contact address or distinguish an account from an email-enrolled guest.
+export async function canReenrollByEmail(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  queueBlocked: boolean,
+) {
+  if (
+    tournament.format !== "registration only" ||
+    tournament.lifecycle !== "registration" ||
+    registration.entryStatus !== "cancelled" ||
+    queueBlocked ||
+    !hasCapacityAvailable(tournament)
+  )
+    return false;
+  const participant = await ctx.db.get(registration.participantId);
+  return participant?.userId
+    ? !!(await ctx.db.get(participant.userId))?.email
+    : !!participant?.contactEmail;
+}
+
 // "Enroll player": an organizer seats a player by email alone (CONTEXT.md
 // "Enrollment"). The entry is confirmed and takes its seat at once, but it
 // has no name yet — it awaits player details (CONTEXT.md "Awaiting Player
@@ -1430,16 +1453,27 @@ export async function enrollPlayerByEmail(
     actor,
     answers,
     email: rawEmail,
+    expectedRevision,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     email: string;
+    expectedRevision?: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const email = requireEnrollmentEmail(rawEmail);
   await requireEnrollmentOpen(ctx, tournament);
   const target = await resolveEnrollmentEmail(ctx, tournament, email);
+  // An old first-enrollment form must never restore a later withdrawal.
+  // The reviewed row must also still belong to this address.
+  if (
+    tournament.format === "registration only" &&
+    target.existing?.admissionRevision !== expectedRevision
+  )
+    throw userError(
+      "Registration changed. To re-enroll, open the cancelled entry and review it again.",
+    );
   const participant =
     target.participant ??
     (await requireParticipant(

@@ -71,6 +71,7 @@ import {
   addGuest as addGuestEntry,
   admissionContext,
   approveEntry,
+  canReenrollByEmail,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
   dropReviewedRegistration,
@@ -138,6 +139,7 @@ const registrationRow = v.object({
   dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
+  canReenrollByEmail: v.optional(v.boolean()),
   filingVersion: v.optional(v.number()),
   approveEffect: v.union(
     v.literal("pending"),
@@ -172,8 +174,16 @@ async function registrationRows(
       ),
     ),
   );
-  // Names come straight off the registration's stamps — no per-row read at
-  // all. Organizer-only surface: an entry without a usable name is labelled
+  const reenrollment =
+    tournament.format === "registration only"
+      ? await Promise.all(
+          registrations.map((row) =>
+            canReenrollByEmail(ctx, tournament, row, busy),
+          ),
+        )
+      : null;
+  // Names come straight off the registration's stamps.
+  // Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
   return registrations.map((registration, index) => ({
@@ -211,6 +221,7 @@ async function registrationRows(
       ? { filingVersion: registration.factVersion ?? 0 }
       : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
+    ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
     canReinstate:
       registrationReinstateEffect(tournament.lifecycle, registration) ===
       "reinstate",
@@ -305,6 +316,7 @@ export const admitLatePlayer = mutation({
 // player details until the player signs in or the organizer names them.
 export const enrollPlayer = mutation({
   args: {
+    expectedRevision: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     email: v.string(),
@@ -317,6 +329,7 @@ export const enrollPlayer = mutation({
       args.tournamentId,
     );
     return await enrollPlayerByEmail(ctx, {
+      expectedRevision: args.expectedRevision,
       answers: args.answers,
       tournament,
       actor: user,

@@ -319,17 +319,17 @@ export function JoinEventView({
             is confirmed only after payment.
           </Text>
         ) : null}
-        {entering &&
-          (tournament.detailsMarkdown?.trim() ||
-            fields.eligibility !== "off") && (
-            <View style={styles.card}>
-              <Text style={styles.eyebrow}>Event details</Text>
-              <Text selectable style={styles.detailValue}>
-                {tournament.detailsMarkdown?.trim() ||
-                  "Ask the organizer for the eligibility rules before confirming."}
-              </Text>
-            </View>
-          )}
+        {(((registrationOnly || entering) &&
+          tournament.detailsMarkdown?.trim()) ||
+          (entering && fields.eligibility !== "off")) && (
+          <View style={styles.card}>
+            <Text style={styles.eyebrow}>Event details</Text>
+            <Text selectable style={styles.detailValue}>
+              {tournament.detailsMarkdown?.trim() ||
+                "Ask the organizer for the eligibility rules before confirming."}
+            </Text>
+          </View>
+        )}
         {entering && (
           <RegistrationInputs
             fields={fields}

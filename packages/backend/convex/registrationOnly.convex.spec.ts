@@ -208,6 +208,119 @@ test.each([false, true])(
   },
 );
 
+test("staff re-enrollment reviews each withdrawal before reusing the seat and filing fresh answers", async () => {
+  const { t, owner, player, event } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationFields: { expected: null, next: requiredFields },
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const email = playerIdentity(1).email;
+  const original = {
+    ...event,
+    email,
+    answers: { publisherId: "SYN-OLD", eligible: true },
+  };
+  const registrationId = await owner.mutation(
+    registrations.enrollPlayer,
+    original,
+  );
+  await player.mutation(registrations.registerSelf, {
+    ...event,
+    claimOnly: true,
+  });
+  const withdraw = async () => {
+    const current = await player.query(registrations.getMyRegistration, event);
+    await player.mutation(registrations.cancelMyRegistration, {
+      ...event,
+      expectedRevision: current!.admissionRevision,
+    });
+    const {
+      page: [row],
+    } = await owner.query(registrations.listRegistrationPage, {
+      ...event,
+      paginationOpts,
+    });
+    expect(row.registration.entryStatus).toBe("cancelled");
+    expect(row.canReenrollByEmail).toBe(true);
+    return row.registration.admissionRevision;
+  };
+  const first = await withdraw();
+  await expect(
+    owner.mutation(registrations.enrollPlayer, original),
+  ).rejects.toThrow("changed");
+  const answers = { publisherId: "SYN-NEW", eligible: true };
+  const reviewed = { ...original, answers, expectedRevision: first };
+  await expect(
+    owner.mutation(registrations.enrollPlayer, {
+      ...reviewed,
+      email: "someone-else@example.test",
+    }),
+  ).rejects.toThrow("changed");
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  expect(await owner.mutation(registrations.enrollPlayer, reviewed)).toBe(
+    registrationId,
+  );
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toMatchObject({
+    answers,
+    shared: false,
+  });
+  await withdraw();
+  await expect(
+    owner.mutation(registrations.enrollPlayer, reviewed),
+  ).rejects.toThrow("changed");
+  const imports = api.tournaments.entrantImport;
+  const input = {
+    ...event,
+    csv: `name,email,eligibility,publisher_id\n,${email},yes,SYN-CSV`,
+  };
+  const { token } = await owner.query(imports.preview, input);
+  expect(await owner.mutation(imports.confirm, { ...input, token })).toBe(1);
+  await withdraw();
+  await expect(
+    owner.mutation(imports.confirm, { ...input, token }),
+  ).rejects.toThrow("changed");
+  const guest = await owner.mutation(registrations.addGuest, {
+    ...event,
+    displayName: "Walk-up",
+    answers,
+  });
+  await organizerDrop(owner, guest);
+  const roster = () =>
+    owner.query(registrations.listRegistrationPage, {
+      ...event,
+      paginationOpts,
+    });
+  const nameOnly = (await roster()).page.find(
+    (row) => row.registration._id === guest,
+  );
+  expect(nameOnly).toBeDefined();
+  expect(nameOnly?.canReenrollByEmail).toBeUndefined();
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 0,
+  });
+  expect((await roster()).page.some((row) => row.canReenrollByEmail)).toBe(
+    false,
+  );
+  await expect(
+    owner.mutation(registrations.enrollPlayer, reviewed),
+  ).rejects.toThrow("not open");
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  await expectNoCompetitionOrPayments(t);
+});
+
 test("an unseen guest rejection still bars self-registration", async () => {
   const { t, owner, player, event } = await setup();
   await owner.mutation(lifecycle.publishTournament, event);

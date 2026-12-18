@@ -256,7 +256,12 @@ export async function reviewImport(
     // even when check-in is off, invalidating the previous confirmation.
     admissions.map(({ existing }) =>
       existing
-        ? [existing._id, existing.attendanceRevision ?? 0, existing.updatedAt]
+        ? [
+            existing._id,
+            existing.attendanceRevision ?? 0,
+            existing.updatedAt,
+            existing.admissionRevision,
+          ]
         : null,
     ),
   ]);
@@ -281,11 +286,17 @@ export async function confirmImport(
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
   const tournament = { ...access.tournament };
   const actor = access.user;
-  for (const { name, email, emailKey, late, answers } of admissions) {
+  for (const { name, email, emailKey, late, answers, existing } of admissions) {
     const registrationId = late
       ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
       : email
-        ? await enrollPlayerByEmail(ctx, { tournament, actor, email, answers })
+        ? await enrollPlayerByEmail(ctx, {
+            tournament,
+            actor,
+            email,
+            answers,
+            expectedRevision: existing?.admissionRevision,
+          })
         : await addGuest(ctx, {
             tournament,
             actor,

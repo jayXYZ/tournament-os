@@ -115,6 +115,7 @@ type RegistrationRow = {
   dropWouldConcede: boolean
   dropToken: string | null
   canReinstate: boolean
+  canReenrollByEmail?: boolean
   filingVersion?: number
   // The entry-review actions available on this row (null when unavailable),
   // from the same projections the verbs enforce, so the menu offers exactly
@@ -994,6 +995,13 @@ function ManagePlayerMenu({
     reviewed.paymentStatus !== row.paymentStatus ||
     reviewed.playerName !== row.playerName
   const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
+  const [reenrolling, setReenrolling] = useState<RegistrationRow>()
+  const canReenroll =
+    registrationOnly &&
+    row.canReenrollByEmail &&
+    !!row.registration.admissionRevision
+  if (reenrolling && (!canReenroll || admissionChanged(reenrolling)))
+    setReenrolling(undefined)
   if (
     reviewedReject &&
     (admissionChanged(reviewedReject) ||
@@ -1176,6 +1184,15 @@ function ManagePlayerMenu({
                 Move to waitlist
               </DropdownMenuItem>
             ) : null}
+            {canReenroll && (
+              <DropdownMenuItem
+                disabled={disabled || busy}
+                onSelect={() => setReenrolling(row)}
+              >
+                <UserCheck />
+                Re-enroll by email
+              </DropdownMenuItem>
+            )}
             {!registrationOnly && row.canReinstate ? (
               <DropdownMenuItem
                 disabled={disabled || busy}
@@ -1222,6 +1239,17 @@ function ManagePlayerMenu({
           name={name}
           registrationId={row.registration._id}
           close={() => setShowDetails(false)}
+        />
+      )}
+      {reenrolling?.registration.admissionRevision && (
+        <EnrollPlayerDialog
+          review={{
+            name,
+            fields,
+            tournamentId: reenrolling.registration.tournamentId,
+            revision: reenrolling.registration.admissionRevision,
+            close: () => setReenrolling(undefined),
+          }}
         />
       )}
       {reversing && (

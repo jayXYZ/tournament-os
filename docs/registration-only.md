@@ -20,8 +20,11 @@ member of the active organization can run it on the web.
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
    remains in Activity and the entry leaves the download. A participant
-   can apply again while registration is open. Staff can enroll them again
-   with fresh details. Reinstatement applies only to competitive events.
+   can apply again while registration is open. To enroll them again by
+   email, open their cancelled row, select **Re-enroll by email**, confirm
+   the address and collect fresh details. A previous enrollment form
+   cannot undo a later withdrawal. Name-only guests have no email to
+   confirm. Reinstatement applies only to competitive events.
    If a promotion, withdrawal or re-entry changes the decision, review
    the current entry before retrying.
 5. In **Overview**, select **Close registration**, review the confirmed count

@@ -1323,6 +1323,7 @@ test("registration-only links stay on the roster after sign-up and close, includ
       ...access.event.tournament,
       decklistRequired: false,
       name: "Roster",
+      detailsMarkdown: "Check in at the library entrance.",
       playerCapacity: 8,
       format: "registration only",
     },
@@ -1353,6 +1354,9 @@ test("registration-only links stay on the roster after sign-up and close, includ
   });
   render();
   expect(document.body.textContent).toContain("Event is full");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   mocks.access.mockReturnValue({
     state: "notRegistered",
     event,
@@ -1414,6 +1418,9 @@ test("registration-only links stay on the roster after sign-up and close, includ
   mocks.access.mockReturnValue(seat);
   render();
   expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).toContain("Cancel registration");
   mocks.access.mockReturnValue({
     ...seat,
@@ -1424,6 +1431,9 @@ test("registration-only links stay on the roster after sign-up and close, includ
   });
   render();
   expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toMatch(
     /Cancel registration|Match|Standings|Decklist/i,
   );
