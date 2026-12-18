@@ -1339,10 +1339,17 @@ other test and documentation changes.
   to require a fresh subscription on reopen and keeping the pairing names
   through profile changes. All 39 focused backend and 24 focused web tests
   passed, including a profile rename and simulated revocation across reconnect.
+- After syncing through `b82654af` (#99 and #100), tested `1faf2059451b`
+  with four players. A fixed seat moved the second match to table 1 before
+  publication. At both Chromium sizes, table 1 showed the moved players'
+  boards. Only those two players received seven minutes. The correction,
+  removal, privacy and focus checks passed again. The combined focused
+  suites passed 52 backend and 29 web tests. Playwright listed both free
+  approval scenarios. They were not executed.
 - The fixture used local test identities and live subscriptions. It skipped
   Clerk sign-in, full route navigation, physical cards and devices. No
-  shared deployment, external delivery, native judge workspace or fixed
-  seating integration was tested. No schema change or database reset.
+  shared deployment, external delivery or native judge workspace was
+  tested. F24 requires no schema change or database reset.
 
 ## F9 adjudication, local integration checks (2026-12-13)
 
