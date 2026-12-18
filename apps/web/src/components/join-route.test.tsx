@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { TournamentPublicPage } from './tournament-public-page'
 import type { Root } from 'react-dom/client'
 import type * as Core from '@paper-pairings/core'
 import type * as Router from '@tanstack/react-router'
@@ -19,7 +20,19 @@ type State = {
 
 const state = vi.hoisted(() => {
   const answers: State = { resolution: { state: 'loading' }, viewer: 'ready' }
-  return { answers, refreshAuth: vi.fn(), navigate: vi.fn() }
+  const history: Router.HistoryState = {}
+  const search: { invite?: string } = {}
+  return {
+    answers,
+    refreshAuth: vi.fn(),
+    navigate: vi.fn(),
+    mobile: true,
+    history,
+    search,
+    page: vi.fn(
+      (_props: React.ComponentProps<typeof TournamentPublicPage>) => null,
+    ),
+  }
 })
 
 vi.mock('@paper-pairings/core', async (importOriginal) => ({
@@ -46,12 +59,24 @@ vi.mock('@/components/shared/site-shell', () => ({
   ),
 }))
 
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }))
+vi.mock('./tournament-public-page', () => ({
+  TournamentPublicPage: state.page,
+}))
+
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof Router>()),
   createFileRoute: () => (options: { component: () => React.ReactNode }) => ({
     options,
-    useParams: () => ({ code: '7K3M9Q' }),
+    useParams: () => ({ code: '7K3M9Q', tournamentId: '7K3M9Q' }),
+    useSearch: () => state.search,
+    useNavigate: () => state.navigate,
   }),
+  useLocation: ({
+    select,
+  }: {
+    select: (location: { state: Router.HistoryState }) => unknown
+  }) => select({ state: state.history }),
   Link: ({ to, children }: { to: string; children?: React.ReactNode }) => (
     <a href={to}>{children}</a>
   ),
@@ -153,5 +178,53 @@ describe('/join/$code', () => {
     render({ state: 'notFound' })
     expect(text()).toContain('Code not found')
     expect(text()).not.toContain('Sign in')
+  })
+})
+
+const { Route: eventRoute } =
+  await import('@/routes/tournaments.$tournamentId.index')
+const EventRoute = (
+  eventRoute as unknown as { options: { component: () => null } }
+).options.component
+
+describe('event route after a join', () => {
+  const invite = 'ABCDEFGHJK'
+  const publicCode = '7K3M9Q'
+
+  test.each([
+    [false, publicCode, undefined, undefined],
+    [true, undefined, invite, undefined],
+    [true, publicCode, invite, undefined],
+    [true, invite, undefined, undefined],
+    [true, publicCode, undefined, publicCode],
+    [true, invite, invite, invite],
+  ] as const)(
+    'mobile %s, history %s and invite %s pass %s to the page',
+    (mobile, joinCode, searchInvite, expected) => {
+      state.mobile = mobile
+      state.history = { joinCode }
+      state.search = { invite: searchInvite }
+      act(() => root.render(<EventRoute />))
+      const [page] = state.page.mock.calls[0]
+      expect(page.joinCode).toBe(expected)
+      expect(page.inviteCode).toBe(searchInvite)
+    },
+  )
+
+  test('selecting and closing a decklist keep the invite and join history', () => {
+    state.mobile = true
+    state.history = { joinCode: invite }
+    state.search = { invite }
+    act(() => root.render(<EventRoute />))
+    const [page] = state.page.mock.calls[0]
+    for (const code of ['123456', undefined]) {
+      page.decklist!.select(code)
+      expect(state.navigate).toHaveBeenLastCalledWith({
+        search: { invite, decklist: code },
+        state: true,
+        replace: true,
+        resetScroll: false,
+      })
+    }
   })
 })
