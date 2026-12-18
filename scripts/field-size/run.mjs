@@ -176,8 +176,8 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
   }
 }
 
-const probes = ["--dq", "--late", "--automatic"].filter((flag) =>
-  process.argv.includes(flag),
+const probes = ["--dq", "--late", "--automatic", "--automatic-third"].filter(
+  (flag) => process.argv.includes(flag),
 );
 assert(
   probes.length <= 1 &&
@@ -285,6 +285,10 @@ async function rehearse(
   // In review mode the public and player feeds must agree with the last
   // approved preview, even if staff have since changed the live standings.
   const approvals = new Map();
+  // These fixtures use unique account names. A rename updates the name
+  // on every approval without changing any approved standings values.
+  const renames = new Map();
+  const currentName = (name) => renames.get(name) ?? name;
   async function assertVisibleStandings(number) {
     const posted = (
       await spectator.query(publicResults.getPublicStandings, page)
@@ -301,16 +305,22 @@ async function rehearse(
     const approved = approvals.get(number);
     assert.equal(posted.roundNumber, number);
     assert.equal(posted.final, approved.final);
-    assert.deepEqual(posted.rows, approved.rows);
+    const expected = approved.rows.map((row) => ({
+      ...row,
+      name: currentName(row.name),
+    }));
+    assert.deepEqual(posted.rows, expected);
     assert.equal(mine.roundNumber, number);
     // A disqualified viewer no longer holds a place after a new approval.
     assert.deepEqual(
       mine.rows.filter((r) => r.isMe).map((r) => r.name),
-      approved.rows.filter((r) => r.name === "Player0001").map((r) => r.name),
+      expected
+        .filter((r) => r.name === currentName("Player0001"))
+        .map((r) => r.name),
     );
     assert.deepEqual(
       mine.rows.map(({ isMe, ...row }) => row),
-      approved.rows,
+      expected,
     );
   }
   async function approve(
@@ -356,9 +366,15 @@ async function rehearse(
   if (probe)
     return recovery({
       probe,
-      reviewStandings: review ? { approve, assertVisibleStandings } : null,
+      reviewStandings: review
+        ? {
+            approve,
+            assertVisibleStandings,
+            rename: (from, to) => renames.set(from, to),
+          }
+        : null,
       pendingData,
-      extra: client("Extra"),
+      client,
       roster,
       ids,
       entrants,
