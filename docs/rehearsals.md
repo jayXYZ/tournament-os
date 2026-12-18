@@ -435,8 +435,8 @@ with earlier [facts](outbox.md) lack the new version counter.
 
 ### Swiss recovery under roster changes
 
-Use one recovery flag per run. These probes stop before the cut and skip
-browser checks. Run sizes and probes sequentially on the same loopback
+Use one recovery flag per run. Only the bracket probe continues into
+elimination. Run sizes and probes sequentially on the same loopback
 setup as above. Keep the eight-client waves and the four-second pauses
 for the large field.
 
@@ -478,10 +478,12 @@ done
   that first release even while two invalid snapshots remain. Cleanup
   must leave the earlier approval intact. When a probe recompletes a round,
   the old approval token must fail before a fresh release.
-- Swiss rewinds above 512 confirmed players remove the round and
-  matches immediately. Each scheduled mutation deletes up to 512 old
-  seats, 512 automatic revisions and 512 retired standings rows. The
-  latter apply to removed rounds with a retained snapshot (above
+- Above 512 confirmed players, both formats remove the round and
+  two-player matches immediately. A draw with more than 1,024 matches
+  also retires all its byes by removing their round. Each scheduled
+  mutation deletes up to 512 seats, 512 automatic revisions, 512 bye
+  matches and 512 retired standings rows by immutable ID. The standings
+  rows belong to removed rounds with a retained snapshot (above
   1,024 players). `--delay-cleanup` changes
   only the disposable schedule from zero to 30 seconds. It checks that
   retired rows still exist after regeneration or the
@@ -493,6 +495,41 @@ done
 
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
+
+### Bracket concessions and manual Swiss byes
+
+Use the same loopback setup. These checks focus on transaction limits.
+Register serially to reduce contention, then score and drop in waves of
+eight. The controls run at 17. Omit `--review-standings` to check automatic
+standings publication.
+
+```sh
+for probe in --bracket-drops --manual-byes; do
+  pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics --review-standings
+  pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --review-standings --serial-registration --paced --delay-cleanup
+done
+```
+
+- `--bracket-drops` sends the full field into elimination after two Swiss
+  rounds without a cut. One self-drop per contested table finishes the
+  opener. All results are automatic, so both the held second bracket
+  round and the reopened opener can be rewound. In review mode, approve
+  rounds one and three and hold round two. Both rewinds must show the
+  first approval. Check that drops survive, a rename reaches that approval,
+  the old round-two preview fails after recompletion and the new bracket
+  seats only continuing players. Add `--serial-drops` to the full-field
+  command for a separate control with one self-drop at a time. Record
+  any concurrent failures separately.
+- `--manual-byes` follows `--late` with one change. Before admitting the
+  guest, break each two-player table in held round three and assign
+  both players byes. Run those edits serially because they update the same
+  pairing revision. The automatic bye selection rule does not constrain
+  manual awards to unpaired, eligible players. The guest misses the round
+  and cannot receive a bye. Verify that the old match ID is unusable,
+  the guest enters the redraw and only fresh approval changes the
+  previously approved standings.
+- For both probes, check the new draw before cleanup, then confirm the
+  retired rows drain to zero without changing the replacement.
 
 ### Standings names and match-player reads
 

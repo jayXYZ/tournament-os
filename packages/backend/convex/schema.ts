@@ -1398,6 +1398,8 @@ export default defineSchema({
       "roundNumber",
     ]),
 
+  // A rewound bye can outlive its round until scheduled cleanup. Read by
+  // ID through requireMatch (see liveMatch) or verify the round is live.
   tournamentMatches: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
@@ -1456,8 +1458,8 @@ export default defineSchema({
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
   // _creationTime is the entry timestamp). Tournament deletion drains revisions first.
-  // Large Swiss rewinds retire matches immediately and schedule removal
-  // of their automatic revisions and seats by immutable ID.
+  // Large rewinds retire the round immediately and schedule removal
+  // of automatic revisions, seats and excess bye matches by immutable ID.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),
