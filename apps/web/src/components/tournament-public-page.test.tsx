@@ -923,6 +923,21 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [directDueBadge, 'button: Complete payment — $16.52', withdraw],
   ],
   [
+    'an unfinished direct checkout with a repeat cancellation warning',
+    {
+      registration: pending(),
+      paid: true,
+      order: order('awaiting_payment', 'registration'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      directDueBadge,
+      'button: Complete payment — $16.52',
+      withdraw,
+      repeatCancellationNote,
+    ],
+  ],
+  [
     'an approved application owing payment after registration closed',
     {
       registration: pending(),

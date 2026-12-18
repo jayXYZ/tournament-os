@@ -6,6 +6,7 @@ import { ConventionPublicPage } from './convention-public-page'
 import type { ReactNode } from 'react'
 
 const queries = vi.hoisted(() => ({
+  convention: vi.fn(),
   badge: vi.fn(),
   order: vi.fn(),
   flag: vi.fn(),
@@ -33,18 +34,7 @@ vi.mock('convex/react', () => ({
   useAction: vi.fn(),
   useMutation: vi.fn(),
   usePaginatedQuery: () => ({ results: [], status: 'Exhausted' }),
-  useQuery: () => ({
-    convention: {
-      _id: 'convention',
-      name: 'Summer Con',
-      lifecycle: 'registration',
-      startDate: 1900000000000,
-      endDate: 1900100000000,
-      timeZone: 'UTC',
-      playerCapacity: 100,
-    },
-    registeredCount: 0,
-  }),
+  useQuery: queries.convention,
 }))
 
 const warning =
@@ -53,13 +43,32 @@ const warning =
 function render(
   status: string,
   repeatDropFeesKept: boolean | undefined,
-  priceCents = 2000,
+  {
+    priceCents = 2000,
+    onSale = true,
+    soldOut = false,
+    pending = status === 'awaiting_payment',
+    closed = false,
+  } = {},
 ) {
+  queries.convention.mockReturnValue({
+    convention: {
+      _id: 'convention',
+      name: 'Summer Con',
+      lifecycle: closed ? 'completed' : 'registration',
+      startDate: 1900000000000,
+      endDate: 1900100000000,
+      timeZone: 'UTC',
+      playerCapacity: 100,
+    },
+    registeredCount: 0,
+  })
   queries.tickets.mockReturnValue([
     {
       ticketTypeId: 'weekend',
       name: 'Weekend',
-      onSale: true,
+      onSale,
+      soldOut,
       priceCents,
       totalWithFeesCents: priceCents ? 2194 : null,
       saleEndDate: 1900000000000,
@@ -67,7 +76,7 @@ function render(
   ])
   queries.badge.mockReturnValue({
     ticketTypeId: 'weekend',
-    entryStatus: status === 'awaiting_payment' ? 'pending' : 'cancelled',
+    entryStatus: pending ? 'pending' : 'cancelled',
   })
   queries.order.mockReturnValue({
     status,
@@ -104,8 +113,25 @@ test.each([false, undefined])(
   },
 )
 
-test('a free badge needs no repeat payment warning', () => {
-  const text = render('refunded', true, 0)
-  expect(text).toContain('Register')
+test.each([
+  ['Register', { priceCents: 0 }],
+  ['Sold out', { soldOut: true }],
+  ['Sale ended', { onSale: false }],
+] as const)('no paid badge available (%s)', (label, ticket) => {
+  const text = render('refunded', true, ticket)
+  expect(text).toContain(label)
   expect(text).not.toMatch(/cancel again|received a refund/)
 })
+
+test.each([
+  ['expired', false, 'Withdraw'],
+  ['awaiting_payment', true, 'Badge registration is closed'],
+] as const)(
+  'no warning when a pending badge cannot be paid (%s, closed %s)',
+  (status, closed, label) => {
+    const text = render(status, true, { pending: true, closed })
+    expect(text).toContain(label)
+    expect(text).not.toContain('Complete payment')
+    expect(text).not.toMatch(/cancel again|received a refund/)
+  },
+)
