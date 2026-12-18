@@ -1048,6 +1048,29 @@ Recovery rechecked the list without replacing the verdict at acceptance.
 The pilot catalog was left intact. Verification of the actual Thursday
 cron remains separate.
 
+## F28 private decklist reuse, 2026-12-17
+
+On `feat/pilot-deck-reuse` at `4428ec6b`, `pnpm check` passed all 2,164
+tests. The targeted suites passed separately with 22 backend, 17 web and
+38 native tests. The functions loaded on an isolated anonymous Convex
+backend (`precompiled-2026-12-17-eff3605`) with a dummy issuer.
+
+- In-memory Convex tests denied cross-account reads and saves. A private,
+  completed Modern event supplied the current corrected list without the
+  original paste or staff reason. Standard enforcement refused the copy,
+  manual review accepted it and a subsequent edit passed enforcement.
+  The cutoff blocked another save. The source stayed unchanged.
+- DOM-backed editor tests covered explicit copying and submission, protection
+  of unsaved work, refusal, edits and account changes. No authenticated
+  browser, device, shared deployment or external delivery was exercised.
+
+F25 was separate. A merge check against `5cbc4ced` found one conflict in
+`beginDeckEntry`. Keep the `DeckSnapshot` parameter and F25's `deckRows`
+conversion. After integration, copy a list with a declared Companion on
+both clients. Check that the declaration survives without adding a second
+sideboard copy, that removing the card clears the declaration and that
+submission uses the destination's legality and staff review rules.
+
 ## Android and web, 2026-12-13
 
 The [Pixel 8 emulator](#android-emulator) ran the debug client with Metro on
