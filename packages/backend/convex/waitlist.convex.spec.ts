@@ -1118,10 +1118,14 @@ test("a new checkout can claim a cancelled Guest on sign-in but a stale retry ca
     _id: registrationId,
     entryStatus: "pending",
   });
+  const accepted = await t.run((ctx) => ctx.db.get(link._id));
+  expect(accepted?.acceptedAt).toBeTypeOf("number");
   await cancel(1);
   await expect(
     player(1).mutation(checkout.beginEntryCheckout, args),
   ).rejects.toThrow("changed");
   expect((await entry(1))?.entryStatus).toBe("cancelled");
   expect((await order(1))?.status).toBe("canceled");
+  expect(await t.run((ctx) => ctx.db.get(link._id))).toEqual(accepted);
+  expect(await player(1).query(privacy.mine, { registrationId })).toBeNull();
 });
