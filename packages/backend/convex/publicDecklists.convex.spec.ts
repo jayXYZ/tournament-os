@@ -26,6 +26,7 @@ const boards = (name: string, quantity = 60) => ({
 async function field(
   settings: {
     decklistPublication?: "start" | "private";
+    reviewStandings?: boolean;
     decklistAudience?: "registered" | "event";
     format?: "sealed" | "modern";
     enforceDecklistLegality?: boolean;
@@ -438,6 +439,33 @@ test.each(["event", "registered"] as const)(
     ).toEqual(expected);
   },
 );
+
+test("a standings hold neither delays the directory nor extends match access", async () => {
+  const { staff, viewer, event, args, t, release, link, match } = await pair({
+    decklistPublication: "start",
+    reviewStandings: true,
+  });
+  const lists = await t.query(directory, event);
+  expect(lists).toHaveLength(1);
+  expect(await link()).toBeUndefined();
+  const seat = (await release())!;
+  expect(await viewer.query(readOpponent, seat)).not.toBeNull();
+  await playOutCurrentRound(t, args.tournamentId);
+  const standings = () =>
+    viewer.query(api.tournaments.player.getLatestStandings, args);
+  expect(await standings()).toBeNull();
+  expect(await viewer.query(readOpponent, seat)).toBeNull();
+  expect(await t.query(directory, event)).toEqual(lists);
+  const roundId = match.tournamentRoundId;
+  const approval = await staff.query(rounds.previewStandings, { roundId });
+  await staff.mutation(rounds.releaseStandings, {
+    roundId,
+    expectedToken: approval!.token,
+  });
+  expect((await standings())?.roundNumber).toBe(1);
+  expect(await viewer.query(readOpponent, seat)).toBeNull();
+  expect(await t.query(directory, event)).toEqual(lists);
+});
 
 test("eligible corrections update the match reader, stale forms fail and loss of eligibility retires the link", async () => {
   const { staff, args, registrationIds, viewer, release, link, player } =

@@ -3,6 +3,7 @@ import { adjudicate, auditEvents } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -288,11 +289,10 @@ test("the approved field survives a DQ and re-ranking until a fresh review", asy
   expect(await f.mine()).toEqual(before);
   const replacement = (await f.preview(f.first))!;
   expect(replacement.rows.map((row) => row.rank)).toEqual([1, 2, 3]);
-  await f.staff.mutation(registrations.dropRegistration, {
-    registrationId: f.registrationIds.find(
-      (id) => id !== winner.standing.playerId,
-    )!,
-  });
+  await organizerDrop(
+    f.staff,
+    f.registrationIds.find((id) => id !== winner.standing.playerId)!,
+  );
   await expect(f.release(f.first, replacement.token)).rejects.toThrow(
     /changed/,
   );
@@ -326,9 +326,7 @@ test("rewind keeps names current on the prior release and the next approval", as
   const me = snapshot!.rows.find((row) => row.isMe)!;
   expect(me.name).toBe("changed@example.test");
   expect((await f.standings())!.rows[me.rank - 1].name).toBeNull();
-  await f.staff.mutation(registrations.dropRegistration, {
-    registrationId: f.registrationIds[1],
-  });
+  await organizerDrop(f.staff, f.registrationIds[1]);
   const review = await f.preview(f.first);
   expect(review?.rows[me.rank - 1].name).toBe(me.name);
 });
@@ -360,4 +358,61 @@ test("a preview from before a later completion cannot be replayed after rewind",
   expect((await f.preview(f.first))?.rows).toEqual(original.rows);
   await expect(f.release(f.first, original.token)).rejects.toThrow(/changed/);
   expect(await f.mine()).toBeNull();
+});
+
+test("a reinstated player outside a no-cut bracket stays dropped until staff release the elimination", async () => {
+  const t = createConvexTest(true);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Reviewed playoff",
+    playerCount: 6,
+    autoPublishPairings: false,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: null,
+      },
+      {
+        phaseOrder: 2,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const staff = t.withIdentity(organizerIdentity);
+  const entrant = t.withIdentity(playerIdentity(1));
+  const event = { tournamentId };
+  const mine = async () =>
+    (await entrant.query(player.getLatestStandings, event))?.rows.find(
+      (row) => row.isMe,
+    );
+  await staff.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
+  await staff.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, tournamentId);
+  const registrationId = registrationIds[0];
+  await organizerDrop(staff, registrationId);
+  const roundId = await staff.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, tournamentId);
+  const release = async () => {
+    const preview = await staff.query(rounds.previewStandings, { roundId });
+    await staff.mutation(rounds.releaseStandings, {
+      roundId,
+      expectedToken: preview!.token,
+    });
+  };
+  await release();
+  expect((await mine())?.registrationStatus).toBe("dropped");
+  await staff.mutation(registrations.reinstateRegistration, { registrationId });
+  expect((await mine())?.registrationStatus).toBe("dropped");
+  await release();
+  expect(await mine()).toMatchObject({
+    rank: 6,
+    registrationStatus: "eliminated",
+    playoffStatus: "eliminated",
+    eliminatedInRoundNumber: null,
+  });
 });

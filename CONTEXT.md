@@ -361,7 +361,8 @@ round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
 calendar days, so a change in UTC offset does not shift the wall clock.
 
-A copy begins in setup with a new Public Code. Invite Links, Personal
+A copy begins in setup with a new Public Code. It keeps the standings
+review setting and starts with no approvals or standings. Invite Links, Personal
 Invitations, event-specific access, registrations, table requests, lists,
 payments, results and clocks stay with the original. Organization roles
 still apply. Copies do not create a recurring series.
@@ -525,12 +526,15 @@ ranks, records, tiebreakers and statuses, or none before the first release.
 An approved table keeps those values even when later pairings reveal a cut,
 a late entry changes ranks or a player drops or is disqualified. Staff can
 release a revised table for the same round. Names still follow the account.
-Staff use live standings for pairing, adjudication and printing.
+Organization members use live standings for pairing, adjudication and
+printing. A visiting event assignment grants no permission to preview,
+print or release standings.
 
 Closing the event in review mode leaves final standings pending until
 staff release them, including any champion. An earlier release stays
 labelled by round. Cancellation freezes publication. Neither releasing
-standings nor holding them changes pairing or match history access.
+standings nor holding them changes access to pairings, match history,
+the decklist directory or an opponent's list on Match.
 
 Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
