@@ -154,3 +154,32 @@ after closure. Backend tests separately checked authorization and CSV contents.
 This preparation did not run a full signed-in browser flow, device checks,
 deployment, external delivery or real payments. Full verification and review
 remain pending the import, F20b, F26 and claim integrations.
+
+## CSV import and table controls, 2026-12-18
+
+Tested the code in `9f9ab558db97f34697737357f9a2bcfaaff88987` after merging
+pilot readiness through `768d0194` (#116). The subsequent merge of `67c47fb3`
+changed only the upstream project checklist. Local tests used synthetic
+Convex fixtures, mocked clients and `VITEST_MAX_WORKERS=2`. All 478 targeted
+tests passed.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly entrantImport fixedTables manualPairing cloneTournament deckChecks eventStaff drops publicDecklists publication registrationsPaymentFilter guestEnrollment attendance paymentsPayouts returnContracts`
+  passed 223 tests. A standalone import admitted named and email-only rows
+  and skipped a duplicate. Tests rejected unauthorized requests, a changed
+  file, overflow, starting tables and stale confirmations after closure or
+  cancellation. The exact download before and after closure contained only
+  row numbers and escaped names, including a withheld name and a formula
+  prefix. No rounds, standings, decklists, orders or payouts appeared.
+- `pnpm --filter @paper-pairings/web test entrant-import-dialog registration-controls copy-tournament-dialog organizer-drop enrollment-dialogs tournament-public-page player-controller.test join-route event-staff-board attendance fixed-table-dialog table-tools tournament-progress-bar`
+  passed 214 tests. The roster test confirmed an import and discarded a
+  second open review on closure. Settings, entry menus and copy previews
+  excluded table controls for standalone events. Competitive cases covered
+  late losses, starting tables, held table edits and copied table ranges.
+- `pnpm --filter @paper-pairings/native test player.test` passed 41 DOM tests.
+  Backend, web and native TypeScript checks passed. Prettier and targeted
+  web and backend ESLint checks passed for the integration edits.
+
+This pass used no shared deployment, external delivery or real payments.
+It did not exercise the new import in a live browser or on a device. The
+earlier browser fixture covered different controls. Full verification,
+council review, claim and standings changes and F23 remain pending.
