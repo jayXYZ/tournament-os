@@ -219,7 +219,11 @@ async function field() {
           "Tournament started. Waiting for pairings.",
         );
         expect(item.table).toBeNull();
-        expect(target).toMatchObject({ kind: "tournament" });
+        expect(target).toMatchObject({
+          kind: "tournament",
+          code: page.publicCode,
+        });
+        expect(target).not.toHaveProperty("matchId");
       } else {
         const view = await viewer.query(player.getMyCurrentMatch, event);
         expect(view).toMatchObject({
@@ -246,6 +250,15 @@ async function field() {
       })),
     });
     return ready;
+  }
+  async function expectOnlyInvitation() {
+    expect(
+      await t.run(async (ctx) =>
+        (await ctx.db.query("deliveries").take(30)).filter(
+          (d) => d.channel === "email",
+        ),
+      ),
+    ).toMatchObject([{ _id: mail.id, state: "accepted", handoffs: 1 }]);
   }
   const lists = () => t.query(publicResults.listPublicDecklists, page);
   const standings = async () =>
@@ -287,7 +300,7 @@ async function field() {
     audience,
     first,
     preferred,
-    mail,
+    expectOnlyInvitation,
   };
 }
 
@@ -306,6 +319,7 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
     first,
     preferred,
     page,
+    expectOnlyInvitation,
   } = await field();
   const ready = await prepare();
   expect(ready).toHaveLength(2);
@@ -346,6 +360,8 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
     state: "suppressed",
     suppression: "access",
   });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await expectOnlyInvitation();
   expect((await attempts()).filter((row) => row.handoffAt)).toHaveLength(3);
   expect(await lists()).toBeNull();
   await audience(first);
@@ -375,7 +391,7 @@ test("held publication through a corrected finish isolates retries, links and li
     standings,
     audience,
     first,
-    mail,
+    expectOnlyInvitation,
   } = await field();
   const read = (p = a) => p.query(player.getMyCurrentMatch, event);
   const history = () => a.query(player.getMyMatchHistory, event);
@@ -656,6 +672,12 @@ test("held publication through a corrected finish isolates retries, links and li
   const pushes = await deliveries();
   const log = await attempts();
   expect(log).toHaveLength(13);
+  const pushIds = new Set(pushes.map((d) => d._id));
+  expect(
+    log.filter(
+      (row) => pushIds.has(row.deliveryId) && row.handoffAt !== undefined,
+    ),
+  ).toHaveLength(11);
   expect(
     log.filter((row) => row.deliveryId === retry._id).map((row) => row.outcome),
   ).toEqual(["temporary", "suppressed"]);
@@ -679,11 +701,5 @@ test("held publication through a corrected finish isolates retries, links and li
   }
   expect(pushes).toHaveLength(10);
   expect(pushes.filter((d) => d.state === "accepted")).toHaveLength(9);
-  expect(
-    await t.run(async (ctx) =>
-      (await ctx.db.query("deliveries").take(30)).filter(
-        (d) => d.channel === "email",
-      ),
-    ),
-  ).toMatchObject([{ _id: mail.id, state: "accepted", handoffs: 1 }]);
+  await expectOnlyInvitation();
 });
