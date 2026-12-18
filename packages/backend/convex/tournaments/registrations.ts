@@ -451,6 +451,7 @@ export const listRegistrationPage = query({
       args.filter,
       args.paginationOpts,
       args.payment,
+      tournament.automaticWaitlist,
     );
     return {
       ...page,

@@ -23,6 +23,8 @@ export type RegistrationAction =
   // in for every lifecycle.
   | { kind: "unverified" }
   | { kind: "signIn" }
+  | { kind: "invitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for. That
   // includes a pending entry owing payment the badge started comping since;
@@ -112,6 +114,8 @@ export type JoinAction =
   // Something the decision depends on is still loading.
   | { kind: "loading" }
   | { kind: "signIn" }
+  | { kind: "invitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for;
   // `canWithdraw` when the viewer already holds the pending entry this
@@ -165,9 +169,15 @@ export type BadgeGate = PlayerTournamentEvent["badgeGate"];
 export type RegistrationActionInput = {
   tournament: Pick<
     PlayerTournamentEvent["tournament"],
-    "lifecycle" | "entryFeeCents" | "registrationRequiresApproval"
+    | "lifecycle"
+    | "entryFeeCents"
+    | "registrationRequiresApproval"
+    | "inviteOnly"
+    | "automaticWaitlist"
+    | "queueBusy"
   >;
   viewer: ViewerAuthGate;
+  personalInvitation?: string;
   // The viewer's row from getMyRegistration: undefined while it loads,
   // null when there is none. Ignored unless the viewer is ready.
   registration:
@@ -271,6 +281,7 @@ function deriveForViewer(
     badgeGate,
     badgeCompsThisEvent,
     spotsLeft,
+    personalInvitation,
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
@@ -361,11 +372,9 @@ function deriveForViewer(
   if (!open) {
     return { kind: "closed" };
   }
-  // registerSelf and the checkout both refuse a full event, applications
-  // included (registrations.ts requireCapacityAvailable).
-  if (spotsLeft === 0) {
-    return { kind: "full" };
-  }
+  if (tournament.inviteOnly && !personalInvitation)
+    return { kind: "invitationRequired" };
+  if (spotsLeft === 0 && !tournament.automaticWaitlist) return { kind: "full" };
   if (badgeGate !== null) {
     return { kind: "badgeBlocked", reason: badgeGate };
   }
@@ -375,6 +384,13 @@ function deriveForViewer(
   if (tournament.registrationRequiresApproval) {
     return { kind: "requestToRegister", comped };
   }
+  if (tournament.automaticWaitlist)
+    return {
+      kind: "joinQueue",
+      waiting: spotsLeft === 0 || !!tournament.queueBusy,
+      payable: isPaid && !comped,
+      comped,
+    };
   if (isPaid && !comped) {
     return {
       kind: "pay",

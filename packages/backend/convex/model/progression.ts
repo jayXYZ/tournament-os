@@ -861,7 +861,12 @@ async function executeStartTournament(
     await ctx.scheduler.runAfter(
       0,
       internal.payments.refunds.closeOpenOrdersSweep,
-      { tournamentId: tournament._id },
+      {
+        tournamentId: tournament._id,
+        offerGeneration: tournament.automaticWaitlist
+          ? (tournament.offerGeneration ?? 0)
+          : undefined,
+      },
     );
   }
   return roundId;

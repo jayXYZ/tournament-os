@@ -24,6 +24,8 @@ const policies = storedDoc("tournaments").pick(
   "startingTable",
   "checkInEnabled",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
   "pairingsAudience",
   "standingsAudience",
   "decklistAudience",

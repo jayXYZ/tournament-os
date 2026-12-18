@@ -19,6 +19,7 @@ import {
 import { UserError, userError } from "./errors";
 import {
   offerPayment,
+  nextWaiting,
   queueBusy,
   requestPromotion,
   requireRevision,
@@ -426,6 +427,8 @@ export async function restoreEntry(
   }
   requireCapacityAvailable(tournament);
   const now = Date.now();
+  if (await queueBusy(ctx, tournament))
+    throw userError("Wait for automatic promotion before restoring an entry.");
   const paidOrder = isPaidEvent(tournament)
     ? await restorablePaidOrder(ctx, registration._id)
     : null;
@@ -1134,7 +1137,9 @@ function existingEntryBlocksEnrollment(
         ? "This player already has a pending registration — approve it from their row instead"
         : "This player is completing a payment for this event — their entry is seated when it goes through";
     case "waitlisted":
-      return "This player is on the waitlist — approve their registration to seat them";
+      return registration.waitlistTicket
+        ? "This player is on the automatic waitlist."
+        : "This player is on the waitlist — approve their registration to seat them";
     case "rejected":
       return "This player's registration was declined — approve it from their row to re-admit them";
     case "cancelled":
@@ -1190,11 +1195,16 @@ async function enrollmentRowFor(
 // The gates every organizer enrollment keeps (CONTEXT.md "Enrollment"):
 // registration must be open, and the seat it takes must exist. Checked
 // before any identity is resolved or minted.
-function requireEnrollmentOpen(tournament: Doc<"tournaments">) {
+async function requireEnrollmentOpen(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+) {
   if (tournament.lifecycle !== "registration") {
     throw userError("Tournament is not open for registration");
   }
   requireCapacityAvailable(tournament);
+  if (tournament.automaticWaitlist && (await nextWaiting(ctx, tournament)))
+    throw userError("Players are waiting. Allow the queue to advance first.");
 }
 
 // The shared seat-taking tail of both enrollments: the admission write, the
@@ -1248,6 +1258,10 @@ export async function seatEnrolledEntry(
       ...admission,
       ...nameStamp,
       organizerNamed: args.organizerNamed,
+      admissionRevision:
+        tournament.automaticWaitlist || tournament.inviteOnly
+          ? crypto.randomUUID()
+          : undefined,
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, args.tiebreakKey),
       updatedAt: now,
@@ -1331,7 +1345,7 @@ export async function enrollPlayerByEmail(
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const email = requireEnrollmentEmail(rawEmail);
-  requireEnrollmentOpen(tournament);
+  await requireEnrollmentOpen(ctx, tournament);
   const target = await resolveEnrollmentEmail(ctx, tournament, email);
   const participant =
     target.participant ??
@@ -1403,7 +1417,7 @@ export async function addGuest(
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const displayName = requireEnrollmentName(rawDisplayName);
-  requireEnrollmentOpen(tournament);
+  await requireEnrollmentOpen(ctx, tournament);
   const participant = await requireParticipant(
     ctx,
     await createGuestParticipant(ctx, { displayName }),

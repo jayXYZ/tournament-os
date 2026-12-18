@@ -146,6 +146,13 @@ owning event and related records before returning references.
   `paymentOrders` row. Seats are taken exclusively by the webhook, which
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
+  With an [automatic waitlist](invitation-email.md#automatic-waitlist),
+  each open order counts against further offers for up to 24 hours.
+  It remains outside the confirmed-seat count. Unpaid session expiry
+  or failure closes even a post-approval offer on these events. Retries
+  do not extend the deadline. The webhook checks both the deadline and
+  the registration period before seating. Other events retain the usual
+  post-approval retry policy.
 - **Refunds** — a player's first pre-deadline cancel refunds in full, with
   the non-returnable processing estimate deducted from the organizer's
   payout; a repeat cancel (derived from refund records per participant)

@@ -176,6 +176,8 @@ type Scenario = {
   lifecycle?: Lifecycle
   paid?: boolean
   approval?: boolean
+  automaticWaitlist?: boolean
+  inviteOnly?: boolean
   spotsLeft?: number
   viewer?: Gate
   registration?: Row | null | undefined
@@ -205,6 +207,8 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     decklistRequired: false,
     enforceDecklistLegality: true,
     registrationRequiresApproval: scenario.approval ?? false,
+    automaticWaitlist: scenario.automaticWaitlist,
+    inviteOnly: scenario.inviteOnly,
     entryFeeCents: scenario.paid ? 1500 : undefined,
     confirmedRegistrationCount: 0,
     seed: 1,
@@ -1142,7 +1146,11 @@ describe('RegistrationPanel actions', () => {
           />,
         ),
       )
-      await click(paid ? 'Register — $16.52' : 'Register for this event')
+      await click(
+        paid
+          ? 'Accept invitation and pay — $16.52'
+          : 'Accept invitation · Register for this event',
+      )
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
@@ -1152,6 +1160,20 @@ describe('RegistrationPanel actions', () => {
       })
     },
   )
+
+  test('invite only keeps shared access read-only and a full paid queue requests no checkout', async () => {
+    render({ inviteOnly: true, paid: true })
+    expect(container.textContent).toContain('Open your personal invitation')
+    expect(container.textContent).not.toContain('Register —')
+    render({ automaticWaitlist: true, paid: true, spotsLeft: 0 })
+    await click('Join waitlist')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+    })
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('24 hours')
+  })
 
   test('a free registration calls registerSelf with the invite code', async () => {
     state.registerSelf.mockResolvedValue('registration-1')

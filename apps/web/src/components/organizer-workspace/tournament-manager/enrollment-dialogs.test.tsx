@@ -371,6 +371,29 @@ test('Invite by email explains enrollment separately and targets the displayed v
   ])
 })
 
+test('a named invitation draft saves the recipient privately without sending', async () => {
+  await mount(<InviteByEmail tournamentId={openTournament._id} />)
+  await act(() => triggerButton('Invite by email').click())
+  const [address, list, name] = dialogInputs()
+  await typeInto(address, 'new@example.test')
+  await typeInto(list, 'Finalists')
+  await typeInto(name, 'River')
+  await act(() =>
+    dialogForm()
+      .querySelector<HTMLButtonElement>('button[value="draft"]')!
+      .click(),
+  )
+  expect(mutations.calls).toEqual([
+    {
+      tournamentId: 'tournament-1',
+      email: 'new@example.test',
+      listName: 'Finalists',
+      inviteeName: 'River',
+      draft: true,
+    },
+  ])
+})
+
 test('mail off explains unavailability before entry and keeps revoke available', async () => {
   mutations.canSend = false
   try {

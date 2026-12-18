@@ -1033,3 +1033,47 @@ describe("deriveRegistrationAction", () => {
     });
   });
 });
+
+it("web and native agree on shared-link restrictions, review, badge gates and automatic queues", () => {
+  const input: JoinActionInput = {
+    tournament: { ...tournaments.paid, automaticWaitlist: true },
+    signedIn: true,
+    registration: null,
+    order: null,
+    badgeGate: null,
+    badgeCompsThisEvent: false,
+    spotsLeft: 0,
+  };
+  for (const [changes, kind] of [
+    [{ inviteOnly: true }, "invitationRequired"],
+    [{ registrationRequiresApproval: true }, "requestToRegister"],
+    [{}, "joinQueue"],
+    [{ automaticWaitlist: false }, "full"],
+  ] as const) {
+    const args = { ...input, tournament: { ...input.tournament, ...changes } };
+    expect(deriveJoinAction(args).kind).toBe(kind);
+    expect(
+      deriveRegistrationAction({ ...args, viewer: "ready", refundFlag: null })
+        .kind,
+    ).toBe(kind);
+  }
+  expect(deriveJoinAction({ ...input, badgeGate: "missing" }).kind).toBe(
+    "badgeBlocked",
+  );
+  expect(
+    deriveJoinAction({
+      ...input,
+      spotsLeft: 2,
+      tournament: { ...input.tournament, queueBusy: true },
+    }),
+  ).toMatchObject({ kind: "joinQueue", waiting: true, payable: true });
+  expect(
+    deriveJoinAction({
+      ...input,
+      tournament: { ...input.tournament, inviteOnly: true },
+      registration: row("pending"),
+      order: { purpose: "registration", status: "requires_payment" },
+      spotsLeft: 1,
+    }).kind,
+  ).toBe("completePayment");
+});

@@ -543,6 +543,7 @@ function RegistrationPanel({
   // (@paper-pairings/core deriveRegistrationAction). This component only
   // renders it.
   const action = deriveRegistrationAction({
+    personalInvitation,
     tournament,
     viewer,
     registration,
@@ -588,7 +589,11 @@ function RegistrationPanel({
       disabled={pending}
       onClick={() =>
         void runAction(
-          () => cancelRegistration({ tournamentId: tournament._id }),
+          () =>
+            cancelRegistration({
+              tournamentId: tournament._id,
+              expectedRevision: registration?.admissionRevision,
+            }),
           'Your registration has been withdrawn.',
         )
       }
@@ -602,6 +607,7 @@ function RegistrationPanel({
     setCheckoutPending(true)
     try {
       const outcome = await createEntryCheckout({
+        expectedRevision: registration?.admissionRevision,
         tournamentId: tournament._id,
         inviteCode,
         personalInvitation,
@@ -687,6 +693,7 @@ function RegistrationPanel({
               successMessage="Your registration has been cancelled."
               onCancel={(expectedCancellation) =>
                 cancelRegistration({
+                  expectedRevision: registration?.admissionRevision,
                   tournamentId: tournament._id,
                   expectedCancellation,
                 })
@@ -734,6 +741,12 @@ function RegistrationPanel({
     case 'completePayment':
       return (
         <div className="flex flex-wrap items-center gap-3">
+          {myOrder?.offerExpiresAt ? (
+            <p>
+              Pay by {new Date(myOrder.offerExpiresAt).toLocaleString()}. A seat
+              is confirmed only after payment.
+            </p>
+          ) : null}
           <Badge variant="outline">
             {action.purpose === 'post_approval'
               ? 'Application approved — payment required'
@@ -770,6 +783,12 @@ function RegistrationPanel({
               ? "You're on the waitlist"
               : 'Registration pending organizer approval'}
           </Badge>
+          {action.kind === 'waitlisted' && registration?.waitlistTicket ? (
+            <p className="text-sm text-muted-foreground">
+              Ticket {registration.waitlistTicket}. Check back here for
+              promotion. No email is sent.
+            </p>
+          ) : null}
           {action.canWithdraw ? withdrawButton : closedNote}
         </div>
       )
@@ -781,6 +800,14 @@ function RegistrationPanel({
 
     case 'closed':
       return closedNote
+
+    case 'invitationRequired':
+      return (
+        <p>
+          Invite only. Open your personal invitation email and sign in with the
+          verified address it was sent to.
+        </p>
+      )
 
     case 'full':
       return fullButton
@@ -801,14 +828,17 @@ function RegistrationPanel({
       return (
         <div className="flex flex-wrap items-center gap-3">
           <Button
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             type="button"
             disabled={pending}
             onClick={() => void startCheckout()}
           >
             {pending ? <Spinner /> : null}
-            {totalPrice
-              ? `Register — ${totalPrice}`
-              : 'Register for this event'}
+            {personalInvitation
+              ? `Accept invitation and pay${totalPrice ? ` — ${totalPrice}` : ''}`
+              : totalPrice
+                ? `Register — ${totalPrice}`
+                : 'Register for this event'}
           </Button>
           <p className="text-sm text-muted-foreground">
             {spotsLeftText}
@@ -831,38 +861,69 @@ function RegistrationPanel({
     // mode; a paid application is asked for payment once approved. A comped
     // viewer registers here too, never through Checkout.
     case 'register':
+    case 'joinQueue':
     case 'requestToRegister': {
       const application = action.kind === 'requestToRegister'
+      const queue = action.kind === 'joinQueue'
+      const label = application
+        ? 'Request to register'
+        : queue && action.waiting
+          ? 'Join waitlist'
+          : queue && action.payable
+            ? 'Request payment offer'
+            : 'Register for this event'
+
       return (
         <div className="flex flex-wrap items-center gap-3">
           <Button
+            className="h-auto min-h-8 max-w-full whitespace-normal"
             type="button"
             disabled={pending}
             onClick={() =>
               void runAction(
                 () =>
                   registerSelf({
+                    expectedRevision: registration?.admissionRevision,
                     tournamentId: tournament._id,
                     inviteCode,
                     personalInvitation,
                   }),
                 application
                   ? 'Registration submitted for organizer approval.'
-                  : "You're registered. See you at the event!",
+                  : queue
+                    ? 'Entry submitted. Check your status here.'
+                    : "You're registered. See you at the event!",
               )
             }
           >
             {pending ? <Spinner /> : null}
-            {application ? 'Request to register' : 'Register for this event'}
+            {personalInvitation ? 'Accept invitation · ' : null}
+            {label}
           </Button>
           <p className="text-sm text-muted-foreground">
-            {spotsLeftText}
+            {queue && action.waiting ? 'Waitlist open' : spotsLeftText}
             {action.comped
               ? ' · included with your convention badge'
               : isPaid && feePreview
-                ? ` · ${formatCents(feePreview.totalCents)} due after approval`
+                ? ` · ${formatCents(feePreview.totalCents)} due ${queue ? 'when offered' : 'after approval'}`
                 : null}
           </p>
+          {tournament.automaticWaitlist ? (
+            <p className="text-sm text-muted-foreground">
+              When full, eligible entries wait in order. Check back here for
+              promotion
+              {isPaid && !action.comped
+                ? ' and pay within 24 hours of an offer'
+                : ''}
+              . No email is sent.
+            </p>
+          ) : null}
+          {queue && action.payable && refundFlag?.repeatDropFeesKept ? (
+            <p>
+              You previously received a refund. If you cancel again after
+              paying, only the entry cost is refunded.
+            </p>
+          ) : null}
           {/* The viewer already holds the pending entry this seats (its
               badge now comps the payment it owed); releasing it is the
               other way out. */}

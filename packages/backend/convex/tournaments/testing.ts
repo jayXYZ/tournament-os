@@ -87,6 +87,10 @@ async function resetTestTournamentBatch(
     checkInLocked: undefined,
     attendanceAtStart: undefined,
     confirmedRegistrationCount: 0,
+    lastTicket: undefined,
+    closedThrough: undefined,
+    openOffers: undefined,
+    offerGeneration: undefined,
     participationCounts: ZERO_PARTICIPATION_COUNTS,
     updatedAt: Date.now(),
   });

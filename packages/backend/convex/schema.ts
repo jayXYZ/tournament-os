@@ -464,6 +464,11 @@ export default defineSchema({
     .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
+    .index("by_tournamentId_and_status_and_offerGeneration", [
+      "tournamentId",
+      "status",
+      "offerGeneration",
+    ])
     .index("by_conventionId_and_status", ["conventionId", "status"])
     // The per-type price freeze and delete guard read this.
     .index("by_ticketTypeId", ["ticketTypeId"])

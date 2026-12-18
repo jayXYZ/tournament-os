@@ -346,7 +346,7 @@ See the [private history policy](docs/audit-policy.md#private-conduct-history).
 **Invite Link**:
 A tournament's shared join code, minted and rotated by organizers. Anyone
 holding it can view the event page and register (or apply, under approval
-mode) whatever the event's visibility. Rotating or disabling the link
+mode) whatever the event's visibility, except that Invite Only requires a Personal Invitation to register. Rotating or disabling the link
 kills every previously shared copy but never unseats a player it admitted.
 It is purely an entry grant: it never overrides an entry decision (a
 rejected player stays rejected), capacity, or lifecycle gates, and it opens
@@ -362,6 +362,26 @@ exemption and never changes a Guest or an entry decision. Resending replaces
 the link. Revocation, seven days or registration closing ends access through
 that link, even after rewind. Shared Invite Links and Join QR codes rotate
 independently.
+
+**Invitation List**:
+An organizer's private group of Personal Invitations to one tournament.
+Each address has one current invitation, optionally labeled with a list and
+a player name. Drafts stay private and confer no access. The name never
+replaces the player's account name. List order has no admission priority.
+
+**Acceptance**:
+A verified recipient explicitly submits an entry through the personal link.
+Acceptance records the first successful submission for that invitation,
+including applications, waitlist entries and unpaid orders. Opening the link,
+receiving email and claiming an existing seat do not count. Resend keeps the
+acceptance record. A replacement after closure starts fresh. Revocation and
+expiry stop future use of the link and leave filed entries intact.
+
+**Invite Only**:
+An optional tournament rule requiring a current Personal Invitation for
+self-registration and re-entry. Shared links and QR codes still grant their
+usual viewing access. Organizers retain Enrollment and review powers.
+Guest Claim and paying an existing order do not require a new invitation.
 
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
@@ -421,6 +441,16 @@ The pending applications an organizer has yet to decide (approve, reject, or
 waitlist). A pending entry that is instead awaiting its payment — approved on
 a paid event, or filed by a direct checkout — is not in the queue.
 _Avoid_: pending list (ambiguous between the queue and every pending row)
+
+**Automatic Waitlist**:
+An optional tournament rule. When seats or payment offers fill the field,
+direct registrations join the queue. In Approval Mode applications still
+enter the Review Queue. Moving one to the automatic waitlist authorizes
+promotion. The next eligible ticket takes a free seat or receives a payment
+offer. Ticket numbers increase in transaction order, including on re-entry.
+They show priority, not the number still ahead. Registration closing ends
+all outstanding tickets and offers, even after rewind. See the
+[operating rules](docs/invitation-email.md#automatic-waitlist).
 
 **Participation Status**:
 A confirmed player's competitive state (active, dropped, eliminated,

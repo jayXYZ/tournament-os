@@ -446,6 +446,16 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    if (order.offerExpiresAt && order.tournamentId) {
+      const t = await ctx.db.get(order.tournamentId);
+      if (
+        !t ||
+        t.lifecycle !== "registration" ||
+        (t.offerGeneration ?? 0) !== order.offerGeneration ||
+        order.offerExpiresAt <= Date.now()
+      )
+        return false;
+    }
     // A rival begin superseded this attempt; its attach owns the order now.
     if (order.checkoutAttempt !== args.checkoutAttempt) {
       return false;

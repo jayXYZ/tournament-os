@@ -76,6 +76,7 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   if (
     entry &&
     !(
+      tournament.inviteOnly &&
       entry.entryStatus === "cancelled" &&
       (await isCurrent(ctx, invitation, tournament))
     )
@@ -158,7 +159,9 @@ async function issue(
     throw userError("Registration is closed.");
   if (mailMode() === "off")
     throw userError(
-      "Invitation email is not enabled. Share the tournament’s join link instead.",
+      tournament.inviteOnly
+        ? "Invitation email is not enabled. Save a draft until delivery is available."
+        : "Invitation email is not enabled. Share the tournament’s join link instead.",
     );
   const ownerId = tournament._id;
   const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;

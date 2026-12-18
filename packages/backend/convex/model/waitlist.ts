@@ -61,7 +61,7 @@ export async function configureAdmission(
 export function roomForOffer(t: Tournament) {
   return t.confirmedRegistrationCount + (t.openOffers ?? 0) < t.playerCapacity;
 }
-function nextWaiting(ctx: QueryCtx, t: Tournament) {
+export function nextWaiting(ctx: QueryCtx, t: Tournament) {
   return ctx.db
     .query("tournamentRegistrations")
     .withIndex("by_tournamentId_and_waitlistTicket", (q) =>

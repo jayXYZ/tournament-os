@@ -402,6 +402,13 @@ export function RegistrationsView({
           close={() => setInspecting(null)}
         />
       ) : null}
+      {setup?.tournament.automaticWaitlist ? (
+        <p className="text-sm text-muted-foreground">
+          Waitlist tickets advance in order. Moving an application to the
+          waitlist approves automatic admission when a spot opens. Unpaid offers
+          expire after 24 hours.
+        </p>
+      ) : null}
       <div>
         <RegistrationsTable
           live={setup?.tournament.lifecycle === 'in_progress'}
@@ -590,6 +597,11 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.waitlistTicket ? (
+            <Badge variant="outline">
+              Waitlist ticket {row.original.registration.waitlistTicket}
+            </Badge>
+          ) : null}
           {row.original.registration.fixedTable !== undefined ? (
             <Badge variant="outline">
               Fixed table {row.original.registration.fixedTable}
@@ -997,6 +1009,7 @@ function ManagePlayerMenu({
                   runReview(
                     () =>
                       approveRegistration({
+                        expectedRevision: row.registration.admissionRevision,
                         registrationId: row.registration._id,
                       }),
                     approvedMessage,
@@ -1015,6 +1028,7 @@ function ManagePlayerMenu({
                   runReview(
                     () =>
                       waitlistRegistration({
+                        expectedRevision: row.registration.admissionRevision,
                         registrationId: row.registration._id,
                       }),
                     `${name} has been moved to the waitlist.`,
@@ -1160,7 +1174,10 @@ function ManagePlayerMenu({
           actionLabel="Reject registration"
           failureMessage="Could not reject registration."
           onConfirm={async () => {
-            await rejectRegistration({ registrationId: row.registration._id })
+            await rejectRegistration({
+              expectedRevision: row.registration.admissionRevision,
+              registrationId: row.registration._id,
+            })
             toast.success(`${name}'s registration has been rejected.`)
           }}
         />

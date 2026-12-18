@@ -39,6 +39,9 @@ the address you supply.
   Supplying both also names that entry for this event. A cancelled email
   registration can be reused and keeps its existing pre-start name. Import
   creates no account or payment order and sends no invitation.
+  Invite-only events accept organizer enrollment. If an automatic waitlist
+  has active tickets, let the queue advance before importing. A draft or
+  sent invitation alone does not block import or count as acceptance.
 - Import skips repeated email addresses and possible namesakes, including
   matches in registration history. Name comparison ignores case, extra
   spaces and equivalent Unicode forms. Review namesakes individually before

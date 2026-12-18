@@ -1,3 +1,4 @@
+import { nextWaiting } from "./waitlist";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -107,7 +108,11 @@ export async function reviewImport(
       ? null
       : await requireLateWindow(ctx, tournament);
   const seatsRemaining =
-    tournament.playerCapacity - tournament.confirmedRegistrationCount;
+    !window &&
+    tournament.automaticWaitlist &&
+    (await nextWaiting(ctx, tournament))
+      ? 0
+      : tournament.playerCapacity - tournament.confirmedRegistrationCount;
   // Include cancelled and review rows. Never let a partial scan admit a
   // second name-only guest, even when two imports race.
   const history = await ctx.db
