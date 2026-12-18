@@ -43,6 +43,33 @@ browser session or physical device was used. The optional Claim marker
 applies to seats claimed with this revision. Reset and reseed pre-production
 fixtures to exercise earlier claims under the new rules.
 
+### Claim integration with visiting staff and drop review, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `5f2f7febb8c37109d6e0180c8d696f0a72b828f7`,
+including `dev/pilot-readiness` through `55fb219a`, targeted runs with
+`VITEST_MAX_WORKERS=2` passed 150 backend, 393 core, 150 web and 44
+native tests. All four packages passed type checks. The changed tests
+passed lint and formatting checks.
+
+- A private event stayed hidden by public code for a visiting judge,
+  scorekeeper and coverage helper. Registration required independent
+  admission. A live Invite Link allowed registration and confirmation
+  suspended the visitor's board access.
+- Mocked checkout refused the judge before enrollment. After enrollment
+  and a separate sign-in, Register and checkout preserved the same seat,
+  attendance override and revision. The earlier cancellation review failed.
+  A review taken after Claim survived both retries and released the seat
+  and attendance. No orders, payment sessions or refunds were created.
+- A disposable web tree combining `7c978975` with the open-in-app branch
+  at `49fb9a30` passed type checking and 140 join route and event page
+  tests. Two additional temporary tests passed for a paid Claim alongside
+  a live handoff and a revoked invite on a still-readable page. The branch
+  was left separate.
+
+These were local Convex fixtures and DOM-backed client tests with mocked
+providers. No shared deployment, external delivery, real payment, browser
+session or physical device was used. F18 integration remains untested.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
