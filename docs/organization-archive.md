@@ -10,6 +10,10 @@ event pages by direct link and read player records still apply.
 Archiving expires pending staff invitations and stops pending email.
 A payment-related restoration cannot revive those invitations.
 
+The app has no action to leave a team or remove a member. The
+[ownership transfer and offboarding proposal](plans/ownership-offboarding.md)
+would require completing departures before archive.
+
 - Finish or cancel each event, including private events, test events and
   convention children. Cancel or delete unused drafts. A convention can end
   while its children are still running.
