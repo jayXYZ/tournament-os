@@ -40,6 +40,12 @@ and when. Compare server responses, screens and provider receipts to catch
 early or duplicate delivery. See [outbox capture](outbox.md#rehearse-without-sending)
 and [invitation email](invitation-email.md#rehearsal) for setup.
 
+Run the [backend scenario](../packages/backend/convex/deliveryRehearsal.convex.spec.ts)
+with `pnpm --filter @paper-pairings/backend test deliveryRehearsal`.
+It uses synthetic accounts, an offline catalog and a fake clock. It
+steps through the outbox by hand. Check screens, actual scheduler
+timing and provider delivery separately.
+
 ### Set up one identified build
 
 - Record the revision, deployment, web build, iOS and Android builds, time
