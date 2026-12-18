@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CurrentMatchCard } from './player-controller/current-match-card'
 import { DecklistPage } from './player-controller/decklist/decklist-page'
 import { PublicDecklists } from './public-decklists'
+import type { MyActiveMatch } from '@paper-pairings/core'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
@@ -208,4 +212,75 @@ test('the web editor preserves a private draft while reading another list and th
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(document.body.textContent).toContain('61')
   expect(mutate).not.toHaveBeenCalled()
+})
+
+test('the current match opens only the opponent subscription and discards replaced or revoked data', () => {
+  const label = 'View opponent’s decklist'
+  function render(id: string, token?: string, live = true) {
+    const current = {
+      kind: 'match',
+      tournament: { lifecycle: 'in_progress' },
+      myRegistrationId: 'me',
+      myRegistrationStatus: 'active',
+      round: { roundName: 'Round 1' },
+      match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
+      me: { isBye: false },
+      opponent: {
+        name: 'Alex',
+        decklist: token ? { matchId: id, token } : undefined,
+      },
+    } as MyActiveMatch
+    act(() =>
+      root.render(
+        <CurrentMatchCard
+          live={live}
+          tournamentId={'event' as Id<'tournaments'>}
+          currentMatch={current}
+        />,
+      ),
+    )
+  }
+  const deck = (name: string) => ({
+    name: 'Alex',
+    maindeck: [{ name, quantity: 60 }],
+    sideboard: [],
+  })
+  query.mockReturnValue(deck('Island'))
+  render('m')
+  expect(document.body.textContent).not.toContain(label)
+  render('m', 'first')
+  expect(query).not.toHaveBeenCalled()
+  click(label)
+  expect(
+    query.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]),
+  ).toEqual([
+    [
+      'tournaments/player:getOpponentDecklist',
+      { matchId: 'm', token: 'first' },
+    ],
+  ])
+  expect(document.body.textContent).toContain('Island')
+  expect(document.body.textContent).not.toContain('All players')
+  expect(document.querySelector('a')).toBeNull()
+  query.mockReturnValue(deck('Forest'))
+  render('m', 'first')
+  expect(document.body.textContent).toContain('Forest')
+  expect(document.body.textContent).not.toContain('Island')
+  query.mockReturnValue(null)
+  render('m', 'first')
+  expect(document.body.textContent).toContain('This decklist is unavailable.')
+  expect(document.body.textContent).not.toContain('Forest')
+  render('replacement', 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  query.mockReturnValue(deck('Forest'))
+  click(label)
+  render('replacement', 'second', false)
+  expect(document.body.textContent).not.toContain('Forest')
+  expect(document.body.textContent).not.toContain(label)
+  render('replacement', 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  click(label)
+  render('replacement')
+  expect(document.body.textContent).not.toContain('Forest')
+  expect(document.body.textContent).toContain('Report result')
 })

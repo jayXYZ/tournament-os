@@ -473,6 +473,13 @@ tab a temporary alert offers **View match**. Opening Player View or
 reconnecting shows the current state silently. A Bye has no table number.
 A Rewind can reopen a completed round without publishing it again.
 
+At events sharing decklists from tournament start, **View opponent’s
+decklist** opens the other player's [eligible submission](docs/decklist-legality.md#shared-lists)
+on Match. Both seats must be confirmed and active at the same released,
+unreported table in the live round. A hold, Bye or Missed Round gives no
+link. Reporting, losing either seat, ending play or replacing the pairing
+closes access through Match. The directory follows its own release rules.
+
 **Public Results**:
 By default everyone who can open the Event page can see published results.
 Before play, staff may separately limit pairings (including match results),

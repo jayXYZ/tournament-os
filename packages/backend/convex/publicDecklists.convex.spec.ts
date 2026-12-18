@@ -1,7 +1,12 @@
 import { expect, test } from "vitest";
 import { fixtureRelease } from "../../shared/src/decklist.fixture";
+import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import {
+  matchForPlayer,
+  opponentNumber,
+  outsiderNumber,
+  reviewAndDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -25,11 +30,12 @@ async function field(
     format?: "sealed";
     enforceDecklistLegality?: boolean;
   } = {},
+  playerCount = 8,
 ) {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Decklist Cup",
-    playerCount: 8,
+    playerCount,
     autoPublishPairings: false,
     phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 1 }],
   });
@@ -300,3 +306,307 @@ test.each(["cancelled", "private", "disabled"])(
     expect(await t.query(detail, { ...event, code })).toBeNull();
   },
 );
+
+const { getMyCurrentMatch: current, getOpponentDecklist: readOpponent } =
+  api.tournaments.player;
+
+async function pair(
+  settings: Parameters<typeof field>[0],
+  privateEvent = false,
+) {
+  const setup = await field(settings, 4);
+  const { t, staff, args, registrationIds, player } = setup;
+  await player(1).mutation(decklists.submitMyDecklist, {
+    ...args,
+    expectedRevision: 0,
+    ...boards("Island"),
+    deckName: "Private title",
+    rawText: "60 Island (SET) 123",
+  });
+  if (privateEvent) {
+    await staff.mutation(lifecycle.updateTournamentVisibility, {
+      ...args,
+      visibility: "private",
+    });
+  }
+  const roundId = await staff.mutation(rounds.startTournament, args);
+  const match = await matchForPlayer(
+    t,
+    args.tournamentId,
+    1,
+    registrationIds[0],
+  );
+  const n = await opponentNumber(
+    t,
+    match._id,
+    registrationIds[0],
+    registrationIds,
+  );
+  const viewer = player(n);
+  async function link() {
+    const view = await viewer.query(current, args);
+    return view.kind === "match" ? view.opponent?.decklist : undefined;
+  }
+  async function release() {
+    await staff.mutation(rounds.publishPairings, { roundId });
+    return await link();
+  }
+  return {
+    ...setup,
+    viewer,
+    viewerId: registrationIds[n - 1],
+    match,
+    link,
+    release,
+  };
+}
+
+test.each(["event", "registered"] as const)(
+  "private %s directory opens at start, match access needs the released seat and ends on rewind",
+  async (decklistAudience) => {
+    const {
+      t,
+      player,
+      staff,
+      args,
+      event,
+      viewer,
+      registrationIds,
+      match,
+      release,
+    } = await pair({ decklistPublication: "start", decklistAudience }, true);
+    const inviteCode = await staff.mutation(invites.regenerateInviteLink, args);
+    const [row] = (await viewer.query(directory, event))!;
+    const expected = { name: "Player 1", ...boards("Island") };
+    expect(await viewer.query(detail, { ...event, code: row.code })).toEqual(
+      expected,
+    );
+    expect(await viewer.query(current, args)).toMatchObject({
+      kind: "pairings_pending",
+    });
+    expect(
+      await viewer.query(readOpponent, { matchId: match._id, token: row.code }),
+    ).toBeNull();
+    const link = (await release())!;
+    expect(link).toEqual({ matchId: match._id, token: expect.any(String) });
+    expect(await viewer.query(readOpponent, link)).toEqual(expected);
+    expect(
+      await viewer.query(readOpponent, { ...link, token: row.code }),
+    ).toBeNull();
+    expect(
+      await t.query(detail, { ...event, inviteCode, code: row.code }),
+    ).toEqual(decklistAudience === "event" ? expected : null);
+    await staff.mutation(invites.disableInviteLink, args);
+    expect(
+      await t.query(detail, { ...event, inviteCode, code: row.code }),
+    ).toBeNull();
+    expect(await viewer.query(readOpponent, link)).toEqual(expected);
+    const outsider = player(
+      await outsiderNumber(t, match._id, registrationIds),
+    );
+    for (const reader of [t, staff, player(1), outsider, player(9)]) {
+      expect(await reader.query(readOpponent, link)).toBeNull();
+    }
+    const reverse = await player(1).query(current, args);
+    expect(
+      reverse.kind === "match" && reverse.opponent?.decklist,
+    ).toBeUndefined();
+    await staff.mutation(rounds.rewindLatestRound, args);
+    expect(await viewer.query(readOpponent, link)).toBeNull();
+    const roundId = await staff.mutation(rounds.startTournament, args);
+    await staff.mutation(rounds.publishPairings, { roundId });
+    expect(await viewer.query(readOpponent, link)).toBeNull();
+    expect(await viewer.query(detail, { ...event, code: row.code })).toEqual(
+      expected,
+    );
+    const next = await matchForPlayer(
+      t,
+      args.tournamentId,
+      1,
+      registrationIds[0],
+    );
+    const replacement = player(
+      await opponentNumber(t, next._id, registrationIds[0], registrationIds),
+    );
+    const view = await replacement.query(current, args);
+    if (view.kind !== "match") throw new Error("Missing replacement");
+    expect(
+      await replacement.query(readOpponent, { ...link, matchId: next._id }),
+    ).toBeNull();
+    expect(
+      await replacement.query(readOpponent, view.opponent!.decklist!),
+    ).toEqual(expected);
+  },
+);
+
+test("eligible corrections update the match reader, stale forms fail and loss of eligibility retires the link", async () => {
+  const { staff, args, registrationIds, viewer, release, link, player } =
+    await pair({
+      decklistPublication: "start",
+      enforceDecklistLegality: false,
+    });
+  const initial = (await release())!;
+  const correct = (expectedRevision: number, name: string, quantity = 60) =>
+    staff.mutation(decklists.correctDecklist, {
+      registrationId: registrationIds[0],
+      reason: "Private correction",
+      expectedRevision,
+      ...boards(name, quantity),
+      sideboard: [{ name: "Dain Ironfoot", quantity: 1 }],
+    });
+  await correct(1, "Forest");
+  await expect(correct(1, "Island")).rejects.toThrow(/changed/);
+  await expect(
+    player(1).mutation(decklists.submitMyDecklist, {
+      ...args,
+      expectedRevision: 1,
+      ...boards("Island"),
+    }),
+  ).rejects.toThrow(/closed/);
+  expect(await viewer.query(readOpponent, initial)).toEqual({
+    name: "Player 1",
+    ...boards("Forest"),
+    sideboard: [{ name: "Dáin Ironfoot", quantity: 1 }],
+  });
+  await correct(2, "Island", 1);
+  expect(await link()).toBeUndefined();
+  expect(await viewer.query(readOpponent, initial)).toBeNull();
+  await correct(3, "Unresolved private text");
+  expect(await link()).toBeUndefined();
+  await correct(4, "Island");
+  expect(await viewer.query(readOpponent, initial)).toBeNull();
+  const fresh = (await link())!;
+  expect(await viewer.query(readOpponent, fresh)).toMatchObject({
+    maindeck: boards("Island").maindeck,
+  });
+});
+
+test.each(["result", "cancel", "drop", "dq", "viewer DQ", "revoke"] as const)(
+  "%s retires match access independently of the directory",
+  async (action) => {
+    const {
+      t,
+      staff,
+      args,
+      event,
+      registrationIds,
+      viewer,
+      viewerId,
+      release,
+      link,
+    } = await pair({ decklistPublication: "start" });
+    const initial = (await release())!;
+    expect(await viewer.query(readOpponent, initial)).not.toBeNull();
+    if (action === "result")
+      await viewer.mutation(api.tournaments.player.reportMyMatchResult, {
+        matchId: initial.matchId,
+        myGameWins: 2,
+        opponentGameWins: 0,
+      });
+    else if (action === "cancel")
+      await staff.mutation(lifecycle.cancelTournament, args);
+    else if (action === "drop") await reviewAndDrop(viewer, args.tournamentId);
+    else if (action === "revoke")
+      await rawSeed(t, "Remove confirmation while a reader is open", (ctx) =>
+        ctx.db.patch(viewerId, {
+          entryStatus: "cancelled",
+          participationStatus: undefined,
+        }),
+      );
+    else
+      await adjudicate(staff, {
+        kind: "dq",
+        registrationId: action === "dq" ? registrationIds[0] : viewerId,
+        reason: "Private ruling",
+      });
+    expect(await viewer.query(readOpponent, initial)).toBeNull();
+    if (action !== "revoke") expect(await link()).toBeUndefined();
+    expect(await t.query(directory, event)).toHaveLength(
+      action === "dq" ? 0 : 1,
+    );
+  },
+);
+
+test.each([undefined, "private"] as const)(
+  "sharing at %s gives no match link",
+  async (decklistPublication) => {
+    const { release } = await pair({ decklistPublication });
+    expect(await release()).toBeUndefined();
+  },
+);
+
+test("byes and paper exceptions never supply an opponent deck", async () => {
+  const { staff, args, registrationIds, player } = await field(
+    { decklistPublication: "start" },
+    3,
+  );
+  for (const registrationId of registrationIds)
+    await staff.mutation(decklists.setDecklistException, {
+      registrationId,
+      expectedRevision: 0,
+      exception: "paper",
+    });
+  const roundId = await staff.mutation(rounds.startTournament, args);
+  await staff.mutation(rounds.publishPairings, { roundId });
+  let byes = 0;
+  for (const n of [1, 2, 3]) {
+    const view = await player(n).query(current, args);
+    if (view.kind !== "match") throw new Error("Missing pairing");
+    if (view.me.isBye) byes++;
+    expect(view.opponent?.decklist).toBeUndefined();
+    expect(
+      await player(n).query(readOpponent, {
+        matchId: view.match._id,
+        token: "guess",
+      }),
+    ).toBeNull();
+  }
+  expect(byes).toBe(1);
+});
+
+test("a known link rechecks release, active seats and the saved revision even without a result", async () => {
+  const { t, viewer, viewerId, match, registrationIds, link, release } =
+    await pair({ decklistPublication: "start" });
+  const initial = (await release())!;
+  const opponentId = registrationIds[0];
+  const roundId = match.tournamentRoundId;
+  const read = () => viewer.query(readOpponent, initial);
+  await rawSeed(
+    t,
+    "Isolate release from replacement by withholding this same round",
+    (ctx) => ctx.db.patch(roundId, { pairingsPublishedAt: undefined }),
+  );
+  expect(await read()).toBeNull();
+  await rawSeed(
+    t,
+    "Keep the table unresolved while varying participation independently",
+    async (ctx) => {
+      await ctx.db.patch(roundId, { pairingsPublishedAt: Date.now() });
+      await ctx.db.patch(viewerId, { participationStatus: "eliminated" });
+    },
+  );
+  expect(await link()).toBeUndefined();
+  expect(await read()).toBeNull();
+  await rawSeed(t, "Check the other seat independently", async (ctx) => {
+    await ctx.db.patch(viewerId, { participationStatus: "active" });
+    await ctx.db.patch(opponentId, { participationStatus: "dropped" });
+  });
+  expect(await link()).toBeUndefined();
+  expect(await read()).toBeNull();
+  await rawSeed(
+    t,
+    "Restore the pairing with an email-shaped name stamp",
+    (ctx) =>
+      ctx.db.patch(opponentId, {
+        participationStatus: "active",
+        playerName: "private@example.test",
+      }),
+  );
+  expect(await read()).toEqual({ name: "Unnamed player", ...boards("Island") });
+  await rawSeed(
+    t,
+    "Simulate a stale list pointer after a revision change",
+    (ctx) => ctx.db.patch(opponentId, { decklistRevision: 2 }),
+  );
+  expect(await read()).toBeNull();
+});
