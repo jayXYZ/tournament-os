@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dialog'
 
 const query = api.tournaments.decklists.getTableDeckCheck
-type Pairing = FunctionArgs<typeof query>
+type Pairing = Omit<FunctionArgs<typeof query>, 'observation'>
 type Review = NonNullable<FunctionReturnType<typeof query>>
 
 export function DeckCheckDialog({
@@ -34,6 +34,8 @@ export function DeckCheckDialog({
   onCloseAutoFocus: (event: Event) => void
 }) {
   const { isWebSocketConnected, connectionCount } = useConvexConnectionState()
+  // Reopening after a disconnect must not reuse the last authorized result.
+  const [observation] = useState(() => crypto.randomUUID())
   const [openedConnection] = useState(connectionCount)
   const [pairing] = useState<Pairing>(() => ({
     matchId: row.match._id,
@@ -51,7 +53,10 @@ export function DeckCheckDialog({
     )
   // Do not show cached boards or queue a grant after losing the live feed.
   const connected = isWebSocketConnected && connectionCount === openedConnection
-  const data = useQuery(query, samePairing && connected ? pairing : 'skip')
+  const data = useQuery(
+    query,
+    samePairing && connected ? { ...pairing, observation } : 'skip',
+  )
 
   return (
     <Dialog

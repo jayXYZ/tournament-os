@@ -246,3 +246,21 @@ test("a replacement at the same table cannot inherit an open review", async () =
     }),
   ).rejects.toThrow(/pairing changed/);
 });
+
+test("a profile rename keeps the pairing and deck check on the same round name", async () => {
+  const { t, owner, registrationIds, pairing } = await fixture();
+  await t
+    .withIdentity({ ...playerIdentity(1), name: "New name" })
+    .mutation(api.users.upsertMe, {});
+  const registrationId = registrationIds[0];
+  expect((await t.run((ctx) => ctx.db.get(registrationId)))?.playerName).toBe(
+    "New name",
+  );
+  const view = await owner.query(check, {
+    ...pairing,
+    observation: "reopened",
+  });
+  expect(
+    view?.players.find((p) => p.registrationId === registrationId),
+  ).toMatchObject({ playerName: "Player 1", list: boards("Forest") });
+});

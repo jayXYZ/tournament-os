@@ -129,7 +129,10 @@ test('only opening a check subscribes, corrections replace the boards and dismis
   await menu()
   expect(db.query).not.toHaveBeenCalled()
   await click('Check decklists')
-  expect(db.query).toHaveBeenLastCalledWith(expect.anything(), pairing)
+  expect(db.query).toHaveBeenLastCalledWith(expect.anything(), {
+    ...pairing,
+    observation: expect.any(String),
+  })
   for (const label of [
     '#north',
     '#south',
@@ -224,6 +227,7 @@ test.each(['bye', 'unreleased', 'finished'])(
 test('a disconnect hides cached lists and cancels a time draft through reconnect', async () => {
   await menu()
   await click('Check decklists')
+  const first = db.query.mock.lastCall![1].observation
   await click('Add time extension')
   for (const connected of [false, true]) {
     db.connection.mockReturnValue({
@@ -235,4 +239,18 @@ test('a disconnect hides cached lists and cancels a time draft through reconnect
     expect(content()).not.toMatch(/Forest|Island|extension/)
     expect(db.query).toHaveBeenLastCalledWith(expect.anything(), 'skip')
   }
+
+  await click('Close')
+  db.query.mockImplementation((_, args) =>
+    args.observation === first ? review() : undefined,
+  )
+  await menu()
+  await click('Check decklists')
+  expect(db.query.mock.lastCall![1].observation).not.toBe(first)
+  expect(content()).toContain('Loading decklists')
+  expect(content()).not.toMatch(/Forest|Island|extension/)
+  db.query.mockReturnValue(null)
+  await render()
+  expect(content()).toContain('no longer available')
+  expect(content()).not.toMatch(/Forest|Island|extension/)
 })

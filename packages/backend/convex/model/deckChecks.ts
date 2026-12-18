@@ -93,15 +93,10 @@ export async function getDeckCheck(
   // A reactive read can outlive the round or its pairing.
   try {
     const round = await requirePublishedCurrentRound(ctx, tournament);
-    const entries = await checkDeckPairing(
-      ctx,
-      match,
-      round,
-      await matchPlayers(ctx, match._id),
-      pairing,
-    );
+    const seats = await matchPlayers(ctx, match._id);
+    const entries = await checkDeckPairing(ctx, match, round, seats, pairing);
     const players = await Promise.all(
-      entries.map(async (entry) => {
+      entries.map(async (entry, i) => {
         const list = await decklistForRegistration(ctx, entry._id);
         if (
           list?._id !== entry.decklistId ||
@@ -113,7 +108,8 @@ export async function getDeckCheck(
         }
         return {
           registrationId: entry._id,
-          playerName: entry.playerName,
+          // Keep the round snapshot shown on the pairing and time form.
+          playerName: seats[i].playerName,
           revision: entry.decklistRevision ?? 0,
           exception: entry.decklistException,
           list: list && { ...projectedBoards(list), corrected: list.corrected },

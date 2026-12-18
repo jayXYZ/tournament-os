@@ -35,8 +35,10 @@ workspace. Find the table or a player's name in the live published round.
 Open the table menu and choose **Check decklists**. Only unfinished matches
 with two players have this action. Keep this screen facing staff.
 
-Compare each player's name and registration tag with the pairing. Check the
-maindeck and sideboard counts against the physical cards. A staff correction
+The check and time form use the names on the pairing, even after a profile
+rename. Match the short registration tag to the entry in **Registrations**
+when names are similar or have changed. Check the maindeck and sideboard
+counts against the physical cards. A staff correction
 replaces the displayed boards and shows its revision. For a paper exception,
 retrieve the paper list. A guest exception or a missing submission supplies
 no digital list. Use the roster review for corrections and exceptions.

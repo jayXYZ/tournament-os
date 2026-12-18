@@ -213,7 +213,9 @@ export const listDecklistsForReview = query({
 });
 
 export const getTableDeckCheck = query({
-  args: deckCheckPairing.fields,
+  // A new observation requires a fresh authorized result, even if Convex
+  // still has boards cached from before a disconnect.
+  args: deckCheckPairing.extend({ observation: v.optional(v.string()) }).fields,
   returns: v.union(deckCheckView, v.null()),
   handler: getDeckCheck,
 });
