@@ -680,6 +680,9 @@ test('processing fees load on request, identify the order, and stay within the s
     expect(container.textContent).toContain(
       'Actual $0.90 · $0.05 below estimate',
     )
+    expect(button('Check fee')?.getAttribute('aria-label')).toBe(
+      'Check fee for Cup, order entry',
+    )
     workspace.action.mockResolvedValueOnce('pending')
     await act(() => button('Check fee')!.click())
     expect(workspace.action).toHaveBeenCalledWith(

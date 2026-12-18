@@ -300,9 +300,20 @@ test("a delayed expansion, SDK failure or unsupported breakdown never records a 
     }),
   );
   await expect(entry.check()).resolves.toBe("unavailable");
+  for (const failure of [
+    Object.assign(new Error(), { type: "StripeConnectionError" }),
+    Object.assign(new Error(), { type: "StripeRateLimitError" }),
+    "private non-error",
+  ]) {
+    retrieve.mockRejectedValueOnce(failure);
+    await expect(entry.check()).resolves.toBe("unavailable");
+  }
   expect(warn.mock.calls).toEqual([
     ["Charge fee lookup failed", "configuration"],
     ["Charge fee lookup failed", "access"],
+    ["Charge fee lookup failed", "connection"],
+    ["Charge fee lookup failed", "rate limit"],
+    ["Charge fee lookup failed", "unknown"],
   ]);
   for (const balance_transaction of [null, "txn_later"]) {
     retrieve.mockResolvedValueOnce({ ...good, balance_transaction });
@@ -429,6 +440,7 @@ test("out-of-order checks cannot replace a verified result and stale charge refe
   retrieve.mockResolvedValueOnce(charge(entry.order));
   await entry.check();
   const saved = await entry.read();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   await expect(
     owner.mutation(internal.payments.fees.finishChargeFeeCheck, {
       expected,
@@ -445,6 +457,10 @@ test("out-of-order checks cannot replace a verified result and stale charge refe
       observation: { result: "mismatch" },
     }),
   ).resolves.toBe("mismatch");
+  expect(warn.mock.calls).toEqual([
+    ["Conflicting charge fee observation"],
+    ["Conflicting charge fee observation"],
+  ]);
   expect(await entry.read()).toEqual(saved);
   await entry.change({ stripeChargeId: "ch_changed" });
   await expect(entry.check()).resolves.toBe("invalid");

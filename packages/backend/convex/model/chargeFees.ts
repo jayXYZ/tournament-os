@@ -144,14 +144,16 @@ export async function recordChargeFee(
   // second answer may rewrite it, even if two checks began together.
   const { order } = current;
   if (order.chargeFee) {
-    if (observation.result === "mismatch") return "mismatch" as const;
     if (
-      observation.result === "verified" &&
-      (observation.balanceTransactionId !==
-        order.chargeFee.balanceTransactionId ||
-        observation.actualCents !== order.chargeFee.actualCents)
-    )
+      observation.result === "mismatch" ||
+      (observation.result === "verified" &&
+        (observation.balanceTransactionId !==
+          order.chargeFee.balanceTransactionId ||
+          observation.actualCents !== order.chargeFee.actualCents))
+    ) {
+      console.warn("Conflicting charge fee observation");
       return "mismatch" as const;
+    }
     return "recorded" as const;
   }
   if (observation.result !== "verified") return observation.result;
