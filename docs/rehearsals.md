@@ -100,6 +100,10 @@ local Clerk and Start adapters. It does not run hosted login or SSR.
    zero-repeat fixture. Use the manual procedure above on other fields.
    Assign one person to discard superseded sheets at the venue. The runner
    compares extracted PDF rows in memory and retains no print files.
+   During the odd replacement draw it takes the spectator context
+   offline and closes its existing sync socket. Check the disconnected
+   state before and after publication, then require a new connection
+   and the correct bye on the same page.
 2. Run the two four-player A1/A6 events using the same
    [browser steps](../apps/web/e2e/two-staff.ts) as the hosted spec.
    Authenticated setup and the independent audit read use local clients.

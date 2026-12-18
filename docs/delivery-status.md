@@ -237,6 +237,47 @@ the access and retention decision.
 
 ## Combined local rehearsal, 2026-12-18
 
+### Integrated rerun through #133
+
+On merged dev `bbf78aaf0a377d9fe27057bbd54a838b675c4984`, the
+[local procedure](rehearsals.md#combined-local-rehearsal) passed at
+`7b406708205d7ceac3787a0ba22eb7d979be8118`. Application sources matched
+dev. The environment, roles and synthetic data were the same as in
+[preparation](#preparation-through-131) below.
+
+- In `47WNWQ` the Standard deck checks and correction, attendance,
+  held swap, late admission, live Player View, extension, warning and
+  membership loss all passed. Publication acknowledgment, live match
+  and visible title took 59.7, 90.9 and 106.3 ms from the same starting
+  point. This single local observation cannot resolve #124.
+- Both rewinds, the final correction window, withdrawal, reinstatement,
+  double loss, cut and formal penalty reproduced the [ledger](#draw-review-and-recovery)
+  below. All draw reviews, scores and final rows matched preparation.
+  The independent calculation agreed on 128 post-DQ rows. All seven PDFs
+  matched, including the by-name sheet after #133 and both final paper
+  sizes. Reconstruction in `CFX93Q` matched all 47 retained matches and
+  eight standings tables. Both temporary databases were removed.
+- An earlier attempt through #132 showed that Chromium's offline setting
+  alone could leave the spectator socket open. The preparation run only
+  established what the page displayed. This rerun closed that socket and
+  confirmed the client was disconnected before and after publication.
+  The same page reconnected and showed 17's bye.
+- The [four-player scenarios](#separate-four-player-events) also matched.
+  Interrupted holds (`HSC6TM`) and keyboard reviews (`NF86D1`) each sent
+  zero stale commands, three fresh Staff commands and produced seven
+  progress entries across two actors. Cancellation and replacement focus
+  passed. The forfeit and corrected no-show (`QM5FFK`) and cancelled then
+  reconfirmed DQ (`6THAPR`) agreed with the journal, roster and standings.
+
+Focused tests passed with one worker (177 backend and 44 web). ESLint
+passed on both specs and their shared browser helpers.
+
+The release, hosted identity, live catalog, equipment and restore checks
+listed below remain open. In particular, repeat both #94 adjudication
+cases with real authentication on the identified release candidate.
+
+### Preparation through #131
+
 **Preparation on merged dev through #131.** Web, shared rules and backend
 sources were `37a8175d16031b2a9ba0ea4caeb1f58794040f16`. The
 [repeat procedure](rehearsals.md#combined-local-rehearsal) uses verification
