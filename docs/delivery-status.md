@@ -1952,3 +1952,43 @@ paste. The player response omitted the original and correction reason.
 No shared deployment, bulk refresh, authenticated browser or device run
 was performed. Staff still verify the starting deck restriction manually.
 The separate F24 pairing view was outside this check.
+
+## Organizer sidebar and player report focus, isolated web checks, 2026-12-18
+
+On the merged base `768d0194`, opening the mobile sidebar or Report result
+with Enter and dismissing with Escape left focus on the document body.
+Both failures reproduced at 390×844 in light mode with each motion preference
+in Chromium and WebKit. The report case also incremented the player's wins
+before dismissal.
+
+On `fix/pilot-dialog-focus` at `fb26bcbb`,
+`pnpm --filter @paper-pairings/web test:layout --focus` exercised the route
+tree at `http://layout.test` with in-memory fixtures and other hosts blocked.
+Headless Chromium 151.0.7922.34 and WebKit 26.5 on macOS 27.2.1 ran at
+390×844, 667×375 and 1440×900 in light and dark, with normal and reduced
+motion preferences. All 24 combinations passed. The standard
+`pnpm --filter @paper-pairings/web test:layout` run also passed in both
+engines across 40 states, 11 viewport sizes and both themes.
+
+- On `/admin`, Escape returned visible keyboard focus to the mobile header
+  toggle. Space reopened the sheet. Navigation to Conventions followed by
+  Escape, outside click, touch close, Control+B and a switch to desktop
+  while open exercised the header and desktop toggles. The desktop rail
+  kept focus through collapse and expansion.
+- On `/tournaments/LOCAL/play`, keyboard editing changed the preview,
+  Escape returned visible focus to Report result and reopening reset the
+  draft. Browser Back with the dialog open focused the event page's main
+  landmark. Pointer and emulated touch dismissal on both surfaces produced
+  no keydown or editable-field focus. Chromium could still show its native
+  focus ring after a sidebar tap.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,328 tests. The focused
+  score, player controller and tournament progress suites passed 26 tests.
+  A mocked 2–0 submission sent one report. Match replacement sent none.
+  Both returned focus to Current match.
+
+Chromium used Tab and Shift+Tab. Plain Tab skipped buttons in this WebKit
+environment, so the WebKit run used Option+Tab and Option+Shift+Tab.
+This checks browser focus behavior under both motion preferences. Physical
+keyboard and touch behavior, soft keyboards, screen readers and the wider
+section 10 audit remain open. No credentials, live writes or deployment
+were involved.
