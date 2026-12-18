@@ -998,7 +998,7 @@ function ManagePlayerMenu({
                   disabled={disabled || busy}
                   onSelect={() => setShowDetails(true)}
                 >
-                  View shared registration details
+                  View shared registration details (owners only)
                 </DropdownMenuItem>
               )}
             {showFixedTable ? (

@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { enforceRateLimit } from "../rateLimits";
 import { internalMutation, mutation, query } from "../_generated/server";
 import {
   expireAnswers,
@@ -39,7 +40,11 @@ export const decide = mutation({
     ),
   },
   returns: v.null(),
-  handler: decideSharing,
+  handler: async (ctx, args) => {
+    if (args.decision === "share")
+      await enforceRateLimit(ctx, "shareRegistration");
+    return decideSharing(ctx, args);
+  },
 });
 
 export const expire = internalMutation({
@@ -50,13 +55,13 @@ export const expire = internalMutation({
 
 export const removable = query({
   args: entry,
-  returns: v.union(v.null(), version.answerId),
+  returns: v.union(v.null(), v.string()),
   handler: (ctx, args) => staffFiling(ctx, args.registrationId),
 });
 
 export const removeStaffAnswers = mutation({
-  args: { ...entry, answerId: version.answerId },
+  args: { ...entry, token: v.string() },
   returns: v.null(),
   handler: (ctx, args) =>
-    eraseStaffFiling(ctx, args.registrationId, args.answerId),
+    eraseStaffFiling(ctx, args.registrationId, args.token),
 });

@@ -518,9 +518,13 @@ export async function approveEntry(
     throw userError("Registration cannot be approved in its current state");
   }
   requireCapacityAvailable(tournament);
-  if (approveEffect === "rejected")
+  if (approveEffect === "rejected") {
+    // A pending approval never sends an intake object. Reversing rejection
+    // must be deliberate even when both fields can be left blank.
+    if (tournament.registrationFields && answers === undefined)
+      throw userError("Entry changed. Review the rejection before approving.");
     await fileAnswers(ctx, tournament, registration._id, "staff", answers);
-  else {
+  } else {
     if (answers)
       throw userError("Entry changed. Review the current application.");
     requireIntake(tournament, registration);

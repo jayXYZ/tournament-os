@@ -20,6 +20,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
 | `registerSelf` / `cancelRegistration` | Tournament entries and convention badges share these two budgets         |
+| `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |

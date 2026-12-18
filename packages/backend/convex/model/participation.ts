@@ -241,7 +241,9 @@ async function patchRegistrationRow(
   await ctx.db.patch(registrationId, {
     ...fields,
     ...(factVersion === undefined ? {} : { factVersion }),
-    ...(endFiling ? { intakeChecked: undefined } : {}),
+    ...(endFiling
+      ? { intakeChecked: undefined, staffFilingToken: undefined }
+      : {}),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed"

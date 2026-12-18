@@ -610,6 +610,8 @@ export const reinstateRegistration = mutation({
         actorRole: "organizer",
       });
     } else {
+      if (args.answers)
+        throw userError("This action does not collect registration fields.");
       await reinstatePlayer(ctx, {
         tournament,
         registration,

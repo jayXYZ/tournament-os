@@ -143,7 +143,14 @@ export function JoinEventView({
         registerSelf({
           tournamentId: tournament._id,
           inviteCode,
-          ...(entering ? { answers } : {}),
+          ...(entering && answers
+            ? {
+                answers: {
+                  ...answers,
+                  publisherId: answers.publisherId?.trim() || undefined,
+                },
+              }
+            : {}),
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
@@ -257,6 +264,14 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {entering && tournament.detailsMarkdown && (
+          <View style={styles.card}>
+            <Text style={styles.eyebrow}>Event details</Text>
+            <Text selectable style={styles.detailValue}>
+              {tournament.detailsMarkdown}
+            </Text>
+          </View>
+        )}
         {entering && (
           <RegistrationInputs
             fields={fields}

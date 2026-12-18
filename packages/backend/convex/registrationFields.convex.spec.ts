@@ -225,6 +225,9 @@ test("review keeps one filing, rejected and cancelled seats require fresh answer
   expect(await records()).toEqual([]);
   await expect(
     owner.mutation(roster.approveRegistration, target),
+  ).rejects.toThrow("Review the rejection");
+  await expect(
+    owner.mutation(roster.approveRegistration, { ...target, answers: {} }),
   ).rejects.toThrow("publisher ID");
   await owner.mutation(roster.approveRegistration, { ...target, answers });
   expect(await owner.query(privacy.shared, target)).toBeNull();
@@ -377,6 +380,107 @@ test("early applications survive months of review, waitlisting and postponement,
   }
 });
 
+test("exhausting sharing grants cannot block revocation or deletion", async () => {
+  const { player, event, records } = await setup();
+  const registrationId = await player.mutation(roster.registerSelf, {
+    ...event,
+    answers,
+  });
+  const answerId = (await records())[0]._id;
+  const decide = (
+    revision: number,
+    decision: "share" | "withdraw" | "delete",
+  ) =>
+    player.mutation(privacy.decide, {
+      registrationId,
+      answerId,
+      revision,
+      decision,
+    });
+  await expect(decide(0, "withdraw")).rejects.toThrow("changed");
+  for (let revision = 0; revision < 40; revision += 2) {
+    await decide(revision, "share");
+    await decide(revision + 1, "withdraw");
+  }
+  await expect(decide(40, "share")).rejects.toMatchObject({
+    data: { kind: "RateLimited", name: "shareRegistration" },
+  });
+  await decide(40, "delete");
+  expect(await records()).toEqual([]);
+});
+
+test("stale approval cannot reverse rejection when every field is optional", async () => {
+  const { owner, player, event, records } = await setup(
+    { publisher: "off", eligibility: "optional" },
+    true,
+  );
+  const registrationId = await player.mutation(roster.registerSelf, event);
+  const target = { registrationId };
+  await owner.mutation(roster.rejectRegistration, target);
+  await expect(
+    owner.mutation(roster.approveRegistration, target),
+  ).rejects.toThrow("Review the rejection");
+  expect(
+    (await player.query(roster.getMyRegistration, event))?.entryStatus,
+  ).toBe("rejected");
+  await owner.mutation(roster.approveRegistration, { ...target, answers: {} });
+  expect(
+    (await player.query(roster.getMyRegistration, event))?.entryStatus,
+  ).toBe("confirmed");
+  expect(await records()).toEqual([]);
+});
+
+test.each([true, false])(
+  "blind deletion does not disclose optional eligibility through Claim, supplied=%s",
+  async (supplied) => {
+    const { owner, player, event, records } = await setup({
+      publisher: "off",
+      eligibility: "optional",
+    });
+    const enrollment = {
+      ...event,
+      email: playerIdentity(1).email,
+      answers: supplied ? { eligible: true } : {},
+    };
+    const registrationId = await owner.mutation(
+      roster.enrollPlayer,
+      enrollment,
+    );
+    const target = { registrationId };
+    const token = await owner.query(privacy.removable, target);
+    expect(token).toBeTruthy();
+    await player.mutation(roster.registerSelf, { ...event, claimOnly: true });
+    expect(await owner.query(privacy.removable, target)).toBe(token);
+    expect(await owner.query(privacy.shared, target)).toBeNull();
+    const record = await player.query(privacy.mine, target);
+    expect(!!record).toBe(supplied);
+    if (record)
+      await player.mutation(privacy.decide, {
+        ...target,
+        answerId: record.answerId,
+        revision: record.revision,
+        decision: "delete",
+      });
+    expect(await owner.query(privacy.removable, target)).toBe(token);
+    expect(await records()).toEqual([]);
+    const erase = { ...target, token: token! };
+    await owner.mutation(privacy.removeStaffAnswers, erase);
+    expect(await owner.query(privacy.removable, target)).toBeNull();
+    await cancelRegistrationAsPlayer(player, event.tournamentId);
+    expect(
+      await owner.mutation(roster.enrollPlayer, {
+        ...enrollment,
+        answers: { eligible: true },
+      }),
+    ).toBe(registrationId);
+    expect(await owner.query(privacy.removable, target)).not.toBe(token);
+    await expect(
+      owner.mutation(privacy.removeStaffAnswers, erase),
+    ).rejects.toThrow("no longer");
+    expect(await records()).toHaveLength(1);
+  },
+);
+
 test("an owner can erase a guest filing on request without seeing its values or affecting admission", async () => {
   const { owner, other, player, records, event } = await setup();
   const registrationId = await owner.mutation(roster.addGuest, {
@@ -385,12 +489,12 @@ test("an owner can erase a guest filing on request without seeing its values or 
     answers,
   });
   const target = { registrationId };
-  const answerId = await owner.query(privacy.removable, target);
-  expect(answerId).toBeTruthy();
+  const token = await owner.query(privacy.removable, target);
+  expect(token).toBeTruthy();
   expect(await owner.query(privacy.shared, target)).toBeNull();
   await other.mutation(api.users.upsertMe, {});
   expect(await other.query(privacy.removable, target)).toBeNull();
-  const args = { ...target, answerId: answerId! };
+  const args = { ...target, token: token! };
   await expect(
     other.mutation(privacy.removeStaffAnswers, args),
   ).rejects.toThrow();
@@ -1060,6 +1164,12 @@ test("approved standings keep ranks private until release while CSV claims, name
   // Competitive dropout keeps the seat and filing. The late player's
   // status and record are absent from the four-player approved snapshot.
   await organizerDrop(owner, lateId);
+  await expect(
+    owner.mutation(roster.reinstateRegistration, {
+      registrationId: lateId,
+      answers,
+    }),
+  ).rejects.toThrow("does not collect");
   expect(await t.run((ctx) => ctx.db.get(lateId))).toMatchObject({
     intakeChecked: true,
     claimedGuestSeat: true,

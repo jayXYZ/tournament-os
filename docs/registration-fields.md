@@ -14,13 +14,15 @@ publisher membership, adjudicate eligibility or submit a report.
    screenshots, activity or support tickets.
 2. Under **Registration fields**, choose **Off**, **Optional** or **Required**
    independently for **Publisher ID** and **Eligibility confirmation**.
-   Both start off. Save before publishing or adding players. Copies keep the
-   settings, so review them before publishing a copy. A copied event starts
+   Both start off. Save before publishing or adding players. Unsaved field
+   selections replace the Publish button with a reminder in Settings.
+   Review the saved settings before publishing a copy. A copied event starts
    with no entries, answers or sharing decisions.
 3. Use IDs such as `SYN-0042`. Enter 3–32 ASCII letters, digits or hyphens,
-   starting with a letter or digit. Surrounding spaces are trimmed. Leave
-   optional answers blank if unavailable. Eligibility accepts a positive
-   confirmation only. An unchecked optional box makes no statement.
+   starting with a letter or digit. Surrounding spaces are trimmed. Date-shaped
+   numeric IDs with hyphens are rejected. Leave optional answers blank if
+   unavailable. Eligibility accepts a positive confirmation only.
+   An unchecked optional box makes no statement.
 4. For **Add guest**, **Enroll player**, late entry or reversing a rejection,
    use only answers the player supplied for this event. Verify the entry
    and any email carefully. Anyone who later claims the seat legitimately
@@ -29,8 +31,9 @@ publisher membership, adjudicate eligibility or submit a report.
    template. Check the column mapping before confirming. A file cannot
    grant access to answers.
 5. Players enter details when registering or applying. Direct paid entry
-   collects them on the web before Checkout. The native payment handoff
-   carries no answers. Standard fee, capacity, approval, badge, invitation,
+   collects them on the web before Checkout. Native applicants can read
+   the event details as plain text before confirming eligibility. The native
+   payment handoff carries no answers. Standard fee, capacity, approval, badge, invitation,
    late entry and refund rules still apply.
 
 ## Claim an existing seat
@@ -46,8 +49,9 @@ staff or CSV answers. It leaves sharing off. Repeated sign-ins, registration
 and checkout retries preserve a player's later choice, including revocation
 or deletion. An empty optional filing stays empty. If the form changes to
 **Claim your seat** while you type, the app discards the unsent draft.
-Check the details after Claim and contact the organizer privately if they
-are wrong.
+If staff enroll you while you submit the form, the existing seat and its
+original answers also take precedence over the draft. Check the details
+after Claim and contact the organizer privately if they are wrong.
 
 The [Guest Claim policy](adr/0002-participant-identity-and-guest-claim.md)
 assumes the identity provider verifies email addresses. The
@@ -74,8 +78,11 @@ The server checks membership and role on each read. Staff and visiting
 roles confer no access. The person entering a value necessarily sees their
 own input. Once submitted, even an owner needs player consent to read it.
 For a guest's deletion request, an owner can use **Delete staff-entered
-answers** here without seeing values. This also works after a claim. It
-does not reveal account linkage or permit deleting self-filed answers.
+answers** here without seeing values. This also works after a claim.
+Every staff filing gets the same single-use removal control, even when
+all fields were blank or the player already deleted the answers. The
+control cannot reveal an optional confirmation or delete a later filing.
+It does not reveal account linkage or permit deleting self-filed answers.
 Confirm the request outside the app without collecting new identifiers.
 
 ## Standings review
