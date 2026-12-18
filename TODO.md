@@ -1,6 +1,6 @@
 # Paper Pairings roadmap
 
-Priorities reviewed against `main` at `80f162cb` on 2026-12-17. A1–A8
+Priorities reviewed against `main` at `c380ff41` on 2026-12-17. A1–A8
 refer to the [17 December audit](docs/repository-audit-2026-12-17.md#findings).
 All eleven fixes from the
 [12 December audit](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/repository-audit-2026-12-12.md)
@@ -49,9 +49,9 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [ ] A1, A6 · Repeat the [two-staff development check](docs/delivery-status.md#two-staff-confirmations-2026-12-17)
       on the pilot build. Check voice control and screen reader activation
       on the intended equipment ([§10](#10-design-system-and-platform-polish)).
-- [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation). Until the fix is proven,
-      hold every Swiss round for a scorekeeper to check and resolve
-      avoidable repeats before release. Record the review.
+- [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation)
+      on the pilot build. Until then, have a scorekeeper review every held
+      Swiss round, resolve avoidable repeats and record the review before release.
 - [ ] Repeat the 17-player Standard event and the [Milestone 2 rehearsal](docs/rehearsals.md#milestone-2-rehearsal)
       on one release candidate. Include the last opportunity to correct
       a result before later play blocks rewind. Compare ranks with an
@@ -232,11 +232,11 @@ across formats unless a separate decision reopens them.
       verified-email contract before relying on automatic claims (§3).
 - [ ] Complete [Milestone 3](#milestone-3--publication-and-communications)
       delivery checks, including A5, before enabling external messages.
-- [ ] Keep real-money registration and paid passes closed pending A3 and A4
-      regression tests, settlement and recovery exercises, charge-level
+- [ ] Keep real-money registration and paid passes closed pending
+      settlement and recovery exercises, charge-level
       reconciliation, an exception queue for Owners and Admins and live
       configuration verification (§9). Prioritize these over new markets.
-- [ ] A8 · Retain convention admission history, including free badges (§4).
+- [x] A8 · Retain convention admission history, including free badges (#91, §4).
 
 ## 0. Delivery guardrails
 
@@ -265,11 +265,13 @@ The open work separates missing coverage from deployment verification.
 - [ ] Configure and verify the custom domain, including DNS, TLS, auth
       origins, and payment redirects. Account-side setup remains unverified;
       universal links in section 8 depend on a stable domain.
-  - [ ] A7 · Use `VITE_WEB_APP_ORIGIN` for shared links and QR codes.
+  - [x] A7 · Use `VITE_WEB_APP_ORIGIN` for shared join links and QR codes (#91).
   - [ ] Verify a poster printed from a preview after the preview expires.
 - [x] Cover invite rotation and disabling, obsolete links, QR sharing and
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
-- [ ] Extend browser coverage for approval, waitlist, rejection and paid entry.
+- [x] Cover paid entry and approval before payment in the opt-in
+      [Stripe sandbox suite](apps/web/e2e/README.md#stripe-sandbox) (#92).
+- [ ] Extend browser coverage for free approval, waitlisting and rejection.
 - [ ] Repeat web and native join checks against the release candidate,
       including guest claims, payment handoff and scanning on physical devices (§8).
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
@@ -349,16 +351,15 @@ Staff make participation decisions separately from score corrections (§5).
       immediately. Staff must review a newer report before overriding it (#67).
 - [x] Show staff invitations as pending until sign-in with the invited
       address. Track email delivery separately in §7 (#67, #82).
-- [ ] A2 · Enforce [Rematch Avoidance](CONTEXT.md) across Swiss phases.
-      The bounded search at `80f162cb` can repeat opponents despite a
-      clean pairing. Minimize repeats before applying score-group and
-      power-pairing preferences. Keep the bye rule and deterministic output.
-  - [ ] Add the 16-player round 8 and 20-player round 10 counterexamples.
-        In each, the lower half have all met each other, the upper half
-        played opponents who dropped and the halves have never met. A
-        cross-group pairing has zero repeats. Compare small fields with
-        exhaustive minimums, including unavoidable repeats. Benchmark larger
-        fields and flag any unproven result for review before release.
+- [x] A2 · Minimize repeats across Swiss phases after assigning the bye
+      and before applying score-group and power-pairing preferences.
+      See [Rematch Avoidance](CONTEXT.md) (#89).
+  - [x] Cover the 16-player round 8 and 20-player round 10 counterexamples
+        and compare small fields with exhaustive minimums, including
+        unavoidable repeats (#89).
+  - [ ] Benchmark larger fields and verify the multi-phase history, bye
+        and deterministic output together. Flag any unproven result for
+        review before release.
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
@@ -819,9 +820,9 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
-- [ ] A8 · Preserve non-test conventions with any badge or order, including
+- [x] A8 · Preserve non-test conventions with any badge or order, including
       cancelled badges. Cover free and settled paid badges, a detached child
-      and organizer journal access.
+      and organizer journal access (#91).
 - [ ] F29 · Let organizers collect a standalone roster, close registration
       and export authorized fields without a convention, round, results or
       final standings. Define who may download the roster and when.
@@ -930,8 +931,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [ ] Store name, structured address, IANA time zone and optional
         normalized place or coordinates. Show venue and labeled local time
         on public and player-facing screens.
-  - [ ] A7 · Store a tournament venue zone and test remote scheduling and
-        daylight saving transitions on web and native.
+  - [x] A7 · Store a tournament venue zone. Test remote scheduling on web
+        and daylight saving transitions on web and native (#91).
   - [ ] Check venue times on physical phones and a printed poster.
   - [ ] Extend zone labels to native decklist deadlines and convention
         schedules, ticket windows and refund deadlines.
@@ -1284,15 +1285,15 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       when safe, reconcile fee deductions and recover interrupted payout
       batches. Uncertain transfers require reconciliation before retry
       (#56, #57, H3–H4). See [payments](docs/payments.md).
-- [ ] A3 · Require a loaded refund outcome before cancelling a paid entry
+- [x] A3 · Require a loaded refund outcome before cancelling a paid entry
       or badge. Bind confirmation to the order and quoted outcome. Recheck
       at cancellation and require fresh consent if the outcome worsens,
       keeping the seat or badge intact. Test loading, stale clocks, clicks
-      at and just after the deadline, and repeat cancellation on both paths.
-- [ ] A4 · Retry every eligible transfer before finalizing a payout. Test
+      at and just after the deadline, and repeat cancellation on both paths (#89).
+- [x] A4 · Retry every eligible transfer before finalizing a payout. Test
       511, 512, 513 and multiple pages of exhausted failures with eligible
       transfers at the start, middle and end. Preserve safeguards for
-      uncertain outcomes and verify that no transfer is sent twice.
+      uncertain outcomes and verify that no transfer is sent twice (#89).
 - [ ] Give Owners and Admins a consolidated exception queue for unresolved transfers,
       disputes and refunds with a recovery path for each state.
 - [ ] Verify the current release against a named Stripe sandbox and deployed
