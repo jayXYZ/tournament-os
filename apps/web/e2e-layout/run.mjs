@@ -581,11 +581,14 @@ async function run(engine) {
                 ['ArrowDown', 4],
               ]) {
                 await page.keyboard.press(key)
-                assert.match(
+                assert(
                   await dialog
-                    .locator('button:focus')
-                    .getAttribute('aria-label'),
-                  new RegExp('^Rank ' + rank + ' Player ' + rank + ','),
+                    .getByRole('button', {
+                      name: `Rank ${rank} Player ${rank} 1–0–0 3`,
+                      exact: true,
+                    })
+                    .evaluate((el) => el === document.activeElement),
+                  'Focus on filtered rank ' + rank,
                 )
               }
               await page.keyboard.press('Space')

@@ -85,6 +85,12 @@ const convention = {
   confirmedRegistrationCount: 24,
 }
 const roster = location.search.includes('roster')
+const timerState = new URLSearchParams(location.search).get('timer')
+const clock = {
+  roundId: 'r2',
+  durationMs: 3000000,
+  startedAt: Date.now() - 600000,
+}
 const tournament = {
   reviewStandings: location.search.includes('review'),
   automaticWaitlist: roster,
@@ -94,12 +100,12 @@ const tournament = {
   format: roster ? 'registration only' : 'modern',
   decklistRequired: !roster,
   lifecycle: roster ? 'registration' : 'in_progress',
-  roundTimer: {
-    kind: 'running',
-    roundId: 'r2',
-    durationMs: 3000000,
-    endsAt: Date.now() + 2400000,
-  },
+  roundTimer:
+    timerState === 'idle'
+      ? undefined
+      : timerState === 'paused'
+        ? { ...clock, kind: 'paused', remainingMs: 754000 }
+        : { ...clock, kind: 'running', endsAt: Date.now() + 2400000 },
 }
 const registration = {
   _id: 'reg',
@@ -316,6 +322,12 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:getPublicStandings': {
+    standings: {
+      roundName: 'Round 1',
+      rows: rows.map(({ isMe: _isMe, ...row }) => row),
+    },
+  },
   'tournaments/publicResults:getPublicMatches': {
     phases: [{ ...phase, rounds: [{ ...round, roundId: round._id }] }],
     round: { ...round, ...phase, roundId: round._id },

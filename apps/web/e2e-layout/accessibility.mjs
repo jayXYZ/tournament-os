@@ -35,6 +35,18 @@ const cases = [
     'Hold to complete round and post standings',
   ],
   [organizer + '/settings', 'Phase settings', 'spinbutton', 'Starting table'],
+  [
+    organizer + '/settings?timer=idle',
+    'Phase settings',
+    'link',
+    'Round timer: open timer controls, Not started 50:00',
+  ],
+  [
+    organizer + '/settings?timer=paused',
+    'Phase settings',
+    'link',
+    'Round timer: open timer controls, Paused 12:34',
+  ],
   [player, 'Avery Player', 'searchbox', 'Find a player'],
   [player + '/play', 'Report result', 'button', 'Report result'],
   [player + '/decklist', 'Submit decklist', 'textbox', 'Deck name'],
@@ -46,8 +58,19 @@ const cases = [
   ],
 ]
 
+// Keep the known manual checks visible. New types, surfaces or higher
+// totals need investigation before updating the recorded limits.
+const remaining = new Map([
+  ['aria-valid-attr-value', 44],
+  ['color-contrast', 64],
+])
+
+// Two closed popup triggers in each of the eight additional timer scans.
+const timerRemaining = new Map([['aria-valid-attr-value', 16]])
+
 async function scan() {
   const { violations, incomplete, passes } = await window.axe.run({
+    elementRef: true,
     runOnly: {
       type: 'tag',
       values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
@@ -60,14 +83,23 @@ async function scan() {
       r.nodes.map((n) => r.id + ' ' + n.target + ' ' + n.failureSummary),
     ),
     review: incomplete.flatMap((r) =>
-      r.nodes.map((n) => r.id + ' ' + n.target),
+      r.nodes.map(({ element, target }) => ({
+        rule: r.id,
+        target: target.join(' '),
+        known:
+          (r.id === 'aria-valid-attr-value' &&
+            element.matches(
+              'button[aria-controls][aria-haspopup][aria-expanded="false"]',
+            )) ||
+          (r.id === 'color-contrast' && !!element.closest('[role="tab"]')),
+      })),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
     contrast: passes.find((r) => r.id === 'color-contrast')?.nodes.length,
   }
 }
 
-async function audit(page, id) {
+async function audit(page, id, limits = remaining) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
     Promise.allSettled(
@@ -81,6 +113,11 @@ async function audit(page, id) {
   console.log(id, { targets, contrast, review })
   assert.equal(failures.length, 0, failures.join('\n'))
   assert(targets && contrast, 'Missing target or contrast checks')
+  for (const { rule, target, known } of review) {
+    const left = limits.get(rule)
+    assert(known && left > 0, `Unexpected incomplete check: ${rule} ${target}`)
+    limits.set(rule, left - 1)
+  }
 }
 
 async function tree(session) {
@@ -103,24 +140,37 @@ function property(node, name) {
   return node.properties.find((p) => p.name === name)?.value.value
 }
 
+async function checkOutline(surface) {
+  assert(
+    await surface.evaluate(
+      (el) => parseFloat(getComputedStyle(el).outlineWidth) >= 2,
+    ),
+  )
+  const outline = await surface.evaluate(sample, 'outline')
+  assert(outline.ratio >= 3, JSON.stringify(outline))
+  console.log('Focus', outline.ratio.toFixed(2))
+}
+
 async function tabTo(page, from, to) {
   await from.focus()
+  // A grouped search input delegates its outline to the surrounding surface.
+  await checkOutline(
+    await from.evaluateHandle(
+      (el) => el.closest('[data-slot=input-group]') ?? el,
+    ),
+  )
   await page.keyboard.press('Tab')
   assert(
     await to.evaluate((el) => {
-      const style = getComputedStyle(el)
       const { x, y, width, height } = el.getBoundingClientRect()
       return (
         el.matches(':focus-visible') &&
-        parseFloat(style.outlineWidth) >= 2 &&
         el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       )
     }),
     'Expected visible, unobscured keyboard focus on ' + to,
   )
-  const outline = await to.evaluate(sample, 'outline')
-  assert(outline.ratio >= 3, JSON.stringify(outline))
-  console.log('Focus', outline.ratio.toFixed(2))
+  await checkOutline(to)
 }
 
 async function exercise(page, session, [path, , role, name], id) {
@@ -167,6 +217,15 @@ async function exercise(page, session, [path, , role, name], id) {
       const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
       await dialog.waitFor()
       await audit(page, id + ' browse ranks')
+      const first = button('Rank 2 Player 2 1–0–0 3')
+      await first.press('Space')
+      await audit(page, id + ' expanded favorite')
+      const expanded = (await tree(session))(
+        'button',
+        'Rank 2 Player 2 1–0–0 3 OMW 50.0% · GW 50.0% · OGW 50.0%',
+      )
+      assert.equal(property(expanded, 'expanded'), true)
+      assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
       assert(await browse.evaluate((el) => el === document.activeElement))
@@ -186,7 +245,10 @@ async function exercise(page, session, [path, , role, name], id) {
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
     await audit(page, id + ' filtered')
-    await clear.press('Enter')
+    await page.keyboard.press('Tab')
+    assert(await clear.evaluate((el) => el.matches(':focus-visible')))
+    await checkOutline(clear)
+    await page.keyboard.press('Enter')
     assert(
       await trigger.evaluate((el) => el === document.activeElement),
       'Focus after clearing filter',
@@ -195,8 +257,16 @@ async function exercise(page, session, [path, , role, name], id) {
   if (path.endsWith('/settings')) {
     for (const label of ['Phase 1', 'Match structure', 'Rounds'])
       ax('combobox', label)
+    const visibility = page.getByRole('combobox', {
+      name: 'Tournament visibility',
+      exact: true,
+    })
+    await page.keyboard.press('Tab')
+    await visibility.focus()
+    await checkOutline(visibility)
     await key.fill('0')
     await audit(page, id + ' invalid table')
+    await checkOutline(key)
     const invalid = await tree(session)
     assert.equal(property(invalid('alert'), 'live'), 'assertive')
     assert.equal(property(invalid(role, name), 'invalid'), 'true')
@@ -209,19 +279,50 @@ async function exercise(page, session, [path, , role, name], id) {
   }
   if (path === player) {
     ax('status', 'Awaiting result')
+    assert.equal(
+      await page
+        .getByRole('status', { name: 'Awaiting result' })
+        .getAttribute('aria-live'),
+      'off',
+    )
   }
   if (path.endsWith('/play')) {
-    assert.equal(property(ax('status'), 'live'), 'polite')
+    // The atomic pairing announcer is unnamed. Score slips have named statuses.
+    const announcer = page.getByRole('status', { name: '', exact: true })
+    assert.equal(await announcer.getAttribute('aria-atomic'), 'true')
+    assert.equal(property(ax('status', ''), 'live'), 'polite')
+    if (page.viewportSize().width < 1024)
+      await button('Standings').press('Enter')
+  }
+  if (path === player || path.endsWith('/play')) {
+    if (path === player)
+      await page.getByRole('tab', { name: 'Standings' }).click()
+    const label = `Rank 1 Player 1${path === player ? '' : ' (you)'} 1–0–0 3`
+    await button(label).press('Enter')
+    await audit(page, id + ' expanded standings')
+    const expandedLabel = label + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
+    await checkOutline(button(expandedLabel))
+    const expanded = (await tree(session))('button', expandedLabel)
+    assert.equal(property(expanded, 'expanded'), true)
+    assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
   }
   if (path.endsWith('/decklist')) {
     ax('combobox', 'Add cards to maindeck')
     const previous = button('Use a previous decklist')
     await tabTo(page, key, previous)
+    await page.keyboard.press('Enter')
+    await page.getByText('No previous submissions.').waitFor()
+    assert.equal(await previous.getAttribute('aria-expanded'), 'true')
+    await audit(page, id + ' previous decklists')
+    await button('Cancel').press('Enter')
+    assert(await previous.evaluate((el) => el === document.activeElement))
+    assert.equal(await previous.getAttribute('aria-expanded'), 'false')
     await tabTo(page, previous, button('Paste list'))
     await page.keyboard.press('Enter')
     const paste = page.getByRole('textbox', { name: 'Paste list' })
     await paste.fill('0 Island')
     await audit(page, id + ' invalid list')
+    await checkOutline(paste)
     const invalid = (await tree(session))('textbox', 'Paste list')
     assert.equal(property(invalid, 'invalid'), 'true')
     assert.match(invalid.description?.value ?? '', /Line 1/)
@@ -268,7 +369,11 @@ try {
           )
           await resize(page, size)
           await page.addScriptTag({ path: axePath })
-          await audit(page, id)
+          await audit(
+            page,
+            id,
+            path.includes('?timer=') ? timerRemaining : remaining,
+          )
           await exercise(page, session, entry, id)
         } catch (error) {
           errors.push(id + ' ' + error.stack)

@@ -53,7 +53,7 @@ export function RoundTimerPill({
     >
       <Timer className="size-3.5 shrink-0" aria-hidden="true" />
       {phase === 'paused' ? (
-        <span className="font-normal text-muted-foreground">Paused</span>
+        <span className="font-normal text-muted-foreground">Paused </span>
       ) : null}
       {formatted}
       {extensionMs !== null ? (
