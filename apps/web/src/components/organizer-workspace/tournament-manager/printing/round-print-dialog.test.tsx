@@ -423,3 +423,21 @@ test.each([true, false])(
     expect(dialog().textContent).not.toMatch(/fixed|accessible|reservation/i)
   },
 )
+
+test('a held swap retires the slip preview even when table numbers and count stay the same', async () => {
+  await open()
+  await choose(2)
+  const sheet = field()
+  const [one, two] = sheet.tables
+  sheet.tables[0] = { ...two, table: 1 }
+  sheet.tables[1] = { ...one, table: 2 }
+  live = { ...sheet, revision: 1 }
+  await render()
+  expect(dialog().textContent).toContain('Replace any printed copies')
+  expect(button(dialog(), 'Print')).toBeUndefined()
+  await act(() => button(dialog(), 'Close').click())
+  await open()
+  await choose(2)
+  expect(rows()[0].textContent).toContain('#3')
+  expect(rows()[1].textContent).toContain('#1')
+})

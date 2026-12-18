@@ -935,6 +935,57 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## F20b shared halls and table changes, isolated checks (2026-12-18)
+
+On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
+`pnpm check` passed with 2,172 tests across five workspaces. A copy of the
+backend loaded on anonymous local Convex at `http://127.0.0.1:33817` with
+a dummy issuer. Generated types matched the checkout. No shared deployment
+or external delivery was used. The optional numbering fields need no reset.
+
+- The focused backend run passed 66 tests across fixed tables, manual
+  pairing and push. Synthetic draws covered Swiss and bracket numbering,
+  independent meeting seats, fixed requests, swaps, awards, scores, stale
+  writes, cancellation, advancement and rewind. Held assignments stayed
+  out of player and public responses. Simulated detailed push showed the
+  moved table at release.
+- Five web suites passed 49 tests. Staff saved a starting number, reviewed
+  a draw and swapped held bracket matches across a table filter. A stale
+  score draft and old slip preview could not be submitted or printed.
+  Web and native player tests checked the release announcement and hidden
+  tables during a hold. The focused native run passed 37 tests. Client
+  checks used DOM fixtures and simulated subscriptions.
+- Live multi-client use, physical printing and device announcements remain
+  open. Follow [shared halls and table changes](pilot-device-checks.md#shared-halls-and-table-changes).
+  Check other events' ranges with their scorekeepers. Occupancy is per round.
+
+**Pending integration checks.** F21 should copy the event's starting
+number as a draft setting and leave requests, round counters and match
+moves behind. For F26, verify that a standings hold neither unlocks
+released tables nor changes pairing visibility, print revisions or alert
+timing. Neither branch was included in this run.
+
+### F20b with F21 and F22, 2026-12-18
+
+At `65827a1ba676b688183851163191a858e317e2fb`, including
+`dev/pilot-readiness` through `2b252a38`, focused local suites with
+`VITEST_MAX_WORKERS=2` passed 95 backend, 58 web and 40 native tests.
+The backend ran in memory and the clients used simulated subscriptions.
+
+- A source event started at 101 with a fixed table at 102, a manual move
+  and a Swiss pairing edit. The draft retained 101, with no roster, fixed
+  requests, rounds, matches or inherited counters. A new request at 37
+  left the first ordinary table at 101. A changed starting number invalidated
+  an open copy review.
+- Visiting judges, scorekeepers and coverage helpers saw no held tables
+  and could neither set the starting number nor move a match. They saw
+  the final table at release. The organizer could no longer move it.
+
+**F26 follow-up.** Independently hold standings and pairings in both
+orders, including across a cut and rewind. Check that standings release
+does not publish a held assignment, change a pairing print revision,
+repeat an alert or unlock released tables. F26 was outside this run.
+
 ## Milestone 1 rehearsal, 2026-12-12
 
 **Development rehearsal with PDF output.** Free, unlisted Standard test

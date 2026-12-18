@@ -879,3 +879,103 @@ test("email-shaped names are withheld from every visiting role and require organ
     }),
   ).rejects.toThrow("Ask an organizer");
 });
+
+test("all visiting roles see only the released move and cannot set or change tables", async () => {
+  const { owner, event, visit } = await setup();
+  const helpers = [
+    await visit("judge", 10),
+    await visit("scorekeeper", 11),
+    await visit("coverage", 12),
+  ];
+  await owner.mutation(lifecycle.setStartingTable, {
+    ...event,
+    table: 101,
+    expectedTable: 1,
+  });
+  const roundId = await owner.mutation(rounds.startTournament, event);
+  const [{ match }] = await owner.query(rounds.listRoundPairings, { roundId });
+  const move = {
+    roundId,
+    matchId: match._id,
+    from: 101,
+    to: 147,
+    expectedRevision: 0,
+    expectedOccupant: null,
+  };
+  for (const helper of helpers) {
+    await expect(
+      helper.client.mutation(lifecycle.setStartingTable, {
+        ...event,
+        table: 201,
+        expectedTable: 101,
+      }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.mutation(rounds.changeTable, move),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.query(rounds.listRoundPairings, { roundId }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.query(lifecycle.previewTournamentCopy, event),
+    ).rejects.toThrow("Unauthorized");
+  }
+  await owner.mutation(rounds.changeTable, move);
+  for (const helper of helpers)
+    expect(await helper.read()).toEqual({
+      name: "Friday Cup",
+      role: expect.any(String),
+      round: null,
+    });
+  await owner.mutation(rounds.publishPairings, { roundId });
+  const retry = { ...move, from: 147, to: 201, expectedRevision: 1 };
+  await expect(owner.mutation(rounds.changeTable, retry)).rejects.toThrow(
+    /published/,
+  );
+  for (const helper of helpers) {
+    const view = await helper.read();
+    expect(view?.round?.tables.map((t) => t.table)).toEqual([147]);
+    expect(JSON.stringify(view)).not.toMatch(
+      /startingTable|fixedTable|nextManualTable|pairingRevision/,
+    );
+    await expect(
+      helper.client.mutation(rounds.changeTable, retry),
+    ).rejects.toThrow("Unauthorized");
+  }
+});
+
+test("future numbering invalidates draw reviews without retiring live visiting forms", async () => {
+  const { owner, event, visit, start } = await setup();
+  const judge = await visit("judge", 10);
+  const keeper = await visit("scorekeeper", 11);
+  const board = () => owner.query(rounds.getPairingsBoard, event);
+  const change = (expectedTable: number, table: number) =>
+    owner.mutation(lifecycle.setStartingTable, {
+      ...event,
+      expectedTable,
+      table,
+    });
+  const advance = (expectedTarget: string) =>
+    owner.mutation(rounds.advance, { ...event, expectedTarget });
+  const before = await board();
+  await change(1, 101);
+  await expect(advance(before.advanceTarget)).rejects.toThrow(
+    "Review the next step",
+  );
+  const roundId = await start();
+  const live = await board();
+  const grant = await judge.edit();
+  const entry = await keeper.edit();
+  await change(101, 201);
+  expect((await board()).advanceTarget).toBe(live.advanceTarget);
+  expect(await judge.edit()).toEqual(grant);
+  expect(await keeper.edit()).toEqual(entry);
+  await keeper.client.mutation(staff.recordScore, { ...entry, ...score });
+  await owner.mutation(rounds.completeRound, { roundId });
+  const next = await board();
+  expect(next.nextStep.kind).toBe("generateNextRound");
+  await change(201, 301);
+  await expect(advance(next.advanceTarget)).rejects.toThrow(
+    "Review the next step",
+  );
+});

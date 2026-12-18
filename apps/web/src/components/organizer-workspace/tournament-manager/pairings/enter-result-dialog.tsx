@@ -61,6 +61,7 @@ export function EnterResultDialog({
         recordMatchResult({
           matchId: match._id,
           expectedResultRevisionId: revision,
+          expectedTable: match.tableNumber,
           playerOneRegistrationId: one.playerId,
           playerTwoRegistrationId: two.playerId,
           playerOneGameWins: first,
