@@ -260,7 +260,10 @@ done
   preview and admit a guest while round three is held. Check that the
   guest misses three rounds before rewind, keeps two losses afterward
   and plays in the replacement. Both probes reopen and complete round
-  two again, then regenerate round three.
+  two again, then regenerate round three. Each changes one continuing
+  player's account name during the hold. Check the new name on promoted
+  standings and replacement pairings, the old name on the earlier draws
+  and refusal of the discarded round's release confirmation.
 - `--automatic` has one entrant per table drop with a reviewed self-drop
   token. Concessions and any bye complete round one. Rewind held round
   two and then round one without recompleting. Registration must reopen
