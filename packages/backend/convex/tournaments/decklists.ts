@@ -42,6 +42,7 @@ const boards = {
   deckName: v.optional(v.string()),
   maindeck: v.array(decklistCardEntryValidator),
   sideboard: v.array(decklistCardEntryValidator),
+  companion: v.optional(v.string()),
 };
 const decklistView = v.object({
   format: tournamentFormatValidator,
@@ -195,6 +196,7 @@ export const listDecklistsForReview = query({
       playerName: v.optional(v.string()),
       status: decklistStatus,
       acceptedStatus: decklistStatus,
+      companion: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {

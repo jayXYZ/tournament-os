@@ -1529,3 +1529,24 @@ within the event. Refusals identify players by searchable roster tags.
 Dismissing an error kept the restoration reminder. The clear-only dialog
 and erasure after completion were covered. Hardware and live multi-client
 checks remain open.
+
+## F25 local Companion checks, 2026-12-17
+
+On `feat/pilot-companion-review` at `44c775a3`, `pnpm check` passed all
+2,177 tests. The targeted runs passed 54 shared, 54 backend, 42 web and
+39 native tests. Fixed catalog fixtures covered declared and ordinary
+copies, legality and size failures, unresolved names, changed declarations,
+staff corrections, private originals and eligible shared lists. Web and
+native used DOM-backed component tests.
+
+An isolated anonymous Convex instance at `http://127.0.0.1:3210` loaded
+the schema and functions with a placeholder issuer and no catalog. In a
+free Modern event, a synthetic player submitted a Companion repeated under
+Sideboard. The saved check counted one sideboard card and sent the list to
+staff as unverified. A synthetic organizer cleared the declaration on
+revision two. The organizer could inspect the original declaration and
+paste. The player response omitted the original and correction reason.
+
+No shared deployment, bulk refresh, authenticated browser or device run
+was performed. Staff still verify the starting deck restriction manually.
+The separate F24 pairing view was outside this check.
