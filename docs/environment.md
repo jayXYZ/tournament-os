@@ -47,6 +47,21 @@ For a new child address or no venue, omitting `timeZone` uses the convention
 zone. Always pair wall times with their zone
 before submitting epoch milliseconds.
 
+To repeat a tournament, open its organizer overview and choose **Copy
+event**. The date defaults to one week later. A warning flags past starts
+in the event zone and still allows a draft. Choose a different day
+if the local start would be skipped or repeated. Changing the date resets
+deadline suggestions. Review, edit or clear each one before choosing
+**Create draft**. A blank decklist deadline accepts submissions until play
+starts. A blank refund deadline uses the normal start cutoff. If the source
+settings change during review, reopen the dialog.
+
+Check the new draft's details for old dates or pasted links before
+publishing. Use the new public code and generate a new invite link when
+needed. Paid copies require an organization ready for payouts. A child
+copy keeps its convention and its own venue. A closed convention cannot
+accept a new child.
+
 Use **City** on the schedule with format and start date. Enter the entire
 city name. A location search includes places with the same city name across
 regions. Check the full address before travelling. Continue through short

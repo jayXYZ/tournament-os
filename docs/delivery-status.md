@@ -422,6 +422,41 @@ readiness. Retain it as historical evidence and repeat the relevant cases for
 the release candidate. See [payments](payments.md) and the
 [refund recovery runbook](refund-recovery.md).
 
+## F21 local tournament copy checks, 2026-12-17
+
+On `feat/pilot-event-cloning` at `dfbadd57`, based on
+`dev/pilot-readiness` at `b82654af`, `pnpm check` passed with 2,169 tests.
+`SENTRY_AUTH_TOKEN='' pnpm build:web` passed with uploads disabled.
+Node 26.13.1 reported a deprecation warning for `module.register()`.
+
+With `TZ=Asia/Tokyo`, these focused checks passed on the same revision.
+
+- `pnpm --filter @paper-pairings/backend test cloneTournament returnContracts`
+  passed 16 tests. In isolated Convex fixtures, New York weekly starts
+  kept their local times across both 2027 clock changes. Skipped and
+  repeated starts and deadlines were refused. Checks covered permissions,
+  stale settings and venues, convention attachment, payout readiness,
+  fresh codes and isolation of entries, invitations, submissions, rounds
+  and a pending order.
+- `pnpm --filter @paper-pairings/web test copy-tournament-dialog venue-time`
+  passed 9 tests. DOM tests with mocked Convex and navigation checked
+  deadline suggestions, edits, clearing, renewed confirmation after date
+  changes, stale review and opening draft settings.
+
+No authenticated browser, shared deployment, external invitation or
+payment provider was exercised. This verifies a single copy locally.
+Recurring series remain separate.
+
+## F21 deadline review checks, 2026-12-18
+
+On `feat/pilot-event-cloning` at `76a323c0` with dev through `140d5066`,
+`pnpm check` passed all 2,175 tests. The same two focused commands above
+passed 16 backend and 12 web tests with `TZ=Asia/Tokyo`. The web build
+passed with Sentry uploads disabled. Additional cases covered five-digit
+year input, correcting an invalid deadline, the past-date warning and
+phase overrides. These were local checks with the same limits as the
+December 17 run.
+
 ## Native join on the iOS simulator, 2026-11-04
 
 Scope: the PR 2a "Simulator deep links" matrix of the original QR plan,

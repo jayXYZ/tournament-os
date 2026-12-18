@@ -82,6 +82,29 @@ export function requireValidEntryFee(entryFeeCents: number) {
   return entryFeeCents;
 }
 
+export async function requireTournamentFee(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  entryFeeCents: number,
+) {
+  if (tournament.isTestEvent) {
+    throw userError("Test events cannot charge an entry fee");
+  }
+  requireValidEntryFee(entryFeeCents);
+  await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
+}
+
+export function requireRefundDeadline(deadline: number, startDate: number) {
+  if (!Number.isFinite(new Date(deadline).getTime())) {
+    throw userError("Enter a valid refund deadline");
+  }
+  if (deadline > startDate) {
+    throw userError(
+      "Refund deadline must be at or before the tournament start date",
+    );
+  }
+}
+
 // Charging players is only allowed once the organization can actually be
 // paid out, so a paid event can never strand funds on the platform behind an
 // unfinished onboarding.
