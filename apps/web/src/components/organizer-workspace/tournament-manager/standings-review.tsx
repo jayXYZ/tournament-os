@@ -33,11 +33,15 @@ export function StandingsReview({
     .filter((round) => round.roundStatus === 'completed')
   const released = rounds.filter((round) => round.standingsRelease).at(-1)
   const latest = rounds.at(-1)
-  const cancelled = board.tournament.lifecycle === 'cancelled'
-  const preview = useQuery(
-    previewStandings,
-    !cancelled && latest?._id === roundId ? { roundId } : 'skip',
-  )
+  const unavailable =
+    board.tournament.lifecycle === 'cancelled'
+      ? 'Cancellation closed publication.'
+      : !latest
+        ? 'No completed round is available for review.'
+        : latest._id !== roundId
+          ? `Select round ${latest.roundNumber} to check publication.`
+          : null
+  const preview = useQuery(previewStandings, unavailable ? 'skip' : { roundId })
   const release = useMutation(releaseStandings)
   const { busy, run } = useBusyAction()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -63,15 +67,12 @@ export function StandingsReview({
               : 'No standings released'}
         </p>
         <p className="text-muted-foreground">
-          {cancelled
-            ? 'Cancellation closed publication.'
-            : latest?._id !== roundId
-              ? `Select round ${latest?.roundNumber} to check publication.`
-              : preview
-                ? 'Changes are held for staff review.'
-                : preview === undefined
-                  ? 'Checking publication…'
-                  : 'No changes to release.'}
+          {unavailable ??
+            (preview
+              ? 'Changes are held for staff review.'
+              : preview === undefined
+                ? 'Checking publication…'
+                : 'No changes to release.')}
         </p>
       </div>
       <Dialog
@@ -151,9 +152,13 @@ export function StandingsReview({
             </div>
             <DialogFooter>
               {!busy &&
-                preview !== undefined &&
-                review.token !== preview?.token && (
-                  <p role="alert">Standings changed. Close and review again.</p>
+                (unavailable ||
+                  (preview !== undefined &&
+                    review.token !== preview?.token)) && (
+                  <p role="alert">
+                    {unavailable ??
+                      'Standings changed. Close and review again.'}
+                  </p>
                 )}
               <Button
                 type="button"
