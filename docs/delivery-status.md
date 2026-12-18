@@ -383,6 +383,28 @@ scope of each exercise.
 The QR records below use stage labels from the [original plan](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/plans/qr-join.md).
 See [QR follow-ups](plans/qr-join.md) for the stage key and remaining work.
 
+## F18 tournament CSV import, isolated checks on 2026-12-17
+
+On `feat/pilot-csv-enrollment`, `1e783f25` included fixed tables and approval
+coverage from `dev/pilot-readiness` at `b82654af`. A disposable loopback
+Convex backend with a synthetic organizer and unrelated account ran the
+public preview and confirmation functions. The unrelated account could
+use neither. Two concurrent confirmations of one 100-row synthetic CSV
+admitted 100 entrants once and refused the stale confirmation. A fresh
+preview reported 100 duplicates, including the name-only guest, and 50
+seats left out of 150.
+
+At `cf15dc59`, 80 targeted backend tests passed across CSV import,
+enrollment, attendance, late entry, fixed tables and return contracts.
+The 17 targeted web tests passed across the import, enrollment and
+fixed-table dialogs. The CSV workflow used jsdom with stubbed Convex
+calls, including correction, stale previews and late-loss confirmation.
+
+**Organizer-file handoff remains open.** Rehearse with the organizer’s
+own files alongside F2 when available. These checks used synthetic data
+only. They did not exercise a deployed browser session, shared backend,
+external delivery or payment processing.
+
 ## Historical verification record
 
 On 2026-10-04, the roadmap recorded a Stripe sandbox exercise covering hosted
