@@ -87,7 +87,7 @@ async function exercise(page, open, reduce, width) {
       [trigger ? await trigger.elementHandle() : null, baseline],
     )
   }
-  async function dismiss(trigger, selector, duration, flip = false) {
+  async function dismiss(trigger, selector, duration, flip) {
     const baseline = await page.evaluate(() => window.escapeHandlers.size)
     await trigger.press('Enter')
     const surface = page.locator(selector)
@@ -104,15 +104,14 @@ async function exercise(page, open, reduce, width) {
       baseline,
     )
     await page.keyboard.press('Escape')
-    if (flip) {
+    if (flip === 'during-exit') {
       await page.waitForFunction(() =>
         document.getAnimations().some((a) => a.animationName === 'exit'),
       )
-      await page.emulateMedia({ reducedMotion: 'reduce' })
     }
+    if (flip) await page.emulateMedia({ reducedMotion: 'reduce' })
     await surface.waitFor({ state: 'detached' })
-    // The mobile sheet opens from an external button.
-    await closed(selector === '[data-mobile=true]' ? null : trigger, baseline)
+    await closed(trigger, baseline)
     if (flip) await page.emulateMedia({ reducedMotion: 'no-preference' })
   }
 
@@ -122,8 +121,9 @@ async function exercise(page, open, reduce, width) {
   // Exercise the ordinary exit and rapid preference changes on reopen.
   await dismiss(create, '[role=dialog]', '0.2s')
   if (!reduce) {
+    await dismiss(create, '[role=dialog]', '0.2s', 'immediate')
     for (let i = 0; i < 3; i++) {
-      await dismiss(create, '[role=dialog]', '0.2s', true)
+      await dismiss(create, '[role=dialog]', '0.2s', 'during-exit')
     }
   }
   await dismiss(button('Open user menu'), '[role=menu]', '0.1s')
@@ -236,7 +236,7 @@ async function exercise(page, open, reduce, width) {
   assert.notEqual(await preview.innerText(), before)
   await check()
   await page.keyboard.press('Escape')
-  await closed(null, beforeReport)
+  await closed(report, beforeReport)
   await report.click({ trial: true })
 
   await open('/tournaments/LOCAL/decklist')

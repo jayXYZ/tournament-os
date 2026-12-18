@@ -109,8 +109,16 @@ At `0b146fbff840d014f69b7aead2bfc84c22545520`, isolated Chromium and
 WebKit passed the [motion checks](design/web-motion.md) in light and dark,
 with normal and reduced motion at 390 × 844, 667 × 375 and 1440 × 900.
 The guide lists the organizer, player and component routes and how to
-repeat the tests. Escape still leaves focus on the body after closing
-the phone sidebar or player score dialog, also observed on `c0fde5d5`.
+repeat the tests. Escape left focus on the body after closing the phone
+sidebar or player score dialog, also observed on `c0fde5d5`. The initial
+run missed the intermittent Chromium dismissal failure later reproduced
+at `a17aecb2`.
+
+The static 1 ms exit at `bd0c2052beb9b9bfa962f26c0d6ed92cef59193e` and
+the hover fix at `d1deefca22cfa6d1dcac8f12ae18fbe563cc85ee` each passed
+24 motion combinations, 1,760 layout cases, 2,326 repository tests and
+61 focused tests. Only the second run asserted the hover transform.
+Both predate the separate sidebar and report focus fix in #121.
 No deployment, hosted widget, physical device or screen reader was tested.
 
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
