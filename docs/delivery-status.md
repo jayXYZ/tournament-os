@@ -19,6 +19,39 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 with pinned standings review, scale and names, 2026-12-18
+
+**Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
+at `267d7e60c0c2f90a13e843f2c568fe862ffb9eee`. The starting Claim and
+F23 revision was `663e2361c83b3982c43cf46db234d552e4b0ad48`, already
+including pilot dev through `67c47fb3`. Merge `7ba0783a` added F26 at
+`cc2a7b53743cfab0ede02a3d643eff631b33ba42`. Merge `68a70fa3` added
+standings names at `3b98e14bc79021782468ee92af649f965c266a9b`. Both
+included scale revision `89137283a388ddeadf5483910d42659f5fa1bbe0`.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,404 tests (174 shared, 1,135 backend, 504 core,
+  103 native and 488 web).
+- Focused tests with `VITEST_MAX_WORKERS=2` passed 232 backend, 423 core,
+  46 native and 180 web cases. Scale fixtures included a 2,048-player cut
+  and opening bracket, retained rows, redraw and fresh release checks.
+- A separate six-player qualifier exercised required CSV answers before
+  play and on late entry. Claim and sign-in kept event names. Account
+  renames updated standings and invalidated stale previews while matches
+  kept the original paired names. Rewind restored the earlier four-player
+  approval while staff saw six current entrants. Recompletion rejected
+  the old approval. The held final kept a late player's placement and
+  points off their profile.
+- The qualifier checked private and explicitly shared answers, revocation,
+  event closure, participation versions, public and entrant reads, staff
+  previews, print data and stored standings. Claim still accepts an absent
+  email verification flag and rejects an explicit false.
+- Synthetic in-memory Convex fixtures, mocked payments and DOM components
+  only. No deployment, external delivery, real account, device or browser
+  session. The full-size fixtures did not collect qualifier answers. No
+  repeat of the separate SQLite load rehearsals, concurrency measurements
+  or provider verification. F19 integration remains separate.
+
 ## F23 and pinned Guest Claim integration, 2026-12-18
 
 **Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
