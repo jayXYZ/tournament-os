@@ -21,6 +21,7 @@ Requirements:
   `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
 - `packages/backend/.env.local` with `CONVEX_DEPLOYMENT=dev:…` matching
   the web URL
+- Convex CLI access to that dev deployment for the two-staff spec
 - Chromium installed for Playwright (`pnpm exec playwright install chromium`)
 
 ## How auth works
@@ -37,8 +38,9 @@ session through `window.Clerk`, and saves the browser storage state to
 
 ## Two staff advancing play
 
-Run `pnpm test:e2e organizer-two-staff --trace off` from the root. If Vite
-is already on port 3000, check its revision first.
+Run `pnpm test:e2e organizer-two-staff` from the root. If Vite is already
+on port 3000, check its revision first. Organizer setup and this spec
+disable tracing to avoid recording sign-in tickets.
 
 The organizer must be an active Owner of **E2E Test Organization**.
 On first use the test uses the Convex CLI to check that
@@ -52,11 +54,15 @@ Each case creates a free four-player test event with two fixed Swiss rounds.
 The owner advances while the scorekeeper holds the button or reviews the
 same action. The spec checks publish → timer in round one, generate → publish
 between rounds and complete round → finish at the end. It observes outgoing
-Convex mutations, reloads the owner's board before and after each retry,
-and leaves both finished events available for inspection.
+Convex mutations and reloads the owner's board before and after each retry.
+A read-only Convex query checks the order of the saved actions, who performed
+each one and the standings count per round. Both finished events remain
+available for inspection.
 
 ## Coverage
 
+- `organizer-two-staff.spec.ts` — [concurrent holds and reviews](#two-staff-advancing-play)
+  with separate Owner and Staff sessions.
 - `organizer-happy-path.spec.ts` — create → publish → register → pair →
   report → complete, with real result entry each round.
 - `organizer-corrections.spec.ts` — active-round result correction (and its

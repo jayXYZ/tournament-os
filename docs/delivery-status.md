@@ -23,8 +23,8 @@ and say what is unknown rather than treating it as a release check.
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
 passed against the Vite server at `http://localhost:3000` on clean
-`main` at `83c9b509` (#89 and #91 included). The new Playwright spec ran
-from an uncommitted worktree based on that revision. The existing Convex
+`main` at `83c9b509` (#89 and #91 included). The initial Playwright spec
+was byte-identical to the file committed in `991d3834`. The existing Convex
 development deployment was `dev:perceptive-guanaco-394`. Its exact deployed
 SHA was unavailable and no functions were redeployed. Playwright 1.62.1
 used headless Chromium 151.0.7922.34 on macOS 27.2.1. An Owner and a Staff
@@ -50,7 +50,7 @@ expected next step. Fresh confirmation sent exactly one command to start
 the timer, publish the second round or finish the tournament, respectively.
 The owner observed each result live and after reload. A separate read of
 the stored records for each event found two audit actors, one timer start,
-two publications, two completed rounds with four standings rows each and
+two round publications, two completed rounds with four standings rows each and
 one tournament completion.
 
 The rerun with the test code committed as `05c408a4` used the same server
@@ -60,7 +60,22 @@ the same audit counts and standings row counts. Setup also refused an
 invalid Clerk secret key, a mismatched web deployment URL and a mismatched
 Clerk publishable key in three separate checks before sign-in.
 
-The focused web and backend runs passed 49 and 89 tests respectively.
+At `90f6737a`, `pnpm test:e2e organizer-two-staff` passed all three tests
+on the same development environment (`14DM0R` hold, `KV9FVH` review).
+The spec now checks the stored audit sequence by role and standings counts
+on every run. Staff started the first timer, published round two and
+completed the tournament. The Owner published round one, completed both
+rounds and generated round two.
+
+The browser scenarios check that the client sends no stale command.
+The backend tests separately exercise server rejection of a stale target.
+The following focused runs passed 49 and 89 tests respectively.
+
+```sh
+pnpm --filter @paper-pairings/web test tournament-progress-bar.test.tsx progression-timeline.test.ts next-step.test.ts
+pnpm --filter @paper-pairings/backend test tournaments.convex.spec.ts manualPairing.convex.spec.ts
+```
+
 `pnpm check` passed with 2,109 tests. Repeat on the pilot build and check
 physical voice control and screen reader activation before sign-off.
 
