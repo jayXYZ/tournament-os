@@ -1104,6 +1104,8 @@ export default defineSchema({
     waitlistTicket: v.optional(v.number()),
     admissionRevision: v.optional(v.string()),
     intakeChecked: v.optional(v.literal(true)),
+    // Independent of whether staff supplied answers or a player erased them.
+    staffFilingToken: v.optional(v.string()),
     // Last domain event on this entry's stream. No facts yet means zero.
     factVersion: v.optional(v.number()),
     // Staff-only request. Player and paper views use the actual match table.

@@ -116,6 +116,7 @@ import { normalizeEmail, presentText } from "../validators";
 // never diverge.
 
 export type RosterTransitionArgs = {
+  filingVersion?: number;
   answers?: RegistrationAnswers;
   tournament: Doc<"tournaments">;
   registration: Doc<"tournamentRegistrations">;
@@ -430,7 +431,14 @@ async function entrySettlesFeeOutsideApp(
 // window) reseats directly.
 export async function restoreEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (
     registrationReinstateEffect(tournament.lifecycle, registration) !==
@@ -439,6 +447,11 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
+  if (
+    tournament.registrationFields &&
+    filingVersion !== (registration.factVersion ?? 0)
+  )
+    throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
   if (await queueBusy(ctx, tournament))
@@ -525,7 +538,14 @@ export async function restoreEntry(
 // restoreEntry.
 export async function approveEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (actorRole !== "organizer") {
     throw new Error("Only an organizer can approve a registration");
@@ -546,10 +566,18 @@ export async function approveEntry(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireCapacityAvailable(tournament);
-  if (approveEffect === "rejected")
+  if (approveEffect === "rejected") {
+    // A pending approval never sends an intake object. Reversing rejection
+    // must be deliberate even when both fields can be left blank.
+    if (
+      tournament.registrationFields &&
+      (answers === undefined ||
+        filingVersion !== (registration.factVersion ?? 0))
+    )
+      throw userError("Entry changed. Review the rejection before approving.");
     await fileAnswers(ctx, tournament, registration._id, "staff", answers);
-  else {
-    if (answers)
+  } else {
+    if (answers || filingVersion !== undefined)
       throw userError("Entry changed. Review the current application.");
     requireIntake(tournament, registration);
   }

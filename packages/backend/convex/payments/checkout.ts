@@ -255,8 +255,8 @@ export const beginEntryCheckout = internalMutation({
         args.answers,
       );
     } else {
-      if (args.answers)
-        throw userError("Registration already filed. Refresh before paying.");
+      // A lost response may cause a replay with the original form. Reuse
+      // the existing intake receipt even after erasure. Never refile it.
       requireIntake(tournament, registration);
     }
     order ??= await createEntryOrder(ctx, {

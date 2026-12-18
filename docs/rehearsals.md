@@ -52,6 +52,13 @@ generated draw with its original field and history. See the [local checks and li
    to check ranks and tiebreakers. Check **Unranked profile records** for
    disqualified players. Their records can appear on eligible profiles
    after the event closes. Keep unreleased printouts at the staff desk.
+   Tab from the preview into the ranked list. Press End to reach the last
+   rank. If the preview includes unranked records, Tab to their heading
+   and press End again to see the last record before moving to the footer.
+   Press Escape and verify focus returns to **Review standings**. Reopen
+   the dialog. If another organizer releases this table first, the old
+   confirmation should be disabled. Closing it should focus the release
+   status when the review button is gone.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.
@@ -63,6 +70,49 @@ generated draw with its original field and history. See the [local checks and li
 5. After completing the tournament, use **Review standings → Release final
    standings**. Check the champion where applicable and compare a player's
    profile record with the final table.
+
+## Standings CSV
+
+Organization owners, admins and staff can export from the web workspace.
+A visiting scorekeeper needs an organizer to prepare the file.
+
+1. [Import synthetic entrants](entrant-import.md), complete Swiss and
+   release standings if review is enabled. Approve any round you need
+   to export before the next round completes. In **Standings → Export CSV**,
+   check **Through round N** or choose the completed Swiss phase.
+   Confirm the event, phase, tournament-wide round and player count.
+2. Choose **Download CSV**. Keep this copy for Swiss prizes. Compare
+   ranks and player numbers with **Print** before further changes.
+   Search, sorting and pagination do not limit either output. When
+   changes are held, print reflects staff results and the CSV keeps
+   the last release for that round. Only the latest completed round can
+   be approved again. An older approved file can still list someone
+   disqualified later. Check current rulings before awarding prizes.
+   Automatic exports and printouts reflect later disqualifications.
+3. Complete the event and release final standings. Download **Final
+   standings** separately. Check the winner and all ranked entrants,
+   including drops and those who missed the cut. Use the supplied rank
+   for prizes. Rounded percentages cannot reproduce every tiebreak.
+4. After a rewind or a changed release, discard obsolete files and
+   review the new selection. Use **Retry preview** after a failed check.
+   Reopen **Export CSV** to refresh the available choices. Cancellation
+   preserves prior releases and disables final export.
+
+Import as UTF-8 in your spreadsheet application to preserve names.
+Treat the downloaded names as participant data. Keep the prize sheet
+with authorized staff. The [column reference](plans/features/F2-standings-csv.md#snapshot-and-columns)
+describes name redaction, number formats and formula protection.
+
+For a local rehearsal with Python 3 and Playwright Chromium and WebKit
+installed, run the following from the repository root.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web exec node e2e-layout/standings-csv.mjs
+```
+
+The script replays synthetic Convex test results in the web route,
+parses the browser downloads and compares their bytes with files built
+independently from the print query. It removes its temporary files.
 
 ## Milestone 2 rehearsal
 
@@ -247,7 +297,7 @@ pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
 pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
 pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
 pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --paced --metrics
-pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 17 --review-standings --bracket-first --paced --metrics
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
@@ -287,7 +337,8 @@ with earlier [facts](outbox.md) lack the new version counter.
   Reject the earlier token on replacement. In Swiss, approve a masked Top 8
   cut, publish the regenerated pairings, then approve the eliminations and
   later the final table. In a bracket opener, require a fresh release after
-  recompletion even when the order is unchanged.
+  recompletion even when the order is unchanged. At 17 players, check that
+  the 15 byes and one match winner all advance in both releases.
 - Add `--serial-registration` to isolate the standings workflow from
   concurrent registration conflicts. This control registers one entrant at
   a time and keeps the same scoring waves. Report it separately from the

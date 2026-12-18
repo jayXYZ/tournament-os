@@ -11,6 +11,7 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 const drop = vi.hoisted(() => vi.fn())
 const refundReview = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
+const setup = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => drop,
   useConvex: () => ({}),
@@ -18,8 +19,7 @@ vi.mock('convex/react', () => ({
     if (args === 'skip') return undefined
     const name = getFunctionName(ref)
     if (name.endsWith('getDropCancellationReview')) return refundReview(args)
-    if (name.endsWith('getTournamentSetup'))
-      return { tournament: { lifecycle: 'in_progress' } }
+    if (name.endsWith('getTournamentSetup')) return setup()
     if (name.endsWith('conduct:session'))
       return {
         viewer: 'staff',
@@ -65,6 +65,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   drop.mockReset()
+  setup.mockReturnValue({ tournament: { lifecycle: 'in_progress' } })
   refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
 })
 afterEach(async () => {
@@ -99,6 +100,56 @@ async function selectAction(label: string) {
   ).find((el) => el.textContent.includes(label))!
   await act(() => item.click())
 }
+
+test('a replacement rejection closes the earlier reversal and clears its answers', async () => {
+  setup.mockReturnValue({
+    tournament: {
+      lifecycle: 'registration',
+      registrationFields: { publisher: 'off', eligibility: 'optional' },
+    },
+  })
+  const rejected = {
+    ...active,
+    registration: {
+      ...seat,
+      entryStatus: 'rejected',
+      participationStatus: undefined,
+    },
+    dropEffect: null,
+    dropToken: null,
+    approveEffect: 'rejected',
+  }
+  await render({ ...rejected, filingVersion: 2 })
+  await selectAction('Approve registration')
+  const check = () =>
+    document.querySelector<HTMLInputElement>(
+      '[role=dialog] input[type=checkbox]',
+    )
+  await act(() => check()!.click())
+  expect(check()!.checked).toBe(true)
+  await render({
+    ...rejected,
+    registration: {
+      ...rejected.registration,
+      admissionRevision: 'rejected-again',
+    },
+    filingVersion: 4,
+  })
+  expect(check()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Approve registration')
+  expect(check()!.checked).toBe(false)
+  const confirm = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'),
+  ).find((button) => button.textContent === 'Approve registration')!
+  await act(() => confirm.click())
+  expect(drop).toHaveBeenCalledWith({
+    registrationId: 'seat',
+    filingVersion: 4,
+    expectedRevision: 'rejected-again',
+    answers: {},
+  })
+})
 
 test.each([
   ['ineligible', active, { ...active, dropEffect: null, dropToken: null }],

@@ -732,17 +732,40 @@ test("approval offer expiry retires one private filing and promotes only the fir
     status: "requires_payment",
   });
   expect(await order(4)).toBeNull();
+  const offerId = (await order(3))!.orderId;
   const begin = checkout.beginEntryCheckout;
   await expect(player(3).mutation(begin, { ...event, ...old })).rejects.toThrow(
     "changed",
   );
-  await expect(
-    player(3).mutation(begin, {
-      ...event,
-      ...(await revision(3)),
-      answers: filing,
-    }),
-  ).rejects.toThrow("already filed");
+  // A retry against the current offer may include an old form. It must
+  // reuse the same order and leave the filing and revoked consent intact.
+  const target = { registrationId: (await entry(3))!._id };
+  const original = (await player(3).query(privacy.mine, target))!;
+  const decision = { ...target, answerId: original.answerId };
+  await player(3).mutation(privacy.decide, {
+    ...decision,
+    revision: original.revision,
+    decision: "share",
+  });
+  expect(await owner.query(privacy.shared, target)).toEqual(filing);
+  await player(3).mutation(privacy.decide, {
+    ...decision,
+    revision: original.revision + 1,
+    decision: "withdraw",
+  });
+  const withdrawn = await player(3).query(privacy.mine, target);
+  const replay = await player(3).mutation(begin, {
+    ...event,
+    ...(await revision(3)),
+    answers: { ...filing, publisherId: "SYN-999" },
+  });
+  expect(replay).toMatchObject({
+    kind: "checkout",
+    orderId: offerId,
+  });
+  expect(JSON.stringify(replay)).not.toMatch(/SYN-042|SYN-999/);
+  expect(await player(3).query(privacy.mine, target)).toEqual(withdrawn);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
   const attempt = await player(3).mutation(begin, {
     ...event,
     ...(await revision(3)),
@@ -1037,13 +1060,22 @@ test("an old restoration cannot recreate expired payment offers or qualifying an
   await fee();
   const registrationId = await register(1, undefined, filing);
   await cancel(1);
-  const restore = { registrationId, ...(await revision(1)), answers: filing };
+  const { page } = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts,
+  });
+  const restore = {
+    registrationId,
+    ...(await revision(1)),
+    filingVersion: page[0].filingVersion,
+    answers: filing,
+  };
   await expect(
     owner.mutation(registrations.reinstateRegistration, {
-      registrationId,
-      answers: filing,
+      ...restore,
+      expectedRevision: undefined,
     }),
-  ).rejects.toThrow("changed");
+  ).rejects.toThrow("Registration changed");
   await owner.mutation(registrations.reinstateRegistration, restore);
   const offer = (await order(1))!;
   vi.setSystemTime(offer.offerExpiresAt!);
@@ -1051,7 +1083,7 @@ test("an old restoration cannot recreate expired payment offers or qualifying an
   expect((await entry(1))?.entryStatus).toBe("cancelled");
   await expect(
     owner.mutation(registrations.reinstateRegistration, restore),
-  ).rejects.toThrow("changed");
+  ).rejects.toThrow("Registration changed");
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();

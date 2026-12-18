@@ -780,6 +780,7 @@ export const archiveEntries = internalMutation({
       await ctx.db.patch(entry._id, {
         tournamentEnded: true,
         intakeChecked: undefined,
+        staffFilingToken: undefined,
       });
     }
     if (entries.length === batchSize) {

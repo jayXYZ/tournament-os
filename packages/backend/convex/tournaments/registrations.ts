@@ -136,6 +136,7 @@ const registrationRow = v.object({
   dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
+  filingVersion: v.optional(v.number()),
   approveEffect: v.union(
     v.literal("pending"),
     v.literal("rejected"),
@@ -200,6 +201,13 @@ async function registrationRows(
     // the open round — same predicate the drop applies, so the dialog's
     // wording always matches what confirming it will do.
     dropToken: dropTokens[index],
+    // Rejected and cancelled rows can accept a fresh staff filing. Bind
+    // it to this occurrence of the status, even across a rapid reversal.
+    ...(tournament.registrationFields &&
+    (registration.entryStatus === "rejected" ||
+      registration.entryStatus === "cancelled")
+      ? { filingVersion: registration.factVersion ?? 0 }
+      : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
     canReinstate:
       registrationReinstateEffect(tournament.lifecycle, registration) ===
@@ -569,6 +577,7 @@ const entryReviewMutation = (
       registrationId: v.id("tournamentRegistrations"),
       expectedRevision: v.optional(v.string()),
       answers: v.optional(registrationAnswers),
+      filingVersion: v.optional(v.number()),
     },
     returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
@@ -578,10 +587,14 @@ const entryReviewMutation = (
         registration.tournamentId,
       );
       requireRevision(registration, args.expectedRevision);
-      if (args.answers && verb !== approveEntry)
+      if (
+        (args.answers || args.filingVersion !== undefined) &&
+        verb !== approveEntry
+      )
         throw userError("This action does not collect registration fields.");
       await verb(ctx, {
         answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
@@ -600,6 +613,7 @@ export const reinstateRegistration = mutation({
     expectedRevision: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     registrationId: v.id("tournamentRegistrations"),
+    filingVersion: v.optional(v.number()),
     // A stale drop action must never retake a cancelled seat or open an order.
     expectedEffect: v.optional(v.literal("reinstate")),
   },
@@ -624,12 +638,15 @@ export const reinstateRegistration = mutation({
       requireRevision(registration, args.expectedRevision);
       await restoreEntry(ctx, {
         answers: args.answers,
+        filingVersion: args.filingVersion,
         tournament,
         registration,
         actor: user,
         actorRole: "organizer",
       });
     } else {
+      if (args.answers || args.filingVersion !== undefined)
+        throw userError("This action does not collect registration fields.");
       await reinstatePlayer(ctx, {
         tournament,
         registration,
