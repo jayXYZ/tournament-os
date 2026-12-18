@@ -23,6 +23,8 @@ export type RegistrationAction =
   // in for every lifecycle.
   | { kind: "unverified" }
   | { kind: "signIn" }
+  | { kind: "claim" }
+  | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for. That
   // includes a pending entry owing payment the badge started comping since;
@@ -112,6 +114,8 @@ export type JoinAction =
   // Something the decision depends on is still loading.
   | { kind: "loading" }
   | { kind: "signIn" }
+  | { kind: "claim" }
+  | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for;
   // `canWithdraw` when the viewer already holds the pending entry this
@@ -165,9 +169,15 @@ export type BadgeGate = PlayerTournamentEvent["badgeGate"];
 export type RegistrationActionInput = {
   tournament: Pick<
     PlayerTournamentEvent["tournament"],
-    "lifecycle" | "entryFeeCents" | "registrationRequiresApproval"
+    | "visibility"
+    | "lifecycle"
+    | "entryFeeCents"
+    | "registrationRequiresApproval"
   >;
   viewer: ViewerAuthGate;
+  // The server checks for an existing Guest seat and a private-event
+  // invitation independently. Staff page access alone grants neither.
+  joinAccess: PlayerTournamentEvent["joinAccess"];
   // The viewer's row from getMyRegistration: undefined while it loads,
   // null when there is none. Ignored unless the viewer is ready.
   registration:
@@ -265,6 +275,7 @@ export function deriveJoinAction({
 function deriveForViewer(
   {
     tournament,
+    joinAccess,
     registration,
     order,
     refundFlag,
@@ -358,8 +369,18 @@ function deriveForViewer(
       );
   }
 
+  // A Claim links a seat the organizer already admitted. No account
+  // row may be overwritten, even a cancelled one.
+  if (registration === null && joinAccess.canClaim) return { kind: "claim" };
   if (!open) {
     return { kind: "closed" };
+  }
+  if (
+    registration === null &&
+    tournament.visibility === "private" &&
+    !joinAccess.invited
+  ) {
+    return { kind: "inviteRequired" };
   }
   // registerSelf and the checkout both refuse a full event, applications
   // included (registrations.ts requireCapacityAvailable).
