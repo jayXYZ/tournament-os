@@ -19,8 +19,15 @@ colors, shadows, or control styles.
 
 `ThemeProvider` supports light, dark, and system preferences and applies the
 theme before hydration. Check both themes when changing a component, including
-menus/dialogs rendered through portals. Some animations already handle reduced
-motion; a common motion policy and an audit of all interactions remain open.
+menus/dialogs rendered through portals.
+
+## Motion
+
+Use the [web motion and timing guide](web-motion.md) for shared durations,
+easing, reduced-motion behavior and the browser verification record. Keep
+gesture timing, confirmations and status announcements independent of
+visual effects. Run `pnpm --filter @paper-pairings/web test:motion` when
+changing an interaction or transition.
 
 ## Page composition
 
