@@ -1,3 +1,5 @@
+import type { RegistrationAnswers } from "../registrationValues";
+import { fileAnswers, requireIntake } from "./registrationFields";
 import { recordFact, renewCaptureEligibility } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -96,6 +98,7 @@ import { normalizeEmail, presentText } from "../validators";
 // never diverge.
 
 export type RosterTransitionArgs = {
+  answers?: RegistrationAnswers;
   tournament: Doc<"tournaments">;
   registration: Doc<"tournamentRegistrations">;
   actor: Doc<"users">;
@@ -408,7 +411,7 @@ async function entrySettlesFeeOutsideApp(
 // window) reseats directly.
 export async function restoreEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
 ) {
   if (
     registrationReinstateEffect(tournament.lifecycle, registration) !==
@@ -417,6 +420,7 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
+  await fileAnswers(ctx, tournament, registration._id, answers);
   const now = Date.now();
   const paidOrder = isPaidEvent(tournament)
     ? await restorablePaidOrder(ctx, registration._id)
@@ -500,7 +504,7 @@ export async function restoreEntry(
 // restoreEntry.
 export async function approveEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
 ) {
   if (actorRole !== "organizer") {
     throw new Error("Only an organizer can approve a registration");
@@ -513,6 +517,13 @@ export async function approveEntry(
     throw userError("Registration cannot be approved in its current state");
   }
   requireCapacityAvailable(tournament);
+  if (approveEffect === "rejected")
+    await fileAnswers(ctx, tournament, registration._id, answers);
+  else {
+    if (answers)
+      throw userError("Entry changed. Review the current application.");
+    requireIntake(tournament, registration);
+  }
   const now = Date.now();
   // On a paid event, approval requests payment instead of seating: the entry
   // (re)enters "pending" — no seat, no participation status — alongside a
@@ -820,12 +831,14 @@ export async function registerEntry(
     user,
     inviteCode,
     personalInvitation,
+    answers,
     claimedBySignIn,
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
     inviteCode?: string;
     personalInvitation?: string;
+    answers?: RegistrationAnswers;
     claimedBySignIn: Id<"tournamentRegistrations">[];
   },
 ): Promise<Id<"tournamentRegistrations">> {
@@ -873,6 +886,7 @@ export async function registerEntry(
     childAdmission.compedByBadge &&
     (await openOrderForRegistration(ctx, existing._id)) !== null
   ) {
+    requireIntake(tournament, existing);
     return await seatCompedEntryOwingPayment(ctx, {
       tournament,
       user,
@@ -956,6 +970,7 @@ export async function registerEntry(
       updatedAt: now,
     });
   }
+  await fileAnswers(ctx, tournament, registrationId, answers);
   if (!existing)
     await recordFact(ctx, tournament._id, {
       kind: requiresApproval ? "applied" : "confirmed",
@@ -1157,6 +1172,7 @@ export async function seatEnrolledEntry(
     // registerEntry keys it, or the guest's participant id — so the
     // tiebreaker is reproducible across reseeds (model/random.ts).
     tiebreakKey: string;
+    answers?: RegistrationAnswers;
     by: "email" | "name";
     late?: {
       reason: string;
@@ -1198,6 +1214,7 @@ export async function seatEnrolledEntry(
       kind: "confirmed",
       registrationId,
     });
+  await fileAnswers(ctx, tournament, registrationId, args.answers);
   if (args.late) {
     await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
     await recordFact(ctx, tournament._id, {
@@ -1263,10 +1280,12 @@ export async function enrollPlayerByEmail(
   {
     tournament,
     actor,
+    answers,
     email: rawEmail,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
+    answers?: RegistrationAnswers;
     email: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
@@ -1282,6 +1301,7 @@ export async function enrollPlayerByEmail(
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor,
+    answers,
     participant,
     existing: target.existing,
     nameStamp: registrationNameStamp({ email }),
@@ -1335,10 +1355,12 @@ export async function addGuest(
   {
     tournament,
     actor,
+    answers,
     displayName: rawDisplayName,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
+    answers?: RegistrationAnswers;
     displayName: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
@@ -1351,6 +1373,7 @@ export async function addGuest(
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor,
+    answers,
     participant,
     existing: null,
     nameStamp: registrationNameStamp({ name: displayName }),

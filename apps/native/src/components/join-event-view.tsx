@@ -1,3 +1,5 @@
+import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
+import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
@@ -96,6 +98,15 @@ export function JoinEventView({
     spotsLeft,
   });
 
+  const [answers, setAnswers] =
+    useState<Doc<"registrationAnswers">["answers"]>();
+  const fields = tournament.registrationFields;
+  const entering =
+    fields &&
+    (action.kind === "register" || action.kind === "requestToRegister") &&
+    (!registration || registration.entryStatus === "cancelled");
+  if (!entering && answers) setAnswers(undefined);
+
   // Runs one mutation at a time and reports how it went; resolves false on
   // failure, after the toast has said why. `success` is null where the
   // outcome shows itself and this view is about to unmount.
@@ -127,7 +138,12 @@ export function JoinEventView({
     // ladder to the match view, and this view's toast goes with it. The
     // match page itself is the confirmation.
     const ok = await run(
-      () => registerSelf({ tournamentId: tournament._id, inviteCode }),
+      () =>
+        registerSelf({
+          tournamentId: tournament._id,
+          inviteCode,
+          ...(entering ? { answers } : {}),
+        }),
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
     );
@@ -239,6 +255,20 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {entering && (
+          <RegistrationInputs
+            fields={fields}
+            answers={answers}
+            change={setAnswers}
+            busy={busy}
+          />
+        )}
+        {fields && signedIn && registration && (
+          <RegistrationPrivacy
+            key={registration._id}
+            registrationId={registration._id}
+          />
+        )}
         <ActionSection
           action={action}
           busy={busy}

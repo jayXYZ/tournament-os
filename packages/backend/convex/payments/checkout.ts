@@ -1,3 +1,5 @@
+import { registrationAnswers } from "../registrationValues";
+import { fileAnswers, requireIntake } from "../model/registrationFields";
 import { requirePersonal } from "../model/personalInvitations";
 import { v, type Infer } from "convex/values";
 
@@ -95,6 +97,7 @@ export const beginEntryCheckout = internalMutation({
   args: {
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
@@ -237,6 +240,13 @@ export const beginEntryCheckout = internalMutation({
 
     if (!registration) {
       throw new Error("Registration not found");
+    }
+    if (!existing || existing.entryStatus === "cancelled") {
+      await fileAnswers(ctx, tournament, registration._id, args.answers);
+    } else {
+      if (args.answers)
+        throw userError("Registration already filed. Refresh before paying.");
+      requireIntake(tournament, registration);
     }
     order ??= await createEntryOrder(ctx, {
       owner: { kind: "tournament", event: tournament },
@@ -554,6 +564,7 @@ export const createEntryCheckout = action({
   args: {
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
   },
   returns: entryCheckoutOutcome,
@@ -568,6 +579,7 @@ export const createEntryCheckout = action({
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
+        answers: args.answers,
       },
     );
     if (begin.kind === "registered") {

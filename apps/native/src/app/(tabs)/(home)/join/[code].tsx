@@ -1,3 +1,4 @@
+import { useAuth } from "@clerk/expo";
 import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
 import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -21,6 +22,7 @@ export default function JoinScreen() {
   // The app's identity signal (lib/use-app-auth.ts): a session with pending
   // tasks reads as signed out here too, so the join panel offers the
   // sign-in that completes them.
+  const { userId } = useAuth();
   const appAuth = useAppAuth();
   const resolution = useJoinCode(code ?? "", appAuth);
 
@@ -42,7 +44,7 @@ export default function JoinScreen() {
   return (
     <JoinEvent
       // A new code in the same screen instance starts over.
-      key={`${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
+      key={`${userId}:${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
       publicCode={resolution.publicCode}
       inviteCode={resolution.inviteCode}
       appAuth={appAuth}

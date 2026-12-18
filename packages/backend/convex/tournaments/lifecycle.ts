@@ -1,3 +1,5 @@
+import { registrationFields } from "../registrationValues";
+import { eraseAnswers } from "../model/registrationFields";
 import {
   cloneArgs,
   clonePreview,
@@ -55,6 +57,7 @@ import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
   requirePreStartEditable,
+  requireSetupEditable,
   requireTournamentDeletable,
   tournamentByPublicCode,
   validCapacity,
@@ -300,6 +303,12 @@ export const updateTournamentSetup = mutation({
     enforceDecklistLegality: v.optional(v.boolean()),
     ...publicationSettings.fields,
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
+    registrationFields: v.optional(
+      v.object({
+        expected: v.union(v.null(), registrationFields),
+        next: registrationFields,
+      }),
+    ),
     registrationRequiresApproval: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
     // deadline pairs with the fee: null clears it, a timestamp sets it.
@@ -388,6 +397,28 @@ export const updateTournamentSetup = mutation({
         patch.decklistAudience = args.decklistAudience;
       if (args.decklistPublication !== undefined)
         patch.decklistPublication = args.decklistPublication;
+    }
+    if (args.registrationFields) {
+      requireSetupEditable(tournament);
+      const { expected, next } = args.registrationFields;
+      if (
+        expected?.publisher !== tournament.registrationFields?.publisher ||
+        expected?.eligibility !== tournament.registrationFields?.eligibility
+      )
+        throw userError("Registration fields changed. Reload the settings.");
+      if (
+        await ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
+            q.eq("tournamentId", tournament._id),
+          )
+          .first()
+      )
+        throw userError("Configure registration fields before adding players.");
+      patch.registrationFields =
+        next.publisher === "off" && next.eligibility === "off"
+          ? undefined
+          : next;
     }
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
@@ -706,7 +737,11 @@ export const archiveEntries = internalMutation({
       )
       .take(batchSize);
     for (const entry of entries) {
-      await ctx.db.patch(entry._id, { tournamentEnded: true });
+      if (entry.intakeChecked) await eraseAnswers(ctx, entry._id);
+      await ctx.db.patch(entry._id, {
+        tournamentEnded: true,
+        intakeChecked: undefined,
+      });
     }
     if (entries.length === batchSize) {
       await ctx.scheduler.runAfter(

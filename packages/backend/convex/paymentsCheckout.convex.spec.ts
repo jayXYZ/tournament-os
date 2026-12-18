@@ -130,7 +130,11 @@ async function insertPlayerUser(t: TestConvex<typeof schema>, n: number) {
 async function seedPaidTournament(
   t: TestConvex<typeof schema>,
   organizationId: Id<"organizations">,
-  overrides?: { playerCapacity?: number; requiresApproval?: boolean },
+  overrides?: {
+    playerCapacity?: number;
+    requiresApproval?: boolean;
+    collect?: boolean;
+  },
 ) {
   const asOwner = t.withIdentity(organizerIdentity);
   await t.run(async (ctx) => {
@@ -168,6 +172,12 @@ async function seedPaidTournament(
     tournamentId,
     entryFeeCents: 2000,
     registrationRequiresApproval: overrides?.requiresApproval ?? false,
+    registrationFields: overrides?.collect
+      ? {
+          expected: null,
+          next: { publisher: "required", eligibility: "optional" },
+        }
+      : undefined,
   });
   await asOwner.mutation(api.tournaments.lifecycle.publishTournament, {
     tournamentId,
@@ -1435,5 +1445,60 @@ test.each([true, false])(
       vi.unstubAllEnvs();
       vi.useRealTimers();
     }
+  },
+);
+
+test.each([true, false])(
+  "private details stay out of Checkout through retries, approval=%s",
+  async (requiresApproval) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      collect: true,
+      requiresApproval,
+    });
+    const player = t.withIdentity(playerIdentity(1));
+    const owner = t.withIdentity(organizerIdentity);
+    const checkout = api.payments.checkout.createEntryCheckout;
+    const answers = { publisherId: "SYN-PAY", eligible: true };
+    const event = { tournamentId };
+    if (requiresApproval) {
+      const registrationId = await player.mutation(
+        api.tournaments.registrations.registerSelf,
+        { ...event, answers },
+      );
+      await owner.mutation(api.tournaments.registrations.approveRegistration, {
+        registrationId,
+      });
+    } else {
+      await expect(player.action(checkout, event)).rejects.toThrow(
+        "publisher ID",
+      );
+      expect(gatewayState.sessions).toHaveLength(0);
+    }
+    await player.action(
+      checkout,
+      requiresApproval ? event : { ...event, answers },
+    );
+    await expect(
+      player.action(checkout, { ...event, answers }),
+    ).rejects.toThrow("already filed");
+    await player.action(checkout, event);
+    const order = await latestOrderFor(t, tournamentId, 1);
+    expect(gatewayState.sessions).toHaveLength(2);
+    expect(JSON.stringify([gatewayState.sessions, order])).not.toMatch(
+      /SYN-PAY|publisherId|eligible"/,
+    );
+    await completePayment(t, order, "synthetic");
+    const registration = await player.query(
+      api.tournaments.registrations.getMyRegistration,
+      event,
+    );
+    expect(registration?.entryStatus).toBe("confirmed");
+    expect(
+      await player.query(api.tournaments.registrationFields.mine, {
+        registrationId: registration!._id,
+      }),
+    ).toMatchObject({ answers, shared: false });
   },
 );

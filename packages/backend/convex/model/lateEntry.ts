@@ -1,3 +1,5 @@
+import { registrationAnswers } from "../registrationValues";
+import { validateAnswers } from "./registrationFields";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
@@ -21,6 +23,7 @@ import { refreshSwissStandings } from "./standings";
 import type { TournamentAccess } from "./tournaments";
 
 export const latePlayer = v.object({
+  answers: v.optional(registrationAnswers),
   displayName: v.string(),
   email: v.optional(v.string()),
 });
@@ -87,6 +90,7 @@ export async function reviewLateEntry(
       "Late entry is closed. Another round must remain in the first Swiss phase.",
     );
   requireCapacityAvailable(tournament);
+  validateAnswers(tournament, player.answers);
   const name = requireEnrollmentName(player.displayName);
   if (!publicPlayerName(name))
     throw userError("Use a player name instead of an email address.");
@@ -181,6 +185,7 @@ export async function admitLatePlayer(
   const registrationId = await seatEnrolledEntry(ctx, {
     tournament,
     actor: user,
+    answers: args.player.answers,
     participant: entrant,
     existing,
     nameStamp: registrationNameStamp({ name }),

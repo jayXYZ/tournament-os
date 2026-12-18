@@ -23,6 +23,7 @@ const policies = storedDoc("tournaments").pick(
   "autoPublishPairings",
   "checkInEnabled",
   "registrationRequiresApproval",
+  "registrationFields",
   "pairingsAudience",
   "standingsAudience",
   "decklistAudience",

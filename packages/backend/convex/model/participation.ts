@@ -1,3 +1,4 @@
+import { eraseAnswers } from "./registrationFields";
 import { recordFact } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -204,6 +205,13 @@ async function patchRegistrationRow(
   crossedConfirmed: boolean;
 }> {
   const registrationId = existing._id;
+  if (
+    existing.intakeChecked &&
+    (update.entryStatus === "cancelled" || update.entryStatus === "rejected")
+  ) {
+    await eraseAnswers(ctx, registrationId);
+    await ctx.db.patch(registrationId, { intakeChecked: undefined });
+  }
   const {
     updatedAt = Date.now(),
     eliminatedByRoundId,
