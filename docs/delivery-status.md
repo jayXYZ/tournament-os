@@ -19,6 +19,33 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 registration fields with F18 imports, 2026-12-18
+
+**Branch only. Council pending.** Tested `feat/pilot-registration-fields`
+at `7dc71df0297070ca05675f3de4415f2374853704` with `dev/pilot-readiness`
+through `67c47fb3`, including the F18 merge at `11bfe1ce`. See the
+[CSV guide](entrant-import.md#qualifier-fields) and
+[registration policy](registration-fields.md).
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks and all 2,348 tests (174 shared, 1,096 backend, 502 core,
+  98 native and 478 web).
+- With `VITEST_MAX_WORKERS=2`, targeted runs passed 85 backend tests,
+  139 web tests and one native test. The isolated anonymous Convex backend
+  at `127.0.0.1:39723` accepted the combined schema and functions using a
+  dummy issuer.
+- Synthetic pre-start and late batches covered mapped and omitted columns,
+  malformed rows, missing required values, duplicate conflicts, changed
+  files, loss review, confirmation, replay and claims. A configured batch
+  admitted 100 entrants with transaction limits enabled. Reusing a cancelled
+  entry started private. A new draft retained field modes without entrants,
+  filings or sharing grants. Tests also checked that previews, activity,
+  roster pages and standings excluded private answers.
+- Web and native tests used a DOM. Payments were mocked. No shared deployment,
+  external delivery, browser session or device run. The separate Claim branch
+  was not merged. Future F2 and roster export files remain unverified.
+  No council round or PR at this revision.
+
 ## F23 qualifier fields, isolated preparation, 2026-12-18
 
 **Branch only. CSV and council pending.** Tested
