@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CopyTournamentDialog } from './copy-tournament-dialog'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+
+const { clone, query, navigate } = vi.hoisted(() => ({
+  clone: vi.fn(),
+  query: vi.fn(),
+  navigate: vi.fn(),
+}))
+vi.mock('convex/react', () => ({ useMutation: () => clone, useQuery: query }))
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+const preview = {
+  revision: 'reviewed',
+  timeZone: 'America/New_York',
+  name: 'Weekly',
+  start: '2027-03-07T10:30:12.345',
+  decklistRequired: true,
+  entryFeeCents: 1000,
+  decklistDeadline: '2027-03-07T09:30:00.000',
+  refundDeadline: '2027-03-06T17:00:00.000',
+  visibility: 'private',
+}
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+function render() {
+  return act(() =>
+    root.render(
+      <CopyTournamentDialog tournamentId={'source' as Id<'tournaments'>} />,
+    ),
+  )
+}
+const input = (id: string) =>
+  document.querySelector<HTMLInputElement>('#copy-' + id)!
+const submit = () =>
+  document.querySelector<HTMLButtonElement>('button[type=submit]')!
+function change(id: string, value: string) {
+  act(() => {
+    const field = input(id)
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  vi.clearAllMocks()
+  query.mockReturnValue(preview)
+  clone.mockResolvedValue({ publicCode: 'NEW123' })
+  container = document.body.appendChild(document.createElement('div'))
+  root = createRoot(container)
+  await render()
+  await act(() => container.querySelector('button')!.click())
+})
+afterEach(async () => {
+  await act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+test('reviews a week later in event time, edits a deadline, clears the other and opens the draft', async () => {
+  expect(document.body.textContent).toContain(
+    '10:30:12.345 in America/New_York',
+  )
+  expect(input('date').value).toBe('2027-03-14')
+  expect(input('decklist').value).toBe('2027-03-14T09:30')
+  expect(input('refund').value).toBe('2027-03-13T17:00')
+  expect(submit().disabled).toBe(true)
+  await act(() => input('reviewed').click())
+  expect(submit().disabled).toBe(false)
+  change('decklist', '2027-03-14T08:15')
+  change('refund', '')
+  expect(submit().disabled).toBe(true)
+  await act(() => input('reviewed').click())
+  await act(() => submit().click())
+  expect(clone).toHaveBeenCalledWith({
+    tournamentId: 'source',
+    revision: 'reviewed',
+    date: '2027-03-14',
+    decklistDeadline: '2027-03-14T08:15:00.000',
+    refundDeadline: null,
+  })
+  expect(navigate).toHaveBeenCalledWith({
+    to: '/admin/tournaments/$tournamentId/settings',
+    params: { tournamentId: 'NEW123' },
+  })
+})
+
+test('resets proposals and confirmation on date change and stops a stale review', async () => {
+  change('refund', '')
+  await act(() => input('reviewed').click())
+  change('date', '2027-03-07')
+  expect(submit().disabled).toBe(true)
+  change('date', '2027-11-07')
+  expect(input('refund').value).toBe('2027-11-06T17:00')
+  expect(input('decklist').value).toBe('2027-11-07T09:30')
+  expect(submit().disabled).toBe(true)
+  await act(() => input('reviewed').click())
+  query.mockReturnValue({ ...preview, revision: 'new' })
+  await render()
+  expect(submit().disabled).toBe(true)
+  expect(document.querySelector('[role=alert]')?.textContent).toContain(
+    'source settings changed',
+  )
+  expect(clone).not.toHaveBeenCalled()
+})

@@ -27,6 +27,7 @@ import type * as model_adjudication from "../model/adjudication.js";
 import type * as model_attendance from "../model/attendance.js";
 import type * as model_auditLog from "../model/auditLog.js";
 import type * as model_batching from "../model/batching.js";
+import type * as model_cloneTournament from "../model/cloneTournament.js";
 import type * as model_codes from "../model/codes.js";
 import type * as model_conduct from "../model/conduct.js";
 import type * as model_conductOutcomes from "../model/conductOutcomes.js";
@@ -140,6 +141,7 @@ declare const fullApi: ApiFromModules<{
   "model/attendance": typeof model_attendance;
   "model/auditLog": typeof model_auditLog;
   "model/batching": typeof model_batching;
+  "model/cloneTournament": typeof model_cloneTournament;
   "model/codes": typeof model_codes;
   "model/conduct": typeof model_conduct;
   "model/conductOutcomes": typeof model_conductOutcomes;

@@ -1,0 +1,262 @@
+import { useState } from 'react'
+import { Temporal } from '@js-temporal/polyfill'
+import { useNavigate } from '@tanstack/react-router'
+import { useMutation, useQuery } from 'convex/react'
+import { Copy } from 'lucide-react'
+import { toast } from 'sonner'
+
+import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { formatVenue } from '@paper-pairings/shared'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type { FunctionReturnType } from 'convex/server'
+import type { FormEvent } from 'react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useBusyAction } from '@/hooks/use-busy-action'
+import { formatCents } from '@/lib/money'
+
+const lifecycle = api.tournaments.lifecycle
+type Preview = FunctionReturnType<typeof lifecycle.previewTournamentCopy>
+type Props = { tournamentId: Id<'tournaments'> }
+
+export function CopyTournamentDialog({ tournamentId }: Props) {
+  const [open, setOpen] = useState(false)
+  const { busy, run } = useBusyAction()
+  const preview = useQuery(
+    lifecycle.previewTournamentCopy,
+    open ? { tournamentId } : 'skip',
+  )
+  const clone = useMutation(lifecycle.cloneTournament)
+  const navigate = useNavigate()
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) setOpen(next)
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline">
+          <Copy data-icon="inline-start" />
+          Copy event
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={!busy}
+        className="max-h-[calc(100svh-2rem)] overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle>Copy event</DialogTitle>
+          <DialogDescription>
+            Create an unpublished draft with the same settings and phases.
+            Players, staff assignments, payments and results stay with the
+            original.
+          </DialogDescription>
+        </DialogHeader>
+        {preview ? (
+          <CopyForm
+            preview={preview}
+            busy={busy}
+            onSubmit={(args) =>
+              run(async () => {
+                const { publicCode } = await clone({ tournamentId, ...args })
+                setOpen(false)
+                toast.success('Draft created.')
+                try {
+                  await navigate({
+                    to: '/admin/tournaments/$tournamentId/settings',
+                    params: { tournamentId: publicCode },
+                  })
+                } catch {
+                  toast.error('Open the new draft from your tournament list.')
+                }
+              }, 'Could not copy event.')
+            }
+          />
+        ) : (
+          <Spinner />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Keep calendar arithmetic independent of the organizer's system zone. The
+// server resolves these local values against the saved event zone at submit.
+function shift(value: string | null, days: number) {
+  return value
+    ? Temporal.PlainDateTime.from(value).add({ days }).toString()
+    : ''
+}
+
+function asWallTime(value: string) {
+  return value
+    ? Temporal.PlainDateTime.from(value).toString({
+        smallestUnit: 'millisecond',
+      })
+    : null
+}
+
+function CopyForm({
+  preview,
+  busy,
+  onSubmit,
+}: {
+  preview: Preview
+  busy: boolean
+  onSubmit: (args: {
+    revision: string
+    date: string
+    decklistDeadline: string | null
+    refundDeadline: string | null
+  }) => Promise<void>
+}) {
+  const [source] = useState(preview)
+  const start = Temporal.PlainDateTime.from(source.start)
+  const original = start.toPlainDate()
+  const [date, setDate] = useState(() => original.add({ days: 7 }).toString())
+  const [decklist, setDecklist] = useState<string>()
+  const [refund, setRefund] = useState<string>()
+  const [reviewed, setReviewed] = useState(false)
+  const deadlines = source.decklistRequired || !!source.entryFeeCents
+  const stale = source.revision !== preview.revision
+  const validDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && date !== original.toString()
+  const days = validDate ? original.until(date).days : 0
+  const decklistValue = decklist ?? shift(source.decklistDeadline, days)
+  const refundValue = refund ?? shift(source.refundDeadline, days)
+  const disabled = busy || stale || !validDate || (deadlines && !reviewed)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (disabled) return
+    void onSubmit({
+      revision: source.revision,
+      date,
+      decklistDeadline: asWallTime(decklistValue),
+      refundDeadline: asWallTime(refundValue),
+    })
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="grid gap-1 text-sm">
+        <strong className="wrap-anywhere">{source.name}</strong>
+        <span>
+          {original.toString()} · {source.visibility} ·{' '}
+          {source.entryFeeCents ? formatCents(source.entryFeeCents) : 'Free'}
+          {source.isTestEvent && ' · Test event'}
+        </span>
+        {source.venue && <span>{formatVenue(source.venue)}</span>}
+        {source.conventionId && <span>Stays in the same convention.</span>}
+      </div>
+      <Field>
+        <FieldLabel htmlFor="copy-date">New date</FieldLabel>
+        <Input
+          id="copy-date"
+          type="date"
+          required
+          max="9999-12-31"
+          disabled={busy}
+          value={date}
+          onChange={(event) => {
+            setDate(event.target.value)
+            setDecklist(undefined)
+            setRefund(undefined)
+            setReviewed(false)
+          }}
+        />
+        <FieldDescription>
+          Starts at{' '}
+          {start.toPlainTime().toString({
+            smallestUnit: start.millisecond
+              ? 'millisecond'
+              : start.second
+                ? 'second'
+                : 'minute',
+          })}{' '}
+          in {source.timeZone}. All times use this zone.
+        </FieldDescription>
+        {!validDate && <p role="alert">Choose a different date.</p>}
+      </Field>
+      {deadlines && validDate && (
+        <>
+          <p className="text-muted-foreground">
+            Changing the date resets deadlines to the same local times relative
+            to the event day. Edit or clear them below.
+          </p>
+          {source.decklistRequired && (
+            <Field>
+              <FieldLabel htmlFor="copy-decklist">Decklist deadline</FieldLabel>
+              <Input
+                id="copy-decklist"
+                type="datetime-local"
+                disabled={busy}
+                value={decklistValue}
+                onChange={(event) => {
+                  setDecklist(event.target.value)
+                  setReviewed(false)
+                }}
+              />
+              <FieldDescription>
+                Leave blank to accept lists until play starts.
+              </FieldDescription>
+            </Field>
+          )}
+          {source.entryFeeCents !== undefined && (
+            <Field>
+              <FieldLabel htmlFor="copy-refund">Refund deadline</FieldLabel>
+              <Input
+                id="copy-refund"
+                type="datetime-local"
+                step="any"
+                disabled={busy}
+                value={refundValue}
+                onChange={(event) => {
+                  setRefund(event.target.value)
+                  setReviewed(false)
+                }}
+              />
+              <FieldDescription>
+                Leave blank for refunds until the event starts.
+              </FieldDescription>
+            </Field>
+          )}
+          <Field orientation="horizontal">
+            <Checkbox
+              id="copy-reviewed"
+              disabled={busy}
+              checked={reviewed}
+              onCheckedChange={(checked) => setReviewed(checked === true)}
+            />
+            <FieldLabel htmlFor="copy-reviewed">
+              I reviewed the deadlines for this date.
+            </FieldLabel>
+          </Field>
+        </>
+      )}
+      {stale && (
+        <p role="alert">
+          The source settings changed. Reopen this dialog to review them.
+        </p>
+      )}
+      <DialogFooter>
+        <Button type="submit" disabled={disabled}>
+          {busy && <Spinner />}Create draft
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}

@@ -348,6 +348,20 @@ at the admission cutoff or, if unset, the convention end. Schedule date
 filters use the viewer's day, including when the venue is across midnight.
 City matches the full city name ignoring case and differences in spacing.
 
+**Tournament Copy**:
+An active organizer can copy one event to a different date in its own
+organization. The draft keeps the venue, local start time, visibility,
+test status, entry fee, policies and phase configuration. A child stays
+under its convention, subject to the usual attachment rules. Dynamic
+round counts resolve again from the new field. The organizer reviews
+decklist and refund deadlines in the event zone. Suggestions move by
+calendar days, so a change in UTC offset does not shift the wall clock.
+
+A copy begins in setup with a new Public Code. Invite Links, Personal
+Invitations, event-specific access, registrations, table requests, lists,
+payments, results and clocks stay with the original. Organization roles
+still apply. Copies do not create a recurring series.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
