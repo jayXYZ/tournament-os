@@ -1032,6 +1032,8 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    // Staff-only request. Player and paper views use the actual match table.
+    fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
@@ -1325,6 +1327,8 @@ export default defineSchema({
     // Set on the first manual edit. Release, results and clock changes leave
     // the generated pairing sheet valid.
     pairingRevision: v.optional(v.number()),
+    // Swiss manual edits number new tables independently of sparse requests.
+    nextManualTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),

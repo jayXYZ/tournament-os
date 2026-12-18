@@ -1,4 +1,5 @@
 import { expireStaff } from "./eventStaff";
+import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
@@ -16,7 +17,7 @@ import {
   cutoffPartitionForNextPhase,
   cutoffQualifiers,
 } from "./cutoffs";
-import { filterUnpaired, unpairedActiveRegistrations } from "./manualPairing";
+import { filterUnpaired } from "./manualPairing";
 import { type PairingsNextStep, pairingsNextStep } from "./nextStep";
 import {
   buildSingleEliminationPairings,
@@ -942,16 +943,18 @@ export async function publishPairings(
   if (tournament.lifecycle !== "in_progress") {
     throw userError(TOURNAMENT_NOT_IN_PROGRESS);
   }
-  // Match the board and completion gate. A fixed bracket cannot
-  // acquire a new pairing through reinstatement after a walkover.
-  if (phase.phaseType === SWISS_FORMAT) {
-    const unpaired = await unpairedActiveRegistrations(
-      ctx,
-      tournament._id,
-      round._id,
-    );
-    if (unpaired.length > 0) throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
-  }
+  const matches = await roundMatchesWithPlayers(ctx, roundId);
+  const field = await participantRegistrations(ctx, tournament._id);
+  if (!heldTablesValid(matches, field)) throw userError(TABLE_CONFLICT);
+  if (
+    phase.phaseType === SWISS_FORMAT &&
+    filterUnpaired(
+      field.filter((row) => row.participationStatus === "active"),
+      matches,
+      roundId,
+    ).length
+  )
+    throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
   const now = Date.now();
   await ctx.db.patch(round._id, {
     pairingsPublishedAt: now,
@@ -1013,6 +1016,9 @@ async function recordTimerClear(
     });
 }
 
+const TABLE_CONFLICT =
+  "Check fixed tables in Registrations before releasing pairings.";
+
 async function executeCompleteRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
@@ -1025,6 +1031,15 @@ async function executeCompleteRound(
   },
 ): Promise<Id<"tournamentRounds">> {
   const { phase, round, matchesWithPlayers, roundInPhase } = step;
+  if (
+    !isPairingsVisibleToPlayers(round) &&
+    !heldTablesValid(
+      matchesWithPlayers,
+      await participantRegistrations(ctx, tournament._id),
+    )
+  ) {
+    throw userError(TABLE_CONFLICT);
+  }
   const participants = await replaceStandingsForRound(
     ctx,
     tournament,

@@ -402,3 +402,24 @@ test('an empty round cannot send a blank page to the printer', async () => {
   expect(mocks.query).not.toHaveBeenCalled()
   expect(mocks.print).not.toHaveBeenCalled()
 })
+
+test.each([true, false])(
+  'sparse table numbers survive every sheet format (held %s)',
+  async (held) => {
+    const sheet = field(2)
+    sheet.held = held
+    sheet.tables[1].table = 37
+    live = sheet
+    await open()
+    expect(
+      rows().find((row) => row.textContent.includes('#3'))?.lastElementChild
+        ?.textContent,
+    ).toBe('37')
+    await choose(1)
+    expect(rows()[1].firstElementChild?.textContent).toBe('37')
+    await choose(2)
+    expect(rows()[1].textContent).toContain('Table 37')
+    expect(rows()[1].textContent).toContain('#3')
+    expect(dialog().textContent).not.toMatch(/fixed|accessible|reservation/i)
+  },
+)

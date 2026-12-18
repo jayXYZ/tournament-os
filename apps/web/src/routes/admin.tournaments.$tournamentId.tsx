@@ -7,6 +7,7 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
+import { FixedTableNotices } from '@/components/organizer-workspace/tournament-manager/fixed-table-notices'
 import { PrintedRounds } from '@/components/organizer-workspace/tournament-manager/printing/printed-rounds'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
@@ -44,35 +45,39 @@ function TournamentManagerLayout() {
         />
       )}
 
-      {managed && !isOverview ? (
-        <TournamentProgressBar
-          tournamentId={managed.tournament._id}
-          publicCode={publicCode}
-        />
-      ) : null}
+      <FixedTableNotices key={managed?.tournament._id}>
+        {managed && !isOverview ? (
+          <TournamentProgressBar
+            tournamentId={managed.tournament._id}
+            publicCode={publicCode}
+          />
+        ) : null}
 
-      <AdminViewsLayout>
-        {managed === undefined ? (
-          <Skeleton className="h-72" />
-        ) : managed === null ? (
-          <p className="text-sm text-muted-foreground">Tournament not found.</p>
-        ) : (
-          <ManagedTournamentProvider
-            value={{
-              publicCode,
-              tournamentId: managed.tournament._id,
-              tournament: managed.tournament,
-            }}
-          >
-            <PrintedRounds
-              key={managed.tournament._id}
-              tournamentId={managed.tournament._id}
+        <AdminViewsLayout>
+          {managed === undefined ? (
+            <Skeleton className="h-72" />
+          ) : managed === null ? (
+            <p className="text-sm text-muted-foreground">
+              Tournament not found.
+            </p>
+          ) : (
+            <ManagedTournamentProvider
+              value={{
+                publicCode,
+                tournamentId: managed.tournament._id,
+                tournament: managed.tournament,
+              }}
             >
-              <Outlet />
-            </PrintedRounds>
-          </ManagedTournamentProvider>
-        )}
-      </AdminViewsLayout>
+              <PrintedRounds
+                key={managed.tournament._id}
+                tournamentId={managed.tournament._id}
+              >
+                <Outlet />
+              </PrintedRounds>
+            </ManagedTournamentProvider>
+          )}
+        </AdminViewsLayout>
+      </FixedTableNotices>
     </div>
   )
 }

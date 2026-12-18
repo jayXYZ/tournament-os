@@ -59,8 +59,50 @@ A read-only Convex query checks the order of the saved actions, who performed
 each one and the standings count per round. Both finished events remain
 available for inspection.
 
+## Free registration approval
+
+Run `pnpm test:e2e free-approval --trace off` from the root. The spec
+uses a separate empty browser context and a development sign-in ticket
+for each synthetic applicant. It inherits the organizer's Vite origin.
+Keep tracing off to avoid recording tickets. Run one suite at a time per
+checkout to avoid overwriting organizer state.
+
+To reproduce the isolated development run, save this temporary config as
+`apps/web/.cache/playwright.approval.local.ts` (create the directory if
+needed). It refuses to reuse an existing server on port 4387.
+
+```ts
+import config from '../playwright.config'
+const baseURL = 'http://localhost:4387'
+export default {
+  ...config,
+  testDir: '../e2e',
+  use: { ...config.use, baseURL, actionTimeout: 25000 },
+  webServer: {
+    command: 'cd .. && pnpm dev --port 4387 --strictPort',
+    url: baseURL,
+    timeout: 120000,
+  },
+}
+```
+
+From the root, run
+`pnpm test:e2e free-approval --config .cache/playwright.approval.local.ts --trace off --max-failures=1`.
+Remove the temporary config after the run, before linting.
+
+Each case creates a free two-seat test event, enables approval in Settings
+and opens registration. The organizer reviews named rows while the players
+keep the event open. One case fills the event with an approved player and
+a generated guest, checks that promotion is unavailable, then cancels the
+player's seat and promotes the waitlisted applicant manually. The other
+checks withdrawal and reapplication, then verifies that rejection survives
+reload and only organizer approval admits the declined player.
+Teardown cancels each event.
+
 ## Coverage
 
+- `free-approval.spec.ts` — [free applications and organizer decisions](#free-registration-approval)
+  including waitlisting, capacity, manual promotion and rejection reversal.
 - `organizer-two-staff.spec.ts` — [concurrent holds and reviews](#two-staff-advancing-play)
   with separate Owner and Staff sessions.
 - `organizer-happy-path.spec.ts` — create → publish → register → pair →
@@ -92,15 +134,15 @@ available for inspection.
 
 This suite is separate from `pnpm check` and the current CI jobs. A passing
 run exercises the configured development environment, not automatically the
-release deployment. Approval/payment state coverage remains open in
-[the roadmap](../../../TODO.md). Record the tested backend revision with any
+release deployment. Paid approvals run in the separate [Stripe sandbox](#stripe-sandbox)
+suite. Record the tested backend revision with any
 deployment verification result.
 
 ## Test data
 
 Tests create tournaments marked as test events under the "E2E Test
-Organization" workspace and complete them, so they accumulate as finished
-test tournaments in the dev deployment. Pre-production, that's acceptable;
+Organization" workspace. Finished, cancelled and unfinished test tournaments
+accumulate in the dev deployment. Pre-production, that's acceptable;
 `pnpm db:wipe` resets the deployment whenever wanted.
 
 ## Stripe sandbox

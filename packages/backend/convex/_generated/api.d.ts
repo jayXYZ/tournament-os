@@ -39,6 +39,7 @@ import type * as model_delivery from "../model/delivery.js";
 import type * as model_discovery from "../model/discovery.js";
 import type * as model_errors from "../model/errors.js";
 import type * as model_eventStaff from "../model/eventStaff.js";
+import type * as model_fixedTables from "../model/fixedTables.js";
 import type * as model_invitationMail from "../model/invitationMail.js";
 import type * as model_invites from "../model/invites.js";
 import type * as model_lateEntry from "../model/lateEntry.js";
@@ -154,6 +155,7 @@ declare const fullApi: ApiFromModules<{
   "model/discovery": typeof model_discovery;
   "model/errors": typeof model_errors;
   "model/eventStaff": typeof model_eventStaff;
+  "model/fixedTables": typeof model_fixedTables;
   "model/invitationMail": typeof model_invitationMail;
   "model/invites": typeof model_invites;
   "model/lateEntry": typeof model_lateEntry;
