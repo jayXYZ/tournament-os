@@ -366,6 +366,11 @@ Invitations, event-specific access, registrations, table requests, lists,
 payments, results and clocks stay with the original. Organization roles
 still apply. Copies do not create a recurring series.
 
+A Registration-only Event copy stays free and standalone. It keeps only
+the name, local time and zone, venue, capacity, visibility and approval
+policy. The organizer chooses the new date and writes a fresh description.
+The draft has no entries, invitations, visiting staff, deadlines or phases.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
@@ -555,6 +560,7 @@ and waitlisted entries before closing registration permanently. The event then
 appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing
 admission. Cancellation also ends admission and disables downloads.
+Visiting tournament staff roles cannot be assigned to these events.
 See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:

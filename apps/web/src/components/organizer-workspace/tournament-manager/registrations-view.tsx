@@ -245,20 +245,18 @@ const emptyFilterCopy: Record<
 }
 
 export function RegistrationsView({
-  tournamentId,
+  tournament,
   filter: requestedFilter,
   setFilter,
 }: {
-  tournamentId: Id<'tournaments'>
+  tournament: Doc<'tournaments'>
   filter: RegistrationFilter | undefined
   setFilter: (value: RegistrationFilter | undefined) => void
 }) {
   const [inspecting, setInspecting] =
     useState<Id<'tournamentRegistrations'> | null>(null)
-  const setup = useQuery(api.tournaments.lifecycle.getTournamentSetup, {
-    tournamentId,
-  })
-  const registrationOnly = setup?.tournament.format === 'registration only'
+  const tournamentId = tournament._id
+  const registrationOnly = tournament.format === 'registration only'
   const attendance = useQuery(
     api.tournaments.registrations.getAttendance,
     registrationOnly
@@ -388,10 +386,14 @@ export function RegistrationsView({
         title="Player registrations"
         actions={
           registrationOnly ? (
-            <RosterDownload tournament={setup.tournament} />
+            <RosterDownload tournament={tournament} />
           ) : undefined
         }
-        description="Review and manage the players signed up for this tournament."
+        description={
+          registrationOnly
+            ? 'Review applications and manage the roster for this event.'
+            : 'Review and manage the players signed up for this tournament.'
+        }
       />
       {attendance ? (
         <AttendanceSummary
@@ -404,15 +406,12 @@ export function RegistrationsView({
           }}
         />
       ) : null}
-      {setup?.tournament.decklistRequired ? (
-        <MissingDecklists
-          tournament={setup.tournament}
-          inspect={setInspecting}
-        />
+      {tournament.decklistRequired ? (
+        <MissingDecklists tournament={tournament} inspect={setInspecting} />
       ) : null}
-      {setup?.tournament.decklistRequired ? (
+      {tournament.decklistRequired ? (
         <FlaggedDecklists
-          tournamentId={setup.tournament._id}
+          tournamentId={tournament._id}
           inspect={setInspecting}
         />
       ) : null}
@@ -426,9 +425,9 @@ export function RegistrationsView({
       <div>
         <RegistrationsTable
           registrationOnly={registrationOnly}
-          live={setup?.tournament.lifecycle === 'in_progress'}
+          live={tournament.lifecycle === 'in_progress'}
           checkIn={attendance?.canRecord ?? false}
-          collectsDecklists={setup?.tournament.decklistRequired ?? false}
+          collectsDecklists={tournament.decklistRequired}
           inspect={setInspecting}
           registrations={rows}
           filter={filter}
@@ -439,10 +438,10 @@ export function RegistrationsView({
           onSearchTermChange={handleSearchTermChange}
           searchPending={searching && searchResults === undefined}
           listPending={listPending}
-          showPaymentColumn={(setup?.tournament.entryFeeCents ?? 0) > 0}
+          showPaymentColumn={(tournament.entryFeeCents ?? 0) > 0}
           actions={
             <>
-              {setup?.tournament.lifecycle === 'in_progress' ? (
+              {tournament.lifecycle === 'in_progress' ? (
                 <LateEntryDialog
                   key={tournamentId}
                   tournamentId={tournamentId}
@@ -454,21 +453,21 @@ export function RegistrationsView({
                 />
               ) : (
                 <>
-                  {setup?.tournament.lifecycle === 'registration' && (
+                  {tournament.lifecycle === 'registration' && (
                     <InviteByEmail
                       key={tournamentId}
                       tournamentId={tournamentId}
                     />
                   )}
                   {(!registrationOnly ||
-                    setup.tournament.lifecycle === 'registration') && (
+                    tournament.lifecycle === 'registration') && (
                     <>
-                      <EnrollPlayerDialog tournament={setup?.tournament} />
-                      <AddGuestDialog tournament={setup?.tournament} />
+                      <EnrollPlayerDialog tournament={tournament} />
+                      <AddGuestDialog tournament={tournament} />
                     </>
                   )}
                   {!registrationOnly && (
-                    <RegistrationSettingsMenu tournament={setup?.tournament} />
+                    <RegistrationSettingsMenu tournament={tournament} />
                   )}
                 </>
               )}

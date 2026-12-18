@@ -366,6 +366,24 @@ describe('Open in the app', () => {
     )
   }
 
+  test('a registration-only join keeps the app link and web admission without a player view', async () => {
+    setScenario({
+      registrationOnly: true,
+      publication: { pairings: false, standings: false },
+    })
+    state.resolveJoinCode.mockReturnValue({ publicCode })
+    show(publicCode)
+    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/7K3M9Q')
+    await click('Register for this event')
+    expect(state.registerSelf).toHaveBeenCalledWith(
+      expect.objectContaining({ tournamentId }),
+    )
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    expect(container.textContent).not.toMatch(
+      /pairings|standings|decklists|player view/i,
+    )
+  })
+
   test('a signed-out public join keeps web sign-in', async () => {
     setScenario({ viewer: 'signedOut' })
     state.resolveJoinCode.mockReturnValue({ publicCode })

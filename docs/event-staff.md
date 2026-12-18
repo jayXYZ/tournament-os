@@ -3,6 +3,8 @@
 Use this web workflow for a visiting judge, scorekeeper or coverage helper at
 one tournament, including a private event or a convention child. Each person
 needs an existing account. The app sends no invitation or email.
+[Registration-only events](registration-only.md) do not offer visiting
+roles. Only active organization members manage or download those rosters.
 
 1. The helper signs in and opens **Account settings → Event staff → Create
    staff code**. Share the code directly with the trusted organizer. It

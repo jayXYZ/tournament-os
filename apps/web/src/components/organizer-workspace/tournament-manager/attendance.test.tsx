@@ -164,7 +164,13 @@ test('an empty live page advances, and the count clears an unrelated search', as
   const setFilter = vi.fn()
   await mount(
     <RegistrationsView
-      tournamentId={tournamentId}
+      tournament={
+        {
+          _id: tournamentId,
+          format: 'standard',
+          lifecycle: 'registration',
+        } as Doc<'tournaments'>
+      }
       filter="awaiting_check_in"
       setFilter={setFilter}
     />,

@@ -5,9 +5,12 @@ import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { RegistrationsView } from './registrations-view'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const setup = vi.hoisted(() => vi.fn())
+const attendance = vi.hoisted(() => vi.fn())
 const drop = vi.hoisted(() => vi.fn())
 const refundReview = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
@@ -18,7 +21,7 @@ vi.mock('convex/react', () => ({
     if (args === 'skip') return undefined
     const name = getFunctionName(ref)
     if (name.endsWith('getDropCancellationReview')) return refundReview(args)
-    if (name.endsWith('getTournamentSetup')) return setup()
+    if (name.endsWith('getAttendance')) return attendance(args)
     if (name.endsWith('conduct:session'))
       return {
         viewer: 'staff',
@@ -63,7 +66,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
-  setup.mockReturnValue({ tournament: { lifecycle: 'in_progress' } })
+  attendance.mockReset()
   drop.mockReset()
   refundReview.mockReturnValue({ dropToken: 'no-refunds', refundCount: 0 })
 })
@@ -74,12 +77,18 @@ afterEach(async () => {
 })
 
 const dialog = () => document.querySelector('[role=alertdialog]')
-async function render(row: unknown) {
+async function render(row: unknown, registrationOnly = false) {
   roster.mockReturnValue({ status: 'Exhausted', results: [row] })
   await act(() =>
     root.render(
       <RegistrationsView
-        tournamentId={'event' as Id<'tournaments'>}
+        tournament={
+          {
+            _id: 'event',
+            format: registrationOnly ? 'registration only' : 'standard',
+            lifecycle: registrationOnly ? 'registration' : 'in_progress',
+          } as Doc<'tournaments'>
+        }
         filter={undefined}
         setFilter={vi.fn()}
       />,
@@ -243,15 +252,9 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
 })
 
 test('registration only uses the reviewed cancellation token and closes stale reviews', async () => {
-  setup.mockReturnValue({
-    tournament: {
-      _id: 'event',
-      format: 'registration only',
-      lifecycle: 'registration',
-    },
-  })
   const entry = { ...cancel, registration: { ...seat, fixedTable: undefined } }
-  await render(entry)
+  await render(entry, true)
+  expect(attendance).not.toHaveBeenCalled()
   expect(host.textContent).toContain('Download confirmed roster')
   await selectAction('Cancel registration')
   expect(dialog()?.textContent).toContain('Remove Bo?')
@@ -262,7 +265,7 @@ test('registration only uses the reviewed cancellation token and closes stale re
     registrationId: seat._id,
     expectedDropToken: 'cancel',
   })
-  await render({ ...entry, dropToken: 'changed' })
+  await render({ ...entry, dropToken: 'changed' }, true)
   expect(dialog()).toBeNull()
   expect(drop).not.toHaveBeenCalled()
   await selectAction('Cancel registration')

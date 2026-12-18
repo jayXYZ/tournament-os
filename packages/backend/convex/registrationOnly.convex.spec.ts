@@ -88,6 +88,9 @@ test("standalone publication and closure never start competition or money moveme
       ],
     }),
   ).rejects.toThrow("registration only");
+  await expect(owner.query(registrations.getAttendance, event)).rejects.toThrow(
+    "registration only",
+  );
   await expect(
     owner.mutation(registrations.setCheckInEnabled, {
       ...event,

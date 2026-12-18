@@ -15,16 +15,30 @@ member of the active organization can run it on the web.
    entries, enroll by email or add guests by name. Staff enrollment takes a
    confirmed place immediately, subject to capacity. For an unnamed entry,
    use **Continue as guest** before closing if a name is needed on the list.
-4. In **Overview**, select **Close registration** and confirm. Resolve pending
+4. To free a confirmed place, open the entry menu, choose **Cancel
+   registration**, review the name and confirm **Remove entry**. If the
+   entry changes, reopen the menu and review it again. The cancellation
+   remains in Activity and the entry leaves the download. A participant
+   can apply again while registration is open.
+5. In **Overview**, select **Close registration** and confirm. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
    permanent and stops sign-ups, withdrawals, enrollments and admission
    decisions. Find the event again under **Completed** in the organizer
    Status filter. Registrations and Activity stay available. Participants
    can return by event link, and the event leaves their active list.
-5. If the event is called off, choose **Cancel event** instead. This keeps
+6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
    downloads. Published events cannot be deleted. Close, cancel or remove
    unused drafts as appropriate before [archiving](organization-archive.md).
+
+## Copying an event
+
+Choose **Copy event** in Overview, review the date and select **Create draft**.
+The free, standalone draft keeps the name, local start time and time zone,
+venue, capacity, visibility and approval policy. Review event details before
+publishing. It has a fresh public code and no entries, description, links,
+invitations, activity, visiting roles, payments, deadlines or phases. The
+original event and its downloads are unchanged.
 
 ## Roster downloads
 
@@ -65,10 +79,12 @@ schedules the normal removal from active lists. Staff competition links
 return to Overview. Participant play, payment and decklist links on the web
 return to event details. Native stays on the registration screen.
 
-- F21 cloning should use the standalone creation path for this format and
-  start with fresh codes and no entries. Never synthesize phases.
-- F22 visiting staff assignments should grant no download permission by
-  default. Keep the organization membership check on export.
+- Visiting judge, scorekeeper and coverage roles are unavailable in this
+  mode. A staff link grants no access to the roster, tables or scores.
+- A live mobile join link can open the same registration screen in the app.
+  Confirmed participants stay on that screen even with a stale deck link.
+- The web Registrations view takes the managed tournament from its route.
+  Keep enrollment and cancellation controls scoped to the selected event.
 - F18 import should use the existing admission gates, check capacity and
   prevent duplicates. This display-name CSV has no durable identity field
   and cannot serve as a round-trip import.

@@ -76,6 +76,7 @@ import {
 } from "../model/roster";
 import { ensureCurrentUser, signInCurrentUser } from "../model/users";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
@@ -616,6 +617,7 @@ export const getAttendance = query({
   }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const checkInEnabled = tournament.checkInEnabled ?? false;
     return {
       checkInEnabled,
