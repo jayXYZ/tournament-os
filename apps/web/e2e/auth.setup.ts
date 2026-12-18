@@ -7,6 +7,9 @@ import { signInWithTicket } from './clerk-ticket'
 // state for the actual tests.
 const ORGANIZER_EMAIL = 'e2e-organizer@example.com'
 
+// Do not retain a trace of the sign-in ticket on setup failure.
+setup.use({ trace: 'off' })
+
 setup('authenticate as organizer', async ({ page }) => {
   await signInWithTicket(page, ORGANIZER_EMAIL, {
     firstName: 'E2E',
