@@ -178,6 +178,8 @@ export default function ScanScreen() {
       <ScrollView
         style={{ flex: 1, marginTop: insets.top + 64 }}
         contentContainerStyle={styles.body}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
       >
         {permission === null ? (
           <ActivityIndicator color={palette.mutedForeground} />

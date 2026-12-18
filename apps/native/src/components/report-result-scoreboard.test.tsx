@@ -222,6 +222,18 @@ test("holding or tapping reviews the shortcut and only confirmation reports", as
   });
 });
 
+test("resizing keeps the same draw dialog open and dismissible", async () => {
+  await press(intentional);
+  const dialog = document.querySelector("[role=dialog]");
+  expect(dialog).not.toBeNull();
+  dimensions.fontScale = 2;
+  await render();
+  expect(document.querySelector("[role=dialog]")).toBe(dialog);
+  await press("Dismiss");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(report).not.toHaveBeenCalled();
+});
+
 test("a mounted hidden scoreboard preserves played counts and retries require fresh confirmation", async () => {
   await press(intentional);
   await press("No, we played");

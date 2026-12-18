@@ -171,8 +171,9 @@ export function ReportResultScoreboard({
     );
 
   return (
-    // iOS can redraw Dynamic Type into the old line boxes. Remeasure the
-    // controls without closing the opponent reader or the draw dialog.
+    // Dynamic Type can redraw into stale line boxes. On either platform,
+    // refresh the controls and disarm any hold. Keep the opponent reader and
+    // draw dialog mounted.
     <View style={styles.root}>
       {/* Round over table, stacked and centred: the step header from the
           design with the round taking the place of the best-of line. */}
@@ -192,7 +193,8 @@ export function ReportResultScoreboard({
 
       <View key={`scores-${fontScale}`} style={styles.scoreboard}>
         <View style={styles.scores}>
-          <View style={styles.labels}>
+          {/* Each adjustable control already announces the full name. */}
+          <View {...hiddenFromReader} style={styles.labels}>
             <Text style={styles.columnLabel} numberOfLines={1}>
               You
             </Text>
