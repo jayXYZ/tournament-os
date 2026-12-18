@@ -264,3 +264,15 @@ tests passed. The Events view kept the right name, address and saved venue
 when neither venue was in the loaded page. A typed start stayed independent
 of later parent changes. A failed invitation refresh could be retried
 without dropping private answers or extending the deadline.
+
+### Waitlist rewind checks at `3addddf01a7a770e736cccc603e2bde3165e90a1`
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,590 tests in 173 files. The focused backend run
+passed 97 tests across `conventionSchedule waitlist.convex paymentsCheckout
+invitations.convex`. The new cases started and rewound a paid event before
+the cleanup ran. Direct and post-approval offers stopped generating
+warnings in both directions even while their registration still said
+pending. Fresh applications and offers still counted. These were isolated
+tests with synthetic players and local orders. No live checkout, deployment,
+external delivery or hardware test was involved.
