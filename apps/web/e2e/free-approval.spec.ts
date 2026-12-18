@@ -10,8 +10,16 @@ import {
 } from './helpers'
 import type { Browser, Page } from '@playwright/test'
 
+// Stay in the same app session. A full navigation repeats the organizer's
+// rate-limited sign-in mutation on every tab change.
+function section(page: Page, name: string) {
+  return page
+    .getByRole('navigation', { name: 'Tournament sections' })
+    .getByRole('link', { name, exact: true })
+}
+
 const test = base.extend<{ manager: string; eventPath: string }>({
-  manager: async ({ page }, use) => {
+  manager: async ({ page }, use, testInfo) => {
     await openDevPage(page, '/admin')
     await ensureOrganization(page)
     await expect(
@@ -24,7 +32,14 @@ const test = base.extend<{ manager: string; eventPath: string }>({
     })
     await use(manager)
 
-    await page.goto(`${manager}/settings`)
+    const settings = `${manager}/settings`
+    if (testInfo.status === 'passed') {
+      await section(page, 'Settings').click()
+    } else {
+      // A failed assertion may have left a modal blocking the tabs.
+      await page.goto(settings)
+    }
+    await expect(page).toHaveURL(settings)
     await page.getByRole('button', { name: 'Cancel event' }).click()
     await page
       .getByRole('alertdialog')
@@ -33,7 +48,7 @@ const test = base.extend<{ manager: string; eventPath: string }>({
     await expect(page.getByText('Tournament cancelled.')).toBeVisible()
   },
   eventPath: async ({ page, manager }, use) => {
-    await page.goto(`${manager}/settings`)
+    await section(page, 'Settings').click()
     await page
       .getByRole('switch', { name: 'Require registration approval' })
       .click()
@@ -41,10 +56,10 @@ const test = base.extend<{ manager: string; eventPath: string }>({
       .getByRole('button', { name: 'Save settings', exact: true })
       .click()
     await expect(page.getByText('Tournament settings saved.')).toBeVisible()
-    await page.goto(manager)
+    await section(page, 'Overview').click()
     await advanceStep(page, 'Hold to publish and open registration')
     await expect(page.getByText('Open for registration').first()).toBeVisible()
-    await page.goto(`${manager}/registrations`)
+    await section(page, 'Registrations').click()
     await use(`/tournaments/${manager.split('/').at(-1)}`)
   },
 })
