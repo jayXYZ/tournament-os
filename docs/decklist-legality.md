@@ -11,6 +11,27 @@ exceptions, and submitted lists needing review.
 | Illegal    | Refuse the player save and keep the draft | Save for review |
 | Unverified | Save for review                           | Save for review |
 
+## Reuse a previous decklist
+
+While submissions are open, choose **Use a previous decklist** in the
+destination event. Pick another tournament and confirm the copy. Web asks
+before replacing a draft. Finish or cancel a paste first. On native, choose
+a source before editing. To start over, review the saved version and confirm
+that you want to discard the draft.
+
+The picker includes the signed-in player's confirmed entries with a list
+on file, even after the source event ends or if sharing is private. It uses
+the current title and cards, including staff corrections. It excludes the
+original paste, correction reason and saved verdict. The source stays
+unchanged. Copying creates a private draft in memory. Leaving the editor
+or switching accounts can clear it.
+
+Review the draft under the new event's rules and explicitly submit it.
+The server checks the current registration, submission window, revision,
+format, enforcement policy and catalog again. A refusal leaves the draft
+available for edits. Only an accepted submission can enter the destination
+event's normal sharing process.
+
 ## Edits and corrections
 
 Each successful player resubmission replaces the [current list](../packages/backend/convex/model/decklists.ts)

@@ -1,3 +1,4 @@
+import type { Boards } from "@paper-pairings/shared/decklist";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "@paper-pairings/backend/convex/_generated/api";
 
@@ -14,9 +15,16 @@ export type DeckEntry = {
   nextId: number;
 };
 
+// The destination supplies the revision even when the cards come from
+// another event. A copy has no original paste.
+type DeckSnapshot = {
+  revision: number;
+  decklist: (Boards & { deckName?: string; rawText?: string }) | null;
+};
+
 // Start from a snapshot only on an explicit edit. Incoming revisions never
 // replace a draft or silently become the revision it would overwrite.
-export function beginDeckEntry(saved: PlayerDeck): DeckEntry {
+export function beginDeckEntry(saved: DeckSnapshot): DeckEntry {
   let nextId = 0;
   const board = (key: Board) =>
     (saved.decklist?.[key] ?? []).map(({ name, quantity }) => ({

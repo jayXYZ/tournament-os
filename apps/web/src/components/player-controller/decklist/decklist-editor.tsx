@@ -4,7 +4,7 @@ import {
   issueText,
 } from '@paper-pairings/shared/decklist-legality'
 import { useEffect, useId, useRef, useState } from 'react'
-import { useBlocker } from '@tanstack/react-router'
+import { CatchBoundary, useBlocker } from '@tanstack/react-router'
 import { useMutation } from 'convex/react'
 import {
   ArrowRightLeft,
@@ -20,6 +20,7 @@ import {
   mutationErrorMessage,
   savePlayerDecklist,
   useCardCatalog,
+  usePreviousDecklists,
 } from '@paper-pairings/core'
 import { MAX_DECK_NAME_LENGTH } from '@paper-pairings/shared/decklist-limits'
 import { PlayerPageEmpty } from '../player-access-shell'
@@ -35,6 +36,7 @@ import {
   removeFromBoard,
   setBoardQuantity,
 } from './decklist-draft'
+import type { Boards } from '@paper-pairings/shared/decklist'
 import type { ReactNode } from 'react'
 import type { FunctionReturnType } from 'convex/server'
 
@@ -69,7 +71,7 @@ type MyDecklist = NonNullable<
 type FlashTarget = { board: BoardId; key: string; nonce: number }
 
 function draftFromDecklist(
-  decklist: MyDecklist['decklist'],
+  decklist: (Boards & { deckName?: string; rawText?: string }) | null,
   keepSource: boolean,
 ): DecklistDraft {
   return {
@@ -113,7 +115,7 @@ export function DecklistEditor({
   const [draft, setDraft] = useState<DecklistDraft>(() =>
     draftFromDecklist(data.decklist, !staff),
   )
-  const [baseline, setBaseline] = useState<DecklistDraft>(draft)
+  const [baseline, setBaseline] = useState<DecklistDraft | null>(draft)
   const hasSubmitted = data.decklist !== null
   const [board, setBoard] = useState<BoardId>('maindeck')
   const [flash, setFlash] = useState<FlashTarget | null>(null)
@@ -129,7 +131,7 @@ export function DecklistEditor({
     message: string
   } | null>(null)
   const policyKey = decklistPolicyKey(data, now, catalog)
-  const draftChanged = !draftsEqual(draft, baseline)
+  const draftChanged = baseline === null || !draftsEqual(draft, baseline)
   const dirty = draftChanged || !!paste || !!reason
   const stale = revision !== data.revision
   const checkingDraft = draftChanged || stale
@@ -245,6 +247,7 @@ export function DecklistEditor({
         const result = await savePlayerDecklist(submitDecklist, {
           ...payload,
           tournamentId,
+          expectedRegistrationId: data.registrationId,
           rawText: draft.rawText,
         })
         if (!result.ok) {
@@ -405,6 +408,20 @@ export function DecklistEditor({
         <h2 className="text-lg font-semibold">{draft.deckName.trim()}</h2>
       ) : null}
 
+      {!staff && submissionOpen && !stale && !submitting && paste === null ? (
+        <PreviousDecklists
+          destinationId={data.registrationId}
+          replacing={dirty || hasSubmitted}
+          copy={(source) => {
+            // Even identical cards start a new draft with a fresh check.
+            setBaseline(null)
+            setDraft(draftFromDecklist(source, false))
+            setRefused(null)
+            setBoard('maindeck')
+            setFlash(null)
+          }}
+        />
+      ) : null}
       {!staff && (submissionOpen || paste !== null) ? (
         paste === null ? (
           <Button
@@ -505,6 +522,114 @@ export function DecklistEditor({
         </Button>
       </footer>
     ) : null,
+  )
+}
+
+type PickerProps = {
+  destinationId: MyDecklist['registrationId']
+  replacing: boolean
+  copy: (source: Boards & { deckName?: string }) => void
+}
+
+function PreviousDecklists(props: PickerProps) {
+  const [open, setOpen] = useState(false)
+  return open ? (
+    <CatchBoundary
+      getResetKey={() => props.destinationId}
+      errorComponent={() => (
+        <div role="alert" className="grid gap-2 text-sm">
+          Could not load previous decklists. Your draft is still here.
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOpen(false)}
+          >
+            Close
+          </Button>
+        </div>
+      )}
+    >
+      <DecklistPicker {...props} close={() => setOpen(false)} />
+    </CatchBoundary>
+  ) : (
+    <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+      Use a previous decklist
+    </Button>
+  )
+}
+
+function DecklistPicker({
+  destinationId,
+  replacing,
+  copy,
+  close,
+}: PickerProps & { close: () => void }) {
+  const { choices, selected, source, status, loadMore, select } =
+    usePreviousDecklists(destinationId)
+  return (
+    <section className="grid min-w-0 gap-2 rounded-lg border p-3 text-sm">
+      <h2 className="font-medium">Your previous decklists</h2>
+      {selected ? (
+        <>
+          <p className="wrap-anywhere">{selected.label}</p>
+          {source ? (
+            <>
+              {source.corrected && <p>Includes staff corrections.</p>}
+              <p className="text-muted-foreground">
+                {replacing &&
+                  'This replaces your current draft, including unsaved edits. '}
+                The copy stays private until you submit it.
+              </p>
+              <Button
+                type="button"
+                onClick={() => {
+                  copy(source)
+                  close()
+                }}
+              >
+                {replacing ? 'Replace draft' : 'Copy to draft'}
+              </Button>
+            </>
+          ) : (
+            <p role="status">
+              {source === null
+                ? 'This decklist is unavailable.'
+                : 'Loading decklist…'}
+            </p>
+          )}
+          <Button type="button" variant="outline" onClick={() => select(null)}>
+            Choose another
+          </Button>
+        </>
+      ) : (
+        <>
+          {choices.map((choice) => (
+            <Button
+              key={choice.id}
+              type="button"
+              variant="outline"
+              className="h-auto justify-start text-left wrap-anywhere whitespace-normal"
+              onClick={() => select(choice.id)}
+            >
+              {choice.label}
+            </Button>
+          ))}
+          {status === 'Exhausted' && !choices.length && (
+            <p>No previous submissions.</p>
+          )}
+          {status === 'CanLoadMore' ? (
+            <Button type="button" variant="outline" onClick={loadMore}>
+              Load more
+            </Button>
+          ) : (
+            status !== 'Exhausted' && <p role="status">Loading decklists…</p>
+          )}
+        </>
+      )}
+      <Button type="button" variant="ghost" onClick={close}>
+        Cancel
+      </Button>
+    </section>
   )
 }
 

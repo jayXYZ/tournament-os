@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
+  pages: vi.fn(),
+  previous: vi.fn(),
   catalog: vi.fn(),
   standings: vi.fn(),
   history: vi.fn(),
@@ -37,8 +39,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
   useConvexConnectionState: mocks.connection,
+  useConvexAuth: () => ({ isAuthenticated: true }),
+  usePaginatedQuery: mocks.pages,
   useQuery: (query: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(query);
+    if (name === "tournaments/decklists:getMyPreviousDecklist")
+      return args === "skip" ? undefined : mocks.previous(args);
     if (
       name !== "tournaments/publicResults:listPublicDecklists" &&
       name !== "tournaments/publicResults:getPublicDecklist"
@@ -490,6 +496,70 @@ test.each(["failure", "age", "policy"])(
     expect(document.body.textContent).toContain("Saving…");
   },
 );
+
+test("a corrected previous list becomes an editable private draft, isolated across accounts", async () => {
+  mocks.pages.mockReturnValue({
+    results: [
+      {
+        registrationId: "old",
+        tournamentName: "Winter Cup",
+        format: "modern",
+        startDate: 1,
+        timeZone: "UTC",
+      },
+    ],
+    status: "Exhausted",
+  });
+  const source = {
+    deckName: "Travel deck",
+    corrected: true,
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [{ name: "Badgermole Cub", quantity: 1 }],
+  };
+  mocks.previous.mockReturnValue(source);
+  await tap("Deck");
+  await tap("Use a previous decklist");
+  const choice = Array.from(
+    document.querySelectorAll<HTMLElement>("[role=button]"),
+  ).find((el) => el.textContent.includes("Winter Cup"))!;
+  await tap(choice.textContent);
+  expect(mocks.previous).toHaveBeenCalledWith(
+    expect.objectContaining({ destinationId: "reg", sourceId: "old" }),
+  );
+  expect(document.body.textContent).toContain("Includes staff corrections");
+  await tap("Copy to draft");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(input("Deck name").value).toBe("Travel deck");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  expect(document.body.textContent).toContain("is banned in this format");
+  mocks.submit.mockRejectedValueOnce(
+    new ConvexError({
+      code: "DECKLIST_REFUSED",
+      status: "illegal",
+      rules: ["banned"],
+    }),
+  );
+  await tap("Submit decklist");
+  expect(document.body.textContent).toContain("Submission blocked");
+  expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+  type("Sideboard card 1 name", "Forest");
+  expect(source.sideboard[0].name).toBe("Badgermole Cub");
+  mocks.submit.mockRejectedValueOnce(new ConvexError("Closed"));
+  await tap("Submit decklist");
+  expect(mocks.submit.mock.calls[1][0]).toEqual({
+    expectedRegistrationId: "reg",
+    tournamentId: "event",
+    expectedRevision: 0,
+    deckName: "Travel deck",
+    maindeck: source.maindeck,
+    sideboard: [{ name: "Forest", quantity: 1 }],
+  });
+  mocks.auth.mockReturnValue({ userId: "b" });
+  render();
+  await tap("Deck");
+  expect(document.body.textContent).toContain("No decklist submitted yet.");
+  expect(document.querySelector("input[value=Island]")).toBeNull();
+});
 
 test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {
   await build();

@@ -11,18 +11,26 @@ import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-const { mutate, catalog } = vi.hoisted(() => ({
+const { mutate, catalog, pages, previous } = vi.hoisted(() => ({
   mutate: vi.fn(),
   catalog: vi.fn(),
+  pages: vi.fn(),
+  previous: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
+  useConvexAuth: () => ({ isAuthenticated: true }),
+  usePaginatedQuery: pages,
+  useQuery: previous,
 }))
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useCardCatalog: catalog,
 }))
-vi.mock('@tanstack/react-router', () => ({ useBlocker: vi.fn() }))
+vi.mock(import('@tanstack/react-router'), async (original) => ({
+  ...(await original()),
+  useBlocker: vi.fn(),
+}))
 vi.mock('./card-search-input', () => ({
   CardSearchInput: ({
     onAdd,
@@ -212,6 +220,147 @@ test('preview, cancel and declined replacement preserve existing cards without s
   click('Cancel')
   expect(container.textContent).toContain('Island')
   expect(container.textContent).not.toContain('Mountain')
+  expect(mutate).not.toHaveBeenCalled()
+})
+
+test('choosing a corrected deck requires an explicit replacement, then rechecks and retains rejected edits', async () => {
+  const source = {
+    deckName: 'Travel deck',
+    corrected: true,
+    maindeck: [{ name: 'Forest', quantity: 60 }],
+    sideboard: [{ name: 'Badgermole Cub', quantity: 1 }],
+  }
+  pages.mockReturnValue({
+    results: [
+      {
+        registrationId: 'prior',
+        deckName: source.deckName,
+        tournamentName: 'Winter Cup',
+        format: 'modern',
+        timeZone: 'UTC',
+        startDate: 1,
+      },
+    ],
+    status: 'Exhausted',
+  })
+  previous.mockImplementation((_, args) =>
+    args === 'skip' ? undefined : source,
+  )
+  render(3, 'Island', true)
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Add one Island"]')!
+      .click(),
+  )
+  function choose() {
+    click('Use a previous decklist')
+    const choice = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent.includes('Winter Cup'),
+    )!
+    act(() => choice.click())
+    expect(container.textContent).toContain('Includes staff corrections')
+    expect(container.textContent).toContain('including unsaved edits')
+  }
+  choose()
+  expect(previous).toHaveBeenLastCalledWith(expect.anything(), {
+    destinationId: registrationId,
+    sourceId: 'prior',
+    now: Date.now(),
+  })
+  click('Cancel')
+  expect(container.textContent).toContain('61')
+  expect(container.textContent).not.toContain('Forest')
+  choose()
+  click('Replace draft')
+  expect(mutate).not.toHaveBeenCalled()
+  expect(container.textContent).toContain('Draft · Illegal')
+  expect(container.textContent).toContain('Forest')
+  mutate.mockRejectedValueOnce(
+    new ConvexError({
+      code: 'DECKLIST_REFUSED',
+      status: 'illegal',
+      rules: ['banned'],
+    }),
+  )
+  const submit = () =>
+    act(() =>
+      container.querySelector<HTMLButtonElement>('footer button')!.click(),
+    )
+  await submit()
+  expect(container.textContent).toContain('Your draft is still here')
+  expect(mutate.mock.calls[0][0]).toEqual({
+    expectedRevision: 3,
+    expectedRegistrationId: registrationId,
+    tournamentId,
+    deckName: source.deckName,
+    maindeck: source.maindeck,
+    sideboard: source.sideboard,
+  })
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Add one Forest"]')!
+      .click(),
+  )
+  expect(source.maindeck[0].quantity).toBe(60)
+  render(3, 'Island', true, undefined, false)
+  expect(container.textContent).toContain('Manual review')
+  await submit()
+  expect(mutate.mock.calls[1][0].maindeck).toEqual([
+    { name: 'Forest', quantity: 61 },
+  ])
+})
+
+test('reuse is unavailable during paste, after cutoff and while resolving a stale draft', () => {
+  render(0, null, true)
+  click('Paste list')
+  paste('60 Forest')
+  expect(container.textContent).not.toContain('Use a previous decklist')
+  click('Replace draft')
+  render(0, null, false)
+  expect(container.textContent).not.toContain('Use a previous decklist')
+  render(1, 'Island', true)
+  expect(container.textContent).not.toContain('Use a previous decklist')
+  expect(container.textContent).toContain('Forest')
+})
+
+test('a copy matching the saved cards still starts a new draft and respects a later correction', () => {
+  pages.mockReturnValue({
+    results: [
+      {
+        registrationId: 'previous',
+        tournamentName: 'Last event',
+        format: 'modern',
+        timeZone: 'UTC',
+        startDate: 1,
+      },
+    ],
+    status: 'Exhausted',
+  })
+  previous.mockImplementation((_, args) =>
+    args === 'skip'
+      ? undefined
+      : {
+          maindeck: [{ name: 'Island', quantity: 60 }],
+          sideboard: [],
+        },
+  )
+  render(1, 'Island', true)
+  click('Use a previous decklist')
+  act(() =>
+    Array.from(container.querySelectorAll('button'))
+      .find((b) => b.textContent.includes('Last event'))!
+      .click(),
+  )
+  click('Replace draft')
+  expect(container.textContent).toContain('Draft · Legal')
+  expect(
+    container.querySelector<HTMLButtonElement>('footer button')!.disabled,
+  ).toBe(false)
+  render(2, 'Forest', true)
+  expect(container.textContent).toContain('Island')
+  expect(
+    container.querySelector<HTMLButtonElement>('footer button')!.disabled,
+  ).toBe(true)
   expect(mutate).not.toHaveBeenCalled()
 })
 

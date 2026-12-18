@@ -216,6 +216,47 @@ export function useMyDecklist(
   return atDeadline(view, clock);
 }
 
+// Mount only while choosing a source. The editor watches the live deadline
+// and closes the picker. Keep its pagination clock stable in the meantime.
+export function usePreviousDecklists(
+  destinationId: Id<"tournamentRegistrations">,
+) {
+  const [now] = useState(Date.now);
+  const [sourceId, select] = useState<Id<"tournamentRegistrations"> | null>(
+    null,
+  );
+  const { results, status, loadMore } = useEventPages(
+    api.tournaments.decklists.listMyPreviousDecklists,
+    useAuthedQueryArgs({ destinationId, now }),
+  );
+  const source = useQuery(
+    api.tournaments.decklists.getMyPreviousDecklist,
+    useAuthedQueryArgs(sourceId ? { destinationId, now, sourceId } : null),
+  );
+  const choices = results.map((row) => ({
+    id: row.registrationId,
+    label: [
+      row.deckName,
+      row.tournamentName,
+      row.format,
+      new Date(row.startDate).toLocaleDateString(undefined, {
+        timeZone: row.timeZone,
+      }),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  const selected = choices.find((choice) => choice.id === sourceId);
+  return {
+    choices,
+    status,
+    loadMore,
+    select,
+    selected,
+    source: selected ? source : undefined,
+  };
+}
+
 export function useStaffDecklist(
   registrationId: Id<"tournamentRegistrations">,
   clock: number,
