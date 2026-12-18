@@ -16,6 +16,7 @@ import { useAction, useQuery } from 'convex/react'
 import {
   Building2,
   CalendarDays,
+  ClipboardList,
   LogIn,
   Smartphone,
   Swords,
@@ -322,14 +323,20 @@ function TournamentDetails({
               />
             )}
           <DetailLine
-            icon={Swords}
+            icon={
+              tournament.format === 'registration only' ? ClipboardList : Swords
+            }
             label="Format"
             value={tournament.format}
             capitalize
           />
           <DetailLine
             icon={Users}
-            label="Players"
+            label={
+              tournament.format === 'registration only'
+                ? 'Participants'
+                : 'Players'
+            }
             value={`${registeredCount} of ${tournament.playerCapacity} registered`}
           />
           {organizationName ? (

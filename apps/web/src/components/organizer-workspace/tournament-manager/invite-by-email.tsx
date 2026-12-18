@@ -158,7 +158,9 @@ function Invitations({ tournamentId }: Props) {
       ) : null}
       <p className="text-xs text-muted-foreground">
         Links expire after seven days or when registration closes. Resending
-        replaces the link. Revoking leaves existing entries intact.
+        replaces the link and keeps its acceptance. A new invitation after
+        expiry or revocation starts with no acceptance. Check Registrations for
+        existing entries and payments.
       </p>
       <section className="min-w-0 divide-y divide-border">
         <h3 className="pb-2 font-medium">Invitations</h3>

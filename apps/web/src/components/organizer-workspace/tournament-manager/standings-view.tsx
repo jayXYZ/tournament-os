@@ -15,6 +15,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef, Row } from '@tanstack/react-table'
@@ -62,15 +63,30 @@ export function StandingsView({
     'completed',
     roundSelection,
   )
+  // Pairings can leave the timeline on a phase with no completed round.
+  // Keep the previous phase's sheet available without moving the timeline.
+  const exportRound =
+    navigation.selectedRound ??
+    phases
+      .flatMap(({ rounds }) => rounds)
+      .filter((round) => round.roundStatus === 'completed')
+      .at(-1)
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2 empty:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {board && tournament?.reviewStandings && navigation.selectedRound && (
           <StandingsReview
             key={navigation.selectedRound._id}
             board={board}
             roundId={navigation.selectedRound._id}
+          />
+        )}
+        {board && tournament && (
+          <StandingsExport
+            key={tournamentId}
+            board={board}
+            roundId={exportRound?._id}
           />
         )}
         <RoundPrintDialog

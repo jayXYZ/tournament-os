@@ -435,6 +435,7 @@ test("an order-only OMW% difference cannot decide a top-X cut or pairing order",
   const t = createConvexTest();
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Tiebreak Precision Event",
+    playerNames: [...PLAYERS],
     playerCount: PLAYERS.length,
     autoPublishPairings: false,
     // Player 2 (A) outranks player 3 (B) on the residual random tiebreak.
@@ -519,6 +520,26 @@ test("an order-only OMW% difference cannot decide a top-X cut or pairing order",
   expect(order[0]).toBe("C");
   expect(new Set(order.slice(1, 5))).toEqual(new Set(["G1", "G2", "G3", "G4"]));
   expect(order.slice(5, 7)).toEqual(["B", "A"]);
+
+  const exportArgs = {
+    tournamentId,
+    roundId: finalSwissRoundId,
+    scope: "phase",
+    requestKey: "preview",
+  } as const;
+  const preview = await organizer.query(
+    api.tournaments.rounds.getStandingsCsv,
+    exportArgs,
+  );
+  const csv = await organizer.query(api.tournaments.rounds.getStandingsCsv, {
+    ...exportArgs,
+    requestKey: "download",
+    expectedToken: preview!.token,
+  });
+  expect(csv?.rows?.slice(5, 7)).toMatchObject([
+    { rank: 6, player: "B #3" },
+    { rank: 7, player: "A #2" },
+  ]);
 
   const { qualifierIds, pairingOrderIds } = await t.run(async (ctx) => {
     const tournament = (await ctx.db.get(tournamentId))!;
