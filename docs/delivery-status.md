@@ -383,7 +383,7 @@ scope of each exercise.
 The QR records below use stage labels from the [original plan](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/plans/qr-join.md).
 See [QR follow-ups](plans/qr-join.md) for the stage key and remaining work.
 
-## F18 tournament CSV import, isolated checks on 2026-12-17
+## F18 tournament CSV import, isolated checks on 2026-12-17 and 2026-12-18
 
 On `feat/pilot-csv-enrollment`, `1e783f25` included fixed tables and approval
 coverage from `dev/pilot-readiness` at `b82654af`. A disposable loopback
@@ -399,6 +399,35 @@ enrollment, attendance, late entry, fixed tables and return contracts.
 The 17 targeted web tests passed across the import, enrollment and
 fixed-table dialogs. The CSV workflow used jsdom with stubbed Convex
 calls, including correction, stale previews and late-loss confirmation.
+
+### Chromium dialog verification, 2026-12-18
+
+At `5b952878`, after merging `dev/pilot-readiness` at `e86296d8` (including
+#103), the import dialog passed at 1440 × 900 and 360 × 740 CSS pixels in
+Chromium 152. One incognito tab ran the widths sequentially. A temporary
+loopback Vite harness mounted the actual dialog with the app stylesheet
+and file input. A local transport connected its preview and confirm calls
+to the public Convex functions in `convex-test` with a synthetic organizer
+and a separate empty, check-in-enabled event for each width.
+
+- A UTF-8 CSV with BOM, CRLF, a quoted name containing a comma and escaped
+  quotes, an invalid email on line 2 and a repeated name on line 4 showed
+  one ready row, one duplicate and one error. Confirmation was disabled.
+  Both previews before confirmation left the events at zero participants,
+  zero registrations, zero confirmed seats and two setup audit entries each.
+- Choosing the corrected file and previewing again showed two ready rows
+  and one duplicate. One click on **Confirm import (2)** closed the dialog,
+  showed the success message and admitted the email-addressed entrant and
+  the name-only guest. Both seats awaited check-in.
+- Reopening the dialog and selecting the corrected file again showed three
+  duplicates and disabled confirmation. Each event still had two participants,
+  two registrations, two confirmed seats, five audit entries and one
+  confirmation call. Neither dialog overflowed horizontally. The narrow
+  replay scrolled vertically and Cancel remained reachable.
+
+This covered the pre-start dialog in isolation. The full Registrations
+route, Clerk sign-in, live Convex transport, late entry in Chromium and
+physical devices were outside this run.
 
 **Organizer-file handoff remains open.** Rehearse with the organizer’s
 own files alongside F2 when available. These checks used synthetic data
