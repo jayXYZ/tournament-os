@@ -49,6 +49,9 @@ export async function live(env, open, fixture) {
       await alpha.locator("body").innerText(),
       /Table [12]|Guest10/,
     );
+    const current = await a.query(player.getMyCurrentMatch, event);
+    assert.equal(current.kind, "pairings_pending");
+    assert.equal(current.match ?? current.opponent, undefined);
     assert.deepEqual(await a.query(player.getMyMatchHistory, event), []);
     await assert.rejects(
       a.query(rounds.getPairingsBoard, event),
@@ -219,6 +222,10 @@ export async function live(env, open, fixture) {
   );
   await assert.rejects(
     second.mutation(adjudication.record, apply),
+    /Unauthorized/,
+  );
+  await assert.rejects(
+    second.mutation(conduct.record, { ...subject, facts, matchId }),
     /Unauthorized/,
   );
   assert.deepEqual(await snapshot(), saved);

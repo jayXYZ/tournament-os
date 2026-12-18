@@ -110,15 +110,21 @@ await local(async (env) => {
       name: "Pairings and standings",
     });
     await expect(visible.getByText("1 of 1 round")).toBeVisible();
+    await publicPage.waitForFunction(() => window.connected());
     await publicPage.context().setOffline(true);
+    await publicPage.evaluate(() => window.disconnect());
+    await publicPage.waitForFunction(() => !window.connected());
     await publish(odd.id);
     await expect(visible.getByText("1 of 1 round")).toBeVisible();
+    assert.equal(await publicPage.evaluate(() => window.connected()), false);
     await publicPage.context().setOffline(false);
+    await publicPage.waitForFunction(() => window.connected());
     await expect(visible.getByText("2 of 2 rounds")).toBeVisible();
     await expect(
       visible.getByRole("listitem").filter({ hasText: "Late" }),
     ).toContainText("Bye");
     await rewind();
+    assert.deepEqual(await seats(first), corrected);
     await admin.mutation(roster.reinstateRegistration, {
       registrationId: ids[14],
       expectedEffect: "reinstate",
@@ -143,6 +149,14 @@ await local(async (env) => {
         await assert.rejects(score(table(corrected, 1)), /active round/);
         const double = table(rows, 2);
         await absent(double, book.pair(double.players), false);
+        const award = table(await seats(id), 2);
+        assert.equal(award.match.currentResultKind, "no_show");
+        for (const seat of award.players)
+          assert.partialDeepStrictEqual(seat, {
+            gameWins: 0,
+            gameLosses: 0,
+            matchPointsEarned: 0,
+          });
         for (const n of book.pair(double.players))
           assert.equal(await status(n), "active");
       }
@@ -160,6 +174,8 @@ await local(async (env) => {
       .filter((n) => ![15, 16].includes(n))
       .slice(0, 8);
     bracket = [0, 7, 3, 4, 1, 6, 2, 5].map((i) => bracket[i]);
+    // This fixture must exercise Alpha's advancement by DQ against entry 9.
+    assert.deepEqual(bracket.slice(0, 2), [1, 9]);
     const dq = bracket[1];
     console.log("bracket", bracket);
     let final;
@@ -227,6 +243,16 @@ await local(async (env) => {
       bracket = winners;
       await complete(id);
       const saved = await seats(id);
+      if (i === 6) {
+        const dqSeat = table(saved, 1).players.find(
+          (p) => p.playerId === ids[dq - 1],
+        );
+        assert.partialDeepStrictEqual(dqSeat, {
+          gameWins: 0,
+          gameLosses: 2,
+          matchPointsEarned: 0,
+        });
+      }
       ranks = await book.save(id, saved, dq);
       final = saved[0];
     }

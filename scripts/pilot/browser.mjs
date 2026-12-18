@@ -46,6 +46,17 @@ export async function browse({ url, token }, run) {
     await page.addInitScript(
       (session) => {
         window.session = session;
+        // Chromium's offline emulation can leave an established socket alive.
+        // Retain only this spectator's local sync socket for a forced disconnect.
+        if (!session.userId) {
+          window.WebSocket = class extends WebSocket {
+            constructor(...args) {
+              super(...args);
+              if (this.url.endsWith("/sync"))
+                window.disconnect = () => this.close();
+            }
+          };
+        }
       },
       { userId, token: token(userId) },
     );
@@ -60,6 +71,9 @@ export async function browse({ url, token }, run) {
         });
       return route.fulfill({
         contentType: "text/html",
+        headers: {
+          "Content-Security-Policy": `connect-src ${url} ${url.replace("http:", "ws:")}`,
+        },
         body: '<!doctype html><script type="module" src="/entry.js"></script>',
       });
     });

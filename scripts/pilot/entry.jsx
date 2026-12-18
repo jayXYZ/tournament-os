@@ -5,6 +5,7 @@ import { getRouter } from "@/router";
 import "@/styles/app.css";
 const router = getRouter();
 const client = router.options.context.convexClient;
+window.connected = () => client.connectionState().isWebSocketConnected;
 const watch = client.watchQuery.bind(client);
 client.watchQuery = (query, ...args) => {
   const result = watch(query, ...args);
