@@ -11,8 +11,16 @@ The [delivery outbox](outbox.md) records separate facts in the same mutation.
 The journal's historical `round_started` marks pairing generation. In the
 outbox, `round_started` means the first clock start. Only a live publication
 can alert players. Provider attempts and diagnostics stay out of the journal.
-Staff and personal invitation changes are silent in the journal. The outbox
+Organization invitations and personal invitations are silent in the journal. The outbox
 stores invitation IDs and operations, never recipient addresses or links.
+
+Assigning or revoking [visiting staff](event-staff.md) records the organizer,
+target account and name, role, assignment ID and action in the tournament
+journal. Codes and links stay out. Automatic retirement belongs to the event
+closing or cleanup operation. A visiting judge's extension and a visiting
+scorekeeper's score record their account, name and actual role. The result
+revision also records the scorekeeper's account and role. Visitors cannot
+read the journal.
 
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.

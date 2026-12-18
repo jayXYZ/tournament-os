@@ -72,7 +72,15 @@ async function setup() {
 }
 
 test("private tournament: published live tables only, separate permissions and attributed writes", async () => {
-  const { t, owner, event, registrationIds, publicCode, visit } = await setup();
+  const {
+    t,
+    owner,
+    event,
+    registrationIds,
+    publicCode,
+    organizationId,
+    visit,
+  } = await setup();
   await owner.mutation(lifecycle.updateTournamentVisibility, {
     ...event,
     visibility: "private",
@@ -92,6 +100,9 @@ test("private tournament: published live tables only, separate permissions and a
     expect(
       await helper.client.query(lifecycle.getPublicTournament, { publicCode }),
     ).toBeNull();
+    await expect(
+      helper.client.query(api.venues.list, { organizationId, paginationOpts }),
+    ).rejects.toThrow("Unauthorized");
     await expect(
       helper.client.query(lifecycle.getTournamentSetup, event),
     ).rejects.toThrow("Unauthorized");

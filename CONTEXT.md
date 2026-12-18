@@ -8,7 +8,8 @@ behavior is the intended behavior.
 
 This glossary defines the intended competitive rules. For payment mechanics,
 organization permissions and decklist validation, see [payments](docs/payments.md),
-[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
+[organization roles](TODO.md#5-judge-operations-and-player-conduct),
+[visiting staff permissions](docs/event-staff.md) and
 [decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
 for checks on specific builds.
 
