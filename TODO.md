@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `5d3a1099`. Local
-`pnpm check` passed all 2,254 tests at `2b252a38` on 2026-12-18. Keep
+The dev branch includes the following work through `356075a8`. Local
+`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -79,6 +79,13 @@ until they pass on the intended build and equipment.
   (#112). After a valid join, visitors can tap **Open in the app** or stay
   on the web. Verify live sign-in redirects and phone behavior with and
   without the app installed.
+- [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
+  (#113). Organization members can inspect both lists and grant time from
+  the pairing. A visiting judge can grant an initial extension. The visiting
+  role alone gives no access to private lists.
+- [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
+  covered portrait and landscape in both themes. Check actual screen
+  insets, menus and fixed bars on physical devices before the pilot.
 
 ## Next priorities
 
