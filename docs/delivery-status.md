@@ -19,6 +19,17 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Private organizer favorites, 2026-12-18
+
+**Local integration only.** On `feat/pilot-organizer-favorites`,
+`a99ad2ba0c30449e68d1ad92dae0f17851b293e5` includes pilot dev through
+#133 and the pinned registration-only revision `1f05a372`. Ten backend
+and twelve web tests passed with synthetic data, along with the Chromium
+accessibility audit in both themes. The [favorites guide](organizer-favorites.md)
+records the individual browser, privacy, search and field checks by revision,
+including an earlier workspace test timeout. No shared deployment, real
+account, payment or external delivery was exercised.
+
 ## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
 
 **Local integration only.** Tested merge

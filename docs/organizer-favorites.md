@@ -221,3 +221,25 @@ name. The row description explains the scores and keyboard controls.
 - The checks used synthetic fixtures, including an unavailable email
   service. Actual voice input, screen readers, physical prints and live
   authentication remain unverified.
+
+## Privacy and empty-page checks on December 18, 2026
+
+Tested `a99ad2ba0c30449e68d1ad92dae0f17851b293e5` with synthetic data.
+
+- Ten backend favorites tests passed. An empty favorites search during
+  a live round skipped both the queue lookup and the concession scan.
+  A matching search exercised each lookup once.
+- Twelve web favorites and invitation tests passed. Clicks on the star,
+  its nested icon and the filter produced no monitoring breadcrumb.
+  The test used an organizer-only email label and checked that ordinary
+  buttons and the existing invitation redaction still work. No events
+  went to a monitoring service.
+- Two same-name rows exposed distinct short registration references on
+  their star buttons. Chromium passed the accessibility run again with
+  92 popup checks in both themes across the two viewport sizes. This
+  verifies accessible names in the browser, without testing a voice
+  recognition service.
+
+A full workspace check at the earlier `8419eaf2` timed out on the
+2,048-player consecutive rewind case with standings review enabled.
+The 120-second limit and the test remain unchanged.
