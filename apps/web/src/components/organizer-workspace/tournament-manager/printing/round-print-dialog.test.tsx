@@ -123,6 +123,10 @@ test('held preview orders the full field by surname and stable number, then prin
   expect(dialog().textContent).toContain('Post the sheets')
   expect(dialog().textContent).toContain('17 players · 8 tables')
   expect(rows()).toHaveLength(17)
+  for (const row of rows()) {
+    expect(row.firstElementChild?.matches('th[scope="row"]')).toBe(true)
+    expect(row.lastElementChild?.tagName).toBe('TD')
+  }
   const players = rows().map((row) => row.firstElementChild?.textContent)
   expect(players.slice(0, 4)).toEqual([
     'Adams, Pat #2',

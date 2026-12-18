@@ -326,12 +326,15 @@ function LinkPopoverButton({
           title="Link"
           aria-pressed={active}
           disabled={disabled}
-          className={cn(active && 'bg-gray-a4')}
+          className={cn(
+            'focus-visible:outline-iris-11',
+            active && 'bg-gray-a4',
+          )}
         >
           <LinkIcon />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent aria-label="Edit link" align="start" className="w-80">
         {/* Rendered in a portal, so this form never nests inside the page's
             settings form. */}
         <form onSubmit={handleSubmit} className="flex items-center gap-2">
