@@ -42,6 +42,7 @@ pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 - `pnpm test` — run every workspace's unit/integration tests
 - `pnpm test:e2e` — Playwright browser tests (see `apps/web/e2e/README.md`)
 - `pnpm build` — build the web app and export the native bundles
+- `pnpm check:performance` — rebuild and check [bundle budgets and signed-out routes](docs/performance.md)
 - `pnpm start` — serve the built web app (`apps/web/dist` via srvx on :3000)
 - `pnpm lint` — eslint over web, native, and backend
 - `pnpm typecheck` — run workspace typecheck scripts; web/native TypeScript
@@ -58,9 +59,10 @@ Use the [pilot checklist](docs/pilot-device-checks.md) for hardware checks
 and [event rehearsals](docs/rehearsals.md) for competitive operations and
 communications.
 
-CI adds a production web build and an iOS/Android bundle export to the checks
-in `pnpm check`. Browser E2E runs separately against the configured development
-backend. Neither builds nor unit tests establish deployment readiness.
+CI runs the performance checks in the production web build and iOS/Android
+export jobs alongside `pnpm check`. Browser E2E runs separately against the
+configured development backend. Neither builds nor unit tests establish
+deployment readiness.
 
 ## Reference
 
