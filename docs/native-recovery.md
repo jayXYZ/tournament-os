@@ -77,3 +77,27 @@ checkout and fee tests. The new payment-return case simulates a failed
 order read during checkout. After the offer expires, checking status
 shows the expiry and a late response cannot open a browser or repeat the
 request. These results use synthetic data and simulated provider responses.
+
+At `981d7a4bcced23e72e2a30f58acf363c2b4e6e20`, the full check passed
+2,647 tests. The same 234 focused tests passed again on that revision.
+
+## Local integration through #141 on 2026-12-18
+
+Merge `7b8cd05c5dfd9010b47aa9929ff99bcc2de1bbba` preserves recovery
+`981d7a4b` and checkout candidate `aed50404c4ef1245b67539831356611e34cc6df0`.
+The diff against that candidate covers 28 files in the native app and this
+guide. Native checkout remains disabled by default.
+
+With two Vitest workers, 204 focused tests across ten native files passed.
+They cover the scanner and score layouts, drafts across skipped reads,
+released standings with no placements, and checkout after an admission
+revision changes. Account setup tests distinguish a transport failure
+followed by a verified replacement socket from a server refusal requiring
+manual retry. The full `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+format, type and lint checks and 2,774 tests (174 shared, 1,274 backend,
+528 core, 215 native and 583 web). Timeouts were unchanged.
+
+These are synthetic local checks. The obsolete-pairing test starts at the
+event screen. The complete notification route and the device checks above
+remain open, including scanner keyboard movement, banner height and account
+sheet dismissal. No build or deployment was changed.
