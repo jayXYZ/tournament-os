@@ -23,6 +23,18 @@ const cases = [
     'Hold to complete round and post standings',
   ],
   [organizer + '/settings', 'Phase settings', 'spinbutton', 'Starting table'],
+  [
+    organizer + '/settings?timer=idle',
+    'Phase settings',
+    'link',
+    'Round timer: open timer controls, Not started 50:00',
+  ],
+  [
+    organizer + '/settings?timer=paused',
+    'Phase settings',
+    'link',
+    'Round timer: open timer controls, Paused 12:34',
+  ],
   [player, 'Avery Player', 'searchbox', 'Find a player'],
   [player + '/play', 'Report result', 'button', 'Report result'],
   [player + '/decklist', 'Submit decklist', 'textbox', 'Deck name'],
@@ -40,6 +52,9 @@ const remaining = new Map([
   ['aria-valid-attr-value', 44],
   ['color-contrast', 64],
 ])
+
+// Two closed popup triggers in each of the eight additional timer scans.
+const timerRemaining = new Map([['aria-valid-attr-value', 16]])
 
 async function scan() {
   const { violations, incomplete, passes } = await window.axe.run({
@@ -72,7 +87,7 @@ async function scan() {
   }
 }
 
-async function audit(page, id) {
+async function audit(page, id, limits = remaining) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
     Promise.allSettled(
@@ -87,9 +102,9 @@ async function audit(page, id) {
   assert.equal(failures.length, 0, failures.join('\n'))
   assert(targets && contrast, 'Missing target or contrast checks')
   for (const { rule, target, known } of review) {
-    const left = remaining.get(rule)
+    const left = limits.get(rule)
     assert(known && left > 0, `Unexpected incomplete check: ${rule} ${target}`)
-    remaining.set(rule, left - 1)
+    limits.set(rule, left - 1)
   }
 }
 
@@ -178,7 +193,10 @@ async function exercise(page, session, [path, , role, name], id) {
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
     await audit(page, id + ' filtered')
-    await clear.press('Enter')
+    await page.keyboard.press('Tab')
+    assert(await clear.evaluate((el) => el.matches(':focus-visible')))
+    await checkOutline(clear)
+    await page.keyboard.press('Enter')
     assert(
       await trigger.evaluate((el) => el === document.activeElement),
       'Focus after clearing filter',
@@ -187,8 +205,16 @@ async function exercise(page, session, [path, , role, name], id) {
   if (path.endsWith('/settings')) {
     for (const label of ['Phase 1', 'Match structure', 'Rounds'])
       ax('combobox', label)
+    const visibility = page.getByRole('combobox', {
+      name: 'Tournament visibility',
+      exact: true,
+    })
+    await page.keyboard.press('Tab')
+    await visibility.focus()
+    await checkOutline(visibility)
     await key.fill('0')
     await audit(page, id + ' invalid table')
+    await checkOutline(key)
     const invalid = await tree(session)
     assert.equal(property(invalid('alert'), 'live'), 'assertive')
     assert.equal(property(invalid(role, name), 'invalid'), 'true')
@@ -201,6 +227,12 @@ async function exercise(page, session, [path, , role, name], id) {
   }
   if (path === player) {
     ax('status', 'Awaiting result')
+    assert.equal(
+      await page
+        .getByRole('status', { name: 'Awaiting result' })
+        .getAttribute('aria-live'),
+      'off',
+    )
   }
   if (path.endsWith('/play')) {
     // The atomic pairing announcer is unnamed. Score slips have named statuses.
@@ -238,6 +270,7 @@ async function exercise(page, session, [path, , role, name], id) {
     const paste = page.getByRole('textbox', { name: 'Paste list' })
     await paste.fill('0 Island')
     await audit(page, id + ' invalid list')
+    await checkOutline(paste)
     const invalid = (await tree(session))('textbox', 'Paste list')
     assert.equal(property(invalid, 'invalid'), 'true')
     assert.match(invalid.description?.value ?? '', /Line 1/)
@@ -284,7 +317,11 @@ try {
           )
           await resize(page, size)
           await page.addScriptTag({ path: axePath })
-          await audit(page, id)
+          await audit(
+            page,
+            id,
+            path.includes('?timer=') ? timerRemaining : remaining,
+          )
           await exercise(page, session, entry, id)
         } catch (error) {
           errors.push(id + ' ' + error.stack)

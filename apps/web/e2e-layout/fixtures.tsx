@@ -84,6 +84,12 @@ const convention = {
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
+const timerState = new URLSearchParams(location.search).get('timer')
+const clock = {
+  roundId: 'r2',
+  durationMs: 3000000,
+  startedAt: Date.now() - 600000,
+}
 const tournament = {
   ...convention,
   _id: 'cup',
@@ -91,12 +97,12 @@ const tournament = {
   format: 'modern',
   decklistRequired: true,
   lifecycle: 'in_progress',
-  roundTimer: {
-    kind: 'running',
-    roundId: 'r2',
-    durationMs: 3000000,
-    endsAt: Date.now() + 2400000,
-  },
+  roundTimer:
+    timerState === 'idle'
+      ? undefined
+      : timerState === 'paused'
+        ? { ...clock, kind: 'paused', remainingMs: 754000 }
+        : { ...clock, kind: 'running', endsAt: Date.now() + 2400000 },
 }
 const registration = {
   _id: 'reg',

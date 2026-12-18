@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
  * the same look off `has-*` / `focus-within` variants instead of restating it.
  */
 const fieldClassName =
-  'rounded-(--radius-2) bg-surface text-sm text-foreground ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-(--motion-fast) outline-none selection:bg-iris-a5 placeholder:text-gray-a11 [&[readonly]]:text-gray-a11 [&[readonly]]:ring-gray-a6 [&[readonly]]:field-wash focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)] disabled:cursor-not-allowed disabled:text-gray-a11 disabled:ring-gray-a6 disabled:field-wash aria-invalid:ring-red-a8 aria-invalid:focus-visible:outline-red-8'
+  'rounded-(--radius-2) bg-surface text-sm text-foreground ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-(--motion-fast) outline-none selection:bg-iris-a5 placeholder:text-gray-a11 [&[readonly]]:text-gray-a11 [&[readonly]]:ring-gray-a6 [&[readonly]]:field-wash focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)] disabled:cursor-not-allowed disabled:text-gray-a11 disabled:ring-gray-a6 disabled:field-wash aria-invalid:ring-red-a8 aria-invalid:focus-visible:outline-red-11'
 
 // Size 2: 32px tall with 8px gutters.
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
