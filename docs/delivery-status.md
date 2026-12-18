@@ -4592,3 +4592,48 @@ mocked payments. Native checkout remains off by default. No deployment,
 external delivery, real provider, wallet or physical device was used.
 The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
 remain open.
+
+## Native checkout with scheduling through #141, 2026-12-18
+
+Local merge `44180aae37ab95a32c578842f541e5a4e35b6e44` on
+`feat/pilot-native-checkout-return` joined `3b291083` (including
+`f267905d`) with scheduling at `b568fb04ef9b2e31cf522302d402312f924b1da5`.
+Checkout checks the admission revision the account saw before Claim,
+the expected open order and the current offer. The merged tests cover replay
+after answer deletion for direct and approved filings.
+
+Tested revision `ff2cbb5a36a01fd3cd4340c0d8d1e77b4bcd2ff6` changed the
+same 39 paths relative to scheduling as the previous checkout preparation
+relative to `1131ddc9`.
+
+- New native tests reproduced untrimmed publisher IDs and a missed
+  browser handoff when re-entry changed the admission revision before
+  the HTTP response arrived. Registration and checkout now trim
+  the publisher ID the same way.
+  Only the first order observed after sending can match the response.
+  A different order or a subsequent revision change blocks the handoff.
+- With two workers, 1,214 focused tests passed (193 native, 455 core,
+  219 web and 347 backend). The app action refused expired offers and
+  expired invitation references before the scheduled cleanup ran.
+  A fresh filing required the current revision and new answers. Retrying
+  after erasure left those answers deleted. A registration-only staff
+  enrollment could be claimed without creating a payment order.
+- Chromium passed 120 page scans and 100 popup checks. The 96 tab
+  captures measured minimum text contrast of 11.87:1 and minimum tab
+  focus contrast of 6.07:1. The [accessibility audit](design/web-popup-tab-audit.md)
+  reported no axe violations. Its incomplete checks included 160 closed
+  popup references, 128 contrast observations and 56 hidden focus checks.
+- Expo SDK 56 exported offline with one Metro worker and a fresh cache
+  for each mode. The Hermes checkout function returned false in both
+  default bundles (iOS and Android SHA-256 prefixes `000409cb9baa` and
+  `405679747db7`) and true in both sandbox bundles (`f3934a532d27` and
+  `958da7b745ee`).
+- `VITEST_MAX_WORKERS=2 pnpm check` started at 17:35:17 Eastern and
+  passed dependency, format, type and lint checks and all 2,752 tests
+  in 178 files with the existing timeouts.
+
+Local synthetic fixtures, in-memory browser routes and payment doubles
+only. No device, real provider, external delivery or deployment was used.
+Native checkout remains disabled by default. Physical device checks,
+including an Android bank or password-manager app switch, wallet testing,
+isolated provider verification and release review remain open.
