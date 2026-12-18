@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -120,21 +120,41 @@ export async function isolated(run, { instrument } = {}) {
     if (process.argv.includes("--metrics")) {
       // Instrument only the disposable adapters. Log after the real operation
       // to include its access checks, scheduling and audit writes.
-      const path = cwd + "/convex/tournaments/rounds.ts";
-      const source = readFileSync(path, "utf8");
-      let count = 0;
-      const instrumented = source.replace(
-        /(return )?await ((?:advance|completeRound|rewindLatestRound)Transition\([^;]+\));/g,
-        (_, returns, call) => {
-          count++;
-          return `const result=await ${call};
+      for (const [file, expected] of [
+        ["rounds", 3],
+        ["registrations", 1],
+        ["adjudication", 1],
+      ]) {
+        const path = cwd + "/convex/tournaments/" + file + ".ts";
+        const source = readFileSync(path, "utf8").replace(
+          "handler: applyAdjudication,",
+          "handler: async (ctx,args) => {return await applyAdjudication(ctx,args);},",
+        );
+        let count = 0;
+        const instrumented = source.replace(
+          /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|applyAdjudication|admitLatePlayerEntry)\([^;]+\));/g,
+          (_, returns, call) => {
+            count++;
+            return `const result=await ${call};
             const metrics=await ctx.meta.getTransactionMetrics();
             console.log("transaction",JSON.stringify(Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,v.used]))));
             ${returns ? "return result;" : ""}`;
-        },
+          },
+        );
+        if (count !== expected) throw Error("Unexpected " + file + " adapters");
+        writeFileSync(path, instrumented);
+      }
+    }
+    const delayCleanup = process.argv.includes("--delay-cleanup");
+    if (delayCleanup) {
+      const path = cwd + "/convex/model/progression.ts";
+      const source = readFileSync(path, "utf8");
+      const delayed = source.replace(
+        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundRows,)/,
+        "runAfter(30000,$1",
       );
-      if (count !== 3) throw Error("Unexpected round adapters");
-      writeFileSync(path, instrumented);
+      if (source === delayed) throw Error("Missing cleanup schedule");
+      writeFileSync(path, delayed);
     }
     instrument?.(cwd + "/convex");
     symlinkSync(
@@ -142,7 +162,8 @@ export async function isolated(run, { instrument } = {}) {
       cwd + "/node_modules",
     );
     function cli(...args) {
-      return execFileSync(resolve("node_modules/.bin/convex"), args, {
+      const result = spawnSync(resolve("node_modules/.bin/convex"), args, {
+        encoding: "utf8",
         cwd,
         env: {
           ...env,
@@ -151,8 +172,20 @@ export async function isolated(run, { instrument } = {}) {
           CONVEX_DISABLE_TELEMETRY: "1",
         },
         timeout: 60000,
+        maxBuffer: 8 * 1024 * 1024,
         stdio: "pipe",
       });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw Error(result.stderr);
+      // Convex data writes only a diagnostic for an empty table, even
+      // with JSON requested. Require that diagnostic before accepting [].
+      if (
+        args[0] === "data" &&
+        !result.stdout.trim() &&
+        result.stderr.includes("There are no documents in this table.")
+      )
+        return "[]";
+      return result.stdout;
     }
     cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
     cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
@@ -181,19 +214,15 @@ export async function isolated(run, { instrument } = {}) {
         });
       return http;
     };
-    // Only the odd field needs a private read for the first bye. Subsequent
-    // rounds can use the same ranked standings the scorekeeper sees.
-    function initialRanking() {
-      const rows = JSON.parse(
-        cli(
-          "data",
-          "tournamentRegistrations",
-          "--format",
-          "json",
-          "--limit",
-          "17",
-        ),
+    // Only the local oracle sees registration seeds and missed-round IDs.
+    function data(table, limit) {
+      return JSON.parse(
+        cli("data", table, "--format", "json", "--limit", String(limit)),
       );
+    }
+    const roster = (limit = 2048) => data("tournamentRegistrations", limit);
+    function initialRanking() {
+      const rows = roster(17);
       return rows
         .sort(
           (a, b) =>
@@ -203,7 +232,14 @@ export async function isolated(run, { instrument } = {}) {
     }
     const live = new ConvexClient(url);
     try {
-      await run({ client, live, url, initialRanking });
+      await run({
+        client,
+        live,
+        url,
+        initialRanking,
+        roster,
+        pendingData: delayCleanup ? data : null,
+      });
     } finally {
       await live.close();
     }
