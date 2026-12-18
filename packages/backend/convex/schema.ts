@@ -460,9 +460,25 @@ export default defineSchema({
     stripePaymentIntentId: v.optional(v.string()),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
+    // Reporting only. Settlement always uses the original amountBreakdown.
+    chargeFee: v.optional(
+      v.object({
+        chargeId: v.string(),
+        paymentIntentId: v.string(),
+        balanceTransactionId: v.string(),
+        totalCents: v.number(),
+        estimatedCents: v.number(),
+        actualCents: v.number(),
+        checkedAt: v.number(),
+      }),
+    ),
     paidAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_paidAt", ["organizationId", "paidAt"])
+    .index("by_chargeFee_balanceTransactionId", [
+      "chargeFee.balanceTransactionId",
+    ])
     .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
@@ -1534,8 +1550,8 @@ export default defineSchema({
     // The player-safe name, copied from the registration when the standings
     // row is written so the standings list query renders names without a
     // per-row user join, and re-stamped on the latest completed round's row
-    // when the account's name changes (syncRegistrationNameStamps). Absent
-    // only when the registration had no player-safe name as the row was
+    // after a rename (syncRegistrationNameStamps) or when rewind promotes
+    // that round. Absent only if the registration had no name as the row was
     // written — an entry enrolled by email that nobody named, which the
     // start and meeting gates keep out of play; both standings queries treat
     // the stamp as final (no read-through).

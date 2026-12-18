@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { build } from 'vite'
 import tailwind from '@tailwindcss/vite'
 import { chromium, webkit } from '@playwright/test'
+import { checkMotion } from './motion.mjs'
 
 const stubs = [
   'convex/react',
@@ -15,6 +16,7 @@ const stubs = [
   '@tanstack/react-start',
   '@tanstack/react-router-devtools',
 ]
+const motion = process.argv.includes('--motion')
 // Reproduce the pre-cover audit on the same checkout. The only application
 // difference is the root meta value in the in-memory browser bundle.
 const originalViewport = process.argv.includes('--original-viewport')
@@ -321,16 +323,18 @@ function checkLayout([width, height, top, right, bottom, left]) {
   return problems
 }
 
+async function openPage(page, size, path) {
+  await page.goto('http://layout.test' + path)
+  await page.waitForFunction(
+    (text) => document.body?.innerText.includes(text),
+    cases[path],
+  )
+  await resize(page, size)
+}
+
 async function exercise(page, size, engine) {
   const [width, height, top, right, bottom, left] = size
-  async function open(path) {
-    await page.goto('http://layout.test' + path)
-    await page.waitForFunction(
-      (text) => document.body?.innerText.includes(text),
-      cases[path],
-    )
-    await resize(page, size)
-  }
+  const open = (path) => openPage(page, size, path)
   async function overlay(trigger, selector) {
     await trigger.focus()
     await trigger.press('Enter')
@@ -415,13 +419,31 @@ async function exercise(page, size, engine) {
     '[role=alertdialog]',
   )
   await open('/tournaments/LOCAL/play')
-  if (width < 1024) {
-    await button('Standings').click()
-  }
   const rows = page.locator('section[aria-label=Standings] button')
+  const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
+  const backTab = 'Shift+' + tab
+  const focusedOn = (locator) =>
+    locator.evaluate((el) => el === document.activeElement)
+  if (width < 1024) {
+    await button('Standings').focus()
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(button('Match')), 'reverse to Match navigation')
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.first()), 'one reverse stop for standings')
+  }
   await rows.last().waitFor()
+  await rows.nth(1).click()
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(2)), 'arrow from clicked standing')
+  await page.keyboard.press('PageDown')
+  assert(await focusedOn(rows.nth(12)), 'page down ten ranks')
+  await page.keyboard.press('PageUp')
+  assert(await focusedOn(rows.nth(2)), 'page up ten ranks')
   // Advance from a visible row to one immediately behind the footer.
   await rows.nth(11).evaluate((el) => {
+    el.focus({ preventScroll: true })
     const footer = document
       .querySelector('[data-site-footer]')
       .getBoundingClientRect()
@@ -431,13 +453,9 @@ async function exercise(page, size, engine) {
         (footer.height ? footer.top : innerHeight) +
         4,
     )
-    el.focus({ preventScroll: true })
   })
-  await page.keyboard.press(engine === webkit ? 'Alt+Tab' : 'Tab')
-  assert(
-    await rows.nth(12).evaluate((el) => el === document.activeElement),
-    'tab to next standing',
-  )
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(12)), 'arrow to next standing')
   const focused = await rows.nth(12).boundingBox()
   const bar = await page.locator('[data-site-footer]').boundingBox()
   assert(
@@ -455,15 +473,15 @@ async function exercise(page, size, engine) {
         4,
     )
   })
-  await page.keyboard.press(engine === webkit ? 'Shift+Alt+Tab' : 'Shift+Tab')
-  assert(
-    await rows.nth(11).evaluate((el) => el === document.activeElement),
-    'tab to previous standing',
-  )
+  await page.keyboard.press('ArrowUp')
+  assert(await focusedOn(rows.nth(11)), 'arrow to previous standing')
   const previous = await rows.nth(11).boundingBox()
   const header = await page.locator('[data-site-sticky]:visible').boundingBox()
   assert(previous.y >= header.y + header.height - 1, 'focus behind status')
-  await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+  await page.keyboard.press('End')
+  assert(await focusedOn(rows.last()), 'end to last standing')
+  await page.keyboard.press('Enter')
+  assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
   const sticky = page.locator('[data-site-sticky]:visible')
   const pinned = await sticky.boundingBox()
   assert(pinned && Math.abs(pinned.y) < 1, 'sticky status')
@@ -472,9 +490,27 @@ async function exercise(page, size, engine) {
     last.y + last.height <= (bar?.y ?? height - bottom) + 1,
     'last standing',
   )
+  assert(
+    last.x >= left && last.x + last.width <= width - right,
+    'standing insets',
+  )
   if (width < 1024) {
-    await button('More').click()
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('Match')), 'tab to fixed navigation')
+    await page.keyboard.press(tab)
+    await page.keyboard.press(tab)
+    assert(await focusedOn(button('More')), 'tab to More')
+    await page.keyboard.press('Enter')
     await page.locator('[aria-label="Tournament options"]').waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press('Enter')
+    await rows.last().waitFor()
+    await page.keyboard.press(backTab)
+    await page.keyboard.press(backTab)
+    assert(await focusedOn(rows.last()), 'return to last focused rank')
+    assert.equal(await rows.last().getAttribute('aria-expanded'), 'true')
+    const restored = await rows.last().boundingBox()
+    assert(restored.y + restored.height <= bar.y + 1, 'return behind footer')
   }
   await open('/tournaments/LOCAL/decklist')
   // Grow the footer without changing the viewport (e.g. text zoom).
@@ -523,6 +559,12 @@ async function run(engine) {
     console.error(message)
   }
   try {
+    if (process.argv.includes('--focus')) {
+      const { checkFocus } = await import('./focus.mjs')
+      await checkFocus(browser, [sizes[0], sizes[2], sizes[7]], serve, resize)
+      console.log(engine.name(), browser.version(), 'focus checks passed')
+      return
+    }
     const page = await browser.newPage({
       reducedMotion: 'reduce',
       serviceWorkers: 'block',
@@ -530,6 +572,12 @@ async function run(engine) {
     page.setDefaultTimeout(4500)
     page.on('pageerror', (err) => fail(page.url() + ' ' + err.message))
     await page.route('**/*', serve)
+    if (motion) {
+      await checkMotion(page, [sizes[0], sizes[2], sizes[7]], openPage)
+      assert.deepEqual(errors, [])
+      console.log(engine.name(), browser.version(), 'motion checks passed')
+      return
+    }
     for (const [path, label] of Object.entries(cases)) {
       try {
         await page.goto('http://layout.test' + path)
@@ -602,4 +650,6 @@ async function run(engine) {
     'sizes × 2 themes passed',
   )
 }
-await Promise.all([chromium, webkit].map(run))
+if (motion) {
+  for (const engine of [chromium, webkit]) await run(engine)
+} else await Promise.all([chromium, webkit].map(run))

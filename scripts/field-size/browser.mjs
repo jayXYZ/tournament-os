@@ -30,6 +30,12 @@ export async function browserCheck(url, publicCode, size, rounds) {
   const output = await bundle();
   const browser = await chromium.launch();
   try {
+    for (const theme of ["light", "dark"]) await checkTheme(theme);
+  } finally {
+    await browser.close();
+  }
+
+  async function checkTheme(theme) {
     const page = await browser.newPage({
       viewport: { width: 360, height: 740 },
     });
@@ -42,7 +48,7 @@ export async function browserCheck(url, publicCode, size, rounds) {
     }
     await page.route("**/*", (route) => route.abort());
     await page.setContent(
-      '<!doctype html><html><body><main id="root"></main></body></html>',
+      `<!doctype html><html class="${theme}"><body><main id="root"></main><a href="#root">After results</a></body></html>`,
     );
     await page.evaluate(
       (info) => {
@@ -126,14 +132,37 @@ export async function browserCheck(url, publicCode, size, rounds) {
       buttons[0].properties.find((p) => p.name === "expanded").value.value,
     ).toBe(true);
     expect(buttons.at(-1).name.value).toContain(String(size) + " Player");
-    for (let i = 1; i < size; i++) await key("Tab");
+    await expect(page.locator('ol button[tabindex="0"]')).toHaveCount(1);
+    await key("End");
     await expect(rows.last()).toBeFocused();
     await key("Enter");
     await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
+    const last = (await accessible("button")).at(-1);
+    for (const state of ["focused", "expanded"]) {
+      expect(last.properties.find((p) => p.name === state).value.value).toBe(
+        true,
+      );
+    }
+    await key("ArrowUp");
+    await expect(rows.nth(size - 2)).toBeFocused();
+    await key("Tab");
+    await expect(
+      page.getByRole("link", { name: "After results" }),
+    ).toBeFocused();
+    await key("Shift+Tab");
+    await expect(rows.nth(size - 2)).toBeFocused();
+    await key("Home");
+    await expect(rows.first()).toBeFocused();
+    await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
     expect(errors).toEqual([]);
     await fits();
-    console.log("keyboard and accessibility tree", browser.version(), size);
-  } finally {
-    await browser.close();
+    console.log(
+      "keyboard and accessibility tree",
+      browser.version(),
+      size,
+      theme,
+    );
+    await page.close();
   }
 }

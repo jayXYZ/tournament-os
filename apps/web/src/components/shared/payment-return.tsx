@@ -325,9 +325,8 @@ export function PaymentReturnOutcome({
           />
         )
       }
-      // Paid but not seated: the seat re-check refused the payment and the
-      // automatic refund is on its way. The page can't tell the exact cause
-      // from the order alone, so the copy names the refund, not a cause.
+      // A failed seat check with a queued refund and a late cancellation
+      // without a refund can both leave a paid order and no confirmed entry.
       return (
         <PaymentOutcomeCard
           icon={<ReceiptText aria-hidden="true" />}

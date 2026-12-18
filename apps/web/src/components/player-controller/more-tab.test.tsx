@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest'
 import { MoreTab } from './more-tab'
 import type * as Core from '@paper-pairings/core'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const drop = vi.hoisted(() => vi.fn())
 vi.mock('@paper-pairings/core', async (importOriginal) => ({
@@ -69,7 +70,7 @@ test('a replacement held pairing closes the web confirmation and requires a fres
     })
     expect(button('Drop from tournament').disabled).toBe(true)
   } finally {
-    await act(() => root.unmount())
+    await unmountDialogRoot(root)
     container.remove()
     vi.unstubAllGlobals()
   }

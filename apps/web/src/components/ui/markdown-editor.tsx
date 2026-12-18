@@ -82,7 +82,7 @@ export function MarkdownEditor({
       className={cn(
         // The Textarea's surface and hairline, with the focus outline lifted
         // to the frame so the toolbar sits inside it.
-        'rounded-(--radius-2) bg-surface ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-100 focus-within:focus-ring',
+        'rounded-(--radius-2) bg-surface ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-(--motion-fast) focus-within:focus-ring',
         disabled && 'pointer-events-none field-wash text-gray-a11 ring-gray-a6',
         className,
       )}

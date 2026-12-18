@@ -34,7 +34,7 @@ export function WorkspaceSubnav({
     <div className="shrink-0 overflow-hidden">
       <nav
         aria-label={ariaLabel}
-        className="border-b border-border bg-background duration-300 ease-out animate-in slide-in-from-top motion-reduce:animate-none"
+        className="border-b border-border bg-background duration-(--motion-slow) ease-out animate-in slide-in-from-top motion-reduce:animate-none"
       >
         <div
           className={cn(
