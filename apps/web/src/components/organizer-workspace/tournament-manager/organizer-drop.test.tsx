@@ -241,3 +241,41 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
     expectedDropToken: 'no-refunds',
   })
 })
+
+test.each(['pending', 'confirmed'])(
+  'promotion to %s invalidates a waitlist rejection before confirmation',
+  async (entryStatus) => {
+    const waiting = {
+      ...active,
+      registration: {
+        ...seat,
+        entryStatus: 'waitlisted',
+        admissionRevision: 'ticket',
+      },
+      rejectEffect: 'decline',
+      dropEffect: null,
+      dropToken: null,
+    }
+    await render(waiting)
+    await selectAction('Reject registration')
+    expect(dialog()?.textContent).toContain('Reject Bo?')
+    const promoted = {
+      ...waiting,
+      registration: { ...seat, entryStatus, admissionRevision: 'promoted' },
+      rejectEffect: entryStatus === 'pending' ? 'decline' : 'remove',
+    }
+    await render(promoted)
+    expect(dialog()).toBeNull()
+    expect(drop).not.toHaveBeenCalled()
+    await selectAction('Reject registration')
+    await act(() =>
+      dialog()!
+        .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+        .click(),
+    )
+    expect(drop).toHaveBeenCalledExactlyOnceWith({
+      registrationId: seat._id,
+      expectedRevision: 'promoted',
+    })
+  },
+)

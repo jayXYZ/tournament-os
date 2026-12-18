@@ -1,4 +1,4 @@
-import { requireRevision } from "../model/waitlist";
+import { currentOffer, requireRevision } from "../model/waitlist";
 import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
 import { registrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "../model/registrationFields";
@@ -158,10 +158,7 @@ export const beginEntryCheckout = internalMutation({
     requireRevision(existing, args.expectedRevision);
     if (
       tournament.automaticWaitlist &&
-      (!order ||
-        !order.offerExpiresAt ||
-        order.offerExpiresAt <= Date.now() ||
-        order.offerGeneration !== (tournament.offerGeneration ?? 0))
+      !currentOffer(tournament, order, Date.now())
     )
       throw userError("Register first or check your payment offer.");
     if (!existing || existing.entryStatus === "cancelled") {

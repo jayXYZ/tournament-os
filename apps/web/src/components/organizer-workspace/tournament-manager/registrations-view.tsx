@@ -931,7 +931,20 @@ function ManagePlayerMenu({
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
-  const [confirmingReject, setConfirmingReject] = useState(false)
+  // A live promotion can turn a decline into removal and a refund. Pin
+  // the reviewed admission even when the new state also says "decline".
+  const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
+  if (
+    reviewedReject &&
+    (disabled ||
+      reviewedReject.registration._id !== row.registration._id ||
+      reviewedReject.registration.admissionRevision !==
+        row.registration.admissionRevision ||
+      reviewedReject.rejectEffect !== row.rejectEffect ||
+      reviewedReject.paymentStatus !== row.paymentStatus ||
+      reviewedReject.playerName !== row.playerName)
+  )
+    setReviewedReject(undefined)
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [reversing, setReversing] = useState(false)
@@ -1116,7 +1129,7 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
-                onSelect={() => setConfirmingReject(true)}
+                onSelect={() => setReviewedReject(row)}
               >
                 <UserX />
                 Reject registration
@@ -1247,10 +1260,12 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.rejectEffect !== null ? (
+      {reviewedReject && row.rejectEffect !== null ? (
         <ConfirmActionDialog
-          open={confirmingReject}
-          onOpenChange={setConfirmingReject}
+          open
+          onOpenChange={(open) => {
+            if (!open) setReviewedReject(undefined)
+          }}
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}
@@ -1263,8 +1278,8 @@ function ManagePlayerMenu({
           failureMessage="Could not reject registration."
           onConfirm={async () => {
             await rejectRegistration({
-              expectedRevision: row.registration.admissionRevision,
-              registrationId: row.registration._id,
+              expectedRevision: reviewedReject.registration.admissionRevision,
+              registrationId: reviewedReject.registration._id,
             })
             toast.success(`${name}'s registration has been rejected.`)
           }}

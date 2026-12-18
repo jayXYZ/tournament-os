@@ -76,8 +76,8 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   if (
     entry &&
     !(
-      tournament.inviteOnly &&
       entry.entryStatus === "cancelled" &&
+      invitation.expiresAt > Date.now() &&
       (await isCurrent(ctx, invitation, tournament))
     )
   )
@@ -260,7 +260,7 @@ export async function changeInvitation(
     invitation.version === version &&
     action !== "resend"
   ) {
-    if (action === "revoke") await ctx.db.patch(id, { status: "revoked" });
+    if (action === "revoke") await ctx.db.delete(id);
     else
       await issue(ctx, tournament, invitation.email, invitation, "issue", {
         listName: invitation.listName,
