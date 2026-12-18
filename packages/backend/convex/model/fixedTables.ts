@@ -47,7 +47,6 @@ export async function setStartingTable(
   if (args.table === args.expectedTable) return;
   await ctx.db.patch("tournaments", tournament._id, {
     startingTable: args.table,
-    progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
   });
 }

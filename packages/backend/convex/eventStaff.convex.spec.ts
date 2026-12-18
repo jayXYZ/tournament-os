@@ -847,3 +847,39 @@ test("all visiting roles see only the released move and cannot set or change tab
     ).rejects.toThrow("Unauthorized");
   }
 });
+
+test("future numbering invalidates draw reviews without retiring live visiting forms", async () => {
+  const { owner, event, visit, start } = await setup();
+  const judge = await visit("judge", 10);
+  const keeper = await visit("scorekeeper", 11);
+  const board = () => owner.query(rounds.getPairingsBoard, event);
+  const change = (expectedTable: number, table: number) =>
+    owner.mutation(lifecycle.setStartingTable, {
+      ...event,
+      expectedTable,
+      table,
+    });
+  const advance = (expectedTarget: string) =>
+    owner.mutation(rounds.advance, { ...event, expectedTarget });
+  const before = await board();
+  await change(1, 101);
+  await expect(advance(before.advanceTarget)).rejects.toThrow(
+    "Review the next step",
+  );
+  const roundId = await start();
+  const live = await board();
+  const grant = await judge.edit();
+  const entry = await keeper.edit();
+  await change(101, 201);
+  expect((await board()).advanceTarget).toBe(live.advanceTarget);
+  expect(await judge.edit()).toEqual(grant);
+  expect(await keeper.edit()).toEqual(entry);
+  await keeper.client.mutation(staff.recordScore, { ...entry, ...score });
+  await owner.mutation(rounds.completeRound, { roundId });
+  const next = await board();
+  expect(next.nextStep.kind).toBe("generateNextRound");
+  await change(201, 301);
+  await expect(advance(next.advanceTarget)).rejects.toThrow(
+    "Review the next step",
+  );
+});

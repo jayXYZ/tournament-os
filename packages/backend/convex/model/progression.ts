@@ -726,8 +726,13 @@ export function advanceTarget({
     generate.mode === "startNextPhase"
       ? generate.nextPhase._id
       : null,
+    // Future numbering belongs to the draw review only. The shared
+    // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
-      ? facts.tournament.autoPublishPairings
+      ? [
+          facts.tournament.autoPublishPairings,
+          facts.tournament.startingTable ?? 1,
+        ]
       : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
