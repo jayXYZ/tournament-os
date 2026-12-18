@@ -215,17 +215,6 @@ const answers: Record<string, unknown> = {
       },
     ],
   },
-  'tournaments/rounds:getRoundPrint': {
-    kind: 'standings',
-    tournament: tournament.name,
-    revision: 1,
-    phase: 'Swiss',
-    round: 'Round 1',
-    rows: rows.map((row) => ({
-      ...row,
-      player: { name: row.name, number: row.rank },
-    })),
-  },
 
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
@@ -248,6 +237,46 @@ const answers: Record<string, unknown> = {
   'conventions/ticketTypes:listTicketTypesForOrganizer': [],
   'conventions/ticketTypes:listPublicTicketTypes': [],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
+  'tournaments/lifecycle:previewTournamentCopy': {
+    name: tournament.name,
+    timeZone: tournament.timeZone,
+    visibility: tournament.visibility,
+    start: '2030-01-11T18:00',
+    revision: 'local',
+    decklistRequired: true,
+  },
+  'tournaments/rounds:getRoundPrint': tournament.reviewStandings
+    ? {
+        kind: 'standings',
+        tournament: tournament.name,
+        revision: 1,
+        phase: 'Swiss',
+        round: 'Round 1',
+        rows: rows.map((row) => ({
+          ...row,
+          player: { name: row.name, number: row.rank },
+        })),
+      }
+    : manualPairing
+      ? null
+      : {
+          kind: 'pairings',
+          tournament: tournament.name,
+          revision: 1,
+          phase: 'Swiss',
+          round: round.roundName,
+          held: false,
+          bestOf: phase.bestOf,
+          tables: [
+            {
+              table: match.tableNumber,
+              one: { name: players[0].name, number: 1 },
+              two: { name: players[1].name, number: 2 },
+            },
+          ],
+          byes: [],
+          byeLabel: 'Bye',
+        },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
   'tournaments/lifecycle:getTournamentSetup': {

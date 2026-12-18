@@ -1,7 +1,9 @@
 # Web accessibility checks
 
-The current runner makes **68 scans** across four theme and viewport
-combinations. Start with [the commands](#repeat-locally) and the
+The current runner makes **68 page scans and 60 open-popup scans** across
+four theme and viewport combinations. See the [popup and tab follow-up](web-popup-tab-audit.md)
+for the 124 incomplete axe results and the additional browser checks.
+Start with [the commands](#repeat-locally) and the
 [current matrix and remaining contrast risks](#current-matrix-and-remaining-contrast-risks).
 Earlier runs below describe the code at the named revisions.
 
@@ -333,10 +335,11 @@ At `5294cd2f`, 68 scans passed with 1,490 passing target checks and
 2,862 passing contrast checks. The original matrix still has limits
 of 44 closed popup references and 64 tab contrast checks. The eight
 new timer scans repeat two closed popup triggers each, with a separate
-limit of 16. All 60 popup references and 64 tab contrast checks remain
-unresolved. The runner fails on higher counts or other categories.
-Inspect logged targets when controls change. The totals cannot detect
-one unresolved tab or popup replacing another.
+limit of 16. At that revision all 60 popup references and 64 tab contrast
+checks remained unresolved. The runner fails on higher counts or other categories.
+Inspect logged targets when controls change. The totals alone could not detect
+one unresolved tab or popup replacing another. The [follow-up](web-popup-tab-audit.md)
+checks controls by name and state and records contrast and focus results.
 
 ### Remaining contrast and announcement checks
 
