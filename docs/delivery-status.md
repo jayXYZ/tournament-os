@@ -1134,6 +1134,43 @@ This run did not repeat the tournament or change earlier events. Native cache
 persistence, physical iOS and Android checks, camera scanning, printer
 output and paper posting remain unverified by this run.
 
+### Local native preview restart, 2026-12-18 UTC
+
+Both development clients reused the catalog after process termination at
+05:43–05:44 UTC. The [standalone Metro test](../apps/native/README.md#local-preview-restart)
+ran the code at `90a256373cb2fe6c19d6c5885ad5961d95aea3e7` (app at
+`140d5066`, before #103) on loopback port 8097 with Expo 56.0.23 and
+`expo-file-system` 56.0.11 JS. An earlier iOS attempt decoded the fixture
+but failed to persist it when Metro could not resolve the lazy filesystem
+import. The recorded runs used eager bundling and a fresh private cache
+directory for run `92BB80EB-D722-4FA3-9919-5AA75E07FFCD`.
+
+| Device                                             | Cold PID | File before | Pulls | Relaunched PID | File before | Pulls |
+| -------------------------------------------------- | -------- | ----------- | ----- | -------------- | ----------- | ----- |
+| iPhone 17 Pro simulator, iOS 26.5                  | 78581    | Absent      | 1     | 80117          | Present     | 0     |
+| PaperPairings_API_36 emulator, Android 16 (API 36) | 3676     | Absent      | 1     | 4095           | Present     | 0     |
+
+Each launch used the unchanged `nativePreview` adapter, real Expo file
+operations and shared core. All four returned the single expected row
+from `[["Restart Fixture","LLLLLL",0]]` (uncompressed SHA-256
+`79e6e00b6c3cf8f513eaa7c89f422fd47ba169e7db3057f6192134e0de0bc9ac`)
+and read back all 48 matching gzip bytes. Pulls count calls to the local
+fixture callback. It could supply bytes only on a cold start. The device
+runner used `open --relaunch` with the same development client URL.
+
+Both installed clients identified as `com.paperpairings.app` 0.1.0 (1).
+Their source revisions were unknown. Installed file SHA-256 values were
+`3c7bf787ed230e17131202ed54618a2a8854300ba32f7bfaa7387b6bb80218f5`
+for iOS `PaperPairings.debug.dylib` and
+`3375baa996f963b3411b77fa745d531bef1d8a94e4051231ca4238bc4b40ebd6`
+for Android `base.apk`. Separate local production exports contained the
+adapter filename and none of the harness markers (`PREVIEW_RUN`,
+`preview-restart-`, `Restart Fixture`).
+
+This verifies local adapter reuse with a redirected cache root. It did
+not exercise login, the deck screen, live catalog queries, a deployed
+build, physical devices or cache eviction. No hosted data changed.
+
 ## Expo platform checks, 2026-12-18
 
 Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
