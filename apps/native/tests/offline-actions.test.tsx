@@ -259,7 +259,7 @@ test("a private join draft survives only the same verified viewer and submits wi
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",
-    )!.set!.call(field, "A-PRIVATE");
+    )!.set!.call(field, " A-PRIVATE ");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   act(() => check()!.click());
@@ -274,7 +274,7 @@ test("a private join draft survives only the same verified viewer and submits wi
   );
   network(true);
   showJoin();
-  expect(publisher()?.value).toBe("A-PRIVATE");
+  expect(publisher()?.value).toBe(" A-PRIVATE ");
   expect(check()?.textContent).toContain("☑");
   expect(mocks.write).not.toHaveBeenCalled();
   mocks.write.mockRejectedValueOnce(new Error("Check the latest entry"));
@@ -290,7 +290,7 @@ test("a private join draft survives only the same verified viewer and submits wi
     answers: { publisherId: "A-PRIVATE", eligible: true },
   });
   expect(mocks.open).not.toHaveBeenCalled();
-  expect(publisher()?.value).toBe("A-PRIVATE");
+  expect(publisher()?.value).toBe(" A-PRIVATE ");
   network(false);
   showJoin();
   network(false, null, "b");

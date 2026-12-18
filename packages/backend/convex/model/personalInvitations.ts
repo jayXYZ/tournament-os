@@ -73,16 +73,13 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     viewer && tournament.lifecycle !== "setup"
       ? await registrationForUser(ctx, tournament._id, viewer._id)
       : null;
-  if (
-    entry &&
-    !(
-      tournament.inviteOnly &&
-      entry.entryStatus === "cancelled" &&
-      (await isCurrent(ctx, invitation, tournament))
-    )
-  )
+  // A cancelled entrant can still accept a new invitation. Subscribe to
+  // its stored state here. The preview and admission mutations also check
+  // the deadline, including while the scheduled expiry is delayed.
+  const current = await isCurrent(ctx, invitation, tournament);
+  if (entry && (entry.entryStatus !== "cancelled" || !current))
     return { kind: "entry" as const, publicCode: tournament.publicCode };
-  if (!(await isCurrent(ctx, invitation, tournament))) return null;
+  if (!current) return null;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
       reference,
@@ -260,7 +257,7 @@ export async function changeInvitation(
     invitation.version === version &&
     action !== "resend"
   ) {
-    if (action === "revoke") await ctx.db.patch(id, { status: "revoked" });
+    if (action === "revoke") await ctx.db.delete(id);
     else
       await issue(ctx, tournament, invitation.email, invitation, "issue", {
         listName: invitation.listName,

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   network: vi.fn(),
   register: vi.fn(),
   cancel: vi.fn(),
+  dimensions: { width: 390, fontScale: 1 },
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("react-native", async (original) => ({
   ...(await original<typeof import("react-native")>()),
+  useWindowDimensions: () => mocks.dimensions,
   Platform: {
     ...(await original<typeof import("react-native")>()).Platform,
     OS: "ios",
@@ -257,6 +259,7 @@ beforeEach(() => {
     subject: "a",
     status: "live",
   });
+  mocks.dimensions.fontScale = 1;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.connection.mockReturnValue({
@@ -532,6 +535,20 @@ async function build() {
   await tap("Add sideboard card");
   type("Sideboard card 1 name", "Island");
 }
+
+test("an iOS text size change keeps the unsaved deck and card entries", async () => {
+  await build();
+  type("Deck name", "Travel deck");
+  const field = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(field);
+  expect(input("Deck name").value).toBe("Travel deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(input("Maindeck card 1 quantity").value).toBe("60");
+  expect(input("Sideboard card 1 name").value).toBe("Island");
+  expect(mocks.submit).not.toHaveBeenCalled();
+});
 
 test.each(["failure", "age", "policy"])(
   "legality refusals clear without edits after a %s change",
@@ -1355,11 +1372,40 @@ test("registration-only links stay on the roster after sign-up and close, includ
       ...access.event.tournament,
       decklistRequired: false,
       name: "Roster",
+      detailsMarkdown: "Check in at the library entrance.",
       playerCapacity: 8,
       format: "registration only",
     },
   };
   mocks.current.mockClear();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    registration: null,
+    event: {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        detailsMarkdown: "Only regional finalists may enter.",
+        registrationFields: { publisher: "off", eligibility: "required" },
+      },
+    },
+  });
+  render();
+  const copy = document.body.textContent!;
+  expect(copy).toContain("Only regional finalists may enter.");
+  expect(copy.indexOf("Only regional finalists")).toBeLessThan(
+    copy.indexOf("I meet this event"),
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: { ...event, registeredCount: 8 },
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).toContain("Event is full");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   mocks.access.mockReturnValue({
     state: "notRegistered",
     event,
@@ -1422,14 +1468,20 @@ test("registration-only links stay on the roster after sign-up and close, includ
   mocks.access.mockReturnValue(seat);
   render();
   expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).toContain("Cancel registration");
   await tap("Cancel registration");
   expect(button("Confirm cancellation")).toBeTruthy();
   disconnect();
   expect(document.body.textContent).not.toMatch(
-    /registered|Roster|Confirm cancellation/,
+    /registered|Roster|Confirm cancellation|Check in at the library entrance/,
   );
   reconnect();
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toContain("Confirm cancellation");
   expect(mocks.cancel).not.toHaveBeenCalled();
   await tap("Cancel registration");
@@ -1447,6 +1499,9 @@ test("registration-only links stay on the roster after sign-up and close, includ
   });
   render();
   expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toMatch(
     /Cancel registration|Match|Standings|Decklist/i,
   );
@@ -1482,6 +1537,9 @@ test("the opponent reader follows corrections and closes on replacement or loss 
   );
   expect(document.body.textContent).toContain("Sideboard · 2");
   expect(document.body.textContent).not.toContain("All players");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).toContain("60 × Island");
   mocks.shared.mockReturnValue(deck("Forest"));
   render();
   expect(document.body.textContent).toContain("60 × Forest");
@@ -1664,6 +1722,23 @@ test("offline only the last table survives, then a pending observation cannot re
   expect(document.body.textContent).not.toContain("Drop from event");
   await tap("Match");
   expect(document.body.textContent).toContain("Refreshing pairing");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).not.toMatch(/Private opponent|Table 37/);
+  for (const side of ["You", "Opponent"]) {
+    const stepper = document.querySelector(
+      `[aria-label="Game wins for ${side}"]`,
+    );
+    // React Native Web exposes disabled on the two Pressable hit areas.
+    const targets = Array.from(stepper?.children ?? []).slice(-2);
+    expect(
+      targets.map((target) => target.getAttribute("aria-disabled")),
+    ).toEqual(["true", "true"]);
+    for (const target of targets) {
+      await act(async () => (target as HTMLElement).click());
+    }
+    expect(document.body.textContent).toContain("1–0–0");
+  }
   await tap("Hold to submit result");
   expect(mocks.report).not.toHaveBeenCalled();
   mocks.current.mockReturnValue(match);
@@ -1700,6 +1775,13 @@ test("an open draft can change offline, but saved lists, submission and stale de
     /Submissions open|Submit decklist|Review saved version|Deadline/,
   );
   type("Deck name", "In memory");
+  const offlineField = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(offlineField);
+  expect(input("Deck name").value).toBe("In memory");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(document.body.textContent).not.toContain("Submit decklist");
   mocks.network.mockReturnValue({
     live: false,
     scope: "test-session",

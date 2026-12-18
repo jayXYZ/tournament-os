@@ -111,6 +111,9 @@ export function CreateTournamentDialog({
       return
     }
 
+    const failureMessage = registrationOnly
+      ? 'Could not create registration event.'
+      : 'Could not create tournament.'
     await run(async () => {
       const details = {
         name: basics.name,
@@ -149,7 +152,7 @@ export function CreateTournamentDialog({
           ? 'Registration event created.'
           : 'Tournament created.',
       )
-    }, 'Could not create tournament.')
+    }, failureMessage)
   }
 
   return (
@@ -168,7 +171,11 @@ export function CreateTournamentDialog({
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>Create tournament</DialogTitle>
+            <DialogTitle>
+              {registrationOnly
+                ? 'Create registration event'
+                : 'Create tournament'}
+            </DialogTitle>
             <DialogDescription>
               {registrationOnly
                 ? 'Collect a standalone roster. Publish when you’re ready to accept registrations.'

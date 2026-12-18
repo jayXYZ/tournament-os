@@ -80,6 +80,8 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  // The first optional personal invitation can be accepted on re-entry.
+  admissionRevision?: string;
   waitlistTicket?: number;
   seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
@@ -250,7 +252,9 @@ async function patchRegistrationRow(
       ? { waitlistTicket: undefined }
       : {}),
     ...(factVersion === undefined ? {} : { factVersion }),
-    ...(endFiling ? { intakeChecked: undefined } : {}),
+    ...(endFiling
+      ? { intakeChecked: undefined, staffFilingToken: undefined }
+      : {}),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed"

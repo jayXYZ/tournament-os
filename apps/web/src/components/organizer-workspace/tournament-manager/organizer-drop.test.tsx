@@ -78,7 +78,11 @@ afterEach(async () => {
 })
 
 const dialog = () => document.querySelector('[role=alertdialog]')
-async function render(row: unknown, registrationOnly = false) {
+async function render(
+  row: unknown,
+  registrationOnly = false,
+  registrationFields?: Doc<'tournaments'>['registrationFields'],
+) {
   roster.mockReturnValue({ status: 'Exhausted', results: [row] })
   await act(() =>
     root.render(
@@ -86,6 +90,7 @@ async function render(row: unknown, registrationOnly = false) {
         tournament={
           {
             _id: 'event',
+            registrationFields,
             format: registrationOnly ? 'registration only' : 'standard',
             lifecycle: registrationOnly ? 'registration' : 'in_progress',
           } as Doc<'tournaments'>
@@ -113,6 +118,51 @@ async function selectAction(label: string) {
     )
   await act(() => item.click())
 }
+
+test('a replacement rejection closes the earlier reversal and clears its answers', async () => {
+  const fields = { publisher: 'off', eligibility: 'optional' } as const
+  const rejected = {
+    ...active,
+    registration: {
+      ...seat,
+      entryStatus: 'rejected',
+      participationStatus: undefined,
+    },
+    dropEffect: null,
+    dropToken: null,
+    approveEffect: 'rejected',
+  }
+  await render({ ...rejected, filingVersion: 2 }, false, fields)
+  await selectAction('Approve registration')
+  const check = () =>
+    document.querySelector<HTMLInputElement>(
+      '[role=dialog] input[type=checkbox]',
+    )
+  await act(() => check()!.click())
+  expect(check()!.checked).toBe(true)
+  await render(
+    {
+      ...rejected,
+      filingVersion: 4,
+    },
+    false,
+    fields,
+  )
+  expect(check()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Approve registration')
+  expect(check()!.checked).toBe(false)
+  const confirm = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'),
+  ).find((button) => button.textContent === 'Approve registration')!
+  await act(() => confirm.click())
+  expect(drop).toHaveBeenCalledWith({
+    registrationId: 'seat',
+    filingVersion: 4,
+    expectedRevision: undefined,
+    answers: {},
+  })
+})
 
 test.each([
   ['ineligible', active, { ...active, dropEffect: null, dropToken: null }],
@@ -256,6 +306,138 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
   })
 })
 
+test('a new rejection invalidates a pending approval and clears its private answers', async () => {
+  const fields = { publisher: 'off', eligibility: 'required' } as const
+  const rejected = (admissionRevision: string) =>
+    render(
+      {
+        ...active,
+        registration: { ...seat, entryStatus: 'rejected', admissionRevision },
+        filingVersion: 3,
+        dropEffect: null,
+        approveEffect: 'rejected',
+      },
+      true,
+      fields,
+    )
+  const eligibility = () =>
+    document.querySelector<HTMLInputElement>(
+      '[role=dialog] input[type=checkbox]',
+    )
+  await rejected('first')
+  await selectAction('Approve registration')
+  await act(() => eligibility()!.click())
+  await rejected('first')
+  expect(eligibility()?.checked).toBe(true)
+  await rejected('replacement')
+  expect(eligibility()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Approve registration')
+  expect(eligibility()?.checked).toBe(false)
+  await act(() => eligibility()!.click())
+  await act(() =>
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'),
+    )
+      .find((button) => button.textContent === 'Approve registration')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedRevision: 'replacement',
+    filingVersion: 3,
+    answers: { eligible: true },
+  })
+})
+
+test('staff re-enrollment discards stale details and submits the reviewed withdrawal', async () => {
+  const fields = { publisher: 'off', eligibility: 'required' } as const
+  const cancelled = (admissionRevision: string) =>
+    render(
+      {
+        ...active,
+        registration: { ...seat, entryStatus: 'cancelled', admissionRevision },
+        dropEffect: null,
+        rejectEffect: 'bar',
+        canReenrollByEmail: true,
+      },
+      true,
+      fields,
+    )
+  const email = () =>
+    document.querySelector<HTMLInputElement>('#enroll-player-email')
+  const enter = async () => {
+    const input = email()!
+    await act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, 'bo@example.test')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(() =>
+      document
+        .querySelector<HTMLInputElement>('[role=dialog] input[type=checkbox]')!
+        .click(),
+    )
+  }
+  await cancelled('first')
+  await selectAction('Re-enroll by email')
+  await enter()
+  await cancelled('second')
+  expect(email()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Re-enroll by email')
+  expect(email()?.value).toBe('')
+  expect(
+    document.querySelector<HTMLInputElement>(
+      '[role=dialog] input[type=checkbox]',
+    )?.checked,
+  ).toBe(false)
+  await enter()
+  await act(() => email()!.form!.requestSubmit())
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: 'event',
+    email: 'bo@example.test',
+    expectedRevision: 'second',
+    answers: { eligible: true },
+  })
+})
+
+test('a rejection review expires on promotion or a new filing', async () => {
+  const waiting = {
+    ...active,
+    dropEffect: null,
+    rejectEffect: 'decline',
+    registration: {
+      ...seat,
+      entryStatus: 'waitlisted',
+      admissionRevision: 'first',
+    },
+  }
+  await render(waiting, true)
+  await selectAction('Reject registration')
+  expect(dialog()?.textContent).toContain('Reject Bo?')
+  const promoted = {
+    ...cancel,
+    rejectEffect: 'remove',
+    registration: { ...seat, admissionRevision: 'second' },
+  }
+  await render(promoted, true)
+  expect(dialog()).toBeNull()
+  await selectAction('Reject registration')
+  expect(dialog()).not.toBeNull()
+  await render(
+    {
+      ...promoted,
+      registration: { ...seat, admissionRevision: 'replacement' },
+    },
+    true,
+  )
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+})
+
 test('registration only uses the reviewed cancellation token and closes stale reviews', async () => {
   const entry = {
     ...cancel,
@@ -287,5 +469,74 @@ test('registration only uses the reviewed cancellation token and closes stale re
   expect(drop).toHaveBeenCalledExactlyOnceWith({
     registrationId: seat._id,
     expectedDropToken: 'no-refunds',
+  })
+})
+
+test.each(['pending', 'confirmed'])(
+  'promotion to %s invalidates a waitlist rejection before confirmation',
+  async (entryStatus) => {
+    const waiting = {
+      ...active,
+      registration: {
+        ...seat,
+        entryStatus: 'waitlisted',
+        admissionRevision: 'ticket',
+      },
+      rejectEffect: 'decline',
+      dropEffect: null,
+      dropToken: null,
+    }
+    await render(waiting)
+    await selectAction('Reject registration')
+    expect(dialog()?.textContent).toContain('Reject Bo?')
+    const promoted = {
+      ...waiting,
+      registration: { ...seat, entryStatus, admissionRevision: 'promoted' },
+      rejectEffect: entryStatus === 'pending' ? 'decline' : 'remove',
+    }
+    await render(promoted)
+    expect(dialog()).toBeNull()
+    expect(drop).not.toHaveBeenCalled()
+    await selectAction('Reject registration')
+    await act(() =>
+      dialog()!
+        .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+        .click(),
+    )
+    expect(drop).toHaveBeenCalledExactlyOnceWith({
+      registrationId: seat._id,
+      expectedRevision: 'promoted',
+    })
+  },
+)
+
+test('reinstatement submits the reviewed admission and closes if it changes', async () => {
+  const dropped = (admissionRevision: string) => ({
+    ...active,
+    registration: {
+      ...seat,
+      participationStatus: 'dropped',
+      admissionRevision,
+    },
+    dropEffect: null,
+    dropToken: null,
+    canReinstate: true,
+  })
+  await render(dropped('original'))
+  await selectAction('Reinstate player')
+  expect(dialog()?.textContent).toContain('Reinstate Bo?')
+  await render(dropped('replacement'))
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Reinstate player')
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedEffect: 'reinstate',
+    expectedRevision: 'replacement',
   })
 })

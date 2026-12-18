@@ -69,7 +69,11 @@ function InvitationPage() {
           </Button>
         </section>
       ) : state?.kind === 'check' ? (
-        <Preview key={state.revision} reference={reference} />
+        <Preview
+          key={JSON.stringify([auth.userId, reference])}
+          reference={reference}
+          revision={state.revision}
+        />
       ) : (
         <Unavailable />
       )}
@@ -107,36 +111,51 @@ function Unavailable() {
 }
 
 const open = api.tournaments.lifecycle.openPersonalInvitation
-function Preview({ reference }: { reference: string }) {
+function Preview({
+  reference,
+  revision,
+}: {
+  reference: string
+  revision: string
+}) {
   const read = useMutation(open)
   const [preview, setPreview] = useState<
-    FunctionReturnType<typeof open> | 'error'
+    | (NonNullable<FunctionReturnType<typeof open>> & { deadline: number })
+    | null
+    | 'error'
   >()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    let timeout: number | undefined
     const start = performance.now()
     void read({ reference })
       .then((result) => {
         if (!active) return
         const remaining =
           (result?.remainingMs ?? 0) - (performance.now() - start)
-        if (remaining <= 0) {
+        if (!result || remaining <= 0) {
           setPreview(null)
           return
         }
-        setPreview(result)
-        timeout = window.setTimeout(() => setPreview(null), remaining)
+        setPreview({ ...result, deadline: start + result.remainingMs })
       })
       .catch(() => {
         if (active) setPreview('error')
       })
     return () => {
       active = false
-      window.clearTimeout(timeout)
     }
-  }, [read, reference, attempt])
+  }, [read, reference, revision, attempt])
+  // Refresh event facts in place. The current snapshot must still expire
+  // on time if the next read stalls or another revision supersedes it.
+  useEffect(() => {
+    if (!preview || preview === 'error') return
+    const timeout = window.setTimeout(
+      () => setPreview(null),
+      Math.max(0, preview.deadline - performance.now()),
+    )
+    return () => window.clearTimeout(timeout)
+  }, [preview])
   if (preview === 'error')
     return (
       <section className="flex flex-col items-start gap-4 py-8">

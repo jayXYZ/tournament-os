@@ -653,3 +653,211 @@ test.each([false, true])(
   },
   120000,
 );
+
+test("rewinding a reopened bracket retires retained standings with the automatic results", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  // The smallest field with retained standings fills 1,024 bracket matches
+  // with one contested table. The loser drops to finish it automatically.
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Bracket recovery",
+    playerCount: 1025,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const event = { tournamentId };
+  const first = await owner.mutation(rounds.startTournament, event);
+  const draw = await owner.query(rounds.listRoundPairings, { roundId: first });
+  const loser = draw.find((r) => r.players.length === 2)!.players[1].playerId;
+  await organizerDrop(owner, loser);
+  await owner.mutation(rounds.completeRound, { roundId: first });
+  await owner.mutation(rounds.generateNextRound, event);
+  const retained = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_rank", (q) =>
+          q.eq("tournamentRoundId", first),
+        )
+        .take(1026),
+    );
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(first);
+    const rows = await retained();
+    expect(rows).toHaveLength(513);
+    expect(
+      await owner.query(rounds.listRoundStandings, { roundId: first }),
+    ).toEqual([]);
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBeNull();
+    expect(await retained()).toEqual(rows);
+    expect(await t.run((ctx) => ctx.db.get(first))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(loser))).toMatchObject({
+      participationStatus: "dropped",
+    });
+    const fresh = await owner.mutation(rounds.startTournament, event);
+    const replacement = await owner.query(rounds.listRoundPairings, {
+      roundId: fresh,
+    });
+    expect(replacement).toHaveLength(512);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await retained()).toEqual([]);
+    expect(
+      await owner.query(rounds.listRoundPairings, { roundId: fresh }),
+    ).toEqual(replacement);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
+test.each([false, true])(
+  "a late admission and more than 1,024 Swiss byes rewind without leaving playable history (review %s)",
+  async (reviewStandings) => {
+    const t = createConvexTest(true);
+    const owner = t.withIdentity(organizerIdentity);
+    const { tournamentId, registrationIds } = await seedTournamentWithPlayers(
+      t,
+      {
+        name: "Manual byes",
+        playerCount: 1027,
+        autoPublishPairings: false,
+        phases: [
+          { phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 4 },
+        ],
+      },
+    );
+    const event = { tournamentId };
+    await owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      ...event,
+      playerCapacity: 1028,
+      reviewStandings,
+    });
+    const first = await owner.mutation(rounds.startTournament, event);
+    await playOutCurrentRound(t, tournamentId);
+    const approval = reviewStandings
+      ? (await owner.query(rounds.previewStandings, {
+          roundId: first,
+        }))!
+      : null;
+    if (approval)
+      await owner.mutation(rounds.releaseStandings, {
+        roundId: first,
+        expectedToken: approval.token,
+      });
+    const second = await owner.mutation(rounds.generateNextRound, event);
+    await playOutCurrentRound(t, tournamentId);
+    const roundId = await owner.mutation(rounds.generateNextRound, event);
+    const draw = await owner.query(rounds.listRoundPairings, { roundId });
+    // Keep one contested table among the 1,025 byes. Rewind must
+    // delete that match immediately even as the byes await cleanup.
+    const contested = draw.find((r) => r.players.length === 2)!.match;
+    for (const { match, players } of draw) {
+      if (players.length === 1 || match._id === contested._id) continue;
+      await owner.mutation(rounds.breakPairing, { matchId: match._id });
+      for (const seat of players)
+        await owner.mutation(rounds.assignBye, {
+          roundId,
+          registrationId: seat.playerId,
+        });
+    }
+    const args = { ...event, player: { displayName: "Late Guest" } };
+    const { registrations } = api.tournaments;
+    const admitted = await owner.mutation(registrations.admitLatePlayer, {
+      ...args,
+      expected: await owner.query(registrations.previewLateEntry, args),
+      reason: "Late arrival",
+    });
+    if (admitted.kind !== "admitted")
+      throw new Error("Expected late admission");
+    const edited = await owner.query(rounds.listRoundPairings, { roundId });
+    const byes = edited.filter((r) => r.match.currentResultKind === "bye");
+    expect(byes).toHaveLength(1025);
+    const {
+      match,
+      players: [seat],
+    } = byes[0];
+    const entrant = t.withIdentity(
+      playerIdentity(registrationIds.indexOf(seat.playerId) + 1),
+    );
+    const snapshot = await owner.query(rounds.listRoundStandings, {
+      roundId: second,
+    });
+    const prior = snapshot.find(
+      (r) => r.standing.playerId === seat.playerId,
+    )!.standing;
+    vi.useFakeTimers();
+    try {
+      expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
+        second,
+      );
+      expect(await t.run((ctx) => ctx.db.get(contested._id))).toBeNull();
+      expect(await t.run((ctx) => ctx.db.get(match._id))).not.toBeNull();
+      await expect(
+        owner.mutation(rounds.breakPairing, { matchId: match._id }),
+      ).rejects.toThrow("Match not found");
+      expect(await entrant.query(player.getMyMatchHistory, event)).toHaveLength(
+        2,
+      );
+      // Force the match-history fallback while the retired bye still exists.
+      const byeCount = await t.run(async (ctx) => {
+        const [ranked] = await rankedRegistrationsForPairing(ctx, {
+          registrations: [(await ctx.db.get(seat.playerId))!],
+          previousRoundId: roundId,
+        });
+        return ranked.byeCount;
+      });
+      expect(byeCount).toBe(prior.byeCount);
+      const promoted = await owner.query(rounds.listRoundStandings, {
+        roundId: first,
+      });
+      expect(promoted).toHaveLength(1028);
+      const published = await entrant.query(player.getLatestStandings, event);
+      expect(published?.roundNumber).toBe(1);
+      if (approval)
+        expect(published?.rows.map(({ isMe: _isMe, ...row }) => row)).toEqual(
+          approval.rows,
+        );
+      else
+        expect(published?.rows.map((row) => row.name)).toEqual(
+          promoted.map((row) => row.playerName),
+        );
+      expect(
+        promoted.find((r) => r.standing.playerId === admitted.registrationId)
+          ?.standing.matchLosses,
+      ).toBe(1);
+      await owner.mutation(rounds.completeRound, { roundId: second });
+      const fresh = await owner.mutation(rounds.generateNextRound, event);
+      const replacement = await owner.query(rounds.listRoundPairings, {
+        roundId: fresh,
+      });
+      expect(
+        replacement.flatMap((r) => r.players.map((p) => p.playerId)),
+      ).toContain(admitted.registrationId);
+      const latest = await entrant.query(player.getLatestStandings, event);
+      if (reviewStandings) expect(latest).toEqual(published);
+      else {
+        expect(latest?.roundNumber).toBe(2);
+        expect(latest?.rows).toHaveLength(1028);
+      }
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await entrant.query(player.getLatestStandings, event)).toEqual(
+        latest,
+      );
+      expect(await t.run((ctx) => ctx.db.get(match._id))).toBeNull();
+      expect(
+        await t.run((ctx) => ctx.db.get(match.currentResultRevisionId!)),
+      ).toBeNull();
+      expect(
+        await owner.query(rounds.listRoundPairings, { roundId: fresh }),
+      ).toEqual(replacement);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+  120000,
+);

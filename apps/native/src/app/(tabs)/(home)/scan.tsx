@@ -13,7 +13,7 @@ import type {
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   useCallback,
   useEffect,
@@ -27,6 +27,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -152,7 +153,13 @@ export default function ScanScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    // Use the screen frame for keyboard avoidance. A growing code panel
+    // would otherwise change the frame used to calculate its own padding.
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={-insets.bottom}
+    >
       {cameraLive ? (
         <CameraView
           style={StyleSheet.absoluteFill}
@@ -168,7 +175,12 @@ export default function ScanScreen() {
         />
       ) : null}
 
-      <View style={[styles.body, { paddingTop: insets.top + 64 }]}>
+      <ScrollView
+        style={{ flex: 1, marginTop: insets.top + 64 }}
+        contentContainerStyle={styles.body}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {permission === null ? (
           <ActivityIndicator color={palette.mutedForeground} />
         ) : granted ? (
@@ -179,7 +191,14 @@ export default function ScanScreen() {
             onRequest={() => void requestPermission()}
           />
         )}
-      </View>
+      </ScrollView>
+      <ScrollView
+        style={{ flexGrow: 0, marginBottom: insets.bottom }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.panel}
+      >
+        <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
+      </ScrollView>
 
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
         <IconButton
@@ -201,30 +220,13 @@ export default function ScanScreen() {
         ) : null}
       </View>
 
-      {/* "padding" on Android too: the app draws edge to edge, so the
-          window is not resized for the keyboard (adjustResize) and the
-          typed-code field would sit under it. The field keeps TypedCode's
-          bottom-inset padding above the keyboard as well (inset + 16
-          rather than 16). Taking the inset back out with
-          keyboardVerticalOffset={-insets.bottom} was tried while Maestro's
-          typed-code flow was failing for an unrelated reason (its tap on
-          the field landed on the rising keyboard) and has not been
-          retested since that flow was fixed, so the wider gap stays for
-          now. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.bottom}>
-        <TypedCode
-          bottomInset={insets.bottom}
-          onSubmit={(text) => intake({ source: "typed", text })}
-        />
-      </KeyboardAvoidingView>
-
       <View
         pointerEvents="box-none"
         style={[styles.toastArea, { top: insets.top + 56 }]}
       >
         <Toast toast={toast} onDismiss={dismiss} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -278,13 +280,7 @@ function PermissionPrompt({
 // "Type a code instead": the code off a poster, a dashed invite code, or a
 // pasted join link. The text goes through the same intake as a scan, and
 // the server's normalizer has the last word on the code.
-function TypedCode({
-  bottomInset,
-  onSubmit,
-}: {
-  bottomInset: number;
-  onSubmit: (text: string) => boolean;
-}) {
+function TypedCode({ onSubmit }: { onSubmit: (text: string) => boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
 
@@ -301,17 +297,15 @@ function TypedCode({
 
   if (!open) {
     return (
-      <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
-        <Button
-          label="Type a code instead"
-          variant="outline"
-          onPress={() => setOpen(true)}
-        />
-      </View>
+      <Button
+        label="Type a code instead"
+        variant="outline"
+        onPress={() => setOpen(true)}
+      />
     );
   }
   return (
-    <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
+    <>
       <TextInput
         testID="scan-code-input"
         accessibilityLabel="Event code"
@@ -339,7 +333,7 @@ function TypedCode({
       >
         <Text style={styles.textButtonLabel}>Scan instead</Text>
       </Pressable>
-    </View>
+    </>
   );
 }
 
@@ -371,7 +365,7 @@ function IconButton({
         pressed && styles.pressed,
       ]}
     >
-      <SymbolView
+      <ControlSymbol
         name={{ ios, android }}
         size={20}
         tintColor={selected ? palette.primaryForeground : palette.foreground}
@@ -387,11 +381,8 @@ const CORNER_WIDTH = 4;
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000" },
   body: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flexGrow: 1,
+    paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -406,9 +397,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0, 0, 0, 0.55)",
@@ -416,7 +407,7 @@ const styles = StyleSheet.create({
   iconButtonSelected: { backgroundColor: palette.primary },
   iconFallback: { color: palette.foreground, fontSize: 12, fontWeight: "600" },
   pressed: { opacity: 0.8 },
-  viewfinderArea: { alignItems: "center", gap: 24, marginBottom: 120 },
+  viewfinderArea: { alignItems: "center", gap: 24 },
   viewfinder: { width: 248, height: 248 },
   corner: {
     position: "absolute",
@@ -460,14 +451,13 @@ const styles = StyleSheet.create({
     textShadowColor: "rgba(0, 0, 0, 0.6)",
     textShadowRadius: 6,
   },
-  prompt: { alignSelf: "stretch", gap: 12, marginBottom: 120 },
+  prompt: { alignSelf: "stretch", gap: 12 },
   promptTitle: { color: palette.foreground, fontSize: 22, fontWeight: "700" },
   promptBody: { color: palette.mutedForeground, fontSize: 15 },
   promptButton: { marginTop: 8 },
-  bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   panel: {
     gap: 12,
-    paddingTop: 16,
+    paddingVertical: 16,
     paddingHorizontal: 20,
     backgroundColor: "rgba(0, 0, 0, 0.55)",
   },
@@ -482,7 +472,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
-  textButton: { alignSelf: "center", paddingVertical: 6 },
-  textButtonLabel: { color: palette.mutedForeground, fontSize: 15 },
+  textButton: {
+    alignSelf: "center",
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  textButtonLabel: {
+    color: palette.mutedForeground,
+    fontSize: 15,
+    textAlign: "center",
+  },
   toastArea: { position: "absolute", left: 0, right: 0, bottom: 0 },
 });

@@ -216,6 +216,34 @@ const answers: Record<string, unknown> = {
   'conventions/ticketTypes:listTicketTypesForOrganizer': [],
   'conventions/ticketTypes:listPublicTicketTypes': [],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },
+  'tournaments/lifecycle:previewTournamentCopy': {
+    name: tournament.name,
+    timeZone: tournament.timeZone,
+    visibility: tournament.visibility,
+    start: '2030-01-11T18:00',
+    revision: 'local',
+    decklistRequired: true,
+  },
+  'tournaments/rounds:getRoundPrint': manualPairing
+    ? null
+    : {
+        kind: 'pairings',
+        tournament: tournament.name,
+        revision: 1,
+        phase: 'Swiss',
+        round: round.roundName,
+        held: false,
+        bestOf: phase.bestOf,
+        tables: [
+          {
+            table: match.tableNumber,
+            one: { name: players[0].name, number: 1 },
+            two: { name: players[1].name, number: 2 },
+          },
+        ],
+        byes: [],
+        byeLabel: 'Bye',
+      },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
   'tournaments/lifecycle:getTournamentSetup': {
@@ -325,6 +353,22 @@ const answers: Record<string, unknown> = {
       ]
     : [],
 }
+// The CSV rehearsal supplies synthetic results from the Convex specs.
+const replay = (
+  window as Window & {
+    standingsReplay?: {
+      board: unknown
+      rows: unknown
+      query: (args: unknown) => Promise<unknown>
+    }
+  }
+).standingsReplay
+if (replay) {
+  answers['tournaments/rounds:getPairingsBoard'] = replay.board
+  answers['tournaments/rounds:listRoundStandings'] = replay.rows
+  answers['tournaments/rounds:previewStandings'] = null
+}
+
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined
   const key = getFunctionName(ref)
@@ -380,4 +424,9 @@ function advance() {
 export const useMutation = (ref: FunctionReference<'mutation'>) =>
   getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
 export const useAction = () => write
-export const useConvex = () => ({ query: write })
+export const useConvex = () => ({
+  query: (ref: FunctionReference<'query'>, args: unknown) =>
+    replay && getFunctionName(ref) === 'tournaments/rounds:getStandingsCsv'
+      ? replay.query(args)
+      : write(),
+})

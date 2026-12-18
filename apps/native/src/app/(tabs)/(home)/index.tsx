@@ -5,7 +5,7 @@ import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   ActivityIndicator,
   FlatList,
@@ -110,8 +110,18 @@ function HomeContent() {
       <View style={styles.header}>
         <BrandMark size={36} />
         <View style={styles.headerText}>
-          <Text style={styles.greeting}>Your tournaments</Text>
-          <Text style={styles.subtitle}>Active registrations</Text>
+          <Text
+            accessibilityRole="header"
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.35}
+            numberOfLines={2}
+            style={styles.greeting}
+          >
+            Your tournaments
+          </Text>
+          <Text style={styles.subtitle} adjustsFontSizeToFit numberOfLines={2}>
+            Active registrations
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -125,7 +135,7 @@ function HomeContent() {
         >
           {/* SF Symbols on iOS, Material Symbols on Android; the label
               covers any platform with neither. */}
-          <SymbolView
+          <ControlSymbol
             name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
             size={22}
             tintColor={palette.foreground}
@@ -175,6 +185,7 @@ function HomeContent() {
           }
           renderItem={({ item }) => (
             <Pressable
+              accessibilityRole="button"
               style={({ pressed }) => [styles.card, pressed && styles.pressed]}
               onPress={() =>
                 // Routes carry the public code, not the Convex id, so links
@@ -259,9 +270,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scanButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: palette.inputMuted,

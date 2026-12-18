@@ -20,14 +20,23 @@ import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import { useState } from "react";
-import { Keyboard, ScrollView, Text, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { parseDecklist, boardCardCount } from "@paper-pairings/shared/decklist";
 import { issueText } from "@paper-pairings/shared/decklist-legality";
 import { nativePreview } from "@/lib/card-preview";
 import { nativeDecklistActions } from "@/lib/decklist";
 import { useClientClock } from "@/lib/client-clock";
+import { tabClearance } from "@/lib/tab-spacing";
 import { palette } from "@/lib/palette";
 import { Action, RetryBoundary, ui } from "./controls";
 
@@ -87,6 +96,27 @@ export function Deck(props: Seat & { collects: boolean }) {
   );
 }
 
+// Android draws edge to edge. The stack already reserves the floating
+// bar height and the safe area covers the system navigation buttons.
+// The IME height excludes those buttons and replaces the floating bar.
+function useDeckKeyboardInset() {
+  const [height, setHeight] = useState(() =>
+    Platform.OS === "android" ? (Keyboard.metrics()?.height ?? 0) : 0,
+  );
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const show = Keyboard.addListener("keyboardDidShow", (e) =>
+      setHeight(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height ? Math.max(0, height - tabClearance + 8) : 0;
+}
+
 type DeckContentProps = Seat & {
   collects: boolean;
   editor: Editor | null;
@@ -125,6 +155,8 @@ function DeckBody({
   update,
 }: DeckContentProps & { now: number; saved: PlayerDeck | null | undefined }) {
   const { live } = usePlayerConnection();
+  const keyboardInset = useDeckKeyboardInset();
+  const { fontScale } = useWindowDimensions();
   if (!live && !saved) return null;
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
@@ -145,65 +177,67 @@ function DeckBody({
       editor.saving === "submitted" &&
       saved.revision !== editor.draft.expectedRevision
     );
-  if (!live) {
-    if (!editing) return null;
-    return (
-      <ScrollView
-        contentContainerStyle={ui.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={ui.title}>Local draft</Text>
-        <Text style={ui.text}>
-          {editor.saving
-            ? "Check the saved version after reconnecting."
-            : "Changes stay on this screen. Reconnect to check the deadline and submit."}
-        </Text>
-        <EditDeck
-          {...{ tournamentId, now, saved, editor, update, open, save, submit }}
-        />
-      </ScrollView>
-    );
-  }
+  if (!live && !editing) return null;
   return (
     <ScrollView
+      // iOS can reuse stale line heights after a Dynamic Type change.
+      // Refresh the layout while the draft stays in Deck.
+      key={Platform.OS === "ios" ? fontScale : undefined}
+      style={{ marginBottom: keyboardInset }}
       automaticallyAdjustKeyboardInsets
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={ui.content}
     >
-      <Text accessibilityRole="header" style={ui.title}>
-        {editing
-          ? "Your draft"
-          : saved.decklist
-            ? "Saved decklist"
-            : "Decklist"}
-      </Text>
-      {sharing && (
-        <Text style={ui.muted} accessibilityLiveRegion="polite">
-          {sharing}
-        </Text>
-      )}
-      <Text style={ui.text}>
-        {!collects
-          ? "This event no longer collects decklists."
-          : open
-            ? "Submissions open"
-            : "Submissions closed"}
-      </Text>
-      {collects && (
-        <Text style={ui.muted}>
-          {saved.deadline === undefined
-            ? "Deadline is the start of play."
-            : "Deadline · " + formatEventDate(saved.deadline, saved.timeZone)}
-        </Text>
-      )}
-      {saved.exception && (
-        <Text style={ui.text}>
-          {saved.exception === "paper"
-            ? "Paper decklist on file"
-            : "Guest exception"}{" "}
-          · No submission needed
-        </Text>
+      {!live && editor ? (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            Local draft
+          </Text>
+          <Text style={ui.text}>
+            {editor.saving
+              ? "Check the saved version after reconnecting."
+              : "Changes stay on this screen. Reconnect to check the deadline and submit."}
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            {editing
+              ? "Your draft"
+              : saved.decklist
+                ? "Saved decklist"
+                : "Decklist"}
+          </Text>
+          {sharing && (
+            <Text style={ui.muted} accessibilityLiveRegion="polite">
+              {sharing}
+            </Text>
+          )}
+          <Text style={ui.text}>
+            {!collects
+              ? "This event no longer collects decklists."
+              : open
+                ? "Submissions open"
+                : "Submissions closed"}
+          </Text>
+          {collects && (
+            <Text style={ui.muted}>
+              {saved.deadline === undefined
+                ? "Deadline is the start of play."
+                : "Deadline · " +
+                  formatEventDate(saved.deadline, saved.timeZone)}
+            </Text>
+          )}
+          {saved.exception && (
+            <Text style={ui.text}>
+              {saved.exception === "paper"
+                ? "Paper decklist on file"
+                : "Guest exception"}{" "}
+              · No submission needed
+            </Text>
+          )}
+        </>
       )}
       {editing ? (
         <EditDeck
