@@ -21,6 +21,17 @@ and say what is unknown rather than treating it as a release check.
 
 ## Native layout, 2026-12-18
 
+### Review follow-up
+
+At `4eb3be54c0b42b1644cff661544c732d531802c4`, all 107 native tests
+passed separately. `VITEST_MAX_WORKERS=2 pnpm check` passed 2,412 tests.
+A component test keeps the same draw dialog open
+through a text size change, dismisses it and checks that no report was
+sent. This covers React component identity only. Native modal presentation,
+focus restoration, the final permission-button tap handling and announcement
+of the score labels still need device checks. Maestro flows 18–21 were
+not run, including the iOS Home back tap in the typed-code flow.
+
 ### Compact scanner follow-up
 
 Tested the layout changes through `8da31a767152211124c457ff477a3466f31cc82e`
