@@ -1042,6 +1042,29 @@ These checks used synthetic data, a placeholder issuer and component tests.
 They did not exercise a shared deployment, external delivery, a browser,
 physical printing or a native device.
 
+## F26 pilot integration, 2026-12-18
+
+On `feat/pilot-standings-review`, `pnpm check` passed all 2,270 tests at
+`a2e8fcec` on the pilot base through `2b252a38`. After #111, the native
+typecheck and 259 targeted tests passed at `871ea80d`. After #112, the
+web typecheck and 395 targeted tests passed at `c10de313` on `56576f9e`
+(169 backend, 186 web including the public page and join route, 40 native).
+All runs used `VITEST_MAX_WORKERS=2`.
+
+- F21 copies the standings review setting into a fresh draft. The original
+  keeps its rounds, approvals and standings. Changing the setting invalidates
+  a pending copy.
+- Visiting judges, scorekeepers and coverage staff cannot read, print or
+  approve held standings. Event roles alone grant no registered-only access.
+- The decklist directory opens at the configured time. Opponent access
+  follows published pairings and ends after the result, even during a hold.
+- The organizer drop tests use the current confirmation token. A reinstated
+  player outside a no-cut bracket stays dropped in the released standings
+  until a new approval shows the correct eliminated placement.
+
+These checks used isolated fixtures. They did not include the pending
+event-scale branch, shared deployments, external delivery or device runs.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
