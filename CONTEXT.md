@@ -664,7 +664,9 @@ _Avoid_: event as a synonym for tournament specifically
 **Registration-only Event**:
 A free, standalone event for collecting a roster. It uses tournament
 registration and visibility rules. It has no convention, phases, play or
-competitive record. Publication opens registration. Staff resolve all pending
+competitive record. An unpublished draft can be deleted but cannot be
+cancelled. Publication opens registration. Admission decisions and withdrawals
+apply only to the entry version reviewed. Staff resolve all pending
 and waitlisted entries before closing registration permanently. The event then
 appears under Completed. Confirmed entries stay on file, even those still
 Awaiting Player Details. A later Claim can update the name without changing

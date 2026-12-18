@@ -69,6 +69,69 @@ async function setup() {
   return { t, owner, player, event, code, basics };
 }
 
+test("unpublished rosters stay private until publication and can be deleted", async () => {
+  const { t, owner, event, code, basics } = await setup();
+  await expect(
+    owner.mutation(lifecycle.cancelTournament, event),
+  ).rejects.toThrow("unpublished");
+  expect(await t.query(lifecycle.getPublicTournament, code)).toBeNull();
+  await expect(
+    owner.mutation(api.organizations.archiveOrganization, {
+      organizationId: basics.organizationId,
+      confirmationName: "Test Org",
+    }),
+  ).rejects.toThrow("Delete the unpublished draft");
+  await owner.mutation(lifecycle.deleteTournament, event);
+  expect(await t.query(lifecycle.getPublicTournament, code)).toBeNull();
+});
+
+test("default rosters reject stale signups and withdrawals across a replacement seat", async () => {
+  const { t, owner, player, event } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    registrationFields: { expected: null, next: requiredFields },
+  });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const apply = {
+    ...event,
+    answers: { publisherId: "SYN-FIRST", eligible: true },
+  };
+  const registrationId = await player.mutation(
+    registrations.registerSelf,
+    apply,
+  );
+  const revision = async () =>
+    (await player.query(registrations.getMyRegistration, event))!
+      .admissionRevision;
+  const first = { ...event, expectedRevision: await revision() };
+  await player.mutation(registrations.cancelMyRegistration, first);
+  await expect(
+    player.mutation(registrations.registerSelf, apply),
+  ).rejects.toThrow("changed");
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  const answers = { publisherId: "SYN-SECOND", eligible: true };
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      ...event,
+      answers,
+      expectedRevision: await revision(),
+    }),
+  ).toBe(registrationId);
+  await expect(
+    player.mutation(registrations.cancelMyRegistration, first),
+  ).rejects.toThrow("changed");
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toMatchObject({ answers, shared: false });
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    'Row,Display name\r\n1,"Player 1"\r\n',
+  );
+});
+
 test("an empty roster closes without a minimum field", async () => {
   const { owner, event } = await setup();
   await owner.mutation(lifecycle.publishTournament, event);
@@ -183,7 +246,13 @@ test("standalone publication and closure never start competition or money moveme
     owner.mutation(registrations.addGuest, { ...event, displayName: "After" }),
   ).rejects.toThrow();
   await expect(
-    player.mutation(registrations.cancelMyRegistration, event),
+    player.mutation(registrations.cancelMyRegistration, {
+      ...event,
+      expectedRevision: (await player.query(
+        registrations.getMyRegistration,
+        event,
+      ))!.admissionRevision,
+    }),
   ).rejects.toThrow();
   await expect(
     t
@@ -260,16 +329,37 @@ test("private invite, capacity, application decisions and withdrawals survive th
   const close = () => owner.mutation(lifecycle.closeRegistration, event);
   const csv = () => owner.mutation(registrations.exportRoster, event);
   await expect(close()).rejects.toThrow("pending");
-  await owner.mutation(registrations.waitlistRegistration, { registrationId });
+  const current = async () => ({
+    registrationId,
+    expectedRevision: (await player.query(
+      registrations.getMyRegistration,
+      event,
+    ))!.admissionRevision,
+  });
+  await owner.mutation(registrations.waitlistRegistration, await current());
   await expect(close()).rejects.toThrow("waitlisted");
   expect(await csv()).toBe("Row,Display name\r\n");
-  await owner.mutation(registrations.approveRegistration, { registrationId });
-  await player.mutation(registrations.cancelMyRegistration, event);
-  expect(await csv()).not.toContain("Player 1");
-  await player.mutation(registrations.registerSelf, event);
-  await owner.mutation(registrations.rejectRegistration, { registrationId });
+  const waiting = await current();
+  await owner.mutation(registrations.approveRegistration, waiting);
   await expect(
-    player.mutation(registrations.registerSelf, { ...event, inviteCode }),
+    owner.mutation(registrations.rejectRegistration, waiting),
+  ).rejects.toThrow("changed");
+  await player.mutation(registrations.cancelMyRegistration, {
+    ...event,
+    expectedRevision: (await current()).expectedRevision,
+  });
+  expect(await csv()).not.toContain("Player 1");
+  await player.mutation(registrations.registerSelf, {
+    ...event,
+    expectedRevision: (await current()).expectedRevision,
+  });
+  await owner.mutation(registrations.rejectRegistration, await current());
+  await expect(
+    player.mutation(registrations.registerSelf, {
+      ...event,
+      inviteCode,
+      expectedRevision: (await current()).expectedRevision,
+    }),
   ).rejects.toThrow();
   await owner.mutation(registrations.addGuest, {
     ...event,
@@ -280,7 +370,7 @@ test("private invite, capacity, application decisions and withdrawals survive th
     email: "secret@example.test",
   });
   await expect(
-    owner.mutation(registrations.approveRegistration, { registrationId }),
+    owner.mutation(registrations.approveRegistration, await current()),
   ).rejects.toThrow();
   await expect(
     owner.mutation(registrations.addGuest, {
@@ -534,9 +624,15 @@ test("a cancellation needs a fresh review and cannot remove a replacement entry 
   expect(await owner.mutation(registrations.exportRoster, event)).toBe(
     "Row,Display name\r\n",
   );
-  expect(await player.mutation(registrations.registerSelf, event)).toBe(
-    registrationId,
-  );
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      ...event,
+      expectedRevision: (await player.query(
+        registrations.getMyRegistration,
+        event,
+      ))!.admissionRevision,
+    }),
+  ).toBe(registrationId);
   await expect(
     owner.mutation(registrations.dropRegistration, first),
   ).rejects.toThrow("Review");

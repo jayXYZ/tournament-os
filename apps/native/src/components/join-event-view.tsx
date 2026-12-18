@@ -312,6 +312,15 @@ export function JoinEventView({
             is confirmed only after payment.
           </Text>
         ) : null}
+        {entering && fields.eligibility !== "off" && (
+          <View style={styles.card}>
+            <Text style={styles.muted}>Event details</Text>
+            <Text selectable style={styles.muted}>
+              {tournament.detailsMarkdown?.trim() ||
+                "Ask the organizer for the eligibility rules before confirming."}
+            </Text>
+          </View>
+        )}
         {entering && (
           <RegistrationInputs
             fields={fields}

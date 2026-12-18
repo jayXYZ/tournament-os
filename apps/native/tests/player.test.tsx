@@ -1330,6 +1330,24 @@ test("registration-only links stay on the roster after sign-up and close, includ
   mocks.current.mockClear();
   mocks.access.mockReturnValue({
     state: "notRegistered",
+    registration: null,
+    event: {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        detailsMarkdown: "Only regional finalists may enter.",
+        registrationFields: { publisher: "off", eligibility: "required" },
+      },
+    },
+  });
+  render();
+  const copy = document.body.textContent!;
+  expect(copy).toContain("Only regional finalists may enter.");
+  expect(copy.indexOf("Only regional finalists")).toBeLessThan(
+    copy.indexOf("I meet this event"),
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
     event,
     registration: null,
   });

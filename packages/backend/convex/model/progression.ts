@@ -823,7 +823,7 @@ export async function closeRegistration(
       .first();
     if (unresolved)
       throw userError(
-        "Approve or reject all pending and waitlisted entries before closing registration.",
+        "Resolve all pending and waitlisted entries before closing registration.",
       );
   }
   await closeWaiting(ctx, tournament);
@@ -1409,6 +1409,12 @@ export async function cancelTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  // A cancelled event is discoverable. A draft must stay unpublished.
+  if (
+    tournament.format === "registration only" &&
+    tournament.lifecycle === "setup"
+  )
+    throw userError("Delete the unpublished draft instead of cancelling it.");
   if (tournament.lifecycle === "completed") {
     throw userError("Completed tournaments cannot be cancelled");
   }

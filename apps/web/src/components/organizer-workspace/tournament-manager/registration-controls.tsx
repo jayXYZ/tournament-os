@@ -77,7 +77,9 @@ export function RosterDownload({
     try {
       const link = document.createElement('a')
       link.href = url
-      link.download = 'confirmed-roster.csv'
+      // Distinguish downloads without putting a private event name or code on disk.
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+      link.download = `confirmed-roster-${timestamp}.csv`
       link.click()
     } finally {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)

@@ -20,7 +20,8 @@ member of the active organization can run it on the web.
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
    remains in Activity and the entry leaves the download. A participant
-   can apply again while registration is open.
+   can apply again while registration is open. If a promotion, withdrawal
+   or re-entry changes the decision, review the current entry before retrying.
 5. In **Overview**, select **Close registration** and confirm. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
    permanent and stops sign-ups, withdrawals, enrollments and admission
@@ -29,8 +30,9 @@ member of the active organization can run it on the web.
    can return by event link, and the event leaves their active list.
 6. If the event is called off, choose **Cancel event** instead. This keeps
    the admission history, ends outstanding applications and prevents further
-   downloads. Published events cannot be deleted. Close, cancel or remove
-   unused drafts as appropriate before [archiving](organization-archive.md).
+   downloads. Published events cannot be deleted. For an unpublished draft,
+   use **Delete this event**. Drafts cannot be cancelled. Resolve open events
+   and drafts before [archiving](organization-archive.md).
 
 ## Invitations, waiting and private answers
 
@@ -48,7 +50,8 @@ silently discards a ticket. Cancellation ends the queue.
 
 [Registration fields](registration-fields.md) apply to applications,
 waitlist requests, staff enrollment and CSV import. Collect required answers
-before admission. A matching account can **Claim** an existing seat without
+before admission. Put eligibility criteria in the event details so native
+players can read them before confirming. A matching account can **Claim** an existing seat without
 resubmitting answers, even after closure. During registration the holder
 can see the original answers and optionally share them with current active
 organization Owners. Sharing starts off. Admin and Staff roles confer no
@@ -88,7 +91,8 @@ request checks the current account, active membership and active organization
 on the server. The CSV covers every confirmed entry in this event, regardless
 of table filters, search or pagination. The server records the actor, time
 and count in Activity when it creates the CSV. It cannot confirm that the
-browser saved the file.
+browser saved the file. Filenames use the UTC download time and omit the
+event name and code.
 
 | Column       | Value                                                                          | Who can download                                      | When                                                                          |
 | ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |

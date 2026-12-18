@@ -256,6 +256,40 @@ test('the unnamed-entry shortcut drops a stale removal review and requires fresh
   })
 })
 
+test('a rejection review expires on promotion or a new filing', async () => {
+  const waiting = {
+    ...active,
+    dropEffect: null,
+    rejectEffect: 'decline',
+    registration: {
+      ...seat,
+      entryStatus: 'waitlisted',
+      admissionRevision: 'first',
+    },
+  }
+  await render(waiting, true)
+  await selectAction('Reject registration')
+  expect(dialog()?.textContent).toContain('Reject Bo?')
+  const promoted = {
+    ...cancel,
+    rejectEffect: 'remove',
+    registration: { ...seat, admissionRevision: 'second' },
+  }
+  await render(promoted, true)
+  expect(dialog()).toBeNull()
+  await selectAction('Reject registration')
+  expect(dialog()).not.toBeNull()
+  await render(
+    {
+      ...promoted,
+      registration: { ...seat, admissionRevision: 'replacement' },
+    },
+    true,
+  )
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+})
+
 test('registration only uses the reviewed cancellation token and closes stale reviews', async () => {
   const entry = {
     ...cancel,

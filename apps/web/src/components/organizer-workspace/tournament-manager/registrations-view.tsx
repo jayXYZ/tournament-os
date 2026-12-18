@@ -983,7 +983,18 @@ function ManagePlayerMenu({
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
-  const [confirmingReject, setConfirmingReject] = useState(false)
+  const [reviewedReject, setReviewedReject] = useState<string | null>(null)
+  const rejectToken =
+    disabled || !row.rejectEffect
+      ? null
+      : JSON.stringify([
+          row.registration._id,
+          row.registration.admissionRevision,
+          row.rejectEffect,
+          row.playerName,
+          row.paymentStatus,
+        ])
+  if (reviewedReject && reviewedReject !== rejectToken) setReviewedReject(null)
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [reversing, setReversing] = useState(false)
@@ -1180,7 +1191,7 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
-                onSelect={() => setConfirmingReject(true)}
+                onSelect={() => setReviewedReject(rejectToken)}
               >
                 <UserX />
                 Reject registration
@@ -1320,8 +1331,10 @@ function ManagePlayerMenu({
 
       {row.rejectEffect !== null ? (
         <ConfirmActionDialog
-          open={confirmingReject}
-          onOpenChange={setConfirmingReject}
+          open={!!reviewedReject && reviewedReject === rejectToken}
+          onOpenChange={(open) => {
+            if (!open) setReviewedReject(null)
+          }}
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}

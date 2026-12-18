@@ -848,6 +848,16 @@ export async function heldOrClaimedEntry(
   });
 }
 
+// Standalone rosters reuse a row after withdrawal, even without a queue.
+// Bind each later decision to the admission that was actually reviewed.
+function initialAdmissionRevision(tournament: Doc<"tournaments">) {
+  return tournament.format === "registration only" ||
+    tournament.automaticWaitlist ||
+    tournament.inviteOnly
+    ? crypto.randomUUID()
+    : undefined;
+}
+
 // A signed-in player's own entry into the event (the registerSelf endpoint):
 // a confirmed seat, or — under organizer approval — a pending application
 // for the Review Queue. Owns the entry gates (lifecycle, the private-event
@@ -1004,10 +1014,7 @@ export async function registerEntry(
       ...admission,
       ...nameStamp,
       awaitingReview: requiresApproval ? true : undefined,
-      admissionRevision:
-        tournament.automaticWaitlist || tournament.inviteOnly
-          ? crypto.randomUUID()
-          : undefined,
+      admissionRevision: initialAdmissionRevision(tournament),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, String(user.publicCode)),
       updatedAt: now,
@@ -1276,10 +1283,7 @@ export async function seatEnrolledEntry(
       ...admission,
       ...nameStamp,
       organizerNamed: args.organizerNamed,
-      admissionRevision:
-        tournament.automaticWaitlist || tournament.inviteOnly
-          ? crypto.randomUUID()
-          : undefined,
+      admissionRevision: initialAdmissionRevision(tournament),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, args.tiebreakKey),
       updatedAt: now,
