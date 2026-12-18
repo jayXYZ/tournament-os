@@ -1,0 +1,87 @@
+# Qualifier registration fields
+
+Use synthetic entries only during the pilot. Enable these fields only when
+a tournament needs an entry check. The app checks the shape of a publisher
+ID and records a player's confirmation of eligibility. It does not verify
+publisher membership, adjudicate eligibility or submit a report.
+
+## Set up and admit players
+
+1. In the draft's **Settings**, describe the applicable publisher and
+   eligibility rules in the event details. Keep those rules stable for
+   everyone who applies. Avoid collecting documents, birthdates, addresses
+   or explanations. Never put private answers in names, notes, reasons,
+   screenshots, activity or support tickets.
+2. Under **Registration fields**, choose **Off**, **Optional** or **Required**
+   independently for **Publisher ID** and **Eligibility confirmation**.
+   Both start off. Save before publishing or adding players. Copies keep the
+   settings, so review them before publishing a copy. A copied event starts
+   with no entries, answers or sharing decisions.
+3. Use IDs such as `SYN-0042`. Enter 3–32 ASCII letters, digits or hyphens,
+   starting with a letter or digit. Surrounding spaces are trimmed. Leave
+   optional answers blank if unavailable. Eligibility accepts a positive
+   confirmation only. An unchecked optional box makes no statement.
+4. For **Add guest**, **Enroll player**, late entry or reversing a rejection,
+   use only answers the player supplied for this event. Verify the entry
+   and any email carefully. Anyone who later claims the seat legitimately
+   gains control of these answers. Naming a guest does not change them.
+   For configured test events, add synthetic entrants individually.
+5. Players enter details when registering or applying. Direct paid entry
+   collects them on the web before Checkout. The native payment handoff
+   carries no answers. Standard fee, capacity, approval, badge, invitation,
+   late entry and refund rules still apply.
+
+## Sharing and deletion
+
+Open **My registration details** on the web event page, native join screen
+or native Match tab. The account holding this entry can review its own
+answers. **Share with organization owners** grants all current active
+owners of this organization read access to the submitted fields for this
+event. It is optional and starts off, including after a staff enrollment
+or claim. There is no sharing grant in the admission API. Only the holder
+can opt in. **Stop sharing** revokes owner reads. **Delete answers** erases
+the record permanently. Neither action changes the seat or payment.
+
+Owners can open **Registrations → Manage → View shared registration details**.
+The server checks membership and role on each read. Staff and visiting
+roles confer no access. The person entering a value necessarily sees their
+own input. Once submitted, even an owner needs player consent to read it.
+For a guest's deletion request, an owner can use **Delete staff-entered
+answers** here without seeing values. This also works after a claim. It
+does not reveal account linkage or permit deleting self-filed answers.
+Confirm the request outside the app without collecting new identifiers.
+
+## Data lifetime and limits
+
+- A private row belongs to one filing. The server checks both its unique
+  ID and decision revision on player changes. Admission, claims and retries
+  cannot grant consent. A separate completion flag on the registration
+  lets the same application proceed through waitlisting, approval, a badge
+  comp, payment retries and settlement after erasure. It records no values.
+- Withdrawal, cancellation of an entry, checkout expiry that cancels an
+  entry, and rejection erase the answers and consent in the same transaction.
+  Re-entry, restoring a cancelled entry and reversing a rejection require a
+  new filing. A competitive drop, disqualification or elimination keeps the
+  same confirmed entry. The holder retains control until event closure.
+- Event completion, cancellation, reset or deletion blocks reads immediately.
+  Archive and cleanup jobs delete rows in bounded batches. A scheduled check
+  also follows the event date weekly, including postponements. An unclosed
+  event expires answers seven days after the later of scheduled start and
+  filing. Moving the event earlier past that deadline can take until the
+  next weekly check. A hard scheduling limit of 365 days from filing covers
+  one annual qualifier cycle and bounds repeated postponements. Physical
+  cleanup depends on the scheduler running. A stale job cannot erase a new
+  filing. Close events promptly.
+- This policy supports early registration and multi-month waitlists.
+  For events that run longer than a week or open more than a year ahead,
+  the fallback can delete answers while the event is still active. There
+  is no in-place correction or recovery after erasure. Do not cancel a paid
+  seat just to change an answer. Review discrepancies privately with staff.
+- Ordinary registration, standings, results, export and activity views
+  have no answer fields. Keep them out of F2 and roster exports. No values
+  or consent go to a payment gateway, publisher or delivery service.
+  Erasure covers application records. It cannot recall information already
+  viewed, remove local source files or guarantee infrastructure backup
+  deletion. Input validation cannot detect every misuse of an ID field.
+- CSV mapping and combined preview, duplicate and confirmation tests depend
+  on F18 landing on the pilot base. Until then, use individual intake.

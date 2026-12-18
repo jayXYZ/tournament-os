@@ -135,7 +135,7 @@ export function TournamentPublicPageContent({
   // handshake may still turn the null into the event (useJoinCode reads the
   // same null the same way). The native app's "Complete payment" hand-off
   // lands here without a session.
-  const { user, loading } = useAppAuth()
+  const { user, userId, loading } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
 
   return event === undefined || (event === null && viewer === 'pending') ? (
@@ -154,7 +154,11 @@ export function TournamentPublicPageContent({
     />
   ) : (
     <TournamentDetails
-      key={JSON.stringify([event.tournament._id, viewer, user?.email])}
+      key={
+        event.tournament.registrationFields
+          ? JSON.stringify([event.tournament._id, viewer, userId])
+          : undefined
+      }
       tournament={event.tournament}
       joinCode={joinCode}
       publication={event.publication}

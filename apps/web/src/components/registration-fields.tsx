@@ -168,6 +168,8 @@ export function SharedRegistrationDetails({
   close: () => void
 }) {
   const answers = useQuery(privacy.shared, { registrationId })
+  const answerId = useQuery(privacy.removable, { registrationId })
+  const remove = useMutation(privacy.removeStaffAnswers)
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent>
@@ -181,6 +183,24 @@ export function SharedRegistrationDetails({
           <AnswerSummary answers={answers} />
         ) : (
           <p>No shared details available to you.</p>
+        )}
+        {answerId && (
+          <ConfirmActionDialog
+            key={answerId}
+            destructive
+            trigger={
+              <Button variant="outline" type="button">
+                Delete staff-entered answers
+              </Button>
+            }
+            title="Delete staff-entered answers?"
+            description="Use this when the player requests deletion. This permanently removes the answers without changing their entry or payment."
+            actionLabel="Delete answers"
+            failureMessage="Could not remove answers."
+            onConfirm={async () => {
+              await remove({ registrationId, answerId })
+            }}
+          />
         )}
       </DialogContent>
     </Dialog>

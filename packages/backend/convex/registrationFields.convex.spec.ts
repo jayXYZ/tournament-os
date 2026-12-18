@@ -368,3 +368,72 @@ test("early applications survive months of review, waitlisting and postponement,
     vi.useRealTimers();
   }
 });
+
+test("an owner can erase a guest filing on request without seeing its values or affecting admission", async () => {
+  const { owner, other, player, records, event } = await setup();
+  const registrationId = await owner.mutation(roster.addGuest, {
+    ...event,
+    displayName: "Guest",
+    answers,
+  });
+  const target = { registrationId };
+  const answerId = await owner.query(privacy.removable, target);
+  expect(answerId).toBeTruthy();
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  await other.mutation(api.users.upsertMe, {});
+  expect(await other.query(privacy.removable, target)).toBeNull();
+  const args = { ...target, answerId: answerId! };
+  await expect(
+    other.mutation(privacy.removeStaffAnswers, args),
+  ).rejects.toThrow();
+  await owner.mutation(privacy.removeStaffAnswers, args);
+  await expect(
+    owner.mutation(privacy.removeStaffAnswers, args),
+  ).rejects.toThrow();
+  expect(await records()).toEqual([]);
+  const { tournament } = await owner.query(lifecycle.getTournamentSetup, event);
+  expect(tournament.confirmedRegistrationCount).toBe(1);
+  const self = await player.mutation(roster.registerSelf, {
+    ...event,
+    answers,
+  });
+  expect(
+    await owner.query(privacy.removable, { registrationId: self }),
+  ).toBeNull();
+});
+
+test("withdrawal erases a shared application immediately and the one-year cap survives indefinite postponement", async () => {
+  vi.useFakeTimers();
+  try {
+    const day = 86400000;
+    const { owner, t, player, event, records } = await setup(required, true);
+    const registrationId = await player.mutation(roster.registerSelf, {
+      ...event,
+      answers,
+    });
+    const target = { registrationId };
+    const mine = await player.query(privacy.mine, target);
+    await player.mutation(privacy.decide, {
+      ...target,
+      answerId: mine!.answerId,
+      revision: 0,
+      decision: "share",
+    });
+    await cancelRegistrationAsPlayer(player, event.tournamentId);
+    expect(await owner.query(privacy.shared, target)).toBeNull();
+    expect(await records()).toEqual([]);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      startDate: Date.now() + 500 * day,
+    });
+    await player.mutation(roster.registerSelf, { ...event, answers });
+    await vi.advanceTimersByTimeAsync(364 * day);
+    await t.finishInProgressScheduledFunctions();
+    expect(await records()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2 * day);
+    await t.finishInProgressScheduledFunctions();
+    expect(await records()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

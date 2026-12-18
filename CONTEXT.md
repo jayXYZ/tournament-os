@@ -381,6 +381,17 @@ public poster, and rotating or disabling the invite revokes a private one.
 A registration's admission state (pending, waitlisted, confirmed, cancelled,
 rejected). Independent of competitive state.
 
+**Registration fields**:
+A tournament may collect a publisher ID and an eligibility confirmation.
+Both default off and can be optional or required. The draft locks these
+settings at publication or first enrollment. Admission checks required
+answers once per filing, including staff and late entry. A Claim, approval,
+waitlist promotion or payment retry continues that filing. Cancellation
+and rejection erase it. Restoring or re-entering requires a new filing.
+Only the account holding the entry can choose to share answers with the
+organization's owners. Sharing is always optional and starts off. See
+[qualifier intake and deletion](docs/registration-fields.md).
+
 **Approval Mode**:
 An event setting (`registrationRequiresApproval`) under which registering
 files a pending application rather than taking a seat, and the organizer

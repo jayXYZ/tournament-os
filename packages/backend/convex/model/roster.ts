@@ -420,7 +420,7 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
-  await fileAnswers(ctx, tournament, registration._id, answers);
+  await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
   const paidOrder = isPaidEvent(tournament)
     ? await restorablePaidOrder(ctx, registration._id)
@@ -518,7 +518,7 @@ export async function approveEntry(
   }
   requireCapacityAvailable(tournament);
   if (approveEffect === "rejected")
-    await fileAnswers(ctx, tournament, registration._id, answers);
+    await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   else {
     if (answers)
       throw userError("Entry changed. Review the current application.");
@@ -970,7 +970,7 @@ export async function registerEntry(
       updatedAt: now,
     });
   }
-  await fileAnswers(ctx, tournament, registrationId, answers);
+  await fileAnswers(ctx, tournament, registrationId, "player", answers);
   if (!existing)
     await recordFact(ctx, tournament._id, {
       kind: requiresApproval ? "applied" : "confirmed",
@@ -1214,7 +1214,7 @@ export async function seatEnrolledEntry(
       kind: "confirmed",
       registrationId,
     });
-  await fileAnswers(ctx, tournament, registrationId, args.answers);
+  await fileAnswers(ctx, tournament, registrationId, "staff", args.answers);
   if (args.late) {
     await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
     await recordFact(ctx, tournament._id, {

@@ -24,6 +24,7 @@ export function useAppAuth() {
 
   return {
     user,
+    userId: isSignedIn ? clerkUser?.id : undefined,
     loading: !isLoaded,
     refreshAuth: (_options?: { ensureSignedIn?: boolean }) => {
       // Return the user to the page they started from after authenticating,

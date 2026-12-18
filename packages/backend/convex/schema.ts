@@ -1053,6 +1053,7 @@ export default defineSchema({
     registrationId: v.id("tournamentRegistrations"),
     tournamentId: v.id("tournaments"),
     answers: registrationAnswers,
+    staffFiled: v.boolean(),
     shared: v.boolean(),
     revision: v.number(),
   })

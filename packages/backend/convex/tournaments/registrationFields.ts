@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
 import {
   expireAnswers,
+  staffFiling,
+  eraseStaffFiling,
   decideSharing,
   myAnswers,
   sharedAnswers,
@@ -44,4 +46,17 @@ export const expire = internalMutation({
   args: { answerId: version.answerId },
   returns: v.null(),
   handler: (ctx, { answerId }) => expireAnswers(ctx, answerId),
+});
+
+export const removable = query({
+  args: entry,
+  returns: v.union(v.null(), version.answerId),
+  handler: (ctx, args) => staffFiling(ctx, args.registrationId),
+});
+
+export const removeStaffAnswers = mutation({
+  args: { ...entry, answerId: version.answerId },
+  returns: v.null(),
+  handler: (ctx, args) =>
+    eraseStaffFiling(ctx, args.registrationId, args.answerId),
 });

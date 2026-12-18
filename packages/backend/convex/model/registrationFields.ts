@@ -95,6 +95,7 @@ export async function fileAnswers(
   ctx: MutationCtx,
   tournament: Tournament,
   registrationId: Registration["_id"],
+  source: "player" | "staff",
   input?: RegistrationAnswers,
 ) {
   const answers = validateAnswers(tournament, input);
@@ -105,6 +106,7 @@ export async function fileAnswers(
     tournamentId: tournament._id,
     registrationId,
     answers,
+    staffFiled: source === "staff",
     revision: 0,
     shared: false,
   });
@@ -216,5 +218,26 @@ export async function decideSharing(
       shared: args.decision === "share",
       revision: record.revision + 1,
     });
+  return null;
+}
+
+// A guest can ask the owner to remove a staff filing without losing their
+// seat. Do not reveal values or whether a guest has since claimed the entry.
+export async function staffFiling(
+  ctx: QueryCtx,
+  registrationId: Registration["_id"],
+) {
+  const record = await access(ctx, registrationId, "owner");
+  return record?.staffFiled ? record._id : null;
+}
+
+export async function eraseStaffFiling(
+  ctx: MutationCtx,
+  registrationId: Registration["_id"],
+  answerId: Id<"registrationAnswers">,
+) {
+  if ((await staffFiling(ctx, registrationId)) !== answerId)
+    throw userError("These answers are no longer available to remove.");
+  await ctx.db.delete(answerId);
   return null;
 }

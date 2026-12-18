@@ -242,7 +242,13 @@ export const beginEntryCheckout = internalMutation({
       throw new Error("Registration not found");
     }
     if (!existing || existing.entryStatus === "cancelled") {
-      await fileAnswers(ctx, tournament, registration._id, args.answers);
+      await fileAnswers(
+        ctx,
+        tournament,
+        registration._id,
+        "player",
+        args.answers,
+      );
     } else {
       if (args.answers)
         throw userError("Registration already filed. Refresh before paying.");
