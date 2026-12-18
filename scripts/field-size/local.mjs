@@ -115,21 +115,30 @@ export async function isolated(run) {
     if (process.argv.includes("--metrics")) {
       // Instrument only the disposable adapters. Log after the real operation
       // to include its access checks, scheduling and audit writes.
-      const path = cwd + "/convex/tournaments/rounds.ts";
-      const source = readFileSync(path, "utf8");
-      let count = 0;
-      const instrumented = source.replace(
-        /(return )?await ((?:advance|completeRound|rewindLatestRound)Transition\([^;]+\));/g,
-        (_, returns, call) => {
-          count++;
-          return `const result=await ${call};
+      for (const [file, expected] of [
+        ["rounds", 3],
+        ["registrations", 1],
+        ["adjudication", 1],
+      ]) {
+        const path = cwd + "/convex/tournaments/" + file + ".ts";
+        const source = readFileSync(path, "utf8").replace(
+          "handler: applyAdjudication,",
+          "handler: async (ctx,args) => {return await applyAdjudication(ctx,args);},",
+        );
+        let count = 0;
+        const instrumented = source.replace(
+          /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|applyAdjudication|admitLatePlayerEntry)\([^;]+\));/g,
+          (_, returns, call) => {
+            count++;
+            return `const result=await ${call};
             const metrics=await ctx.meta.getTransactionMetrics();
             console.log("transaction",JSON.stringify(Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,v.used]))));
             ${returns ? "return result;" : ""}`;
-        },
-      );
-      if (count !== 3) throw Error("Unexpected round adapters");
-      writeFileSync(path, instrumented);
+          },
+        );
+        if (count !== expected) throw Error("Unexpected " + file + " adapters");
+        writeFileSync(path, instrumented);
+      }
     }
     symlinkSync(
       resolve("packages/backend/node_modules"),
@@ -145,6 +154,7 @@ export async function isolated(run) {
           CONVEX_DISABLE_TELEMETRY: "1",
         },
         timeout: 60000,
+        maxBuffer: 8 * 1024 * 1024,
         stdio: "pipe",
       });
     }
@@ -173,19 +183,21 @@ export async function isolated(run) {
         });
       return http;
     };
-    // Only the odd field needs a private read for the first bye. Subsequent
-    // rounds can use the same ranked standings the scorekeeper sees.
-    function initialRanking() {
-      const rows = JSON.parse(
+    // Only the local oracle sees registration seeds and missed-round IDs.
+    function roster(limit = 2048) {
+      return JSON.parse(
         cli(
           "data",
           "tournamentRegistrations",
           "--format",
           "json",
           "--limit",
-          "17",
+          String(limit),
         ),
       );
+    }
+    function initialRanking() {
+      const rows = roster(17);
       return rows
         .sort(
           (a, b) =>
@@ -195,7 +207,7 @@ export async function isolated(run) {
     }
     const live = new ConvexClient(url);
     try {
-      await run({ client, live, url, initialRanking });
+      await run({ client, live, url, initialRanking, roster });
     } finally {
       await live.close();
     }
