@@ -22,6 +22,7 @@
     "@convex-dev/react-query": "0.1.0",
     "@fontsource-variable/geist": "^5.2.9",
     "@fontsource-variable/geist-mono": "^5.2.8",
+    "@js-temporal/polyfill": "^0.5.1",
     "@paper-pairings/backend": "workspace:*",
     "@paper-pairings/core": "workspace:*",
     "@paper-pairings/shared": "workspace:*",

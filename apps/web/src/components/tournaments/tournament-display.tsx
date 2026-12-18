@@ -10,23 +10,6 @@ import {
 export type TournamentLifecycle = Doc<'tournaments'>['lifecycle']
 export type TournamentVisibility = Doc<'tournaments'>['visibility']
 
-const shortDateFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-})
-
-const longDateFormatter = new Intl.DateTimeFormat('en-US', {
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
-  year: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-})
-
 const tournamentLifecycles: Record<
   TournamentLifecycle,
   { label: string; tone: StatusTone }
@@ -65,12 +48,30 @@ export const endedTournamentLifecycles: Array<TournamentLifecycle> = [
 export const activeTournamentLifecycles: Array<TournamentLifecycle> =
   tournamentLifecycleValues.filter((lifecycle) => !isTournamentEnded(lifecycle))
 
-export function formatTournamentDateShort(timestamp: number) {
-  return shortDateFormatter.format(new Date(timestamp))
+export function formatTournamentDateShort(timestamp: number, timeZone: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(timestamp)
 }
 
-export function formatTournamentDateLong(timestamp: number) {
-  return longDateFormatter.format(new Date(timestamp))
+export function formatTournamentDateLong(timestamp: number, timeZone: string) {
+  const date = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(timestamp)
+  return `${date} (${timeZone})`
 }
 
 export function toDatetimeLocalValue(timestamp: number) {

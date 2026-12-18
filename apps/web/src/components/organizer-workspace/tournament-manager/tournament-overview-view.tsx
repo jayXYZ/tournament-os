@@ -334,7 +334,7 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       className="border-t border-border pt-4"
     >
       <Detail label="Starts">
-        {formatTournamentDateLong(tournament.startDate)}
+        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}
       </Detail>
       <Detail label="Registered">
         {tournament.confirmedRegistrationCount} of {tournament.playerCapacity}

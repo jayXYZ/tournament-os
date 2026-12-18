@@ -58,38 +58,54 @@ export async function send(
   token: string,
   alert: Infer<typeof preview>,
 ): Promise<Result> {
+  const [result] = await sendBatch([message(token, alert)]);
+  return result;
+}
+
+export async function sendBatch(
+  messages: ReturnType<typeof message>[],
+): Promise<Result[]> {
+  if (!messages.length) return [];
+  const all = (result: Result) => messages.map(() => result);
   try {
-    const { status, retry, data } = await post("send", [message(token, alert)]);
+    const { status, retry, data } = await post("send", messages);
     if (status === 429) {
       const delay =
         retry && !/^\d+$/.test(retry)
           ? Date.parse(retry) - Date.now()
           : Number(retry) * 1000;
-      return {
+      return all({
         response: "temporary",
         retryAfterMs: Number.isFinite(delay) ? Math.max(0, delay) : 60000,
-      };
+      });
     }
-    if ([400, 401, 403, 413].includes(status)) return { response: "permanent" };
-    const ticket = object(
-      Array.isArray(data) && data.length === 1 ? data[0] : null,
-    );
-    if (
-      ticket.status === "ok" &&
-      typeof ticket.id === "string" &&
-      /^[a-zA-Z0-9_-]{1,128}$/.test(ticket.id)
-    )
-      return { response: "accepted", providerRef: ticket.id };
-    if (ticket.status === "error") {
-      const reason = object(ticket.details).error;
-      if (reason === "MessageRateExceeded") return { response: "temporary" };
-      return {
-        response: "permanent",
-        invalid: reason === "DeviceNotRegistered",
-      };
-    }
+    if ([400, 401, 403, 413].includes(status))
+      return all({ response: "permanent" });
+    // Expo tickets are positional. Never associate a partial response with
+    // the wrong installation, even when a returned ticket looks valid.
+    if (Array.isArray(data) && data.length === messages.length)
+      return data.map(ticketResult);
   } catch {
-    /* The provider may already have accepted the message. */
+    /* The provider may already have accepted the request. */
+  }
+  return all({ response: "uncertain" });
+}
+
+function ticketResult(value: unknown): Result {
+  const ticket = object(value);
+  if (
+    ticket.status === "ok" &&
+    typeof ticket.id === "string" &&
+    /^[a-zA-Z0-9_-]{1,128}$/.test(ticket.id)
+  )
+    return { response: "accepted", providerRef: ticket.id };
+  if (ticket.status === "error") {
+    const reason = object(ticket.details).error;
+    if (reason === "MessageRateExceeded") return { response: "temporary" };
+    return {
+      response: "permanent",
+      invalid: reason === "DeviceNotRegistered",
+    };
   }
   return { response: "uncertain" };
 }

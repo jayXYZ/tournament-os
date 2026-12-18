@@ -52,6 +52,7 @@ import {
   validCapacity,
   validDetailsMarkdown,
   validStartDate,
+  validTimeZone,
 } from "../model/tournaments";
 import {
   publicationSettings,
@@ -208,6 +209,7 @@ export const createTournament = mutation({
     organizationId: v.id("organizations"),
     name: v.string(),
     startDate: v.number(),
+    timeZone: v.optional(v.string()),
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     decklistRequired: v.optional(v.boolean()),
@@ -220,6 +222,7 @@ export const createTournament = mutation({
       organizationId: args.organizationId,
       name: args.name,
       startDate: args.startDate,
+      timeZone: args.timeZone,
       isTestEvent: false,
       playerCapacity: args.playerCapacity,
       format: args.format,
@@ -244,6 +247,7 @@ export const createTournamentWithPhases = mutation({
       organizationId: args.organizationId,
       name: args.name,
       startDate: args.startDate,
+      timeZone: args.timeZone,
       playerCapacity: args.playerCapacity,
       format: args.format,
       isTestEvent: args.isTestEvent ?? false,
@@ -260,6 +264,7 @@ export const updateTournamentSetup = mutation({
     tournamentId: v.id("tournaments"),
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
     playerCapacity: v.optional(v.number()),
     format: v.optional(tournamentFormatValidator),
     decklistRequired: v.optional(v.boolean()),
@@ -285,6 +290,8 @@ export const updateTournamentSetup = mutation({
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Tournament name");
     }
+    if (args.timeZone !== undefined)
+      patch.timeZone = validTimeZone(args.timeZone);
     if (args.startDate !== undefined) {
       // Validated before the unchanged-date comparison below: NaN !== NaN, so
       // an unvalidated non-finite value would always look "changed" and reach

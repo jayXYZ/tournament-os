@@ -120,6 +120,7 @@ test("a minted public code skips one its table already holds", async () => {
       playerCapacity: 8,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,

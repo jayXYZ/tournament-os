@@ -19,6 +19,42 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Local pairing alert rehearsal on 2026-12-17
+
+The A5 changes were uncommitted on `12f46c54`. The SHA-256 of the
+concatenated files `outbox.ts`, `model/delivery.ts`, `model/pushProvider.ts`,
+`model/invitationMail.ts` and `schema.ts` under `packages/backend/convex`
+was `88a9b57a691d4299fbf885f856c0780b1c11318019ce82b4640525e20795650c`
+before adding the temporary instrumentation.
+
+An isolated local Convex backend (`precompiled-2026-11-20-3d58575`) ran
+automatic first-round publication, recipient selection, scheduling and
+[delivery capture](outbox.md#rehearse-without-sending). Each registration
+had a synthetic route. Four simulated invitations occupied all email slots
+for ten seconds. Each push batch waited 250 ms before recording acceptance.
+The queue allowed 64 push recipients in flight and 16 per request.
+
+Each time below runs from publication to the last recorded handoff for
+that tournament. Simultaneous events published in the same mutation.
+
+| Players per event | Last handoff per event |
+| ----------------- | ---------------------- |
+| 17                | 0.095 s                |
+| 128               | 1.213 s                |
+| 512               | 5.960 s                |
+| 2,048             | 18.904 s               |
+| 128 and 128       | 2.061 s and 2.022 s    |
+| 2,048 and 2,048   | 45.106 s and 42.868 s  |
+
+Publishing immediately after seeding two full fields hit the local
+4 MiB/s write limit. The timed run used the already seeded fields and
+started at publication. It excludes fixture setup and the failed start.
+
+Every recipient reached handoff and simulated acceptance. Zero alerts
+expired. No real provider requests or receipt checks ran. This exercise
+omitted live installation selection, provider throttling and device delivery.
+Repeat on the release deployment before relying on the one-minute window.
+
 ## Delivery baseline and follow-ups
 
 The original audit on 2026-10-28 examined the repository at `7fc16a3`.

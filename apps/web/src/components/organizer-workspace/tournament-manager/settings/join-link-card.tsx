@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { JoinQrDialog, JoinQrTrigger } from '../join-qr-dialog'
-import { joinUrl } from '../join-link'
+import { joinUrl, missingJoinOrigin } from '../join-link'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -40,7 +40,6 @@ function PublicJoinLinkSection({
 }: {
   tournament: Doc<'tournaments'>
 }) {
-  const url = joinUrl(tournament.publicCode)
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
@@ -48,9 +47,7 @@ function PublicJoinLinkSection({
         description="Anyone with this link (or the event's code) can open the event page and register. It never changes, so printed copies keep working. Making the event private is how you stop it admitting anyone — though an invite link from an earlier private spell still admits players, and this card shows it again then."
       />
       <div className="flex flex-wrap items-center gap-2">
-        <LinkField label="Join link" value={url} />
-        <CopyLinkButton url={url} copiedMessage="Join link copied." />
-        <ShowQrButton />
+        <ShareLink code={tournament.publicCode} label="Join link" />
       </div>
       <UnpublishedNote tournament={tournament} />
     </section>
@@ -90,12 +87,7 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
       <div>
         {invite ? (
           <div className="flex flex-wrap items-center gap-2">
-            <LinkField label="Invite link" value={joinUrl(invite.code)} />
-            <CopyLinkButton
-              url={joinUrl(invite.code)}
-              copiedMessage="Invite link copied."
-            />
-            <ShowQrButton />
+            <ShareLink code={invite.code} label="Invite link" />
             {/* Rotation is the only way to revoke an invite, and it kills
                 every shared and printed copy at once, so neither action runs
                 on a single click. */}
@@ -148,6 +140,19 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
       </div>
       {invite ? <UnpublishedNote tournament={tournament} /> : null}
     </section>
+  )
+}
+
+function ShareLink({ code, label }: { code: string; label: string }) {
+  const url = joinUrl(code)
+  if (!url)
+    return <p className="text-sm text-muted-foreground">{missingJoinOrigin}</p>
+  return (
+    <>
+      <LinkField label={label} value={url} />
+      <CopyLinkButton url={url} copiedMessage={`${label} copied.`} />
+      <ShowQrButton />
+    </>
   )
 }
 

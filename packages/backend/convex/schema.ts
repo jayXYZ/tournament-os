@@ -199,6 +199,7 @@ export default defineSchema({
       "notice",
       "matchId",
     ])
+    .index("by_channel_and_state_and_dueAt", ["channel", "state", "dueAt"])
     .index("by_state_and_dueAt", ["state", "dueAt"]),
   deliveryAttempts: defineTable({
     ownerId: v.union(v.id("tournaments"), v.id("organizations")),
@@ -797,6 +798,7 @@ export default defineSchema({
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
     startDate: v.number(),
+    timeZone: v.string(),
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     isTestEvent: v.boolean(),

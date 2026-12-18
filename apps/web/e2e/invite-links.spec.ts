@@ -24,6 +24,8 @@ import type { Browser, Locator, Page } from '@playwright/test'
 const PLAYER_COUNT = 4
 const INVITEE_EMAIL = 'e2e-invitee@example.com'
 const BASE_URL = 'http://localhost:3000'
+const JOIN_ORIGIN = new URL(process.env.VITE_WEB_APP_ORIGIN?.trim() || BASE_URL)
+  .origin
 const CODE_CHARACTER = '[0-9A-HJKMNP-TV-Z]'
 
 test('a player joins a private event through its invite link', async ({
@@ -53,6 +55,7 @@ test('a player joins a private event through its invite link', async ({
   await page.getByRole('button', { name: 'Create invite link' }).click()
   await expect(page.getByText('Invite link created.')).toBeVisible()
   const inviteUrl = await page.getByLabel('Invite link').inputValue()
+  expect(new URL(inviteUrl).origin).toBe(JOIN_ORIGIN)
   const joinPath = new URL(inviteUrl).pathname
   expect(joinPath).toMatch(new RegExp(`^/join/${CODE_CHARACTER}{10}$`))
 
@@ -167,7 +170,7 @@ test('a public event shares its join link and QR code until it goes private', as
   })
   const publicCode = managerUrl.split('/').at(-1)!
   expect(publicCode).toMatch(new RegExp(`^${CODE_CHARACTER}{6}$`))
-  const joinUrl = `${BASE_URL}/join/${publicCode}`
+  const joinUrl = `${JOIN_ORIGIN}/join/${publicCode}`
 
   // -- Setup: nothing to print yet -----------------------------------------
   let qr = await openJoinQr(page, 'QR code')

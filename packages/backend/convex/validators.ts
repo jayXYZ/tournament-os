@@ -290,6 +290,7 @@ export const tournamentPhaseCutoffValidator = v.union(
 export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
+  timeZone: v.optional(v.string()),
   playerCapacity: v.number(),
   format: tournamentFormatValidator,
   decklistRequired: v.optional(v.boolean()),

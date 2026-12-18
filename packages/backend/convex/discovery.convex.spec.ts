@@ -31,6 +31,7 @@ async function fixture() {
     ...base,
     seed: 1,
     format: "standard",
+    timeZone: "UTC",
     autoPublishPairings: false,
     decklistRequired: false,
     enforceDecklistLegality: true,
@@ -456,6 +457,7 @@ test("player date searches follow a reschedule before the last batch of registra
           seed: 1,
           decklistRequired: false,
           enforceDecklistLegality: true,
+          timeZone: "UTC",
           autoPublishPairings: false,
           registrationRequiresApproval: true,
         });
@@ -592,6 +594,7 @@ test("a full page of public children fits the read budget with maximum-size pare
         conventionId,
         format: "standard",
         seed: 1,
+        timeZone: "UTC",
         autoPublishPairings: false,
         decklistRequired: false,
         enforceDecklistLegality: true,

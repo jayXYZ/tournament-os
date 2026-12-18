@@ -99,3 +99,79 @@ test.each([
     }
   },
 )
+
+test('one-shot activation reviews the current target, restores focus and rejects a stale board', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  state.send.mockClear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  const render = (advanceTarget: string) => {
+    state.board = {
+      tournament: {
+        _id: tournamentId,
+        name: 'Friday Cup',
+        lifecycle: 'in_progress',
+      },
+      field: { active: 4 },
+      phases: [],
+      nextStep: {
+        kind: 'publishPairings',
+        ready: true,
+        reason: null,
+        roundId: 'r1',
+      },
+      advanceTarget,
+    }
+    act(() =>
+      root.render(
+        <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />,
+      ),
+    )
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"]')
+  const settle = async () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(5)
+    })
+  try {
+    render('original')
+    const trigger = host.querySelector('button')!
+    act(() => trigger.click())
+    expect(dialog()?.textContent).toContain('Publish pairings?')
+    expect(dialog()?.textContent).toContain('Friday Cup · Round 1')
+    expect(state.send).not.toHaveBeenCalled()
+    const cancel = dialog()!.querySelector('button')!
+    expect(document.activeElement).toBe(cancel)
+    act(() => cancel.click())
+    await settle()
+    expect(document.activeElement).toBe(trigger)
+
+    act(() => trigger.click())
+    render('changed')
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(state.send).not.toHaveBeenCalled()
+    for (const type of ['keydown', 'keyup']) {
+      act(() => {
+        trigger.dispatchEvent(
+          new KeyboardEvent(type, { key: ' ', bubbles: true }),
+        )
+      })
+    }
+    expect(state.send).not.toHaveBeenCalled()
+    await act(() => dialog()!.querySelectorAll('button')[1].click())
+    expect(state.send).toHaveBeenCalledExactlyOnceWith(
+      'tournaments/rounds:advance',
+      { tournamentId, expectedTarget: 'changed' },
+    )
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})

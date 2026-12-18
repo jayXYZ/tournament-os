@@ -1,8 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { formatInviteCode, joinPath, joinQrCaption } from './join-link'
+import { formatInviteCode, joinPath, joinQrCaption, joinUrl } from './join-link'
 
 describe('join links', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+  it.each([
+    '',
+    'http://example.com',
+    'https://user@example.com',
+    'https://example.com/?test=1',
+  ])('disables sharing without a canonical HTTPS origin (%s)', (origin) => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_WEB_APP_ORIGIN', origin)
+    expect(joinUrl('7K3M9Q')).toBeNull()
+  })
+
   it('puts either kind of code under /join', () => {
     expect(joinPath('7K3M9Q')).toBe('/join/7K3M9Q')
     expect(joinPath('ABCDEFGHJK')).toBe('/join/ABCDEFGHJK')

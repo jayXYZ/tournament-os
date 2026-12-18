@@ -6,9 +6,15 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { formatInviteCode, joinQrCaption, joinUrl } from './join-link'
+import {
+  formatInviteCode,
+  joinQrCaption,
+  joinUrl,
+  missingJoinOrigin,
+} from './join-link'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
+import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { QR_CODE_OPTIONS, QrCode } from '@/components/shared/qr-code'
 import { Button } from '@/components/ui/button'
 import {
@@ -147,6 +153,7 @@ function JoinQrSheet({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const url = joinUrl(code)
+  if (!url) return <JoinQrNote>{missingJoinOrigin}</JoinQrNote>
   const caption = joinQrCaption(tournament)
   const title = `QR code to join ${tournament.name}`
 
@@ -208,6 +215,10 @@ function JoinQrSheet({
       />
       <JoinQrPrintSheet
         name={tournament.name}
+        start={formatTournamentDateLong(
+          tournament.startDate,
+          tournament.timeZone,
+        )}
         url={url}
         caption={caption}
         displayCode={displayCode}
@@ -217,18 +228,20 @@ function JoinQrSheet({
   )
 }
 
-// What Print puts on paper: the event name, the code, what scanning does,
+// What Print puts on paper: the event name, venue time, the code, what scanning does,
 // and the code to type, nothing else. It sits in <body> so the print rule in
 // app.css can hide everything around it, the dialog included. Print preview
 // doubles as a full-screen venue display.
 function JoinQrPrintSheet({
   name,
+  start,
   url,
   caption,
   displayCode,
   title,
 }: {
   name: string
+  start: string
   url: string
   caption: string
   displayCode: string
@@ -243,6 +256,7 @@ function JoinQrPrintSheet({
       className="hidden min-h-screen flex-col items-center justify-center gap-8 bg-white p-12 text-center text-black print:flex"
     >
       <h1 className="text-4xl font-semibold text-balance">{name}</h1>
+      <p className="text-xl">{start}</p>
       <QrCode value={url} title={title} className="max-w-[14cm]" />
       <p className="text-2xl">{caption}</p>
       <p className="font-mono text-4xl font-semibold tracking-widest">

@@ -193,6 +193,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     visibility: 'public',
     lifecycle: scenario.lifecycle ?? 'registration',
     startDate: 0,
+    timeZone: 'America/New_York',
     playerCapacity: capacity,
     format: 'standard',
     isTestEvent: false,

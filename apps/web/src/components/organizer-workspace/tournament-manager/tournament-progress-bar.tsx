@@ -19,6 +19,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { AwaitingLink } from './attendance'
+import { describeCurrentRound, describeNextStep } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -307,6 +308,16 @@ function AdvanceStepButton({
     generateNextRound: Swords,
     completeTournament: Trophy,
   } satisfies Record<AdvanceStep['kind'], typeof Globe>
+  const verb = action.label.replace(/^Hold to /, '')
+  const context =
+    step.kind === 'generateNextRound'
+      ? `Round ${(board.phases.flatMap((p) => p.rounds).at(-1)?.roundNumber ?? 0) + 1}`
+      : step.kind === 'startPlayerMeeting'
+        ? `Phase ${board.phases.find((p) => p.phase._id === step.phaseId)?.phase.phaseOrder ?? 1}`
+        : step.kind === 'publishTournament' ||
+            step.kind === 'completeTournament'
+          ? null
+          : describeCurrentRound(board)
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
@@ -332,6 +343,14 @@ function AdvanceStepButton({
       data-attention={step.ready || undefined}
     >
       <HoldButton
+        actionLabel={verb.charAt(0).toUpperCase() + verb.slice(1)}
+        targetLabel={[
+          board.tournament.name,
+          context,
+          describeNextStep(board).hint,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         holdTarget={board.advanceTarget}
         variant="brand"
         disabled={!step.ready}

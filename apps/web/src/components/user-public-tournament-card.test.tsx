@@ -23,6 +23,7 @@ test('profile placement and round history follow separate permissions, including
     tournamentName: 'Open',
     format: 'standard',
     startDate: 0,
+    timeZone: 'America/New_York',
   } as const
   try {
     act(() =>

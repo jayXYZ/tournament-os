@@ -37,6 +37,28 @@ import {
 // (a badge has no competitive state, so the roster machinery does not
 // apply), the child-event gate, and the attach/detach rules.
 
+// Cancelled and pending badges count too. The confirmed counter alone
+// cannot tell us whether this convention has an admission history.
+export async function retainConventionHistory(
+  ctx: QueryCtx,
+  convention: Doc<"conventions">,
+) {
+  if (convention.isTestEvent) return false;
+  const badge = await ctx.db
+    .query("conventionRegistrations")
+    .withIndex("by_conventionId_and_participantId", (q) =>
+      q.eq("conventionId", convention._id),
+    )
+    .first();
+  if (badge) return true;
+  return !!(await ctx.db
+    .query("paymentOrders")
+    .withIndex("by_conventionId_and_status", (q) =>
+      q.eq("conventionId", convention._id),
+    )
+    .first());
+}
+
 // Badge capacity ceiling. Deliberately independent of
 // MAX_TOURNAMENT_PLAYERS: that constant bounds per-tournament `.take()`s on
 // competitive reads, while badge rosters are always paginated, so a

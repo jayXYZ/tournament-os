@@ -1,10 +1,10 @@
 import { adjudicate } from "./adjudicationFixtures.runtime";
-import { slots } from "./model/delivery";
+import { deliverySlots, pushBatchSize } from "./model/delivery";
 import { MAX_TOURNAMENT_PLAYERS } from "./model/registrations";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { defaults, quietAt } from "./model/push";
-import { message, send, receipt } from "./model/pushProvider";
+import { message, send, sendBatch, receipt } from "./model/pushProvider";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
   organizerIdentity,
@@ -472,35 +472,87 @@ test("Expo tickets, ambiguous responses, provider delays and permanent token fai
   expect(await sendOnce()).toEqual({ response: "uncertain" });
 });
 
-test("provider simulation at capacity with eight workers and 100ms ticket latency", async () => {
+test("a batch maps each ticket to its device and parks incomplete responses", async () => {
   vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
-  let concurrent = 0,
-    peak = 0,
-    accepted = 0;
-  network.mockImplementation(async () => {
-    peak = Math.max(peak, ++concurrent);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    concurrent--;
-    return Response.json({ data: [{ status: "ok", id: "receipt" }] });
-  });
-  const workers = Array.from({ length: slots }, async (_, i) => {
-    for (let n = i; n < MAX_TOURNAMENT_PLAYERS; n += slots) {
-      const result = await send(device.token, {
-        body: "Your pairing is ready.",
-        reference: String(n),
-        expiresAt: now + 60000,
+  vi.stubEnv("PUSH_ENVIRONMENT", "development");
+  const { t, opponent, optIn, start, deliveries, drain, devices } =
+    await fixture();
+  await optIn();
+  await opponent.mutation(push.save, { settings });
+  await opponent.mutation(push.register, { ...second, subject: "player-2" });
+  network
+    .mockImplementationOnce(async (_, init) => {
+      const requests: { to: string }[] = JSON.parse(String(init?.body));
+      return Response.json({
+        data: requests.map(({ to }) =>
+          to === device.token
+            ? { status: "ok", id: "one" }
+            : { status: "error", details: { error: "DeviceNotRegistered" } },
+        ),
       });
-      if (result.response === "accepted") accepted++;
-    }
-  });
-  await vi.runAllTimersAsync();
-  await Promise.all(workers);
-  expect({ accepted, peak, elapsed: Date.now() - now }).toEqual({
-    accepted: 2048,
-    peak: 8,
-    elapsed: 25600,
-  });
+    })
+    .mockResolvedValueOnce(Response.json({ data: { one: { status: "ok" } } }));
+  await start();
+  await drain();
+  const requests = JSON.parse(String(network.mock.calls[0][1]?.body));
+  expect(requests).toHaveLength(2);
+  expect(network).toHaveBeenCalledTimes(2);
+  expect((await devices())[0].available).toBe(true);
+  expect((await opponent.query(push.devices, {}))[0].available).toBe(false);
+  expect((await deliveries()).map((d) => d.state).sort()).toEqual([
+    "accepted",
+    "failed",
+  ]);
+  expect(
+    (await t.run((ctx) => ctx.db.query("deliveryAttempts").take(2))).filter(
+      (a) => a.confirmation === "confirmed",
+    ),
+  ).toHaveLength(1);
+  network.mockResolvedValueOnce(
+    Response.json({ data: [{ status: "ok", id: "unmatched" }] }),
+  );
+  expect(await sendBatch(requests)).toEqual([
+    { response: "uncertain" },
+    { response: "uncertain" },
+  ]);
 });
+
+test.each([17, 128, 512, MAX_TOURNAMENT_PLAYERS, 2 * MAX_TOURNAMENT_PLAYERS])(
+  "provider simulation hands off %i pushes before expiry at 250ms ticket latency",
+  async (count) => {
+    vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");
+    network.mockImplementation(async (_, init) => {
+      const requests: unknown[] = JSON.parse(String(init?.body));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return Response.json({
+        data: requests.map(() => ({ status: "ok", id: "receipt" })),
+      });
+    });
+    let accepted = 0;
+    const slots = deliverySlots.push;
+    for (let offset = 0; offset < count; offset += slots) {
+      const wave = Array.from(
+        { length: Math.min(slots, count - offset) },
+        (_, i) =>
+          message(device.token, {
+            body: "Your pairing is ready.",
+            reference: String(offset + i),
+            expiresAt: now + 60000,
+          }),
+      );
+      const batches = [];
+      for (let i = 0; i < wave.length; i += pushBatchSize)
+        batches.push(sendBatch(wave.slice(i, i + pushBatchSize)));
+      await vi.runAllTimersAsync();
+      accepted += (await Promise.all(batches))
+        .flat()
+        .filter((ticket) => ticket.response === "accepted").length;
+    }
+    expect(accepted).toBe(count);
+    expect(network).toHaveBeenCalledTimes(Math.ceil(count / pushBatchSize));
+    expect(Date.now() - now).toBeLessThan(60000);
+  },
+);
 
 test("dispatch integrates an Expo ticket, invalid receipt and fallback on the next notice only", async () => {
   vi.stubEnv("EXPO_ACCESS_TOKEN", "fixture");

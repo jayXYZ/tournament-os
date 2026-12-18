@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { capture } from "./outbox";
-import { retryAt } from "./model/delivery";
+import { deliverySlots, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
 import {
   organizerIdentity,
@@ -231,7 +231,7 @@ test("interrupted pages resume with the original audience and no double claim", 
   await configure(35);
   await t.mutation(jobs.sweep, {});
   await Promise.all([t.mutation(jobs.pump, {}), t.mutation(jobs.pump, {})]);
-  expect(await attempts()).toHaveLength(8);
+  expect(await attempts()).toHaveLength((await deliveries()).length);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect((await deliveries()).map((d) => d.registrationId).sort()).toEqual(
     registrationIds.slice(0, 35).sort(),
@@ -240,6 +240,30 @@ test("interrupted pages resume with the original audience and no double claim", 
     Array(35).fill("accepted"),
   );
   expect((await pages())[0].dueAt).toBeUndefined();
+});
+
+test("concurrent pumps respect the push limit and refill released slots", async () => {
+  const count = deliverySlots.push + 2;
+  const { t, configure, start, pages, attempts, deliveries } =
+    await fixture(count);
+  for (let i = 0; i < count; i++) await configure(i);
+  await start();
+  const [job] = await pages();
+  for (let i = 0; i < count; i++) {
+    await t.mutation(jobs.fanOut, { id: job._id });
+    if ((await pages())[0].dueAt === undefined) break;
+  }
+
+  await Promise.all([t.mutation(jobs.pump, {}), t.mutation(jobs.pump, {})]);
+  expect(await attempts()).toHaveLength(deliverySlots.push);
+  expect((await deliveries()).filter((d) => d.state === "ready")).toHaveLength(
+    2,
+  );
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await attempts()).toHaveLength(count);
+  expect(
+    (await deliveries()).filter((d) => d.state === "accepted"),
+  ).toHaveLength(count);
 });
 
 test("a rewound round cannot send its retry to the replacement table", async () => {

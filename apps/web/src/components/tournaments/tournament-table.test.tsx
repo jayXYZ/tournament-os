@@ -32,6 +32,7 @@ function item(
       format,
       lifecycle: 'registration',
       startDate,
+      timeZone: 'UTC',
       playerCapacity: 16,
       isTestEvent: false,
     },

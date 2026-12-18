@@ -14,6 +14,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { mutationErrorMessage, useRoundTimer } from '@paper-pairings/core'
 
+import { describeCurrentRound } from './next-step'
 import { inProgressRound } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { FormEvent } from 'react'
@@ -231,6 +232,8 @@ function TimerCard({ board }: { board: PairingsBoard }) {
               />
             ))}
             <HoldButton
+              actionLabel="Reset timer"
+              targetLabel={`${board.tournament.name} · ${describeCurrentRound(board)}`}
               holdTarget={JSON.stringify([timer?.roundId, revision])}
               variant="destructive"
               disabled={disabled}

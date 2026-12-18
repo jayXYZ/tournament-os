@@ -59,6 +59,7 @@ export type TournamentTableTournament = Pick<
   | 'format'
   | 'lifecycle'
   | 'startDate'
+  | 'timeZone'
   | 'playerCapacity'
   | 'isTestEvent'
   | 'conventionId'
@@ -524,7 +525,10 @@ function buildTournamentColumns(
               row.original.convention.startDate,
               row.original.convention.endDate,
             )
-          : formatTournamentDateShort(row.original.tournament.startDate),
+          : formatTournamentDateShort(
+              row.original.tournament.startDate,
+              row.original.tournament.timeZone,
+            ),
     },
     {
       id: 'players',

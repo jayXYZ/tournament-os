@@ -59,16 +59,21 @@ ranges. Diagnostics report overdue page time only and show recent terminal
 rows first. An operator cannot extend a pairing's one-minute lifetime.
 Expired failures remain available for diagnosis.
 
-The eight worker slots are shared across tournaments and channels. Workers
-claim deliveries in due-time order. An invitation can hold a slot for up to
-ten seconds while waiting for Resend. A backlog of slow invitations can
-delay a pairing alert past its one-minute expiry. In-app updates continue
-independently.
+The queue reserves 64 recipient leases for push and four for email across all
+tournaments. Each channel claims due work in order and wakes its own
+workers. Up to 16 push recipients share an Expo request. Each keeps
+its own eligibility check, retry history and receipt. If the ticket count
+differs from the number sent, the whole request is uncertain. The recovery
+sweep checks both channels. A slow invitation cannot take a
+push lease. Both channels still use the same deployment and scheduler.
 
-Before enabling Resend and live push together, rehearse a pairing release
-with a backlog of invitations and simulated email timeouts. Measure the
-oldest pending push and count expired alerts. If alerts expire, reserve
-capacity for push before enabling both channels.
+Before enabling Resend and live push together, rehearse simultaneous
+pairing releases at 17, 128, 512 and 2,048 eligible devices with an
+invitation backlog and simulated mail timeouts. For each publication,
+group deliveries by `eventId`. Measure the first `deliveryAttempts.handoffAt`
+per delivery relative to `domainEvents.occurredAt`. Report missing handoffs,
+expired suppressions and provider receipt outcomes separately. Keep posted
+pairings authoritative and reduce the supported field if alerts expire.
 
 ## Native push and result reminders
 
@@ -125,11 +130,12 @@ the user ID to drain devices, settings and event overrides in batches.
 The app has no general identity-deletion hook yet. Event reset/deletion
 clears its own overrides, deliveries and attempts.
 
-The controlled provider test simulates 2,048 tickets, eight parallel slots
-and 100 ms per successful request. It completes in 25.6 seconds of virtual
-time (80 tickets/s). This excludes database, scheduler and network overhead.
-At 256 batches the entire average slot cycle must fit under roughly 234 ms
-to finish in a minute. Measure this end to end with provider credentials
-before rollout. Physical iOS and Android permission prompts, revocation,
+The controlled provider test simulates 250 ms per successful request with
+64 push leases. A full field of 2,048 takes eight seconds of virtual time
+and two full fields take 16 seconds. The separate queue test holds all
+email leases while a pairing is dispatched. Neither measures production
+scheduler, database or network latency. See the [local Convex rehearsal](delivery-status.md#local-pairing-alert-rehearsal-on-2026-12-17)
+for measured capture times. Measure end to end before rollout.
+Physical iOS and Android permission prompts, revocation,
 background arrival, lock-screen privacy, cold-start/sign-in routing,
 foreground announcements and real APNs/FCM receipts remain unverified.

@@ -223,7 +223,10 @@ function TournamentDetails({
           <DetailLine
             icon={CalendarDays}
             label="Starts"
-            value={formatTournamentDateLong(tournament.startDate)}
+            value={formatTournamentDateLong(
+              tournament.startDate,
+              tournament.timeZone,
+            )}
           />
           <DetailLine
             icon={Swords}

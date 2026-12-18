@@ -40,6 +40,7 @@ const event: PlayerTournamentEvent = {
     lifecycle: "registration",
     visibility: "public",
     startDate: 1000,
+    timeZone: "UTC",
     playerCapacity: 16,
     format: "modern",
     isTestEvent: false,

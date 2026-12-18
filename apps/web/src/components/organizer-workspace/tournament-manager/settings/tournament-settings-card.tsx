@@ -15,10 +15,7 @@ import type { TournamentFormat } from '@paper-pairings/shared/tournament-creatio
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
-import {
-  TournamentBasicsFields,
-  toDatetimeLocalValue,
-} from '@/components/tournaments'
+import { TournamentBasicsFields } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -40,6 +37,7 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { venueInput, venueTimestamp } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -73,7 +71,8 @@ function SettingsForm({
   const [basics, setBasics] = useState<TournamentBasicsValue>({
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
-    startDateTime: toDatetimeLocalValue(tournament.startDate),
+    startDateTime: venueInput(tournament.startDate, tournament.timeZone),
+    timeZone: tournament.timeZone,
   })
   const [nextFormat, setFormat] = useState<TournamentFormat>()
   const format = nextFormat ?? tournament.format
@@ -87,7 +86,7 @@ function SettingsForm({
   const savedDeadline =
     tournament.decklistDeadline === undefined
       ? ''
-      : toDatetimeLocalValue(tournament.decklistDeadline)
+      : venueInput(tournament.decklistDeadline, basics.timeZone)
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
     useState(tournament.registrationRequiresApproval)
   const { busy, run } = useBusyAction()
@@ -100,22 +99,18 @@ function SettingsForm({
     // would round-trip as a spuriously different timestamp and trigger the
     // backend's per-registration start-date sync. Submit the stored value
     // unless the organizer actually picked a different time.
-    const startDate =
-      basics.startDateTime === toDatetimeLocalValue(tournament.startDate)
-        ? tournament.startDate
-        : new Date(basics.startDateTime).getTime()
     await run(async () => {
-      // new Date(...).getTime() is NaN for an unparseable datetime-local
-      // value; catch it here so the organizer gets a clear message instead
-      // of a rejected mutation (the mutation also rejects non-finite dates
-      // server-side, since it's public API).
-      if (!Number.isFinite(startDate)) {
-        throw new Error('Enter a valid start date and time.')
-      }
+      const startDate =
+        basics.timeZone === tournament.timeZone &&
+        basics.startDateTime ===
+          venueInput(tournament.startDate, tournament.timeZone)
+          ? tournament.startDate
+          : venueTimestamp(basics.startDateTime, basics.timeZone)
       await updateTournamentSetup({
         tournamentId: tournament._id,
         name: basics.name,
         startDate,
+        timeZone: basics.timeZone,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format: nextFormat,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
@@ -133,7 +128,7 @@ function SettingsForm({
           !decklistRequired || deadline === undefined
             ? undefined
             : deadline
-              ? new Date(deadline).getTime()
+              ? venueTimestamp(deadline, basics.timeZone)
               : null,
         registrationRequiresApproval,
       })
@@ -232,7 +227,7 @@ function SettingsForm({
             {decklistRequired ? (
               <Field>
                 <FieldLabel htmlFor="settings-decklist-deadline">
-                  Decklist deadline (optional)
+                  Decklist deadline ({basics.timeZone}, optional)
                 </FieldLabel>
                 <Input
                   id="settings-decklist-deadline"
@@ -242,7 +237,7 @@ function SettingsForm({
                   onChange={(event) => setDeadline(event.target.value)}
                 />
                 <FieldDescription>
-                  Use your local time. Player submissions close at this time or
+                  Use the venue time. Player submissions close at this time or
                   when play starts, whichever comes first. Leave blank to close
                   at the start of play. Rewinding round one reopens submissions
                   unless the deadline has passed.

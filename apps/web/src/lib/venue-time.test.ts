@@ -1,0 +1,26 @@
+import { expect, test } from 'vitest'
+import { venueInput, venueTimestamp } from './venue-time'
+import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
+
+const zone = 'America/New_York'
+
+test.each([
+  ['2027-03-13T10:30', '2027-03-13T15:30Z'],
+  ['2027-03-14T10:30', '2027-03-14T14:30Z'],
+  ['2027-11-07T10:30', '2027-11-07T15:30Z'],
+])('a remote organizer can edit and display %s in venue time', (wall, utc) => {
+  const instant = venueTimestamp(wall, zone)
+  expect(instant).toBe(Date.parse(utc))
+  expect(venueInput(instant, zone)).toBe(wall)
+  expect(formatTournamentDateLong(instant, zone)).toMatch(
+    /10:30 AM .*America\/New_York/,
+  )
+  expect(venueTimestamp(wall, 'Asia/Tokyo')).not.toBe(instant)
+})
+
+test.each(['2027-03-14T02:30', '2027-11-07T01:30'])(
+  'rejects skipped or repeated venue time %s',
+  (wall) => {
+    expect(() => venueTimestamp(wall, zone)).toThrow('skipped or repeated')
+  },
+)
