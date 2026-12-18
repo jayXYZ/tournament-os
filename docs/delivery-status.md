@@ -895,6 +895,33 @@ printer was configured, so the system dialog, physical output and paper
 posting remain unverified. Keep a paper fallback. The separate Maestro
 fixture, Android, physical devices and accessibility checks remain open.
 
+## F26 local standings review, 2026-12-17
+
+On `feat/pilot-standings-review`, `pnpm check` passed at `7c4ec603` with
+2,170 tests. Rebasing onto `ecb3137f` produced `7bd1eefe` with identical
+implementation and tests. Only the upstream roadmap changed.
+
+- An isolated anonymous Convex instance at `http://127.0.0.1:34726`
+  accepted the schema and functions. A synthetic organizer and two players
+  completed a free Swiss round. Public and player queries returned no standings
+  until release. Closing the event kept the released round provisional.
+  Approving the final preview changed the public label to final.
+- Ten Convex tests covered automatic publication, staff and audience gates,
+  staff printing, stale approvals, held cuts, profiles, name changes, late
+  entry, disqualification, replacement, rewind, cancellation and finals.
+  Web tests checked a stale dialog and provisional results on a closed event.
+- In a separate local copy, 114 backend, 22 web and 37 native tests passed
+  with the code from F21 (`2664062d`), event staff (`f1aed786`) and
+  reinstatement (`808c51a4`) over the fixed-table and registration base.
+  An additional check found that F21 omitted `reviewStandings` from its
+  copy policy. Both weekly-copy cases failed until the local experiment
+  added that setting to the allowlist. All 20 cloning and review tests then
+  passed. That adjustment belongs in integration once the cloning code lands.
+
+These checks used synthetic data, a placeholder issuer and component tests.
+They did not exercise a shared deployment, external delivery, a browser,
+physical printing or a native device.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
