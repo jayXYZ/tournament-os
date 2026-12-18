@@ -142,6 +142,11 @@ deductions after cancellation, permission and order changes during lookup,
 duplicate references, mismatches, delayed results and repeat calls.
 No Stripe API, sandbox or deployed environment participated.
 
+After integration through #119, revision `318839d0fe395d0867780959385497c07ac56cc5`
+passed `VITEST_MAX_WORKERS=2 pnpm check` (2,368 tests). Focused runs passed
+192 backend payment tests and 29 web tests covering the organization profile,
+payment returns and both routes. These checks used local fixtures only.
+
 ### Provider rehearsal still required
 
 On a named isolated sandbox and deployed SHA, verify all of the following
@@ -153,7 +158,9 @@ before relying on the view. The installed Stripe SDK is 23.0.0 with API
    `charge_read` for charge retrieval and `balance_read` for direct transaction
    retrieval. Confirm the actual expansion permissions and a refused read
    without granting connected-account access or adding write privileges.
-2. Check a direct entry, an approval entry and a badge. Compare the captured
+2. Confirm the first page and **Load more charges** show only paid orders
+   with a payment timestamp, newest first, including later refunds and disputes.
+   Check a direct entry, an approval entry and a badge. Compare the captured
    total, group, original transaction reference, fee lines, net and signed
    difference with the platform Dashboard. Include an international card
    where supported and record any simulated pricing limitations. Check
