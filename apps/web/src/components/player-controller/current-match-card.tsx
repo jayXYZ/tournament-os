@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   describeCurrentMatch,
   opponentDecklistLink,
@@ -6,6 +6,7 @@ import {
 import { Hourglass, Swords } from 'lucide-react'
 
 import { ReportResultDialog } from './report-result-dialog'
+import type { RefObject } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type {
   CurrentMatchDescription,
@@ -13,6 +14,7 @@ import type {
   OpponentDecklistLink,
 } from '@paper-pairings/core'
 import { OpponentDecklist } from '@/components/public-decklists'
+import { restoreDialogFocus } from '@/lib/restore-dialog-focus'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -38,7 +40,9 @@ export function CurrentMatchCard({
   currentMatch,
   live,
   tournamentId,
+  fallbackFocusRef,
 }: {
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   tournamentId: Id<'tournaments'>
   currentMatch: MyCurrentMatch | undefined
   live: boolean
@@ -62,6 +66,7 @@ export function CurrentMatchCard({
   return currentMatch ? (
     <DescriptionCard
       key={description.action?.matchId}
+      fallbackFocusRef={fallbackFocusRef}
       tournamentId={tournamentId}
       registrationId={currentMatch.myRegistrationId}
       description={description}
@@ -74,13 +79,16 @@ function DescriptionCard({
   description,
   decklist,
   tournamentId,
+  fallbackFocusRef,
   registrationId,
 }: {
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   tournamentId: Id<'tournaments'>
   registrationId: Id<'tournamentRegistrations'>
   decklist?: OpponentDecklistLink
   description: Extract<CurrentMatchDescription, { kind: 'card' }>
 }) {
+  const reportButton = useRef<HTMLButtonElement>(null)
   const [reporting, setReporting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const { action } = description
@@ -121,6 +129,7 @@ function DescriptionCard({
             <Button
               type="button"
               size="lg"
+              ref={reportButton}
               disabled={submitted}
               onClick={() => setReporting(true)}
             >
@@ -136,6 +145,13 @@ function DescriptionCard({
                 opponentName={action.opponentName}
                 open={reporting}
                 onOpenChange={setReporting}
+                onCloseAutoFocus={(event) =>
+                  restoreDialogFocus(
+                    event,
+                    reportButton.current,
+                    fallbackFocusRef?.current,
+                  )
+                }
                 onSubmitted={() => setSubmitted(true)}
               />
             ) : null}

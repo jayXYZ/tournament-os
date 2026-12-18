@@ -19,6 +19,90 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Guest Claim and private join checks, 2026-12-17
+
+On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
+`pnpm check` passed with 2,172 tests. Focused runs passed 121 backend,
+384 core, 121 web and four native tests. The web and native tests used
+DOM-backed components. They exercised **Claim your seat** when full,
+closed or badge-gated, plus **Invite required** for staff without a grant.
+In-memory Convex tests covered collisions, cancellation, invitation
+validation, email verification and unchanged account timestamps. Fake
+checkout returned `registered` with zero orders and zero gateway sessions
+for both a prior sign-in and a Claim during checkout.
+
+An isolated anonymous Convex instance on `127.0.0.1:3212` loaded the schema
+and functions with a dummy issuer. Synthetic players filled both seats at
+`JRR8SQ` through email enrollment. One signed in separately and one claimed
+through Register. Retries returned the original registration IDs and the
+count stayed at two. After the event went private the organizer could view
+it without an invitation grant and an outsider could no longer see it.
+
+No shared deployment, real sign-in, external delivery, live payment,
+browser session or physical device was used. The optional Claim marker
+applies to seats claimed with this revision. Reset and reseed pre-production
+fixtures to exercise earlier claims under the new rules.
+
+### Claim integration with visiting staff and drop review, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `5f2f7febb8c37109d6e0180c8d696f0a72b828f7`,
+including `dev/pilot-readiness` through `55fb219a`, targeted runs with
+`VITEST_MAX_WORKERS=2` passed 150 backend, 393 core, 150 web and 44
+native tests. All four packages passed type checks. The changed tests
+passed lint and formatting checks.
+
+- A private event stayed hidden by public code for a visiting judge,
+  scorekeeper and coverage helper. Registration required independent
+  admission. A live Invite Link allowed registration and confirmation
+  suspended the visitor's board access.
+- Mocked checkout refused the judge before enrollment. After enrollment
+  and a separate sign-in, Register and checkout preserved the same seat,
+  attendance override and revision. The earlier cancellation review failed.
+  A review taken after Claim survived both retries and released the seat
+  and attendance. No orders, payment sessions or refunds were created.
+- A disposable web tree combining `7c978975` with the open-in-app branch
+  at `49fb9a30` passed type checking and 140 join route and event page
+  tests. Two additional temporary tests passed for a paid Claim alongside
+  a live handoff and a revoked invite on a still-readable page. The branch
+  was left separate.
+
+These were local Convex fixtures and DOM-backed client tests with mocked
+providers. No shared deployment, external delivery, real payment, browser
+session or physical device was used. F18 integration remains untested.
+
+### CSV Claim and mobile handoff integration, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `7b28835efe3b92c1004964ecca2fe674586f40fb`,
+including #112 and #116, `VITEST_MAX_WORKERS=2 pnpm check` passed all
+2,348 tests. Focused runs passed 172 backend, 393 core, 167 web and 44
+native tests. The subsequent readiness sync through `67c47fb3` changed
+only the roadmap.
+
+- The private paid CSV fixture checked in an email-only Guest before
+  sign-in. After Claim, invite rotation and an account email change, Register
+  and mocked checkout returned the same seat with its attendance intact.
+  The new holder of the old address could not claim it. Stale and repeated
+  CSV confirmations added no seats. The pre-Claim cancellation review
+  failed and the post-Claim review succeeded. Releasing the seat cleared
+  attendance and the Claim marker while retaining the CSV digest. No
+  orders, payment sessions or refunds were created.
+- An anonymous Convex instance at `127.0.0.1:3210` loaded both schema
+  fields with a dummy issuer. A synthetic CSV filled private event
+  `F62HGN`. The invite opened the Claim, sign-in linked the checked-in
+  seat, and retries after an email change returned its original ID.
+  Reimport previews flagged both rows as duplicates before and after
+  a reviewed cancellation reduced the seat count from two to one.
+- Headless Chromium and WebKit ran the merged web routes using temporary
+  in-memory service fixtures adapted from the layout suite. At 390 px the
+  app link carried the invite and the web Claim passed that invite with
+  `claimOnly`. The link disappeared at 768 px and on a copied URL opened
+  in a fresh tab. A same-tab reload can retain the join history marker.
+  Staff joining by public code saw the invitation requirement.
+
+The browser checks inspected the app link without launching a native app.
+Native tests used DOM-backed components. No shared deployment, real
+account session, external delivery, real payment or physical device was used.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
@@ -1672,6 +1756,91 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## Android fresh installs and scanner relaunches, 2026-12-18
+
+The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
+six cold relaunches after denial. **The crash remains open.** Metro
+served a copy of the app source through a fixture entry point with
+Clerk stubbed as signed out and Convex pointed at an unused local port.
+The scanner opened by deep link. This left the normal app entry point,
+sign-in, live data updates and authenticated Maestro path untested.
+The run did not cover camera capture, release builds or physical devices.
+
+The temporary APK and logs were discarded. The
+[§8 roadmap](../TODO.md#8-event-day-outputs-and-client-parity) still
+calls for checking startup with a release build on a physical device
+and rebuilding the existing Android development clients for `expo-blur`.
+
+| Install | First launch PID | First relaunch PID | Second relaunch PID |
+| ------- | ---------------- | ------------------ | ------------------- |
+| 1       | 2654             | 3513               | 3966                |
+| 2       | 4313             | 4916               | 5224                |
+| 3       | 5586             | 6177               | 6462                |
+
+On every launch, `pidof com.paperpairings.app` returned the same PID at
+the development launcher and after home and the scanner rendered. The
+first refusal left Allow camera available. Accessibility snapshots showed
+“Camera access is off”, “Open Settings” and “Type a code instead” after
+the second refusal and on re-entering the scanner after each restart.
+`adb -s emulator-5636 logcat -b crash -d` was empty at the end.
+
+### Build identity
+
+Local debug build at `bd352735042112e6b0971167ad837715e0a376ca`,
+`com.paperpairings.app` 0.1.0 (1). In `apps/native`, Expo 56.0.23
+prebuild (`--platform android --no-install`) generated a fresh
+`android` project from the repository config. Gradle 9.3.1
+(`:app:assembleDebug --offline --max-workers=2 --no-daemon --build-cache`
+with `-PreactNativeArchitectures=arm64-v8a -PreactNativeDevServerPort=18936`)
+succeeded with JDK 17. Expo's bundled template identified itself as
+57.0.9 and suggested newer dependencies. The build kept the locked Expo
+and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
+
+- All three installs used the same APK with SHA-256
+  `529e5960b5bb43987013c4ef6334ab8d1ce564c20f92d2588defb60c52933ce4`.
+  I checked the installed `base.apk` hash on the first install only. It matched.
+  Gradle linked `expo-blur` 56.0.4 and the APK contained `ExpoBlurTargetView`.
+  The merged MainActivity manifest included `fontScale`. In the APK,
+  `aapt2 dump xmltree` showed `configChanges=0xc0000fb0`, including
+  `fontScale` (`0x40000000`) and `assetsPaths` (`0x80000000`).
+  This run did not test live text resizing.
+- Packaged arm64 `libreactnative.so` build ID
+  `156a9f475237d6c326fbf9b0893d3bf9646f8e00` matches the prefix in the
+  [earlier crash record](#android-font-changes-and-maestro).
+
+### Isolated setup and procedure
+
+1. Create a disposable Pixel 8 AVD with
+   `system-images;android-36;default;arm64-v8a` revision 2. This run used
+   emulator 37.3.10, Android 16 build `BE2A.250530.026.D1`, two cores,
+   3 GiB RAM and host graphics. ADB initially reported `emulator-5636`
+   offline. Boot took 69 s. Confirm the AVD name and `sys.boot_completed=1`
+   before installing. Scope installs and port forwarding to the new serial.
+2. In a temporary project under `apps/native/e2e/`, copy the native
+   `src`, assets, TypeScript and Metro configs. Use Expo Router with
+   `main` set to a local `index.js` importing `expo-router/entry`.
+   Resolve `@clerk/expo` and its subpaths to a local stub with a
+   pass-through provider, loaded signed-out hooks, no user or token
+   and empty auth views. Use dummy public settings and point Convex at
+   unused `http://127.0.0.1:18937`. Disable dotenv, telemetry and Sentry
+   uploads. Leave the Sentry DSN unset.
+3. Start Metro with `EXPO_OFFLINE=1 EXPO_NO_METRO_LAZY=1`, IPv4 first,
+   `--localhost --dev-client --scheme exp+paper-pairings-native --port 18936`
+   and reverse TCP 18936 on that emulator. Wait for Development Servers
+   before opening
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A18936`.
+   Dismiss the first-run menu and verify the signed-out home and tabs.
+4. Open `paperpairings://scan`. On each fresh install, tap Allow camera,
+   deny the Android prompt and repeat once. From the blocked scanner, relaunch
+   the package with agent-device `open --relaunch` twice per install,
+   repeating the launcher, home and scanner checks each time. Uninstall
+   before each reinstall to clear Expo permission history. Remove the
+   reverse mapping, Metro server, temporary project and AVD afterward.
+
+Before the first app launch, a Metro bundle request returned HTTP 404
+with the hoisted router entry as `main`. The local `index.js` entry
+returned HTTP 200. This was a fixture setup error.
+
 ## Swiss rematch avoidance, 2026-12-17
 
 Local A2 verification on `test/pilot-swiss-verification` used the pairing
@@ -2231,3 +2400,43 @@ paste. The player response omitted the original and correction reason.
 No shared deployment, bulk refresh, authenticated browser or device run
 was performed. Staff still verify the starting deck restriction manually.
 The separate F24 pairing view was outside this check.
+
+## Organizer sidebar and player report focus, isolated web checks, 2026-12-18
+
+On the merged base `768d0194`, opening the mobile sidebar or Report result
+with Enter and dismissing with Escape left focus on the document body.
+Both failures reproduced at 390×844 in light mode with each motion preference
+in Chromium and WebKit. The report case also incremented the player's wins
+before dismissal.
+
+On `fix/pilot-dialog-focus` at `fb26bcbb`,
+`pnpm --filter @paper-pairings/web test:layout --focus` exercised the route
+tree at `http://layout.test` with in-memory fixtures and other hosts blocked.
+Headless Chromium 151.0.7922.34 and WebKit 26.5 on macOS 27.2.1 ran at
+390×844, 667×375 and 1440×900 in light and dark, with normal and reduced
+motion preferences. All 24 combinations passed. The standard
+`pnpm --filter @paper-pairings/web test:layout` run also passed in both
+engines across 40 states, 11 viewport sizes and both themes.
+
+- On `/admin`, Escape returned visible keyboard focus to the mobile header
+  toggle. Space reopened the sheet. Navigation to Conventions followed by
+  Escape, outside click, touch close, Control+B and a switch to desktop
+  while open exercised the header and desktop toggles. The desktop rail
+  kept focus through collapse and expansion.
+- On `/tournaments/LOCAL/play`, keyboard editing changed the preview,
+  Escape returned visible focus to Report result and reopening reset the
+  draft. Browser Back with the dialog open focused the event page's main
+  landmark. Pointer and emulated touch dismissal on both surfaces produced
+  no keydown or editable-field focus. Chromium could still show its native
+  focus ring after a sidebar tap.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,328 tests. The focused
+  score, player controller and tournament progress suites passed 26 tests.
+  A mocked 2–0 submission sent one report. Match replacement sent none.
+  Both returned focus to Current match.
+
+Chromium used Tab and Shift+Tab. Plain Tab skipped buttons in this WebKit
+environment, so the WebKit run used Option+Tab and Option+Shift+Tab.
+This checks browser focus behavior under both motion preferences. Physical
+keyboard and touch behavior, soft keyboards, screen readers and the wider
+section 10 audit remain open. No credentials, live writes or deployment
+were involved.
