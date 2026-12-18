@@ -79,7 +79,8 @@ beforeEach(() => {
           { name: 'Island', quantity: 58 },
           { name: 'Forest', quantity: 2 },
         ],
-        sideboard: [{ name: 'Mountain', quantity: 1 }],
+        sideboard: [{ name: 'Keruga, the Macrosage', quantity: 1 }],
+        companion: 'Keruga, the Macrosage',
       }
     return [{ code: 'key', name: 'Alex' }]
   })
@@ -120,6 +121,9 @@ test('search and detail retain the invite, announce totals and restore search fo
   expect(document.querySelector('[role=status]')?.textContent).toBe('Alex')
   expect(document.body.textContent).toContain('Maindeck 60')
   expect(document.body.textContent).toContain('Sideboard 1')
+  expect(document.body.textContent).toContain(
+    'Keruga, the Macrosage · 1 declared Companion',
+  )
   expect(document.querySelector('a')?.href).toContain('decklist=key')
   click('All players')
   expect(document.querySelector('input')?.value).toBe('Alex')
