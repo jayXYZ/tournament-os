@@ -39,6 +39,9 @@ increase text size and use VoiceOver or TalkBack.
       Check the action, event and round, then cancel and check focus returns.
       Repeat with voice control and a screen reader. Change the target from a
       second session and confirm that the old dialog closes without acting.
+- [ ] Finish a hold and release outside the button. Once the next action
+      is ready, activate it once with a screen reader. Check that the first
+      activation opens its confirmation without executing the action.
 - [ ] Schedule a tournament from another time zone. Select the venue zone
       and enter the advertised wall time. Verify the organizer view, public
       listing, printed poster and native join screen agree. Check dates on

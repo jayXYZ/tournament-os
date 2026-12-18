@@ -21,11 +21,14 @@ and say what is unknown rather than treating it as a release check.
 
 ## Local pairing alert rehearsal on 2026-12-17
 
-The A5 changes were uncommitted on `12f46c54`. The SHA-256 of the
+The A5 changes were uncommitted on `12f46c54` and match the delivery
+files committed in `7df1c8b3`. The SHA-256 of the
 concatenated files `outbox.ts`, `model/delivery.ts`, `model/pushProvider.ts`,
 `model/invitationMail.ts` and `schema.ts` under `packages/backend/convex`
 was `88a9b57a691d4299fbf885f856c0780b1c11318019ce82b4640525e20795650c`
-before adding the temporary instrumentation.
+before adding the temporary instrumentation. The later changes to isolate
+retries and combine queue wakeups were tested separately with regression
+tests. The load rehearsal has not been repeated since those changes.
 
 An isolated local Convex backend (`precompiled-2026-11-20-3d58575`) ran
 automatic first-round publication, recipient selection, scheduling and

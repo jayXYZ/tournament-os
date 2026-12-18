@@ -933,6 +933,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [ ] A7 · Store a tournament venue zone and test remote scheduling and
         daylight saving transitions on web and native.
   - [ ] Check venue times on physical phones and a printed poster.
+  - [ ] Extend zone labels to native decklist deadlines and convention
+        schedules, ticket windows and refund deadlines.
   - [ ] Index venue data for location filtering.
 - [ ] Add upcoming-tournament filters
   - [x] Format (Format chip on the public schedule and organizer tables)
