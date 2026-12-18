@@ -76,7 +76,7 @@ async function targetFor(
       status !== "disputed") ||
     order.paidAt === undefined ||
     !stripeChargeId ||
-    !/^ch_[a-zA-Z0-9_]+$/.test(stripeChargeId) ||
+    !/^(ch|py)_[a-zA-Z0-9_]+$/.test(stripeChargeId) ||
     !stripePaymentIntentId ||
     !/^pi_[a-zA-Z0-9_]+$/.test(stripePaymentIntentId) ||
     currency !== "usd" ||
@@ -164,6 +164,7 @@ export async function recordChargeFee(
     .first();
   if (claimed) return "mismatch" as const;
   const { chargeId, paymentIntentId, totalCents, estimatedCents } = expected;
+  // Keep the shared registration mirror invariant without changing order status.
   await patchOrder(ctx, order, {
     chargeFee: {
       chargeId,

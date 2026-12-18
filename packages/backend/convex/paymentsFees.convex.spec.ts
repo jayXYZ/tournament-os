@@ -15,6 +15,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 // Keep the real gateway and its response checks. The SDK double has no transport
 // and exposes only the single platform GET.
 const retrieve = vi.hoisted(() => vi.fn());
+const secret = vi.hoisted(() => vi.fn(() => "rk_test_fake"));
 vi.mock("stripe", () => ({
   default: class {
     static createFetchHttpClient() {
@@ -25,7 +26,7 @@ vi.mock("stripe", () => ({
 }));
 vi.mock("./stripe/config", async (original) => ({
   ...(await original<typeof import("./stripe/config")>()),
-  requireStripeSecretKey: () => "rk_test_fake",
+  requireStripeSecretKey: secret,
   isStripeConfigured: () => true,
 }));
 
@@ -33,8 +34,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(Date.UTC(2026, 11, 18));
   retrieve.mockReset();
+  secret.mockReset();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -284,8 +287,23 @@ test("entry and badge fees use frozen estimates, remain private and never repric
 test("a delayed expansion, SDK failure or unsupported breakdown never records a guess", async () => {
   const { entry } = await fixture();
   const good = charge(entry.order, 0);
-  retrieve.mockRejectedValueOnce(new Error("private provider message"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  secret.mockImplementationOnce(() => {
+    throw new Error("private configuration");
+  });
   await expect(entry.check()).resolves.toBe("unavailable");
+  expect(retrieve).not.toHaveBeenCalled();
+  retrieve.mockRejectedValueOnce(
+    Object.assign(new Error("private provider message"), {
+      type: "StripePermissionError",
+      code: "private",
+    }),
+  );
+  await expect(entry.check()).resolves.toBe("unavailable");
+  expect(warn.mock.calls).toEqual([
+    ["Charge fee lookup failed", "configuration"],
+    ["Charge fee lookup failed", "access"],
+  ]);
   for (const balance_transaction of [null, "txn_later"]) {
     retrieve.mockResolvedValueOnce({ ...good, balance_transaction });
     await expect(entry.check()).resolves.toBe("pending");
@@ -320,24 +338,13 @@ test("wrong charge, account, intent, amounts, currency, transaction and fee comp
     { net: 1 },
     { fee: -1 },
     { fee: 1.5 },
+    { fee_details: [{ ...tx.fee_details[0], currency: "eur" }] },
+    { fee_details: [{ ...tx.fee_details[0], amount: tx.fee + 1 }] },
+    { fee_details: [{ ...tx.fee_details[0], application: "ca_other" }] },
     {
       fee_details: [
-        {
-          type: "stripe_fee",
-          application: null,
-          amount: tx.fee,
-          currency: "eur",
-        },
-      ],
-    },
-    {
-      fee_details: [
-        {
-          type: "stripe_fee",
-          application: null,
-          amount: tx.fee + 1,
-          currency: "usd",
-        },
+        { ...tx.fee_details[0], amount: -1 },
+        { ...tx.fee_details[0], amount: tx.fee + 1 },
       ],
     },
   ];
@@ -350,6 +357,7 @@ test("wrong charge, account, intent, amounts, currency, transaction and fee comp
     { on_behalf_of: "acct_other" },
     { transfer_data: { destination: "acct_other" } },
     { source_transfer: "tr_other" },
+    { transfer: "tr_other" },
     { application_fee: "fee_other" },
     { status: "failed" },
     { paid: false },
@@ -541,4 +549,45 @@ test("a higher actual fee leaves the cancellation refund and payout deduction at
     absorbedFeeCents: processingFeeCents,
     status: "pending",
   });
+});
+
+test("a py_ charge uses the same payment transaction and mode checks", async () => {
+  const { entry } = await fixture();
+  await entry.change({ stripeChargeId: "py_entry" });
+  const response = charge((await entry.read())!);
+  response.balance_transaction.type = "payment";
+  secret.mockReturnValue("rk_live_fake");
+  retrieve.mockResolvedValueOnce(response);
+  await expect(entry.check()).resolves.toBe("mismatch");
+  retrieve.mockResolvedValueOnce({ ...response, livemode: true });
+  await expect(entry.check()).resolves.toBe("recorded");
+  expect((await entry.read())?.chargeFee?.chargeId).toBe("py_entry");
+});
+
+test("the paid history pages newest first and excludes unpaid orders", async () => {
+  const { owner, list, entry, badge } = await fixture();
+  vi.advanceTimersByTime(1000);
+  const pass = await badge();
+  const page = (cursor: string | null) =>
+    owner.query(fees.listChargeFees, {
+      ...list,
+      paginationOpts: { cursor, numItems: 1, maximumRowsRead: 1 },
+    });
+  const first = await page(null);
+  expect(first.page.map((row) => row.orderId)).toEqual([pass.order._id]);
+  expect(first.isDone).toBe(false);
+  expect(
+    (await page(first.continueCursor)).page.map((row) => row.orderId),
+  ).toEqual([entry.order._id]);
+  await pass.change({
+    status: "expired",
+    paidAt: undefined,
+    stripeChargeId: undefined,
+    stripePaymentIntentId: undefined,
+  });
+  expect(
+    (await owner.query(fees.listChargeFees, list)).page.map(
+      (row) => row.orderId,
+    ),
+  ).toEqual([entry.order._id]);
 });

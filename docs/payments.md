@@ -104,8 +104,10 @@ transfer or payout. It does not establish settlement or clear exceptions.
   status does not prevent reading an itemized fee.
 - **Unavailable** can mean a lookup failure, missing configuration or an
   unsupported breakdown. Retry later. If it persists, have the operator
-  check the platform key, pricing plan and fee report. IC+ pricing needs
-  Stripe's Payment fees report. Empty or mixed fee details stay unresolved.
+  check the platform key, pricing plan and fee report. The server logs
+  only a failure category for thrown errors, such as access or connection.
+  IC+ pricing needs Stripe's Payment fees report. Empty or mixed fee
+  details stay unresolved.
 - **Invalid or mismatched** records require operator investigation. Verify
   the account, mode, original charge, PaymentIntent, transfer group, currency,
   amount and transaction source in Stripe. Never issue a replacement payment
@@ -164,7 +166,8 @@ before relying on the view. The installed Stripe SDK is 23.0.0 with API
    total, group, original transaction reference, fee lines, net and signed
    difference with the platform Dashboard. Include an international card
    where supported and record any simulated pricing limitations. Check
-   dynamic payment methods separately.
+   dynamic payment methods separately. Verify both [charge ID formats](https://support.stripe.com/questions/getting-started-with-stripe-through-a-third-party-platform)
+   (`ch_` and `py_`) where available.
 3. Check immediately after payment and after transaction availability.
    Record whether a delay was observed. Repeat the check and race two
    authorized viewers. Confirm one saved observation, no provider writes
