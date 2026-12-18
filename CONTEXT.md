@@ -117,7 +117,10 @@ is the first phase. A short field never skips the phase: the highest seeds
 receive first-round Byes. A one-player field is never played; the tournament
 completes instead. Reinstatement cannot add a seat once the bracket is
 paired. A player who dropped before seeding has no match in the opening
-round and is recorded as out when that round completes.
+round and is recorded as out when that round completes. If there was no
+cut, reinstatement leaves them **Eliminated** in those standings, without
+a round number. **Missed cut** is reserved for players excluded by a cut.
+A player who remains dropped still reads **Dropped**.
 
 Bracket entrants rank by advancement, then by the cumulative tiebreakers
 within each group. Everyone outside the bracket follows in their relative
