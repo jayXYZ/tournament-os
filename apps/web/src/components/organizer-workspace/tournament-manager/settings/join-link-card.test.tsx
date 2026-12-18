@@ -9,6 +9,7 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { Root } from 'react-dom/client'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // What a scanner would read: each QR component renders the value it was
 // asked to encode, so the test checks the encoded URL itself, not the text
@@ -69,10 +70,8 @@ beforeEach(() => {
   root = createRoot(container)
 })
 
-afterEach(() => {
-  act(() => {
-    root.unmount()
-  })
+afterEach(async () => {
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
