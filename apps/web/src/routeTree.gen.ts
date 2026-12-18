@@ -21,6 +21,7 @@ import { Route as DevThemeRouteImport } from './routes/dev.theme'
 import { Route as JoinCodeRouteImport } from './routes/join.$code'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
+import { Route as StaffLinkRouteImport } from './routes/staff.$link'
 import { Route as UsersPublicCodeRouteImport } from './routes/users.$publicCode'
 import { Route as AdminConventionsIndexRouteImport } from './routes/admin.conventions.index'
 import { Route as AdminConventionsConventionIdRouteImport } from './routes/admin.conventions.$conventionId'
@@ -102,6 +103,11 @@ const SignInSplatRoute = SignInSplatRouteImport.update({
 const SignUpSplatRoute = SignUpSplatRouteImport.update({
   id: '/sign-up/$',
   path: '/sign-up/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffLinkRoute = StaffLinkRouteImport.update({
+  id: '/staff/$link',
+  path: '/staff/$link',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UsersPublicCodeRoute = UsersPublicCodeRouteImport.update({
@@ -247,6 +253,7 @@ export interface FileRoutesByFullPath {
   '/join/$code': typeof JoinCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
@@ -282,6 +289,7 @@ export interface FileRoutesByTo {
   '/join/$code': typeof JoinCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin': typeof AdminIndexRoute
   '/conventions/$conventionId/payment': typeof ConventionsConventionIdPaymentRoute
@@ -317,6 +325,7 @@ export interface FileRoutesById {
   '/join/$code': typeof JoinCodeRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/staff/$link': typeof StaffLinkRoute
   '/users/$publicCode': typeof UsersPublicCodeRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/conventions/$conventionId': typeof AdminConventionsConventionIdRouteWithChildren
@@ -355,6 +364,7 @@ export interface FileRouteTypes {
     | '/join/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
     | '/admin/conventions/$conventionId'
@@ -390,6 +400,7 @@ export interface FileRouteTypes {
     | '/join/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin'
     | '/conventions/$conventionId/payment'
@@ -424,6 +435,7 @@ export interface FileRouteTypes {
     | '/join/$code'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/staff/$link'
     | '/users/$publicCode'
     | '/admin/'
     | '/admin/conventions/$conventionId'
@@ -458,6 +470,7 @@ export interface RootRouteChildren {
   JoinCodeRoute: typeof JoinCodeRoute
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
+  StaffLinkRoute: typeof StaffLinkRoute
   UsersPublicCodeRoute: typeof UsersPublicCodeRoute
   ConventionsConventionIdPaymentRoute: typeof ConventionsConventionIdPaymentRoute
   TournamentsTournamentIdDecklistRoute: typeof TournamentsTournamentIdDecklistRoute
@@ -551,6 +564,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-up/$'
       fullPath: '/sign-up/$'
       preLoaderRoute: typeof SignUpSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff/$link': {
+      id: '/staff/$link'
+      path: '/staff/$link'
+      fullPath: '/staff/$link'
+      preLoaderRoute: typeof StaffLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/users/$publicCode': {
@@ -801,6 +821,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoinCodeRoute: JoinCodeRoute,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
+  StaffLinkRoute: StaffLinkRoute,
   UsersPublicCodeRoute: UsersPublicCodeRoute,
   ConventionsConventionIdPaymentRoute: ConventionsConventionIdPaymentRoute,
   TournamentsTournamentIdDecklistRoute: TournamentsTournamentIdDecklistRoute,

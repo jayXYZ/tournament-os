@@ -626,7 +626,26 @@ const awardAuditFields = {
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
 // joining back to rows that may since have changed.
+export const eventStaffRole = v.union(
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+  v.literal("coverage"),
+);
+export const tournamentActorRole = v.union(
+  auditActorRoleValidator,
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+);
+
 export const tournamentAuditEventValidator = v.union(
+  v.object({
+    type: v.literal("event_staff_changed"),
+    action: v.union(v.literal("assigned"), v.literal("revoked")),
+    role: eventStaffRole,
+    staffId: v.id("users"),
+    staffName: v.string(),
+    assignmentId: v.id("eventStaff"),
+  }),
   v.object({
     type: v.literal("conduct_updated"),
     entryId: v.id("conductEntries"),

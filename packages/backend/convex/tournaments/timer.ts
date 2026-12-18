@@ -73,9 +73,8 @@ export const clearTimer = mutation({
   },
 });
 
-// Match Time Extensions. Staff access is organization membership, the same
-// gate result entry and the round timer use: there is no separate judge role
-// yet, so every member who can run the live round can extend a match.
+// Organization members manage extensions here. Visiting judges have a
+// separate first-grant-only operation in tournaments/eventStaff.
 //
 // expectedRevision is the match's timeExtensionRevision as the caller last
 // saw it (0 when absent); when given, a write against a since-changed

@@ -97,11 +97,7 @@ function AuditEventItem({ row }: { row: AuditEventRow }) {
                 : 'secondary'
           }
         >
-          {row.actorRole === 'organizer'
-            ? 'Organizer'
-            : row.actorRole === 'system'
-              ? 'System'
-              : 'Player'}
+          {row.actorRole[0].toUpperCase() + row.actorRole.slice(1)}
         </Badge>
         {previousResult !== null && (
           <Badge variant="destructive">Result edit</Badge>
