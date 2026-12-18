@@ -72,12 +72,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:web
 
-  # Bundles the Expo app for every platform, since the native package has no
-  # test script and would otherwise go completely unchecked. Expo's own
-  # dependency-version check (`expo install --check`) compares the pins to
-  # the newest patch releases on npm, so it fails on a schedule of Expo's
-  # choosing rather than on anything in the commit; it runs weekly in
-  # expo-drift.yml instead.
+  # The test job runs the native Vitest suite through `pnpm test`. This job
+  # checks that Expo can export the iOS and Android bundles. The separate
+  # expo-drift.yml workflow runs `expo install --check` weekly because its
+  # result depends on the latest published patches.
   native-smoke:
     runs-on: ubuntu-latest
     steps:
