@@ -159,8 +159,9 @@ move through this control. A recorded result or award locks the table
 against any move, including displacement by a fixed request. The separate
 Swiss pairing break and Rewind rules for automatic results still apply.
 
-Replace pairing sheets and result slips after any move. Only release
-reveals the final assignments and can trigger pairing alerts. Released
+Replace pairing sheets and result slips after any move. Only pairing
+publication reveals the final assignments and can trigger pairing alerts.
+Holding or releasing standings never changes which tables can move. Released
 rounds keep their table numbers, including when reopened. A redraw
 after Rewind uses the current event setting and fixed requests.
 

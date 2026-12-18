@@ -55,6 +55,8 @@ generated draw with its original field and history. See the [local checks and li
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.
    Publishing pairings alone leaves the approved table unchanged.
+   Move an unscored table in a held draw. Releasing standings must keep
+   that assignment hidden and leave published tables locked.
 4. Recheck after a correction, late entry or rewind. Close stale previews
    and review again. Replace old paper copies. Cancellation closes release.
 5. After completing the tournament, use **Review standings → Release final
@@ -172,10 +174,13 @@ export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff360
 pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
 pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
 pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --review-standings --bracket-first --paced --metrics
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
-(default all). Each size gets a new SQLite instance, random credentials,
+(default all). Set `FIELD_PORT` to choose another free pair of consecutive
+loopback ports, starting at that number. Each size gets a new SQLite instance, random credentials,
 an isolated home and no crons, service keys, payment setup or delivery
 routes. It verifies the instance name before installing the local copy,
 samples disposable disk usage once a second, stops above 1 GiB and removes
@@ -205,13 +210,19 @@ with earlier [facts](outbox.md) lack the new version counter.
   that all entrants are active and public standings are empty, then checks
   that recompletion and regeneration reproduce the same placements and draw.
   It stops there and skips the Swiss, browser and final-placement checks.
+- `--review-standings` enables manual approval. Compare public and player
+  standings against the last approved preview across rewind and recompletion.
+  Reject the earlier token on replacement. In Swiss, approve a masked Top 8
+  cut, publish the regenerated pairings, then approve the eliminations and
+  later the final table. In a bracket opener, require a fresh release after
+  recompletion even when the order is unchanged.
 - Times are client milliseconds. Bursts report first-pass wall time, nearest
   rank p95 of individual calls and failure count. Recovery is separate.
   Publication ends when the mutation returns and the observer has the new
   round. Live tail measures the remaining wait after scoring until all
   results appear, sampled every 5 ms. Neither measures browser paint.
 - `--metrics` adds a final `ctx.meta.getTransactionMetrics()` log to the
-  disposable advance, completion and rewind adapters. `--paced` separates
+  disposable advance, completion, standings release and rewind adapters. `--paced` separates
   heavy operations by four seconds outside the measurements. Omit it to
   exercise the local write throttle. Registration and scoring waves run
   at the same concurrency either way.
