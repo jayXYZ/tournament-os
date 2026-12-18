@@ -33,8 +33,8 @@ before server updates arrive. The app requests a new `users.viewerSubject`
 observation on that same socket at startup, on reconnect, on return to the
 foreground while signed in and when rechecking the session. It waits for
 the authenticated subject to match Clerk, or for an anonymous answer when
-signed out. The counter changes the subscription
-key and grants no access. Each query still enforces its own permissions.
+signed out. The counter changes the subscription key and grants no access.
+Each query still enforces its own permissions.
 Ship the query with the backend before using this native build.
 
 The Player View rules in [CONTEXT.md](../CONTEXT.md) still apply. A fresh
@@ -56,3 +56,23 @@ External checkout and OS permission prompts have their own lifetimes.
 These signals describe the app's connection to Convex. A radio outage can
 precede socket failure detection. The app cannot guarantee immediate
 revocation, payment completion or delivery of a request already in flight.
+
+## Local verification on 2026-12-18
+
+Implementation `d8e058a749cff14e268b462f01f200dbd3ceebe0` was tested on
+pilot base `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type and
+lint checks and all 2,342 tests (174 shared, 1,081 backend, 505 core,
+109 native and 473 web).
+
+The native tests use DOM-backed controls, simulated Clerk and Convex observations and local
+fixtures. They cover cold startup, the retry deadline, foreground return,
+sign-out and account swaps, a stale table, loss of access, report locks,
+draft recovery, notification edits and payment handoff visibility. Core
+tests use stubbed HTTP responses and a simulated subscription refresh.
+The isolated Convex test checks anonymous and distinct signed-in observations
+without creating user profiles.
+
+The fixtures do not exercise real socket timing, device suspension, native
+screen readers, payment processing or push delivery. No simulator, hosted
+backend, credentials or deployment were used for these checks.
