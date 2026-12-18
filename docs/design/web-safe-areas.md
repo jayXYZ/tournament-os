@@ -1,7 +1,8 @@
 # Web safe areas and responsive verification
 
-These checks cover local layout behavior. Repeat them on the release
-revision for [roadmap §10](../../TODO.md#10-design-system-and-platform-polish).
+This branch implements the web changes in roadmap §8. The integration owner
+tracks merge status in the roadmap. These checks cover local layout behavior.
+Repeat them on the release revision for [roadmap §10](../../TODO.md#10-design-system-and-platform-polish).
 
 ## Results by revision
 
@@ -19,10 +20,20 @@ revision for [roadmap §10](../../TODO.md#10-design-system-and-platform-polish).
   manual pairing menu. The initial matrix did not open that menu.
 - On 2026-12-18 revision `d58dc606a30a2da2469a477b1d10fa9e36c75799`
   included pilot base `7aeaac0b173a35164f32fed8a7ed82c9a11298ff`,
-  the pairing menu fix, narrow card adjustments and the expanded checks
+  the pairing menu fix, narrow card adjustments and the first nine sizes
   below. All 1,368 cases passed with each viewport setting, including
   unpaired players and a ninth size with large side insets. The interaction
   checks, `pnpm check` and `pnpm build:web` also passed.
+  Both runs and the repository checks also passed on the documentation
+  commit `9be34a8ce9d918a178ce400a9e895841285266a7`.
+- On 2026-12-18 revision `42037d33af4c0b1d0aff1e44b01d036322a927c5`
+  restored desktop status rows, the sheet width cap and the three-column
+  convention summary where space permits. Two new desktop cases exercise
+  1024px and 1280px widths without insets. The first exposed 2px of
+  gallery pagination overflow, fixed by wrapping the controls. Both
+  viewport runs passed all 1,672 combinations each (38 states, 11 sizes,
+  two themes and two engines). `VITEST_MAX_WORKERS=2 pnpm check` passed
+  2,180 tests and `pnpm build:web` passed.
 
 ## Repeat locally
 
@@ -64,6 +75,8 @@ top, right, bottom, left order.
 | 1024 × 768 | 24, 32, 20, 18 |
 | 1440 × 900 | 0, 0, 0, 0     |
 | 1024 × 680 | 0, 59, 21, 59  |
+| 1024 × 768 | 0, 0, 0, 0     |
+| 1280 × 800 | 0, 0, 0, 0     |
 
 The 31 pages below include the development gallery. The root wraps them all.
 The admin, convention manager and tournament manager layouts run through their
@@ -84,7 +97,10 @@ for page-specific content.
 Checks cover page and workspace overflow, usable workspace height, breadcrumb
 clipping, insets, sticky bars, measured footer clearance and the desktop tab
 bar breakpoint. Wide tables, section navigation and the round timeline retain
-their own horizontal scroll containers.
+their own horizontal scroll containers. On desktops without insets the
+suite also checks that the organizer status stays in one row and its
+cells fit. The gallery sheet opens at 1280 × 800 in light mode to check
+the 384px width cap, Escape and focus return.
 
 Additional interactions ran on 390 × 844 and 667 × 375 in light mode and
 844 × 390 and 1024 × 768 in dark mode. They checked the creation dialog,
@@ -93,6 +109,12 @@ and its long opponent option, keyboard opening and
 cancellation of round confirmation, focus return, forward and reverse tabbing
 through standings, pinned status while scrolling, the last standing and
 decklist link, a resized submit bar and toast placement.
+
+The phase editor keeps its stacked layout when the inner row is too narrow.
+At 1024px, forcing the four-column layout gave the rounds controls 218px
+for 262px of content. The desktop player strip reserves its inset even
+before it sticks. These checks measure the hydrated application. They do
+not cover initial footer clearance before JavaScript measures the bars.
 
 ## Release and physical checks still open
 
