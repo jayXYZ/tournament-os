@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `a9163025`. Local
-`pnpm check` passed all 2,405 tests at `87cf31a0` on 2026-12-18. Keep
+The dev branch includes the following work through `63342315`. Local
+`pnpm check` passed all 2,408 tests at `63342315` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -97,8 +97,8 @@ until they pass on the intended build and equipment.
   organizer's own file before the handoff.
 - [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
   (#117). Paced local runs reached 2,048 players, including a regenerated
-  Top 8 and bracket recompletion. Hosted capacity and full-field rewind
-  after a disqualification or late entry remain unverified. Reset and
+  Top 8 and bracket recompletion. See #131 for later Swiss rewind checks.
+  Hosted capacity remains unverified. Reset and
   reseed older pre-production databases for seat round IDs and
   registration version counters before deploying.
 - [F28 private deck reuse](docs/delivery-status.md#f28-with-companion-and-opponent-access-2026-12-18)
@@ -151,6 +151,11 @@ until they pass on the intended build and equipment.
   (#130). At `f2105e5f`, eight swaps and four controls updated the open
   player view without reloading. The table and opponent stayed hidden
   until release. The original timeout in #124 remains unexplained.
+- [Full-field Swiss recovery](docs/delivery-status.md#full-field-swiss-recovery-2026-12-18)
+  (#131). Local rewinds at 2,048 players stayed within the query limit
+  after a disqualification, a late entry and consecutive rounds with
+  concessions. Three registrations needed serial retries, so two runs
+  exited with errors. Check manual byes and elimination separately.
 
 ## Next priorities
 
