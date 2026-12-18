@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { build } from 'vite'
 import tailwind from '@tailwindcss/vite'
 import { chromium, webkit } from '@playwright/test'
+import { checkMotion } from './motion.mjs'
 
 const stubs = [
   'convex/react',
@@ -15,6 +16,7 @@ const stubs = [
   '@tanstack/react-start',
   '@tanstack/react-router-devtools',
 ]
+const motion = process.argv.includes('--motion')
 // Reproduce the pre-cover audit on the same checkout. The only application
 // difference is the root meta value in the in-memory browser bundle.
 const originalViewport = process.argv.includes('--original-viewport')
@@ -321,16 +323,18 @@ function checkLayout([width, height, top, right, bottom, left]) {
   return problems
 }
 
+async function openPage(page, size, path) {
+  await page.goto('http://layout.test' + path)
+  await page.waitForFunction(
+    (text) => document.body?.innerText.includes(text),
+    cases[path],
+  )
+  await resize(page, size)
+}
+
 async function exercise(page, size, engine) {
   const [width, height, top, right, bottom, left] = size
-  async function open(path) {
-    await page.goto('http://layout.test' + path)
-    await page.waitForFunction(
-      (text) => document.body?.innerText.includes(text),
-      cases[path],
-    )
-    await resize(page, size)
-  }
+  const open = (path) => openPage(page, size, path)
   async function overlay(trigger, selector) {
     await trigger.focus()
     await trigger.press('Enter')
@@ -536,6 +540,12 @@ async function run(engine) {
     page.setDefaultTimeout(4500)
     page.on('pageerror', (err) => fail(page.url() + ' ' + err.message))
     await page.route('**/*', serve)
+    if (motion) {
+      await checkMotion(page, [sizes[0], sizes[2], sizes[7]], openPage)
+      assert.deepEqual(errors, [])
+      console.log(engine.name(), browser.version(), 'motion checks passed')
+      return
+    }
     for (const [path, label] of Object.entries(cases)) {
       try {
         await page.goto('http://layout.test' + path)
@@ -608,4 +618,6 @@ async function run(engine) {
     'sizes × 2 themes passed',
   )
 }
-await Promise.all([chromium, webkit].map(run))
+if (motion) {
+  for (const engine of [chromium, webkit]) await run(engine)
+} else await Promise.all([chromium, webkit].map(run))
