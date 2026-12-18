@@ -235,7 +235,17 @@ export async function standingsForDisplay(
   round: Doc<"tournamentRounds">,
 ) {
   if (round.retainedStandings) return [];
-  const rows = (await standingsInRankOrder(ctx, round._id)).filter(
+  const rows = await standingsInRankOrder(ctx, round._id);
+  return displayRows(ctx, tournament, round, rows);
+}
+
+export async function displayRows(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+  standings: Doc<"roundStandings">[],
+) {
+  const rows = standings.filter(
     (row) => row.participationStatus !== "disqualified",
   );
   // Later drops and disqualifications always override the cut. The snapshot
@@ -281,6 +291,7 @@ export async function deleteStandingsForRound(
   for (const standing of standings) {
     await ctx.db.delete(standing._id);
   }
+  return standings;
 }
 
 // Only the latest completed standings track name and participation changes.
@@ -365,7 +376,13 @@ export async function replaceStandingsForRound(
   round: Doc<"tournamentRounds">,
   prefetchedMatches?: RoundMatchWithPlayers[],
 ) {
-  await deleteStandingsForRound(ctx, round._id);
+  const replaced = await deleteStandingsForRound(ctx, round._id);
+  // Carry an approval across a late admission, never across a rewind.
+  // Large reopened rounds still have old rows until this replacement.
+  const approved =
+    round.standingsRelease && !round.retainedStandings
+      ? new Map(replaced.map((row) => [row.playerId, row.released]))
+      : undefined;
   if (round.retainedStandings)
     await ctx.db.patch(round._id, { retainedStandings: undefined });
 
@@ -420,6 +437,7 @@ export async function replaceStandingsForRound(
       }
     }
     await ctx.db.insert("roundStandings", {
+      released: approved?.get(registration._id),
       tournamentId: tournament._id,
       tournamentPhaseId: phase._id,
       tournamentRoundId: round._id,

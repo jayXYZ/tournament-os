@@ -80,13 +80,24 @@ export async function isolated(run, { instrument } = {}) {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let peak = 0;
+  const diskUsage = () =>
+    execFileSync("du", ["-sk", cwd, scratch], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
   const guard = setInterval(() => {
     try {
-      const dirs = execFileSync("du", ["-sk", cwd, scratch], {
-        encoding: "utf8",
-      })
-        .trim()
-        .split("\n");
+      let sample;
+      try {
+        sample = diskUsage();
+      } catch (error) {
+        // SQLite can remove its journal between directory listing and stat.
+        // Retry that race once and still fail closed if disk usage is unknown.
+        if (!String(error.stderr).includes("sqlite3-journal: No such file"))
+          throw error;
+        sample = diskUsage();
+      }
+      const dirs = sample.trim().split("\n");
       peak = Math.max(
         peak,
         dirs.reduce((sum, line) => sum + parseInt(line, 10), 0),
@@ -121,7 +132,7 @@ export async function isolated(run, { instrument } = {}) {
       // Instrument only the disposable adapters. Log after the real operation
       // to include its access checks, scheduling and audit writes.
       for (const [file, expected] of [
-        ["rounds", 3],
+        ["rounds", 4],
         ["registrations", 1],
         ["adjudication", 1],
       ]) {
@@ -132,7 +143,7 @@ export async function isolated(run, { instrument } = {}) {
         );
         let count = 0;
         const instrumented = source.replace(
-          /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|applyAdjudication|admitLatePlayerEntry)\([^;]+\));/g,
+          /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|release|applyAdjudication|admitLatePlayerEntry)\([^;]+\));/g,
           (_, returns, call) => {
             count++;
             return `const result=await ${call};

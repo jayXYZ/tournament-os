@@ -159,8 +159,9 @@ move through this control. A recorded result or award locks the table
 against any move, including displacement by a fixed request. The separate
 Swiss pairing break and Rewind rules for automatic results still apply.
 
-Replace pairing sheets and result slips after any move. Only release
-reveals the final assignments and can trigger pairing alerts. Released
+Replace pairing sheets and result slips after any move. Only pairing
+publication reveals the final assignments and can trigger pairing alerts.
+Holding or releasing standings never changes which tables can move. Released
 rounds keep their table numbers, including when reopened. A redraw
 after Rewind uses the current event setting and fixed requests.
 
@@ -392,11 +393,12 @@ round counts resolve again from the new field. The organizer reviews
 decklist and refund deadlines in the event zone. Suggestions move by
 calendar days, so a change in UTC offset does not shift the wall clock.
 
-A copy begins in setup with a new Public Code. Invite Links, Personal
-Invitations, event-specific access, registrations, fixed table requests,
-rounds, table moves, counters, lists, payments, results and clocks stay
-with the original. Organization roles still apply. Copies do not create a
-recurring series.
+A copy begins in setup with a new Public Code. It keeps the standings
+review setting and starts with no approvals or standings. Invite Links,
+Personal Invitations, event-specific access, registrations, fixed table
+requests, rounds, table moves, counters, lists, payments, results and clocks
+stay with the original. Organization roles still apply. Copies do not create
+a recurring series.
 
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
@@ -552,8 +554,25 @@ for each confirmed entrant except a disqualified player. A drop or
 elimination leaves the list visible. Staff corrections replace the shared
 boards without exposing the original or reason.
 
-Standings are the latest completed round's, ranked and tiebroken as
-in the Player View. Matches are listed per round, and only for rounds whose
+By default, standings update automatically after each completed round.
+Before play, staff may instead choose **After staff review**. In that mode
+only an explicit release of the latest completed round updates standings.
+Until then, web, native, profiles and the public results API show the last approved
+ranks, records, tiebreakers and statuses, or none before the first release.
+An approved table keeps those values even when later pairings reveal a cut,
+a late entry changes ranks or a player drops or is disqualified. Staff can
+release a revised table for the same round. Names still follow the account.
+Organization members use live standings for pairing, adjudication and
+printing. A visiting event assignment grants no permission to preview,
+print or release standings.
+
+Closing the event in review mode leaves final standings pending until
+staff release them, including any champion. An earlier release stays
+labelled by round. Cancellation freezes publication. Neither releasing
+standings nor holding them changes access to pairings, match history,
+the decklist directory or an opponent's list on Match.
+
+Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
 organizer is absent, not shown as pending. Before play starts there is
 nothing to show; a completed or cancelled event keeps what it reached, and
@@ -566,8 +585,9 @@ live elimination counts. Pairing seeds and random tiebreakers stay out of
 these views and personal registrations. Organizers use the management
 views to review the live field and held pairings. Public results follow
 the same release rule for every viewer, including organizers.
-A Rewind reopens a finished round in public view, and standings fall back
-to the round before it.
+A Rewind reopens a finished round in public view and revokes that round's
+standings. Standings fall back to the latest earlier release, skipping
+unapproved rounds. A replacement needs its own approval in review mode.
 Names are the player-safe name stamps, never an email: a stamp shaped like
 an email address is withheld. Standings carry a player's current name,
 including when an earlier round becomes current again after a Rewind.
