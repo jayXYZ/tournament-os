@@ -129,7 +129,9 @@ export function CreateConventionDialog() {
                 idPrefix="convention"
               />
               <Field>
-                <FieldLabel htmlFor="convention-start">Starts</FieldLabel>
+                <FieldLabel htmlFor="convention-start">
+                  Starts ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-start"
                   type="datetime-local"
@@ -140,7 +142,9 @@ export function CreateConventionDialog() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="convention-end">Ends</FieldLabel>
+                <FieldLabel htmlFor="convention-end">
+                  Ends ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-end"
                   type="datetime-local"

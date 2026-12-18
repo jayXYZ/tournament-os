@@ -123,7 +123,7 @@ export function ConventionSettingsCard({
             <div className="grid gap-4 md:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="convention-settings-start">
-                  Starts
+                  Starts ({place.timeZone})
                 </FieldLabel>
                 <Input
                   id="convention-settings-start"
@@ -135,7 +135,9 @@ export function ConventionSettingsCard({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="convention-settings-end">Ends</FieldLabel>
+                <FieldLabel htmlFor="convention-settings-end">
+                  Ends ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-settings-end"
                   type="datetime-local"

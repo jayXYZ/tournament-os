@@ -1,4 +1,4 @@
-import { normalizeCity as cityKey } from "@paper-pairings/shared";
+import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
   paginationResultValidator,

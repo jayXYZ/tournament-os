@@ -1,4 +1,4 @@
-import { normalizeCity as cityKey } from "@paper-pairings/shared";
+import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import moment from "moment-timezone";
 import type { Infer } from "convex/values";
 import type { Id } from "../_generated/dataModel";

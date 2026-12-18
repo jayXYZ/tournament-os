@@ -42,7 +42,9 @@ Earlier events retain their snapshots. A child starts with the convention's
 venue. Select **No venue** to use just a time zone. The browser zone is the
 initial choice for a standalone event. API calls without a venue or zone
 default to UTC on standalone creation. For a new child, omit `venue` to
-inherit or send `null` to opt out. Always pair wall times with their zone
+inherit or send `null` to opt out. A saved venue supplies its own zone.
+For a new child address or no venue, omitting `timeZone` uses the convention
+zone. Always pair wall times with their zone
 before submitting epoch milliseconds.
 
 Use **City** on the schedule with format and start date. Enter the entire

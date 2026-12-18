@@ -907,3 +907,107 @@ test("city, format and dates combine past empty windows without exposing hidden 
     expect(names).toEqual(managed ? ["Cup 50", "Cup 25"] : ["Cup 50"]);
   }
 });
+
+test("city searches include active door sales and respect organization lifecycle filters", async () => {
+  const { t, organizer, organizationId } = await fixture();
+  const conventions = api.conventions.lifecycle;
+  const args = {
+    organizationId,
+    playerCapacity: 8,
+    name: "Weekend",
+    startDate: 100,
+    endDate: 300,
+    venue: hall,
+    timeZone: eastern,
+  };
+  const conventionId = await organizer.mutation(
+    conventions.createConvention,
+    args,
+  );
+  const draft = await organizer.mutation(conventions.createConvention, {
+    ...args,
+    startDate: 110,
+  });
+  const elsewhere = await organizer.mutation(conventions.createConvention, {
+    ...args,
+    venue: { ...hall, city: "Rye" },
+  });
+  for (const id of [conventionId, elsewhere])
+    await organizer.mutation(conventions.publishConvention, {
+      conventionId: id,
+    });
+  const query = { city: "NEW york", from: 100, to: 110, paginationOpts };
+  const open = { ...query, view: "open", now: 200 } as const;
+  expect(
+    (await t.query(conventions.listPublic, open)).page.map((row) => row._id),
+  ).toEqual([conventionId]);
+  expect(
+    (await t.query(conventions.listPublic, { ...open, now: 301 })).page,
+  ).toEqual([]);
+  expect(
+    (
+      await organizer.query(conventions.listForOrganization, {
+        ...query,
+        organizationId,
+      })
+    ).page.map((row) => row._id),
+  ).toEqual([draft, conventionId]);
+  expect(
+    (
+      await organizer.query(conventions.listForOrganization, {
+        ...query,
+        organizationId,
+        lifecycle: "setup",
+      })
+    ).page.map((row) => row._id),
+  ).toEqual([draft]);
+});
+
+test("child address defaults to the convention zone while a saved venue supplies its own", async () => {
+  const { organizer, organizationId } = await fixture();
+  const args = {
+    organizationId,
+    playerCapacity: 8,
+    name: "Weekend",
+    startDate: 100,
+    endDate: 300,
+  };
+  const create = api.conventions.lifecycle.createConvention;
+  const conventionId = await organizer.mutation(create, {
+    ...args,
+    timeZone: eastern,
+  });
+  await organizer.mutation(create, {
+    ...args,
+    timeZone: "America/Chicago",
+    venue: { ...hall, city: "Chicago", region: "IL" },
+  });
+  const {
+    page: [saved],
+  } = await organizer.query(api.venues.list, {
+    organizationId,
+    paginationOpts,
+  });
+  for (const [venue, zone] of [
+    [hall, eastern],
+    [saved!._id, "America/Chicago"],
+  ] as const) {
+    const tournamentId = await organizer.mutation(
+      api.conventions.events.createTournamentForConvention,
+      {
+        conventionId,
+        name: "Draft",
+        playerCapacity: 8,
+        startDate: 100,
+        format: "draft",
+        phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+        venue,
+      },
+    );
+    const { tournament } = await organizer.query(
+      api.tournaments.lifecycle.getTournamentSetup,
+      { tournamentId },
+    );
+    expect(tournament.timeZone).toBe(zone);
+  }
+});
