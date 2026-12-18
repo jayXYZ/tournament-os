@@ -1026,3 +1026,10 @@ request after cancellation, the roster menu, and the staff notice surviving
 tab navigation. The reminder for restoring temporary changes lasts for the
 open workspace. It does not follow staff across reloads or devices.
 Live and physical checks above remain open.
+
+At `6702fd52`, the local Convex load and `pnpm check` passed (2,128 tests).
+The manual pairing dialog and tournament workspace kept conflict feedback
+within the event. Refusals identify players by searchable roster tags.
+Dismissing an error kept the restoration reminder. The clear-only dialog
+and erasure after completion were covered. Hardware and live multi-client
+checks remain open.
