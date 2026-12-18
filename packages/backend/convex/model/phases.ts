@@ -291,6 +291,7 @@ export async function latestCompletedRoundContext(
     const latestCompleted = rounds.find(
       (round) =>
         round.roundStatus === "completed" &&
+        !round.retainedStandings &&
         (!approvedOnly || round.standingsRelease !== undefined),
     );
     if (latestCompleted) {

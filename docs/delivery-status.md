@@ -1859,6 +1859,141 @@ still need review before real data is used.
   deployment rehearsal with live subscriptions and native device checks
   remain open. No shared data or deployment changed.
 
+## Milestone 4 field sizes, 2026-12-18
+
+On `test/pilot-event-scale`, backend `fdc580b4` and runner `4e55ab97`
+completed all four local tournaments, including the regenerated Top 8
+and all seven playoff results. One 2,048-player registration needed a
+retry. No hosted target, shared data, payment or delivery was involved.
+
+**Baseline.** On December 17, `ecb3137f` (including #96 and #99) with the
+`bec756dc` runner passed at 17, 128 and 512 using
+`pnpm exec node scripts/field-size/run.mjs --browser`. At 2,048, all
+registrations and 3,072 individual Swiss scores succeeded. Two real
+mutations exceeded 4,096 queries. Rewinding held round three failed at
+700 ms while looking up revisions. The same round and draw remained.
+Advancing to Top 8 failed at 431 ms while eliminating nonqualifiers.
+Round three stayed complete with the same ranking, 2,048 active and no
+playoff round. Neither run used fixture enrollment or the
+[previously limited bulk scorer](#swiss-rematch-avoidance-2026-12-17).
+
+**Local setup.** The [loopback commands](rehearsals.md#milestone-4-local-field-sizes)
+ran on an M4 Pro, macOS 27.2.1, Node 26.13.1, pnpm 11.9.0 and SQLite Convex
+`precompiled-2026-12-17-eff3605`. Each field started empty with synthetic
+identities. Waves used up to eight HTTP clients, one organizer for scores
+and one anonymous live observer. These are single-run client milliseconds.
+Four-second pauses between heavy operations at 512 and 2,048 are excluded.
+Some registration time overlapped local tests.
+
+| Players | Register total / p95 | Pair R1 / R2 / R3 | Scoring per round / worst p95 | Publish / live tail maxima | Complete / read standings maxima |
+| ------: | -------------------: | ----------------: | ----------------------------: | -------------------------: | -------------------------------: |
+|      17 |            790 / 483 |      13 / 13 / 13 |                       18 / 18 |                    22 / 12 |                           16 / 8 |
+|     128 |          4,959 / 297 |      23 / 31 / 31 |                  173–181 / 26 |                    26 / 17 |                          30 / 14 |
+|     512 |         28,329 / 528 |     67 / 102 / 93 |                  763–858 / 30 |                    67 / 42 |                         117 / 32 |
+|   2,048 |        104,223 / 443 |   225 / 360 / 426 |              4,154–8,233 / 89 |                  362 / 105 |                        563 / 211 |
+
+| Players | Held rewind / redraw | Cut / rewind / recomplete / regenerate | Complete tournament |
+| ------: | -------------------: | -------------------------------------: | ------------------: |
+|      17 |              14 / 12 |                      15 / 15 / 12 / 15 |                  10 |
+|     128 |              36 / 31 |                      53 / 53 / 31 / 53 |                  11 |
+|     512 |             138 / 93 |                   180 / 282 / 99 / 221 |                  32 |
+|   2,048 |            656 / 668 |                  587 / 646 / 502 / 670 |                  18 |
+
+**Transaction usage at 2,048.** Each change stayed atomic. The local
+backend charges queries for patches and deletes that the limit-enabled
+test harness misses. Adapter metrics included access, audit and fact writes.
+
+| Mutation           | Queries (limit 4,096) | Documents read / written |  Bytes read / written |
+| ------------------ | --------------------: | -----------------------: | --------------------: |
+| Held Swiss rewind  |                 3,146 |           12,308 / 3,079 |     4,815,455 / 2,351 |
+| Top 8              |                 2,109 |            8,199 / 4,099 | 3,874,870 / 1,744,251 |
+| Cut rewind         |                 2,126 |            6,177 / 4,101 | 3,682,345 / 1,614,978 |
+| Swiss recompletion |                 2,119 |           11,283 / 4,101 | 6,710,313 / 1,594,988 |
+| Regenerated Top 8  |                 2,109 |            8,198 / 4,098 | 4,046,190 / 1,743,952 |
+
+- All seats, fixed table, ranks, points, opponents and live scores matched.
+  No repeated Swiss pairs across 24, 192, 768 and 3,072 matches. The odd
+  field awarded three distinct byes to the lowest eligible player.
+  Held draws stayed hidden. Rewind restored the field and prior public
+  standings. Redraw reproduced the tables and bracket. Champion and final
+  places agreed. Overcapacity, unauthorized staff access and stale scores
+  were refused.
+- Headless Chromium 151.0.7922.34 at 360 × 740 passed keyboard round
+  navigation, name search, tab switching and row expansion without page
+  overflow. The accessibility tree exposed search value, ranks and expanded
+  details. Reaching the last standing from the first took 2,047 Tabs at
+  capacity. Only the web results component ran. Actual screen readers,
+  devices, the full app, thousands of observers and hosted capacity remain
+  unverified.
+- **Residual limits.** One `registerSelf` exhausted conflict retries at
+  2,048. Serial recovery took 15 ms and the runner exited nonzero. Earlier
+  runs also saw contention on the tournament document at 512 and 2,048.
+  Repeat the large-field command without `--paced` to probe the separate
+  local 4 MiB/s write throttle. During development `TooManyWrites` blocked
+  recompletion at 512 and immediate cut rewind at 2,048. The conflicts
+  and throttle depend on timing. Peak sampled disk use was 217,384 KiB.
+  The runner removed each instance.
+
+At `551b20f2`, 91 targeted tests and all 2,159 workspace tests passed.
+The 17 and 2,048 regressions use `registerSelf` with transaction limits,
+check registration fact versions 1–4 after each transition and exclude
+reopened standings from staff, entrant, public and profile reads.
+**Reset older pre-production databases**
+for required seat round IDs and [registration fact counters](outbox.md).
+
+```sh
+pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts swiss.convex.spec.ts swissRematches.convex.spec.ts fixedTables.convex.spec.ts publicResults.convex.spec.ts outbox.convex.spec.ts users-profile.convex.spec.ts publication.convex.spec.ts
+pnpm check
+```
+
+### Bracket-first rewind after #101–103
+
+On the same local binary, `a356dc45` included `dev/pilot-readiness`
+at `e86296d8`. The [bracket-first probe](rehearsals.md#milestone-4-local-field-sizes)
+passed at 17. At 2,048 the first round completed (2,817 queries) and the
+second rewound (2,631). Repeating completion failed on a registration patch
+at the 4,096-query limit. All 1,024 results had been entered individually.
+
+At `9d873f4e`, inserting bracket standings with the correct exit status
+avoided per-loser lookups and repairs. Large bracket rewinds deleted 512
+old rows and hid the remainder until replacement. The same 2,048-player
+probe used the following transactions. All registrations and scores passed
+on the first attempt. The repeated standings and regenerated draw matched.
+
+| Operation               |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------- | --: | ------: | -----------------------: | --------------------: |
+| Complete opener         | 545 |   1,093 |            6,158 / 4,100 | 2,342,488 / 2,324,966 |
+| Rewind second round     | 454 |   3,144 |            6,164 / 4,104 |   2,646,004 / 777,090 |
+| Recomplete opener       | 723 |   2,629 |            9,231 / 5,637 | 4,608,335 / 2,325,291 |
+| Regenerate second round | 210 |   1,090 |            4,105 / 1,540 |   1,580,782 / 470,748 |
+
+The 17-player bracket probe and Swiss event through final standings also
+passed. At 2,048 the Swiss run completed through all seven playoff results
+and final places without retries. The Top 8 cut, rewind, Swiss recompletion
+and regeneration used 2,109 / 2,126 / 2,119 / 2,109 queries respectively.
+Client times were 1,113 / 3,049 / 2,079 / 5,564 ms on a busy host. Both
+runs removed their disposable data. The following probes used the same
+`FIELD_BACKEND` as above. The focused run passed 65 tests at `9d873f4e`.
+The two-worker workspace check passed 2,189 tests at `d4ffb0e1` after
+#104 and #105. After the next pilot merge (`f25daec1`, through #111),
+the organizer drop regression obtains the roster confirmation token.
+The full-field measurements above predate those subsequent merges.
+
+```sh
+pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 17 --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --paced --metrics
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts bracketFirstPhase.convex.spec.ts publicResults.convex.spec.ts forfeits.convex.spec.ts drops.convex.spec.ts outbox.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
+The bracket probe stops after regenerating round two. Full-field rewind
+after a high-ranked DQ, late entry, or a second rewind of an automatically
+scored round may require extra writes and remains unmeasured. The semifinal
+rewind after a cut ran only in the test harness. Local identities bypassed
+JWT verification. The four-size timings and Chromium checks above remain
+specific to their original builds.
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
