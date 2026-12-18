@@ -1,17 +1,14 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation } from 'convex/react'
 import { UserMinus } from 'lucide-react'
 
-import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { toast } from 'sonner'
+import { OrganizerDropDialog } from './organizer-drop-dialog'
 import {
   ContinueAsGuestDialog,
   ContinueAsGuestIcon,
 } from './enrollment-dialogs'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { PairingsBoard } from './pairings-board'
-import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
 
@@ -65,11 +62,9 @@ function AwaitingEntrantRow({
 }: {
   entrant: PairingsBoard['playersAwaitingDetails'][number]
 }) {
-  const dropRegistration = useMutation(
-    api.tournaments.registrations.dropRegistration,
-  )
   const [naming, setNaming] = useState(false)
-  const [removing, setRemoving] = useState(false)
+  const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
+  if (reviewedDrop && reviewedDrop !== entrant.dropToken) setReviewedDrop(null)
   const label = entrant.label ?? 'Unnamed entry'
   const registrationId: Id<'tournamentRegistrations'> = entrant.registrationId
 
@@ -91,7 +86,8 @@ function AwaitingEntrantRow({
           variant="ghost"
           size="sm"
           aria-label={`Remove ${label}`}
-          onClick={() => setRemoving(true)}
+          disabled={!entrant.dropToken}
+          onClick={() => setReviewedDrop(entrant.dropToken)}
         >
           <UserMinus />
         </Button>
@@ -102,20 +98,20 @@ function AwaitingEntrantRow({
         registrationId={registrationId}
         currentLabel={label}
       />
-      <ConfirmActionDialog
-        open={removing}
-        onOpenChange={setRemoving}
-        icon={<UserMinus />}
-        destructive
-        title={`Remove ${label}?`}
-        description="Their entry will be cancelled and their seat freed. They can be enrolled again later."
-        actionLabel="Remove entry"
-        failureMessage="Could not remove entry."
-        onConfirm={async () => {
-          await dropRegistration({ registrationId })
-          toast.success(`${label}'s entry has been removed.`)
-        }}
-      />
+      {reviewedDrop && reviewedDrop === entrant.dropToken ? (
+        <OrganizerDropDialog
+          key={reviewedDrop}
+          registrationId={registrationId}
+          name={label}
+          dropToken={reviewedDrop}
+          action="remove"
+          close={() =>
+            setReviewedDrop((current) =>
+              current === reviewedDrop ? null : current,
+            )
+          }
+        />
+      ) : null}
     </li>
   )
 }

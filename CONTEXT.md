@@ -8,7 +8,8 @@ behavior is the intended behavior.
 
 This glossary defines the intended competitive rules. For payment mechanics,
 organization permissions and decklist validation, see [payments](docs/payments.md),
-[organization roles](TODO.md#5-judge-operations-and-player-conduct) and
+[organization roles](TODO.md#5-judge-operations-and-player-conduct),
+[visiting staff permissions](docs/event-staff.md) and
 [decklist legality](docs/decklist-legality.md). See [delivery records](docs/delivery-status.md)
 for checks on specific builds.
 
@@ -63,8 +64,8 @@ Pod-play phases (draft pods, not Swiss) are exempt.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
-A match result entered by a player or organizer. It counts immediately toward
-standings and round completion. Organizers can correct it while the round
+A match result entered by a player, organizer or assigned scorekeeper. It
+counts immediately toward standings and round completion. Organizers can correct it while the round
 is open. During entry, the three numbers show each side’s game wins followed
 by games drawn. A played result requires at least one game. An unreported
 match has no score.
@@ -117,7 +118,10 @@ is the first phase. A short field never skips the phase: the highest seeds
 receive first-round Byes. A one-player field is never played; the tournament
 completes instead. Reinstatement cannot add a seat once the bracket is
 paired. A player who dropped before seeding has no match in the opening
-round and is recorded as out when that round completes.
+round and is recorded as out when that round completes. If there was no
+cut, reinstatement leaves them **Eliminated** in those standings, without
+a round number. **Missed cut** is reserved for players excluded by a cut.
+A player who remains dropped still reads **Dropped**.
 
 Bracket entrants rank by advancement, then by the cumulative tiebreakers
 within each group. Everyone outside the bracket follows in their relative
@@ -125,17 +129,18 @@ order from the final Swiss standings. Their opponents' playoff results can
 change the displayed percentages but cannot reorder them.
 
 **Fixed Table**:
-Staff can record one table number on a confirmed event registration. A
-contested match uses that table after Swiss opponents or bracket seats
+An organization member can record a table number on a confirmed event
+registration. A contested match uses that table after Swiss opponents or bracket seats
 are decided. Both opponents may request the same table. Different tables
 for one match or the same table for separate matches block the draw or
 edit until staff resolve the requests. A Bye, Walkover or missed round
 uses no table. Player Meeting seats are separate.
 
 Requests survive pairing edits, cuts and Rewind. A change can move held
-matches and invalidate printed sheets. Staff may erase a private request
-even after the event ends. Only staff see the request. Players,
-spectators and paper receive the ordinary match assignment.
+matches and invalidate printed sheets. Organization members may erase a
+private request even after the event ends. Only organization members see
+the request. Visiting event staff, players and spectators see only released
+assignments. Printed sheets show the ordinary match assignment.
 
 **Table numbering and moves**:
 Each Swiss or bracket draw starts numbering at the event's starting table
@@ -146,7 +151,8 @@ number for held edits. New manual Swiss pairings start at that number plus
 the initial count of contested matches, skipping occupied tables and
 returning to the start only at the upper limit. Fixed requests take priority.
 
-In the current held round, staff can move an unscored match to a free
+Only organization members can set the starting table or change assignments.
+In the current held round, they can move an unscored match to a free
 number or swap two unscored matches. A move affects only this draw.
 Opponents, seeds and bracket seats stay together. Fixed tables cannot
 move through this control. A recorded result or award locks the table
@@ -365,6 +371,21 @@ at the admission cutoff or, if unset, the convention end. Schedule date
 filters use the viewer's day, including when the venue is across midnight.
 City matches the full city name ignoring case and differences in spacing.
 
+**Tournament Copy**:
+An active organizer can copy one event to a different date in its own
+organization. The draft keeps the venue, local start time, visibility,
+test status, entry fee, starting table, policies and phase configuration.
+A child stays under its convention, subject to the usual attachment rules. Dynamic
+round counts resolve again from the new field. The organizer reviews
+decklist and refund deadlines in the event zone. Suggestions move by
+calendar days, so a change in UTC offset does not shift the wall clock.
+
+A copy begins in setup with a new Public Code. Invite Links, Personal
+Invitations, event-specific access, registrations, fixed table requests,
+rounds, table moves, counters, lists, payments, results and clocks stay
+with the original. Organization roles still apply. Copies do not create a
+recurring series.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
@@ -489,6 +510,13 @@ A new live assignment appears on Match and is announced once. On another
 tab a temporary alert offers **View match**. Opening Player View or
 reconnecting shows the current state silently. A Bye has no table number.
 A Rewind can reopen a completed round without publishing it again.
+
+At events sharing decklists from tournament start, **View opponent’s
+decklist** opens the other player's [eligible submission](docs/decklist-legality.md#shared-lists)
+on Match. Both seats must be confirmed and active at the same released,
+unreported table in the live round. A hold, Bye or Missed Round gives no
+link. Reporting, losing either seat, ending play or replacing the pairing
+closes access through Match. The directory follows its own release rules.
 
 **Public Results**:
 By default everyone who can open the Event page can see published results.

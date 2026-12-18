@@ -4,6 +4,7 @@ import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -415,7 +416,7 @@ test("departures keep a request for reinstatement or permit private removal", as
   const id = ids[0];
   await set(id, 37);
   await staff.mutation(rounds.startTournament, event);
-  await staff.mutation(registrations.dropRegistration, { registrationId: id });
+  await organizerDrop(staff, id);
   await expect(set(id, 2, 37)).rejects.toThrow(/no longer/);
   await staff.mutation(rounds.rewindLatestRound, event);
   await staff.mutation(registrations.reinstateRegistration, {
@@ -432,9 +433,7 @@ test("departures keep a request for reinstatement or permit private removal", as
   const other = (await pairs(roundId)).find((r) => r.match.tableNumber !== 37)!
     .players[0].playerId;
   await set(other, 38);
-  await staff.mutation(registrations.dropRegistration, {
-    registrationId: other,
-  });
+  await organizerDrop(staff, other);
   await set(other, null, 38);
   expect((await pairs(roundId)).map((row) => row.match.tableNumber)).toContain(
     37,
@@ -695,9 +694,7 @@ test.each(["played", "forfeit", "no_show", "dq", "concession"] as const)(
         });
         break;
       case "concession":
-        await staff.mutation(registrations.dropRegistration, {
-          registrationId,
-        });
+        await organizerDrop(staff, registrationId);
         break;
       case "dq":
         await adjudicate(staff, { kind, registrationId, reason: "Test" });

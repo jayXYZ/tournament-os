@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import { describeCurrentMatch } from '@paper-pairings/core'
+import {
+  describeCurrentMatch,
+  opponentDecklistLink,
+} from '@paper-pairings/core'
 import { Hourglass, Swords } from 'lucide-react'
 
 import { ReportResultDialog } from './report-result-dialog'
@@ -7,7 +10,9 @@ import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type {
   CurrentMatchDescription,
   MyCurrentMatch,
+  OpponentDecklistLink,
 } from '@paper-pairings/core'
+import { OpponentDecklist } from '@/components/public-decklists'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,10 +36,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 // file owns only the web styling and the report dialog wiring.
 export function CurrentMatchCard({
   currentMatch,
+  live,
   tournamentId,
 }: {
   tournamentId: Id<'tournaments'>
   currentMatch: MyCurrentMatch | undefined
+  live: boolean
 }) {
   const description = describeCurrentMatch(currentMatch)
 
@@ -58,17 +65,20 @@ export function CurrentMatchCard({
       tournamentId={tournamentId}
       registrationId={currentMatch.myRegistrationId}
       description={description}
+      decklist={opponentDecklistLink(currentMatch, live)}
     />
   ) : null
 }
 
 function DescriptionCard({
   description,
+  decklist,
   tournamentId,
   registrationId,
 }: {
   tournamentId: Id<'tournaments'>
   registrationId: Id<'tournamentRegistrations'>
+  decklist?: OpponentDecklistLink
   description: Extract<CurrentMatchDescription, { kind: 'card' }>
 }) {
   const [reporting, setReporting] = useState(false)
@@ -89,6 +99,7 @@ function DescriptionCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
+        {decklist && <OpponentDecklist key={decklist.token} link={decklist} />}
         {description.body ? (
           <p className="text-sm text-muted-foreground">{description.body}</p>
         ) : null}

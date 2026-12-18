@@ -36,6 +36,7 @@ import {
 import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
+  organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
 import {
@@ -473,6 +474,7 @@ export const getPairingsBoard = query({
       v.object({
         registrationId: v.id("tournamentRegistrations"),
         label: v.union(v.string(), v.null()),
+        dropToken: v.union(v.string(), v.null()),
       }),
     ),
   }),
@@ -505,11 +507,15 @@ export const getPairingsBoard = query({
     // them beside its refusal with the resolution each one needs. Organizer-
     // only query: the label is the enrollment email for an unnamed entry.
     // Empty whenever the roster is not loaded (in play, finished).
-    const playersAwaitingDetails = (facts.playersAwaitingDetails ?? []).map(
-      (registration) => ({
+    const playersAwaitingDetails = await Promise.all(
+      (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
+        dropToken:
+          tournament.lifecycle === "registration"
+            ? await organizerDropToken(tournament, registration)
+            : null,
         registrationId: registration._id,
         label: registrationOrganizerLabel(registration) ?? null,
-      }),
+      })),
     );
     return {
       tournament: project(managedTournament, tournament),

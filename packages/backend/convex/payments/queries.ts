@@ -1,3 +1,7 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import {
@@ -8,6 +12,11 @@ import {
 import { query, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import { badgeForUser } from "../model/conventions";
+import {
+  exceptionSection,
+  paymentException,
+  paymentExceptionsPage,
+} from "../model/paymentExceptions";
 import type { AnyEntryRegistration, PaidEventRef } from "../model/payments";
 import {
   cancellationOutcome,
@@ -213,4 +222,14 @@ export const getMyBadgeRefundFlag = query({
       ),
     };
   },
+});
+
+export const listPaymentExceptions = query({
+  args: {
+    organizationId: v.id("organizations"),
+    section: exceptionSection,
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(paymentException),
+  handler: paymentExceptionsPage,
 });

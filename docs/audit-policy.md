@@ -11,8 +11,18 @@ The [delivery outbox](outbox.md) records separate facts in the same mutation.
 The journal's historical `round_started` marks pairing generation. In the
 outbox, `round_started` means the first clock start. Only a live publication
 can alert players. Provider attempts and diagnostics stay out of the journal.
-Staff and personal invitation changes are silent in the journal. The outbox
+Organization invitations and personal invitations are silent in the journal. The outbox
 stores invitation IDs and operations, never recipient addresses or links.
+
+Assigning or revoking [visiting staff](event-staff.md) records the organizer,
+target account and name, role, assignment ID and action in the tournament
+journal. Codes and links stay out. Automatic retirement belongs to the event
+closing or cleanup operation. A visiting judge's extension and a visiting
+scorekeeper's score record their account, name and actual role. The result
+revision also records the scorekeeper's account and role. Visitors cannot
+read the journal. Organization Staff can see visiting staff names and
+roles in the journal. Only Owners and Admins can open the assignment list
+and change access.
 
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.
@@ -80,6 +90,7 @@ decisions write nothing. These actions require no separate conduct record.
 | Module        | Mutations                                                                                                                           | Policy / owner                                                                                                                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | lifecycle     | createTournament, createTournamentWithPhases                                                                                        | Silent draft creation. A decklist settings change can precede publication.                                                                                                                                                                          |
+| lifecycle     | cloneTournament                                                                                                                     | The new journal records disabled decklist enforcement and explicit decklist deadlines. Other inherited settings, including check-in and reminders, are silent. A child attachment appears in the convention journal.                                |
 | lifecycle     | updateTournamentSetup, updateTournamentDetails, updateTournamentPhases, updateTournamentVisibility, updatePairingsAutoPublish       | Silent configuration except for `decklist_settings_changed`, which records collection toggles and both cutoffs including removals.                                                                                                                  |
 | lifecycle     | setStartingTable                                                                                                                    | Silent configuration for future draws.                                                                                                                                                                                                              |
 | lifecycle     | continueRegistrationStartDateSync                                                                                                   | Silent continuation of a configuration denormalization.                                                                                                                                                                                             |

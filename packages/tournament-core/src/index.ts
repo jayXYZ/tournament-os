@@ -118,9 +118,18 @@ export {
   type ScoreDraft,
   type GameScore,
 } from "./score-entry";
-export { beginDeckEntry, addCard, editCard, reviewBoard } from "./deck-entry";
+export {
+  beginDeckEntry,
+  deckRows,
+  addCard,
+  editCard,
+  reviewBoard,
+} from "./deck-entry";
 export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";
 export {
   usePublicDecklists,
+  useOpponentDecklist,
+  opponentDecklistLink,
+  type OpponentDecklistLink,
   type DecklistReaderProps,
 } from "./public-decklists";

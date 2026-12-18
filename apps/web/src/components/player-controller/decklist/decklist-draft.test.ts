@@ -216,3 +216,13 @@ test('draftsEqual detects board differences', () => {
     draftsEqual(base, draft(entries(['Lightning Bolt', 4], ['Sol Ring', 1]))),
   ).toBe(false)
 })
+
+test('changing a declaration is an edit and moving its row to the main clears it', () => {
+  const name = 'Keruga, the Macrosage'
+  const original = draft(entries(['Island', 60]), entries([name, 2]))
+  const declared = { ...original, companion: name }
+  expect(draftsEqual(original, declared)).toBe(false)
+  const moved = moveBetweenBoards(declared, 'sideboard', name)
+  expect(moved.companion).toBeUndefined()
+  expect(boardCount(moved.maindeck)).toBe(62)
+})

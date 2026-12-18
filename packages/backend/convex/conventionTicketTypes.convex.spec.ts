@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -537,9 +538,7 @@ test("approval and restore seat a comped participant free and audit the comp", a
   expect(await noOrders()).toBeNull();
 
   // A cancel-then-reinstate reseats the comped entry free the same way.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
+  await organizerDrop(organizer, registrationId);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     {

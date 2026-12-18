@@ -20,6 +20,7 @@ type Card = Face & {
   lang: string;
   games: string[];
   type_line?: string;
+  keywords?: string[];
   legalities: Record<ConstructedFormat, string>;
   card_faces?: Face[];
   all_parts?: { name: string; component: string }[];
@@ -56,8 +57,14 @@ const ignored = new Set([
 ]);
 const plain = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "");
 
-// Only retain card names, aliases, format flags and copy limits. The full
-// bulk export is larger than the action's memory budget.
+// Keep only the restriction for staff to read. Reminder text and the
+// creature's other abilities are irrelevant to the deck check.
+function companionRestriction(card: Card) {
+  const line = /^Companion — (.+)$/m.exec(card.oracle_text ?? "")?.[1];
+  return line?.split(" (")[0].trim();
+}
+
+// The full bulk export is larger than the action's memory budget.
 export async function buildCatalog(lines: AsyncIterable<string>) {
   const cards = new Map<
     string,
@@ -79,19 +86,33 @@ export async function buildCatalog(lines: AsyncIterable<string>) {
         return meld ? "N" : code;
       })
       .join("");
+    const keyword = card.keywords
+      ? card.keywords.includes("Companion")
+        ? "C"
+        : "-"
+      : "";
+    const restriction =
+      keyword === "C" ? companionRestriction(card) : undefined;
     const limit = copyLimit(card);
     let entry = cards.get(card.oracle_id);
     if (!entry) {
       entry = {
-        row: [card.name, flags, limit],
+        row: restriction
+          ? [card.name, flags + keyword, limit, null, restriction]
+          : [card.name, flags + keyword, limit],
         aliases: new Set(),
         paper: false,
       };
       cards.set(card.oracle_id, entry);
     }
-    if (entry.row[0] !== card.name || entry.row[1] !== flags)
+    if (
+      entry.row[0] !== card.name ||
+      entry.row[1].slice(0, constructedFormats.length) !== flags
+    )
       throw new Error("Inconsistent Oracle identity: " + card.name);
     // Conflicting printings need review regardless of their export order.
+    if (entry.row[1] !== flags + keyword) entry.row[1] = flags;
+    if (entry.row[4] !== restriction) entry.row.length = 3;
     if (entry.row[2] !== limit) entry.row[2] = -1;
     entry.paper ||= card.games.includes("paper");
     const front = card.card_faces?.[0];
@@ -117,7 +138,9 @@ export async function buildCatalog(lines: AsyncIterable<string>) {
     aliases.set(
       key,
       previous === undefined || previous?.[3] === row[0]
-        ? [name, row[1], row[2], row[0]]
+        ? row[4]
+          ? [name, row[1], row[2], row[0], row[4]]
+          : [name, row[1], row[2], row[0]]
         : null,
     );
   }
