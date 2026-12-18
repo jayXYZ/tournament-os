@@ -34,6 +34,7 @@ export function FavoriteButton({
   return (
     <Button
       data-sentry-block
+      data-sentry-element="Control"
       type="button"
       variant="ghost"
       size="icon"
@@ -91,6 +92,7 @@ export function FavoritesFilter({
   return (
     <Button
       data-sentry-block
+      data-sentry-element="Control"
       type="button"
       ref={buttonRef}
       variant={active ? 'default' : 'outline'}
@@ -128,12 +130,18 @@ export const RoundFavoritesProvider = RoundFavorites.Provider
 
 export function FavoriteMark({ seat }: { seat: Seat }) {
   return useContext(RoundFavorites).has(seat) ? (
-    <Star
+    // Performance traces only respect data-sentry-element on HTML elements.
+    <span
       data-sentry-block
+      data-sentry-element="Control"
       role="img"
       aria-label="My favorite"
-      className="mr-1 inline size-4 fill-current text-iris-a11"
-    />
+    >
+      <Star
+        aria-hidden
+        className="mr-1 inline size-4 fill-current text-iris-a11"
+      />
+    </span>
   ) : null
 }
 

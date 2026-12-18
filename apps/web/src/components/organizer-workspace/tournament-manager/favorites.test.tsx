@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import { htmlTreeAsString } from '@sentry/browser-utils'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -290,7 +291,13 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
   expect(body().textContent).toContain('Bye')
   expect(body().textContent).toContain('North 27')
   expect(body().textContent).toContain('South 27')
-  expect(body().querySelectorAll('[aria-label="My favorite"]')).toHaveLength(2)
+  const marks = body().querySelectorAll('[aria-label="My favorite"]')
+  expect(marks).toHaveLength(2)
+  for (const mark of marks) {
+    expect(htmlTreeAsString(mark, { maxStringLength: 1000 })).not.toMatch(
+      /favorite/i,
+    )
+  }
   await search('North 27')
   expect(body().rows).toHaveLength(1)
   await act(() => button('Change table').click())
@@ -374,6 +381,14 @@ test('monitoring omits favorite interactions and keeps accessible player labels'
   const star = host.querySelector(
     `button[aria-label="Favorite ${name} #seat"]`,
   )!
+  // Performance traces serialize the interaction separately from breadcrumbs.
+  for (const control of [star, button('My favorites')]) {
+    for (const target of [control, control.querySelector('svg')!]) {
+      const trace = htmlTreeAsString(target, { maxStringLength: 1000 })
+      expect(trace).not.toMatch(/favorite|private@example|#seat/i)
+      expect(trace).toContain('Control')
+    }
+  }
   const crumb = {
     category: 'ui.click',
     message: `button[aria-label="Favorite ${name} #seat"][title="Remove from my favorites"]`,
