@@ -46,8 +46,7 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
-import { heldOrClaimedEntry } from "../model/roster";
-import { requireTournament } from "../model/tournaments";
+import { admissionContext, heldOrClaimedEntry } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
@@ -103,8 +102,10 @@ export const beginEntryCheckout = internalMutation({
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
-    const user = await ensureCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
+    const { user, tournament, beforeClaim } = await admissionContext(
+      ctx,
+      args.tournamentId,
+    );
     const invitation =
       args.personalInvitation !== undefined
         ? await requirePersonal(ctx, tournament, args.personalInvitation)
@@ -155,7 +156,7 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
-    requireRevision(existing, args.expectedRevision);
+    requireRevision(beforeClaim, args.expectedRevision);
     if (
       tournament.automaticWaitlist &&
       !currentOffer(tournament, order, Date.now())

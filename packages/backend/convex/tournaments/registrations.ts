@@ -68,6 +68,7 @@ import {
 } from "../model/registrations";
 import {
   addGuest as addGuestEntry,
+  admissionContext,
   approveEntry,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
@@ -233,12 +234,9 @@ export const registerSelf = mutation({
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
     await enforceRateLimit(ctx, "registerSelf");
-    const user = await ensureCurrentUser(ctx);
-    const tournament = await requireTournament(ctx, args.tournamentId);
     return await registerEntry(ctx, {
+      ...(await admissionContext(ctx, args.tournamentId)),
       answers: args.answers,
-      tournament,
-      user,
       inviteCode: args.inviteCode,
       personalInvitation: args.personalInvitation,
       expectedRevision: args.expectedRevision,
@@ -599,6 +597,7 @@ export const waitlistRegistration = entryReviewMutation(waitlistEntry);
 
 export const reinstateRegistration = mutation({
   args: {
+    expectedRevision: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     registrationId: v.id("tournamentRegistrations"),
     // A stale drop action must never retake a cancelled seat or open an order.
@@ -622,6 +621,7 @@ export const reinstateRegistration = mutation({
       throw userError("Registration cannot be reinstated in its current state");
     }
     if (reinstateEffect === "restore") {
+      requireRevision(registration, args.expectedRevision);
       await restoreEntry(ctx, {
         answers: args.answers,
         tournament,

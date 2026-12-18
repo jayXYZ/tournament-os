@@ -58,6 +58,7 @@ import {
   type RegistrationNameStamp,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
+  holdsPaymentOffer,
   registrationCancelEffect,
   registrationDropEffect,
   organizerDropToken,
@@ -74,7 +75,14 @@ import {
   restampRegistrationRow,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
-import { claimEmail, userByTokenIdentifier, usersHoldingEmail } from "./users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  userByTokenIdentifier,
+  usersHoldingEmail,
+} from "./users";
+import { currentUserOrNull } from "./access";
+import { requireTournament } from "./tournaments";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -532,7 +540,7 @@ export async function approveEntry(
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
-      (await queueBusy(ctx, tournament)))
+      (!holdsPaymentOffer(registration) && (await queueBusy(ctx, tournament))))
   )
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
@@ -799,6 +807,25 @@ export async function canClaimGuestSeat(
   return (await registrationForUser(ctx, tournament._id, account._id)) === null;
 }
 
+// Compare a submission with the entry the account could actually see.
+// Both sign-in and targeted Claim can move a cancelled Guest row within
+// this transaction. Its revision was never available to the caller.
+export async function admissionContext(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const tournament = await requireTournament(ctx, tournamentId);
+  const viewer =
+    tournament.inviteOnly || tournament.automaticWaitlist
+      ? await currentUserOrNull(ctx)
+      : null;
+  const beforeClaim = viewer
+    ? await registrationForUser(ctx, tournamentId, viewer._id)
+    : null;
+  const user = await ensureCurrentUser(ctx);
+  return { tournament, user, beforeClaim };
+}
+
 // The entry a player's own admission into an event starts from, shared by
 // the self-registration (registerEntry) and the entry checkout
 // (payments/checkout.ts beginEntryCheckout): the row the account holds,
@@ -862,6 +889,7 @@ export async function registerEntry(
   {
     tournament,
     user,
+    beforeClaim,
     inviteCode,
     personalInvitation,
     expectedRevision,
@@ -870,6 +898,7 @@ export async function registerEntry(
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
+    beforeClaim: Doc<"tournamentRegistrations"> | null;
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
@@ -892,7 +921,7 @@ export async function registerEntry(
   }
   // A stale Claim button must never file a new entry or revive a cancellation.
   if (claimOnly) throw userError("This seat is no longer available to claim.");
-  requireRevision(existing, expectedRevision);
+  requireRevision(beforeClaim, expectedRevision);
   if (
     tournament.inviteOnly &&
     !invitation &&
