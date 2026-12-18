@@ -18,6 +18,11 @@ import {
   reviewDecklists,
   setDecklistException as recordException,
 } from "../model/decklists";
+import {
+  deckCheckPairing,
+  deckCheckView,
+  getDeckCheck,
+} from "../model/deckChecks";
 import { userError } from "../model/errors";
 import {
   registrationForUser,
@@ -205,4 +210,10 @@ export const listDecklistsForReview = query({
       args.now,
     );
   },
+});
+
+export const getTableDeckCheck = query({
+  args: deckCheckPairing.fields,
+  returns: v.union(deckCheckView, v.null()),
+  handler: getDeckCheck,
 });

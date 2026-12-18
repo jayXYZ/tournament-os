@@ -1,0 +1,128 @@
+import { v, type Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import { decklistExceptionValidator } from "../validators";
+import { canOpenWorkspace } from "./access";
+import {
+  decklistForRegistration,
+  projectedBoards,
+  submittedDecklist,
+} from "./decklists";
+import { UserError, userError } from "./errors";
+import {
+  matchPlayers,
+  requirePublishedCurrentRound,
+  tableRegistrations,
+} from "./tournaments";
+
+// listRoundPairings and the recheck both use matchPlayers' registration index order.
+export const deckCheckPairing = v.object({
+  matchId: v.id("tournamentMatches"),
+  roundId: v.id("tournamentRounds"),
+  tableNumber: v.number(),
+  registrationIds: v.array(v.id("tournamentRegistrations")),
+});
+
+export const expectedDeckCheck = deckCheckPairing.extend({
+  revisions: v.array(v.number()),
+});
+
+export const deckCheckView = v.object({
+  collecting: v.boolean(),
+  players: v.array(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      playerName: v.optional(v.string()),
+      revision: v.number(),
+      exception: v.optional(decklistExceptionValidator),
+      list: v.union(
+        v.null(),
+        submittedDecklist.pick("maindeck", "sideboard", "corrected"),
+      ),
+    }),
+  ),
+});
+
+// The timer already resolves the published round and the seats. Reuse those
+// reads and check both registrations in the same transaction as the grant.
+export async function checkDeckPairing(
+  ctx: QueryCtx,
+  match: Doc<"tournamentMatches">,
+  round: Doc<"tournamentRounds">,
+  players: Doc<"tournamentMatchPlayers">[],
+  expected: Infer<typeof deckCheckPairing> & { revisions?: number[] },
+) {
+  if (
+    match._id !== expected.matchId ||
+    round._id !== expected.roundId ||
+    match.tournamentRoundId !== round._id ||
+    match.tournamentPhaseId !== round.tournamentPhaseId ||
+    match.tableNumber !== expected.tableNumber ||
+    match.matchStatus === "completed" ||
+    match.matchStatus === "cancelled" ||
+    expected.registrationIds.length !== 2 ||
+    players.some((p, i) => p.playerId !== expected.registrationIds[i])
+  )
+    throw userError("The pairing changed. Reopen the deck check.");
+  const entries = await tableRegistrations(ctx, match, players);
+  const revisions = expected.revisions;
+  if (
+    revisions &&
+    (revisions.length !== 2 ||
+      entries.some((r, i) => (r.decklistRevision ?? 0) !== revisions[i]))
+  ) {
+    throw userError("A decklist changed. Review both lists again.");
+  }
+  return entries;
+}
+
+export async function getDeckCheck(
+  ctx: QueryCtx,
+  pairing: Infer<typeof deckCheckPairing>,
+) {
+  const match = await ctx.db.get(pairing.matchId);
+  if (!match) return null;
+  const tournament = await ctx.db.get(match.tournamentId);
+  if (
+    !tournament ||
+    tournament.pendingCleanup ||
+    !(await canOpenWorkspace(ctx, tournament.organizationId))
+  )
+    return null;
+
+  // A reactive read can outlive the round or its pairing.
+  try {
+    const round = await requirePublishedCurrentRound(ctx, tournament);
+    const entries = await checkDeckPairing(
+      ctx,
+      match,
+      round,
+      await matchPlayers(ctx, match._id),
+      pairing,
+    );
+    const players = await Promise.all(
+      entries.map(async (entry) => {
+        const list = await decklistForRegistration(ctx, entry._id);
+        if (
+          list?._id !== entry.decklistId ||
+          (list && list.tournamentId !== tournament._id)
+        ) {
+          throw userError(
+            "The submitted list no longer matches this registration.",
+          );
+        }
+        return {
+          registrationId: entry._id,
+          playerName: entry.playerName,
+          revision: entry.decklistRevision ?? 0,
+          exception: entry.decklistException,
+          list: list && { ...projectedBoards(list), corrected: list.corrected },
+        };
+      }),
+    );
+    return { collecting: tournament.decklistRequired, players };
+  } catch (error) {
+    if (error instanceof UserError) return null;
+    throw error;
+  }
+}

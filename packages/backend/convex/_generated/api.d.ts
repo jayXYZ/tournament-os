@@ -33,6 +33,7 @@ import type * as model_conductOutcomes from "../model/conductOutcomes.js";
 import type * as model_conductRetention from "../model/conductRetention.js";
 import type * as model_conventions from "../model/conventions.js";
 import type * as model_cutoffs from "../model/cutoffs.js";
+import type * as model_deckChecks from "../model/deckChecks.js";
 import type * as model_decklists from "../model/decklists.js";
 import type * as model_deletion from "../model/deletion.js";
 import type * as model_delivery from "../model/delivery.js";
@@ -143,6 +144,7 @@ declare const fullApi: ApiFromModules<{
   "model/conductRetention": typeof model_conductRetention;
   "model/conventions": typeof model_conventions;
   "model/cutoffs": typeof model_cutoffs;
+  "model/deckChecks": typeof model_deckChecks;
   "model/decklists": typeof model_decklists;
   "model/deletion": typeof model_deletion;
   "model/delivery": typeof model_delivery;

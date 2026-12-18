@@ -49,7 +49,7 @@ export const originalDecklist = storedDoc("tournamentDecklistOriginals")
   .pick(...decklistFields)
   .extend(boards);
 
-function projectedBoards(
+export function projectedBoards(
   list: Pick<Doc<"tournamentDecklists">, "maindeck" | "sideboard">,
 ) {
   return {
