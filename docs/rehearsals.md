@@ -285,7 +285,7 @@ setup as above. Keep the eight-client waves and the four-second pauses
 for the large field.
 
 ```sh
-for probe in --dq --late --automatic; do
+for probe in --dq --late --automatic --automatic-third; do
   pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics
   pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --paced --delay-cleanup
 done
@@ -304,14 +304,21 @@ done
   token. Concessions and any bye complete round one. Rewind held round
   two and then round one without recompleting. Registration must reopen
   with the drops intact and empty histories.
+- `--automatic-third` plays two rounds before the concessions. Rewind
+  round four and then round three. Check the first round's promoted
+  standings, including the drops and an account rename while the old
+  snapshot is waiting for removal. Both checked histories should end
+  with round two.
 - The oracle uses the disposable registration tiebreaks, opponents,
-  byes and known 2–0 results through at most two rounds. It checks every
+  byes and known 2–0 results through at most three rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
-- Swiss rewinds above 1,024 confirmed players remove the round and
+- Swiss rewinds above 512 confirmed players remove the round and
   matches immediately. Each scheduled mutation deletes up to 512 old
-  seats and up to 512 automatic revisions. `--delay-cleanup` changes
+  seats, 512 automatic revisions and 512 retired standings rows. The
+  latter apply to removed rounds with a retained snapshot (above
+  1,024 players). `--delay-cleanup` changes
   only the disposable schedule from zero to 30 seconds. It checks that
-  the old seats and revisions still exist after regeneration or the
+  retired rows still exist after regeneration or the
   second rewind, verifies their removal and rechecks replacement seats.
   Omit the flag to exercise normal scheduling.
 

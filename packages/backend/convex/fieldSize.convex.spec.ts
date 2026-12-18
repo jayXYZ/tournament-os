@@ -3,6 +3,7 @@ import { api } from "./_generated/api";
 import { finalStandingForRegistration } from "./model/playerResults";
 import {
   rawSeed,
+  reviewAndDrop,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -370,3 +371,74 @@ test("retired seats cannot crowd a live match out of the history limit", async (
     { roundNumber: 1, isBye: false },
   ]);
 });
+
+test("consecutive rewinds promote a live standing ahead of two invalid snapshots", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Successive rewinds",
+    playerCount: 1025,
+    autoPublishPairings: false,
+    phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 4 }],
+  });
+  const event = { tournamentId };
+  const first = await owner.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, tournamentId);
+  const second = await owner.mutation(rounds.generateNextRound, event);
+  await playOutCurrentRound(t, tournamentId);
+  const third = await owner.mutation(rounds.generateNextRound, event);
+  const draw = await owner.query(rounds.listRoundPairings, { roundId: third });
+  for (const {
+    players: [, loser],
+  } of draw) {
+    if (!loser) continue;
+    const entrant = t.withIdentity(
+      playerIdentity(registrationIds.indexOf(loser.playerId) + 1),
+    );
+    await reviewAndDrop(entrant, tournamentId);
+  }
+  await owner.mutation(rounds.completeRound, { roundId: third });
+  await owner.mutation(rounds.generateNextRound, event);
+  const id = draw[0].players[0].playerId;
+  const row = (roundId: typeof first) =>
+    t.run((ctx) =>
+      ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_playerId", (q) =>
+          q.eq("tournamentRoundId", roundId).eq("playerId", id),
+        )
+        .unique(),
+    );
+  const stale = await row(third);
+  expect(stale).not.toBeNull();
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(third);
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(second);
+    const renamed = t.withIdentity({
+      ...playerIdentity(registrationIds.indexOf(id) + 1),
+      name: "Live",
+    });
+    await renamed.mutation(api.users.upsertMe, {});
+    await organizerDrop(owner, id);
+    expect(await row(third)).toEqual(stale);
+    expect((await row(second))?.playerName).not.toBe("Live");
+    expect(await row(first)).toMatchObject({
+      playerName: "Live",
+      participationStatus: "dropped",
+    });
+    const posted = await renamed.query(player.getLatestStandings, event);
+    expect(posted?.roundNumber).toBe(1);
+    expect(posted?.rows.find((r) => r.isMe)).toMatchObject({
+      name: "Live",
+      registrationStatus: "dropped",
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await row(third)).toBeNull();
+    expect(await renamed.query(player.getLatestStandings, event)).toEqual(
+      posted,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
