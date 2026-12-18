@@ -248,6 +248,9 @@ a cut. The checks use synthetic standings without staff review. Verify
 spoken commands, score descriptions and the timing of focus changes
 during the [manual checks](#exceptions-and-manual-checks).
 
+The repository tests also caught a change in the rank span's text at
+`473736a5`. The hidden prefix now sits beside the numeric span. The
+public standings test checks both prefixes in the full row text.
 For the wider focused test run, add `unmount-dialog-root.test.tsx`,
-`tournament-public-page.test.tsx` and `payment-route.test.tsx` to the
-web test command above.
+`tournament-public-page.test.tsx`, `payment-route.test.tsx` and
+`standings-view.test.tsx` to the web test command above.

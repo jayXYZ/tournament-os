@@ -172,8 +172,8 @@ const StandingsRow = memo(function StandingsRow({
         )}
       >
         <span className="flex items-center gap-3">
+          <span className="sr-only">Rank </span>
           <span className="w-9 shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
-            <span className="sr-only">Rank </span>
             {row.rank}
           </span>
           <span className="min-w-0 flex-1 text-sm font-medium">
