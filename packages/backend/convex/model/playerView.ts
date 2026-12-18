@@ -478,7 +478,12 @@ export async function opponentDecklist(
   const match = await ctx.db.get(matchId);
   if (!match) return null;
   const tournament = await ctx.db.get(match.tournamentId);
-  if (!tournament || tournament.pendingCleanup) return null;
+  if (
+    !tournament ||
+    tournament.pendingCleanup ||
+    tournament.format === "registration only"
+  )
+    return null;
   const registration = await registrationForUser(ctx, tournament._id, user._id);
   if (registration?.entryStatus !== "confirmed") return null;
 

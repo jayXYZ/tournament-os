@@ -29,7 +29,11 @@ export function DeleteTournamentButton({
       icon={<Trash2 />}
       destructive
       title={`Delete ${tournament.name}?`}
-      description="This permanently deletes the event along with every registration, pairing, and standing. This cannot be undone."
+      description={
+        tournament.format === 'registration only'
+          ? 'This permanently deletes the draft. This cannot be undone.'
+          : 'This permanently deletes the event along with every registration, pairing, and standing. This cannot be undone.'
+      }
       confirmationText={tournament.name}
       cancelLabel="Keep event"
       actionLabel="Delete forever"

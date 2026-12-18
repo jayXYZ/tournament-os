@@ -1,6 +1,7 @@
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { RetryBoundary } from "@/components/player/controls";
+import { useAuth } from "@clerk/expo";
 import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
 import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -21,9 +22,9 @@ import { useAppAuth } from "@/lib/use-app-auth";
 // server tells them apart; this screen never says which kind a bad code was.
 export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
-  const { live, scope } = usePlayerConnection();
-  return live ? (
-    <RetryBoundary key={scope}>
+  const { scope } = usePlayerConnection();
+  return scope ? (
+    <RetryBoundary key={JSON.stringify([scope, code])}>
       <ResolveJoin code={code} />
     </RetryBoundary>
   ) : (
@@ -35,9 +36,12 @@ function ResolveJoin({ code }: { code: string }) {
   // The app's identity signal (lib/use-app-auth.ts): a session with pending
   // tasks reads as signed out here too, so the join panel offers the
   // sign-in that completes them.
+  const { userId } = useAuth();
   const appAuth = useAppAuth();
+  const { live } = usePlayerConnection();
   const resolution = useJoinCode(code ?? "", appAuth);
 
+  if (!live && resolution.state !== "resolved") return <ConnectionStatus />;
   if (resolution.state === "loading") {
     return <Loading />;
   }
@@ -56,7 +60,7 @@ function ResolveJoin({ code }: { code: string }) {
   return (
     <JoinEvent
       // A new code in the same screen instance starts over.
-      key={`${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
+      key={`${userId}:${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
       publicCode={resolution.publicCode}
       inviteCode={resolution.inviteCode}
       appAuth={appAuth}
@@ -73,6 +77,7 @@ function JoinEvent({
   inviteCode?: string;
   appAuth: AppAuthSnapshot;
 }) {
+  const { live } = usePlayerConnection();
   const router = useRouter();
   const access = usePlayerTournamentAccess(publicCode, appAuth, inviteCode);
 
@@ -80,7 +85,9 @@ function JoinEvent({
   // route (see tournaments/[code].tsx).
   const navigation = useNavigation();
   const eventName =
-    access.state === "notFound" ? undefined : access.event?.tournament.name;
+    !live || access.state === "notFound"
+      ? undefined
+      : access.event?.tournament.name;
   useEffect(() => {
     navigation.setOptions({ title: eventName ?? "Join event" });
     return () => navigation.setOptions({ title: "Join event" });
@@ -119,6 +126,8 @@ function JoinEvent({
       />
     );
 
+  if (!live && access.state !== "notRegistered" && access.state !== "ready")
+    return <ConnectionStatus />;
   switch (access.state) {
     case "notFound":
       return <CodeNotFound />;

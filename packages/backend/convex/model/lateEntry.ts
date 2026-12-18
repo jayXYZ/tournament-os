@@ -1,3 +1,5 @@
+import { registrationAnswers } from "../registrationValues";
+import { validateAnswers } from "./registrationFields";
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
@@ -21,6 +23,7 @@ import { refreshSwissStandings } from "./standings";
 import type { TournamentAccess } from "./tournaments";
 
 export const latePlayer = v.object({
+  answers: v.optional(registrationAnswers),
   displayName: v.string(),
   email: v.optional(v.string()),
 });
@@ -98,6 +101,7 @@ export async function reviewLateEntry(
 ) {
   const window = batchWindow ?? (await requireLateWindow(ctx, tournament));
   if (!batchWindow) requireCapacityAvailable(tournament);
+  const answers = validateAnswers(tournament, player.answers);
   const name = requireEnrollmentName(player.displayName);
   if (!publicPlayerName(name))
     throw userError("Use a player name instead of an email address.");
@@ -133,7 +137,7 @@ export async function reviewLateEntry(
       !existing?.decklistException,
     ...lateTerms(window),
   };
-  return { preview, window, name, email, participant, existing };
+  return { preview, window, name, email, participant, existing, answers };
 }
 
 export async function admitLatePlayer(
@@ -195,6 +199,7 @@ export async function seatLatePlayer(
   { tournament, user }: Pick<TournamentAccess, "tournament" | "user">,
   {
     preview,
+    answers,
     name,
     email,
     participant,
@@ -215,6 +220,7 @@ export async function seatLatePlayer(
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor: user,
+    answers,
     participant: entrant,
     existing,
     nameStamp: registrationNameStamp({ name }),

@@ -18,6 +18,7 @@ export {
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
   useStaffDecklist,

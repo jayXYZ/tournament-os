@@ -199,3 +199,24 @@ test("a late token after sign-out cannot start a preference mutation", async () 
   expect(request).not.toHaveBeenCalled();
   expect(observe).not.toHaveBeenCalled();
 });
+
+test("registration privacy cannot queue offline or send a previous viewer’s decision after reconnect", async () => {
+  const decide = () =>
+    write(api.tournaments.registrationFields.decide, {
+      registrationId,
+      answerId: "answers" as Id<"registrationAnswers">,
+      revision: 2,
+      decision: "share",
+    });
+  connection.isWebSocketConnected = false;
+  await expect(decide()).rejects.toThrow(/Reconnect/);
+  expect(request).not.toHaveBeenCalled();
+  connection.connectionCount++;
+  connection.isWebSocketConnected = true;
+  respond("different-viewer");
+  await expect(decide()).rejects.toThrow(/session changed/);
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/query",
+  ]);
+  expect(observe).not.toHaveBeenCalled();
+});

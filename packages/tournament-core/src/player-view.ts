@@ -135,7 +135,7 @@ export function describeCurrentMatch(
       icon: "hourglass",
       title: `Round ${currentMatch.round.roundNumber} complete`,
       body: currentMatch.round.isFinalRound
-        ? "That was the final round. Check the standings tab for the final results."
+        ? "That was the final round. Check Standings for released results."
         : "Hang tight — the organizer is preparing the next round's pairings.",
     };
   }

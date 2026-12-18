@@ -17,6 +17,20 @@ have reached the server even when the phone lost its response.
 | Join and payment           | Wait for current access, registration and order data. No offline registration, withdrawal, Claim or payment handoff. Checkout remains on the web.                                                                                                                                             |
 | Settings                   | Hide account details, device records and notification controls. Keep mounted notification drafts for the same account or event registration. Device permissions remain in system settings.                                                                                                    |
 
+The previous-deck picker closes on disconnect. A copy already made into
+the open editor follows the local draft rules above. A registration-only
+event stays on the roster screen. Hide seat status, ticket numbers, payment
+offers and saved answers until access is live again. Reopen registration
+details or start cancellation again to review the current record.
+
+Unsubmitted registration answers can survive a gap in the mounted form
+for the same session, event, invite, field configuration and admission
+revision. The fields are hidden during the gap. Discard them on loss of
+access, a new admission or a switch to Claim. A Claim sends only the seat
+request with the applicable invite and revision. It never submits form
+answers or falls back to ordinary registration. Personal invitations still
+require the web flow.
+
 Only the existing active subscriptions and mounted editors supply private
 data. There is no private disk snapshot or new queue. Leaving an editor,
 losing registration or changing accounts or sessions can discard work.
@@ -45,8 +59,9 @@ opponent access, dropping or the clock. A new assignment during normal
 connected play can still announce once.
 
 Report, drop and deck submission use the existing authenticated HTTP
-preflight and server transaction. Registration, sign-in Claim and notification
-preference writes also use bounded HTTP on native. They verify the caller
+preflight and server transaction. Registration, withdrawal, Claim,
+sharing or withdrawing consent, deleting answers and notification preference
+changes also use bounded HTTP on native. They verify the caller
 and wait for a new socket read after acceptance. A lost response, a timeout
 or a change of connection during preflight never schedules a replay.
 The existing push installation binding, refresh and detachment lifecycle
