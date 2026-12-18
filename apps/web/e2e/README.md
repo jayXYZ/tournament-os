@@ -36,6 +36,37 @@ the `e2e-organizer@example.com` user, mints a sign-in ticket, activates the
 session through `window.Clerk`, and saves the browser storage state to
 `e2e/.auth/organizer.json` (gitignored) for the test projects.
 
+## Card catalog and browser restart
+
+Run this suite separately from the root with a current dev catalog. Check
+`pnpm cards:status` first. An absent or delayed feed exercises the
+[review fallback](../../../docs/decklist-legality.md#refresh-and-fallback)
+instead of the enforcement expected here. The suite starts its own Vite
+server on port 3128 with tracing off and never refreshes the catalog.
+
+```sh
+pnpm --filter @paper-pairings/web exec playwright test --config playwright.catalog.config.ts
+```
+
+- Append `restart` to run only the signed-out check. It opens the free
+  checker in a temporary Chromium profile, counts Convex query subscriptions
+  and verifies the decoded IndexedDB record against the requested SHA-256.
+  After closing Chromium, it launches a new process with that profile.
+  The same legal and illegal previews must work with fresh metadata and no
+  second preview query. The test removes the profile on exit.
+- Append `standard` for the authenticated check. It needs dev CLI access,
+  uses separate organizer and enrolled-player test sessions, and leaves
+  one new free, unlisted test event open for inspection. It checks an
+  unresolved name, a refused submission, a legal save and a reasoned staff
+  correction. A read-only audit query verifies both saved revisions and
+  the catalog version. Expect a `DECKLIST_REFUSED` error for Black Lotus.
+  The test blocks single-name autocomplete during the correction.
+
+The organizer and player accounts share limits with other browser runs.
+Avoid concurrent use and let the [buckets](../../../docs/rate-limiting.md)
+refill before retrying a rate-limited account. Keep tracing off for ticket
+sign-in. Neither case uses the default suite's stored sessions.
+
 ## Two staff advancing play
 
 Run `pnpm test:e2e organizer-two-staff` from the root. If Vite is already
