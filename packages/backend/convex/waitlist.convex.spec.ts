@@ -968,3 +968,35 @@ test("removing a draft clears the unsent address and list membership", async () 
   });
   expect((await owner.query(invites.list, list)).page).toEqual([]);
 });
+
+test("a cancelled entrant cannot use a stale optional link before the expiry job runs", async () => {
+  const { t, event, player, register, cancel, send, entry } = await fixture();
+  await register(1);
+  await cancel(1);
+  const link = await send(1);
+  const target = { reference: link.reference };
+  vi.setSystemTime(link.expiresAt);
+  expect(await player(1).query(invites.resolve, target)).toMatchObject({
+    kind: "check",
+  });
+  expect(
+    await player(1).mutation(lifecycle.openPersonalInvitation, target),
+  ).toBeNull();
+  await expect(register(1, link.reference)).rejects.toThrow("unavailable");
+  expect((await entry(1))?.entryStatus).toBe("cancelled");
+  expect(
+    (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+  ).toBeUndefined();
+  await t.mutation(internal.personalInvitations.expire, {
+    id: link._id,
+    version: link.version,
+  });
+  expect(await player(1).query(invites.resolve, target)).toMatchObject({
+    kind: "entry",
+  });
+  await player(1).mutation(registrations.registerSelf, {
+    ...event,
+    expectedRevision: (await entry(1))!.admissionRevision,
+  });
+  expect((await entry(1))?.entryStatus).toBe("confirmed");
+});
