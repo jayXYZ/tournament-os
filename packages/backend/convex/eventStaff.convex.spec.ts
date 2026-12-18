@@ -564,3 +564,88 @@ test("visitors see released numbers only, with no fixed requests or power to adv
     released,
   );
 });
+
+test.each(["complete", "reset", "delete"] as const)(
+  "%s retires assignments and invalidates direct links",
+  async (action) => {
+    const { t, owner, organizationId } = await setup();
+    const { testing } = api.tournaments;
+    const tournamentId = await owner.mutation(testing.createTestTournament, {
+      organizationId,
+      dummyPlayerCount: 4,
+      roundsToGenerate: 1,
+      autoStart: true,
+    });
+    const visitor = t.withIdentity(playerIdentity(10));
+    await visitor.mutation(api.users.upsertMe, {});
+    const assignmentId = await owner.mutation(staff.assign, {
+      tournamentId,
+      code: await visitor.mutation(staff.issueCode, {}),
+      role: "coverage",
+    });
+    const {
+      page: [grant],
+    } = await visitor.query(staff.mine, { paginationOpts });
+    const read = () => visitor.query(staff.board, { link: grant.link });
+    expect(await read()).toMatchObject({ role: "coverage" });
+    if (action === "complete") {
+      await owner.mutation(testing.advanceTestRound, { tournamentId });
+    } else if (action === "reset") {
+      await owner.mutation(testing.resetTestTournament, { tournamentId });
+    } else {
+      await owner.mutation(lifecycle.deleteTournament, { tournamentId });
+    }
+    expect(await read()).toBeNull();
+    expect((await visitor.query(staff.mine, { paginationOpts })).page).toEqual(
+      [],
+    );
+    expect(await t.run((ctx) => ctx.db.get(assignmentId))).toBeNull();
+  },
+);
+
+test("a pending cleanup blocks even a surviving link and an open form", async () => {
+  const { t, event, visit, start } = await setup();
+  const judge = await visit("judge", 10);
+  await start();
+  const form = await judge.edit();
+  await rawSeed(
+    t,
+    "The first cleanup batch normally deletes the grant atomically",
+    (ctx) => ctx.db.patch(event.tournamentId, { pendingCleanup: "delete" }),
+  );
+  expect(await judge.read()).toBeNull();
+  await expect(
+    judge.client.mutation(staff.grantTime, { ...form, ...time }),
+  ).rejects.toThrow("Unauthorized");
+});
+
+test("a fresh score retires an empty flag without showing the private note", async () => {
+  const { t, owner, visit, start } = await setup();
+  const keeper = await visit("scorekeeper", 10);
+  const roundId = await start();
+  const before = await keeper.edit();
+  const status = {
+    roundId,
+    matchId: before.matchId,
+    expectedRevision: 0,
+    empty: true,
+    note: "Private observation",
+  };
+  await expect(
+    keeper.client.mutation(rounds.setTableEmpty, status),
+  ).rejects.toThrow("Unauthorized");
+  await owner.mutation(rounds.setTableEmpty, status);
+  expect(JSON.stringify(await keeper.read())).not.toMatch(
+    /tableEmpty|Private observation/,
+  );
+  await expect(
+    keeper.client.mutation(staff.recordScore, { ...before, ...score }),
+  ).rejects.toThrow("changed");
+  await keeper.client.mutation(staff.recordScore, {
+    ...(await keeper.edit()),
+    ...score,
+  });
+  const match = await t.run((ctx) => ctx.db.get(before.matchId));
+  expect(match?.matchStatus).toBe("completed");
+  expect(match?.tableEmpty).toBeUndefined();
+});

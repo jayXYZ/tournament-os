@@ -43,8 +43,12 @@ no entry form for that pairing. All visitors see the released table number
 only. Fixed table requests and changes for future rounds stay private.
 
 Only organization members can correct scores, change or remove extensions,
-restore time after removal, adjudicate, change table status, run rounds or
-manage entries. Visitors gain no access to held pairings, other rounds,
+restore time after removal, adjudicate, mark or reopen an empty table, run
+rounds or manage entries. A scorekeeper can still report a result at an
+empty table. Any result clears the flag automatically. Visitors cannot see
+the flag or the accompanying note.
+
+Visitors gain no access to held pairings, other rounds,
 standings, registration details, private notes, decklists, conduct history,
 attendance, contact or payment data, staff lists, invitations, the journal,
 organization venues, the parent convention or sibling events. Ordinary
