@@ -31,7 +31,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
-import { useEntryCheckout } from "@/lib/use-entry-checkout";
+import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -144,10 +144,17 @@ function ConnectedJoin(props: DraftProps) {
 // Keep the request alive as a new filing becomes a pending order.
 function SandboxJoin(props: ActionProps) {
   const { tournament } = props.event;
+  const offerExpiresAt =
+    props.action.kind === "completePayment"
+      ? props.order?.offerExpiresAt
+      : undefined;
+  const offerExpired = useOfferExpired(offerExpiresAt);
   const checkout = useEntryCheckout(
     tournament.publicCode,
-    props.action.kind === "pay" || props.action.kind === "completePayment"
+    props.action.kind === "pay" ||
+      (props.action.kind === "completePayment" && !offerExpired)
       ? {
+          offerExpiresAt,
           orderId:
             props.action.kind === "completePayment"
               ? props.order?.orderId
@@ -157,7 +164,14 @@ function SandboxJoin(props: ActionProps) {
       : null,
   );
   const refundFlag = useMyRefundFlag(tournament._id);
-  return <LiveJoin {...props} checkout={checkout} refundFlag={refundFlag} />;
+  return (
+    <LiveJoin
+      {...props}
+      checkout={checkout}
+      offerExpired={offerExpired}
+      refundFlag={refundFlag}
+    />
+  );
 }
 
 function LiveJoin({
@@ -170,10 +184,12 @@ function LiveJoin({
   answers,
   setAnswers,
   checkout,
+  offerExpired,
   refundFlag,
   order,
   action,
 }: ActionProps & {
+  offerExpired?: boolean;
   checkout?: ReturnType<typeof useEntryCheckout>;
   refundFlag?: ReturnType<typeof useMyRefundFlag>;
 }) {
@@ -403,7 +419,9 @@ function LiveJoin({
             email is sent.
           </Text>
         ) : null}
-        {action.kind === "completePayment" && order?.offerExpiresAt ? (
+        {!offerExpired &&
+        action.kind === "completePayment" &&
+        order?.offerExpiresAt ? (
           <Text style={styles.muted}>
             Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your seat
             is confirmed only after payment.
@@ -437,6 +455,7 @@ function LiveJoin({
         <ActionSection
           action={action}
           busy={busy || !!checkout?.busy}
+          offerExpired={offerExpired}
           appCheckout={
             checkout && (
               <>
@@ -523,6 +542,7 @@ function CancelRegistration({
 function ActionSection({
   action,
   appCheckout,
+  offerExpired,
   busy,
   spotsLeft,
   isPaid,
@@ -536,6 +556,7 @@ function ActionSection({
   onOpenWeb,
 }: {
   action: JoinAction;
+  offerExpired?: boolean;
   appCheckout: React.ReactNode;
   busy: boolean;
   spotsLeft: number;
@@ -683,6 +704,13 @@ function ActionSection({
         </View>
       );
     case "completePayment":
+      if (offerExpired)
+        return (
+          <View style={styles.section}>
+            <Text style={styles.muted}>This payment offer has expired.</Text>
+            {withdrawButton}
+          </View>
+        );
       return (
         <View style={styles.section}>
           <Badge tone="outline">

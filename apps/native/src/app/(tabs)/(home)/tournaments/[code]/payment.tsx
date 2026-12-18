@@ -19,10 +19,9 @@ import {
   nativeCheckoutEnabled,
   useCheckoutBrowser,
 } from "@/lib/checkout-browser";
-import { useClientClock } from "@/lib/client-clock";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
-import { useEntryCheckout } from "@/lib/use-entry-checkout";
+import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 
 const blocked = {
   full: "This tournament is full. Check the event for available places.",
@@ -127,16 +126,18 @@ function Order({ code, subject }: { code: string; subject: string }) {
   );
   const order = event?.order;
   const state = paymentReturnState(order, event?.confirmed);
-  const now = useClientClock({ enabled: !!order?.offerExpiresAt });
-  const block =
-    order?.offerExpiresAt && order.offerExpiresAt <= now
-      ? "expired"
-      : event?.retryBlocked;
+  const block = useOfferExpired(order?.offerExpiresAt)
+    ? "expired"
+    : event?.retryBlocked;
   const pending = state === "awaiting" || state === "required";
   const checkout = useEntryCheckout(
     code,
     pending && order && !block
-      ? { orderId: order.orderId, admissionRevision: event?.admissionRevision }
+      ? {
+          orderId: order.orderId,
+          offerExpiresAt: order.offerExpiresAt,
+          admissionRevision: event?.admissionRevision,
+        }
       : null,
     true,
   );

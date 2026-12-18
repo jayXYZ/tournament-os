@@ -14,6 +14,7 @@ const mock = vi.hoisted(() => ({
   gate: "ready",
   connected: true,
   focused: true,
+  preflight: vi.fn(),
   start: vi.fn(),
   order: vi.fn(),
   push: vi.fn(),
@@ -81,7 +82,8 @@ vi.mock("convex/react", async (original) => ({
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useLiveEntryCheckout:
-    (subject: string) => (args: object, active: () => boolean) => {
+    (subject: string) => async (args: object, active: () => boolean) => {
+      await mock.preflight();
       if (!active()) throw new Error("Checkout closed");
       return mock.start({ ...args, returnTo: "app", expectedSubject: subject });
     },
@@ -198,6 +200,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   expect(mock.states.size).toBe(0);
@@ -763,3 +766,84 @@ test("expired offers have no retry button even before the expiry sweep runs", ()
   expect(text()).toContain("offer has expired");
   expect(text()).not.toContain("Retry payment");
 });
+
+function showPendingEntry(offerExpiresAt?: number) {
+  mock.order.mockReturnValue({
+    purpose: "registration",
+    orderId: "order",
+    status: "awaiting_payment",
+    offerExpiresAt,
+    amountBreakdown: {
+      totalCents: 2194,
+      entryFeeCents: 2000,
+      platformFeeCents: 100,
+      processingFeeCents: 94,
+    },
+  });
+  render(
+    <JoinEventView
+      event={event}
+      signedIn
+      registration={
+        { _id: "entry", entryStatus: "pending" } as NonNullable<
+          Parameters<typeof JoinEventView>[0]["registration"]
+        >
+      }
+      inviteCode="PRIVATE123"
+    />,
+  );
+}
+
+test("a web order seen during account verification stops the first app filing before send", async () => {
+  const verification = Promise.withResolvers<void>();
+  mock.preflight.mockReturnValueOnce(verification.promise);
+  render(join);
+  await act(async () => click("with Stripe"));
+  expect(mock.preflight).toHaveBeenCalledOnce();
+  showPendingEntry();
+  await act(async () => verification.resolve());
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(text()).toContain("Checkout wasn’t opened");
+});
+
+test.each(["join", "retry"])(
+  "%s stops offering payment at a mid-minute deadline even during a request",
+  async (surface) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T12:00:14Z"));
+    const offerExpiresAt = Date.now() + 1000;
+    const response = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(response.promise);
+    if (surface === "join") showPendingEntry(offerExpiresAt);
+    else {
+      mock.query.mockReturnValue({
+        tournamentId: "event",
+        name: "Cup",
+        confirmed: false,
+        order: {
+          status: "requires_payment",
+          orderId: "order",
+          totalCents: 2194,
+          offerExpiresAt,
+        },
+      });
+      render();
+    }
+    expect(text()).toContain("Pay by");
+    await act(async () =>
+      click(surface === "join" ? "with Stripe" : "Retry payment"),
+    );
+    expect(mock.start).toHaveBeenCalledOnce();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(text()).toContain("offer has expired");
+    expect(text()).not.toMatch(
+      /Pay by|with Stripe|Pay on the web|Retry payment/,
+    );
+    if (surface === "join") expect(text()).toContain("Withdraw registration");
+    await act(async () => response.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);

@@ -446,7 +446,9 @@ The app offers **Pay with Stripe** alongside web payment for direct entry,
 approved applications and active payment offers. A claimed seat needs no
 Checkout. File required answers with the first entry or application only.
 An automatic waitlist requires a payment offer first. The server checks
-the current admission and offer deadline again on every attempt.
+the current admission and offer deadline again on every attempt. The
+sandbox app removes payment actions at the offer deadline, even before
+the server closes the offer.
 Convention schedule conflicts remain advisory.
 
 Each tap requires a live connection and a matching signed-in player.
@@ -480,7 +482,9 @@ cancellation policy without claiming the previous refund arrived.
 App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
-The app hides retry when the event fills or closes, badge requirements
+A first app filing requires that there is still no open order. If another
+checkout starts during account verification, review that order before
+retrying. The app hides retry when the event fills or closes, badge requirements
 change, or an offer expires. A withdrawal, changed admission or replacement
 order observed during the request invalidates the handoff. The order ID
 stays in the authenticated response and never enters a redirect. A confirmed

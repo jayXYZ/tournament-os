@@ -1868,6 +1868,23 @@ test("native private entry returns only to the public code and observes the curr
   expect(gatewayState.sessions).toHaveLength(1);
 });
 
+test("a stale first app filing cannot supersede a concurrent web session", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerIdentity(1));
+  const start = api.payments.checkout.createEntryCheckout;
+  await player.action(start, { tournamentId });
+  const before = await latestOrderFor(t, tournamentId, 1);
+  await expect(
+    player.action(start, { tournamentId, returnTo: "app" }),
+  ).rejects.toThrow("order changed");
+  expect(await latestOrderFor(t, tournamentId, 1)).toEqual(before);
+  expect(gatewayState.sessions).toHaveLength(1);
+  expect(gatewayState.expired).toEqual([]);
+});
+
 test("explicit app retry supersedes one unpaid session and cannot reopen a withdrawal", async () => {
   vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
   const t = createConvexTest();

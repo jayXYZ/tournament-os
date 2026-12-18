@@ -100,7 +100,7 @@ type EntryCheckoutBegin =
 
 export const beginEntryCheckout = internalMutation({
   args: {
-    expectedOrderId: v.optional(v.id("paymentOrders")),
+    expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
@@ -161,8 +161,12 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
-    // A retry from a stale payment screen must never start a new admission.
-    if (args.expectedOrderId && order?._id !== args.expectedOrderId) {
+    // An app filing expects no open order (null). Never supersede a
+    // concurrent web checkout, or turn a stale retry into a new filing.
+    if (
+      args.expectedOrderId !== undefined &&
+      (order?._id ?? null) !== args.expectedOrderId
+    ) {
       throw userError("Your order changed. Check the event before paying.");
     }
     requireRevision(existing, args.expectedRevision);
@@ -647,7 +651,10 @@ export const createEntryCheckout = action({
     const begin: EntryCheckoutBegin = await ctx.runMutation(
       internal.payments.checkout.beginEntryCheckout,
       {
-        expectedOrderId: args.expectedOrderId,
+        expectedOrderId:
+          args.returnTo === "app"
+            ? (args.expectedOrderId ?? null)
+            : args.expectedOrderId,
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,

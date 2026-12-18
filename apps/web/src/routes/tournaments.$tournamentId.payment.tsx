@@ -59,9 +59,11 @@ const copy: PaymentReturnCopy = {
 
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
-  const { attempt, cancelled } = Route.useSearch()
+  const { returnTo, attempt, cancelled } = Route.useSearch()
   const appLink =
-    attempt && paymentAppLink(publicCode, attempt, cancelled === true)
+    returnTo === 'app' &&
+    typeof attempt === 'string' &&
+    paymentAppLink(publicCode, attempt, cancelled === true)
 
   return (
     <SiteShell
