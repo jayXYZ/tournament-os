@@ -986,6 +986,70 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## Private registration and scanner on iOS, 2026-12-18
+
+The native client source was `67c47fb3`. Maestro 2.12.1 used a fresh iPhone
+17 Pro simulator on iOS 26.5 with a copy of the installed Paper Pairings
+development build (`com.paperpairings.app`). Only the app binary was copied.
+The runner used its synthetic player and newcomer on Clerk development and
+Convex `dev:perceptive-guanaco-394`. The development issuer matched the native
+publishable key. The installed binary and deployed backend revisions were
+unknown. No deployment or shared reset took place.
+
+### Device runs
+
+With local test changes, `5dd80681` passed flow 10. Flow 21 opened Expo’s
+developer menu when Maestro tapped “Scan a QR code”. The hierarchy placed
+the floating Tools button over the center of that control. Run `d44c2460`
+passed 10, 14 and 19 and repeated the same scanner failure. Maestro passed
+the boolean launch argument without the leading dash iOS requires for a
+UserDefaults override. The test now passes a string for this launch.
+
+At `0c1495db408c534f6a9ecaaa8d895a425fd7a75c`, run `6556ab9f` passed
+10, 19 and 21 together. The launch override removed the overlay.
+
+- **10** showed “Sign in to view this event” without the private title.
+  Signing in on the same Public Code gave “Code not found”. Following the
+  Invite Link and registering opened the named event with “Waiting for
+  round one” and History.
+- **19** switched to the newcomer, opened the scanner from the empty list
+  and returned to that list.
+- **21** switched back to the player. After the foreign URL and lowercase
+  Public Code checks, the player typed a dashed invite code and registered
+  in a second private event. Typing its Public Code on a fresh scanner showed
+  “You’re registered”. Both registration and “Open the event” reached
+  that event’s Match screen. A single native Back action from each
+  returned to “Your tournaments” with the scanner and join screen absent.
+
+The runner checked both event IDs against the synthetic player. Each had
+confirmed entry and active participation. Each Public Code resolved for the
+player and returned null anonymously. The simulator was deleted afterward.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,326 tests. Targeted runs
+passed 31 backend invite and join-code tests, 61 core auth and access tests,
+and 40 native player tests.
+
+### Sign-in investigation
+
+The prior wait for “Your tournaments” could already match the previous
+session on relaunch. The test now requires signed-out home before it mints
+a new ticket. Flows 10 and 14 then wait on the original join screen for
+the signed-in result. The newcomer flow also checks the empty list. No
+authentication or token validation code changed.
+
+The [earlier Clerk sync error](#native-maestro-suite-after-the-third-review-round-2026-11-08)
+comes from the native event handler in `@clerk/expo` 3.4.6. That handler
+can refresh the JS client and activate a session independently of the dev
+link’s sign-out and ticket redemption. Neither the sync error nor the
+unverified home reproduced here. These runs do not establish which step
+caused the earlier failures or whether the new wait prevents them.
+
+### Remaining device checks
+
+This run covers typed input on a simulator. Android, release builds, real
+QR capture, camera shutdown and re-arm, torch, haptics and payment return
+remain outside this check. See [the roadmap](../TODO.md) section 8.
+
 ## F20b shared halls and table changes, isolated checks (2026-12-18)
 
 On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
