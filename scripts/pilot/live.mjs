@@ -80,20 +80,36 @@ export async function live(env, open, fixture) {
   const startTime = await now();
   await publish(first);
   const ack = await now();
-  const title = alpha
+  const card = alpha.locator('[aria-label="Current match"]');
+  const title = card
     .locator('[data-slot="card-title"]')
     .filter({ hasText: "Guest10" });
-  await expect(title).toBeVisible({ timeout: 4500 });
-  const end = await now();
-  assert.equal(await title.innerText(), "Table 1\nvs Guest10");
-  const { time, ...value } = await alpha.evaluate(() => window.live);
-  console.log("release", ack - startTime, time - startTime, end - startTime);
-  assert.partialDeepStrictEqual(value, {
-    kind: "match",
-    match: { _id: matchId, tableNumber: 1 },
-    opponent: { registrationId: ids[9], name: "Guest10" },
-  });
-  assert(time >= startTime && time <= end && end - startTime <= 4500);
+  try {
+    await expect(title).toBeVisible({ timeout: 4500 });
+    const end = await now();
+    assert.equal(await title.innerText(), "Table 1\nvs Guest10");
+    const { time, ...value } = await alpha.evaluate(() => window.live);
+    console.log("release", ack - startTime, time - startTime, end - startTime);
+    assert.partialDeepStrictEqual(value, {
+      kind: "match",
+      match: { _id: matchId, tableNumber: 1 },
+      opponent: { registrationId: ids[9], name: "Guest10" },
+    });
+    assert(time >= startTime && time <= end && end - startTime <= 4500);
+  } catch (error) {
+    // Preserve the last synthetic assignment before teardown, without tokens.
+    console.error("Release failed", {
+      ackMs: ack - startTime,
+      query: await alpha.evaluate(() => ({
+        kind: window.live?.kind,
+        table: window.live?.match?.tableNumber,
+        opponent: window.live?.opponent?.name,
+        time: window.live?.time,
+      })),
+      card: await card.allInnerTexts(),
+    });
+    throw error;
+  }
   await owner.mutation(timer.startTimer, { ...event, durationMs: 3000000 });
   const ops = await open("StaffA", base + "/pairings");
   const button = (p, name) => p.getByRole("button", { name, exact: true });

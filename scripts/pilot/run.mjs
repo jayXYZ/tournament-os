@@ -132,7 +132,7 @@ await local(async (env) => {
     assert.equal(await status(15), "active");
     await complete(first);
     await book.check(first);
-    let ranks;
+    let ranks, doubleLoss;
     for (let i = 2; i <= 5; i++) {
       const { id, rows } = await draw(i === 2 ? [16] : [15, 16]);
       await publish(id);
@@ -150,6 +150,7 @@ await local(async (env) => {
         const double = table(rows, 2);
         await absent(double, book.pair(double.players), false);
         const award = table(await seats(id), 2);
+        doubleLoss = award;
         assert.equal(award.match.currentResultKind, "no_show");
         for (const seat of award.players)
           assert.partialDeepStrictEqual(seat, {
@@ -178,7 +179,7 @@ await local(async (env) => {
     assert.deepEqual(bracket.slice(0, 2), [1, 9]);
     const dq = bracket[1];
     console.log("bracket", bracket);
-    let final;
+    let final, dqMatch;
     for (let i = 6; i <= 8; i++) {
       const id = await next();
       const draw = (await seats(id)).sort(
@@ -244,6 +245,7 @@ await local(async (env) => {
       await complete(id);
       const saved = await seats(id);
       if (i === 6) {
+        dqMatch = table(saved, 1).match;
         const dqSeat = table(saved, 1).players.find(
           (p) => p.playerId === ids[dq - 1],
         );
@@ -261,7 +263,8 @@ await local(async (env) => {
     await assert.rejects(score(final), /not in progress/);
     await manager.goto(base + "/standings");
     await finalSheets(visible, manager, ranks);
-    const events = (await audit(owner, event)).map((r) => r.event);
+    const journal = await audit(owner, event);
+    const events = journal.map((r) => r.event);
     assert(!JSON.stringify(events).includes(facts.ruling));
     const ofType = (type) => events.filter((e) => e.type === type);
     for (const [type, count] of Object.entries({
@@ -274,6 +277,31 @@ await local(async (env) => {
       tournament_completed: 1,
     }))
       assert.equal(ofType(type).length, count, type);
+    assert.deepEqual(
+      ofType("round_rewound").map((e) => [e.removedRoundId, e.reopenedRoundId]),
+      [
+        [discarded.id, first],
+        [odd.id, first],
+      ],
+    );
+    const [absence, double] = ofType("match_no_show");
+    assert.deepEqual(absence.dropped, [ids[15]]);
+    assert.deepEqual(double.dropped, []);
+    assert.equal(double.matchId, doubleLoss.match._id);
+    assert.equal(double.revisionId, doubleLoss.match.currentResultRevisionId);
+    assert.deepEqual(
+      double.players.map((p) => p.registrationId).sort(),
+      doubleLoss.players.map((p) => p.playerId).sort(),
+    );
+    const decision = journal.find(
+      (r) => r.event.type === "player_disqualified",
+    );
+    const [loss] = ofType("match_lost_to_disqualification");
+    for (const e of [decision.event, loss]) {
+      assert.equal(e.player.registrationId, ids[dq - 1]);
+      assert.equal(e.matchId, dqMatch._id);
+    }
+    assert.equal(loss.revisionId, dqMatch.currentResultRevisionId);
     const edits = ofType("match_result_recorded").filter(
       (e) => e.previousResult,
     );
@@ -294,7 +322,11 @@ await local(async (env) => {
       registrationId: ids[dq - 1],
       paginationOpts: { numItems: 10, cursor: null },
     });
-    assert.equal(penalty.page[0].outcome.kind, "dq");
+    assert.deepEqual(penalty.page[0].outcome, {
+      kind: "dq",
+      auditEventId: decision._id,
+      revisionId: loss.revisionId,
+    });
     for (const id of book.roundIds) await book.check(id, dq);
     backup = { records: book.records, dq };
     for (const page of [alpha, publicPage, manager]) await page.close();
