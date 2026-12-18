@@ -271,8 +271,12 @@ what happened in `GY4RMC`.
 
 Between `768d0194` and `f2105e5f` the current-match query, player view
 model, presenter and title markup were unchanged. The card gained dialog
-focus handling. The new run used a different browser and fresh draws.
-It did not retest the earlier build or exercise the staff browser controls.
+focus handling. The staff draw used for comparison did change.
+`rounds.listRoundPairings` now reads the round's match-player rows in
+one indexed range by `tournamentRoundId` and groups them by match.
+The earlier version read players separately for each match. This run
+used a different browser and fresh draws. It did not isolate the effect
+of the new index, retest the earlier build or exercise staff browser controls.
 
 To [repeat the release](rehearsals.md#repeating-the-first-pairing-release),
 use a new organization, accounts and event for each row (capacity 16).
