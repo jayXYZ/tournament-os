@@ -540,6 +540,14 @@ test("a cancelled row cannot re-enter beside a live guest entry under the accoun
     "gary@example.test",
   );
 
+  const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  expect(
+    (
+      await player.query(api.tournaments.lifecycle.getPublicTournament, {
+        publicCode,
+      })
+    )?.joinAccess.canClaim,
+  ).toBe(false);
   await expect(
     player.mutation(api.tournaments.registrations.registerSelf, {
       tournamentId,

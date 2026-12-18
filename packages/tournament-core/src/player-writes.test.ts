@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
+import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, test, vi, expect } from "vitest";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   useDropSelf,
+  useLivePlayerWrite,
   useReportResult,
   useSubmitMyDecklist,
 } from "./player-writes";
 
-const connection = { isWebSocketConnected: true };
+const connection = { isWebSocketConnected: true, connectionCount: 1 };
+const observe = vi.fn();
 vi.mock("convex/react", () => ({
   useConvex: () => ({
     url: "https://demo.convex.cloud",
     connectionState: () => connection,
+    query: observe,
   }),
 }));
 const token = vi.fn();
@@ -23,10 +27,12 @@ vi.mock("./convex-clerk-auth", () => ({
 
 const tournamentId = "event" as Id<"tournaments">;
 const registrationId = "seat" as Id<"tournamentRegistrations">;
+let write: ReturnType<typeof useLivePlayerWrite>;
 let drop: ReturnType<typeof useDropSelf>;
 let report: ReturnType<typeof useReportResult>;
 let save: ReturnType<typeof useSubmitMyDecklist>;
 function Probe() {
+  write = useLivePlayerWrite("player");
   drop = useDropSelf();
   report = useReportResult({ tournamentId, registrationId });
   save = useSubmitMyDecklist(registrationId);
@@ -36,6 +42,8 @@ function Probe() {
 const request = vi.fn();
 let root: Root;
 beforeEach(() => {
+  observe.mockReset();
+  connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
   token.mockReset().mockResolvedValue("test");
@@ -125,4 +133,90 @@ test("a stalled session times out, frees the lock and never resumes the original
   respond(registrationId);
   await drop(args);
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("native registration waits for the realtime read after server acceptance and rejects a changed subject", async () => {
+  const join = () =>
+    write(api.tournaments.registrations.registerSelf, { tournamentId });
+  respond("other");
+  await expect(join()).rejects.toThrow(/session changed/);
+  expect(request).toHaveBeenCalledTimes(1);
+  respond("player");
+  respond(registrationId);
+  let refresh!: (subject: string) => void;
+  observe.mockReturnValue(
+    new Promise<string>((resolve) => {
+      refresh = resolve;
+    }),
+  );
+  const accepted = vi.fn();
+  const pending = join().then(accepted);
+  await vi.waitFor(() => expect(observe).toHaveBeenCalledOnce());
+  expect(accepted).not.toHaveBeenCalled();
+  refresh("player");
+  await pending;
+  expect(accepted).toHaveBeenCalledWith(registrationId);
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/query",
+    "/api/query",
+    "/api/mutation",
+  ]);
+});
+
+test("a reconnect between preflight and a decision never resumes that write", async () => {
+  let answer!: (response: Response) => void;
+  request.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const pending = write(api.tournaments.registrations.cancelMyRegistration, {
+    tournamentId,
+  });
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  connection.connectionCount++;
+  answer(Response.json({ status: "success", value: "player" }));
+  await expect(pending).rejects.toThrow(/disconnected/);
+  expect(request).toHaveBeenCalledOnce();
+  expect(observe).not.toHaveBeenCalled();
+});
+
+test("a late token after sign-out cannot start a preference mutation", async () => {
+  let release!: (token: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
+    }),
+  );
+  respond("player");
+  const pending = write(api.push.override, {
+    ownerId: tournamentId,
+    channels: null,
+  });
+  act(() => root.render(null));
+  release("fixture");
+  await expect(pending).rejects.toThrow(/disconnected/);
+  expect(request).not.toHaveBeenCalled();
+  expect(observe).not.toHaveBeenCalled();
+});
+
+test("registration privacy cannot queue offline or send a previous viewer’s decision after reconnect", async () => {
+  const decide = () =>
+    write(api.tournaments.registrationFields.decide, {
+      registrationId,
+      answerId: "answers" as Id<"registrationAnswers">,
+      revision: 2,
+      decision: "share",
+    });
+  connection.isWebSocketConnected = false;
+  await expect(decide()).rejects.toThrow(/Reconnect/);
+  expect(request).not.toHaveBeenCalled();
+  connection.connectionCount++;
+  connection.isWebSocketConnected = true;
+  respond("different-viewer");
+  await expect(decide()).rejects.toThrow(/session changed/);
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/query",
+  ]);
+  expect(observe).not.toHaveBeenCalled();
 });

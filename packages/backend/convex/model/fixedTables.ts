@@ -6,6 +6,7 @@ import { participantRegistrations } from "./registrations";
 import type { RoundMatchWithPlayers } from "./standings";
 import {
   isPairingsVisibleToPlayers,
+  requireCompetition,
   requireRound,
   roundMatchesWithPlayers,
 } from "./tournaments";
@@ -34,6 +35,7 @@ export async function setStartingTable(
   tournament: Doc<"tournaments">,
   args: { table: number; expectedTable: number },
 ) {
+  requireCompetition(tournament);
   if (
     tournament.lifecycle === "completed" ||
     tournament.lifecycle === "cancelled"
@@ -193,6 +195,7 @@ export function canSetFixedTable(
   registration: Registration,
 ) {
   return (
+    tournament.format !== "registration only" &&
     tournament.lifecycle !== "completed" &&
     tournament.lifecycle !== "cancelled" &&
     registration.entryStatus === "confirmed" &&
@@ -206,6 +209,7 @@ export async function setFixedTable(
   registration: Registration,
   args: { table: number | null; expectedTable: number | null },
 ) {
+  requireCompetition(tournament);
   if (
     !canSetFixedTable(tournament, registration) &&
     !(args.table === null && registration.fixedTable !== undefined)

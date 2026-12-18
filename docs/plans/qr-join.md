@@ -15,8 +15,16 @@ records use these labels.
 
 The [glossary](../../CONTEXT.md) defines Public Code, Invite Link and Join QR.
 See the [roadmap](../../TODO.md#8-event-day-outputs-and-client-parity) for
-open work, including guest claims and private-event grants. The proposals
-below still need implementation and verification.
+merge status. The proposals below still need implementation and verification.
+
+## Claim and private entry checks
+
+On both clients, check that a signed-in player with an unmerged confirmed
+Guest seat can use **Claim your seat** when registration is full, closed
+or requires a badge. The existing seat should appear without checkout.
+For a private event, open the public code as staff with no entry. Expect
+**Invite required**. Follow a live Invite Link to see the usual registration
+options. Rotate the link and check that the old code no longer grants entry.
 
 ## Open in the app
 

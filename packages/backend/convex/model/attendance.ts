@@ -9,6 +9,7 @@ import type { attendanceDecisionValidator } from "../validators";
 
 export function canConfigureCheckIn(tournament: Doc<"tournaments">) {
   return (
+    tournament.format !== "registration only" &&
     !tournament.checkInLocked &&
     (tournament.lifecycle === "setup" ||
       tournament.lifecycle === "registration")

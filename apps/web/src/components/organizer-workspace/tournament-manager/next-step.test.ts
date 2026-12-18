@@ -95,3 +95,19 @@ test('completing the tournament gets its own body, not between-rounds', () => {
   )
   expect(nextRound.body).toBe('between-rounds')
 })
+
+test('review mode keeps progression separate from publication', () => {
+  const tournament = board({
+    kind: 'completeTournament',
+    ready: true,
+    reason: null,
+  })
+  tournament.tournament.reviewStandings = true
+  expect(describeNextStep(tournament).hint).toContain(
+    'Release final standings separately',
+  )
+  tournament.nextStep = { kind: 'generateNextRound', ready: true, reason: null }
+  expect(describeNextStep(tournament).hint).toContain(
+    'without releasing standings',
+  )
+})

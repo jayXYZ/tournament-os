@@ -1,7 +1,7 @@
 import { formatVenue } from '@paper-pairings/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useConvexConnectionState } from 'convex/react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
   myMatchTimeExtension,
@@ -27,6 +27,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
@@ -35,6 +36,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Button } from '@/components/ui/button'
@@ -45,6 +47,17 @@ type ControllerTab = 'match' | 'standings' | 'more'
 
 export function PlayerController({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   // publicCode comes synchronously from the route, so the header's
   // event-page link can render from the very first paint instead of popping
@@ -113,6 +126,7 @@ function ControllerReady({
   registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
+  const convention = useLiveConvention(event.convention, 'ready')
   const typedTournamentId = event.tournament._id
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
   const view = useMyCurrentMatch(
@@ -321,6 +335,7 @@ function ControllerReady({
             {panelMounted('match') ? (
               <section
                 ref={matchPanel}
+                tabIndex={-1}
                 aria-label="Current match"
                 className={cn(
                   tab === 'match' ? 'grid gap-4' : 'hidden lg:grid',
@@ -341,7 +356,11 @@ function ControllerReady({
                     )}
                   </div>
                 )}
+                {view?.myRegistrationId === registrationId && (
+                  <ScheduleWarning convention={convention} />
+                )}
                 <CurrentMatchCard
+                  fallbackFocusRef={matchPanel}
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
                   live={isWebSocketConnected && view !== undefined}

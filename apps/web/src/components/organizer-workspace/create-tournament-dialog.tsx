@@ -5,15 +5,15 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
+  competitiveFormats,
   createDefaultTournamentCreationPhase,
   toTournamentCreationPhasePayload,
-  tournamentFormats,
 } from '@paper-pairings/shared/tournament-creation-utils'
 import { DecklistPolicyField } from './decklist-policy'
 import { useOrganization } from './organization-context'
 import type {
+  CompetitiveFormat,
   TournamentCreationPhaseForm,
-  TournamentFormat,
 } from '@paper-pairings/shared/tournament-creation-utils'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FormEvent } from 'react'
@@ -48,15 +48,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { venueTimestamp } from '@/lib/venue-time'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
-
-const initialBasics: TournamentBasicsValue = {
-  name: '',
-  playerCapacity: '32',
-  startDateTime: '',
-  ...initialVenue(),
-}
 
 // With a `conventionId`, the dialog creates the tournament as a child of
 // that convention (api.conventions.events.createTournamentForConvention):
@@ -68,10 +61,20 @@ export function CreateTournamentDialog({
   convention?: Doc<'conventions'>
 }) {
   const conventionId = convention?._id
-  const defaults = { ...initialBasics, ...initialVenue(convention) }
+  const defaults: TournamentBasicsValue = {
+    name: '',
+    playerCapacity: '32',
+    ...initialVenue(convention),
+    startDateTime: convention
+      ? venueInput(convention.startDate, convention.timeZone)
+      : '',
+  }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
     api.tournaments.lifecycle.createTournamentWithPhases,
+  )
+  const createRegistrationEvent = useMutation(
+    api.tournaments.lifecycle.createRegistrationEvent,
   )
   const createForConvention = useMutation(
     api.conventions.events.createTournamentForConvention,
@@ -79,8 +82,25 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [basics, setBasics] = useState<TournamentBasicsValue>(defaults)
-  const [format, setFormat] = useState<TournamentFormat>('standard')
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const basics = { ...defaults, ...draft }
+
+  // A live convention reschedule should refresh an untouched start without
+  // closing the dialog or replacing an organizer's override.
+  function changeBasics(next: TournamentBasicsValue) {
+    const { startDateTime, venue, timeZone, ...fields } = next
+    setDraft({
+      ...fields,
+      ...(startDateTime !== defaults.startDateTime && { startDateTime }),
+      ...((venue !== defaults.venue || timeZone !== defaults.timeZone) && {
+        venue,
+        timeZone,
+      }),
+    })
+  }
+
+  const [format, setFormat] = useState<CompetitiveFormat>('standard')
+  const [registrationOnly, setRegistrationOnly] = useState(false)
   const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
   const [isTestEvent, setIsTestEvent] = useState(false)
@@ -92,7 +112,8 @@ export function CreateTournamentDialog({
     (conventionId === undefined && !selectedOrganizationId) || busy
 
   function resetForm() {
-    setBasics(defaults)
+    setDraft({})
+    setRegistrationOnly(false)
     setFormat('standard')
     setDecklistRequired(false)
     setEnforce(true)
@@ -107,29 +128,48 @@ export function CreateTournamentDialog({
     }
 
     await run(async () => {
-      const shared = {
+      const details = {
         name: basics.name,
-        startDate: venueTimestamp(basics.startDateTime, basics.timeZone),
+        startDate: editedTimestamp(
+          basics.startDateTime,
+          basics.timeZone,
+          convention?.startDate,
+          convention?.timeZone,
+        ),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
-        format,
-        decklistRequired,
-        enforceDecklistLegality: decklistRequired ? enforce : true,
-        phases: toTournamentCreationPhasePayload(phases),
       }
-      if (conventionId !== undefined) {
-        await createForConvention({ conventionId, ...shared })
-      } else {
-        await createTournament({
+      if (!conventionId && registrationOnly) {
+        await createRegistrationEvent({
           organizationId: selectedOrganizationId!,
-          isTestEvent,
-          ...shared,
+          ...details,
         })
+      } else {
+        const shared = {
+          ...details,
+          format,
+          decklistRequired,
+          enforceDecklistLegality: decklistRequired ? enforce : true,
+          phases: toTournamentCreationPhasePayload(phases),
+        }
+        if (conventionId !== undefined) {
+          await createForConvention({ conventionId, ...shared })
+        } else {
+          await createTournament({
+            organizationId: selectedOrganizationId!,
+            isTestEvent,
+            ...shared,
+          })
+        }
       }
       resetForm()
       setOpen(false)
-      toast.success('Tournament created.')
+      toast.success(
+        registrationOnly
+          ? 'Registration event created.'
+          : 'Tournament created.',
+      )
     }, 'Could not create tournament.')
   }
 
@@ -151,12 +191,36 @@ export function CreateTournamentDialog({
           <DialogHeader>
             <DialogTitle>Create tournament</DialogTitle>
             <DialogDescription>
-              Add the tournament details, Swiss rounds, and an optional
-              single-elimination playoff.
+              {convention
+                ? 'The venue and start come from the convention. You can change either for this event.'
+                : registrationOnly
+                  ? 'Collect a standalone roster. Publish when you’re ready to accept registrations.'
+                  : 'Add the tournament details, Swiss rounds, and an optional single-elimination playoff.'}
             </DialogDescription>
           </DialogHeader>
 
           <FieldGroup>
+            {!conventionId && (
+              <Field orientation="horizontal" data-disabled={disabled}>
+                <Checkbox
+                  id="registration-only"
+                  checked={registrationOnly}
+                  onCheckedChange={(checked) =>
+                    setRegistrationOnly(checked === true)
+                  }
+                  disabled={disabled}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor="registration-only">
+                    Registration only
+                  </FieldLabel>
+                  <FieldDescription>
+                    Free sign-up with a downloadable roster. No rounds or
+                    standings. You can’t change this choice later.
+                  </FieldDescription>
+                </FieldContent>
+              </Field>
+            )}
             <TournamentBasicsFields
               organizationId={
                 convention?.organizationId ?? selectedOrganizationId
@@ -165,94 +229,100 @@ export function CreateTournamentDialog({
               disabled={disabled}
               idPrefix="tournament"
               value={basics}
-              onChange={setBasics}
+              onChange={changeBasics}
             />
 
-            <Field>
-              <FieldLabel htmlFor="tournament-format">Format</FieldLabel>
-              <Select
-                value={format}
-                onValueChange={(value) => setFormat(value as TournamentFormat)}
-                disabled={disabled}
-              >
-                <SelectTrigger
-                  id="tournament-format"
-                  className="w-full capitalize"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {tournamentFormats.map((tournamentFormat) => (
-                      <SelectItem
-                        key={tournamentFormat}
-                        value={tournamentFormat}
-                        className="capitalize"
-                      >
-                        {tournamentFormat}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
+            {!registrationOnly && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="tournament-format">Format</FieldLabel>
+                  <Select
+                    value={format}
+                    onValueChange={(value) =>
+                      setFormat(value as CompetitiveFormat)
+                    }
+                    disabled={disabled}
+                  >
+                    <SelectTrigger
+                      id="tournament-format"
+                      className="w-full capitalize"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {competitiveFormats.map((tournamentFormat) => (
+                          <SelectItem
+                            key={tournamentFormat}
+                            value={tournamentFormat}
+                            className="capitalize"
+                          >
+                            {tournamentFormat}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </Field>
 
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <Checkbox
-                id="tournament-decklist-required"
-                checked={decklistRequired}
-                onCheckedChange={(checked) =>
-                  setDecklistRequired(checked === true)
-                }
-                disabled={disabled}
-              />
-              <FieldContent>
-                <FieldLabel htmlFor="tournament-decklist-required">
-                  Collect decklists
-                </FieldLabel>
-                <FieldDescription>
-                  Missing lists never block play. Submissions close when play
-                  starts. By default, event page visitors can see lists at
-                  tournament completion. Change sharing or set an earlier
-                  deadline in tournament settings.
-                </FieldDescription>
-              </FieldContent>
-            </Field>
+                <Field orientation="horizontal" data-disabled={disabled}>
+                  <Checkbox
+                    id="tournament-decklist-required"
+                    checked={decklistRequired}
+                    onCheckedChange={(checked) =>
+                      setDecklistRequired(checked === true)
+                    }
+                    disabled={disabled}
+                  />
+                  <FieldContent>
+                    <FieldLabel htmlFor="tournament-decklist-required">
+                      Collect decklists
+                    </FieldLabel>
+                    <FieldDescription>
+                      Missing lists never block play. Submissions close when
+                      play starts. By default, event page visitors can see lists
+                      at tournament completion. Change sharing or set an earlier
+                      deadline in tournament settings.
+                    </FieldDescription>
+                  </FieldContent>
+                </Field>
 
-            {decklistRequired ? (
-              <DecklistPolicyField
-                format={format}
-                checked={enforce}
-                disabled={disabled}
-                onChange={setEnforce}
-              />
-            ) : null}
-            {conventionId === undefined ? (
-              <Field orientation="horizontal" data-disabled={disabled}>
-                <Checkbox
-                  id="tournament-test-event"
-                  checked={isTestEvent}
-                  onCheckedChange={(checked) =>
-                    setIsTestEvent(checked === true)
-                  }
+                {decklistRequired ? (
+                  <DecklistPolicyField
+                    format={format}
+                    checked={enforce}
+                    disabled={disabled}
+                    onChange={setEnforce}
+                  />
+                ) : null}
+                {conventionId === undefined ? (
+                  <Field orientation="horizontal" data-disabled={disabled}>
+                    <Checkbox
+                      id="tournament-test-event"
+                      checked={isTestEvent}
+                      onCheckedChange={(checked) =>
+                        setIsTestEvent(checked === true)
+                      }
+                      disabled={disabled}
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor="tournament-test-event">
+                        Mark as test event
+                      </FieldLabel>
+                      <FieldDescription>
+                        Use this for practice or setup testing.
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                ) : null}
+
+                <TournamentPhaseEditor
                   disabled={disabled}
+                  phases={phases}
+                  onChange={setPhases}
                 />
-                <FieldContent>
-                  <FieldLabel htmlFor="tournament-test-event">
-                    Mark as test event
-                  </FieldLabel>
-                  <FieldDescription>
-                    Use this for practice or setup testing.
-                  </FieldDescription>
-                </FieldContent>
-              </Field>
-            ) : null}
-
-            <TournamentPhaseEditor
-              disabled={disabled}
-              phases={phases}
-              onChange={setPhases}
-            />
+              </>
+            )}
 
             {conventionId === undefined && !selectedOrganizationId && (
               <FieldDescription>

@@ -195,26 +195,22 @@ export async function publicIdentityForRegistration(
 // (startGuestClaimWalk). Each moved entry is stamped from the account
 // (claimedRegistrationStamp), which is how an entry enrolled by email gains
 // its name: the player authenticated after the enrollment with a usable
-// name, and the entry stops awaiting player details. Returns the entries it
-// moved here and now (the walk's are not included), for the one caller that
-// must tell a seat this Claim just handed the player from one they already
-// held (model/roster.ts registerEntry).
+// name, and the entry stops awaiting player details.
 export async function claimGuestParticipants(
   ctx: MutationCtx,
   args: { userId: Id<"users">; email?: string; now: number },
-): Promise<Id<"tournamentRegistrations">[]> {
+): Promise<void> {
   if (!args.email) {
-    return [];
+    return;
   }
   const email = normalizeEmail(args.email);
   const guests = await guestsForEmail(ctx, email);
   if (guests.length === 0) {
-    return [];
+    return;
   }
 
   const claimer = await ensureParticipantForUser(ctx, args.userId);
   const stamp = await claimedRegistrationStamp(ctx, claimer);
-  const claimed: Id<"tournamentRegistrations">[] = [];
   for (const guest of guests) {
     const guestRegistrations = await guestRegistrationsQuery(
       ctx,
@@ -234,11 +230,9 @@ export async function claimGuestParticipants(
         stamp,
         now: args.now,
       });
-      claimed.push(registration._id);
     }
     await ctx.db.delete(guest._id);
   }
-  return claimed;
 }
 
 // Whether any Guest carries a contact email: the Claim's own lookup
@@ -284,30 +278,42 @@ export async function claimGuestEntryInTournament(
   ctx: MutationCtx,
   args: { user: Doc<"users">; tournamentId: Id<"tournaments">; now: number },
 ): Promise<Doc<"tournamentRegistrations"> | null> {
-  if (args.user.email === undefined) {
-    return null;
+  if (!args.user.email) return null;
+  const match = await guestEntryInTournament(
+    ctx,
+    args.user.email,
+    args.tournamentId,
+  );
+  if (!match) return null;
+  const { guest, registration } = match;
+  const claimer = await ensureParticipantForUser(ctx, args.user._id);
+  await moveRegistrationToClaimer(ctx, {
+    registration,
+    claimer,
+    stamp: registrationNameStamp(args.user),
+    now: args.now,
+  });
+  if ((await guestRegistrationsQuery(ctx, guest._id).first()) === null) {
+    await ctx.db.delete(guest._id);
   }
-  for (const guest of await guestsForEmail(ctx, args.user.email)) {
+  return await requireRegistrationRow(ctx, registration._id);
+}
+
+// The preview and targeted Claim must select the same row, including
+// when the first match is a cancelled or rejected entry.
+export async function guestEntryInTournament(
+  ctx: QueryCtx,
+  email: string,
+  tournamentId: Id<"tournaments">,
+) {
+  for (const guest of await guestsForEmail(ctx, normalizeEmail(email))) {
     const registration = await ctx.db
       .query("tournamentRegistrations")
       .withIndex("by_tournamentId_and_participantId", (q) =>
-        q.eq("tournamentId", args.tournamentId).eq("participantId", guest._id),
+        q.eq("tournamentId", tournamentId).eq("participantId", guest._id),
       )
       .unique();
-    if (!registration) {
-      continue;
-    }
-    const claimer = await ensureParticipantForUser(ctx, args.user._id);
-    await moveRegistrationToClaimer(ctx, {
-      registration,
-      claimer,
-      stamp: registrationNameStamp(args.user),
-      now: args.now,
-    });
-    if ((await guestRegistrationsQuery(ctx, guest._id).first()) === null) {
-      await ctx.db.delete(guest._id);
-    }
-    return await requireRegistrationRow(ctx, registration._id);
+    if (registration) return { guest, registration };
   }
   return null;
 }
@@ -386,6 +392,8 @@ async function moveRegistrationToClaimer(
   const { registration, claimer, stamp, now } = args;
   await ctx.db.patch(registration._id, {
     participantId: claimer._id,
+    claimedGuestSeat:
+      registration.entryStatus === "confirmed" ? true : undefined,
     alertsAfter: await alertBoundary(ctx, registration.tournamentId),
     updatedAt: now,
   });

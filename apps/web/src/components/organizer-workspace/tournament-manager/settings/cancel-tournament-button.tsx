@@ -27,7 +27,11 @@ export function CancelTournamentButton({
       icon={<Ban />}
       destructive
       title={`Cancel ${tournament.name}?`}
-      description="The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone."
+      description={
+        tournament.format === 'registration only'
+          ? 'Registration ends and downloads stop. The roster remains in your workspace. This cannot be undone.'
+          : 'The event ends immediately and no further rounds can be played. Registered players will see the event as cancelled. This cannot be undone.'
+      }
       cancelLabel="Keep event"
       actionLabel="Cancel event"
       failureMessage="Could not cancel tournament."

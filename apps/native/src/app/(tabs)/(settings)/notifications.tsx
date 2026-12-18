@@ -1,6 +1,8 @@
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
 import { useAuth } from "@clerk/expo";
 import { useEffect, useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery } from "convex/react";
 import {
   AppState,
   Linking,
@@ -14,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   useNotificationSettings,
+  useLivePlayerWrite,
   usePlayerTournamentAccess,
   useViewerAuthGate,
   type NotificationOwner,
@@ -29,6 +32,7 @@ import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions"
 export default function NotificationsScreen() {
   const tabInset = useTabScrollInset();
   const code = useNotificationTournament();
+  const { live, scope } = usePlayerConnection();
   const { userId } = useAuth();
   const gate = useViewerAuthGate(useAppAuth());
   return (
@@ -38,34 +42,39 @@ export default function NotificationsScreen() {
         contentContainerStyle={[ui.content, { paddingBottom: 16 + tabInset }]}
         keyboardShouldPersistTaps="handled"
       >
-        <RetryBoundary key={`${userId}:${code ?? "account"}`}>
-          {gate === "signedOut" ? (
-            <>
-              <Text style={ui.text}>Sign in to manage notifications.</Text>
-              <SignInButton />
-            </>
-          ) : gate === "unverified" ? (
-            <>
-              <Text style={ui.text}>We couldn’t verify your account.</Text>
-              <UnverifiedViewerActions />
-            </>
-          ) : gate === "pending" || !userId ? (
-            <Text style={ui.text}>Loading…</Text>
-          ) : code ? (
-            <EventSettings code={code} />
-          ) : (
-            <>
-              <Devices subject={userId} />
-              <Editor />
-            </>
-          )}
-        </RetryBoundary>
+        {!live && <ConnectionStatus />}
+        {scope && (
+          <RetryBoundary key={`${scope}:${userId}:${code ?? "account"}`}>
+            {gate === "signedOut" ? (
+              <>
+                <Text style={ui.text}>Sign in to manage notifications.</Text>
+                <SignInButton />
+              </>
+            ) : gate === "unverified" ? (
+              <>
+                <Text style={ui.text}>We couldn’t verify your account.</Text>
+                <UnverifiedViewerActions />
+              </>
+            ) : gate === "pending" || !userId ? (
+              <Text style={ui.text}>Loading…</Text>
+            ) : code ? (
+              <EventSettings code={code} />
+            ) : (
+              <>
+                {live && <Devices subject={userId} />}
+                <Editor />
+              </>
+            )}
+          </RetryBoundary>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 function EventSettings({ code }: { code: string }) {
+  const { live } = usePlayerConnection();
   const access = usePlayerTournamentAccess(code, useAppAuth());
+  if (!live && access.state !== "ready") return null;
   if (access.state !== "ready")
     return (
       <Text style={ui.text}>
@@ -74,7 +83,7 @@ function EventSettings({ code }: { code: string }) {
     );
   return (
     <>
-      <Text style={ui.title}>{access.event.tournament.name}</Text>
+      {live && <Text style={ui.title}>{access.event.tournament.name}</Text>}
       <Editor
         key={access.registration._id}
         ownerId={access.event.tournament._id}
@@ -89,7 +98,7 @@ function Devices({ subject }: { subject: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const devices = useQuery(api.push.devices, { installation });
-  const prefer = useMutation(api.push.prefer);
+  const write = useLivePlayerWrite(subject);
   async function refresh() {
     setStatus(await permission());
     setInstallation((await binding())?.installation);
@@ -164,7 +173,9 @@ function Devices({ subject }: { subject: string }) {
               <Action
                 disabled={busy}
                 label={`Use ${name}`}
-                onPress={() => void run(() => prefer({ id: device.id }))}
+                onPress={() =>
+                  void run(() => write(api.push.prefer, { id: device.id }))
+                }
               />
             )}
           </View>
@@ -207,7 +218,9 @@ function Toggle({
   );
 }
 function Editor({ ownerId }: { ownerId?: NotificationOwner }) {
-  const form = useNotificationSettings(ownerId);
+  const { live, subject } = usePlayerConnection();
+  const form = useNotificationSettings(ownerId, useLivePlayerWrite(subject));
+  if (!live) return null;
   if (!form)
     return (
       <Text style={ui.text}>{form === null ? "Unavailable" : "Loading…"}</Text>
