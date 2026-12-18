@@ -306,6 +306,10 @@ done
 - The oracle uses the disposable registration tiebreaks, opponents,
   byes and known 2–0 results through at most two rounds. It checks every
   staff and public rank. Metrics also cover adjudication and admission.
+- Add `--review-standings` to any recovery probe to check both reader
+  feeds before each approval, after rewind and after cleanup. During a
+  roster change the live table follows the oracle and readers keep the
+  approved rows. Recompletion must reject the old token before release.
 - Swiss rewinds above 1,024 confirmed players remove the round and
   matches immediately. Each scheduled mutation deletes up to 512 old
   seats and up to 512 automatic revisions. `--delay-cleanup` changes

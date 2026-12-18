@@ -55,6 +55,7 @@ function oracle(roster, history) {
 
 export async function recovery({
   probe,
+  reviewStandings,
   pendingData,
   extra,
   roster,
@@ -84,15 +85,32 @@ export async function recovery({
     (await spectator.query(publicResults.getPublicStandings, page)).standings;
   const standings = (roundId) =>
     owner.query(rounds.listRoundStandings, { roundId });
-  async function verify(n) {
+  async function release(n) {
+    if (!reviewStandings) return;
+    await reviewStandings.assertVisibleStandings(n - 1);
+    await reviewStandings.approve(
+      roundIds[n - 1],
+      n,
+      null,
+      false,
+      field.length - Number(!!dq),
+    );
+  }
+  async function verify(n, held = false) {
     const expected = oracle(field, history.slice(0, n)).filter(
       (s) => s.id !== dq,
     );
     const staff = await standings(roundIds[n - 1]);
-    const visible = await posted();
-    assert.equal(visible.roundNumber, n);
+    // A roster change can restack the staff table before approval. Compare
+    // both reader feeds with the original approval throughout that interval.
+    const frozen = held && reviewStandings;
+    if (frozen) await reviewStandings.assertVisibleStandings(n);
+    const visible = frozen ? null : await posted();
+    if (!frozen) {
+      assert.equal(visible.roundNumber, n);
+      assert.equal(visible.rows.length, expected.length);
+    }
     assert.equal(staff.length, expected.length);
-    assert.equal(visible.rows.length, expected.length);
     for (const [i, s] of expected.entries()) {
       const row = staff[i].standing;
       assert.equal(row.playerId, s.id);
@@ -100,7 +118,7 @@ export async function recovery({
       assert.equal(row.byeCount, s.byes);
       assert.equal(row.gameWins, s.wins * 2);
       assert.equal(row.gameLosses, (n - s.wins) * 2);
-      for (const r of [row, visible.rows[i]]) {
+      for (const r of visible ? [row, visible.rows[i]] : [row]) {
         assert.equal(r.rank, i + 1);
         assert.equal(r.matchPoints, s.wins * 3);
         assert.equal(r.matchLosses, n - s.wins);
@@ -108,8 +126,8 @@ export async function recovery({
         assert.equal(r.opponentGameWinPct, s.omw / 100);
         assert.equal(r.gameWinPct, s.gwp / 100);
       }
-      assert.equal(visible.rows[i].name, s.name);
-      for (const r of [staff[i], visible.rows[i]])
+      if (visible) assert.equal(visible.rows[i].name, s.name);
+      for (const r of visible ? [staff[i], visible.rows[i]] : [staff[i]])
         assert.equal(
           r.registrationStatus,
           dropped.has(s.id) ? "dropped" : "active",
@@ -176,7 +194,7 @@ export async function recovery({
           roster().find((r) => r._id === late).lateEntry.roundIds,
           roundIds,
         );
-      if (n > 1) await verify(n - 1);
+      if (n > 1) await verify(n - 1, true);
       else assert.equal(await posted(), null);
       console.log("rollback verified");
       return false;
@@ -196,7 +214,8 @@ export async function recovery({
       assert.equal((await current()).roundStatus, "in_progress");
       assert.deepEqual(await standings(result), []);
     } else assert.equal(state.tournament.lifecycle, "registration");
-    if (n > 2) await verify(n - 2);
+    if (n > 2) await verify(n - 2, true);
+    else if (reviewStandings) await reviewStandings.assertVisibleStandings(0);
     else assert.equal(await posted(), null);
     return true;
   }
@@ -236,6 +255,7 @@ export async function recovery({
     await measure("complete", () =>
       owner.mutation(rounds.completeRound, { roundId: id }),
     );
+    await release(i + 1);
     ranking = await verify(i + 1);
   }
   const held = await advance("held");
@@ -257,6 +277,7 @@ export async function recovery({
         );
       }
       await checkCleanup();
+      await reviewStandings?.assertVisibleStandings(0);
     }
     return;
   }
@@ -317,7 +338,7 @@ export async function recovery({
   }
   history.push(await seats(held));
   checkSeats(history[2], ids, ids[0]);
-  await verify(2);
+  await verify(2, true);
   if (!(await rewind(3))) return;
   if (late)
     assert.deepEqual(
@@ -328,6 +349,7 @@ export async function recovery({
   await measure("recomplete", () =>
     owner.mutation(rounds.completeRound, { roundId: roundIds[1] }),
   );
+  await release(2);
   ranking = await verify(2);
   const regenerated = await advance("regenerate");
   assert.notEqual(regenerated, held);
@@ -375,6 +397,7 @@ export async function recovery({
   const published = await spectator.query(publicResults.getPublicMatches, page);
   assert.equal(published.round.roundId, roundIds[1]);
   await checkCleanup();
+  await reviewStandings?.assertVisibleStandings(2);
   assert.deepEqual(await seats(regenerated), rows);
   console.log("regeneration verified", probe, ranking.length);
 }

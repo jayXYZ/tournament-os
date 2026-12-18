@@ -303,19 +303,29 @@ async function rehearse(
     assert.equal(posted.final, approved.final);
     assert.deepEqual(posted.rows, approved.rows);
     assert.equal(mine.roundNumber, number);
-    assert.equal(mine.rows.filter((r) => r.isMe).length, 1);
+    // A disqualified viewer no longer holds a place after a new approval.
+    assert.deepEqual(
+      mine.rows.filter((r) => r.isMe).map((r) => r.name),
+      approved.rows.filter((r) => r.name === "Player0001").map((r) => r.name),
+    );
     assert.deepEqual(
       mine.rows.map(({ isMe, ...row }) => row),
       approved.rows,
     );
   }
-  async function approve(roundId, number, active, final = false) {
+  async function approve(
+    roundId,
+    number,
+    active,
+    final = false,
+    ranked = size,
+  ) {
     const preview = await measure("preview standings " + number, () =>
       owner.query(rounds.previewStandings, { roundId }),
     );
     assert.equal(preview.roundNumber, number);
     assert.equal(preview.final, final);
-    assert.equal(preview.rows.length, size);
+    assert.equal(preview.rows.length, ranked);
     if (active !== null)
       assert(
         preview.rows.every(
@@ -346,6 +356,7 @@ async function rehearse(
   if (probe)
     return recovery({
       probe,
+      reviewStandings: review ? { approve, assertVisibleStandings } : null,
       pendingData,
       extra: client("Extra"),
       roster,
