@@ -68,6 +68,21 @@ const remaining = new Map([
 // Two closed popup triggers in each of the eight additional timer scans.
 const timerRemaining = new Map([['aria-valid-attr-value', 16]])
 
+// Count closed popup triggers separately for each additional scan so they
+// cannot use the existing pages' allowance. The ranked dialog hides the
+// workspace, desktop sidebar and two Radix guards. Check the focus loop
+// directly below. The sidebar's text is also covered by the overlay.
+const closedTriggers = (count) => new Map([['aria-valid-attr-value', count]])
+const rankDialog = (page) =>
+  new Map(
+    page.viewportSize().width < 768
+      ? [['aria-hidden-focus', 3]]
+      : [
+          ['aria-hidden-focus', 4],
+          ['color-contrast', 7],
+        ],
+  )
+
 async function scan() {
   const { violations, incomplete, passes } = await window.axe.run({
     elementRef: true,
@@ -91,7 +106,19 @@ async function scan() {
             element.matches(
               'button[aria-controls][aria-haspopup][aria-expanded="false"]',
             )) ||
-          (r.id === 'color-contrast' && !!element.closest('[role="tab"]')),
+          (r.id === 'color-contrast' && !!element.closest('[role="tab"]')) ||
+          (r.id === 'color-contrast' &&
+            !!element.closest(
+              '[data-slot="sidebar"][aria-hidden="true"][data-aria-hidden="true"]',
+            ) &&
+            !!document.querySelector(
+              '[role="dialog"] [aria-label="Standings by rank"]',
+            )) ||
+          (r.id === 'aria-hidden-focus' &&
+            element.matches('[data-aria-hidden="true"][aria-hidden="true"]') &&
+            (element.hasAttribute('data-radix-focus-guard') ||
+              element.matches('[data-slot="sidebar"]') ||
+              !!element.querySelector('[data-slot="admin-view"]'))),
       })),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
@@ -209,17 +236,27 @@ async function exercise(page, session, [path, , role, name], id) {
     await tabTo(page, search, filter)
     await filter.press('Space')
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
-    await audit(page, id + ' favorites')
+    await audit(
+      page,
+      id + ' favorites',
+      closedTriggers(roster ? 5 : path.endsWith('/registrations') ? 1 : 2),
+    )
     if (path.endsWith('/standings?review')) {
       const browse = button('Browse ranks')
       await tabTo(page, filter, browse)
       await page.keyboard.press('Enter')
       const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
       await dialog.waitFor()
-      await audit(page, id + ' browse ranks')
+      await audit(page, id + ' browse ranks', rankDialog(page))
       const first = button('Rank 2 Player 2 1–0–0 3')
+      const close = dialog.getByRole('button', { name: 'Close' })
+      await first.focus()
+      await page.keyboard.press('Shift+Tab')
+      assert(await close.evaluate((el) => el === document.activeElement))
+      await page.keyboard.press('Tab')
+      assert(await first.evaluate((el) => el === document.activeElement))
       await first.press('Space')
-      await audit(page, id + ' expanded favorite')
+      await audit(page, id + ' expanded favorite', rankDialog(page))
       const expanded = (await tree(session))(
         'button',
         'Rank 2 Player 2 1–0–0 3 OMW 50.0% · GW 50.0% · OGW 50.0%',
@@ -244,7 +281,7 @@ async function exercise(page, session, [path, , role, name], id) {
     const clear = button('Clear status filter')
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
-    await audit(page, id + ' filtered')
+    await audit(page, id + ' filtered', roster ? closedTriggers(5) : remaining)
     await page.keyboard.press('Tab')
     assert(await clear.evaluate((el) => el.matches(':focus-visible')))
     await checkOutline(clear)
@@ -372,7 +409,13 @@ try {
           await audit(
             page,
             id,
-            path.includes('?timer=') ? timerRemaining : remaining,
+            path.includes('?timer=')
+              ? timerRemaining
+              : path.endsWith('?roster')
+                ? closedTriggers(5)
+                : path.endsWith('?review')
+                  ? closedTriggers(1)
+                  : remaining,
           )
           await exercise(page, session, entry, id)
         } catch (error) {
