@@ -12,6 +12,22 @@ apply only to their recorded builds. Record new environment, revision, date
 and outcome in [delivery status](docs/delivery-status.md). The app remains
 pre-production.
 
+### Integrated on `dev/pilot-readiness`
+
+These checks landed on the dev branch at `c67ee7a6`. Keep the release
+checks below open until they pass on the intended build and equipment.
+
+- [Authenticated adjudication and 17-player rehearsal](docs/delivery-status.md#organizer-adjudication-and-standard-rehearsal-2026-12-17)
+  (#94). The journal, roster, standings and PDFs matched. The card catalog
+  was unavailable during the event. Access revocation used isolated fixtures.
+- [Milestone 3 delivery capture](docs/delivery-status.md#milestone-3-capture-and-a5-rerun-2026-12-17)
+  (#95). All 8,115 synthetic alerts reached local capture once. The slowest
+  concurrent handoff took 48.776 seconds. Provider and device checks remain open.
+- [Swiss verification](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
+  (#96). Cross-phase history, byes and deterministic rewinds passed.
+  Local runs reached 2,048 players with individual result entry. At that
+  size the bulk test scorer exceeded its transaction read limit.
+
 ## Next priorities
 
 1. **Run a free, independent, one-on-one Constructed pilot.** Pass the
@@ -245,9 +261,9 @@ The open work separates missing coverage from deployment verification.
 
 - [x] Add [organizer browser scenarios](apps/web/e2e/organizer-adjudication.spec.ts)
       for a forfeit, a no-show followed by a correction, and a DQ (#75).
-- [ ] Run both scenarios against an authenticated deployment. Playwright
-      [discovered the tests](docs/delivery-status.md#f9-adjudication-local-integration-checks-2026-12-13)
-      locally. Verify the live journal, roster and final standings.
+- [x] Run both [authenticated adjudication scenarios](docs/delivery-status.md#authenticated-adjudication)
+      against the development deployment. Verify the live journal, roster
+      and final standings (#94). Repeat on the release candidate before play.
 - [ ] Verify web browser/SSR and native Sentry capture, with readable source
       locations, in the intended deployments/builds. Wiring is merged and a
       setup-script run was previously reported; event receipt and source-map
@@ -357,9 +373,10 @@ Staff make participation decisions separately from score corrections (§5).
   - [x] Cover the 16-player round 8 and 20-player round 10 counterexamples
         and compare small fields with exhaustive minimums, including
         unavoidable repeats (#89).
-  - [ ] Benchmark larger fields and verify the multi-phase history, bye
-        and deterministic output together. Flag any unproven result for
-        review before release.
+  - [x] Benchmark larger fields and verify multi-phase history, byes
+        and deterministic output together (#96). Keep the
+        [scorekeeper review](docs/rehearsals.md#swiss-pairing-review)
+        for the pilot build.
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
