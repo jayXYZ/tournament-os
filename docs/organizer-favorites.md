@@ -191,3 +191,27 @@ CSS pixels and on the player screen at 1,440 pixels, in both themes.
 Recheck with the pending voice-control changes. These local checks used
 synthetic data and did not exercise live accounts, assistive technology,
 payment processing, delivery or shared deployments.
+
+## Accessibility integration through #133 on December 18, 2026
+
+Source `6d79a62ff78e988953fdb4bd487077b48ae827df` includes
+`dev/pilot-readiness` at `bbf78aaf0a377d9fe27057bbd54a838b675c4984`
+and the registration-only revision above. The six label mismatches from
+the previous check cleared with #132. Visible text supplies the accessible
+name. The row description explains the scores and keyboard controls.
+
+- `pnpm --filter @paper-pairings/web test:accessibility` passed in Chromium
+  151 at 390 and 1,440 CSS pixels in both themes. The run checked 92
+  popup opens and focus returns. It covered the four roster actions,
+  standings print preview, **Browse ranks** and expanded tiebreakers.
+  The dialog kept Tab and Shift+Tab inside and returned focus on Escape.
+- The popup checks from #133 exposed a 2.46:1 focus outline in the light
+  theme on the sheet preview and active favorites filter. After the fix,
+  the preview outline measured 6.07:1 in light and 8.36:1 in dark. The
+  run also checked active filters and the star beside a player.
+- `pnpm --filter @paper-pairings/web test:layout` passed in Chromium
+  and WebKit for 42 states, 11 sizes and both themes. All eight public
+  and player keyboard cases passed at 17 and 2,048 players.
+- The checks used synthetic fixtures, including an unavailable email
+  service. Actual voice input, screen readers, physical prints and live
+  authentication remain unverified.
