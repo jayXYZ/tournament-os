@@ -145,6 +145,110 @@ took 356.8 ms, the first schedule request 2,138.5 ms and warm medians
 reduced scheduling priority on a busy host, so it cannot isolate a latency
 regression. Compare repeated idle-host runs before drawing a timing conclusion.
 
+## Combined dependency check on 2026-12-18
+
+Tested `c3f6bf77f25c48de97ae3e684517d2a31fb64866` locally on macOS 27.2.1
+arm64 with Node 24.24.0 and pnpm 11.9.0. From `180605b0` the branch merged
+these revisions in order, reaching `52661972`. This is preparation for
+integration. A later dev revision needs a fresh run.
+
+| Source                             | Pinned commit                              |
+| ---------------------------------- | ------------------------------------------ |
+| dev/pilot-readiness                | `67c47fb3025d67c3c857b62e0b312193c93a6046` |
+| fix/pilot-native-recovery          | `805f63e5367b19b1e72e95dd960120006673e871` |
+| fix/pilot-registration-refund-note | `5de0d72b59cfacb96745bb37f5e683f0421a6509` |
+| test/pilot-android-startup         | `5e0d2c48d3d0cdf19db679af4c532fb480c05c84` |
+| test/pilot-maestro-private-join    | `e52a9a158ade622f3b8900844f0c43ec1dae43d8` |
+| test/pilot-operations-rehearsal    | `03e2205b3ae9fcdb433e07eed91167398d9e11bd` |
+
+### Pairings regression
+
+At `c52a1bac` the runner explicitly set `EXPO_OFFLINE=1` after clearing
+inherited Expo settings. The first web check failed at 113,984 raw bytes
+for pairings, 1,984 over the 112,000 limit. The table deck check only
+needed the catalog freshness test, but its import pulled in a 3,058-byte
+legality module with card validation and issue messages.
+
+Moving the unchanged freshness test next to the catalog age threshold
+removed that dependency from pairings. The route shed 3,101 raw bytes,
+1,402 gzip bytes and one file. Entry JS grew by 19 raw bytes and 22 gzip
+bytes. Total client code shrank by 221 raw bytes and 330 gzip bytes.
+No limits, route coverage or interaction behavior changed.
+
+### Measurements against #112
+
+Both `c3f6bf77` and the test-only follow-up `77e8a803` passed
+`pnpm check:performance`. The tables use the second run and compare it
+with `2daa4179`, including all intervening dev and dependency changes.
+The first run had identical web sizes and native asset totals. Hermes
+bytecode varied slightly, measuring 9,737,195 bytes on iOS and 9,923,635
+on Android in the first run.
+Pairings has 1,117 raw bytes of headroom and decklist has 1,495.
+Vite still warned about the 691.13 kB entry chunk.
+
+| Asset                              |            Raw / limit | Raw change |      Gzip / limit | Gzip change | Files / limit |
+| ---------------------------------- | ---------------------: | ---------: | ----------------: | ----------: | ------------: |
+| Entry JS                           |  1,164,644 / 1,200,000 |    +29,288 | 364,185 / 375,000 |     +11,122 |       41 / 44 |
+| Entry CSS                          |      188,647 / 195,000 |     +5,749 |   30,649 / 32,000 |      +1,278 |         1 / 3 |
+| Other entry assets                 |      153,676 / 170,000 |          0 |                 — |           — |             — |
+| All client JS + CSS                |  2,634,061 / 2,700,000 |    +69,141 | 812,161 / 830,000 |     +23,100 |     153 / 165 |
+| `/`                                |        29,546 / 35,000 |       +847 |   11,863 / 15,000 |        +389 |       14 / 18 |
+| `/tournaments/demo`                |      208,170 / 220,000 |     +5,810 |   66,686 / 71,000 |      +2,315 |       26 / 30 |
+| `/tournaments/demo/play`           |        54,819 / 58,000 |     +3,979 |   22,448 / 24,000 |      +1,825 |       23 / 26 |
+| `/tournaments/demo/decklist`       |        52,505 / 54,000 |     +3,571 |   19,774 / 22,000 |      +1,012 |       14 / 18 |
+| `/admin/tournaments/demo/pairings` |      110,883 / 112,000 |    +11,261 |   42,065 / 44,000 |      +3,386 |       32 / 37 |
+| `/admin/tournaments/demo/settings` |      302,260 / 320,000 |     +6,887 |  97,957 / 104,000 |      +1,894 |       36 / 41 |
+| Markdown editor                    |      639,694 / 690,000 |        +12 | 195,364 / 210,000 |          +2 |         3 / 6 |
+| iOS Hermes                         | 9,737,303 / 10,000,000 |    +57,119 |                 — |           — |             — |
+| iOS assets                         |  1,680,627 / 1,800,000 |          0 |                 — |           — |             — |
+| Android Hermes                     | 9,922,717 / 10,200,000 |    +56,568 |                 — |           — |             — |
+| Android assets                     |  2,634,990 / 2,800,000 |          0 |                 — |           — |             — |
+
+All six signed-out responses passed their shell and preload checks.
+The server module took 186.6 ms to import. Timings are informational.
+
+| Path                               |    HTML / limit | Change in bytes | First request (ms) | Warm median (ms) |
+| ---------------------------------- | --------------: | --------------: | -----------------: | ---------------: |
+| `/`                                | 40,194 / 45,000 |            +754 |             1122.8 |              3.0 |
+| `/tournaments/demo`                | 19,881 / 23,000 |            +696 |               37.3 |              1.7 |
+| `/tournaments/demo/play`           | 21,366 / 24,000 |            +729 |                4.9 |              1.2 |
+| `/tournaments/demo/decklist`       | 20,578 / 24,000 |            +621 |                3.6 |              1.2 |
+| `/admin/tournaments/demo/pairings` | 20,196 / 23,000 |            +558 |               11.0 |              1.0 |
+| `/admin/tournaments/demo/settings` | 20,598 / 24,000 |            +434 |                9.9 |              0.9 |
+
+### Verification scope
+
+- Focused Vitest runs passed 55 shared, 212 web, 103 native and 82 backend
+  tests. Coverage included freshness boundaries, delayed and expired catalog
+  warnings in the table dialog, deck editing, legality, connection recovery
+  and registration payment states.
+- The standings keyboard runner passed eight Chromium cases for 17 and
+  2,048 players in both themes and both views.
+- The in-memory [layout suites](design/web-accessibility.md) ran sequentially.
+  Chromium 151.0.7922.34 and WebKit 26.5 passed `test:layout` for 42 states
+  at 11 sizes in both themes. Both passed `test:layout --focus` and
+  `test:motion` at three sizes in both themes with reduced and standard motion.
+- `test:accessibility` passed 84 Chromium scans at 390 and 1,440 CSS pixels.
+  Axe found no violations. ARIA references and tab contrast still require
+  manual review. These automated checks do not cover real screen readers.
+- The initial `VITEST_MAX_WORKERS=2 pnpm check` failed despite passing
+  assertions. Radix dispatched a deferred focus event after the deck-check
+  test's jsdom environment had closed. Commit
+  `77e8a80301c6aad6a11028e8b785131fe914e1d3` waits for that timer before
+  tearing down the test DOM. This changed only test cleanup. The three
+  pairings suites passed all 22 tests on three consecutive runs.
+- The first full check on `77e8a803` also exited 1. All assertions passed,
+  but Vitest reported the same unhandled Radix FocusScope `dispatchEvent`
+  error in `convention-manager/settings/venue.test.tsx`. Its four tests
+  passed in isolation. On the same revision, an unchanged rerun of
+  `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,631 workspace tests and
+  four budget tests. The venue teardown issue remains open for a separate
+  fix and combined recheck. Focused tests overlap the workspace total.
+
+All checks used local synthetic fixtures and offline builds. No deployment,
+real payment, external delivery, Sentry upload or device launch occurred.
+The native measurements cover exports only.
+
 ## Maintaining the checks
 
 - Entry JS and total client code allow about 6% growth. Smaller routes have several kB
