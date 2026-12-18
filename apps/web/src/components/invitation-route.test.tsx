@@ -2,8 +2,8 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
-import type { PlayerTournamentEvent } from '@paper-pairings/core'
 import { useRegistrationInputs } from './registration-fields'
+import type { PlayerTournamentEvent } from '@paper-pairings/core'
 import {
   omitInvitationLinks,
   rememberInvitation,
@@ -225,7 +225,7 @@ test('only warning refreshes keep private answers, and never extend the grant', 
     expect(publisher().value).toBe('ABC-123')
     await act(() => vi.advanceTimersByTimeAsync(600))
     expect(publisher()).toBeNull()
-    await act(async () => complete(snapshot()))
+    await act(() => complete(snapshot()))
     expect(publisher()).toBeNull()
     await render('new', 'next')
     answer()
