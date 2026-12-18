@@ -29,7 +29,7 @@ const [bundle] = await build({
   },
 });
 
-async function check(browser, size, playerView, dark) {
+async function mount(browser, size, playerView, dark, staffReview = false) {
   const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e));
@@ -43,7 +43,7 @@ async function check(browser, size, playerView, dark) {
     (data) => {
       Object.assign(window, data);
     },
-    { size, playerView },
+    { size, playerView, staffReview },
   );
   await page.addStyleTag({
     content: bundle.output.find((o) => o.fileName.endsWith(".css")).source,
@@ -52,7 +52,50 @@ async function check(browser, size, playerView, dark) {
     type: "module",
     content: bundle.output.find((o) => o.isEntry).code,
   });
-  const key = (k) => page.keyboard.press(k);
+  return { page, errors, key: (k) => page.keyboard.press(k) };
+}
+
+async function checkReview(browser) {
+  const { page, errors, key } = await mount(browser, 17, false, false, true);
+  const opener = page.getByRole("button", { name: "Review standings" });
+  await expect(opener).toBeVisible();
+  await key("Tab");
+  await expect(opener).toBeFocused();
+  await key("Enter");
+  const dialog = page.getByRole("dialog");
+  const ranked = dialog
+    .getByRole("list", { name: "Standings by rank" })
+    .getByRole("button");
+  const heading = dialog.getByRole("heading", {
+    name: "Unranked profile records",
+  });
+  const last = dialog.getByText("Unranked 24", { exact: true });
+  const preview = dialog.getByRole("region", { name: "Standings preview" });
+  await expect(preview).toBeFocused();
+  await key("Tab");
+  await expect(ranked.first()).toBeFocused();
+  await key("End");
+  await expect(ranked.last()).toBeFocused();
+  await expect(last).not.toBeInViewport();
+  await key("PageDown");
+  await key("Tab");
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  await key("End");
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await key("Tab");
+  await expect(
+    dialog.getByRole("button", { name: "Close" }).first(),
+  ).toBeFocused();
+  await key("Escape");
+  await expect(opener).toBeFocused();
+  expect(errors).toEqual([]);
+  console.log(browser.version(), "mixed standings review passed");
+  await page.close();
+}
+
+async function check(browser, size, playerView, dark) {
+  const { page, errors, key } = await mount(browser, size, playerView, dark);
   if (!playerView) {
     const tab = (name) => page.getByRole("tab", { name });
     await expect(tab("Matches")).toBeVisible();
@@ -201,6 +244,9 @@ async function check(browser, size, playerView, dark) {
   await expect(rows.first()).toBeFocused();
   await page.evaluate(() => window.renderField(0));
   await expect(list).toHaveCount(0);
+  const empty = page.getByText("No players hold a placement.");
+  await expect(empty).toBeVisible();
+  await expect(empty).toBeFocused();
   await key("Tab");
   await expect(page.getByRole("link")).toBeFocused();
   await page.evaluate(() => window.renderField(3));
@@ -229,6 +275,7 @@ async function check(browser, size, playerView, dark) {
 
 const browser = await chromium.launch();
 try {
+  await checkReview(browser);
   for (const size of [17, 2048]) {
     for (const playerView of [false, true]) {
       for (const dark of [false, true])

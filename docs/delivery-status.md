@@ -1559,6 +1559,241 @@ printer was configured, so the system dialog, physical output and paper
 posting remain unverified. Keep a paper fallback. The separate Maestro
 fixture, Android, physical devices and accessibility checks remain open.
 
+## F26 local standings review, 2026-12-17
+
+On `feat/pilot-standings-review`, `pnpm check` passed at `7c4ec603` with
+2,170 tests. Rebasing onto `ecb3137f` produced `7bd1eefe` with identical
+implementation and tests. Only the upstream roadmap changed.
+
+- An isolated anonymous Convex instance at `http://127.0.0.1:34726`
+  accepted the schema and functions. A synthetic organizer and two players
+  completed a free Swiss round. Public and player queries returned no standings
+  until release. Closing the event kept the released round provisional.
+  Approving the final preview changed the public label to final.
+- Ten Convex tests covered automatic publication, staff and audience gates,
+  staff printing, stale approvals, held cuts, profiles, name changes, late
+  entry, disqualification, replacement, rewind, cancellation and finals.
+  Web tests checked a stale dialog and provisional results on a closed event.
+- In a separate local copy, 114 backend, 22 web and 37 native tests passed
+  with the code from F21 (`2664062d`), event staff (`f1aed786`) and
+  reinstatement (`808c51a4`) over the fixed-table and registration base.
+  An additional check found that F21 omitted `reviewStandings` from its
+  copy policy. Both weekly-copy cases failed until the local experiment
+  added that setting to the allowlist. All 20 cloning and review tests then
+  passed. That adjustment belongs in integration once the cloning code lands.
+
+These checks used synthetic data, a placeholder issuer and component tests.
+They did not exercise a shared deployment, external delivery, a browser,
+physical printing or a native device.
+
+## F26 pilot integration, 2026-12-18
+
+On `feat/pilot-standings-review`, `pnpm check` passed all 2,270 tests at
+`a2e8fcec` on the pilot base through `2b252a38`. After #111, the native
+typecheck and 259 targeted tests passed at `871ea80d`. After #112, the
+web typecheck and 395 targeted tests passed at `c10de313` on `56576f9e`
+(169 backend, 186 web including the public page and join route, 40 native).
+All runs used `VITEST_MAX_WORKERS=2`.
+
+- F21 copies the standings review setting into a fresh draft. The original
+  keeps its rounds, approvals and standings. Changing the setting invalidates
+  a pending copy.
+- Visiting judges, scorekeepers and coverage staff cannot read, print or
+  approve held standings. Event roles alone grant no registered-only access.
+- The decklist directory opens at the configured time. Opponent access
+  follows published pairings and ends after the result, even during a hold.
+- The organizer drop tests use the current confirmation token. A reinstated
+  player outside a no-cut bracket stays dropped in the released standings
+  until a new approval shows the correct eliminated placement.
+
+These checks used isolated fixtures. They did not include the pending
+event-scale branch, shared deployments, external delivery or device runs.
+
+## F26 with the frozen field-size candidate, 2026-12-18
+
+On `feat/pilot-standings-review`, `54e0a4fa` merged scale candidate
+`89137283` after pilot `143c4409`. The checks below used
+`VITEST_MAX_WORKERS=2`.
+
+- At `bf235d8d`, 425 targeted tests and all 2,331 workspace tests passed.
+  The suites covered a held table move, published tables staying locked
+  through review and rewind, visiting staff permissions, private deck checks,
+  copying policy without approvals, reinstated placement and retained rows.
+- After pilot `67c47fb3` (#116), 79 targeted backend tests and all 2,347
+  tests in `pnpm check` passed at `5108e3b1`. A batch of late entrants stayed
+  out of the approved standings until staff released the revised field.
+
+The [field-size runner](rehearsals.md#milestone-4-local-field-sizes) used
+SQLite Convex `precompiled-2026-12-17-eff3605` on separate loopback ports.
+The 2,048-player runs used `--review-standings --paced --metrics` with
+eight scoring clients. Some runs overlapped. Local identities bypassed JWT
+verification. No shared backend, paid entry, delivery, browser or device
+was involved.
+
+- With eight concurrent registrations per wave, the Swiss runs at
+  `eac0d396` and `bf235d8d` required 1 and 32 serial retries respectively.
+  The bracket opener at `44d151e7` required 13. All three verified the
+  standings after recovery and exited nonzero for those registration
+  conflicts. Automatic Swiss and bracket runs passed at 17 on `bf235d8d`.
+- With `--serial-registration --bracket-first` at `9bc507cc`, 2,048
+  registrations and 1,024 scores passed without retries. Rewind revoked
+  the release. Recompletion reproduced the placements, rejected the old
+  approval token and required fresh approval before the same redraw.
+- The Swiss control at `9bc507cc` stopped when SQLite removed a journal
+  during disk sampling. At `ea937914`, a simulated missing journal in a
+  17-player run verified the bounded retry and cleanup.
+- At `ea937914`, the 2,048-player Swiss control with `--serial-registration`
+  completed all registrations, 3,072 Swiss results and seven playoff
+  results without retries. Public and entrant rows matched each approved
+  preview. Both rewinds revoked the reopened release. Recompletion required
+  fresh approval. The held Top 8 draw stayed private. Publishing pairings
+  kept the approved rows unchanged until staff released the 2,040
+  eliminations. Closing left that table provisional until the final release
+  matched all staff placements. The final release used 2,116 queries and
+  wrote 2,050 documents. The disposable instance was removed.
+
+## F26 reviewed names and rewind, 2026-12-18
+
+At `abd2988b` on `feat/pilot-standings-review` (pilot `f7495821` and
+names candidate `77738076`), 516 focused tests passed with two workers.
+The four-round case released rounds one and three. Rewind revoked round
+three and skipped unreleased round two. Both player and public views
+restored round one's ranks, records and statuses with the current account
+name and the original organizer-assigned name. Clock changes preserved
+an open review. A rename invalidated it.
+
+The isolated [read probe](rehearsals.md) passed at 16 and 2,048 with
+`--metrics --review-standings` on SQLite Convex
+`precompiled-2026-12-17-eff3605`. At 2,048, when round two was held,
+the public and entrant queries read 4,101 and 4,104 documents respectively.
+They took only names from the newer standings. After approving round two
+the counts were 2,053 and 2,056. Rewinding round three restored round one
+with the new name at 2,052 and 2,055 reads. Pairing history retained the
+paired name. A separate test checked that neither standings path scanned
+the roster. These are single-query measurements with synthetic players,
+not a simultaneous subscriber load test. Both local instances were removed.
+
+## F26 local keyboard and recovery integration, 2026-12-18
+
+On `feat/pilot-standings-review`, `bdeac43821167a3cd4e49aaa1d178391c476006d`
+combined pilot `96481e0c`, keyboard `70424882` and recovery `9b4fa2cc`.
+With `VITEST_MAX_WORKERS=2`, 520 focused tests and all 2,418 tests in
+`pnpm check` passed. A 1,025-player Swiss test checked both reader feeds
+with retired seats still present, after recompletion and after scheduled
+deletion. The prior approval kept its records and the current name until
+a fresh release.
+
+- The keyboard runner passed all eight combinations of public and player
+  views, light and dark themes, and 17 and 2,048 rows in Chromium
+  `151.0.7922.34`. Focus and expanded details survived a released cut.
+  Removing ranks moved focus within the list, and an empty release showed
+  the no-placement message. The runner supplied synthetic query results.
+- On SQLite Convex `precompiled-2026-12-17-eff3605`, the 16-player name
+  probe verified rename and rewind. At 17, reviewed Swiss play through
+  the final release, all three reviewed recovery probes and an automatic
+  standings control with late admission passed.
+- At 2,048, the [recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+  used `--review-standings --serial-registration --metrics --paced --delay-cleanup`.
+  With `--late`, staff saw the new entrant while both reader feeds kept the
+  approved 2,047 rows. Rewind restored round one. Recompletion rejected
+  the stale token and a fresh release showed all 2,048 players. The
+  discarded draw had zero matches, 2,047 seats and one bye revision
+  pending. After the 30-second delay those counts were zero. The new
+  draw and released standings were unchanged.
+- The first `--automatic` run rewound both rounds but could not check
+  cleanup. The Convex CLI printed only a diagnostic for an empty match
+  table. At `c89ffe3c5fb13969d1ed5df1aece5201f4ff6df6` only the CLI
+  handling from `d28e9ffc` was applied to the pinned runner. It accepts
+  that specific diagnostic with successful exit and empty output.
+  The 520 focused tests and `pnpm check` passed again with two workers.
+- On that revision, two of 1,024 concurrent concessions needed serial
+  retry. The recovered run verified cleanup and exited nonzero for those
+  conflicts. A repeat passed without retries for all 2,048 serial
+  registrations and 1,024 concessions in eight-client waves.
+  Rewinding both rounds revoked the standings and left the sampled match
+  histories empty. The 3,072 discarded seats and 1,024 automatic result
+  revisions drained to zero. Both feeds still returned no standings.
+
+These checks used disposable loopback instances and synthetic identities.
+Shared deployments, JWT verification, subscriber load, physical devices,
+assistive technology and the subsequent voice-control changes remain
+outside this verification.
+
+## F26 consecutive Swiss rewinds, 2026-12-18
+
+On `feat/pilot-standings-review`, `674d93e47b3bb9d8cc7c4aab6a795d6ce2640f92`
+combined pilot `1d53ee91` and recovery `4ea82cec`. With
+`VITEST_MAX_WORKERS=2`, 522 focused tests and all 2,434 workspace
+tests in `pnpm check` passed.
+
+- The 1,025-player field spec ran with automatic publication and with
+  staff approval. In review mode, staff released three rounds. Rewinding
+  held round four restored the round-two approval. Removing round three
+  restored round one. The public and entrant tables matched the earlier
+  approvals, and the profile projection used the same round and record.
+  A rename reached round one while the removed round's rows and the
+  reopened round's invalid snapshot still existed. A subsequent drop
+  changed the live status but left the approval intact. Scheduled cleanup
+  removed the retired row and preserved the earlier release.
+- A temporary in-memory adapter ran the [four recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+  at 17 players in both modes. The first late-entry attempt used a stale
+  fixture roster after rewind. Refreshing the adapter's roster after
+  rewind let all eight cases pass.
+- At 2,048, the in-memory `--automatic-third --review-standings` run
+  scored two rounds, recorded 1,024 concessions in round three and
+  approved each table. Both rewinds restored the expected ranks. A
+  rename reached the approved first round without publishing the later
+  drops. All 2,048 retired round-three rows were present before scheduled
+  cleanup and none remained afterward. The entrant table stayed identical.
+
+These checks used synthetic identities, Convex Test and controlled timers.
+The adapter refreshed queries directly. No deployment, network subscription,
+live transaction budget or wall-clock cleanup timing was tested.
+
+## F26 review dialog and keyboard checks, 2026-12-18
+
+At `fcf8fc2c` with pilot through #131, 522 focused tests and all 2,434
+workspace tests passed with two workers. The standings keyboard runner
+passed at 17 and 2,048 rows. A separate compatibility build with
+`fe0f7b3a` passed the same eight cases with the new voice-command labels.
+A jsdom reproduction then showed focus leaving the dialog for the
+document body after Escape and after release removed the opener.
+
+At `5c5800b2` with pilot through #132, 269 focused web tests passed,
+including both focus regressions. All eight [standings keyboard cases](design/README.md#public-and-player-standings)
+passed in Chromium 151.0.7922.34, including the transition from a focused
+rank to an empty release. The local route fixtures passed 24 focus cases
+in Chromium and WebKit 26.5. The 68 accessibility scans reported no
+violations and retained 60 popup references and 64 contrast checks for
+manual review. Those scans use synthetic routes. The staff confirmation
+tests used jsdom. Physical keyboards, voice input and screen readers remain
+manual checks.
+
+At `7e8c33ac`, 597 focused tests and all 2,440 workspace tests in
+`VITEST_MAX_WORKERS=2 pnpm check` passed. The eight public and player
+keyboard cases, 24 focus cases and 68 accessibility scans passed again.
+Those cases did not cover scrolling through the approval preview. A
+separate Chromium reproduction with 17 ranked and 24 unranked records
+showed that Tab from the final ranked player moved to Close while the
+last unranked record was still out of view.
+
+At `78645963`, 343 focused web, native and core tests and all 2,440
+workspace tests passed. The nine Chromium keyboard cases included the
+mixed approval preview. Tab reached the unranked heading, End exposed the
+last record and Escape restored focus to the opener. The 24 focus cases
+and 68 accessibility scans passed with the same manual checks. A separate
+17-player in-memory bracket rehearsal failed at the preview assertion.
+The runner expected nine active players despite 15 byes and one match
+winner advancing.
+
+At `eca5f7d8`, after the bye-count fix in `9242c11a`, the 17- and
+128-player bracket rehearsals passed approval, rewind, recompletion and
+draw regeneration. All 15 byes and the match winner advanced at 17.
+These runs used synthetic Convex Test data and direct query refreshes
+without a live subscription. The two-worker workspace check passed 2,440
+tests. The 502 focused tests, nine keyboard cases, 24 focus cases and 68
+accessibility scans passed with the same manual checks as `5c5800b2`.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex

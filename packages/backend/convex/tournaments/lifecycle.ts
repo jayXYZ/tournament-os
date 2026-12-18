@@ -381,6 +381,8 @@ export const updateTournamentSetup = mutation({
     );
     if (args.pairingsAudience !== undefined)
       patch.pairingsAudience = args.pairingsAudience;
+    if (args.reviewStandings !== undefined)
+      patch.reviewStandings = args.reviewStandings;
     if (args.standingsAudience !== undefined)
       patch.standingsAudience = args.standingsAudience;
     if (

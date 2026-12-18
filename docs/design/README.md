@@ -110,6 +110,9 @@ the browser.
 If results change, focus and expansion stay with the rank. A different
 player may now occupy that rank. A cut can add status lines above it, so
 check that the focused button stays between the bars after an update.
+If the last ranked player disappears while the list has focus, focus moves
+to “No players hold a placement.” Updates leave focus outside the list
+when the reader has already moved on.
 Keep the keyboard hint visible on phones for external keyboard users.
 
 From the repository root, run `pnpm exec node scripts/standings-keyboard/run.mjs`
