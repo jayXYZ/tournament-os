@@ -161,3 +161,25 @@ test('late entry requires explicit loss confirmation and a reason', async () => 
     reason: 'Train delay',
   })
 })
+
+test('a late response cannot restore the preview after reopening the file picker', async () => {
+  await open()
+  let finish!: (value: typeof review) => void
+  const pending = new Promise<typeof review>((resolve) => {
+    finish = resolve
+  })
+  query.mockReturnValueOnce(pending)
+  await choose(csv)
+  await click('Preview CSV')
+  expect(query).toHaveBeenCalledOnce()
+  await act(() =>
+    document.querySelector<HTMLInputElement>('input[type=file]')!.click(),
+  )
+  await act(async () => {
+    finish(review)
+    await pending
+  })
+  expect(button('Preview CSV').disabled).toBe(true)
+  expect(document.body.textContent).not.toContain('Confirm import')
+  expect(confirmImport).not.toHaveBeenCalled()
+})

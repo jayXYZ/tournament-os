@@ -150,6 +150,12 @@ export function EntrantImportDialog({
             type="file"
             accept=".csv,text/csv"
             disabled={busy === 'import'}
+            onClick={(e) => {
+              // Reopening the same path after correcting a file must trigger
+              // a new read. Discard any earlier review, even on picker cancel.
+              e.currentTarget.value = ''
+              select()
+            }}
             onChange={(e) => select(e.target.files?.[0])}
           />
           <p className="text-muted-foreground">
