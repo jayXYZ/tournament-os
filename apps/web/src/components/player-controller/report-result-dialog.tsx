@@ -12,6 +12,7 @@ export function ReportResultDialog({
   opponentName,
   open,
   onOpenChange,
+  onCloseAutoFocus,
   onSubmitted,
 }: {
   tournamentId: Id<'tournaments'>
@@ -21,6 +22,7 @@ export function ReportResultDialog({
   allowDraws: boolean
   opponentName: string
   open: boolean
+  onCloseAutoFocus?: (event: Event) => void
   onOpenChange: (open: boolean) => void
   onSubmitted: () => void
 }) {
@@ -34,6 +36,7 @@ export function ReportResultDialog({
       firstName="You"
       secondName={opponentName}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       save={async ({ first, second, gameDraws }) => {
         await reportResult({
           matchId,

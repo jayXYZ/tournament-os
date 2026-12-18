@@ -523,6 +523,12 @@ async function run(engine) {
     console.error(message)
   }
   try {
+    if (process.argv.includes('--focus')) {
+      const { checkFocus } = await import('./focus.mjs')
+      await checkFocus(browser, [sizes[0], sizes[2], sizes[7]], serve, resize)
+      console.log(engine.name(), browser.version(), 'focus checks passed')
+      return
+    }
     const page = await browser.newPage({
       reducedMotion: 'reduce',
       serviceWorkers: 'block',

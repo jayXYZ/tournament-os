@@ -28,6 +28,7 @@ import {
   createGuestParticipant,
   ensureParticipantForUser,
   guestHoldsLiveEntryInTournament,
+  guestEntryInTournament,
   guestParticipantForEmail,
   isGuestParticipant,
   participantForUser,
@@ -62,7 +63,7 @@ import {
   restampRegistrationRow,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
-import { usersHoldingEmail } from "./users";
+import { claimEmail, userByTokenIdentifier, usersHoldingEmail } from "./users";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -732,42 +733,43 @@ function existingEntryBlocksRegistration(
   }
 }
 
+// Only for an event the viewer can already open. Use the token's current
+// address (including the Claim's missing-flag policy), never a cached email.
+// Any account row, even a cancellation, precludes a targeted hand-over.
+export async function canClaimGuestSeat(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  viewer: Doc<"users"> | null,
+) {
+  if (tournament.pendingCleanup) return false;
+  const identity = await ctx.auth.getUserIdentity();
+  const email = claimEmail(identity);
+  if (!identity || !email) return false;
+  const match = await guestEntryInTournament(ctx, email, tournament._id);
+  if (match?.registration.entryStatus !== "confirmed") return false;
+  const account =
+    viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
+  if (!account) return !!presentText(identity.name);
+  return (await registrationForUser(ctx, tournament._id, account._id)) === null;
+}
+
 // The entry a player's own admission into an event starts from, shared by
 // the self-registration (registerEntry) and the entry checkout
 // (payments/checkout.ts beginEntryCheckout): the row the account holds,
 // else the one a Guest carrying the account's email holds in the event,
 // taken over now (claimGuestEntryInTournament).
 //
-// An entry the organizer enrolled for this player (CONTEXT.md "Enrollment")
-// is the player's own entry in the event, and the Claim is how they come to
-// hold it. Two Claims can reach it from here: the sign-in's, which ran just
-// before (claimedBySignIn is what it moved), and the targeted one for a
-// guest the sign-in's could not merge whole — a history too long for one
-// transaction, or a collision in another event. Without the latter, the
-// verb would file a second entry for the same person beside the guest's,
-// and the seat it filed would be the collision that then keeps the guest
-// unclaimed for good. `claimedHere` tells an entry either Claim handed the
-// player in this very call from one they held already: a confirmed entry
-// claimed here is the player's registration, with nothing left to file or
-// pay, and the verb answers with it — refusing it as "already registered"
-// would roll the Claim back with the refusal, leaving the player unlinked
-// from a seat they hold (and, for a guest a collision elsewhere keeps from
-// the sign-in's Claim, unlinked for good). A confirmed entry held already is
-// that ordinary refusal, and any other entry the Claim hands over is the
-// row the verb acts on, exactly as a row the account held already —
-// re-entering a cancelled one, refusing the rest.
+// A whole-Guest Claim can leave this entry behind because of a collision
+// elsewhere or a long history. Both forms mark the confirmed seat on the
+// row itself so a separate sign-in winning the race makes no difference.
 export async function heldOrClaimedEntry(
   ctx: MutationCtx,
   args: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
-    claimedBySignIn: Id<"tournamentRegistrations">[];
     now: number;
   },
-): Promise<{
-  entry: Doc<"tournamentRegistrations"> | null;
-  claimedHere: boolean;
-}> {
+): Promise<Doc<"tournamentRegistrations"> | null> {
   // Registration and checkout can both return a claimed seat before the
   // normal lifecycle check. Never confirm a seat being removed by cleanup.
   if (args.tournament.pendingCleanup) {
@@ -793,17 +795,13 @@ export async function heldOrClaimedEntry(
         "The organizer has already entered you in this event under your email — ask them to sort out your entry",
       );
     }
-    return {
-      entry: held,
-      claimedHere: args.claimedBySignIn.includes(held._id),
-    };
+    return held;
   }
-  const claimed = await claimGuestEntryInTournament(ctx, {
+  return await claimGuestEntryInTournament(ctx, {
     user: args.user,
     tournamentId,
     now: args.now,
   });
-  return { entry: claimed, claimedHere: claimed !== null };
 }
 
 // A signed-in player's own entry into the event (the registerSelf endpoint):
@@ -812,7 +810,7 @@ export async function heldOrClaimedEntry(
 // grants, the badge gate, the paid-event checkout redirect, capacity), the
 // registration write, the seat counter, and the audit event. Starts from
 // the row the player holds or the Claim hands them here (heldOrClaimedEntry):
-// a confirmed entry claimed in this call is returned as their registration.
+// a claimed seat is returned as their registration, even on a retry.
 export async function registerEntry(
   ctx: MutationCtx,
   {
@@ -820,27 +818,28 @@ export async function registerEntry(
     user,
     inviteCode,
     personalInvitation,
-    claimedBySignIn,
+    claimOnly,
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
     inviteCode?: string;
     personalInvitation?: string;
-    claimedBySignIn: Id<"tournamentRegistrations">[];
+    claimOnly?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
   if (personalInvitation !== undefined)
     await requirePersonal(ctx, tournament, personalInvitation);
-  const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
+  const existing = await heldOrClaimedEntry(ctx, {
     tournament,
     user,
-    claimedBySignIn,
     now,
   });
-  if (claimedHere && existing?.entryStatus === "confirmed") {
+  if (existing?.claimedGuestSeat && existing.entryStatus === "confirmed") {
     return existing._id;
   }
+  // A stale Claim button must never file a new entry or revive a cancellation.
+  if (claimOnly) throw userError("This seat is no longer available to claim.");
   // New players need a shared code or a verified personal invitation
   // for a private event. A cancelled entry still grants re-entry. The
   // ordinary entry decisions, badge and payment rules apply to all three.
