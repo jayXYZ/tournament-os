@@ -1,7 +1,7 @@
 import { formatVenue } from '@paper-pairings/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useConvexConnectionState } from 'convex/react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
   myMatchTimeExtension,
@@ -45,6 +45,17 @@ type ControllerTab = 'match' | 'standings' | 'more'
 
 export function PlayerController({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   // publicCode comes synchronously from the route, so the header's
   // event-page link can render from the very first paint instead of popping

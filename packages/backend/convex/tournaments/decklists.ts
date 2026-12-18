@@ -24,6 +24,7 @@ import {
   requireRegistration,
 } from "../model/registrations";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
@@ -99,7 +100,7 @@ export const getMyDecklist = query({
       return null;
     }
     const tournament = await ctx.db.get(args.tournamentId);
-    if (!tournament) {
+    if (!tournament || tournament.format === "registration only") {
       return null;
     }
     const registration = await registrationForUser(
@@ -120,6 +121,7 @@ async function staffAccess(
 ) {
   const registration = await requireRegistration(ctx, registrationId);
   const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+  requireCompetition(access.tournament);
   return { ...access, registration };
 }
 

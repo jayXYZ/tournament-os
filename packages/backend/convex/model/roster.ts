@@ -1,3 +1,5 @@
+import type { TournamentAccess } from "./tournaments";
+import { publicPlayerName } from "./publicResults";
 import { recordFact, renewCaptureEligibility } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -40,6 +42,7 @@ import {
 } from "./payments";
 import {
   type RegistrationNameStamp,
+  participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
   registrationCancelEffect,
@@ -1322,4 +1325,38 @@ export async function continueAsGuest(
       previousLabel: registrationOrganizerLabel(registration) ?? null,
     },
   });
+}
+
+// A fresh membership check and the audit write share the roster snapshot.
+// Never fall back to organizerLabel (it may be an enrollment email).
+export async function exportRoster(
+  ctx: MutationCtx,
+  { tournament, user }: TournamentAccess,
+) {
+  if (
+    tournament.format !== "registration only" ||
+    (tournament.lifecycle !== "registration" &&
+      tournament.lifecycle !== "completed")
+  )
+    throw userError(
+      "Export requires an open or closed registration-only event.",
+    );
+  const entries = await participantRegistrations(ctx, tournament._id);
+  const rows = entries.map(({ playerName }, index) => {
+    const name =
+      publicPlayerName(playerName)
+        ?.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+        .trim() || "Name withheld";
+    // Only a letter or number can lead an unprefixed cell. This also
+    // neutralizes invisible prefixes and full-width formula characters.
+    const safe = /^[\p{L}\p{N}]/u.test(name) ? name : "'" + name;
+    return `${index + 1},"${safe.replaceAll('"', '""')}"`;
+  });
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: { type: "roster_exported", count: rows.length },
+  });
+  return ["Row,Display name", ...rows, ""].join("\r\n");
 }

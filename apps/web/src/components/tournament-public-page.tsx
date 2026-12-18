@@ -354,29 +354,41 @@ function TournamentDetails({
           </>
         ) : null}
       </div>
-      <Separator />
-      {tournament.lifecycle === 'cancelled' ? (
-        <p className="text-xs text-muted-foreground">
-          This event was cancelled. Pairings and standings stop where play
-          stopped.
+      {tournament.format === 'registration only' ? (
+        <p className="text-sm text-muted-foreground">
+          {tournament.lifecycle === 'cancelled'
+            ? 'This event was cancelled.'
+            : tournament.lifecycle === 'completed'
+              ? 'Registration is closed. The confirmed roster is final.'
+              : 'Registration only. Organizers can download confirmed display names.'}
         </p>
-      ) : null}
-      {viewer === 'pending' ? (
-        <Skeleton className="h-56" aria-label="Checking results access" />
       ) : (
-        <TournamentPublicResults
-          key={JSON.stringify([
-            tournament.publicCode,
-            inviteCode,
-            viewer,
-            publication.pairings,
-            publication.standings,
-          ])}
-          publication={publication}
-          publicCode={tournament.publicCode}
-          inviteCode={inviteCode}
-          lifecycle={tournament.lifecycle}
-        />
+        <>
+          <Separator />
+          {tournament.lifecycle === 'cancelled' ? (
+            <p className="text-xs text-muted-foreground">
+              This event was cancelled. Pairings and standings stop where play
+              stopped.
+            </p>
+          ) : null}
+          {viewer === 'pending' ? (
+            <Skeleton className="h-56" aria-label="Checking results access" />
+          ) : (
+            <TournamentPublicResults
+              key={JSON.stringify([
+                tournament.publicCode,
+                inviteCode,
+                viewer,
+                publication.pairings,
+                publication.standings,
+              ])}
+              publication={publication}
+              publicCode={tournament.publicCode}
+              inviteCode={inviteCode}
+              lifecycle={tournament.lifecycle}
+            />
+          )}
+        </>
       )}
     </article>
   )
@@ -662,7 +674,9 @@ function RegistrationPanel({
             // organizer can change it.
             <p className="text-sm text-muted-foreground">
               {tournament.lifecycle === 'completed'
-                ? 'The event has finished, so registration is closed.'
+                ? tournament.format === 'registration only'
+                  ? 'Your place is confirmed.'
+                  : 'The event has finished, so registration is closed.'
                 : tournament.lifecycle === 'cancelled'
                   ? 'The event was cancelled, so registration is closed.'
                   : 'Changes to this seat are up to the organizer.'}

@@ -517,10 +517,20 @@ _Avoid_: spectator view, live results
 ### Containers
 
 **Event**:
-A tournament or a convention — the two things that sell entries. The
-paid-event rules (fee presence, capacity, refund window, the fee freeze)
+A tournament, a registration-only event or a convention. Tournaments and
+conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)
 apply to both; everything competitive belongs to tournaments alone.
 _Avoid_: event as a synonym for tournament specifically
+
+**Registration-only Event**:
+A free, standalone event for collecting a roster. It uses tournament
+registration and visibility rules. It has no convention, phases, play or
+competitive record. Publication opens registration. Staff resolve all pending
+and waitlisted entries before closing registration permanently. The event then
+appears under Completed. Confirmed entries stay on file, even those still
+Awaiting Player Details. A later Claim can update the name without changing
+admission. Cancellation also ends admission and disables downloads.
+See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:
 An Event's stable identifier: 6 random characters, the code in every URL for

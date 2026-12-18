@@ -35,7 +35,7 @@ import {
   seedTestPlayers as seedTestPlayersModel,
 } from "../model/testing";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentFormatValidator } from "../validators";
+import { competitiveFormatValidator } from "../validators";
 
 type TestTournamentSeedArgs = {
   tournamentId: Id<"tournaments">;
@@ -105,7 +105,7 @@ export const createTestTournament = mutation({
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
-    format: v.optional(tournamentFormatValidator),
+    format: v.optional(competitiveFormatValidator),
     dummyPlayerCount: v.optional(v.number()),
     roundsToGenerate: v.optional(v.number()),
     seed: v.optional(v.number()),

@@ -20,6 +20,7 @@ import {
 } from "./auditLog";
 import { userError } from "./errors";
 import {
+  requireCompetition,
   type TournamentAccess,
   matchPlayers,
   requirePublishedCurrentRound,
@@ -85,6 +86,7 @@ export async function setRoundDuration(
   args: { durationMs: number },
 ) {
   const { tournament, user } = access;
+  requireCompetition(tournament);
   if (tournament.lifecycle === "cancelled") {
     throw userError("Tournament has been cancelled");
   }

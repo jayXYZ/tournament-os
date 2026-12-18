@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import { decklistSharingLabel, useMyDecklist } from '@paper-pairings/core'
 import { ChevronLeft, ScrollText } from 'lucide-react'
 
@@ -25,6 +25,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 // editable and read-only from the server's submissionOpen verdict.
 export function DecklistPage({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   if (access.state !== 'ready') {
     return (

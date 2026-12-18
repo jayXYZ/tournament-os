@@ -14,6 +14,8 @@ import TournamentScreen, {
 } from "@/app/(tabs)/(home)/tournaments/[code]";
 
 const mocks = vi.hoisted(() => ({
+  register: vi.fn(),
+  cancel: vi.fn(),
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
@@ -73,9 +75,19 @@ vi.mock("react-native-safe-area-context", async () => ({
 }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: mocks.appAuth }));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
-vi.mock("@/components/join-event-view", () => ({
-  JoinEventView: () => <div>Join</div>,
-}));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
+vi.mock("@/components/join-event-view", async (original) => {
+  const { JoinEventView } =
+    await original<typeof import("@/components/join-event-view")>();
+  return {
+    JoinEventView: (props: React.ComponentProps<typeof JoinEventView>) =>
+      props.event.tournament.format === "registration only" ? (
+        <JoinEventView {...props} />
+      ) : (
+        <div>Join</div>
+      ),
+  };
+});
 vi.mock("@/components/sign-in-button", () => ({
   SignInButton: () => <button>Sign in</button>,
 }));
@@ -111,6 +123,10 @@ vi.mock("@/components/hold-button", () => ({
 }));
 vi.mock("@paper-pairings/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  useRegisterSelf: () => mocks.register,
+  useCancelMyRegistration: () => mocks.cancel,
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
   usePlayerTournamentAccess: mocks.access,
   useMyCurrentMatch: mocks.current,
   useMyDecklist: mocks.saved,
@@ -1092,4 +1108,59 @@ test("registration shows the venue and local time from a direct tournament link"
   expect(document.body.textContent).toContain(
     "10:30 AM EDT (America/New_York)",
   );
+});
+
+test("registration-only links stay on the roster after sign-up and close, including a stale deck link", async () => {
+  mocks.params.mockReturnValue({ code: "ABC123", decklist: "stale" });
+  const event = {
+    ...access.event,
+    registeredCount: 1,
+    publication: { pairings: false, standings: false },
+    badgeGate: null,
+    tournament: {
+      ...access.event.tournament,
+      decklistRequired: false,
+      name: "Roster",
+      playerCapacity: 8,
+      format: "registration only",
+    },
+  };
+  mocks.current.mockClear();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event,
+    registration: null,
+  });
+  render();
+  await tap("Register for this event");
+  expect(mocks.register).toHaveBeenCalledWith(
+    expect.objectContaining({ tournamentId: "event" }),
+  );
+  const seat = {
+    state: "ready",
+    event,
+    registration: {
+      _id: "seat",
+      entryStatus: "confirmed",
+      participationStatus: "active",
+    },
+  };
+  mocks.access.mockReturnValue(seat);
+  render();
+  expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain("Cancel registration");
+  mocks.access.mockReturnValue({
+    ...seat,
+    event: {
+      ...event,
+      tournament: { ...event.tournament, lifecycle: "completed" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).not.toMatch(
+    /Cancel registration|Match|Standings|Decklist/i,
+  );
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+  expect(mocks.current).not.toHaveBeenCalled();
 });

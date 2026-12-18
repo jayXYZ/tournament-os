@@ -13,6 +13,10 @@ A payment-related restoration cannot revive those invitations.
 - Finish or cancel each event, including private events, test events and
   convention children. Cancel or delete unused drafts. A convention can end
   while its children are still running.
+- For a [registration-only event](registration-only.md), approve or reject
+  pending and waitlisted entries, then close registration. Cancellation
+  ends the event without resolving applications. Download any needed roster
+  before archiving. Cancellation and archive both disable downloads.
 - Review pending applications and waitlists while registration is open.
   Once an event ends, undecided applications are historical and cannot be
   approved. An unpaid checkout still blocks archive until it closes and its

@@ -58,6 +58,7 @@ import {
   searchRegistrationHistory,
 } from "../model/registrations";
 import {
+  exportRoster as exportRosterCsv,
   addGuest as addGuestEntry,
   approveEntry,
   cancelEntry,
@@ -656,4 +657,11 @@ export const setFixedTable = mutation({
     );
     return await reserveTable(ctx, tournament, registration, args);
   },
+});
+
+export const exportRoster = mutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.string(),
+  handler: async (ctx, { tournamentId }) =>
+    exportRosterCsv(ctx, await requireOrganizerAccess(ctx, tournamentId)),
 });

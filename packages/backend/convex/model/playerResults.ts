@@ -386,6 +386,7 @@ export async function qualifyingCompletedTournament(
   const tournament = await ctx.db.get(registration.tournamentId);
   if (
     !tournament ||
+    tournament.format === "registration only" ||
     tournament.lifecycle !== "completed" ||
     tournament.isTestEvent
   ) {

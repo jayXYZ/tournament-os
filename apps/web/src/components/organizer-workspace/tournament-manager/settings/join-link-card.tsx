@@ -82,7 +82,13 @@ function InviteLinkSection({ tournament }: { tournament: Doc<'tournaments'> }) {
     <section className="flex flex-col gap-4">
       <SectionHeader
         title="Invite link"
-        description="Anyone with the link (or its code) can view this event and register, even while the event is private — it's how you let players into an invite-only event. Regenerating or disabling it kills every previously shared link."
+        description={
+          tournament.format === 'registration only' &&
+          (tournament.lifecycle === 'completed' ||
+            tournament.lifecycle === 'cancelled')
+            ? 'Registration is closed. Existing links can still open the event page.'
+            : "Anyone with the link (or its code) can view this event and register, even while the event is private — it's how you let players into an invite-only event. Regenerating or disabling it kills every previously shared link."
+        }
       />
       <div>
         {invite ? (

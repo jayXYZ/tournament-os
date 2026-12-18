@@ -151,6 +151,7 @@ export function canSetFixedTable(
   registration: Registration,
 ) {
   return (
+    tournament.format !== "registration only" &&
     tournament.lifecycle !== "completed" &&
     tournament.lifecycle !== "cancelled" &&
     registration.entryStatus === "confirmed" &&

@@ -153,7 +153,11 @@ export function EnrollPlayerDialog({
         </Button>
       }
       title="Enroll a player"
-      description="Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them."
+      description={
+        tournament?.format === 'registration only'
+          ? 'Confirm a place by email. The email is never included in the roster download.'
+          : 'Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them.'
+      }
       input={
         <Field>
           <FieldLabel htmlFor="enroll-player-email">Email</FieldLabel>
@@ -171,8 +175,10 @@ export function EnrollPlayerDialog({
             The entry shows as awaiting player details until the player opens
             the app signed in with this email, or until you name them with
             &ldquo;Continue as guest&rdquo;. The app doesn&apos;t email the
-            player, so let them know. Play can&apos;t start while an entrant has
-            no name.
+            player, so let them know.{' '}
+            {tournament?.format === 'registration only'
+              ? 'Unnamed entries appear as “Name withheld” in downloads.'
+              : "Play can't start while an entrant has no name."}
           </FieldDescription>
         </Field>
       }
@@ -222,7 +228,11 @@ export function AddGuestDialog({
         </Button>
       }
       title="Add a guest"
-      description="Seat a player by name alone. They take a confirmed seat right away and need no email or account; any fee is yours to settle with them."
+      description={
+        tournament?.format === 'registration only'
+          ? 'Confirm a place by name. No email or account is needed.'
+          : 'Seat a player by name alone. They take a confirmed seat right away and need no email or account; any fee is yours to settle with them.'
+      }
       input={
         <Field>
           <FieldLabel htmlFor="add-guest-name">Name</FieldLabel>
@@ -237,8 +247,9 @@ export function AddGuestDialog({
             required
           />
           <FieldDescription>
-            Shown on pairings and standings for this event. Guests report
-            through you or their opponent.
+            {tournament?.format === 'registration only'
+              ? 'Use a display name suitable for the roster download.'
+              : 'Shown on pairings and standings for this event. Guests report through you or their opponent.'}
           </FieldDescription>
         </Field>
       }
@@ -253,6 +264,7 @@ export function AddGuestDialog({
 // Controlled by the caller (a dropdown item or a list row opens it), since a
 // menu item unmounts on select.
 export function ContinueAsGuestDialog({
+  registrationOnly,
   open,
   onOpenChange,
   registrationId,
@@ -263,6 +275,7 @@ export function ContinueAsGuestDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   registrationId: Id<'tournamentRegistrations'>
+  registrationOnly?: boolean
   currentLabel: string
 }) {
   const continueAsGuest = useMutation(
@@ -301,8 +314,10 @@ export function ContinueAsGuestDialog({
             required
           />
           <FieldDescription>
-            Shown on pairings and standings for this event only. If the player
-            later signs in, this name stays; their other events are not renamed.
+            {registrationOnly
+              ? 'Use a display name suitable for the roster download.'
+              : 'Shown on pairings and standings for this event only.'}{' '}
+            If the player later signs in, the name stays for this event only.
           </FieldDescription>
         </Field>
       }

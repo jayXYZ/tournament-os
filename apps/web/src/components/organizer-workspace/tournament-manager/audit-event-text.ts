@@ -177,6 +177,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       return event.reopenedRoundNumber === null
         ? `Unpublished round ${event.removedRoundNumber} pairings and reopened registration`
         : `Unpublished round ${event.removedRoundNumber} pairings and reopened round ${event.reopenedRoundNumber}`
+    case 'registration_closed':
+      return 'Closed registration'
+    case 'roster_exported':
+      return `Exported roster (${event.count} confirmed)`
     case 'tournament_completed':
       return 'Completed the tournament'
     case 'tournament_cancelled':

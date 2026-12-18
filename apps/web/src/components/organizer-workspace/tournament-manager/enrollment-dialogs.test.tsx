@@ -395,3 +395,24 @@ test('mail off explains unavailability before entry and keeps revoke available',
     mutations.canSend = true
   }
 })
+
+test.each(['Enroll player', 'Add guest'])(
+  'registration only explains the roster download for %s',
+  async (label) => {
+    const tournament = {
+      ...openTournament,
+      format: 'registration only' as const,
+    }
+    await mount(
+      <>
+        <EnrollPlayerDialog tournament={tournament} />
+        <AddGuestDialog tournament={tournament} />
+      </>,
+    )
+    await act(() => triggerButton(label).click())
+    expect(document.body.textContent).toContain('roster download')
+    expect(document.body.textContent).not.toMatch(
+      /play can't start|pairings|standings|fee/i,
+    )
+  },
+)

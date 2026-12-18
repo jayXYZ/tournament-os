@@ -20,6 +20,7 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { RosterDownload } from './registration-controls'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
@@ -170,6 +171,13 @@ function statusFilterTone(filter: RegistrationFilter): StatusTone {
   return statusTone[filter === 'awaiting_review' ? 'pending' : filter]
 }
 
+const rosterFilters = new Set([
+  'awaiting_review',
+  'confirmed',
+  'waitlisted',
+  'cancelled',
+  'rejected',
+])
 const statusFilterOptions: Array<DataTableFilterOption> = (
   Object.keys(statusFilterLabel) as Array<RegistrationFilter>
 ).map((filter) => ({
@@ -245,13 +253,25 @@ export function RegistrationsView({
 }) {
   const [inspecting, setInspecting] =
     useState<Id<'tournamentRegistrations'> | null>(null)
-  const attendance = useQuery(api.tournaments.registrations.getAttendance, {
+  const setup = useQuery(api.tournaments.lifecycle.getTournamentSetup, {
     tournamentId,
   })
+  const registrationOnly = setup?.tournament.format === 'registration only'
+  const attendance = useQuery(
+    api.tournaments.registrations.getAttendance,
+    registrationOnly
+      ? 'skip'
+      : {
+          tournamentId,
+        },
+  )
   // A saved awaiting link must not hide the field after play starts or
   // another organizer turns check-in off.
   const filter =
-    requestedFilter === 'awaiting_check_in' && attendance?.canRecord === false
+    (registrationOnly &&
+      requestedFilter &&
+      !rosterFilters.has(requestedFilter)) ||
+    (requestedFilter === 'awaiting_check_in' && attendance?.canRecord === false)
       ? undefined
       : requestedFilter
   // The Payment chip's selected labels, and the order statuses they stand
@@ -292,9 +312,6 @@ export function RegistrationsView({
   useEffect(() => {
     if (emptyWindow) loadMore(REGISTRATION_PAGE_SIZE)
   }, [emptyWindow, loadMore])
-  const setup = useQuery(api.tournaments.lifecycle.getTournamentSetup, {
-    tournamentId,
-  })
 
   // The paginated list only holds the pages loaded so far, so filtering it
   // client-side would falsely report a player on an unloaded page as "no
@@ -367,6 +384,11 @@ export function RegistrationsView({
     <section className="flex flex-col gap-4">
       <SectionHeader
         title="Player registrations"
+        actions={
+          registrationOnly ? (
+            <RosterDownload tournament={setup.tournament} />
+          ) : undefined
+        }
         description="Review and manage the players signed up for this tournament."
       />
       {attendance ? (
@@ -401,6 +423,7 @@ export function RegistrationsView({
       ) : null}
       <div>
         <RegistrationsTable
+          registrationOnly={registrationOnly}
           live={setup?.tournament.lifecycle === 'in_progress'}
           checkIn={attendance?.canRecord ?? false}
           collectsDecklists={setup?.tournament.decklistRequired ?? false}
@@ -435,9 +458,16 @@ export function RegistrationsView({
                       tournamentId={tournamentId}
                     />
                   )}
-                  <EnrollPlayerDialog tournament={setup?.tournament} />
-                  <AddGuestDialog tournament={setup?.tournament} />
-                  <RegistrationSettingsMenu tournament={setup?.tournament} />
+                  {(!registrationOnly ||
+                    setup.tournament.lifecycle === 'registration') && (
+                    <>
+                      <EnrollPlayerDialog tournament={setup?.tournament} />
+                      <AddGuestDialog tournament={setup?.tournament} />
+                    </>
+                  )}
+                  {!registrationOnly && (
+                    <RegistrationSettingsMenu tournament={setup?.tournament} />
+                  )}
                 </>
               )}
             </>
@@ -526,6 +556,7 @@ function RegistrationSettingsMenu({
 // disabled while the visible rows are stale search results — see
 // RegistrationsTable's `actionsDisabled` usage below.
 function getRegistrationColumns({
+  registrationOnly,
   live,
   checkIn,
   collectsDecklists,
@@ -533,6 +564,7 @@ function getRegistrationColumns({
   actionsDisabled,
   showPaymentColumn,
 }: {
+  registrationOnly: boolean
   live: boolean
   checkIn: boolean
   collectsDecklists: boolean
@@ -636,7 +668,9 @@ function getRegistrationColumns({
       // pages.
       meta: { className: 'w-32' },
       cell: ({ row }) => {
-        const status = effectiveRegistrationStatus(row.original.registration)
+        const status = registrationOnly
+          ? row.original.registration.entryStatus
+          : effectiveRegistrationStatus(row.original.registration)
         return (
           <div className="flex flex-col gap-1">
             <StatusDot tone={statusTone[status]} className="capitalize">
@@ -662,6 +696,7 @@ function getRegistrationColumns({
       meta: { className: 'text-right' },
       cell: ({ row }) => (
         <ManagePlayerMenu
+          registrationOnly={registrationOnly}
           key={row.original.registration._id}
           live={live}
           row={row.original}
@@ -673,6 +708,7 @@ function getRegistrationColumns({
 }
 
 function RegistrationsTable({
+  registrationOnly,
   live,
   checkIn,
   collectsDecklists,
@@ -689,6 +725,7 @@ function RegistrationsTable({
   showPaymentColumn,
   actions,
 }: {
+  registrationOnly: boolean
   live: boolean
   checkIn: boolean
   collectsDecklists: boolean
@@ -715,6 +752,7 @@ function RegistrationsTable({
   const columns = useMemo(
     () =>
       getRegistrationColumns({
+        registrationOnly,
         live,
         checkIn,
         collectsDecklists,
@@ -723,6 +761,7 @@ function RegistrationsTable({
         showPaymentColumn,
       }),
     [
+      registrationOnly,
       live,
       checkIn,
       collectsDecklists,
@@ -799,8 +838,11 @@ function RegistrationsTable({
             {
               id: 'status',
               label: 'Status',
-              options:
-                !checkIn && filter !== 'awaiting_check_in'
+              options: registrationOnly
+                ? statusFilterOptions.filter((option) =>
+                    rosterFilters.has(option.value),
+                  )
+                : !checkIn && filter !== 'awaiting_check_in'
                   ? statusFilterOptions.filter(
                       (option) => option.value !== 'awaiting_check_in',
                     )
@@ -853,10 +895,12 @@ const rejectDescription: Record<'decline' | 'remove' | 'bar', string> = {
 }
 
 function ManagePlayerMenu({
+  registrationOnly,
   live,
   row,
   disabled,
 }: {
+  registrationOnly: boolean
   live: boolean
   row: RegistrationRow
   // True while `row` is a stale search result (a previous term's row kept
@@ -896,6 +940,15 @@ function ManagePlayerMenu({
   // remounting a private draft open on this same registration.
   if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
 
+  if (
+    registrationOnly &&
+    !row.nameEffect &&
+    !row.dropEffect &&
+    !row.approveEffect &&
+    !row.rejectEffect &&
+    !row.waitlistEffect
+  )
+    return null
   const showFixedTable =
     row.canSetFixedTable || row.registration.fixedTable !== undefined
   if (seating && (!showFixedTable || disabled)) setSeating(false)
@@ -961,11 +1014,13 @@ function ManagePlayerMenu({
                     : 'Edit fixed table'}
               </DropdownMenuItem>
             ) : null}
-            <ConductItems
-              live={live && row.registration.entryStatus === 'confirmed'}
-              disabled={disabled || busy}
-              open={setConduct}
-            />
+            {!registrationOnly && (
+              <ConductItems
+                live={live && row.registration.entryStatus === 'confirmed'}
+                disabled={disabled || busy}
+                open={setConduct}
+              />
+            )}
             {/* Naming appears only while the server offers it: an entry
                 still awaiting player details, in an event still running. */}
             {row.nameEffect !== null ? (
@@ -1030,7 +1085,7 @@ function ManagePlayerMenu({
               onSelect={() => setConfirmingDrop(true)}
             >
               <UserMinus />
-              Drop player
+              {registrationOnly ? 'Cancel registration' : 'Drop player'}
             </DropdownMenuItem>
             {row.disqualifyEffect === 'disqualify' ? (
               <DropdownMenuItem
@@ -1091,6 +1146,7 @@ function ManagePlayerMenu({
       ) : null}
       {row.nameEffect !== null ? (
         <ContinueAsGuestDialog
+          registrationOnly={registrationOnly}
           open={naming}
           onOpenChange={setNaming}
           registrationId={row.registration._id}
@@ -1122,7 +1178,11 @@ function ManagePlayerMenu({
         onOpenChange={setConfirmingDrop}
         icon={<UserMinus />}
         destructive
-        title={`Drop ${name}?`}
+        title={
+          registrationOnly
+            ? `Cancel registration for ${name}?`
+            : `Drop ${name}?`
+        }
         description={
           cancelsEntry
             ? row.paymentStatus === 'paid'
@@ -1132,8 +1192,12 @@ function ManagePlayerMenu({
               ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
               : 'This player will be removed from future pairings. An elimination already on record is kept.'
         }
-        actionLabel="Drop player"
-        failureMessage="Could not drop player."
+        actionLabel={registrationOnly ? 'Cancel registration' : 'Drop player'}
+        failureMessage={
+          registrationOnly
+            ? 'Could not cancel registration.'
+            : 'Could not drop player.'
+        }
         onConfirm={async () => {
           await dropRegistration({ registrationId: row.registration._id })
           toast.success(

@@ -168,6 +168,7 @@ type Convention = {
 type BadgeGate = 'missing' | 'wrong_day' | null
 
 type Scenario = {
+  registrationOnly?: boolean
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
   paid?: boolean
@@ -195,7 +196,7 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     startDate: 0,
     timeZone: 'America/New_York',
     playerCapacity: capacity,
-    format: 'standard',
+    format: scenario.registrationOnly ? 'registration only' : 'standard',
     isTestEvent: false,
     autoPublishPairings: false,
     decklistRequired: false,
@@ -1400,4 +1401,28 @@ test('a private decklist selection waits for authorization and disappears with a
   expect(container.textContent).toContain(
     'This decklist is unavailable to you.',
   )
+})
+
+test('registration-only event offers admission and withdrawal without results or a player view', async () => {
+  const scenario = {
+    registrationOnly: true,
+    publication: { pairings: false, standings: false },
+  }
+  render(scenario)
+  await click('Register for this event')
+  expect(state.registerSelf).toHaveBeenCalledWith(
+    expect.objectContaining({ tournamentId }),
+  )
+  render({ ...scenario, registration: confirmed('active') })
+  expect(panel()).toEqual([registered, cancel])
+  render({
+    ...scenario,
+    registration: confirmed('active'),
+    lifecycle: 'completed',
+  })
+  expect(container.textContent).toContain('Registration is closed')
+  expect(container.textContent).not.toMatch(
+    /pairings|standings|match history|cancel registration|player view/i,
+  )
+  expect(state.createEntryCheckout).not.toHaveBeenCalled()
 })
