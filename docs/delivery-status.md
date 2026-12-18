@@ -19,6 +19,39 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 local check with merged Swiss recovery (#131), 2026-12-18
+
+**Local branch only.** Tested `feat/pilot-registration-fields` at
+`b0fc4d3ccedc21b1de65694aabf36bf2affe9618`. From `05e7024a`, merge
+`0ce3fbdd` incorporated `origin/dev/pilot-readiness` at
+`37a8175d16031b2a9ba0ea4caeb1f58794040f16`. Merge `a7dca584` added
+the pinned F26 head `fcf8fc2c64592ec2b4d2a08b04b1c94abd649e64`.
+The rehearsal guide, recovery script and field-size tests that conflicted
+in the first merge matched the F26 pin exactly after resolution.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,464 tests (174 shared, 1,166 backend, 505 core,
+  107 native and 512 web).
+- Focused runs with `VITEST_MAX_WORKERS=2` passed 346 backend, 423 core,
+  50 native and 181 web tests.
+- The 1,026-player Swiss test checked stale Claim requests and CSV
+  confirmations with retired seats still present and again after scheduled
+  deletion. A valid Claim returned the same seat. Both late rows were
+  duplicates on replay. One private filing per entrant remained, including
+  the early filing held through 179 simulated days. No sharing was granted.
+- After rewind, public standings skipped unapproved round two. A rename during
+  pending cleanup reached the promoted standings and the first approved
+  table. The late entrant kept the event alias. The held third round
+  supplied the staff Top 8 calculation while the late entrant's profile
+  had no released placement. Match history contained two missed rounds
+  and one played round. The fresh review stayed valid across cleanup.
+- The Top 8 check used the cutoff reader on the current standings. No
+  playoff was started in this fixture. Separate field-size tests exercised
+  two successive Swiss rewinds. Only synthetic in-memory fixtures, mocked
+  payment code and DOM tests ran. No browser, device, shared service,
+  deployment, external delivery or load rehearsal. Accessibility integration,
+  council and PR remain separate.
+
 ## F23 local standings recovery integration, 2026-12-18
 
 **Local branch check only.** Tested `feat/pilot-registration-fields` at
