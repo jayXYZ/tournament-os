@@ -10,6 +10,9 @@ import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import {
   getDecklist,
+  reusableDecklist,
+  previousDecklist,
+  previousDecklists,
   submittedDecklist,
   originalDecklist,
   submitDecklist,
@@ -73,6 +76,8 @@ export const submitMyDecklist = mutation({
   args: {
     tournamentId: v.id("tournaments"),
     ...boards,
+    // Bind queued saves to the editor that initiated them across account changes.
+    expectedRegistrationId: v.optional(v.id("tournamentRegistrations")),
     rawText: v.optional(v.string()),
   },
   returns: v.id("tournamentDecklists"),
@@ -89,6 +94,12 @@ export const submitMyDecklist = mutation({
       throw userError("You are not registered for this tournament");
     }
     requireCompetition(tournament);
+    if (
+      args.expectedRegistrationId &&
+      args.expectedRegistrationId !== registration._id
+    ) {
+      throw userError("Registration changed. Reopen your decklist.");
+    }
     return await submitDecklist(ctx, { tournament, registration, user }, args);
   },
 });
@@ -120,6 +131,37 @@ export const getMyDecklist = query({
     }
     return await getDecklist(ctx, tournament, registration, args.now);
   },
+});
+
+export const listMyPreviousDecklists = query({
+  args: {
+    destinationId: v.id("tournamentRegistrations"),
+    now: v.number(),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      deckName: v.optional(v.string()),
+      tournamentName: v.string(),
+      format: tournamentFormatValidator,
+      startDate: v.number(),
+      timeZone: v.string(),
+    }),
+  ),
+  handler: (ctx, args) =>
+    previousDecklists(ctx, args.destinationId, args.now, args.paginationOpts),
+});
+
+export const getMyPreviousDecklist = query({
+  args: {
+    destinationId: v.id("tournamentRegistrations"),
+    now: v.number(),
+    sourceId: v.id("tournamentRegistrations"),
+  },
+  returns: v.union(reusableDecklist, v.null()),
+  handler: (ctx, args) =>
+    previousDecklist(ctx, args.destinationId, args.now, args.sourceId),
 });
 
 async function staffAccess(

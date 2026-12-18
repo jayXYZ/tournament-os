@@ -1790,6 +1790,57 @@ Recovery rechecked the list without replacing the verdict at acceptance.
 The pilot catalog was left intact. Verification of the actual Thursday
 cron remains separate.
 
+## F28 private decklist reuse, 2026-12-17
+
+On `feat/pilot-deck-reuse` at `4428ec6b`, `pnpm check` passed all 2,164
+tests. The targeted suites passed separately with 22 backend, 17 web and
+38 native tests. The functions loaded on an isolated anonymous Convex
+backend (`precompiled-2026-12-17-eff3605`) with a dummy issuer.
+
+- In-memory Convex tests denied cross-account reads and saves. A private,
+  completed Modern event supplied the current corrected list without the
+  original paste or staff reason. Standard enforcement refused the copy,
+  manual review accepted it and a subsequent edit passed enforcement.
+  The cutoff blocked another save. The source stayed unchanged.
+- DOM-backed editor tests covered explicit copying and submission, protection
+  of unsaved work, refusal, edits and account changes. No authenticated
+  browser, device, shared deployment or external delivery was exercised.
+
+F25 was separate. A merge check against `5cbc4ced` found one conflict in
+`beginDeckEntry`. The [December 18 integration checks](#f28-with-companion-and-opponent-access-2026-12-18)
+supersede that finding.
+
+## F28 with Companion and opponent access, 2026-12-18
+
+At `95e57406` on `feat/pilot-deck-reuse`, including pilot readiness
+through `55fb219a` (#110), `VITEST_MAX_WORKERS=2 pnpm check` passed
+2,266 tests. Focused runs passed 68 backend, 41 core, 38 web and 42 native
+tests. An isolated local Convex backend (`precompiled-2026-12-17-eff3605`)
+loaded the functions with a dummy issuer.
+
+- In-memory Convex tests followed a corrected private declaration through
+  a paper exception, a new catalog, a Standard refusal and Modern staff
+  review. The copied declaration counted once within the sideboard. In a
+  released match, both the opponent and directory readers followed the
+  destination correction. An ineligible revision revoked both links.
+  The private source, original paste and correction reason stayed unchanged.
+- DOM tests exercised explicit replacement and submission, refused edits,
+  account changes and loss of access. Removing an earlier native row kept
+  the declaration on the right card. Removing that card cleared it.
+- The first scratch comparison used pre-integration F27 at `6e284be6`
+  with a local adjustment for the Companion label. All six combined web
+  reader tests then passed with the unmodified reader at `58c1cbc0` and
+  again after #110 merged. The integrated reader and test file matched
+  the second scratch run byte for byte.
+
+At `b3627b19`, the same full check passed 2,268 tests and the focused
+suites passed 191. The additional web and native cases checked labels
+for simultaneous events and what stays on file until resubmission.
+
+These checks used synthetic data and simulated client subscriptions.
+No authenticated browser, native device, shared deployment or external
+delivery was exercised.
+
 ## Android and web, 2026-12-13
 
 The [Pixel 8 emulator](#android-emulator) ran the debug client with Metro on
