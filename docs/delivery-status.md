@@ -281,8 +281,16 @@ At `0b146fbff840d014f69b7aead2bfc84c22545520`, isolated Chromium and
 WebKit passed the [motion checks](design/web-motion.md) in light and dark,
 with normal and reduced motion at 390 × 844, 667 × 375 and 1440 × 900.
 The guide lists the organizer, player and component routes and how to
-repeat the tests. Escape still leaves focus on the body after closing
-the phone sidebar or player score dialog, also observed on `c0fde5d5`.
+repeat the tests. Escape left focus on the body after closing the phone
+sidebar or player score dialog, also observed on `c0fde5d5`. The initial
+run missed the intermittent Chromium dismissal failure later reproduced
+at `a17aecb2`.
+
+The static 1 ms exit at `bd0c2052beb9b9bfa962f26c0d6ed92cef59193e` and
+the hover fix at `d1deefca22cfa6d1dcac8f12ae18fbe563cc85ee` each passed
+24 motion combinations, 1,760 layout cases, 2,326 repository tests and
+61 focused tests. Only the second run asserted the hover transform.
+Both predate the separate sidebar and report focus fix in #121.
 No deployment, hosted widget, physical device or screen reader was tested.
 
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
@@ -398,6 +406,282 @@ someone to replace stale sheets. This run did not exercise a human rules
 call, provider delivery or restore. Continue manual Swiss pairing review
 until the separate rematch gate passes. Keep conduct data synthetic pending
 the access and retention decision.
+
+## First pairing release on loopback, 2026-12-18
+
+**All eight swaps and four controls updated the open Player View in
+18.8–25.4 ms against a 4.5-second deadline.** Web and backend sources
+were `dev/pilot-readiness` at
+`f2105e5f8a10f8443ccc1664eca0de48656946f5` (through #125). This independent
+check did not reproduce a stale assignment. The [earlier GY4RMC timeout](#related-checks-and-limits)
+at `768d0194` remains unexplained and unverified.
+
+Each event started with the observed player at table 2. The page's only
+current-match answers were `pairings_pending` and then `match`. Neither the
+held query nor the visible page disclosed a table or opponent, including
+after Admin's swap. Both matches kept their players. On Owner's release
+the live match and registration IDs matched the staff draw. The visible
+table and opponent agreed with both sources without a reload.
+
+The first six rows used fresh events in one database. After the edit or
+control, the test harness received the staff draw separately from the
+player queries. For the last six we restarted with empty storage and
+withheld the staff draw from the browser until publication. Before and
+after the edit or control we also verified that player history was empty,
+the public query for the held round returned `round: null` and `matches: []`,
+and the staff board refused the player. Opponents are synthetic. Each
+suffix follows `Player` in both the query and the visible card.
+
+| Event    | Viewport | Held edit    | Table | Opponent | Ack (ms) | Live (ms) | Card (ms) |
+| -------- | -------- | ------------ | ----: | -------- | -------: | --------: | --------: |
+| `PHZV92` | 1280×800 | Swap 2 and 1 |     1 | 1H       |     12.2 |      20.3 |      24.3 |
+| `5Y48XW` | 1280×800 | Swap 2 and 1 |     1 | 2F       |     10.6 |      19.5 |      22.3 |
+| `GA8Q03` | 1280×800 | None         |     2 | 3F       |     10.5 |      18.5 |      21.5 |
+| `FQZMP4` | 390×844  | Swap 2 and 1 |     1 | 4C       |     10.4 |      16.7 |      18.8 |
+| `T067PM` | 390×844  | Swap 2 and 1 |     1 | 5F       |     15.0 |      22.8 |      25.4 |
+| `TMV716` | 390×844  | None         |     2 | 6E       |     12.4 |      19.8 |      22.2 |
+| `6PW3YS` | 1280×800 | Swap 2 and 1 |     1 | 1E       |     11.2 |      19.2 |      22.5 |
+| `S4DMJ4` | 1280×800 | Swap 2 and 1 |     1 | 2D       |     10.5 |      19.2 |      21.9 |
+| `CF8RE5` | 1280×800 | None         |     2 | 3A       |     10.6 |      18.4 |      21.2 |
+| `86KKA0` | 390×844  | Swap 2 and 1 |     1 | 4A       |     11.2 |      17.2 |      19.3 |
+| `2A471X` | 390×844  | Swap 2 and 1 |     1 | 5G       |     10.1 |      17.2 |      19.2 |
+| `FD6HM0` | 390×844  | None         |     2 | 6B       |     11.1 |      18.0 |      20.2 |
+
+**A text check can miss a correct card.** Once each card appeared we
+looked for an element in **Current match** whose trimmed `textContent`
+equalled the table label alone. All 12 checks missed. We repeated that
+search for a full 4.5 seconds on two open cards only. Neither `6PW3YS`
+(`Table 1`) nor `TMV716` (`Table 2`) matched. In `6PW3YS` the visible
+title had two lines,
+`Table 1` and `vs Player1E`. The [card](../apps/web/src/components/player-controller/current-match-card.tsx)
+nests the opponent in a span, so the title's `textContent` was
+`Table 1vs Player1E`. The delivery record merged in #124 lacks the original
+locator and live response. This possible false negative cannot establish
+what happened in `GY4RMC`.
+
+Between `768d0194` and `f2105e5f` the current-match query, player view
+model, presenter and title markup were unchanged. The card gained dialog
+focus handling. The staff draw used for comparison did change.
+`rounds.listRoundPairings` now reads the round's match-player rows in
+one indexed range by `tournamentRoundId` and groups them by match.
+The earlier version read players separately for each match. This run
+used a different browser and fresh draws. It did not isolate the effect
+of the new index, retest the earlier build or exercise staff browser controls.
+
+To [repeat the release](rehearsals.md#repeating-the-first-pairing-release),
+use a new organization, accounts and event for each row (capacity 16).
+Both runs used macOS 27.2.1 arm64, Node 26.13.1, pnpm 11.9.0, Convex JS
+1.42.0 and local backend `precompiled-2026-12-17-eff3605` on
+`127.0.0.1:48360` (site 48361). Each used a disposable backend copy with
+fresh instance keys, inline RS256 test keys, audience `convex`, no crons,
+disabled beacon and closed outbound proxy. Separate authenticated HTTP
+clients ran staff operations. No shared deployment, hosted auth, payment
+or external delivery was used.
+
+A temporary Vite 8.0.16 entry at `http://localhost:48362` mounted
+`getRouter()`, both stylesheets and the real Convex client with local
+Start and Clerk adapters. T3's incognito Chromium preview (Chrome 152
+user agent, America/New_York) ran the player route. All times use browser
+`performance.now()` from the publish request to a local Node relay.
+Ack includes the round trip to the relay, which awaited the Owner
+client's mutation. Live is the page's `watchQuery` update (`observation: 1`,
+reading `localQueryResult()` before forwarding the callback). Card is the
+first `MutationObserver` callback with the title and subtitle visible.
+We compared `[data-slot="card-title"]` via `innerText`. The temporary
+entry, adapters and timing harness stayed out of git. We did not
+measure paint or exercise production SSR.
+Hosted latency, mobile devices and the full pilot rehearsal remain open.
+
+At `ed608f98` (documentation only over `f2105e5f`),
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,383 tests. Focused runs
+on the tested sources passed 75 backend, 30 core and 36 web tests.
+
+## Milestone 2 on the merged pilot branch, 2026-12-18
+
+**The [Milestone 2 web run](rehearsals.md#milestone-2-rehearsal) passed
+locally in `MXPJ36`, including live loss of Staff access. One supplemental
+live table update in `GY4RMC` remains unverified.** All four events
+(`2JD5DM`, `GY4RMC`, `18KVD1` and `MXPJ36`) used the web and backend
+sources from `dev/pilot-readiness` at
+`768d0194dea68f0c36b44b721ea113cfa8658ea4` (through #116).
+The browser evidence predates #117–119, including the field-size
+and standings changes in #117. This extends the
+[earlier access checks](#isolated-access-checks-and-remaining-work).
+It does not verify a deployment or close the pilot equipment checks.
+
+At `03e2205b` (documentation only over `768d0194`), `pnpm check` passed
+2,326 tests across five workspaces. The focused runs passed 159 backend
+tests and 63 web tests. See the [live access procedure](rehearsals.md#repeating-the-live-access-check)
+for the two-window setup and refusal checks.
+
+```sh
+export VITEST_MAX_WORKERS=2
+pnpm check
+pnpm --filter @paper-pairings/backend test adjudication conduct fixedTables drops \
+  disqualification manualPairing lateEntry tableStatus standingsPrecision roundPrint deckChecks
+pnpm --filter @paper-pairings/web test adjudication-dialog conduct-dialog round-print-dialog \
+  organizer-drop fixed-table-dialog standings-view deck-check-dialog
+```
+
+### Environment and repeat procedure
+
+The replay reused the browser scripts and independent calculator from
+the first run. In EST, the first event's held PDF was generated at
+1:29:02 AM and its final Letter sheet at 1:33:29 AM. After resetting
+local storage, the replay's held PDF was generated at 1:39:49 AM.
+The saved timer started at 1:39:55 AM. The semifinal sheet followed at
+1:40:35 AM and the final A4 sheet at 1:40:57 AM. The scripts advanced
+play as soon as results were in, without waiting for the timer to expire.
+
+- A disposable copy of the backend ran on macOS 27.2.1 with Convex
+  `precompiled-2026-12-17-eff3605` on `127.0.0.1:47360` (site 47361).
+  It used empty storage, fresh instance keys, no inherited credentials,
+  a disabled beacon and a closed local proxy for action fetches. It used
+  a fresh RS256 test issuer with an inline public key and audience
+  `convex`. Convex verified the synthetic identities. All application
+  permissions and subscriptions ran unchanged. No hosted login, mail,
+  payments, monitoring or external delivery.
+- The web route tree and both emitted stylesheets ran on
+  `http://127.0.0.1:47362`. The temporary Vite 8.0.16 entry mounted
+  `getRouter()` with client-side Start and Clerk adapters, a fixed signed
+  identity per context and the real Convex client. A separate incognito
+  profile held Staff B's history open. Playwright 1.62.1 drove headless
+  Chromium 151.0.7922.34 in New York time, with tracing off. Authenticated
+  app calls handled setup, round transitions, bulk scores and refusal checks.
+  Browser screens covered admission, printing, extensions, rulings, table
+  flags, adjudication, individual scores, rewind and live views.
+- To reproduce the draw, create accounts in order Owner, Admin, Staff A,
+  Staff B, sibling Staff, then players A–G. The `publicCode` counter gives
+  Staff B code 4 and A–G codes 6–12, which determine their tiebreaks with
+  the event seed. Give Staff B access to both organizations and sibling
+  Staff access only to the second.
+- Use a free Standard event, capacity 16, three fixed Swiss rounds, cut to
+  four, best of three throughout. Hold pairings and leave deck collection
+  off. Set `tournaments.seed` to `773788024` during setup. Register A–G and
+  then Staff B (player I). Fix A at table 9. After admitting late guest H,
+  set H's `tournamentRegistrations.tiebreakRandom` to `488713228` because
+  the guest's participant ID changes between runs. Both values came from
+  `2JD5DM`. Use internal fixtures only in the disposable copy for these
+  settings, membership removal and read-only snapshots.
+
+### Live access and tournament operations
+
+1. Admin tried swapping table 2 with fixed table 9. The server refused.
+   Moving 2 to 12 kept both opponents together. Owner admitted H from
+   Registrations during the hold. Before and after, all eight name,
+   opponent and table rows matched in the PDFs. H had one 0–2 miss,
+   zero points and no match. A and B saw pending pairings until release.
+2. Owner published the round and then started the 50-minute timer.
+   The ordinary question was simulated without app input. Staff A opened
+   **Check decklists** at table 9 in Pairings. Both seats showed that
+   the event was not collecting lists. Staff A used **Add time extension**
+   there to grant five minutes. Overview showed 2:34 AM EST against a
+   2:29 AM base deadline.
+   A saw 54:57 and +5. B saw 49:56 a second later. All four scores were
+   missing. Both `conductEntries` and `conductAccess` were empty. Staff A
+   recorded a warning for A at that table. The score stayed open. Scoring table 12
+   closed the drop confirmation that Staff B had open for player B.
+   Replaying the old drop failed and player B stayed active.
+3. Staff B left A's warning open in Registrations and used **Record
+   warning or penalty** at table 9 in another window to reach the final
+   DQ confirmation. The fixture saved the preview and player match locally.
+   A temporary internal mutation removed only Staff B's active membership
+   in the event organization.
+   Both private views cleared live. Direct Registrations and Pairings
+   links returned “Tournament not found” for Staff B and sibling Staff.
+   Manager lookup and conduct session returned null for both accounts.
+   Convex denied both history reads. Staff B's stale combined ruling and
+   DQ, standalone DQ and warning writes all failed authorization.
+   Snapshots before and after matched on warning count (one), read count,
+   scores and statuses.
+   Admin could still read the warning. Staff B retained the sibling role
+   and the same Player View match at table 12, a 2–1 win.
+4. Admin flagged table 1 empty. Correcting G's table 3 no-show loss to
+   a 2–1 win left G dropped. Completion failed until Admin entered
+   E's recovered 2–0 win over C. Admin published round 2 with
+   E–F, H–B, D–C and I–A at tables 1, 2, 3 and 9. Owner flagged table 1
+   empty without entering scores and rewound from Pairings. Round 1 reopened
+   with identical match records and no posted standings. Owner reversed
+   E–C, completed round 1 again and redrew. All four match IDs changed.
+   No flag carried over and H played B. The double loss with both players
+   kept active blocked another rewind.
+5. The held semifinal PDF matched the two seeded matches below. Owner
+   disqualified C from Registrations. A advanced automatically. After
+   completion both rewind and a final score edit failed. Activity retained
+   both flags, the rewind, both previous scores, the double loss, DQ
+   loss and final score. It summarized the warning without its private
+   text. Admin found the original table 9 warning in conduct history.
+
+### Independent score check
+
+Use the following synthetic ledger to repeat the calculation. Scores are
+in the listed players' order. The reviewer was the local rehearsal runner.
+Every Swiss draw, including the discarded one, covered its eligible field
+once with no bye or repeat. Zero was the minimum. The table move changed
+no opponents. All draws were released.
+
+| Round      | Retained table results                                 |
+| ---------- | ------------------------------------------------------ |
+| Swiss 1    | 1 E–C 0–2, 3 D–G 1–2, 9 A–F 2–0, 12 I–B 2–1. H missed. |
+| Swiss 2    | 1 C–F 2–1, 2 H–B 2–1, 3 D–E double loss, 9 I–A 2–1     |
+| Swiss 3    | 1 I–C 1–1, 2 D–B 2–0, 3 E–F 1–2, 9 H–A 0–2             |
+| Semifinals | 1 I–F 2–1, 9 C–A 0–2 by DQ                             |
+| Final      | 9 I–A 1–2                                              |
+
+A separate Python calculation used exact fractions. It compared all 15
+current results with saved match and seat records and checked the original,
+reopened and corrected first round separately. Count H's miss only in H's
+own totals. Count D–E as two losses with no games. Floor each player's
+own game-win percentage at 0.33. Also floor each opponent's match-win and
+game-win percentages at 0.33 before averaging. Rank by points, OMW%, GW%,
+OGW% and descending saved tiebreak. Swiss order before DQ was I C A F D H G
+B E. Seeds 1–4 and 2–3 met in bracket seats 1 and 2. Rank by advancement,
+keeping the Swiss order below the cut and excluding C from all placements.
+
+All 40 rows returned by `listRoundStandings` after DQ matched rank, record,
+points and all three percentages. Final order was A I F D H G B E, with
+12, 10, 3, 3, 3, 3, 0 and 0 points. A finished 4–1–0. The manager table,
+signed-out event page and Letter and A4 PDFs agreed on all eight ranks,
+records and points. The manager table and both PDFs also matched all 24
+percentages.
+
+### Related checks and limits
+
+- In `GY4RMC` (#113, #115), **the first live update remains unverified**.
+  With Player View open on pending pairings, Admin swapped held tables
+  2 and 1 and Owner released round 1. The check for “Table 1” timed out
+  after 4.5 seconds. The cause is unknown. A fresh view showed the right
+  table and opponent. A round 2 swap updated the open screen on release.
+  Repeat the first release without reloading and compare the live match
+  response with the rendered assignment if it stalls.
+  The [2026-12-18 follow-up on #125](#first-pairing-release-on-loopback-2026-12-18)
+  compared both on fresh events and did not reproduce the timeout.
+  A remote list correction replaced the board, dismissed the extension
+  draft and invalidated the stale grant request.
+  Only the two opponents received the fresh seven minutes. Player queries
+  returned neither the staff check nor private boards.
+- In `18KVD1` (#108, #115), start, breaking a held match and a remote DQ
+  each dismissed an open drop review. Pairing again left it closed.
+  Starting at 101, a move expired another staff member's slip preview
+  and a swap prevented saving an open score. Regenerated lists and slips
+  showed 103, 104 and 110. A's pending view resolved to 103 at release.
+- For PDFs, wait for the app's fresh print check to invoke `window.print`,
+  capture with Chromium, compare `pdftotext -layout` rows and inspect the
+  rendered pages. The first harness omitted the emitted round stylesheet.
+  We discarded those PDFs, loaded the stylesheet, reprinted the supplemental
+  sheets and repeated the main event in fresh storage. In the replay the
+  harness closed a DQ page before verifying persistence. The seat was
+  still active. Repeating and waiting for the roster status confirmed the
+  save. The temporary harness, database, notes and PDFs stay out of git.
+- The [Milestone 2](../TODO.md#milestone-2--competitive-operations) and
+  [pilot](../TODO.md#before-the-pilot) follow-ups remain open. Repeat on
+  the release candidate with the 17-player Standard scenario, current
+  catalog, hosted authentication, identified mobile builds and
+  [pilot equipment](pilot-device-checks.md). Human rulings, physical
+  printing, accessibility, venue conditions, server-side rendering,
+  server route guards, provider delivery and restore
+  remain unverified. Assign a scorekeeper to replace old sheets. Keep
+  conduct data synthetic pending access and retention decisions.
 
 ## Organizer drop confirmation, 2026-12-17
 
@@ -1252,6 +1536,70 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## Private registration and scanner on iOS, 2026-12-18
+
+The native client source was `67c47fb3`. Maestro 2.12.1 used a fresh iPhone
+17 Pro simulator on iOS 26.5 with a copy of the installed Paper Pairings
+development build (`com.paperpairings.app`). Only the app binary was copied.
+The runner used its synthetic player and newcomer on Clerk development and
+Convex `dev:perceptive-guanaco-394`. The development issuer matched the native
+publishable key. The installed binary and deployed backend revisions were
+unknown. No deployment or shared reset took place.
+
+### Device runs
+
+With local test changes, `5dd80681` passed flow 10. Flow 21 opened Expo’s
+developer menu when Maestro tapped “Scan a QR code”. The hierarchy placed
+the floating Tools button over the center of that control. Run `d44c2460`
+passed 10, 14 and 19 and repeated the same scanner failure. Maestro passed
+the boolean launch argument without the leading dash iOS requires for a
+UserDefaults override. The test now passes a string for this launch.
+
+At `0c1495db408c534f6a9ecaaa8d895a425fd7a75c`, run `6556ab9f` passed
+10, 19 and 21 together. The launch override removed the overlay.
+
+- **10** showed “Sign in to view this event” without the private title.
+  Signing in on the same Public Code gave “Code not found”. Following the
+  Invite Link and registering opened the named event with “Waiting for
+  round one” and History.
+- **19** switched to the newcomer, opened the scanner from the empty list
+  and returned to that list.
+- **21** switched back to the player. After the foreign URL and lowercase
+  Public Code checks, the player typed a dashed invite code and registered
+  in a second private event. Typing its Public Code on a fresh scanner showed
+  “You’re registered”. Both registration and “Open the event” reached
+  that event’s Match screen. A single native Back action from each
+  returned to “Your tournaments” with the scanner and join screen absent.
+
+The runner checked both event IDs against the synthetic player. Each had
+confirmed entry and active participation. Each Public Code resolved for the
+player and returned null anonymously. The simulator was deleted afterward.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,326 tests. Targeted runs
+passed 31 backend invite and join-code tests, 61 core auth and access tests,
+and 40 native player tests.
+
+### Sign-in investigation
+
+The prior wait for “Your tournaments” could already match the previous
+session on relaunch. The test now requires signed-out home before it mints
+a new ticket. Flows 10 and 14 then wait on the original join screen for
+the signed-in result. The newcomer flow also checks the empty list. No
+authentication or token validation code changed.
+
+The [earlier Clerk sync error](#native-maestro-suite-after-the-third-review-round-2026-11-08)
+comes from the native event handler in `@clerk/expo` 3.4.6. That handler
+can refresh the JS client and activate a session independently of the dev
+link’s sign-out and ticket redemption. Neither the sync error nor the
+unverified home reproduced here. These runs do not establish which step
+caused the earlier failures or whether the new wait prevents them.
+
+### Remaining device checks
+
+This run covers typed input on a simulator. Android, release builds, real
+QR capture, camera shutdown and re-arm, torch, haptics and payment return
+remain outside this check. See [the roadmap](../TODO.md) section 8.
+
 ## F20b shared halls and table changes, isolated checks (2026-12-18)
 
 On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
@@ -1938,6 +2286,91 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## Android fresh installs and scanner relaunches, 2026-12-18
+
+The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
+six cold relaunches after denial. **The crash remains open.** Metro
+served a copy of the app source through a fixture entry point with
+Clerk stubbed as signed out and Convex pointed at an unused local port.
+The scanner opened by deep link. This left the normal app entry point,
+sign-in, live data updates and authenticated Maestro path untested.
+The run did not cover camera capture, release builds or physical devices.
+
+The temporary APK and logs were discarded. The
+[§8 roadmap](../TODO.md#8-event-day-outputs-and-client-parity) still
+calls for checking startup with a release build on a physical device
+and rebuilding the existing Android development clients for `expo-blur`.
+
+| Install | First launch PID | First relaunch PID | Second relaunch PID |
+| ------- | ---------------- | ------------------ | ------------------- |
+| 1       | 2654             | 3513               | 3966                |
+| 2       | 4313             | 4916               | 5224                |
+| 3       | 5586             | 6177               | 6462                |
+
+On every launch, `pidof com.paperpairings.app` returned the same PID at
+the development launcher and after home and the scanner rendered. The
+first refusal left Allow camera available. Accessibility snapshots showed
+“Camera access is off”, “Open Settings” and “Type a code instead” after
+the second refusal and on re-entering the scanner after each restart.
+`adb -s emulator-5636 logcat -b crash -d` was empty at the end.
+
+### Build identity
+
+Local debug build at `bd352735042112e6b0971167ad837715e0a376ca`,
+`com.paperpairings.app` 0.1.0 (1). In `apps/native`, Expo 56.0.23
+prebuild (`--platform android --no-install`) generated a fresh
+`android` project from the repository config. Gradle 9.3.1
+(`:app:assembleDebug --offline --max-workers=2 --no-daemon --build-cache`
+with `-PreactNativeArchitectures=arm64-v8a -PreactNativeDevServerPort=18936`)
+succeeded with JDK 17. Expo's bundled template identified itself as
+57.0.9 and suggested newer dependencies. The build kept the locked Expo
+and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
+
+- All three installs used the same APK with SHA-256
+  `529e5960b5bb43987013c4ef6334ab8d1ce564c20f92d2588defb60c52933ce4`.
+  I checked the installed `base.apk` hash on the first install only. It matched.
+  Gradle linked `expo-blur` 56.0.4 and the APK contained `ExpoBlurTargetView`.
+  The merged MainActivity manifest included `fontScale`. In the APK,
+  `aapt2 dump xmltree` showed `configChanges=0xc0000fb0`, including
+  `fontScale` (`0x40000000`) and `assetsPaths` (`0x80000000`).
+  This run did not test live text resizing.
+- Packaged arm64 `libreactnative.so` build ID
+  `156a9f475237d6c326fbf9b0893d3bf9646f8e00` matches the prefix in the
+  [earlier crash record](#android-font-changes-and-maestro).
+
+### Isolated setup and procedure
+
+1. Create a disposable Pixel 8 AVD with
+   `system-images;android-36;default;arm64-v8a` revision 2. This run used
+   emulator 37.3.10, Android 16 build `BE2A.250530.026.D1`, two cores,
+   3 GiB RAM and host graphics. ADB initially reported `emulator-5636`
+   offline. Boot took 69 s. Confirm the AVD name and `sys.boot_completed=1`
+   before installing. Scope installs and port forwarding to the new serial.
+2. In a temporary project under `apps/native/e2e/`, copy the native
+   `src`, assets, TypeScript and Metro configs. Use Expo Router with
+   `main` set to a local `index.js` importing `expo-router/entry`.
+   Resolve `@clerk/expo` and its subpaths to a local stub with a
+   pass-through provider, loaded signed-out hooks, no user or token
+   and empty auth views. Use dummy public settings and point Convex at
+   unused `http://127.0.0.1:18937`. Disable dotenv, telemetry and Sentry
+   uploads. Leave the Sentry DSN unset.
+3. Start Metro with `EXPO_OFFLINE=1 EXPO_NO_METRO_LAZY=1`, IPv4 first,
+   `--localhost --dev-client --scheme exp+paper-pairings-native --port 18936`
+   and reverse TCP 18936 on that emulator. Wait for Development Servers
+   before opening
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A18936`.
+   Dismiss the first-run menu and verify the signed-out home and tabs.
+4. Open `paperpairings://scan`. On each fresh install, tap Allow camera,
+   deny the Android prompt and repeat once. From the blocked scanner, relaunch
+   the package with agent-device `open --relaunch` twice per install,
+   repeating the launcher, home and scanner checks each time. Uninstall
+   before each reinstall to clear Expo permission history. Remove the
+   reverse mapping, Metro server, temporary project and AVD afterward.
+
+Before the first app launch, a Metro bundle request returned HTTP 404
+with the hoisted router entry as `main`. The local `index.js` entry
+returned HTTP 200. This was a fixture setup error.
+
 ## Swiss rematch avoidance, 2026-12-17
 
 Local A2 verification on `test/pilot-swiss-verification` used the pairing
@@ -2092,6 +2525,25 @@ refusals and changing a parent without moving its children.
 No shared deployment, real sign-in, payment, delivery, browser session or
 physical device was exercised. [Phone and printed poster checks](pilot-device-checks.md#organizer-confirmation-and-venue-time)
 remain open.
+
+## Web dialog cleanup, local checks (2026-12-18)
+
+On `67c47fb3`, six isolated venue runs and six paired with the tournament
+copy dialog passed without reproducing the intermittent jsdom exception.
+A temporary assertion checked whether Radix had dispatched close autofocus
+by the end of cleanup. It caught a pending event in the venue test in
+three of three isolated runs and three of three paired runs. All six
+checks passed after the fix. The temporary assertion was removed.
+
+On `test/pilot-dialog-teardown` at `0e1bd5a9`, with `VITEST_MAX_WORKERS=2`,
+`pnpm check` passed all 2,328 tests. The 19 targeted web suites covered
+the 16 updated suites, the new cleanup tests, the organization profile
+and the payout card. All 141 tests passed, including close autofocus
+with real and fake timers. Venue
+passed six more isolated runs, six paired with the tournament copy dialog
+and three paired with the unchanged deck check dialog. These were local
+tests with jsdom and stubbed data. The combined pilot build still needs
+its own run.
 
 ## F11 table tools, isolated branch checks (2026-12-13)
 
@@ -2476,8 +2928,9 @@ The public request for held round two returned scored round one.
 | Public matches, reopened second round     |               63 |          3,076 |  1,172,904 |
 | Entrant history, two rounds               |               88 |             19 |      6,320 |
 
-Rewind wrote 3,080 documents (3,015 bytes including deletes as reported
-by the backend). It left 951 of 4,096 database queries. All three
+Rewind reported `documentsWritten` of 3,080, including 3,072 deleted
+matches and seats, and `bytesWritten` of 3,015. It left 951 of 4,096
+database queries. All three
 standings views carried the new name in round one. The reopened second
 round showed the original pairing name. Sampled peak disk usage was
 113,196 KiB. The runner removed its instance.
@@ -2639,6 +3092,24 @@ The field-size browser used the real public results component against
 loopback. The layout and controlled player checks used simulated data.
 Screen-reader speech, physical cutouts, live authentication, staff approval,
 hosted load and release deployment remain unverified.
+
+## Standings focus during a live cut, 2026-12-18
+
+After integrating #117, `VITEST_MAX_WORKERS=2 pnpm check` passed 2,330 tests
+at `6f3e0741`. A subsequent Chromium regression test simulated a top-eight
+cut that added status lines above an expanded rank. At 360 × 740 the
+focused last row in a 17-player public field ended at 796 px, beyond the
+660 px boundary above the simulated footer. DOM focus alone missed this.
+
+At `3c571bdf`, the same workspace command passed 2,357 tests. The
+[controlled fixture](../scripts/standings-keyboard/run.mjs) passed in both
+themes and both views with 17 and 2,048 players. It checked that the
+expanded rank stayed clear of both bars after the cut and that a rewind
+left the scroll position alone when focus was outside the list. At both
+revisions, the 17 focused tests, the Chromium and WebKit layout checks and
+the 17-player loopback rehearsal with `--browser` passed. Only the local
+ports changed in the disposable runner copy (44781 and 44782). These runs
+used simulated insets and did not test spoken output or physical devices.
 
 ## F20a fixed tables, isolated branch checks (2026-12-17)
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ConductDialog } from './conduct-dialog'
 import type { Mode, Subject } from './conduct-dialog'
 import type { PairingRow } from '../pairings/pairing-row'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -57,7 +58,7 @@ beforeEach(() => {
   mocks.mutate.mockResolvedValue({ page: [row], isDone: true })
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   document.body.innerHTML = ''
   vi.resetAllMocks()
   vi.unstubAllGlobals()

@@ -28,11 +28,13 @@ indicator (120 ms) and results received bar (500 ms) use
 `motion-reduce:transition-none`. The sidebar wordmark's 75 ms delay only
 applies with `motion-safe`. A zero duration alone still allows a delay.
 
-- Keep exit names on Radix surfaces. If the preference changes mid-exit,
-  Presence needs the matching animation event to unmount the portal.
-  Avoid global animation resets and never hide a control until an animation
-  finishes. The motion tokens inherit through the document without a new
-  media listener.
+- Use `data-closed:animate-dismiss` on portaled surfaces. Radix Presence
+  waits for an event that matches the current exit name. Chromium can skip
+  that event if the preference changes to reduce before the first exit
+  frame and the duration becomes zero. The reduced exit uses a separate
+  1 ms animation with zero opacity throughout. This lets the portal unmount
+  without visible movement. Avoid global animation resets. The motion tokens
+  inherit through the document without a new media listener.
 - Use `motion-safe` for decorative loops. Skeletons and loading icons stay
   visible when static. Keep loading labels, progress values and live regions.
   Sonner reduces individual toasts and the app removes stack travel. Leave
@@ -61,9 +63,11 @@ With the workspace dependencies installed, run from the repository root
 pnpm --filter @paper-pairings/web exec playwright install chromium webkit
 pnpm --filter @paper-pairings/web test:motion
 pnpm --filter @paper-pairings/web test:layout
+pnpm --filter @paper-pairings/web test:layout --focus
 VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/web test \
   tournament-progress-bar.test.tsx player-controller.test.tsx \
-  score-entry-dialog.test.tsx decklist-editor.test.tsx tournament-public-results.test.tsx
+  score-entry-dialog.test.tsx decklist-editor.test.tsx tournament-public-results.test.tsx \
+  entrant-import-dialog.test.tsx table-tools.test.tsx
 VITEST_MAX_WORKERS=2 pnpm check
 ```
 
@@ -107,18 +111,47 @@ round review, gallery popover and gallery sheet triggers.
 The separate [safe-area suite](web-safe-areas.md) passed all 1,760
 layout cases with the shipping viewport and reduced motion (40 states,
 11 sizes, two themes and two engines), including its interaction checks.
-The repository check passed 2,293 tests. The five focused suites above
+The repository check passed 2,293 tests. The first five focused suites
 also passed separately (49 tests), including stale targets, review focus
 and confirmation. These test counts refer to the named revision.
 
+### Dismissal follow-up, 2026-12-18
+
+At `a17aecb21efd6d284bb4c0c44d915447dea2e8f4`, Chromium left the creation
+dialog mounted during a switch to reduced motion at 1440 × 900. An isolated
+repeat captured cancellation of the entrance with no exit event for the
+dialog or backdrop. The earlier passes above missed this intermittent case.
+The runner now checks a regular dismissal, a switch immediately after
+Escape and three switches after detecting an exit animation in every
+normal-motion case. To reproduce manually, open Create new tournament on
+`/admin`, press Escape immediately and enable
+reduced motion during the exit. Check that the dialog and backdrop detach,
+focus returns and the menu opens.
+
+At `bd0c2052beb9b9bfa962f26c0d6ed92cef59193e`, both engines passed the
+expanded dismissal checks across all 24 combinations. All 1,760 layout
+cases, 2,326 repository tests and 61 focused tests passed. The timing
+scan missed an instantaneous 1 px hover lift. A new hover assertion
+reproduced the shift at 390 × 844 in Chromium with reduced motion. The runner
+now checks the button's vertical transform in both motion preferences.
+
+At `d1deefca22cfa6d1dcac8f12ae18fbe563cc85ee`, the hover fix passed
+all 24 motion combinations, 1,760 layout cases, 2,326 repository tests
+and 61 focused tests. The ready action stayed stationary with reduced
+motion and moved up 1 px on hover with normal motion.
+
+Escape previously left focus on the body for the phone navigation sheet
+and player score dialog. A separate 390 × 844 check reproduced both on
+`c0fde5d5e3fede422147dc60d90d3c87567544fb` in both engines with both
+preferences. Pilot merge #121 added focus restoration. After integrating
+it, the motion suite also requires focus to return to both openers.
+
 ## Limits
 
-- Escape leaves focus on the body for the phone navigation sheet and player
-  score dialog. A separate 390 × 844 check reproduced both on unchanged
-  `c0fde5d5e3fede422147dc60d90d3c87567544fb` in both engines with both
-  preferences. Both buttons sit outside their Radix dialog roots. The
-  motion check verifies dismissal and button reachability there. Track
-  focus return separately.
+- The pending “Working…” label is visual. The status region announces
+  success or an interrupted review. The timing scan covers elements and
+  the ready ring is checked separately. Other pseudo-elements need manual
+  inspection.
 - These checks sample rendered states. They do not measure every frame,
   listener type or library internals. They inspect status text in the DOM.
   Verify spoken announcements with assistive technology. Test touch hold,

@@ -15,7 +15,12 @@ function standings(playerView) {
             ? `Player ${i + 1} ${"Surname".repeat(7)}`
             : `Player ${i + 1}`,
       isMe: playerView && i === window.size - 1,
-      registrationStatus: i === 1 ? "dropped" : "active",
+      registrationStatus:
+        i === 1
+          ? "dropped"
+          : window.roundNumber === 2 && i >= 8
+            ? "eliminated"
+            : "active",
       matchWins: 0,
       matchLosses: 0,
       matchDraws: window.roundNumber,

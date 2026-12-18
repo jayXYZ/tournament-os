@@ -180,6 +180,13 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
+  // One SDK lookup. A closed connection can trigger a second GET.
+  checkChargeFee: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 40,
+  },
   // One single-use Express Dashboard login link per call; same shape as the
   // status refresh — cheap, but minted under our key.
   stripeDashboardLink: {

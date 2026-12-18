@@ -1,4 +1,11 @@
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   displayPlayerName,
   formatPercent,
@@ -27,14 +34,26 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
 
   // A live update can remove the focused rank. Transfer focus to the new
   // tab stop only if the old one still had focus when React detached it.
+  const activeButton = useRef<HTMLButtonElement | null>(null)
   const restoreFocus = useRef(false)
   const tabStop = useCallback<RefCallback<HTMLButtonElement>>((button) => {
     if (!button) return
-    if (restoreFocus.current) button.focus()
+    activeButton.current = button
+    if (restoreFocus.current) {
+      restoreFocus.current = false
+      button.focus()
+    }
     return () => {
+      activeButton.current = null
       restoreFocus.current = document.activeElement === button
     }
   }, [])
+
+  // A released cut can add status lines above the same focused button.
+  // Recheck its position after React has committed all the new rows.
+  useLayoutEffect(() => {
+    revealFocusedRow(activeButton.current)
+  }, [rows])
 
   function navigate(event: KeyboardEvent<HTMLOListElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -45,6 +64,12 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
         break
       case 'ArrowUp':
         next = active - 1
+        break
+      case 'PageDown':
+        next = Math.min(active + 10, rows.length - 1)
+        break
+      case 'PageUp':
+        next = Math.max(active - 10, 0)
         break
       case 'Home':
         next = 0
@@ -62,13 +87,12 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
   return (
     <div className="grid min-w-0 gap-2">
       <p id={hintId} className="text-xs/relaxed text-muted-foreground">
-        Use the Up and Down arrows to move between players, Home or End to jump
-        to the first or last, and Enter or Space to show or hide tiebreakers.
+        Move one rank with Up or Down, or ten with Page Up or Page Down. Home or
+        End jumps to the first or last rank. Enter or Space toggles tiebreakers.
       </p>
       <ol
         role="list"
         aria-label="Standings by rank"
-        aria-describedby={hintId}
         onKeyDown={navigate}
         className="grid min-w-0 gap-1.5"
       >
@@ -79,7 +103,7 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
             index={i}
             onFocusRow={setIndex}
             tabStop={active === i ? tabStop : undefined}
-            hintId={i === 0 ? hintId : undefined}
+            hintId={active === i ? hintId : undefined}
           />
         ))}
       </ol>
@@ -109,6 +133,23 @@ const StandingsRow = memo(function StandingsRow({
 }) {
   const [expanded, setExpanded] = useState(false)
   const statusLabel = standingStatusLabel(row)
+  const name = displayPlayerName(row.name)
+  const record = formatRecord(row.matchWins, row.matchLosses, row.matchDraws)
+  const points =
+    row.matchPoints === 1 ? '1 match point' : `${row.matchPoints} match points`
+  const label = [
+    `Rank ${row.rank} ${name}${row.isMe ? ' (you)' : ''}`,
+    statusLabel,
+    `record ${record}`,
+    points,
+  ]
+  if (expanded) {
+    label.push(
+      `OMW, opponents’ match-win percentage ${formatPercent(row.opponentMatchWinPct)}`,
+      `GW, game-win percentage ${formatPercent(row.gameWinPct)}`,
+      `OGW, opponents’ game-win percentage ${formatPercent(row.opponentGameWinPct)}`,
+    )
+  }
 
   return (
     <li className="min-w-0">
@@ -120,7 +161,12 @@ const StandingsRow = memo(function StandingsRow({
           onFocusRow(index)
           revealFocusedRow(event.currentTarget)
         }}
-        onClick={() => setExpanded((value) => !value)}
+        onClick={(event) => {
+          // WebKit does not focus a button on a pointer click.
+          event.currentTarget.focus({ preventScroll: true })
+          setExpanded((value) => !value)
+        }}
+        aria-label={label.filter(Boolean).join(', ')}
         aria-expanded={expanded}
         aria-describedby={hintId}
         className={cn(
@@ -134,7 +180,7 @@ const StandingsRow = memo(function StandingsRow({
           </span>
           <span className="min-w-0 flex-1 text-sm font-medium">
             <span className={expanded ? 'wrap-anywhere' : 'block truncate'}>
-              {displayPlayerName(row.name)}
+              {name}
               {row.isMe ? (
                 <span className="text-muted-foreground"> (you)</span>
               ) : null}
@@ -146,7 +192,7 @@ const StandingsRow = memo(function StandingsRow({
             ) : null}
           </span>
           <span className="text-sm tabular-nums text-muted-foreground">
-            {formatRecord(row.matchWins, row.matchLosses, row.matchDraws)}
+            {record}
           </span>
           <span className="w-10 text-right text-sm font-semibold tabular-nums">
             {row.matchPoints}
