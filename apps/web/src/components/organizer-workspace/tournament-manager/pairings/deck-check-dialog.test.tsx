@@ -84,6 +84,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(() => root.unmount())
+  // Radix restores focus on the next timer tick, while this DOM still owns CustomEvent.
+  await new Promise((resolve) => setTimeout(resolve, 0))
   container.remove()
   vi.unstubAllGlobals()
 })
