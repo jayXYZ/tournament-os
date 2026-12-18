@@ -165,7 +165,7 @@ export async function recovery({
       0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
-      automatic && field.length > 1024 ? field.length : 0,
+      automatic && field.length > 1024 ? field.length - (bracket ? 512 : 0) : 0,
     ]);
     console.log("pending matches, seats, revisions, standings", before);
     await sleep(Math.max(0, drainAt - Date.now()));
@@ -185,7 +185,8 @@ export async function recovery({
           roster().find((r) => r._id === late).lateEntry.roundIds,
           roundIds,
         );
-      if (n > 1) await verify(n - 1);
+      if (bracket && n === 4) await verifyBracket();
+      else if (n > 1) await verify(n - 1);
       else assert.equal(await posted(), null);
       console.log("rollback verified");
       return false;
@@ -199,7 +200,11 @@ export async function recovery({
       state.field.active,
       field.length - dropped.size - Number(!!dq),
     );
-    assert(!state.phases[0].rounds.some((r) => r._id === roundIds[n - 1]));
+    assert(
+      !state.phases.some((p) =>
+        p.rounds.some((r) => r._id === roundIds[n - 1]),
+      ),
+    );
     if (n > 1) {
       assert.equal((await current())._id, result);
       assert.equal((await current()).roundStatus, "in_progress");
@@ -209,8 +214,29 @@ export async function recovery({
     else assert.equal(await posted(), null);
     return true;
   }
-  const automatic = probe === "--automatic" || probe === "--automatic-third";
-  const count = probe === "--automatic-third" ? 3 : automatic ? 1 : 2;
+  const bracket = probe === "--bracket-drops";
+  const automatic =
+    bracket || probe === "--automatic" || probe === "--automatic-third";
+  const count =
+    bracket || probe === "--automatic-third" ? 3 : automatic ? 1 : 2;
+  async function verifyBracket() {
+    const staff = await standings(roundIds[2]);
+    const visible = await posted();
+    assert.equal(visible.roundNumber, 3);
+    assert.equal(staff.length, field.length);
+    assert.equal(visible.rows.length, field.length);
+    assert.deepEqual(
+      new Set(staff.map((r) => r.standing.playerId)),
+      new Set(ids),
+    );
+    for (const [i, row] of staff.entries()) {
+      const status = dropped.has(row.standing.playerId) ? "dropped" : "active";
+      assert.equal(row.registrationStatus, status);
+      assert.equal(visible.rows[i].registrationStatus, status);
+      assert.equal(visible.rows[i].name, row.playerName);
+      assert.equal(visible.rows[i].rank, i + 1);
+    }
+  }
   let ranking;
   for (let i = 0; i < count; i++) {
     const id =
@@ -246,7 +272,8 @@ export async function recovery({
     await measure("complete", () =>
       owner.mutation(rounds.completeRound, { roundId: id }),
     );
-    ranking = await verify(i + 1);
+    if (bracket && concessions) await verifyBracket();
+    else ranking = await verify(i + 1);
   }
   const held = await advance("held");
   roundIds.push(held);
@@ -286,6 +313,26 @@ export async function recovery({
     return;
   }
   await settle();
+  if (probe === "--manual-byes") {
+    const draw = await seats(held);
+    checkSeats(draw, ids, ids[0]);
+    // Each edit bumps the same pairing revision. Keep them serial.
+    await measure("manual bye edits", async () => {
+      for (const { match, players } of draw) {
+        if (players.length === 1) continue;
+        await owner.mutation(rounds.breakPairing, { matchId: match._id });
+        for (const { playerId } of players)
+          await owner.mutation(rounds.assignBye, {
+            roundId: held,
+            registrationId: playerId,
+          });
+      }
+    });
+    const byes = await seats(held);
+    assert.equal(byes.length, ids.length);
+    assert(byes.every((r) => r.match.currentResultKind === "bye"));
+    await settle();
+  }
   if (probe === "--dq") {
     dq = ranking[0].id;
     const target = { registrationId: dq };

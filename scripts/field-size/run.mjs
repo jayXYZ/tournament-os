@@ -175,9 +175,14 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
   }
 }
 
-const probes = ["--dq", "--late", "--automatic", "--automatic-third"].filter(
-  (flag) => process.argv.includes(flag),
-);
+const probes = [
+  "--dq",
+  "--late",
+  "--manual-byes",
+  "--bracket-drops",
+  "--automatic",
+  "--automatic-third",
+].filter((flag) => process.argv.includes(flag));
 assert(
   probes.length <= 1 &&
     (!probes.length ||
@@ -194,7 +199,8 @@ async function rehearse(
   const staff = Array.from({ length: width }, () => client("Staff"));
   const owner = staff[0],
     spectator = client();
-  const opening = probe === "--late" ? size - 1 : size;
+  const opening =
+    probe === "--late" || probe === "--manual-byes" ? size - 1 : size;
   const entrants = Array.from({ length: opening }, (_, i) =>
     client("Player" + String(i + 1).padStart(4, "0")),
   );
@@ -222,8 +228,11 @@ async function rehearse(
             {
               phaseOrder: 1,
               phaseRoundMode: "fixed",
-              phaseTotalRounds: probe ? 4 : 3,
-              phaseCutoff: { kind: "top_X_players", playerCount: 8 },
+              phaseTotalRounds: probe === "--bracket-drops" ? 2 : probe ? 4 : 3,
+              phaseCutoff:
+                probe === "--bracket-drops"
+                  ? null
+                  : { kind: "top_X_players", playerCount: 8 },
             },
             {
               phaseOrder: 2,
