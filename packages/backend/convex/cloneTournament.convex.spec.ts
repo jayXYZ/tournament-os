@@ -534,3 +534,84 @@ test("a staff copy belongs to the actor, and stale membership cannot create anot
     "Unauthorized",
   );
 });
+
+test("a copied event starts a fresh table range without carrying over requests, moves or counters", async () => {
+  const { t, owner, event, tournamentId, review } = await setup();
+  const prior = await review();
+  await owner.mutation(lifecycle.setStartingTable, {
+    ...event,
+    expectedTable: 1,
+    table: 101,
+  });
+  await expect(
+    owner.mutation(lifecycle.cloneTournament, prior),
+  ).rejects.toThrow("source settings changed");
+  expect(
+    await owner.query(lifecycle.previewTournamentCopy, event),
+  ).toMatchObject({ startingTable: 101 });
+  await owner.mutation(lifecycle.publishTournament, event);
+  const players = await registerPlayers(t, tournamentId, 6);
+  await owner.mutation(registrations.setFixedTable, {
+    registrationId: players[0],
+    table: 102,
+    expectedTable: null,
+  });
+  const roundId = await owner.mutation(rounds.startTournament, event);
+  const [first, fixed, third] = await owner.query(rounds.listRoundPairings, {
+    roundId,
+  });
+  expect([first, fixed, third].map((row) => row.match.tableNumber)).toEqual([
+    101, 102, 103,
+  ]);
+  expect(fixed.players.map((p) => p.playerId)).toContain(players[0]);
+  await owner.mutation(rounds.changeTable, {
+    roundId,
+    matchId: first.match._id,
+    from: 101,
+    to: 150,
+    expectedRevision: 0,
+    expectedOccupant: null,
+  });
+  await owner.mutation(rounds.breakPairing, { matchId: third.match._id });
+  await owner.mutation(rounds.pairPlayers, {
+    roundId,
+    playerOneRegistrationId: third.players[0].playerId,
+    playerTwoRegistrationId: third.players[1].playerId,
+  });
+  expect(await t.run((ctx) => ctx.db.get(roundId))).toMatchObject({
+    nextManualTable: 105,
+    pairingRevision: 3,
+  });
+  const copy = await owner.mutation(lifecycle.cloneTournament, await review());
+  const target = { tournamentId: copy.tournamentId };
+  const draft = await owner.query(rounds.getPairingsBoard, target);
+  expect(draft.tournament).toMatchObject({
+    lifecycle: "setup",
+    startingTable: 101,
+    confirmedRegistrationCount: 0,
+  });
+  expect(draft.tournament.progressionRevision).toBeUndefined();
+  expect(draft.phases.flatMap((p) => p.rounds)).toEqual([]);
+  await owner.mutation(lifecycle.publishTournament, target);
+  const entrants = await registerPlayers(t, copy.tournamentId, 4);
+  for (const id of entrants)
+    expect((await t.run((ctx) => ctx.db.get(id)))?.fixedTable).toBeUndefined();
+  await owner.mutation(registrations.setFixedTable, {
+    registrationId: entrants[0],
+    table: 37,
+    expectedTable: null,
+  });
+  const fresh = await owner.mutation(rounds.startTournament, target);
+  expect(await t.run((ctx) => ctx.db.get(fresh))).toMatchObject({
+    startingTable: 101,
+    nextManualTable: 103,
+  });
+  const rows = await owner.query(rounds.listRoundPairings, { roundId: fresh });
+  expect(rows.map((row) => row.match.tableNumber)).toEqual([37, 101]);
+  expect(rows[0].players.map((p) => p.playerId)).toContain(entrants[0]);
+  expect(
+    (await owner.query(rounds.listRoundPairings, { roundId })).map(
+      (row) => row.match.tableNumber,
+    ),
+  ).toEqual([102, 104, 150]);
+});

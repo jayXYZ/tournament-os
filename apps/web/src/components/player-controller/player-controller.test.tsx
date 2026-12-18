@@ -147,7 +147,15 @@ test('held release announces once without stealing focus and the live tab remain
       ...match,
       match: { ...match.match, _id: 'next', tableNumber: 12 },
     }
+    render({
+      ...next,
+      kind: 'pairings_pending',
+      match: { ...next.match, tableNumber: 101 },
+    })
+    expect(container.textContent).not.toContain('Table 101')
+    expect(hasToast()).toBe(false)
     render(next)
+    expect(status()).toBe('Round 4 · Table 12')
     expect(container.querySelector('[aria-label="Score draft"]')).toBeNull()
     click('View match')
     expect(container.querySelector('[aria-current=page]')?.textContent).toBe(

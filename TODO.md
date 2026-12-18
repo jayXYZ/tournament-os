@@ -14,7 +14,7 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `356075a8`. Local
+The dev branch includes the following work through `51c974eb`. Local
 `pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
@@ -86,6 +86,10 @@ until they pass on the intended build and equipment.
 - [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
   covered portrait and landscape in both themes. Check actual screen
   insets, menus and fixed bars on physical devices before the pilot.
+- [F20b shared halls and table changes](docs/delivery-status.md#f20b-with-f21-and-f22-2026-12-18)
+  (#115). Organizers can set the starting number and move or swap held
+  tables. Released assignments stay locked. At `51c974eb`, 53 backend and
+  29 web tests passed across table controls, staffing and deck checks.
 
 ## Next priorities
 
