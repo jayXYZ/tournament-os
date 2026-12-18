@@ -23,7 +23,13 @@ export type StandingsRowData = Omit<StandingRow, 'isMe'> & { isMe?: boolean }
 
 // Keep every rank available to browser Find and screen-reader list navigation.
 // Only the last focused disclosure participates in the page's Tab order.
-export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
+export function StandingsRows({
+  rows,
+  emptyMessage = 'No players hold a placement.',
+}: {
+  rows: Array<StandingsRowData>
+  emptyMessage?: string
+}) {
   // A live update can remove the focused rank. Transfer focus to the new
   // tab stop only if the old one still had focus when React detached it.
   const focusTarget = useRef<HTMLElement | null>(null)
@@ -55,7 +61,7 @@ export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
         role="status"
         className="focus-visible:focus-ring"
       >
-        No players hold a placement.
+        {emptyMessage}
       </p>
     )
   }

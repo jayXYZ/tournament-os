@@ -122,7 +122,7 @@ function Picker({ board, roundId, close }: Props & { close: () => void }) {
       <label className="grid min-w-0 gap-2 font-medium">
         Snapshot
         <select
-          className="w-full min-w-0 rounded-md border bg-background p-2"
+          className="w-full min-w-0 rounded-md border bg-background p-2 focus-visible:focus-ring focus-visible:outline-iris-11"
           value={index}
           onChange={(event) => setIndex(Number(event.target.value))}
         >

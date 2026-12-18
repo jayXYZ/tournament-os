@@ -81,7 +81,11 @@ export function StandingsReview({
       >
         {preview && (
           <DialogTrigger asChild>
-            <Button type="button" ref={trigger}>
+            <Button
+              type="button"
+              ref={trigger}
+              className="focus-visible:outline-iris-11"
+            >
               Review standings
             </Button>
           </DialogTrigger>
@@ -115,7 +119,7 @@ export function StandingsReview({
               role="region"
               aria-label="Standings preview"
               tabIndex={0}
-              className="overflow-y-auto rounded-md focus-visible:focus-ring"
+              className="overflow-y-auto rounded-md focus-visible:focus-ring focus-visible:outline-iris-11"
             >
               <StandingsRows rows={review.rows} />
               {review.unranked.length > 0 && (
