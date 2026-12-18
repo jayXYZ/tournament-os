@@ -11,6 +11,11 @@ import {
 } from "../model/publicResults";
 import { readRoundPrint, roundPrint } from "../model/roundPrint";
 import {
+  readStandingsCsv,
+  csvScope,
+  standingsCsv,
+} from "../model/standingsCsv";
+import {
   assignByeManually,
   changeTable as changeTableTransition,
   breakPairing as breakPairingTransition,
@@ -699,5 +704,29 @@ export const releaseStandings = mutation({
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
     await release(ctx, access, roundId, expectedToken);
     return null;
+  },
+});
+
+// Preview returns only the heading, count and token. Use a fresh request key
+// on download to force a server read even when a preview is still cached.
+export const getStandingsCsv = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    scope: csvScope,
+    requestKey: v.string(),
+    expectedToken: v.optional(v.string()),
+  },
+  returns: v.union(v.null(), standingsCsv),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (args.requestKey.length > 64) return null;
+    return readStandingsCsv(
+      ctx,
+      tournament,
+      args.roundId,
+      args.scope,
+      args.expectedToken,
+    );
   },
 });
