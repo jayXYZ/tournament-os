@@ -264,7 +264,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
   // In review mode the public and player feeds must agree with the last
   // approved preview, even if staff have since changed the live standings.
   const approvals = new Map();
-  async function visible(number) {
+  async function assertVisibleStandings(number) {
     const posted = (
       await spectator.query(publicResults.getPublicStandings, page)
     ).standings;
@@ -319,7 +319,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
       }),
     );
     approvals.set(number, preview);
-    await visible(number);
+    await assertVisibleStandings(number);
     assert.equal(await owner.query(rounds.previewStandings, { roundId }), null);
   }
   let roundId;
@@ -368,7 +368,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     }
     const original = await complete("bracket completion");
     if (review) {
-      await visible(0);
+      await assertVisibleStandings(0);
       await approve(first, 1, Math.ceil(size / 2));
     }
     const second = await advance("bracket advance");
@@ -388,7 +388,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     );
     assert.deepEqual(await complete("bracket recompletion"), original);
     if (review) {
-      await visible(0);
+      await assertVisibleStandings(0);
       await approve(first, 1, Math.ceil(size / 2));
     }
     const regenerated = await advance("bracket regeneration");
@@ -419,11 +419,11 @@ async function rehearse({ client, live, url, initialRanking }, size) {
         assert.equal(previous._id, reopened);
         assert.equal(previous.roundNumber, 2);
         assert.equal(previous.roundStatus, "in_progress");
-        if (review) await visible(1);
+        if (review) await assertVisibleStandings(1);
         await settle();
         await owner.mutation(rounds.completeRound, { roundId: reopened });
         if (review) {
-          await visible(1);
+          await assertVisibleStandings(1);
           await approve(reopened, 2, size);
         }
         roundId = await advance("redraw");
@@ -486,7 +486,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     assert.equal(ranking.length, size);
     assert.deepEqual(new Set(ranking), new Set(ids));
     if (review) {
-      await visible(n - 1);
+      await assertVisibleStandings(n - 1);
       if (n < 3) await approve(roundId, n, size);
     }
   }
@@ -504,7 +504,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
         7,
       );
     if (review) {
-      await visible(2);
+      await assertVisibleStandings(2);
       await approve(roundId, 3, size);
       const matches = await spectator.query(publicResults.getPublicMatches, {
         ...page,
@@ -541,14 +541,14 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     await measure("recomplete", () =>
       owner.mutation(rounds.completeRound, { roundId }),
     );
-    if (review) await visible(2);
+    if (review) await assertVisibleStandings(2);
     const regenerated = await advance("regenerate cut");
     assert(regenerated && regenerated !== cut);
     assert.deepEqual(draw(await seats(regenerated)), draw(bracket));
     if (review) await approve(roundId, 3, size);
     await owner.mutation(rounds.publishPairings, { roundId: regenerated });
     if (review) {
-      await visible(3);
+      await assertVisibleStandings(3);
       await approve(roundId, 3, 8);
     }
     const visible = await spectator.query(
@@ -616,7 +616,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     ranking.slice(8),
   );
   if (review) {
-    await visible(3);
+    await assertVisibleStandings(3);
     await approve(final, 6, null, true);
   }
   const posted = await spectator.query(publicResults.getPublicStandings, page);
