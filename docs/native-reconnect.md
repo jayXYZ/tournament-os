@@ -175,3 +175,11 @@ handshake, skipped seat queries and a failed recovery. DOM fixtures checked
 Android account dismissal, the iOS profile across a background return,
 device permission failure and cold links. No device or real token expiry
 was exercised.
+
+On `968bbb0116b9071b1ed1d4a8b32855b2fe695ea9`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,555 tests with
+unchanged timeouts. Focused runs passed 115 native tests, 12 core write
+tests and nine web account-setup tests. Synthetic cases covered token loss
+before socket disconnect, a denied probe, Settings during revalidation and
+Guest enrollment while the previous setup response was pending. The same
+local fixture limits apply.
