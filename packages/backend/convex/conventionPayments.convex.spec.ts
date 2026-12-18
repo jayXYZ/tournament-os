@@ -667,6 +667,31 @@ test("a child event's entry payout and the parent's badge payout settle independ
     amountCents: BADGE_FEE_CENTS,
     sourceChargeId: "ch_badge",
   });
+
+  // A late dispute on each charge stays visible even after both payouts.
+  for (const charge of ["entry", "badge"]) {
+    await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+      stripeEventId: "evt_dispute_" + charge,
+      stripeChargeId: "ch_" + charge,
+    });
+  }
+  const disputes = (cursor: string | null) =>
+    organizer.query(api.payments.queries.listPaymentExceptions, {
+      organizationId,
+      section: "disputed",
+      paginationOpts: { numItems: 1, cursor },
+    });
+  const first = await disputes(null);
+  expect(first.page).toMatchObject([
+    { event: { conventionId }, details: { transferStatus: "sent" } },
+  ]);
+  expect(first.isDone).toBe(false);
+  expect((await disputes(first.continueCursor)).page).toMatchObject([
+    {
+      event: { tournamentId },
+      details: { orderId: entryOrder!._id, transferStatus: "sent" },
+    },
+  ]);
 });
 
 test("completing straight from registration lapses open checkouts before the payout", async () => {
@@ -982,6 +1007,22 @@ test.each([
       conventionId,
     });
     await drainScheduler(t);
+    const exceptions = () =>
+      owner.query(api.payments.queries.listPaymentExceptions, {
+        organizationId,
+        section: "failedTransfer",
+        paginationOpts: { numItems: 2, cursor: null },
+      });
+    if (transfer === "failed") {
+      expect((await exceptions()).page).toMatchObject([
+        {
+          event: { conventionId },
+          details: { orderId: order._id, outcomeUnknown: false },
+        },
+      ]);
+    } else {
+      expect((await exceptions()).page).toEqual([]);
+    }
     const payout = () =>
       owner.query(api.payments.payouts.getConventionPayout, { conventionId });
     expect(await payout()).toMatchObject({
@@ -1012,6 +1053,7 @@ test.each([
     gatewayState.capabilityStatus = "inactive";
     await owner.action(api.payments.payouts.retryPayout, { conventionId });
     await drainScheduler(t);
+    expect((await exceptions()).page).toEqual([]);
     expect(await payout()).toMatchObject({
       status: "completed",
       netCents: transfer === "failed" ? priceCents : 0,
@@ -1095,6 +1137,18 @@ test("direct deletion of a live convention preserves a failed stray refund until
   });
   await drainScheduler(t);
   const owner = t.withIdentity(organizerIdentity);
+  const queue = () =>
+    owner.query(api.payments.queries.listPaymentExceptions, {
+      organizationId,
+      section: "failedRefund",
+      paginationOpts: { numItems: 2, cursor: null },
+    });
+  expect((await queue()).page).toMatchObject([
+    {
+      event: { conventionId },
+      details: { refundId: refund!._id, canCheck: false },
+    },
+  ]);
   const remove = () =>
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
@@ -1116,6 +1170,7 @@ test("direct deletion of a live convention preserves a failed stray refund until
     refundStatus: "succeeded",
     stripeEventId: "evt_recovery",
   });
+  expect((await queue()).page).toEqual([]);
   await expect(remove()).rejects.toThrow("badge history");
   await owner.mutation(api.organizations.archiveOrganization, {
     organizationId,
@@ -1355,3 +1410,79 @@ test.each(["paid", "free"])(
     expect(gatewayState.refunds).toHaveLength(replacement === "paid" ? 1 : 0);
   },
 );
+
+test("failed cancellation refunds stay visible for paid badges and repeat-drop remainders until the charge is fully refunded", async () => {
+  const { t, organizationId, conventionId, ticketTypeId, secondOrder } =
+    await repeatBadgeCancellation();
+  await buyBadge(t, conventionId, ticketTypeId, 2, "paid");
+  const paid = await latestBadgeOrder(t, conventionId, 2);
+  const owner = t.withIdentity(organizerIdentity);
+  const queue = async () =>
+    (
+      await owner.query(api.payments.queries.listPaymentExceptions, {
+        organizationId,
+        section: "failedRefund",
+        paginationOpts: { numItems: 8, cursor: null },
+      })
+    ).page;
+  await owner.mutation(api.conventions.lifecycle.cancelConvention, {
+    conventionId,
+  });
+  // Deliver each failure before the scheduled executor runs.
+  const events = [];
+  for (const [stage, order] of [
+    ["paid", paid],
+    ["remainder", secondOrder],
+  ] as const) {
+    await t.mutation(internal.payments.refunds.cancelEventPaymentsSweep, {
+      conventionId,
+      stage,
+    });
+    const refund = await t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_conventionId_and_status", (q) =>
+          q.eq("conventionId", conventionId).eq("status", "pending"),
+        )
+        .unique(),
+    );
+    expect(refund?.orderId).toBe(order._id);
+    expect(refund?.amountCents).toBe(
+      order.amountBreakdown.totalCents -
+        (stage === "remainder" ? BADGE_FEE_CENTS : 0),
+    );
+    const event = {
+      refundRowId: refund!._id,
+      stripeChargeId: order.stripeChargeId!,
+      stripeRefundId: "re_cancel_" + stage,
+      amountCents: refund!.amountCents,
+    };
+    events.push(event);
+    await t.mutation(internal.payments.refunds.handleRefundEvent, {
+      ...event,
+      stripeEventId: "evt_failed_" + stage,
+      eventType: "refund.failed",
+      refundStatus: "failed",
+    });
+  }
+  await drainScheduler(t);
+  expect(await queue()).toMatchObject(
+    events.map((event) => ({
+      details: {
+        refundId: event.refundRowId,
+        amountCents: event.amountCents,
+        canCheck: false,
+      },
+    })),
+  );
+  for (const event of events) {
+    await t.mutation(internal.payments.refunds.handleRefundEvent, {
+      ...event,
+      stripeEventId: "evt_success_" + event.stripeRefundId,
+      eventType: "refund.updated",
+      refundStatus: "succeeded",
+    });
+  }
+  expect(await queue()).toEqual([]);
+  expect(gatewayState.refunds).toHaveLength(2);
+});

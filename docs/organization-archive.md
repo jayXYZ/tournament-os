@@ -22,7 +22,10 @@ A payment-related restoration cannot revive those invitations.
   A paid ticket type with no sales does not require a working payout account.
   Open orders, disputes and pending or parked refunds block archive even
   after a payout. An Owner or Admin can [check a refund](refund-recovery.md) or retry
-  a blocked or failed payout from event settings.
+  a blocked or failed payout from event settings or **Organization profile**
+  → [Payment exceptions](payments.md#payment-exceptions). The queue shows
+  work across closed and active events. An empty queue does not rule out
+  an open checkout, a scheduled sweep or a refund still with its executor.
 
 ## Recovery and limitations
 

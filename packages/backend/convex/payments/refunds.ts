@@ -101,6 +101,7 @@ export async function queueRefund(
   const eventId =
     owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
   const refundId = await ctx.db.insert("paymentRefunds", {
+    organizationId: args.order.organizationId,
     outstandingSeatRefundFor:
       args.reason === "seat_unavailable" ? eventId : undefined,
     orderId: args.order._id,
