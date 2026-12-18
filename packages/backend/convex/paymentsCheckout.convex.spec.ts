@@ -10,6 +10,7 @@ import {
   cancelRegistrationAsPlayer,
   insertLinkedParticipant,
   organizerIdentity,
+  paymentReturnForPlayer,
   rawSeed,
   seedOrganizer,
 } from "./specHelpers";
@@ -326,6 +327,12 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   );
 
   let order = await latestOrderFor(t, tournamentId, 1);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "pending" },
+    order: { orderId: order._id, status: "awaiting_payment" },
+  });
   expect(order.status).toBe("awaiting_payment");
   expect(order.amountBreakdown).toMatchObject({
     entryFeeCents: 2000,
@@ -349,6 +356,12 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("paid");
   expect(order.stripeChargeId).toBe("ch_one");
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "confirmed" },
+    order: { orderId: order._id, status: "paid" },
+  });
   // The player gets the cost and cancellation policy, even when the stored
   // order also has checkout, charge, intent and account identifiers.
   const args = { tournamentId, now: START_DATE - 1 };
@@ -468,6 +481,11 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
     async (ctx) => (await ctx.db.get(loserOrder.registrationId))!,
   );
   expect(loserRegistration.entryStatus).toBe("cancelled");
+  const loser = t.withIdentity(playerIdentity(3));
+  expect(await paymentReturnForPlayer(loser, { tournamentId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: loserOrder._id, status: "paid", cancelOutcome: null },
+  });
 
   const refund = await t.run(async (ctx) =>
     (
@@ -495,6 +513,10 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
   });
   const settledOrder = await latestOrderFor(t, tournamentId, 3);
   expect(settledOrder.status).toBe("refunded");
+  expect(await paymentReturnForPlayer(loser, { tournamentId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: loserOrder._id, status: "refunded", cancelOutcome: null },
+  });
 });
 
 test("concurrent checkouts: the newest attempt's attach wins and the stale one is refused", async () => {
