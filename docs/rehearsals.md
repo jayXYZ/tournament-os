@@ -71,6 +71,36 @@ Record the revision, environment, browsers, expected and observed outcomes
 and gaps in [delivery status](delivery-status.md). Omit private notes,
 player data and credentials.
 
+### Repeating the first pairing release
+
+Use a fresh free Standard event with eight confirmed synthetic players,
+three fixed Swiss rounds, a cut to four and automatic publication off.
+Use independent Owner and Admin clients and a player without staff access.
+See the [local measurements and setup](delivery-status.md#first-pairing-release-on-loopback-2026-12-18).
+
+1. Have Owner start round 1. In `rounds.listRoundPairings`, find tables 2
+   and 1 by number. Save both match IDs and both pairs of registration IDs.
+   Choose a player seated at 2 and record the opponent's displayed name.
+   Keep the staff answers separate from the player app.
+2. Open `/tournaments/{publicCode}/play` as that player. Wait for both
+   “Round 1 pairings pending” in **Current match** and `pairings_pending`
+   from the page's live `tournaments.player.getMyCurrentMatch`. Keep the
+   same page and subscription open through publication.
+3. Have Admin call `rounds.changeTable` from 2 to 1 using the source match,
+   the expected occupant at 1 and the current revision. Check both matches
+   moved intact. For a control, skip the edit in a fresh event and verify
+   the original seats. Before and after this step, check the player query
+   and page reveal neither table nor opponent. As the player, check empty
+   `getMyMatchHistory`, no matches from `getPublicMatches` with the held
+   round ID and refusal from `getPairingsBoard`.
+4. Start timing just before requesting Owner's `rounds.publishPairings`.
+   Record the acknowledgment, first live match and first visible assignment
+   separately against the same 4.5-second deadline. Require the original
+   match and opponent IDs and table 1 (control 2). In **Current match**,
+   compare the visible card title's two lines with the exact table and
+   `vs {opponent}`. On timeout, save the last query state and card text
+   before navigating. A fresh load cannot verify the live transition.
+
 ### Repeating the live access check
 
 Use the [local run and score ledger](delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
