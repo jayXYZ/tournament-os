@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { fixtureRelease } from "../../shared/src/decklist.fixture";
 import { adjudicate } from "./adjudicationFixtures.runtime";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import {
   matchForPlayer,
   opponentNumber,
@@ -27,7 +27,7 @@ async function field(
   settings: {
     decklistPublication?: "start" | "private";
     decklistAudience?: "registered" | "event";
-    format?: "sealed";
+    format?: "sealed" | "modern";
     enforceDecklistLegality?: boolean;
   } = {},
   playerCount = 8,
@@ -609,4 +609,151 @@ test("a known link rechecks release, active seats and the saved revision even wi
     (ctx) => ctx.db.patch(opponentId, { decklistRevision: 2 }),
   );
   expect(await read()).toBeNull();
+});
+
+test("only the eligible current Companion is shared, using the saved catalog spelling", async () => {
+  const { t, staff, player, args, event, registrationIds } = await field({
+    format: "modern",
+    decklistPublication: "start",
+    decklistAudience: "registered",
+  });
+  const name = "Keruga, the Macrosage";
+  const companion = name.toUpperCase();
+  const submitted = {
+    ...boards("Island"),
+    sideboard: [{ name: companion, quantity: 2 }],
+    companion,
+  };
+  await player(1).mutation(decklists.submitMyDecklist, {
+    ...args,
+    ...submitted,
+    expectedRevision: 0,
+    rawText: `60 Island\nCompanion\n1 ${companion}\nSideboard\n2 ${companion}`,
+  });
+  await player(2).mutation(decklists.submitMyDecklist, {
+    ...args,
+    ...boards("Forest"),
+    companion: "Private note",
+    sideboard: [{ name: "Private note", quantity: 1 }],
+    expectedRevision: 0,
+  });
+  const reader = player(3);
+  expect(await reader.query(directory, event)).toBeNull();
+  const roundId = await staff.mutation(rounds.startTournament, args);
+  const rows = await reader.query(directory, event);
+  expect(rows).toEqual([{ name: "Player 1", code: expect.any(String) }]);
+  const link = { ...event, code: rows![0].code };
+  expect(await t.query(detail, link)).toBeNull();
+  const publicBoards = {
+    name: "Player 1",
+    ...boards("Island"),
+    sideboard: [{ name, quantity: 2 }],
+  };
+  expect(await reader.query(detail, link)).toEqual({
+    ...publicBoards,
+    companion: name,
+  });
+  await staff.mutation(rounds.publishPairings, { roundId });
+  async function pairedReader(index: number) {
+    const id = registrationIds[index];
+    const match = await matchForPlayer(t, args.tournamentId, 1, id);
+    const viewer = player(
+      await opponentNumber(t, match._id, id, registrationIds),
+    );
+    const view = await viewer.query(current, args);
+    if (view.kind !== "match") throw new Error("Missing released match");
+    return { viewer, grant: view.opponent?.decklist };
+  }
+  expect((await pairedReader(1)).grant).toBeUndefined();
+  const { viewer, grant } = await pairedReader(0);
+  if (!grant) throw new Error("Missing opponent link");
+  const read = () => viewer.query(readOpponent, grant);
+  expect(await read()).toEqual({ ...publicBoards, companion: name });
+  const correction = {
+    ...submitted,
+    registrationId: registrationIds[0],
+    reason: "private reason",
+  };
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    companion: undefined,
+    expectedRevision: 1,
+  });
+  expect(await reader.query(detail, link)).toEqual(publicBoards);
+  expect(await read()).toEqual(publicBoards);
+  expect(
+    await staff.query(decklists.getDecklistForRegistration, {
+      registrationId: registrationIds[0],
+      now: Date.now(),
+    }),
+  ).toMatchObject({
+    original: { companion, rawText: expect.stringContaining("Companion") },
+    correctionReason: correction.reason,
+  });
+  await staff.mutation(decklists.correctDecklist, {
+    ...correction,
+    expectedRevision: 2,
+    companion: "Island",
+    sideboard: [{ name: "Island", quantity: 1 }],
+  });
+  expect(await read()).toBeNull();
+  expect((await pairedReader(0)).grant).toBeUndefined();
+  expect(await reader.query(detail, link)).toBeNull();
+  expect(await reader.query(directory, event)).toEqual([]);
+});
+
+test("both readers use saved recognition and verdict when Companion review changes after a delay", async () => {
+  const { t, staff, viewer, registrationIds, event, release, link, args } =
+    await pair({ format: "modern", decklistPublication: "start" });
+  const matchLink = (await release())!;
+  const [row] = (await viewer.query(directory, event))!;
+  const direct = { ...event, code: row.code };
+  const delay = (delayed: boolean) =>
+    t.mutation(internal.cardCatalog.setDelayed, {
+      version: fixtureRelease.version,
+      delayed,
+    });
+  const correct = (expectedRevision: number, companion: string) =>
+    staff.mutation(decklists.correctDecklist, {
+      ...boards("Forest"),
+      sideboard: [{ name: companion, quantity: 1 }],
+      companion,
+      expectedRevision,
+      registrationId: registrationIds[0],
+      reason: "Private review",
+    });
+  await delay(true);
+  await correct(1, "ISLAND");
+  const published = {
+    name: "Player 1",
+    ...boards("Forest"),
+    sideboard: [{ name: "Island", quantity: 1 }],
+    companion: "Island",
+  };
+  expect(await viewer.query(readOpponent, matchLink)).toEqual(published);
+  await delay(false);
+  expect(
+    await staff.query(decklists.getDecklistForRegistration, {
+      registrationId: registrationIds[0],
+      now: Date.now(),
+    }),
+  ).toMatchObject({
+    check: { status: "illegal" },
+    decklist: { verdict: { status: "unverified" } },
+  });
+  expect(await viewer.query(detail, direct)).toEqual(published);
+  expect(await viewer.query(readOpponent, matchLink)).toEqual(published);
+  await correct(2, "Unknown private name");
+  expect(await link()).toBeUndefined();
+  expect(await viewer.query(readOpponent, matchLink)).toBeNull();
+  expect(await viewer.query(detail, direct)).toBeNull();
+  await correct(3, "Gyruda, Doom of Depths");
+  const restored = (await link())!;
+  expect(await viewer.query(readOpponent, matchLink)).toBeNull();
+  expect(await viewer.query(readOpponent, restored)).toMatchObject({
+    companion: "Gyruda, Doom of Depths",
+  });
+  await reviewAndDrop(viewer, args.tournamentId);
+  expect(await viewer.query(readOpponent, restored)).toBeNull();
+  expect(await viewer.query(directory, event)).toHaveLength(1);
 });

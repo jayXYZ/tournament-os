@@ -179,7 +179,7 @@ function Boards({
 }: Pick<ReturnType<typeof usePublicDecklists>, "boards">) {
   return (
     <ScrollView contentContainerStyle={ui.stack}>
-      {boards.map(({ title, cards, total }) => (
+      {boards.map(({ title, cards, total, companion }) => (
         <View key={title} style={ui.card}>
           <Text accessibilityRole="header" style={ui.title}>
             {title} · {total}
@@ -187,6 +187,7 @@ function Boards({
           {cards.map(({ name, quantity }) => (
             <Text key={name} style={ui.text}>
               {quantity} × {name}
+              {companion === name ? " · 1 declared Companion" : null}
             </Text>
           ))}
         </View>

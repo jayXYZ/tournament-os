@@ -154,7 +154,7 @@ function Boards({
 }: Pick<ReturnType<typeof usePublicDecklists>, 'boards'>) {
   return (
     <>
-      {boards.map(({ title, cards, total }) => (
+      {boards.map(({ title, cards, total, companion }) => (
         <section key={title}>
           <h3 className="flex justify-between border-b pb-2 font-semibold">
             {title} <span className="tabular-nums">{total}</span>
@@ -166,6 +166,7 @@ function Boards({
                   {quantity}
                 </span>
                 {name}
+                {companion === name ? ' · 1 declared Companion' : null}
               </li>
             ))}
           </ul>

@@ -83,7 +83,8 @@ beforeEach(() => {
           { name: 'Island', quantity: 58 },
           { name: 'Forest', quantity: 2 },
         ],
-        sideboard: [{ name: 'Mountain', quantity: 1 }],
+        sideboard: [{ name: 'Keruga, the Macrosage', quantity: 1 }],
+        companion: 'Keruga, the Macrosage',
       }
     return [{ code: 'key', name: 'Alex' }]
   })
@@ -124,6 +125,9 @@ test('search and detail retain the invite, announce totals and restore search fo
   expect(document.querySelector('[role=status]')?.textContent).toBe('Alex')
   expect(document.body.textContent).toContain('Maindeck 60')
   expect(document.body.textContent).toContain('Sideboard 1')
+  expect(document.body.textContent).toContain(
+    'Keruga, the Macrosage · 1 declared Companion',
+  )
   expect(document.querySelector('a')?.href).toContain('decklist=key')
   click('All players')
   expect(document.querySelector('input')?.value).toBe('Alex')
@@ -240,12 +244,14 @@ test('the current match opens only the opponent subscription and discards replac
       ),
     )
   }
-  const deck = (name: string) => ({
+  const companion = 'Keruga, the Macrosage'
+  const deck = (name: string, declared = false) => ({
     name: 'Alex',
     maindeck: [{ name, quantity: 60 }],
-    sideboard: [],
+    sideboard: [{ name: companion, quantity: 2 }],
+    companion: declared ? companion : undefined,
   })
-  query.mockReturnValue(deck('Island'))
+  query.mockReturnValue(deck('Island', true))
   render('m')
   expect(document.body.textContent).not.toContain(label)
   render('m', 'first')
@@ -260,15 +266,23 @@ test('the current match opens only the opponent subscription and discards replac
     ],
   ])
   expect(document.body.textContent).toContain('Island')
+  expect(document.body.textContent).toContain(companion)
+  expect(
+    document.body.textContent?.match(/1 declared Companion/g),
+  ).toHaveLength(1)
+  expect(document.body.textContent).toContain('Sideboard 2')
   expect(document.body.textContent).not.toContain('All players')
   expect(document.querySelector('a')).toBeNull()
   query.mockReturnValue(deck('Forest'))
   render('m', 'first')
   expect(document.body.textContent).toContain('Forest')
+  expect(document.body.textContent).toContain(companion)
+  expect(document.body.textContent).not.toContain('declared Companion')
   expect(document.body.textContent).not.toContain('Island')
   query.mockReturnValue(null)
   render('m', 'first')
   expect(document.body.textContent).toContain('This decklist is unavailable.')
+  expect(document.body.textContent).not.toContain(companion)
   expect(document.body.textContent).not.toContain('Forest')
   render('replacement', 'second')
   expect(document.querySelector('[role=dialog]')).toBeNull()

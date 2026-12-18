@@ -325,6 +325,7 @@ export const publishedDecklistValidator = v.union(
     name: v.string(),
     maindeck: v.array(publicCard),
     sideboard: v.array(publicCard),
+    companion: v.optional(v.string()),
   }),
 );
 
@@ -347,5 +348,9 @@ export async function publishedDecklist(
   const maindeck = publicBoard(list.maindeck);
   const sideboard = publicBoard(list.sideboard);
   if (!maindeck || !sideboard) return null;
-  return { name: player.name, maindeck, sideboard };
+  const companion = list.sideboard.find(
+    (card) => card.name === list.companion,
+  )?.catalogName;
+  if (list.companion && !companion) return null;
+  return { name: player.name, maindeck, sideboard, companion };
 }
