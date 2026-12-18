@@ -54,6 +54,7 @@ const gatewayState = vi.hoisted(() => ({
     destinationAccountId: string;
   } | null,
   transferLookups: 0,
+  onLookup: null as (() => Promise<void>) | null,
   // When set, createRefund throws it — an ambiguous failure on every call.
   createRefundError: null as Error | null,
   // What Stripe reports when asked for the refund stamped with a row.
@@ -135,6 +136,7 @@ vi.mock("./stripe/client", () => ({
     },
     findTransferForRow: async () => {
       gatewayState.transferLookups += 1;
+      await gatewayState.onLookup?.();
       return gatewayState.foundTransfer;
     },
   }),
@@ -153,6 +155,7 @@ beforeEach(() => {
   gatewayState.crashRecordingOnCreate = 0;
   gatewayState.foundTransfer = null;
   gatewayState.transferLookups = 0;
+  gatewayState.onLookup = null;
   gatewayState.createRefundError = null;
   gatewayState.existingRefund = null;
   vi.useFakeTimers();
@@ -552,6 +555,43 @@ test("persistent transfer failures exhaust their retries and fail the payout", a
     ).map((row) => row.event.type),
   );
   expect(auditTypes).toContain("payout_failed");
+});
+
+test("stale organization stamps on transfers and payouts cannot expose another workspace's event", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const other = await owner.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Other workspace" },
+  );
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  gatewayState.failTransfers = true;
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  const payout = await payoutDoc(t, tournamentId);
+  const [transfer] = await transferRows(t, tournamentId);
+  expect(payout.status).toBe("failed");
+  expect(transfer.status).toBe("failed");
+  await rawSeed(
+    t,
+    "Simulate corrupt organization stamps on both sides of a payout.",
+    async (ctx) => {
+      await ctx.db.patch(payout._id, other);
+      await ctx.db.patch(transfer._id, other);
+    },
+  );
+  for (const section of ["failedTransfer", "failedPayout"] as const) {
+    const result = await owner.query(
+      api.payments.queries.listPaymentExceptions,
+      { ...other, section, paginationOpts: { numItems: 8, cursor: null } },
+    );
+    expect(result.page).toEqual([]);
+  }
 });
 
 test("the absorbed-fee deduction sums past a single summing page", async () => {
@@ -1307,6 +1347,10 @@ test("a dispute survives repeated payout recovery while uncertain transfers foll
     stripeEventId: "evt_disputed",
     stripeChargeId: "ch_p1",
   });
+  const inFlight: Awaited<ReturnType<typeof page>>[] = [];
+  gatewayState.onLookup = async () => {
+    inFlight.push(await page("sendingUnknown"));
+  };
   gatewayState.lostResponses = 0;
   gatewayState.transfersByKey.clear();
   const retry = () =>
@@ -1345,5 +1389,11 @@ test("a dispute survives repeated payout recovery while uncertain transfers foll
   expect(await page("queuedUnknown")).toEqual([]);
   expect(await page("sendingUnknown")).toEqual([]);
   expect(gatewayState.transfers).toHaveLength(1);
+  expect(inFlight).toHaveLength(2);
+  for (const rows of inFlight) {
+    expect(rows).toMatchObject([
+      { details: { orderId, outcomeUnknown: true, payoutStatus: "sending" } },
+    ]);
+  }
   expect(gatewayState.transferLookups).toBe(2);
 });

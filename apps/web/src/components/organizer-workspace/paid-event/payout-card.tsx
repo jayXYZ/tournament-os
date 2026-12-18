@@ -61,8 +61,7 @@ export function describeRefundCheck(
           }
         : {
             kind: 'info' as const,
-            message:
-              'Stripe reports this refund failed. No money was returned. Contact the platform operator about any outstanding balance.',
+            message: `Stripe reports this refund failed. No money was returned. ${contactOperator}`,
           }
     case 'processing':
       return {

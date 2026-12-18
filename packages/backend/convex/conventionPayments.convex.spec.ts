@@ -1410,3 +1410,79 @@ test.each(["paid", "free"])(
     expect(gatewayState.refunds).toHaveLength(replacement === "paid" ? 1 : 0);
   },
 );
+
+test("failed cancellation refunds stay visible for paid badges and repeat-drop remainders until the charge is fully refunded", async () => {
+  const { t, organizationId, conventionId, ticketTypeId, secondOrder } =
+    await repeatBadgeCancellation();
+  await buyBadge(t, conventionId, ticketTypeId, 2, "paid");
+  const paid = await latestBadgeOrder(t, conventionId, 2);
+  const owner = t.withIdentity(organizerIdentity);
+  const queue = async () =>
+    (
+      await owner.query(api.payments.queries.listPaymentExceptions, {
+        organizationId,
+        section: "failedRefund",
+        paginationOpts: { numItems: 8, cursor: null },
+      })
+    ).page;
+  await owner.mutation(api.conventions.lifecycle.cancelConvention, {
+    conventionId,
+  });
+  // Deliver each failure before the scheduled executor runs.
+  const events = [];
+  for (const [stage, order] of [
+    ["paid", paid],
+    ["remainder", secondOrder],
+  ] as const) {
+    await t.mutation(internal.payments.refunds.cancelEventPaymentsSweep, {
+      conventionId,
+      stage,
+    });
+    const refund = await t.run((ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_conventionId_and_status", (q) =>
+          q.eq("conventionId", conventionId).eq("status", "pending"),
+        )
+        .unique(),
+    );
+    expect(refund?.orderId).toBe(order._id);
+    expect(refund?.amountCents).toBe(
+      order.amountBreakdown.totalCents -
+        (stage === "remainder" ? BADGE_FEE_CENTS : 0),
+    );
+    const event = {
+      refundRowId: refund!._id,
+      stripeChargeId: order.stripeChargeId!,
+      stripeRefundId: "re_cancel_" + stage,
+      amountCents: refund!.amountCents,
+    };
+    events.push(event);
+    await t.mutation(internal.payments.refunds.handleRefundEvent, {
+      ...event,
+      stripeEventId: "evt_failed_" + stage,
+      eventType: "refund.failed",
+      refundStatus: "failed",
+    });
+  }
+  await drainScheduler(t);
+  expect(await queue()).toMatchObject(
+    events.map((event) => ({
+      details: {
+        refundId: event.refundRowId,
+        amountCents: event.amountCents,
+        canCheck: false,
+      },
+    })),
+  );
+  for (const event of events) {
+    await t.mutation(internal.payments.refunds.handleRefundEvent, {
+      ...event,
+      stripeEventId: "evt_success_" + event.stripeRefundId,
+      eventType: "refund.updated",
+      refundStatus: "succeeded",
+    });
+  }
+  expect(await queue()).toEqual([]);
+  expect(gatewayState.refunds).toHaveLength(2);
+});

@@ -30,6 +30,7 @@ const workspace = vi.hoisted(() => ({
   exceptions: new Map<string, Array<unknown>>(),
   more: vi.fn(),
   next: '',
+  stripeConfigured: true,
   action: vi.fn(),
   blocker: null as 'convention' | 'tournament' | null,
 }))
@@ -153,7 +154,11 @@ vi.mock('convex/react', () => ({
       )
     }
     if (name === 'payments/connect:getOrganizationPaymentSettings') {
-      return { canManage: true, stripeConfigured: true, connection: null }
+      return {
+        canManage: true,
+        stripeConfigured: workspace.stripeConfigured,
+        connection: null,
+      }
     }
     throw new Error(`Unexpected query ${name}`)
   },
@@ -550,6 +555,7 @@ test('the payment queue keeps checks, whole-payout retries and operator cases se
     expect(container.textContent).toContain('Wait for refunds')
     expect(buttons('Check refund status')).toHaveLength(1)
     expect(buttons('Retry payout')).toHaveLength(1)
+    expect(container.textContent).toContain('No open cases on this page')
     await act(() => buttons('Load more processing refunds')[0].click())
     expect(workspace.more).toHaveBeenCalledWith(8)
     let finish!: () => void
@@ -575,11 +581,33 @@ test('the payment queue keeps checks, whole-payout retries and operator cases se
       { conventionId: 'expo' },
     )
     expect(workspace.action).toHaveBeenCalledTimes(2)
+    workspace.action.mockResolvedValueOnce({
+      result: 'settled',
+      status: 'failed',
+    })
+    await act(() => buttons('Check refund status')[0].click())
+    workspace.exceptions.delete('organization-a:parkedRefund')
+    await render()
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'operator with reference parked',
+    )
+    workspace.exceptions.set('organization-a:parkedRefund', [
+      { ...cup, details: refund },
+    ])
+    workspace.stripeConfigured = false
+    await render()
+    expect(buttons('Check refund status')).toHaveLength(0)
+    expect(buttons('Retry payout')).toHaveLength(0)
+    expect(container.textContent).toContain('Stripe is unavailable here')
+    expect(container.textContent).not.toContain('Check the existing refund')
+    workspace.stripeConfigured = true
     workspace.next = ''
     workspace.organizationId = 'organization-b'
     await render()
     expect(container.textContent).toContain('No payment exceptions')
-    expect(container.textContent).not.toContain('Payout retry started')
+    expect(container.textContent).not.toContain(
+      'operator with reference parked',
+    )
     expect(container.textContent).not.toContain('Spring Cup')
     workspace.organizationId = 'organization-a'
     workspace.role = 'staff'
@@ -591,6 +619,7 @@ test('the payment queue keeps checks, whole-payout retries and operator cases se
     await act(() => root.unmount())
     workspace.role = 'owner'
     workspace.next = ''
+    workspace.stripeConfigured = true
     workspace.exceptions.clear()
     vi.unstubAllGlobals()
   }

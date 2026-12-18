@@ -21,11 +21,11 @@ const labels = {
   failedPayout: 'Failed payouts',
   parkedTransfer: 'Transfers awaiting reconciliation',
   failedTransfer: 'Failed transfers',
-  queuedUnknown: 'Requeued transfers with unknown outcomes',
+  queuedUnknown: 'Uncertain requeued transfers',
   sendingUnknown: 'Uncertain transfers in progress',
   parkedRefund: 'Refunds awaiting confirmation',
   processingRefund: 'Processing refunds',
-  failedRefund: 'Failed refunds with outstanding balances',
+  failedRefund: 'Failed refunds still owed',
 } satisfies Record<Section, string>
 
 function useExceptionPage(
@@ -40,7 +40,18 @@ function useExceptionPage(
   return { section, ...result }
 }
 
-function guidance(details: Item['details'], section: Section) {
+function guidance(
+  details: Item['details'],
+  section: Section,
+  configured: boolean,
+) {
+  if (
+    !configured &&
+    details.kind !== 'dispute' &&
+    !(details.kind === 'refund' && !details.canCheck)
+  ) {
+    return 'Stripe is unavailable here. Contact the platform operator with the reference before taking action. Do not send a replacement.'
+  }
   switch (details.kind) {
     case 'payout':
       return details.waitingForRefunds
@@ -189,6 +200,12 @@ export function PaymentExceptions({
       {visible.map(({ section, results, status, loadMore }) => (
         <div key={section} className="flex flex-col gap-2">
           <h3 className="border-b pb-2 font-medium">{labels[section]}</h3>
+          {results.length === 0 && (
+            <p className="text-muted-foreground">
+              No open cases on this page. Load more to check the remaining
+              records.
+            </p>
+          )}
           <ul className="divide-y">
             {results.map((item) => {
               const { details, event, name, publicCode, updatedAt } = item
@@ -222,7 +239,7 @@ export function PaymentExceptions({
                       </span>
                     )}
                   </div>
-                  <p>{guidance(details, section)}</p>
+                  <p>{guidance(details, section, configured)}</p>
                   <div className="text-xs/relaxed text-muted-foreground">
                     <p>Updated {new Date(updatedAt).toLocaleString()}</p>
                     <p>
@@ -242,6 +259,7 @@ export function PaymentExceptions({
           </ul>
           <LoadMoreButton
             status={status}
+            className="[&>button]:h-auto [&>button]:max-w-full [&>button]:py-1 [&>button]:whitespace-normal"
             onLoadMore={() => loadMore(pageSize)}
             label={'Load more ' + labels[section].toLowerCase()}
           />
