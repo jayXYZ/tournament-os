@@ -19,6 +19,90 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Guest Claim and private join checks, 2026-12-17
+
+On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
+`pnpm check` passed with 2,172 tests. Focused runs passed 121 backend,
+384 core, 121 web and four native tests. The web and native tests used
+DOM-backed components. They exercised **Claim your seat** when full,
+closed or badge-gated, plus **Invite required** for staff without a grant.
+In-memory Convex tests covered collisions, cancellation, invitation
+validation, email verification and unchanged account timestamps. Fake
+checkout returned `registered` with zero orders and zero gateway sessions
+for both a prior sign-in and a Claim during checkout.
+
+An isolated anonymous Convex instance on `127.0.0.1:3212` loaded the schema
+and functions with a dummy issuer. Synthetic players filled both seats at
+`JRR8SQ` through email enrollment. One signed in separately and one claimed
+through Register. Retries returned the original registration IDs and the
+count stayed at two. After the event went private the organizer could view
+it without an invitation grant and an outsider could no longer see it.
+
+No shared deployment, real sign-in, external delivery, live payment,
+browser session or physical device was used. The optional Claim marker
+applies to seats claimed with this revision. Reset and reseed pre-production
+fixtures to exercise earlier claims under the new rules.
+
+### Claim integration with visiting staff and drop review, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `5f2f7febb8c37109d6e0180c8d696f0a72b828f7`,
+including `dev/pilot-readiness` through `55fb219a`, targeted runs with
+`VITEST_MAX_WORKERS=2` passed 150 backend, 393 core, 150 web and 44
+native tests. All four packages passed type checks. The changed tests
+passed lint and formatting checks.
+
+- A private event stayed hidden by public code for a visiting judge,
+  scorekeeper and coverage helper. Registration required independent
+  admission. A live Invite Link allowed registration and confirmation
+  suspended the visitor's board access.
+- Mocked checkout refused the judge before enrollment. After enrollment
+  and a separate sign-in, Register and checkout preserved the same seat,
+  attendance override and revision. The earlier cancellation review failed.
+  A review taken after Claim survived both retries and released the seat
+  and attendance. No orders, payment sessions or refunds were created.
+- A disposable web tree combining `7c978975` with the open-in-app branch
+  at `49fb9a30` passed type checking and 140 join route and event page
+  tests. Two additional temporary tests passed for a paid Claim alongside
+  a live handoff and a revoked invite on a still-readable page. The branch
+  was left separate.
+
+These were local Convex fixtures and DOM-backed client tests with mocked
+providers. No shared deployment, external delivery, real payment, browser
+session or physical device was used. F18 integration remains untested.
+
+### CSV Claim and mobile handoff integration, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `7b28835efe3b92c1004964ecca2fe674586f40fb`,
+including #112 and #116, `VITEST_MAX_WORKERS=2 pnpm check` passed all
+2,348 tests. Focused runs passed 172 backend, 393 core, 167 web and 44
+native tests. The subsequent readiness sync through `67c47fb3` changed
+only the roadmap.
+
+- The private paid CSV fixture checked in an email-only Guest before
+  sign-in. After Claim, invite rotation and an account email change, Register
+  and mocked checkout returned the same seat with its attendance intact.
+  The new holder of the old address could not claim it. Stale and repeated
+  CSV confirmations added no seats. The pre-Claim cancellation review
+  failed and the post-Claim review succeeded. Releasing the seat cleared
+  attendance and the Claim marker while retaining the CSV digest. No
+  orders, payment sessions or refunds were created.
+- An anonymous Convex instance at `127.0.0.1:3210` loaded both schema
+  fields with a dummy issuer. A synthetic CSV filled private event
+  `F62HGN`. The invite opened the Claim, sign-in linked the checked-in
+  seat, and retries after an email change returned its original ID.
+  Reimport previews flagged both rows as duplicates before and after
+  a reviewed cancellation reduced the seat count from two to one.
+- Headless Chromium and WebKit ran the merged web routes using temporary
+  in-memory service fixtures adapted from the layout suite. At 390 px the
+  app link carried the invite and the web Claim passed that invite with
+  `claimOnly`. The link disappeared at 768 px and on a copied URL opened
+  in a fresh tab. A same-tab reload can retain the join history marker.
+  Staff joining by public code saw the invitation requirement.
+
+The browser checks inspected the app link without launching a native app.
+Native tests used DOM-backed components. No shared deployment, real
+account session, external delivery, real payment or physical device was used.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
