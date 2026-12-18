@@ -21,11 +21,12 @@ async function field({
   cut = false,
   restricted = false,
   totalRounds = 3,
+  withAlias = false,
 } = {}) {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Review Cup",
-    playerCount: 4,
+    playerCount: withAlias ? 3 : 4,
     autoPublishPairings: false,
     phases: cut
       ? [
@@ -52,6 +53,18 @@ async function field({
   const staff = t.withIdentity(organizerIdentity);
   const entrant = t.withIdentity(playerIdentity(1));
   const args = { tournamentId };
+  if (withAlias) {
+    const identity = { ...playerIdentity(4), emailVerified: true };
+    const registrationId = await staff.mutation(registrations.enrollPlayer, {
+      ...args,
+      email: identity.email,
+    });
+    await staff.mutation(registrations.continueAsGuest, {
+      registrationId,
+      displayName: "Desk alias",
+    });
+    await t.withIdentity(identity).mutation(api.users.upsertMe, {});
+  }
   if (review)
     await staff.mutation(lifecycle.updateTournamentSetup, {
       ...args,
@@ -407,6 +420,63 @@ test("reviewed standings read name stamps without subscribing to the whole roste
   expect(
     lagging.tables.filter((table) => table === "roundStandings"),
   ).toHaveLength(2);
+});
+
+test("rewind skips held rounds and preserves approved values with current names and event aliases", async () => {
+  const f = await field({ totalRounds: 4, withAlias: true });
+  await f.finish();
+  await f.release(f.first);
+  const approved = (await f.mine())!;
+  const renamed = approved.rows.map((row) =>
+    row.isMe ? { ...row, name: "New name" } : row,
+  );
+  expect(renamed.some((row) => row.name === "Desk alias")).toBe(true);
+  const second = await f.next();
+  await f.finish();
+  const stale = (await f.preview(second))!;
+  for (const [id, name] of [
+    [1, "New name"],
+    [4, "New account name"],
+  ] as const) {
+    await f.t
+      .withIdentity({ ...playerIdentity(id), emailVerified: true, name })
+      .mutation(api.users.upsertMe, {});
+  }
+  await expect(f.release(second, stale.token)).rejects.toThrow(/changed/);
+  await organizerDrop(f.staff, f.registrationIds[2]);
+  const checkFirst = async () => {
+    expect(await f.mine()).toEqual({ ...approved, rows: renamed });
+    expect(await f.standings()).toMatchObject({
+      roundNumber: 1,
+      rows: renamed.map(({ isMe, ...row }) => row),
+    });
+  };
+  await checkFirst();
+  const third = await f.next();
+  await f.finish();
+  await f.release(third);
+  expect(
+    (await f.mine())?.rows.find((row) => row.name === "Player 3")
+      ?.registrationStatus,
+  ).toBe("dropped");
+  await f.next();
+  expect(await f.rewind()).toBe(third);
+  expect(
+    (await f.t.run((ctx) => ctx.db.get(third)))?.standingsRelease,
+  ).toBeUndefined();
+  await checkFirst();
+  const promoted = (await f.preview(second))!;
+  expect(promoted.rows.map((row) => row.name).sort()).toEqual([
+    "Desk alias",
+    "New name",
+    "Player 2",
+    "Player 3",
+  ]);
+  expect(
+    promoted.rows.find((row) => row.name === "Player 3")?.registrationStatus,
+  ).toBe("dropped");
+  await f.release(second, promoted.token);
+  expect((await f.standings())?.rows).toEqual(promoted.rows);
 });
 
 test("rewind keeps names current on the prior release and the next approval", async () => {

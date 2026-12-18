@@ -260,6 +260,12 @@ seconds between heavy operations. Check that both standings views promote
 round one with the new name and the reopened round's event-page matches
 retain the paired name.
 
+Add `--review-standings` to approve round one, then hold round two’s
+standings across the rename. Compare the public and player views with the
+first approval, release round two and rewind. Both views should return to
+round one with its approved rankings and the current names. Compare the
+standings read counts when publication lags and when it is current.
+
 The probe always logs whole queries as `read` in the disposable copy.
 Adding `--metrics` also logs round mutations as `transaction`.
 The `match players` delta measures only
