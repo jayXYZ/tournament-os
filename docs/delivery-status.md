@@ -1294,6 +1294,27 @@ was involved.
   matched all staff placements. The final release used 2,116 queries and
   wrote 2,050 documents. The disposable instance was removed.
 
+## F26 reviewed names and rewind, 2026-12-18
+
+At `abd2988b` on `feat/pilot-standings-review` (pilot `f7495821` and
+names candidate `77738076`), 516 focused tests passed with two workers.
+The four-round case released rounds one and three. Rewind revoked round
+three and skipped unreleased round two. Both player and public views
+restored round one's ranks, records and statuses with the current account
+name and the original organizer-assigned name. Clock changes preserved
+an open review. A rename invalidated it.
+
+The isolated [read probe](rehearsals.md) passed at 16 and 2,048 with
+`--metrics --review-standings` on SQLite Convex
+`precompiled-2026-12-17-eff3605`. At 2,048, when round two was held,
+the public and entrant queries read 4,101 and 4,104 documents respectively.
+They took only names from the newer standings. After approving round two
+the counts were 2,053 and 2,056. Rewinding round three restored round one
+with the new name at 2,052 and 2,055 reads. Pairing history retained the
+paired name. A separate test checked that neither standings path scanned
+the roster. These are single-query measurements with synthetic players,
+not a simultaneous subscriber load test. Both local instances were removed.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex

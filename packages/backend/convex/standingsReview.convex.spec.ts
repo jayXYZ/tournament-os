@@ -448,7 +448,7 @@ test("rewind skips held rounds and preserves approved values with current names 
     expect(await f.mine()).toEqual({ ...approved, rows: renamed });
     expect(await f.standings()).toMatchObject({
       roundNumber: 1,
-      rows: renamed.map(({ isMe, ...row }) => row),
+      rows: renamed.map(({ isMe: _isMe, ...row }) => row),
     });
   };
   await checkFirst();
