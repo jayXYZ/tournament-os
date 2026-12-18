@@ -508,6 +508,37 @@ mutation to bypass rejection, withdraw from the waitlist or reject a
 confirmed entrant. Native clients, paid flows and release deployments
 were outside this run.
 
+## Mobile web join handoff, 2026-12-18
+
+Local checks on `feat/pilot-open-in-app` at `76c39ee5` covered
+[QR stage 2c](plans/qr-join.md#open-in-the-app). A temporary Vite harness
+on localhost port 43178 loaded the join and tournament routes, TanStack
+browser history, event components and styles in Chromium 152. It used
+synthetic events, the backend code normalizer and local stand-ins for
+authentication, queries and registration.
+
+- At 390 × 844, signed-out public and private joins normalized lowercase,
+  dashed and lookalike input. The redirects used the Public Code for the
+  event path and added only `?invite` for the invite. The app link carried
+  the corresponding six or ten characters. No automatic launch occurred.
+  Resizing to 1280 × 844 hid the link. Fresh event links with or without
+  the invite and arbitrary search input showed no app link.
+- Both web sign-in buttons retained the event URL in the fixture. Free
+  registration sent the invite only on the private path. Selecting and
+  closing a decklist changed only `decklist` and kept the app link.
+  Revocation removed the link even when the registered viewer retained
+  the event. Unknown codes offered sign-in when signed out. Signed-in
+  unknown and malformed codes showed **Code not found**.
+- Focused tests passed across web (133), backend (31, including rotation
+  and disabling), shared link parsing (36) and native player UI (39).
+  Expo Router 56.2.21's path extractor and the shared parser preserved both
+  normalized codes and leading-zero numeric examples in Node. The native
+  join screen passes that path parameter to the shared resolver.
+
+The authenticated Playwright cases were listed only. No deployment,
+Clerk redirect, live registration, OS scheme launch, device or simulator
+was tested. Installed and missing-app behavior still needs device checks.
+
 ## Web registration panel on the shared derivation, 2026-11-04
 
 Scope: PR 3 of the original QR plan, the web `RegistrationPanel` moved
