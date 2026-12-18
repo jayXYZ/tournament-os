@@ -76,17 +76,28 @@ export async function lateEntryWindow(
   };
 }
 
-export async function reviewLateEntry(
+export async function requireLateWindow(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-  player: Infer<typeof latePlayer>,
 ) {
   const window = await lateEntryWindow(ctx, tournament);
   if (!window)
     throw userError(
       "Late entry is closed. Another round must remain in the first Swiss phase.",
     );
-  requireCapacityAvailable(tournament);
+  return window;
+}
+
+type LateWindow = Awaited<ReturnType<typeof requireLateWindow>>;
+
+export async function reviewLateEntry(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  player: Infer<typeof latePlayer>,
+  batchWindow?: LateWindow,
+) {
+  const window = batchWindow ?? (await requireLateWindow(ctx, tournament));
+  if (!batchWindow) requireCapacityAvailable(tournament);
   const name = requireEnrollmentName(player.displayName);
   if (!publicPlayerName(name))
     throw userError("Use a player name instead of an email address.");
@@ -116,21 +127,11 @@ export async function reviewLateEntry(
   const preview: Infer<typeof latePreview> = {
     seatsRemaining: window.seatsRemaining,
     reusedRegistrationId: existing?._id,
-    gameLossesPerRound: requiredGameWins(window.phase.bestOf),
     reviewDecklist:
       tournament.decklistRequired &&
       !existing?.decklistId &&
       !existing?.decklistException,
-    rounds: window.rounds.map((round) => ({
-      roundId: round._id,
-      revision: round.pairingRevision ?? 0,
-      state:
-        round.roundStatus === "completed"
-          ? "completed"
-          : round.pairingsPublishedAt === undefined
-            ? "held"
-            : "published",
-    })),
+    ...lateTerms(window),
   };
   return { preview, window, name, email, participant, existing };
 }
@@ -144,11 +145,9 @@ export async function admitLatePlayer(
     reason: string;
   },
 ) {
-  const reason = args.reason.trim();
-  if (!reason || reason.length > 300)
-    throw userError("Enter a reason of 1 to 300 characters.");
-  const { preview, window, name, email, participant, existing } =
-    await reviewLateEntry(ctx, tournament, args.player);
+  const reason = requireLateReason(args.reason);
+  const review = await reviewLateEntry(ctx, tournament, args.player);
+  const { preview, window } = review;
   const { expected } = args;
   // The seat count only grows during play. It also prevents a replay of
   // a name-only confirmation, where two real people could share a name.
@@ -169,6 +168,41 @@ export async function admitLatePlayer(
   ) {
     return { kind: "changed" as const, preview };
   }
+  const registrationId = await seatLatePlayer(
+    ctx,
+    { tournament, user },
+    review,
+    reason,
+  );
+  await refreshLateStandings(ctx, tournament, window);
+  return {
+    kind: "admitted" as const,
+    registrationId,
+    firstEligibleRound: preview.rounds.length + 1,
+  };
+}
+
+export function requireLateReason(raw: string) {
+  const reason = raw.trim();
+  if (!reason || reason.length > 300)
+    throw userError("Enter a reason of 1 to 300 characters.");
+  return reason;
+}
+
+// The CSV transaction reviews the whole batch first and rebuilds standings once.
+export async function seatLatePlayer(
+  ctx: MutationCtx,
+  { tournament, user }: Pick<TournamentAccess, "tournament" | "user">,
+  {
+    preview,
+    name,
+    email,
+    participant,
+    existing,
+  }: Awaited<ReturnType<typeof reviewLateEntry>>,
+  reason: string,
+) {
+  requireCapacityAvailable(tournament);
   const entrant =
     participant ??
     (await requireParticipant(
@@ -178,7 +212,7 @@ export async function admitLatePlayer(
         email ? { contactEmail: email } : { displayName: name },
       ),
     ));
-  const registrationId = await seatEnrolledEntry(ctx, {
+  return await seatEnrolledEntry(ctx, {
     tournament,
     actor: user,
     participant: entrant,
@@ -196,14 +230,34 @@ export async function admitLatePlayer(
       },
     },
   });
+}
+
+export async function refreshLateStandings(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  window: LateWindow,
+) {
   const latest = window.rounds
     .filter((round) => round.roundStatus === "completed")
     .at(-1);
   if (latest)
     await refreshSwissStandings(ctx, tournament, window.phase, latest);
+}
+
+export function lateTerms(
+  window: LateWindow,
+): Pick<Infer<typeof latePreview>, "gameLossesPerRound" | "rounds"> {
   return {
-    kind: "admitted" as const,
-    registrationId,
-    firstEligibleRound: preview.rounds.length + 1,
+    gameLossesPerRound: requiredGameWins(window.phase.bestOf),
+    rounds: window.rounds.map((round) => ({
+      roundId: round._id,
+      revision: round.pairingRevision ?? 0,
+      state:
+        round.roundStatus === "completed"
+          ? "completed"
+          : round.pairingsPublishedAt === undefined
+            ? "held"
+            : "published",
+    })),
   };
 }
