@@ -113,8 +113,8 @@ function TournamentPhaseField({
     )
 
   return (
-    <Field className="rounded-md border border-border p-3">
-      <div className="grid gap-3 md:grid-cols-[180px_140px_minmax(0,1fr)_auto] md:items-end">
+    <Field className="@container/phase rounded-md border border-border p-3">
+      <div className="grid gap-3 @3xl/phase:grid-cols-[180px_140px_minmax(0,1fr)_auto] @3xl/phase:items-end">
         <Field data-disabled={disabled || undefined}>
           <FieldLabel>Phase {index + 1}</FieldLabel>
           <Select
