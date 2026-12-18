@@ -19,6 +19,23 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 on pilot readiness through #140, 2026-12-18
+
+Merge `e706b0b46bfb71f0122be3475b5b76a4eba834c7` combined reviewed
+F19 at `785d252e` with `dev/pilot-readiness` at `af390f69`. The only
+conflict was this record. Both histories were retained. Applying the
+approved `16c3cd44..785d252e` changes independently to the new base and
+inserting the original F19 records produced the same Git tree as the
+merge, including native join, large-draw rewind cleanup and F23.
+
+Focused checks passed 759 tests (200 backend, 366 core, 6 native and
+187 web). `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting,
+type and lint checks and all 2,543 tests (174 shared, 1,216 backend, 506
+core, 111 native and 536 web). Timeouts were unchanged. The checks used
+local synthetic data, capture and mocked gateways. They did not exercise
+a deployment, external delivery, real payments, an authenticated browser
+or a physical device.
+
 ## F19 optional invitation and reinstatement retries, 2026-12-18
 
 At `b4afc8c5`, three isolated cases reproduced stale submissions. A free
