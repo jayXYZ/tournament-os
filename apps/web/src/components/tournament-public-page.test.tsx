@@ -48,6 +48,7 @@ const state = vi.hoisted(() => {
   }
   return {
     answers,
+    resolveJoinCode: vi.fn(),
     registerSelf: vi.fn(),
     cancelMyRegistration: vi.fn(),
     createEntryCheckout: vi.fn(),
@@ -63,6 +64,9 @@ vi.mock('convex/react', () => ({
     const name = getFunctionName(query)
     if (name === 'tournaments/lifecycle:getPublicTournament') {
       return state.answers.event
+    }
+    if (name === 'tournaments/invites:resolveJoinCode') {
+      return state.resolveJoinCode(args)
     }
     if (name === 'payments/queries:getFeePreview')
       return state.answers.feePreview
@@ -346,6 +350,68 @@ async function click(label: string) {
     await Promise.resolve()
   })
 }
+
+describe('Open in the app', () => {
+  const appLink = () => container.querySelector('a[href^="paperpairings:"]')
+
+  function show(code: string, invite?: string) {
+    act(() =>
+      root.render(
+        <TournamentPublicPageContent
+          publicCode={publicCode}
+          joinCode={code}
+          inviteCode={invite}
+        />,
+      ),
+    )
+  }
+
+  test('a signed-out public join keeps web sign-in', async () => {
+    setScenario({ viewer: 'signedOut' })
+    state.resolveJoinCode.mockReturnValue({ publicCode })
+    show(publicCode)
+    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/7K3M9Q')
+    expect(clean(appLink()!.textContent)).toBe('Open in the app')
+    await click('Sign in to register')
+    expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
+  })
+
+  test('a live invite opens the same code and still registers on the web', async () => {
+    setScenario({})
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(state.resolveJoinCode).toHaveBeenCalledWith({ code: inviteCode })
+    expect(appLink()?.getAttribute('href')).toBe(
+      'paperpairings://join/ABCDEFGHJK',
+    )
+    await click('Register for this event')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+    })
+
+    // The event may still be readable after a rotation or revocation.
+    state.resolveJoinCode.mockReturnValue(null)
+    show(inviteCode, inviteCode)
+    expect(appLink()).toBeNull()
+  })
+
+  test('an invite search parameter alone never triggers an app link', () => {
+    render({})
+    expect(state.resolveJoinCode).not.toHaveBeenCalled()
+    expect(appLink()).toBeNull()
+  })
+
+  test.each([undefined, { publicCode }, { publicCode: '123456', inviteCode }])(
+    'no handoff for a pending or mismatched resolution %j',
+    (resolution) => {
+      setScenario({})
+      state.resolveJoinCode.mockReturnValue(resolution)
+      show(inviteCode, inviteCode)
+      expect(appLink()).toBeNull()
+    },
+  )
+})
 
 const checking = ['button(disabled): Checking your registration']
 const closedNote = 'note: Registration is closed for this event.'
