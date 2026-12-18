@@ -5,6 +5,7 @@ import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
+  playOutCurrentRound,
   rawSeed,
   seedOrganizer,
 } from "./specHelpers";
@@ -22,6 +23,7 @@ const answers = { publisherId: "SYN-0042", eligible: true };
 async function setup(
   fields: Doc<"tournaments">["registrationFields"] | null = required,
   approval = false,
+  isTestEvent = false,
 ) {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -33,6 +35,7 @@ async function setup(
     {
       organizationId,
       name: "Synthetic qualifier",
+      isTestEvent,
       format: "standard",
       playerCapacity: 16,
       startDate: Date.UTC(2027, 2, 1, 12),
@@ -436,4 +439,54 @@ test("withdrawal erases a shared application immediately and the one-year cap su
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("completion hides and purges shared answers even while the entry stays in results", async () => {
+  const { owner, event, player, t, records } = await setup();
+  const registrationId = await player.mutation(roster.registerSelf, {
+    ...event,
+    answers,
+  });
+  const target = { registrationId };
+  const record = await player.query(privacy.mine, target);
+  await player.mutation(privacy.decide, {
+    ...target,
+    answerId: record!.answerId,
+    revision: 0,
+    decision: "share",
+  });
+  for (let n = 1; n <= 3; n++)
+    await owner.mutation(roster.addGuest, {
+      ...event,
+      displayName: "Synthetic " + n,
+      answers,
+    });
+  await owner.mutation(rounds.startTournament, event);
+  for (let n = 1; n <= 3; n++) {
+    if (n > 1) await owner.mutation(rounds.generateNextRound, event);
+    await playOutCurrentRound(t, event.tournamentId);
+  }
+  expect(await owner.query(privacy.shared, target)).toEqual(answers);
+  await owner.mutation(lifecycle.completeTournament, event);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  expect(await player.query(privacy.mine, target)).toBeNull();
+  await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
+  expect(await records()).toEqual([]);
+  expect(await player.query(roster.getMyRegistration, event)).toMatchObject({
+    entryStatus: "confirmed",
+  });
+});
+
+test("test player generation cannot bypass required fields, and hard deletion removes the side table", async () => {
+  const { owner, event, player, records } = await setup(required, false, true);
+  await expect(
+    owner.mutation(api.tournaments.testing.seedTestPlayers, {
+      ...event,
+      count: 1,
+    }),
+  ).rejects.toThrow("individually");
+  await player.mutation(roster.registerSelf, { ...event, answers });
+  expect(await records()).toHaveLength(1);
+  await owner.mutation(lifecycle.deleteTournament, event);
+  expect(await records()).toEqual([]);
 });
