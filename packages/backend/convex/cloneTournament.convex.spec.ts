@@ -326,7 +326,7 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
     owner.mutation(lifecycle.cloneTournament, first),
   ).rejects.toThrow("settings changed");
   const second = await review();
-  await owner.mutation(lifecycle.updateTournamentPhases, {
+  const [phaseId] = await owner.mutation(lifecycle.updateTournamentPhases, {
     ...event,
     phases: [
       {
@@ -341,13 +341,25 @@ test("refuses stale settings, phase and venue selections, malformed and unchange
   await expect(
     owner.mutation(lifecycle.cloneTournament, second),
   ).rejects.toThrow("settings changed");
+  await rawSeed(t, "Phase overrides have no public setter yet", (ctx) =>
+    ctx.db.patch(phaseId, {
+      phaseName: "Qualifiers",
+      powerPairFinalRound: false,
+    }),
+  );
   const third = await review();
   const copy = await owner.mutation(lifecycle.cloneTournament, third);
   const draft = await owner.query(lifecycle.getTournamentSetup, {
     tournamentId: copy.tournamentId,
   });
   expect(draft.phases).toMatchObject([
-    { phaseRoundMode: "fixed", phaseTotalRounds: 4, playerMeeting: true },
+    {
+      phaseRoundMode: "fixed",
+      phaseTotalRounds: 4,
+      playerMeeting: true,
+      phaseName: "Qualifiers",
+      powerPairFinalRound: false,
+    },
   ]);
   expect(draft.tournament.decklistDeadline).toBeUndefined();
   await rawSeed(

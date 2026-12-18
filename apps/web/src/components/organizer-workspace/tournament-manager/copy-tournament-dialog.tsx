@@ -95,18 +95,33 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
 
 // Keep calendar arithmetic independent of the organizer's system zone. The
 // server resolves these local values against the saved event zone at submit.
+function isPastDate(date: string, zone: string) {
+  try {
+    return date < Temporal.Now.plainDateISO(zone).toString()
+  } catch {
+    // A browser with older zone data may not recognize a new IANA zone.
+    // The server still resolves the schedule using its own zone database.
+    return false
+  }
+}
+
 function shift(value: string | null, days: number) {
   return value
     ? Temporal.PlainDateTime.from(value).add({ days }).toString()
     : ''
 }
 
+// An empty field explicitly clears a deadline. A date the input or
+// server cannot represent must never be mistaken for that choice.
 function asWallTime(value: string) {
-  return value
-    ? Temporal.PlainDateTime.from(value).toString({
-        smallestUnit: 'millisecond',
-      })
-    : null
+  if (!value) return null
+  try {
+    const wall = Temporal.PlainDateTime.from(value)
+    if (wall.year < 1 || wall.year > 9999) return undefined
+    return wall.toString({ smallestUnit: 'millisecond' })
+  } catch {
+    return undefined
+  }
 }
 
 function CopyForm({
@@ -134,19 +149,26 @@ function CopyForm({
   const stale = source.revision !== preview.revision
   const validDate =
     /^\d{4}-\d{2}-\d{2}$/.test(date) && date !== original.toString()
+  const inPast = validDate && isPastDate(date, source.timeZone)
   const days = validDate ? original.until(date).days : 0
   const decklistValue = decklist ?? shift(source.decklistDeadline, days)
   const refundValue = refund ?? shift(source.refundDeadline, days)
-  const disabled = busy || stale || !validDate || (deadlines && !reviewed)
+  const decklistDeadline = asWallTime(decklistValue)
+  const refundDeadline = asWallTime(refundValue)
+  const invalidDeadline =
+    decklistDeadline === undefined || refundDeadline === undefined
+  const disabled =
+    busy || stale || !validDate || invalidDeadline || (deadlines && !reviewed)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (disabled) return
+    // A partially entered datetime can have an empty value with badInput set.
+    if (disabled || !event.currentTarget.reportValidity()) return
     void onSubmit({
       revision: source.revision,
       date,
-      decklistDeadline: asWallTime(decklistValue),
-      refundDeadline: asWallTime(refundValue),
+      decklistDeadline,
+      refundDeadline,
     })
   }
 
@@ -189,6 +211,9 @@ function CopyForm({
           })}{' '}
           in {source.timeZone}. All times use this zone.
         </FieldDescription>
+        {inPast && (
+          <p role="status">This date is in the past in {source.timeZone}.</p>
+        )}
         {!validDate && <p role="alert">Choose a different date.</p>}
       </Field>
       {deadlines && validDate && (
@@ -203,6 +228,7 @@ function CopyForm({
               <Input
                 id="copy-decklist"
                 type="datetime-local"
+                max="9999-12-31T23:59:59.999"
                 disabled={busy}
                 value={decklistValue}
                 onChange={(event) => {
@@ -221,6 +247,7 @@ function CopyForm({
               <Input
                 id="copy-refund"
                 type="datetime-local"
+                max="9999-12-31T23:59:59.999"
                 step="any"
                 disabled={busy}
                 value={refundValue}
@@ -233,6 +260,12 @@ function CopyForm({
                 Leave blank for refunds until the event starts.
               </FieldDescription>
             </Field>
+          )}
+          {invalidDeadline && (
+            <p role="alert">
+              Enter a valid deadline with a year from 0001 to 9999, or clear the
+              field.
+            </p>
           )}
           <Field orientation="horizontal">
             <Checkbox

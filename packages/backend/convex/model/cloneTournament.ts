@@ -209,7 +209,15 @@ export async function cloneTournament(
     refundDeadline,
     ...(await decklistSettingsPatch(ctx, draft, user, { decklistDeadline })),
   });
+  // Creation supplies defaults for names and Swiss power pairing. Preserve
+  // any explicit overrides without rewriting the usual generated values.
   for (const [index, phase] of phases.entries()) {
+    if (
+      phase.phaseName === `Phase ${phase.phaseOrder}` &&
+      phase.powerPairFinalRound ===
+        (phase.phaseType === "swiss" ? true : undefined)
+    )
+      continue;
     await ctx.db.patch("tournamentPhases", phaseIds[index], {
       phaseName: phase.phaseName,
       powerPairFinalRound: phase.powerPairFinalRound,

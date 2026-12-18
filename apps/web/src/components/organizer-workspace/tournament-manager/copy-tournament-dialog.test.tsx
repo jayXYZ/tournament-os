@@ -118,3 +118,30 @@ test('resets proposals and confirmation on date change and stops a stale review'
   )
   expect(clone).not.toHaveBeenCalled()
 })
+
+test.each(['decklist', 'refund'])(
+  'rejects an unsupported year in the %s deadline and allows correction',
+  async (field) => {
+    change(field, '20277-05-01T10:00')
+    expect(input(field).validity.rangeOverflow).toBe(true)
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      '9999',
+    )
+    await act(() => input('reviewed').click())
+    expect(submit().disabled).toBe(true)
+    expect(clone).not.toHaveBeenCalled()
+    change(field, '2027-03-13T10:00')
+    expect(document.querySelector('[role=alert]')).toBeNull()
+    await act(() => input('reviewed').click())
+    expect(submit().disabled).toBe(false)
+  },
+)
+
+test('warns about a past date in the event zone without blocking a draft', async () => {
+  change('date', '2020-01-01')
+  expect(document.body.textContent).toContain('in the past in America/New_York')
+  await act(() => input('reviewed').click())
+  expect(submit().disabled).toBe(false)
+  change('date', '2099-01-01')
+  expect(document.body.textContent).not.toContain('in the past')
+})

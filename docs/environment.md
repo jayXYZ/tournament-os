@@ -48,7 +48,8 @@ zone. Always pair wall times with their zone
 before submitting epoch milliseconds.
 
 To repeat a tournament, open its organizer overview and choose **Copy
-event**. The date defaults to one week later. Choose a different day
+event**. The date defaults to one week later. A warning flags past dates
+in the event zone and still allows a draft. Choose a different day
 if the local start would be skipped or repeated. Changing the date resets
 deadline suggestions. Review, edit or clear each one before choosing
 **Create draft**. A blank decklist deadline accepts submissions until play
