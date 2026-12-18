@@ -10,6 +10,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { CopyTournamentDialog } from './copy-tournament-dialog'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
@@ -59,7 +60,7 @@ export function TournamentOverviewView({
 
   return (
     <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
             {tournament.name}
@@ -72,7 +73,11 @@ export function TournamentOverviewView({
             <TournamentVisibilityBadge visibility={tournament.visibility} />
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
+          <CopyTournamentDialog
+            key={tournamentId}
+            tournamentId={tournamentId}
+          />
           <JoinQrDialog tournament={tournament}>
             <JoinQrTrigger asChild>
               <Button type="button" variant="outline">

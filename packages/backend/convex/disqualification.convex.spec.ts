@@ -589,11 +589,18 @@ test("only an organizer can disqualify, only in play, and there is no way back",
   expect(board.field).toMatchObject({ disqualified: 1, dropped: 0 });
 
   // No second disqualification, no drop, no reinstatement.
-  for (const refused of [
-    disqualify(organizer, registrationIds[0]),
+  const deniedDrop = await rejection(
     organizer.mutation(api.tournaments.registrations.dropRegistration, {
+      expectedDropToken: "invalid",
       registrationId: registrationIds[0],
     }),
+  );
+  expect(deniedDrop).toBeInstanceOf(UserError);
+  expect(deniedDrop).toMatchObject({
+    data: "Registration cannot be dropped in its current state",
+  });
+  for (const refused of [
+    disqualify(organizer, registrationIds[0]),
     organizer.mutation(api.tournaments.registrations.reinstateRegistration, {
       registrationId: registrationIds[0],
     }),

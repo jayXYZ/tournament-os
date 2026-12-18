@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `7aeaac0b`. Local
-`pnpm check` passed all 2,160 tests at `140d5066` on 2026-12-18. Keep
+The dev branch includes the following work through `55fb219a`. Local
+`pnpm check` passed all 2,181 tests at `b642126b` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -52,6 +52,26 @@ until they pass on the intended build and equipment.
 - [F25 declared Companions](docs/delivery-status.md#f25-local-companion-checks-2026-12-17)
   (#103). Players can designate a sideboard copy on web and native.
   Staff must still check the starting deck against the Companion restriction.
+- [Expo platform checks](docs/delivery-status.md#expo-platform-checks-2026-12-18)
+  (#104). Expo exports iOS and Android bundles. Use `apps/web` for browsers.
+- [Payment exceptions](docs/delivery-status.md#payment-exceptions-isolated-branch-checks-2026-12-17)
+  (#105). Owners and Admins can review unresolved payments across events.
+  Reset and reseed pre-production databases with older refund or transfer
+  records before applying the schema. Provider verification remains open.
+- [F21 event cloning](docs/delivery-status.md#f21-local-tournament-copy-checks-2026-12-17)
+  (#106). Review the new venue-local date and deadlines before publishing.
+- [Ownership transfer and offboarding plan](docs/plans/ownership-offboarding.md)
+  (#107). The proposal describes how to keep an active Owner during handover.
+  The transfer workflow remains unimplemented.
+- [Organizer drop confirmation](docs/delivery-status.md#organizer-drop-confirmation-2026-12-17)
+  (#108). Changes to eligibility or refundable orders invalidate the
+  confirmation. Deploy the web and backend changes together.
+- [F22 visiting staff](docs/event-staff.md) (#109). Judges, scorekeepers and
+  coverage staff can work one event. Private decklists remain restricted to
+  organization members.
+- [F27 opponent decklists](docs/delivery-status.md#f27-with-declared-companions-isolated-branch-checks-2026-12-18)
+  (#110). Eligible lists open from a released match awaiting a result.
+  Check focus and announcements on physical devices when access ends.
 
 ## Next priorities
 
@@ -1169,10 +1189,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [ ] Complete the visual/design pass
   - [ ] Add robust error and empty states across every workflow
   - [ ] Define and implement offline/read-cache tolerance
-  - [ ] Fix or drop the native app's web target: `expo export --platform web`
-        fails in the router's static render (`requireNativeComponent` is not
-        a function), so the native build script and the CI smoke check export
-        ios+android only
+  - [ ] Retire the unsupported Expo web target (#104 on the dev branch).
+        Keep iOS and Android exports in CI and browser development in `apps/web`.
 - [ ] Finish [native join and payment follow-ups](docs/plans/qr-join.md)
   - [x] Support free entry and approval requests at `/join/<code>`. Paid
         entry opens the web event page when `EXPO_PUBLIC_WEB_ORIGIN` is set (#51).

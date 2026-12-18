@@ -78,6 +78,20 @@ const limits = {
     period: DAY,
     capacity: 3,
   },
+  // An organizer can fill a full event in one burst. Revocation remains
+  // available even at zero balance, and consumes an existing grant.
+  eventStaffCode: {
+    kind: "token bucket",
+    rate: 30,
+    period: HOUR,
+    capacity: 10,
+  },
+  assignEventStaff: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 32,
+  },
   // Shared staff and tournament invitation budget, including resends.
   invitationRecipient: {
     kind: "token bucket",

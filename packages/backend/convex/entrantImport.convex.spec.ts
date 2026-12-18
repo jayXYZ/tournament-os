@@ -3,6 +3,7 @@ import { api } from "./_generated/api";
 import { parseEntrants } from "./model/entrantCsv";
 import { participantRegistrations } from "./model/registrations";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -74,6 +75,27 @@ test("both endpoints require organizer access and the exact reviewed file", asyn
     ).rejects.toThrow();
   }
   await expect(confirm(header + "Other,", token)).rejects.toThrow("changed");
+  expect(await field()).toHaveLength(2);
+});
+
+test("visiting staff cannot preview or confirm imports, even with the organizer's token", async () => {
+  const { t, owner, args, preview, field } = await event();
+  const csv = header + "River,river@example.test";
+  const { token } = await preview(csv);
+  const staff = api.tournaments.eventStaff;
+  const roles = ["judge", "scorekeeper", "coverage"] as const;
+  for (const [index, role] of roles.entries()) {
+    const visitor = t.withIdentity(playerIdentity(10 + index));
+    await visitor.mutation(api.users.upsertMe, {});
+    const code = await visitor.mutation(staff.issueCode, {});
+    await owner.mutation(staff.assign, { ...args, role, code });
+    await expect(
+      visitor.query(imports.preview, { ...args, csv }),
+    ).rejects.toThrow("Unauthorized");
+    await expect(
+      visitor.mutation(imports.confirm, { ...args, csv, token }),
+    ).rejects.toThrow("Unauthorized");
+  }
   expect(await field()).toHaveLength(2);
 });
 
@@ -258,16 +280,12 @@ test("a full batch fits the transaction budget and charges one enrollment per se
 test("cancelled email seats are reused, pending entries stay pending and name-only cancellations require review", async () => {
   const { owner, args, registrationIds, preview, confirm, field, t } =
     await event();
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(owner, registrationIds[0]);
   const guest = await owner.mutation(registrations.addGuest, {
     ...args,
     displayName: "Previous Guest",
   });
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: guest,
-  });
+  await organizerDrop(owner, guest);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...args,
     registrationRequiresApproval: true,

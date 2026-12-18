@@ -41,6 +41,7 @@ vi.mock("convex/react", async (original) => ({
     const name = getFunctionName(query);
     if (
       name !== "tournaments/publicResults:listPublicDecklists" &&
+      name !== "tournaments/player:getOpponentDecklist" &&
       name !== "tournaments/publicResults:getPublicDecklist"
     )
       throw new Error("Unexpected query " + name);
@@ -1113,6 +1114,80 @@ test("registration shows the venue and local time from a direct tournament link"
   expect(document.body.textContent).toContain(
     "10:30 AM EDT (America/New_York)",
   );
+});
+
+test("the opponent reader follows corrections and closes on replacement or loss of access without changing score entry", async () => {
+  const label = "View opponent’s decklist";
+  const link = { matchId: match.match._id, token: "first" };
+  const assigned = { ...match, opponent: { name: "Alex", decklist: link } };
+  const companion = "Keruga, the Macrosage";
+  const deck = (name: string, declared = false) => ({
+    name: "Alex",
+    maindeck: [{ name, quantity: 60 }],
+    sideboard: [{ name: companion, quantity: 2 }],
+    companion: declared ? companion : undefined,
+  });
+  expect(document.body.textContent).not.toContain(label);
+  mocks.current.mockReturnValue(assigned);
+  mocks.shared.mockReturnValue(deck("Island", true));
+  render();
+  await enterWin();
+  expect(mocks.shared).not.toHaveBeenCalled();
+  await tap(label);
+  expect(
+    mocks.shared.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]),
+  ).toEqual([["tournaments/player:getOpponentDecklist", link]]);
+  expect(document.body.textContent).toContain("60 × Island");
+  expect(document.body.textContent).toContain(companion);
+  expect(document.body.textContent.match(/1 declared Companion/g)).toHaveLength(
+    1,
+  );
+  expect(document.body.textContent).toContain("Sideboard · 2");
+  expect(document.body.textContent).not.toContain("All players");
+  mocks.shared.mockReturnValue(deck("Forest"));
+  render();
+  expect(document.body.textContent).toContain("60 × Forest");
+  expect(document.body.textContent).toContain(companion);
+  expect(document.body.textContent).not.toContain("declared Companion");
+  expect(document.body.textContent).not.toContain("Island");
+  await tap("Close");
+  expect(document.body.textContent).toContain("1–0–0");
+  await tap(label);
+  mocks.shared.mockReturnValue(null);
+  render();
+  expect(document.body.textContent).toContain("This decklist is unavailable.");
+  expect(document.body.textContent).not.toContain(companion);
+  expect(document.body.textContent).not.toContain("Forest");
+  mocks.shared.mockReturnValue(deck("Forest"));
+  mocks.current.mockReturnValue({
+    ...assigned,
+    match: { ...match.match, _id: "m2" },
+    opponent: { name: "Sam", decklist: { matchId: "m2", token: "second" } },
+  });
+  render();
+  expect(document.body.textContent).not.toContain("Forest");
+  expect(document.body.textContent).not.toContain("1–0–0");
+  await tap(label);
+  mocks.connection.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  render();
+  expect(document.body.textContent).not.toContain("Forest");
+  expect(document.body.textContent).not.toContain(label);
+  mocks.connection.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  mocks.current.mockReturnValue(assigned);
+  render();
+  await tap(label);
+  mocks.current.mockReturnValue(match);
+  render();
+  expect(document.body.textContent).not.toContain("Forest");
+  expect(document.body.textContent).not.toContain(label);
+  expect(mocks.report).not.toHaveBeenCalled();
+  expect(mocks.setParams).not.toHaveBeenCalled();
 });
 
 test("native Companion paste, declaration changes and clearing preserve the included copy", async () => {

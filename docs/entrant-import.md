@@ -1,5 +1,8 @@
 # Import tournament entrants
 
+Organization owners, admins and staff can import entrants. A visiting judge,
+scorekeeper or coverage assignment grants no import access.
+
 In **Registrations → Import CSV**, download the [blank template](../apps/web/public/entrants.csv).
 Use a comma-separated UTF-8 file up to 64 KiB with at most 100 entrants.
 Keep both columns in this order. This synthetic example shows all three

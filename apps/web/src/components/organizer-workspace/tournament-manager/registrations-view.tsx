@@ -21,6 +21,7 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
+import { OrganizerDropDialog } from './organizer-drop-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
 import { EntrantImportDialog } from './entrant-import-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
@@ -101,6 +102,7 @@ type RegistrationRow = {
   // Whether that drop would concede the row's unfinished match in the open
   // round — the same predicate the drop applies, never re-derived here.
   dropWouldConcede: boolean
+  dropToken: string | null
   canReinstate: boolean
   // The entry-review actions available on this row (null when unavailable),
   // from the same projections the verbs enforce, so the menu offers exactly
@@ -875,9 +877,6 @@ function ManagePlayerMenu({
   // thinks they're looking at, so destructive actions are held off.
   disabled: boolean
 }) {
-  const dropRegistration = useMutation(
-    api.tournaments.registrations.dropRegistration,
-  )
   const reinstateRegistration = useMutation(
     api.tournaments.registrations.reinstateRegistration,
   )
@@ -896,7 +895,7 @@ function ManagePlayerMenu({
   const [confirmingReinstate, setConfirmingReinstate] = useState(false)
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
-  const [confirmingDrop, setConfirmingDrop] = useState(false)
+  const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
   const [confirmingReject, setConfirmingReject] = useState(false)
   const [seating, setSeating] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -904,6 +903,9 @@ function ManagePlayerMenu({
   // Invalidate the old confirmation when eligibility changes, without
   // remounting a private draft open on this same registration.
   if (confirmingReinstate && !row.canReinstate) setConfirmingReinstate(false)
+
+  const dropToken = disabled || row.dropEffect === null ? null : row.dropToken
+  if (reviewedDrop && reviewedDrop !== dropToken) setReviewedDrop(null)
 
   const showFixedTable =
     row.canSetFixedTable || row.registration.fixedTable !== undefined
@@ -1035,8 +1037,8 @@ function ManagePlayerMenu({
             ) : null}
             <DropdownMenuItem
               variant="destructive"
-              disabled={row.dropEffect === null || disabled || busy}
-              onSelect={() => setConfirmingDrop(true)}
+              disabled={!dropToken || busy}
+              onSelect={() => setReviewedDrop(dropToken)}
             >
               <UserMinus />
               Drop player
@@ -1126,32 +1128,22 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      <ConfirmActionDialog
-        open={confirmingDrop}
-        onOpenChange={setConfirmingDrop}
-        icon={<UserMinus />}
-        destructive
-        title={`Drop ${name}?`}
-        description={
-          cancelsEntry
-            ? row.paymentStatus === 'paid'
-              ? 'Their entry will be cancelled, their seat freed and a refund requested for their payment.'
-              : 'Their entry will be cancelled and their seat freed, so it does not count as tournament participation.'
-            : row.dropWouldConcede
-              ? 'This player will be removed from future pairings, and their unfinished match this round will be conceded to their opponent.'
-              : 'This player will be removed from future pairings. An elimination already on record is kept.'
-        }
-        actionLabel="Drop player"
-        failureMessage="Could not drop player."
-        onConfirm={async () => {
-          await dropRegistration({ registrationId: row.registration._id })
-          toast.success(
-            cancelsEntry
-              ? `${name}'s registration has been cancelled.`
-              : `${name} has been dropped.`,
-          )
-        }}
-      />
+      {reviewedDrop && reviewedDrop === dropToken ? (
+        <OrganizerDropDialog
+          key={reviewedDrop}
+          registrationId={row.registration._id}
+          name={name}
+          dropToken={reviewedDrop}
+          action={
+            cancelsEntry ? 'cancel' : row.dropWouldConcede ? 'concede' : 'drop'
+          }
+          close={() =>
+            setReviewedDrop((current) =>
+              current === reviewedDrop ? null : current,
+            )
+          }
+        />
+      ) : null}
 
       {row.rejectEffect !== null ? (
         <ConfirmActionDialog
