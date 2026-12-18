@@ -4,8 +4,11 @@ import { api } from "../../packages/backend/convex/_generated/api.js";
 const { rounds, registrations, player, adjudication, publicResults } =
   api.tournaments;
 
-// Only 2–0 wins and at most two rounds. Every percentage before averaging
-// is exactly 33, 50 or 100 hundredths. OMW and OGW are identical here.
+// Only 2–0 wins and at most three rounds. 1,800 is divisible by
+// 100 (the floor) and by 2 and 3 twice (records and their means).
+// Exact integer keys suffice here. OMW and OGW are identical.
+const scale = 1800,
+  floor = 594;
 function oracle(roster, history) {
   const stats = new Map(
     roster.map((r) => [
@@ -36,12 +39,12 @@ function oracle(roster, history) {
     const feeds = s.opponents.map((id) => {
       const opponent = stats.get(id);
       return Math.max(
-        33,
-        (100 * (opponent.wins - opponent.byes)) / opponent.opponents.length,
+        floor,
+        (scale * (opponent.wins - opponent.byes)) / opponent.opponents.length,
       );
     });
-    s.omw = feeds.length ? feeds.reduce((a, b) => a + b) / feeds.length : 33;
-    s.gwp = Math.max(33, (100 * s.wins) / history.length);
+    s.omw = feeds.length ? feeds.reduce((a, b) => a + b) / feeds.length : floor;
+    s.gwp = Math.max(floor, (scale * s.wins) / history.length);
   }
   return [...stats.values()].sort(
     (a, b) =>
@@ -104,9 +107,9 @@ export async function recovery({
         assert.equal(r.rank, i + 1);
         assert.equal(r.matchPoints, s.wins * 3);
         assert.equal(r.matchLosses, n - s.wins);
-        assert.equal(r.opponentMatchWinPct, s.omw / 100);
-        assert.equal(r.opponentGameWinPct, s.omw / 100);
-        assert.equal(r.gameWinPct, s.gwp / 100);
+        assert.equal(r.opponentMatchWinPct, s.omw / scale);
+        assert.equal(r.opponentGameWinPct, s.omw / scale);
+        assert.equal(r.gameWinPct, s.gwp / scale);
       }
       assert.equal(staff[i].playerName, s.name);
       assert.equal(visible.rows[i].name, s.name);
@@ -201,8 +204,8 @@ export async function recovery({
     else assert.equal(await posted(), null);
     return true;
   }
-  const automatic = probe === "--automatic";
-  const count = automatic ? 1 : 2;
+  const automatic = probe === "--automatic" || probe === "--automatic-third";
+  const count = probe === "--automatic-third" ? 3 : automatic ? 1 : 2;
   let ranking;
   for (let i = 0; i < count; i++) {
     const id =
@@ -211,7 +214,8 @@ export async function recovery({
         : await advance("advance");
     const rows = await seats(id);
     checkSeats(rows, ids, ids[0]);
-    if (automatic) {
+    const concessions = automatic && i === count - 1;
+    if (concessions) {
       await owner.mutation(rounds.publishPairings, { roundId: id });
       const clients = new Map(ids.map((id, i) => [id, entrants[i]]));
       const losers = rows.flatMap((r) => r.players.slice(1));
@@ -227,8 +231,8 @@ export async function recovery({
     } else await publishAndScore(id, rows);
     history.push(await seats(id));
     roundIds.push(id);
-    if (automatic)
-      for (const { match, players } of history[0])
+    if (concessions)
+      for (const { match, players } of history[i])
         assert.equal(
           match.currentResultKind,
           players.length === 1 ? "bye" : "concession",
@@ -244,17 +248,22 @@ export async function recovery({
   if (automatic) {
     history.push(await seats(held));
     checkSeats(
-      history[1],
+      history[count],
       ids.filter((id) => !dropped.has(id)),
       ids[0],
     );
-    if ((await rewind(2)) && (await rewind(1))) {
+    if ((await rewind(count + 1)) && (await rewind(count))) {
       for (const id of [ids.find((id) => !dropped.has(id)), [...dropped][0]]) {
         const c = entrants[ids.indexOf(id)];
-        assert.deepEqual(await c.query(player.getMyMatchHistory, event), []);
+        assert.deepEqual(
+          (await c.query(player.getMyMatchHistory, event)).map(
+            (row) => row.roundNumber,
+          ),
+          count === 1 ? [] : [1, 2],
+        );
         assert.equal(
           (await c.query(player.getMyCurrentMatch, event)).kind,
-          "not_started",
+          count === 1 ? "not_started" : "match",
         );
       }
       await checkCleanup();

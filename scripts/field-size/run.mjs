@@ -175,8 +175,8 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
   }
 }
 
-const probes = ["--dq", "--late", "--automatic"].filter((flag) =>
-  process.argv.includes(flag),
+const probes = ["--dq", "--late", "--automatic", "--automatic-third"].filter(
+  (flag) => process.argv.includes(flag),
 );
 assert(
   probes.length <= 1 &&
