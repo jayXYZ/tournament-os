@@ -934,6 +934,27 @@ moves behind. For F26, verify that a standings hold neither unlocks
 released tables nor changes pairing visibility, print revisions or alert
 timing. Neither branch was included in this run.
 
+### F20b with F21 and F22, 2026-12-18
+
+At `65827a1ba676b688183851163191a858e317e2fb`, including
+`dev/pilot-readiness` through `2b252a38`, focused local suites with
+`VITEST_MAX_WORKERS=2` passed 95 backend, 58 web and 40 native tests.
+The backend ran in memory and the clients used simulated subscriptions.
+
+- A source event started at 101 with a fixed table at 102, a manual move
+  and a Swiss pairing edit. The draft retained 101, with no roster, fixed
+  requests, rounds, matches or inherited counters. A new request at 37
+  left the first ordinary table at 101. A changed starting number invalidated
+  an open copy review.
+- Visiting judges, scorekeepers and coverage helpers saw no held tables
+  and could neither set the starting number nor move a match. They saw
+  the final table at release. The organizer could no longer move it.
+
+**F26 follow-up.** Independently hold standings and pairings in both
+orders, including across a cut and rewind. Check that standings release
+does not publish a held assignment, change a pairing print revision,
+repeat an alert or unlock released tables. F26 was outside this run.
+
 ## Milestone 1 rehearsal, 2026-12-12
 
 **Development rehearsal with PDF output.** Free, unlisted Standard test
