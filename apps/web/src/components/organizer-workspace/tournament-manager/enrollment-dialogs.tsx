@@ -1,4 +1,3 @@
-import { useRegistrationInputs } from '@/components/registration-fields'
 import { useState } from 'react'
 import { useMutation } from 'convex/react'
 import { UserPen, UserPlus, UserRoundPlus } from 'lucide-react'
@@ -10,6 +9,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useRegistrationInputs } from '@/components/registration-fields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,

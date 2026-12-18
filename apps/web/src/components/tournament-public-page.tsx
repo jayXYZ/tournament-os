@@ -1,7 +1,3 @@
-import {
-  MyRegistrationDetails,
-  useRegistrationInputs,
-} from './registration-fields'
 import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -27,6 +23,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import {
+  MyRegistrationDetails,
+  useRegistrationInputs,
+} from './registration-fields'
 import type { DecklistSelection } from '@/components/public-decklists'
 import type {
   BadgeGate,

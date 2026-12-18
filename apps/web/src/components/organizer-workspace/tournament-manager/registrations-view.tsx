@@ -1,13 +1,3 @@
-import {
-  SharedRegistrationDetails,
-  useRegistrationInputs,
-} from '@/components/registration-fields'
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, usePaginatedQuery, useQuery } from 'convex/react'
 import {
@@ -60,6 +50,16 @@ import type {
   DataTableFilterDef,
   DataTableFilterOption,
 } from '@/components/ui/data-table-toolbar'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  SharedRegistrationDetails,
+  useRegistrationInputs,
+} from '@/components/registration-fields'
 import {
   paymentFilterOptions,
   paymentLabel,

@@ -1,4 +1,3 @@
-import { useRegistrationInputs } from '@/components/registration-fields'
 import { useRef, useState } from 'react'
 import { useConvex, useMutation, useQuery } from 'convex/react'
 import { UserRoundPlus } from 'lucide-react'
@@ -9,6 +8,7 @@ import { ENROLLMENT_NAME_MAX_LENGTH } from './enrollment-dialogs'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { FunctionReturnType } from 'convex/server'
 import type { FormEvent } from 'react'
+import { useRegistrationInputs } from '@/components/registration-fields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
