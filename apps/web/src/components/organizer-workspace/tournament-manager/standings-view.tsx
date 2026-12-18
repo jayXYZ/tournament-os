@@ -8,6 +8,7 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
@@ -48,12 +49,19 @@ export function StandingsView({
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2 empty:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {board && tournament?.reviewStandings && navigation.selectedRound && (
           <StandingsReview
             key={navigation.selectedRound._id}
             board={board}
             roundId={navigation.selectedRound._id}
+          />
+        )}
+        {board && tournament && (
+          <StandingsExport
+            key={tournamentId}
+            board={board}
+            roundId={navigation.selectedRound?._id}
           />
         )}
         <RoundPrintDialog
