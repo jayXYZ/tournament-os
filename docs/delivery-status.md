@@ -84,7 +84,7 @@ physical voice control and screen reader activation before sign-off.
 ### Publication and delivery logic
 
 The [two-round rehearsal](rehearsals.md#milestone-3-rehearsal) passed in
-`convex-test` at `94ed1f9b` on `test/pilot-delivery-capture`. The
+`convex-test` at `ad8ec53b` on `test/pilot-delivery-capture`. The
 [spec](../packages/backend/convex/deliveryRehearsal.convex.spec.ts) used
 synthetic identities, capture mail, token-free push handoffs and a blocked
 network. The clock started at 15:00 UTC on 17 December. The test stepped
@@ -97,7 +97,7 @@ These times describe the scenario, not throughput.
 - Staff could read the held print data. Admin saw the same two tables.
   A–D saw pending assignments and no matches through a direct round read.
   A's history was empty. Only A's preferred phone and B got generic
-  start notices, with no table and a tournament destination.
+  start notices, with no table and a tournament destination without a match ID.
 - Staff published twice. A got one assignment. B's first handoff failed
   before acceptance, with no retry at 9.999 seconds and one successful
   retry at 10 seconds. A's fresh query returned the same assignment.
@@ -129,24 +129,25 @@ These times describe the scenario, not throughput.
   delivery. A's permanent invalid-token response retired only the selected
   phone. Cancellation suppressed the queued operator retry for `access`.
   The page showed cancellation without releasing matches or lists.
+  D's invitation was again the only mail.
 
-The focused backend run passed 117 tests. Separately, the web Player
-Controller test and 36 native player and notification tests passed with
-mocked inputs, covering announcement, toast dismissal, reconnect and
-device handling. Only the client mocks checked replay on reconnect.
-No live browser, printer, native build, OS notification or multi-client
-subscription was exercised here. The focused commands were
+The focused backend run passed 117 tests. Quiet hours were off during
+the rehearsal. Separate push tests checked quiet hours with simulated
+time. The 15 web and 36 native tests used mocks for announcements,
+toast dismissal, replay on reconnect, device handling and result-slip
+printing. No live browser, physical printer, native build, OS notification
+or multi-client subscription was exercised. The focused commands were
 
 ```sh
 pnpm --filter @paper-pairings/backend test deliveryRehearsal.convex.spec.ts outbox.convex.spec.ts push.convex.spec.ts publication.convex.spec.ts publicDecklists.convex.spec.ts invitations.convex.spec.ts
-pnpm --filter @paper-pairings/web test player-controller.test.tsx
+pnpm --filter @paper-pairings/web test player-controller.test.tsx round-print-dialog.test.tsx
 pnpm --filter @paper-pairings/native test tests/player.test.tsx tests/notification-device.test.tsx
 ```
 
 ### Timed outbox capture
 
 The backend at `243d0f72987b6785f50fcc885d6022fe88329213` (also the
-runtime code at `94ed1f9b`) ran in a disposable copy on macOS arm64,
+runtime code at `ad8ec53b`) ran in a disposable copy on macOS arm64,
 Convex `precompiled-2026-12-17-eff3605`, SQLite,
 `http://127.0.0.1:48370` with site port 48371. This repeats the
 [earlier A5 run](#local-pairing-alert-rehearsal-on-2026-12-17) after
@@ -194,6 +195,12 @@ Count a push in the overlap column if its `handoffAt` falls within four
 mail intervals from mail `handoffAt` inclusive to `finishedAt` exclusive.
 Of 1,662 scheduled jobs, 509 were `dispatchPush`. Counting leases in their
 arguments gave 507 batches of 16, one of two and one of one.
+
+The slowest handoff left **11.224 seconds** of the one-minute lifetime.
+At full capacity the single and paired runs both took longer than the
+earlier local measurements (18.904 and 45.106 seconds respectively)
+and the [virtual model](outbox.md#receipts-and-operations) (8 and 16
+seconds). One sample on each backend version cannot establish a trend.
 
 These samples omit live installation selection, provider throttling
 and device delivery. Keep posted pairings authoritative. Repeat A5 on
