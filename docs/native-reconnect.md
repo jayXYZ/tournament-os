@@ -197,3 +197,11 @@ arriving during a failed setup request and the Notifications sign-in sheet
 closing offline and reopening manually on return. The regression cases
 failed before the fixes. These were local fixtures with a simulated Clerk
 view.
+
+On `518cd66211bb2523fc5398ca1577473ea4dd2bac`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,565 tests with unchanged
+timeouts. The 123 focused native tests included recovery on a surviving
+socket, loss of that socket during recovery, timeout, viewer replacement,
+sign-out and a pending Clerk task on a notification link. The fixtures
+simulated authentication and socket ordering. They do not measure radio
+outages or actual token timing.
