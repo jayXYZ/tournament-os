@@ -1,4 +1,11 @@
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   displayPlayerName,
   formatPercent,
@@ -27,14 +34,23 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
 
   // A live update can remove the focused rank. Transfer focus to the new
   // tab stop only if the old one still had focus when React detached it.
+  const activeButton = useRef<HTMLButtonElement | null>(null)
   const restoreFocus = useRef(false)
   const tabStop = useCallback<RefCallback<HTMLButtonElement>>((button) => {
     if (!button) return
+    activeButton.current = button
     if (restoreFocus.current) button.focus()
     return () => {
+      activeButton.current = null
       restoreFocus.current = document.activeElement === button
     }
   }, [])
+
+  // A released cut can add status lines above the same focused button.
+  // Recheck its position after React has committed all the new rows.
+  useLayoutEffect(() => {
+    revealFocusedRow(activeButton.current)
+  }, [rows])
 
   function navigate(event: KeyboardEvent<HTMLOListElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
