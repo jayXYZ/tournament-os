@@ -20,7 +20,9 @@ journal. Codes and links stay out. Automatic retirement belongs to the event
 closing or cleanup operation. A visiting judge's extension and a visiting
 scorekeeper's score record their account, name and actual role. The result
 revision also records the scorekeeper's account and role. Visitors cannot
-read the journal.
+read the journal. Organization Staff can see visiting staff names and
+roles in the journal. Only Owners and Admins can open the assignment list
+and change access.
 
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.

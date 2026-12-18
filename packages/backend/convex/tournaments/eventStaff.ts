@@ -4,6 +4,7 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
+import { enforceRateLimit } from "../rateLimits";
 import * as staff from "../model/eventStaff";
 import * as tables from "../model/staffTables";
 import { eventStaffRole, tournamentPhaseBestOfValidator } from "../validators";
@@ -17,7 +18,10 @@ const edit = { matchId: v.id("tournamentMatches"), expected: v.string() };
 export const issueCode = mutation({
   args: {},
   returns: v.string(),
-  handler: staff.issueCode,
+  handler: async (ctx) => {
+    await enforceRateLimit(ctx, "eventStaffCode");
+    return staff.issueCode(ctx);
+  },
 });
 export const mine = query({
   args: { paginationOpts: paginationOptsValidator },
@@ -44,7 +48,10 @@ export const manage = query({
 export const assign = mutation({
   args: { tournamentId, role, code: v.string() },
   returns: assignmentId,
-  handler: staff.assign,
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "assignEventStaff");
+    return staff.assign(ctx, args);
+  },
 });
 export const revoke = mutation({
   args: { tournamentId, assignmentId },

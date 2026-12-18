@@ -60,7 +60,11 @@ already have event access and cannot be added as visitors. If a helper later
 joins the organization, manage each grant independently. Removing one does
 not remove the other.
 
-Confirmed entrants cannot be assigned. Becoming a confirmed entrant suspends
+Before assigning anyone, check the roster for guest or unclaimed entries.
+An account check cannot detect a helper competing under an unlinked name
+or email. Do not assign anyone playing in the event.
+
+Accounts linked to confirmed entrants cannot be assigned. Confirmation suspends
 an existing assignment, including after a drop or elimination, while the
 entry remains confirmed. The organizer can still revoke it. Archive and
 pending cleanup block visiting access. Completion, cancellation, test reset

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
@@ -648,4 +648,108 @@ test("a fresh score retires an empty flag without showing the private note", asy
   const match = await t.run((ctx) => ctx.db.get(before.matchId));
   expect(match?.matchStatus).toBe("completed");
   expect(match?.tableEmpty).toBeUndefined();
+});
+
+test("staff codes are metered, expire after 15 minutes and cannot assign an active member", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { t, owner, event } = await setup();
+    const visitor = t.withIdentity(playerIdentity(10));
+    await visitor.mutation(api.users.upsertMe, {});
+    const assign = (code: string) =>
+      owner.mutation(staff.assign, { ...event, role: "judge", code });
+    let code = "";
+    for (let i = 0; i < 10; i++)
+      code = await visitor.mutation(staff.issueCode, {});
+    await expect(visitor.mutation(staff.issueCode, {})).rejects.toMatchObject({
+      data: { kind: "RateLimited", name: "eventStaffCode" },
+    });
+    await expect(
+      assign(await owner.mutation(staff.issueCode, {})),
+    ).rejects.toThrow("organization access");
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    await expect(assign(code)).rejects.toThrow("new staff code");
+    await assign(await visitor.mutation(staff.issueCode, {}));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a full event and an exhausted assignment budget never prevent revocation", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { t, owner, event, visit } = await setup();
+    const first = await visit("coverage", 10);
+    for (let i = 1; i < 32; i++) await visit("coverage", 10 + i);
+    const visitor = t.withIdentity(playerIdentity(50));
+    await visitor.mutation(api.users.upsertMe, {});
+    const code = await visitor.mutation(staff.issueCode, {});
+    const assign = () =>
+      owner.mutation(staff.assign, { ...event, role: "judge", code });
+    await expect(assign()).rejects.toMatchObject({
+      data: { kind: "RateLimited", name: "assignEventStaff" },
+    });
+    await owner.mutation(staff.revoke, {
+      ...event,
+      assignmentId: first.assignmentId,
+    });
+    expect(await first.read()).toBeNull();
+    vi.setSystemTime(Date.now() + 60_000);
+    await assign();
+    await expect(visit("judge", 51)).rejects.toThrow("up to 32");
+    expect(await owner.query(staff.manage, event)).toHaveLength(32);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a child tournament assignment opens neither its convention nor another tournament", async () => {
+  const { t, owner, organizationId, publicCode } = await setup();
+  const startDate = Date.UTC(2030, 0, 1);
+  const conventionId = await owner.mutation(
+    api.conventions.lifecycle.createConvention,
+    {
+      organizationId,
+      name: "Festival",
+      playerCapacity: 100,
+      startDate,
+      endDate: startDate + 86400000,
+    },
+  );
+  const tournamentId = await owner.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      name: "Side event",
+      format: "modern",
+      playerCapacity: 16,
+      startDate,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  const visitor = t.withIdentity(playerIdentity(10));
+  await visitor.mutation(api.users.upsertMe, {});
+  await owner.mutation(staff.assign, {
+    tournamentId,
+    role: "coverage",
+    code: await visitor.mutation(staff.issueCode, {}),
+  });
+  const { page } = await visitor.query(staff.mine, { paginationOpts });
+  expect(page).toEqual([
+    { name: "Side event", role: "coverage", link: expect.any(String) },
+  ]);
+  expect(await visitor.query(staff.board, { link: page[0].link })).toEqual({
+    name: "Side event",
+    role: "coverage",
+    round: null,
+  });
+  const convention = await t.run((ctx) => ctx.db.get(conventionId));
+  expect(
+    await visitor.query(api.conventions.lifecycle.getManagedConvention, {
+      publicCode: convention!.publicCode,
+    }),
+  ).toBeNull();
+  expect(
+    await visitor.query(lifecycle.getManagedTournament, { publicCode }),
+  ).toBeNull();
 });
