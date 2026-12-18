@@ -1073,6 +1073,45 @@ test("approved standings keep ranks private until release while CSV claims, name
   const mine = () => player.query(entrant.getLatestStandings, event);
 
   const first = await owner.mutation(rounds.startTournament, event);
+  // The same owner can see a shared filing, but the F2 prize sheet must
+  // depend only on the released standings, even while that grant is active.
+  type Scope = "round" | "phase" | "final";
+  const sheet = (roundId: typeof first, scope: Scope, expectedToken?: string) =>
+    owner.query(rounds.getStandingsCsv, {
+      ...event,
+      roundId,
+      scope,
+      expectedToken,
+      requestKey: "qualifier",
+    });
+  const download = async (
+    roundId: typeof first,
+    count: number,
+    scope: Scope = "round",
+  ) => {
+    const preview = await sheet(roundId, scope);
+    expect(preview?.count).toBe(count);
+    expect(preview).not.toHaveProperty("rows");
+    const result = await sheet(roundId, scope, preview!.token);
+    expect(result?.rows).toHaveLength(count);
+    for (const row of result!.rows!) {
+      expect(Object.keys(row).sort()).toEqual([
+        "gameWinPct",
+        "matchDraws",
+        "matchLosses",
+        "matchPoints",
+        "matchWins",
+        "opponentGameWinPct",
+        "opponentMatchWinPct",
+        "player",
+        "rank",
+      ]);
+    }
+    expect(JSON.stringify([preview, result])).not.toMatch(
+      /SYN-|publisherId|eligible"|staffFiled|staffFilingToken|answerId|intakeChecked|shared"|@example.test|Private account name|Hidden by alias/,
+    );
+    return result!;
+  };
   const preview = (roundId: typeof first) =>
     owner.query(rounds.previewStandings, { roundId });
   const release = (roundId: typeof first, expectedToken: string) =>
@@ -1080,6 +1119,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   await playOutCurrentRound(t, event.tournamentId);
   const held = (await preview(first))!;
   expect(held.rows).toHaveLength(4);
+  expect(await sheet(first, "round")).toBeNull();
   expect(await standings()).toBeNull();
   expect(await mine()).toBeNull();
   await other.mutation(api.users.upsertMe, {});
@@ -1092,6 +1132,8 @@ test("approved standings keep ranks private until release while CSV claims, name
     await owner.query(privacy.shared, { registrationId: two.registrationId }),
   ).toBeNull();
   await release(first, held.token);
+  const initialSheet = await download(first, 4);
+  expect(await owner.query(privacy.shared, target)).toEqual(one.answers);
   const approved = (await standings())!;
   expect(approved.rows).toEqual(held.rows);
   expect(
@@ -1109,6 +1151,8 @@ test("approved standings keep ranks private until release while CSV claims, name
     true,
   );
   expect(await standings()).toEqual(approved);
+  expect(await sheet(first, "round", initialSheet.token)).toEqual(initialSheet);
+  expect(await sheet(second, "round")).toBeNull();
   await expect(release(second, old.token)).rejects.toThrow("changed");
   const late = t.withIdentity({
     ...playerIdentity(3),
@@ -1149,6 +1193,10 @@ test("approved standings keep ranks private until release while CSV claims, name
     "River",
   ]);
   await release(second, revised.token);
+  const releasedSheet = await download(second, 6);
+  expect(
+    releasedSheet.rows!.map((row) => row.player.replace(/ #\d+$/, "")),
+  ).toEqual(revised.rows.map((row) => row.name));
   expect((await standings())?.rows).toEqual(revised.rows);
 
   // Reopening round two promotes round one and revokes the newer approval.
@@ -1162,7 +1210,18 @@ test("approved standings keep ranks private until release while CSV claims, name
     revision: 1,
     decision: "withdraw",
   });
+  expect(await sheet(second, "round", releasedSheet.token)).toEqual(
+    releasedSheet,
+  );
+  const renamedSheet = await download(first, 4);
   expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(second);
+  expect(await sheet(second, "round", releasedSheet.token)).toBeNull();
+  expect(await sheet(first, "round", renamedSheet.token)).toBeNull();
+  const earlier = await download(first, 4);
+  expect(earlier.rows).toEqual(renamedSheet.rows);
+  expect(earlier.rows!.map((row) => row.player)).toContainEqual(
+    expect.stringMatching(/^Current name #\d+$/),
+  );
   expect(await standings()).toEqual({ ...approved, rows: expected });
   expect((await mine())?.roundNumber).toBe(1);
   expect((await mine())?.rows.find((row) => row.isMe)?.name).toBe(
@@ -1182,6 +1241,7 @@ test("approved standings keep ranks private until release while CSV claims, name
     historical?.matches.flatMap((m) => m.players.map((p) => p.name)).sort(),
   ).toEqual(["Event alias", "Morgan", "Player 1", "River"]);
   await owner.mutation(rounds.completeRound, { roundId: second });
+  expect(await sheet(second, "round")).toBeNull();
   await expect(release(second, revised.token)).rejects.toThrow("changed");
   expect((await standings())?.rows).toEqual(expected);
   expect(await owner.query(privacy.shared, target)).toBeNull();
@@ -1218,7 +1278,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(
     await late.query(privacy.mine, { registrationId: lateId }),
   ).toMatchObject({ shared: false, answers: { publisherId: "SYN-FIVE" } });
-  await owner.mutation(rounds.generateNextRound, event);
+  const finalRound = await owner.mutation(rounds.generateNextRound, event);
   await playOutCurrentRound(t, event.tournamentId);
   await owner.mutation(lifecycle.completeTournament, event);
   expect(await late.query(privacy.mine, { registrationId: lateId })).toBeNull();
@@ -1249,6 +1309,13 @@ test("approved standings keep ranks private until release while CSV claims, name
   expect(JSON.stringify(surfaces)).not.toMatch(
     /SYN-|publisherId|eligible"|staffFiled|answerId|intakeChecked|@example.test|Private account name|Hidden by alias/,
   );
+  expect(await sheet(finalRound, "final")).toBeNull();
+  const finalReview = (await preview(finalRound))!;
+  await release(finalRound, finalReview.token);
+  const phaseSheet = await download(finalRound, 6, "phase");
+  const finalSheet = await download(finalRound, 6, "final");
+  expect(finalSheet.rows).toEqual(phaseSheet.rows);
+  expect(await renamed.query(privacy.mine, target)).toBeNull();
 });
 
 test("Swiss rewind skips an unapproved round and keeps CSV filings through deferred cleanup", async () => {
