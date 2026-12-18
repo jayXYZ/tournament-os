@@ -6,7 +6,6 @@ import { participantRegistrations } from "./registrations";
 import type { RoundMatchWithPlayers } from "./standings";
 import {
   isPairingsVisibleToPlayers,
-  matchHasEnteredResult,
   requireRound,
   roundMatchesWithPlayers,
 } from "./tournaments";
@@ -23,10 +22,39 @@ function label(player: Registration) {
   return `#${player._id.slice(0, 8)}`;
 }
 
+export const LAST_TABLE = 9999;
+
+export function requireTableNumber(table: number) {
+  if (!Number.isInteger(table) || table < 1 || table > LAST_TABLE)
+    throw userError("Enter a table number from 1 to 9999.");
+}
+
+export async function setStartingTable(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  args: { table: number; expectedTable: number },
+) {
+  if (
+    tournament.lifecycle === "completed" ||
+    tournament.lifecycle === "cancelled"
+  )
+    throw userError("The event has ended. Table settings are locked.");
+  if ((tournament.startingTable ?? 1) !== args.expectedTable)
+    throw userError(
+      "The starting table changed. Review the current number and try again.",
+    );
+  requireTableNumber(args.table);
+  if (args.table === args.expectedTable) return;
+  await ctx.db.patch("tournaments", tournament._id, {
+    startingTable: args.table,
+    updatedAt: Date.now(),
+  });
+}
+
 // Opponents and bracket positions are final before this pass. Reserve tables
 // for contested matches first, keep unaffected held tables, then fill gaps.
 // A request on a bye, walkover or unpaired player consumes no table.
-export function planTables(contests: Contest[]) {
+export function planTables(contests: Contest[], start = 1) {
   const reserved = new Map<number, Registration>();
   const assigned = new Map<Id<"tournamentRegistrations">, number>();
   for (const { playerOne, playerTwo } of contests) {
@@ -61,12 +89,16 @@ export function planTables(contests: Contest[]) {
       used.add(tableNumber);
     }
   }
-  let next = 1;
+  let next = start;
   return contests.map(({ playerOne, playerTwo }) => {
     if (!playerTwo) return undefined;
     const table = assigned.get(playerOne._id);
     if (table !== undefined) return table;
     while (used.has(next)) next++;
+    if (next > LAST_TABLE)
+      throw userError(
+        "Not enough free tables through 9999. Lower the starting table in Settings before generating a round, or free a held table in Pairings.",
+      );
     return next++;
   });
 }
@@ -116,6 +148,16 @@ export function heldTablesValid(
   return true;
 }
 
+// Even automatic awards lock physical tables. Breaking a Swiss pairing
+// or rewinding a round has separate rules for removing those awards.
+export function tableHasResult(match: Doc<"tournamentMatches">) {
+  return (
+    match.matchStatus !== "upcoming" ||
+    match.currentResultRevisionId !== undefined ||
+    match.currentResultKind !== undefined
+  );
+}
+
 // Also used after inserting a manual pairing. Its caller owns the one
 // pairingRevision increment for the entire edit, including displaced tables.
 export async function seatHeldRound(
@@ -128,11 +170,11 @@ export async function seatHeldRound(
   );
   if (!contests)
     throw userError("Check the held pairings before changing tables.");
-  const tables = planTables(contests);
+  const tables = planTables(contests, round.startingTable);
   let changed = false;
   for (const [index, { match }] of contests.entries()) {
     if (tables[index] === match.tableNumber) continue;
-    if (matchHasEnteredResult(match)) {
+    if (tableHasResult(match)) {
       throw userError(
         `A match with a recorded result cannot move. Check the pairing and change or clear the request in Registrations, or set it after release for future rounds.`,
       );
@@ -173,12 +215,7 @@ export async function setFixedTable(
     throw userError(
       "The fixed table changed. Reopen the player and review it.",
     );
-  if (
-    args.table !== null &&
-    (!Number.isInteger(args.table) || args.table < 1 || args.table > 9999)
-  ) {
-    throw userError("Enter a table number from 1 to 9999.");
-  }
+  if (args.table !== null) requireTableNumber(args.table);
   if (args.table !== args.expectedTable) {
     // updatedAt participates in the player drop token. A staff-only request
     // has its own stale-write check and must not invalidate that token.

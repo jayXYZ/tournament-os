@@ -41,7 +41,8 @@ Names that look like email addresses appear as “Unnamed player”. If a name
 is withheld or missing, or the names match, ask an organizer to identify
 the players and record the score. The visiting scorekeeper has
 no entry form for that pairing. All visitors see the released table number
-only. Fixed table requests and changes for future rounds stay private.
+only. Visitors cannot change assignments or the starting table. Fixed
+requests, held changes and numbering settings for future rounds stay private.
 
 Only organization members can correct scores, change or remove extensions,
 restore time after removal, adjudicate, mark or reopen an empty table, run

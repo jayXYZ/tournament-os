@@ -203,15 +203,20 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, limits);
 
 export type RateLimitName = keyof typeof limits;
 
-// Debits one token from the named bucket for the calling identity, throwing
+// Debits the calling identity once per operation (per entrant for CSV), throwing
 // the component's RateLimited ConvexError when the bucket is empty. Keyed by
 // tokenIdentifier rather than the users row so it works before the row exists
-// (upsertMe) and never needs a database read. Callers place this first in the
+// (upsertMe) and never needs a database read. Single-seat callers place this first in the
 // handler: unauthenticated calls fail here with the same "Not authenticated"
 // they would get from the handler's own auth resolution.
-export async function enforceRateLimit(ctx: MutationCtx, name: RateLimitName) {
+export async function enforceRateLimit(
+  ctx: MutationCtx,
+  name: RateLimitName,
+  count = 1,
+) {
   const identity = await requireIdentity(ctx);
   await rateLimiter.limit(ctx, name, {
+    count,
     key: identity.tokenIdentifier,
     throws: true,
   });

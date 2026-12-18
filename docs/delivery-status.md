@@ -447,6 +447,57 @@ scope of each exercise.
 The QR records below use stage labels from the [original plan](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/plans/qr-join.md).
 See [QR follow-ups](plans/qr-join.md) for the stage key and remaining work.
 
+## F18 tournament CSV import, isolated checks on 2026-12-17 and 2026-12-18
+
+On `feat/pilot-csv-enrollment`, `1e783f25` included fixed tables and approval
+coverage from `dev/pilot-readiness` at `b82654af`. A disposable loopback
+Convex backend with a synthetic organizer and unrelated account ran the
+public preview and confirmation functions. The unrelated account could
+use neither. Two concurrent confirmations of one 100-row synthetic CSV
+admitted 100 entrants once and refused the stale confirmation. A fresh
+preview reported 100 duplicates, including the name-only guest, and 50
+seats left out of 150.
+
+At `cf15dc59`, 80 targeted backend tests passed across CSV import,
+enrollment, attendance, late entry, fixed tables and return contracts.
+The 17 targeted web tests passed across the import, enrollment and
+fixed-table dialogs. The CSV workflow used jsdom with stubbed Convex
+calls, including correction, stale previews and late-loss confirmation.
+
+### Chromium dialog verification, 2026-12-18
+
+At `5b952878`, after merging `dev/pilot-readiness` at `e86296d8` (including
+#103), the import dialog passed at 1440 × 900 and 360 × 740 CSS pixels in
+Chromium 152. One incognito tab ran the widths sequentially. A temporary
+loopback Vite harness mounted the actual dialog with the app stylesheet
+and file input. A local transport connected its preview and confirm calls
+to the public Convex functions in `convex-test` with a synthetic organizer
+and a separate empty, check-in-enabled event for each width.
+
+- A UTF-8 CSV with BOM, CRLF, a quoted name containing a comma and escaped
+  quotes, an invalid email on line 2 and a repeated name on line 4 showed
+  one ready row, one duplicate and one error. Confirmation was disabled.
+  Both previews before confirmation left the events at zero participants,
+  zero registrations, zero confirmed seats and two setup audit entries each.
+- Choosing the corrected file and previewing again showed two ready rows
+  and one duplicate. One click on **Confirm import (2)** closed the dialog,
+  showed the success message and admitted the email-addressed entrant and
+  the name-only guest. Both seats awaited check-in.
+- Reopening the dialog and selecting the corrected file again showed three
+  duplicates and disabled confirmation. Each event still had two participants,
+  two registrations, two confirmed seats, five audit entries and one
+  confirmation call. Neither dialog overflowed horizontally. The narrow
+  replay scrolled vertically and Cancel remained reachable.
+
+This covered the pre-start dialog in isolation. The full Registrations
+route, Clerk sign-in, live Convex transport, late entry in Chromium and
+physical devices were outside this run.
+
+**Organizer-file handoff remains open.** Rehearse with the organizer’s
+own files alongside F2 when available. These checks used synthetic data
+only. They did not exercise a deployed browser session, shared backend,
+external delivery or payment processing.
+
 ## Historical verification record
 
 On 2026-10-04, the roadmap recorded a Stripe sandbox exercise covering hosted
@@ -944,6 +995,57 @@ Metro at the working tree that became `39be9c9`:
 Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
+
+## F20b shared halls and table changes, isolated checks (2026-12-18)
+
+On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
+`pnpm check` passed with 2,172 tests across five workspaces. A copy of the
+backend loaded on anonymous local Convex at `http://127.0.0.1:33817` with
+a dummy issuer. Generated types matched the checkout. No shared deployment
+or external delivery was used. The optional numbering fields need no reset.
+
+- The focused backend run passed 66 tests across fixed tables, manual
+  pairing and push. Synthetic draws covered Swiss and bracket numbering,
+  independent meeting seats, fixed requests, swaps, awards, scores, stale
+  writes, cancellation, advancement and rewind. Held assignments stayed
+  out of player and public responses. Simulated detailed push showed the
+  moved table at release.
+- Five web suites passed 49 tests. Staff saved a starting number, reviewed
+  a draw and swapped held bracket matches across a table filter. A stale
+  score draft and old slip preview could not be submitted or printed.
+  Web and native player tests checked the release announcement and hidden
+  tables during a hold. The focused native run passed 37 tests. Client
+  checks used DOM fixtures and simulated subscriptions.
+- Live multi-client use, physical printing and device announcements remain
+  open. Follow [shared halls and table changes](pilot-device-checks.md#shared-halls-and-table-changes).
+  Check other events' ranges with their scorekeepers. Occupancy is per round.
+
+**Pending integration checks.** F21 should copy the event's starting
+number as a draft setting and leave requests, round counters and match
+moves behind. For F26, verify that a standings hold neither unlocks
+released tables nor changes pairing visibility, print revisions or alert
+timing. Neither branch was included in this run.
+
+### F20b with F21 and F22, 2026-12-18
+
+At `65827a1ba676b688183851163191a858e317e2fb`, including
+`dev/pilot-readiness` through `2b252a38`, focused local suites with
+`VITEST_MAX_WORKERS=2` passed 95 backend, 58 web and 40 native tests.
+The backend ran in memory and the clients used simulated subscriptions.
+
+- A source event started at 101 with a fixed table at 102, a manual move
+  and a Swiss pairing edit. The draft retained 101, with no roster, fixed
+  requests, rounds, matches or inherited counters. A new request at 37
+  left the first ordinary table at 101. A changed starting number invalidated
+  an open copy review.
+- Visiting judges, scorekeepers and coverage helpers saw no held tables
+  and could neither set the starting number nor move a match. They saw
+  the final table at release. The organizer could no longer move it.
+
+**F26 follow-up.** Independently hold standings and pairings in both
+orders, including across a cut and rewind. Check that standings release
+does not publish a held assignment, change a pairing print revision,
+repeat an alert or unlock released tables. F26 was outside this run.
 
 ## Milestone 1 rehearsal, 2026-12-12
 
