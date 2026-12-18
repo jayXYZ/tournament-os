@@ -249,6 +249,29 @@ All checks used local synthetic fixtures and offline builds. No deployment,
 real payment, external delivery, Sentry upload or device launch occurred.
 The native measurements cover exports only.
 
+## Combined dialog teardown recheck on 2026-12-18
+
+The budget branch at `cdb52fa9ce4c0d814b9be2f236e04e4dad1dd5df`
+already contained `dev/pilot-readiness` at `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+Merging `test/pilot-dialog-teardown` at `66c5e4203786464136dc60ff0910a79750c361bf`
+produced the tested revision `fea86aa440ed46ef89cf232dc96bba80c0045d04`.
+
+- A single Vitest run with two workers passed 158 tests across 19 web
+  suites. It included the 16 updated dialog suites, the new cleanup tests
+  with real and fake timers, the deck check and tournament creation.
+- Two consecutive `VITEST_MAX_WORKERS=2 pnpm check` runs passed on that
+  same revision. Each passed 2,633 workspace tests (175 shared, 1,210
+  backend, 522 core, 166 native and 560 web) and four budget tests.
+  The focused tests overlap these totals. Neither run reported an
+  unhandled focus event in the venue or deck-check suite.
+
+These local checks used Node 24.24.0, pnpm 11.9.0 and synthetic fixtures.
+The earlier failures remain recorded above. The changes since `77e8a803`
+were confined to tests, test support and documentation. No budgets changed.
+The browser results remain specific to `c3f6bf77` and the performance
+results to `c3f6bf77` and `77e8a803`. This recheck did not repeat those
+measurements or exercise a deployment or physical device.
+
 ## Maintaining the checks
 
 - Entry JS and total client code allow about 6% growth. Smaller routes have several kB
