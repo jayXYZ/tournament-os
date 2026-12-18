@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `79fba085`. Local
-`pnpm check` passed all 2,157 tests at `b82654af` on 2026-12-17. Keep
+The dev branch includes the following work through `7aeaac0b`. Local
+`pnpm check` passed all 2,160 tests at `140d5066` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -49,6 +49,9 @@ until they pass on the intended build and equipment.
   (#102). After a manual catalog refresh, Chromium reused the cached preview
   across restarts. Two new events passed legality and correction checks.
   The earlier rehearsal's saved verdicts remain unverified.
+- [F25 declared Companions](docs/delivery-status.md#f25-local-companion-checks-2026-12-17)
+  (#103). Players can designate a sideboard copy on web and native.
+  Staff must still check the starting deck against the Companion restriction.
 
 ## Next priorities
 

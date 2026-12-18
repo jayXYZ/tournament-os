@@ -5,6 +5,20 @@ Convex backend (`@paper-pairings/backend`) and platform-agnostic player hooks
 (`@paper-pairings/core`) with the web app, and authenticates against the same
 Clerk instance.
 
+## Supported platforms
+
+Expo targets iOS and Android only. For a browser, run `pnpm dev:frontend`
+from the repository root to start [apps/web](../web) on port 3000.
+Use `pnpm build:web` for its production build. Native tests still use
+`react-native-web` and `react-dom` to render components in jsdom.
+
+Keep `platforms` in [app.json](app.json). Expo CLI 56 checks that file
+directly when asked to export web. A list in [app.config.ts](app.config.ts)
+alone controls the resolved targets but leaves that check unable to reject
+an explicit `expo export --platform web`. With the static list, the command
+exits before bundling. `EXPO_NO_WEB_SETUP=1` bypasses the CLI check and
+doesn't enable browser support.
+
 ## Stack
 
 - **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
@@ -159,7 +173,9 @@ The synthetic gzip file stays there until the OS evicts it.
 
 From the repository root after `pnpm install`, start a separate Metro server.
 Keep this process running through both launches. The UUID selects the same
-test directory on each launch. Disabling lazy bundling avoids resolving the
+test directory on each launch. IPv4 first keeps Metro reachable at the
+link's `127.0.0.1` address if localhost also resolves to `::1`.
+Disabling lazy bundling avoids resolving the
 dynamic filesystem import relative to the nested project.
 
 ```sh
@@ -175,10 +191,11 @@ NODE_OPTIONS=--dns-result-order=ipv4first PREVIEW_RUN=$(uuidgen) \
    `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8097`.
    Record the app PID, UUID and SHA-256. Require **PASS cold**, file absent
    before loading, one pull and 48 matching bytes afterward.
-3. Terminate the app process and open the same link again. In T3, use the
-   device's bound `agent-device open com.paperpairings.app --relaunch --metro-host 127.0.0.1 --metro-port 8097 --launch-url '<link>'`
-   for each launch. Verify a different PID with `ps` on the simulator host
-   or `adb -s <serial> shell pidof com.paperpairings.app` on Android.
+3. Quit the app from the iOS app switcher or force stop it in Android's
+   app settings. Open the same link again. Check for a different process ID
+   with `ps -A -o pid,comm | grep '[P]aperPairings.app/PaperPairings$'`
+   on the simulator host (match the simulator UUID in the path) or
+   `adb -s <serial> shell pidof com.paperpairings.app` on Android.
    A JS reload does not qualify. Require **PASS warm** with the same UUID,
    hash, 48 matching bytes and card, file present before loading and zero
    pulls. A warm pull returns null so a fallback cannot supply the card.
@@ -326,7 +343,7 @@ and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-ma
 exercised scanner flows. Physical camera checks remain open, as do the
 [native payment return flow and universal links](../../docs/plans/qr-join.md).
 
-The native build script and CI export iOS and Android bundles only. The web
-target remains an open fix-or-remove task. Exporting bundles does not verify
-device behavior or Sentry capture; record those checks in
+Run `pnpm build:native` from the repository root to export the same iOS
+and Android bundles as CI. Verify device behavior and Sentry capture
+separately and record those checks in
 [delivery status](../../docs/delivery-status.md).

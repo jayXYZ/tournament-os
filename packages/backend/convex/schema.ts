@@ -75,6 +75,8 @@ const decklistContents = {
   // holds the rest of the pool. Size rules are per-format submission-time
   // validation, not schema shape.
   sideboard: v.array(decklistCardEntryValidator),
+  // Submitted spelling of the sideboard row containing the declared copy.
+  companion: v.optional(v.string()),
   // The submission exactly as the player typed or pasted it (ordering,
   // set codes, comments), so the editor round-trips their input and
   // disputes can reference the original text. Absent when the list was
