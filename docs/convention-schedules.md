@@ -11,8 +11,10 @@ is still suitable if the convention has already begun.
 - Change the date or time to schedule a different slot. Selecting another
   venue keeps the displayed wall time and uses the new venue's zone. Clear
   the venue to choose a zone independently. Avoid times the clock skips or
-  repeats. Keeping the original time and zone preserves the exact instant,
-  including seconds and the original occurrence of a repeated hour.
+  repeats. Leaving the inherited start untouched in its original zone
+  preserves the exact instant, including seconds and the original
+  occurrence of a repeated hour. Typing a start sets a new time to the
+  minute, even if the parent later moves to the same displayed time.
 - The child creation API takes an optional start in epoch milliseconds.
   Omitting it copies the convention's instant. The web form submits the
   reviewed instant. Updates to the parent refresh the start and venue
@@ -70,7 +72,8 @@ They require a live event view and a matching account on the current
 connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
 changes. A warning-only refresh keeps a draft for the same authorized
-invitee and event. It cannot extend the original preview expiry. See
+invitee and event. If a refresh fails, use **Try again** to recheck without
+losing answers. A refresh cannot extend the original preview expiry. See
 [Native player connectivity](native-reconnect.md) for draft
 retention and the limits on offline actions.
 
@@ -233,3 +236,17 @@ The in-memory layout suite passed 42 states at 11 sizes in two themes on
 Chromium 151 and WebKit 26.5. Both engines also passed the focus and motion
 suites at three sizes in both themes with standard and reduced motion.
 These checks preceded the organizer and invitation draft fixes.
+
+### Draft checks at `9b11a7c3e3e0cf4bc6ed04efb8efc6b9293268ed`
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and lint
+checks and all 2,587 tests in 173 files. Focused runs passed 157 web, 81
+backend and 59 native tests. Another 14 web cases passed with one worker
+and `TZ=Asia/Kathmandu`.
+
+These checks covered a venue change through the convention Events view,
+private invitation answers across a warning update, expiry during a slow
+response, account changes, revocation, simulated checkout and conflicts
+at the last candidate within the read limit. Three follow-up assertions
+then reproduced a lost override after coincident wall times, unexpected
+seconds on a typed start and a missing retry after a failed refresh.

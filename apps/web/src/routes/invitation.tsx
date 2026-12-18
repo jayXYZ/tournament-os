@@ -126,6 +126,11 @@ function Preview({
   const read = useMutation(open)
   const [preview, setPreview] = useState<Snapshot | null | 'error'>()
   const [attempt, setAttempt] = useState(0)
+  const [failedRevision, setFailedRevision] = useState<string>()
+  function retry() {
+    setFailedRevision(undefined)
+    setAttempt((value) => value + 1)
+  }
   // Keep the original deadline running through a warning refresh. A slow
   // response cannot extend access or reopen an expired invitation.
   const expiresAt = preview && preview !== 'error' ? preview.expiresAt : null
@@ -156,10 +161,9 @@ function Preview({
         })
       })
       .catch(() => {
-        if (active)
-          setPreview((previous) =>
-            previous === undefined ? 'error' : previous,
-          )
+        if (!active) return
+        setFailedRevision(revision)
+        setPreview((previous) => (previous === undefined ? 'error' : previous))
       })
     return () => {
       active = false
@@ -172,7 +176,7 @@ function Preview({
         <Button
           onClick={() => {
             setPreview(undefined)
-            setAttempt((value) => value + 1)
+            retry()
           }}
         >
           Try again
@@ -192,9 +196,19 @@ function Preview({
           convention: { ...event.convention, scheduleWarning: undefined },
         }
   return (
-    <TournamentPublicPageContent
-      publicCode={event.tournament.publicCode}
-      invitation={{ reference, event: current }}
-    />
+    <>
+      {failedRevision === revision && preview.revision !== revision && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert">We couldn’t refresh your invitation.</p>
+          <Button type="button" variant="outline" onClick={retry}>
+            Try again
+          </Button>
+        </div>
+      )}
+      <TournamentPublicPageContent
+        publicCode={event.tournament.publicCode}
+        invitation={{ reference, event: current }}
+      />
+    </>
   )
 }

@@ -82,24 +82,33 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
-  const basics = { ...defaults, ...draft }
+  const [draft, setDraft] = useState<
+    Partial<TournamentBasicsValue> & { address?: Doc<'venues'>['address'] }
+  >({})
+  const { address, ...edits } = draft
+  const basics = { ...defaults, ...edits }
+  const current =
+    basics.venue === convention?.venueId ? convention.venue : address
 
   // A live convention reschedule should refresh an untouched start without
   // closing the dialog or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
     const { startDateTime, venue, timeZone, ...fields } = next
-    // An override belongs to the venue where the organizer chose it.
-    // A live parent move must not silently reinterpret that wall time.
-    const customStart = startDateTime !== defaults.startDateTime
+    // Record edits as they happen. A later parent update can happen to
+    // match the draft without making the child inherit again.
+    const changedStart = startDateTime !== basics.startDateTime
     setDraft({
+      ...draft,
       ...fields,
-      ...(customStart && { startDateTime }),
-      ...((customStart ||
-        venue !== defaults.venue ||
-        timeZone !== defaults.timeZone) && {
+      ...(changedStart && { startDateTime }),
+      ...((changedStart ||
+        venue !== basics.venue ||
+        timeZone !== basics.timeZone) && {
         venue,
         timeZone,
+        // Keep the fallback label for an inherited venue outside the
+        // loaded page only while the same venue is selected.
+        address: venue === basics.venue ? current : undefined,
       }),
     })
   }
@@ -138,7 +147,7 @@ export function CreateTournamentDialog({
         startDate: editedTimestamp(
           basics.startDateTime,
           basics.timeZone,
-          convention?.startDate,
+          draft.startDateTime === undefined ? convention?.startDate : undefined,
           convention?.timeZone,
         ),
         timeZone: basics.timeZone,
@@ -230,7 +239,7 @@ export function CreateTournamentDialog({
               organizationId={
                 convention?.organizationId ?? selectedOrganizationId
               }
-              current={convention?.venue}
+              current={current}
               disabled={disabled}
               idPrefix="tournament"
               value={basics}
