@@ -423,3 +423,26 @@ All commands used `VITEST_MAX_WORKERS=2` and the original timeouts.
 The checks used synthetic fixtures, captured invitations, mock payment
 flows and component rendering. No live browser, device, provider or
 deployment was used.
+
+## Staff re-enrollment and native event details, 2026-12-18
+
+Revision `8b4416a4c550c47017f3d0cabb6580919645bb0a` passed the following
+checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment registrationFields entrantImport waitlist paymentsCheckout`
+  passed 136 tests. A previous enrollment form could not reverse a
+  withdrawal after Claim. Reviewing the cancelled entry allowed a fresh
+  filing. A different email, a newer withdrawal or closure blocked reuse.
+  A reviewed CSV could reuse a cancelled row once. The initial fixture
+  missed the required name column and was corrected before the rerun.
+- `pnpm --filter @paper-pairings/web test organizer-drop enrollment-dialogs entrant-import-dialog registration-controls`
+  passed 47 tests. A newer withdrawal dismissed the re-enrollment form
+  and discarded its private answers.
+- `pnpm --filter @paper-pairings/native test join-event player.test`
+  passed 51 tests. Standalone details stayed visible without a qualifier
+  form, after confirmation and after closure.
+- `pnpm check` passed all checks and 2,575 tests (174 shared, 1,231 backend,
+  506 tournament core, 109 native and 555 web).
+
+These were synthetic local tests with mocked services and rendered
+components. No live browser, device, provider or deployment was used.
