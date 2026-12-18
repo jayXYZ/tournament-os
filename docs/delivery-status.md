@@ -193,6 +193,136 @@ pnpm --filter @paper-pairings/backend test tournaments.convex.spec.ts manualPair
 `pnpm check` passed with 2,109 tests. Repeat on the pilot build and check
 physical voice control and screen reader activation before sign-off.
 
+## Milestone 3 capture and A5 rerun, 2026-12-17
+
+### Publication and delivery logic
+
+The [two-round rehearsal](rehearsals.md#milestone-3-rehearsal) passed in
+`convex-test` at `ad8ec53b` on `test/pilot-delivery-capture`. The
+[spec](../packages/backend/convex/deliveryRehearsal.convex.spec.ts) used
+synthetic identities, capture mail, token-free push handoffs and a blocked
+network. The clock started at 15:00 UTC on 17 December. The test stepped
+through due pages and leases manually to control failures and replay.
+These times describe the scenario, not throughput.
+
+- Staff sent one personal invitation. E could neither open D's grant nor
+  register with it. D could open it without taking a seat. A–D registered
+  and only D had mail (one handoff, one captured acceptance).
+- Staff could read the held print data. Admin saw the same two tables.
+  A–D saw pending assignments and no matches through a direct round read.
+  A's history was empty. Only A's preferred phone and B got generic
+  start notices, with no table and a tournament destination without a match ID.
+- Staff published twice. A got one assignment. B's first handoff failed
+  before acceptance, with no retry at 9.999 seconds and one successful
+  retry at 10 seconds. A's fresh query returned the same assignment.
+  The signed-out spectator and E could not read pairings.
+- The one-minute clock started at 15:05. Staff extended A and B's table
+  five minutes and scored C and D's slip. No reminder at 15:08 or one
+  millisecond before 15:13. At 15:13 only A and B received a reminder
+  each. A's report cleared both actions. Replaying the check sent nothing.
+- Holding round two preserved round-one standings and history. After
+  release A's link opened the right match for A only. B's refusal was
+  retryable. Staff started the clock, marked an unresolved table empty
+  and rewound. B's second lease was suppressed for `assignment` before
+  handoff. Replaying fan-out and the old deadlines sent nothing. A's link
+  returned null and the old score submission failed. Round one reopened
+  with no completed standings.
+- Correcting the slip changed public and entrant standings during the
+  replacement hold. Both matches had new IDs and no empty flags. A and B
+  each got one fresh assignment after release. The old link stayed dead.
+  Across the event there were 11 push handoffs, two temporary refusals
+  and nine acceptances. No delivery had two acceptances.
+- A replaced a list before play and could no longer edit during the hold.
+  Staff corrected that replacement. The directory and a known list code
+  stayed private through round completion. Finishing the tournament
+  exposed the three eligible lists including the correction, excluding
+  D's paper exception. Public ranks matched Staff, participant history
+  had two rounds and spectator pairings stayed closed.
+- In a separate held start, B's uncertain handoff parked. Applying the
+  same simulated confirmation twice left one handoff and a confirmed
+  delivery. A's permanent invalid-token response retired only the selected
+  phone. Cancellation suppressed the queued operator retry for `access`.
+  The page showed cancellation without releasing matches or lists.
+  D's invitation was again the only mail.
+
+The focused backend run passed 117 tests. Quiet hours were off during
+the rehearsal. Separate push tests checked quiet hours with simulated
+time. The 15 web and 36 native tests used mocks for announcements,
+toast dismissal, replay on reconnect, device handling and result-slip
+printing. No live browser, physical printer, native build, OS notification
+or multi-client subscription was exercised. The focused commands were
+
+```sh
+pnpm --filter @paper-pairings/backend test deliveryRehearsal.convex.spec.ts outbox.convex.spec.ts push.convex.spec.ts publication.convex.spec.ts publicDecklists.convex.spec.ts invitations.convex.spec.ts
+pnpm --filter @paper-pairings/web test player-controller.test.tsx round-print-dialog.test.tsx
+pnpm --filter @paper-pairings/native test tests/player.test.tsx tests/notification-device.test.tsx
+```
+
+### Timed outbox capture
+
+The backend at `243d0f72987b6785f50fcc885d6022fe88329213` (also the
+runtime code at `ad8ec53b`) ran in a disposable copy on macOS arm64,
+Convex `precompiled-2026-12-17-eff3605`, SQLite,
+`http://127.0.0.1:48370` with site port 48371. This repeats the
+[earlier A5 run](#local-pairing-alert-rehearsal-on-2026-12-17) after
+retry isolation and queue wakeup changes. Each row was run once on
+17 December, 23:02–23:06 Eastern, using the server wall clock.
+
+Each field had one synthetic capture route per confirmed account.
+Fixture creation was outside the measurement. A temporary internal
+mutation called the normal tournament start with automatic publication,
+twice in the same transaction for concurrent fields. Each run started
+with four staff invitations already sending and one queued. Temporary
+capture adapters waited ten seconds per invitation before returning
+uncertain and 250 ms per push batch before acceptance. The ordinary
+scheduler, sweep, fan-out, leases and handoff checks ran locally.
+The temporary `outbox.ts` (SHA-256
+`9e3adce986dab61c2fbfe382c0426f532e7e50ad326b0fa8cb652ba9394ba901`)
+rejected non-capture mail, nonempty push payloads and batches larger
+than 16. The timing changes were confined to this disposable copy.
+
+Times in seconds run from the publication fact's `occurredAt` to the
+first and last recipient's `deliveryAttempts.handoffAt`, grouped by
+`eventId`. Paired values follow event creation order. Overlap counts
+push handoffs during four simultaneous mail handoffs in progress.
+
+| Players per event | First handoff | Last handoff    | Overlap | Peak push leases |
+| ----------------- | ------------- | --------------- | ------- | ---------------- |
+| 17                | 0.056         | 0.056           | 17      | 17               |
+| 17 × 2            | 0.084 / 0.084 | 0.085 / 0.085   | 34      | 34               |
+| 128               | 0.075         | 0.690           | 128     | 64               |
+| 128 × 2           | 0.238 / 0.279 | 3.041 / 2.542   | 256     | 64               |
+| 512               | 0.120         | 3.336           | 512     | 64               |
+| 512 × 2           | 0.243 / 0.227 | 7.520 / 7.683   | 1,024   | 64               |
+| 2,048             | 0.295         | 21.292          | 816     | 64               |
+| 2,048 × 2         | 3.640 / 1.546 | 48.776 / 46.586 | 704     | 64               |
+
+All 8,115 unique event registrations had one attempt, handoff and
+simulated acceptance. Zero missing, duplicate or expired alerts.
+All 40 mail timeouts parked. No provider receipts were requested or
+received.
+
+Separate post-run queries supplied the last two columns and batch sizes.
+For each run, combine the fields' push attempts and count the maximum
+simultaneous leases from `startedAt` inclusive to `finishedAt` exclusive.
+Count a push in the overlap column if its `handoffAt` falls within four
+mail intervals from mail `handoffAt` inclusive to `finishedAt` exclusive.
+Of 1,662 scheduled jobs, 509 were `dispatchPush`. Counting leases in their
+arguments gave 507 batches of 16, one of two and one of one.
+
+The slowest handoff left **11.224 seconds** of the one-minute lifetime.
+At full capacity the single and paired runs both took longer than the
+earlier local measurements (18.904 and 45.106 seconds respectively)
+and the [virtual model](outbox.md#receipts-and-operations) (8 and 16
+seconds). One sample on each backend version cannot establish a trend.
+
+These samples omit live installation selection, provider throttling
+and device delivery. Keep posted pairings authoritative. Repeat A5 on
+the release deployment before relying on the one-minute window. Both
+Clerk token paths, controlled inboxes, signed receipts, bounce handling
+and physical iOS and Android checks remain open. No external delivery
+was enabled.
+
 ## Local pairing alert rehearsal on 2026-12-17
 
 The A5 changes were uncommitted on `12f46c54` and match the delivery
@@ -202,7 +332,7 @@ concatenated files `outbox.ts`, `model/delivery.ts`, `model/pushProvider.ts`,
 was `88a9b57a691d4299fbf885f856c0780b1c11318019ce82b4640525e20795650c`
 before adding the temporary instrumentation. The later changes to isolate
 retries and combine queue wakeups were tested separately with regression
-tests. The load rehearsal has not been repeated since those changes.
+tests. The [subsequent rerun](#timed-outbox-capture) covers those changes.
 
 An isolated local Convex backend (`precompiled-2026-11-20-3d58575`) ran
 automatic first-round publication, recipient selection, scheduling and
