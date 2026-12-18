@@ -19,6 +19,36 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 with F26 review and F2 standings CSV, 2026-12-18
+
+**Local branch only.** Starting at `3ee5105a` on
+`feat/pilot-registration-fields`, merge `48f79637` added F26 at
+`55610c7699f3f0f5ee25ae5863f226418b64f7d2`. Merge `1aa163d7` added F2 at
+`a5704cc2935a0af8aa9dcad71a7540eb7e2bed82`. The delivery record was the
+only conflict. Both sections were preserved byte-for-byte. Comparing
+against a merge of the pins alone showed the same F23 additions and
+deletions in all 49 files as before this integration.
+
+Tested `5cc2bc3e6c2096cf031891fb79948550b0306473` with two Vitest workers.
+Focused runs passed 154 backend and 169 web tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,499 tests (174 shared, 1,186 backend, 505 core,
+107 native and 527 web).
+
+- A six-player qualifier used F18 preview, confirmation and duplicate
+  detection for four original and two late entries. An owner could read
+  a shared filing but received only the nine permitted score and player
+  fields per F2 row. Revocation left the approved export unchanged.
+- Held rounds and the held final had no export. Rewind invalidated both
+  open previews. The first test attempt assumed the historical round
+  already used the renamed account. It kept its original name until
+  promotion. The corrected test verified the new name, unchanged scores
+  and event numbers. After final approval, phase and final rows matched
+  and the closed event still withheld registration answers.
+- Only the F23 test and this record changed after the merges. Synthetic
+  local fixtures and mock checkout only. No browser download rehearsal,
+  spreadsheet application, shared service, deployment or real payment.
+
 ## F23 after the web accessibility audit, 2026-12-18
 
 **Branch verification only.** On `feat/pilot-registration-fields`, merge
