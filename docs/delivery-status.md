@@ -1903,6 +1903,25 @@ No shared deployment, real sign-in, payment, delivery, browser session or
 physical device was exercised. [Phone and printed poster checks](pilot-device-checks.md#organizer-confirmation-and-venue-time)
 remain open.
 
+## Web dialog cleanup, local checks (2026-12-18)
+
+On `67c47fb3`, six isolated venue runs and six paired with the tournament
+copy dialog passed without reproducing the intermittent jsdom exception.
+A temporary assertion checked whether Radix had dispatched close autofocus
+by the end of cleanup. It caught a pending event in the venue test in
+three of three isolated runs and three of three paired runs. All six
+checks passed after the fix. The temporary assertion was removed.
+
+On `test/pilot-dialog-teardown` at `0e1bd5a9`, with `VITEST_MAX_WORKERS=2`,
+`pnpm check` passed all 2,328 tests. The 19 targeted web suites covered
+the 16 updated suites, the new cleanup tests, the organization profile
+and the payout card. All 141 tests passed, including close autofocus
+with real and fake timers. Venue
+passed six more isolated runs, six paired with the tournament copy dialog
+and three paired with the unchanged deck check dialog. These were local
+tests with jsdom and stubbed data. The combined pilot build still needs
+its own run.
+
 ## F11 table tools, isolated branch checks (2026-12-13)
 
 Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for

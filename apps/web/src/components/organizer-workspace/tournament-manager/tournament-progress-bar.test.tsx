@@ -7,6 +7,7 @@ import { expect, test, vi } from 'vitest'
 import { FixedTableNotices } from './fixed-table-notices'
 import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const state = vi.hoisted(() => ({ board: {}, send: vi.fn() }))
 vi.mock('convex/react', () => ({
@@ -87,7 +88,7 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
     expect(document.activeElement?.textContent).toBe('Timer not started')
     expect(state.send).not.toHaveBeenCalled()
   } finally {
-    act(() => root.unmount())
+    await unmountDialogRoot(root)
     host.remove()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -160,7 +161,7 @@ test.each([
         expectedTarget: to + 2,
       })
     } finally {
-      act(() => root.unmount())
+      await unmountDialogRoot(root)
       vi.useRealTimers()
       vi.unstubAllGlobals()
     }
@@ -244,7 +245,7 @@ test('one-shot activation reviews the current target, restores focus and rejects
       { tournamentId, expectedTarget: 'changed' },
     )
   } finally {
-    act(() => root.unmount())
+    await unmountDialogRoot(root)
     host.remove()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -299,7 +300,7 @@ test('a refused draw stays visible when staff switch to Registrations', async ()
     await act(() => host.querySelector('button')!.click())
     expect(host.querySelector('[role=alert]')).toBeNull()
   } finally {
-    await act(() => root.unmount())
+    await unmountDialogRoot(root)
     host.remove()
     vi.unstubAllGlobals()
   }
