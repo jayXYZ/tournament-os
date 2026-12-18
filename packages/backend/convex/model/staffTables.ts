@@ -8,6 +8,7 @@ import {
   phaseAllowsMatchDraws,
   requirePhase,
 } from "./phases";
+import { publicPlayerName } from "./publicResults";
 import { setMatchTimeExtension, timeExtensionRevision } from "./timer";
 import {
   isPairingsVisibleToPlayers,
@@ -36,7 +37,7 @@ async function version(
       match.tableNumber,
       timeExtensionRevision(match),
       match.tableStatusRevision,
-      players.map((p) => [p._id, p.playerName]),
+      players.map((p) => [p._id, publicPlayerName(p.playerName)]),
     ]),
   );
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -51,7 +52,11 @@ function canGrant(match: Doc<"tournamentMatches">) {
 // seat order or disclose a roster tag to distinguish identical names.
 function distinctNames(players: Doc<"tournamentMatchPlayers">[]) {
   const names = players.map((p) =>
-    p.playerName?.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(),
+    publicPlayerName(p.playerName)
+      ?.normalize("NFKC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase(),
   );
   return Boolean(names[0] && names[1] && names[0] !== names[1]);
 }
@@ -91,7 +96,7 @@ export async function board(ctx: QueryCtx, { link }: { link: string }) {
       return {
         table: match.tableNumber,
         players: players.map((p) => ({
-          name: p.playerName ?? "Unnamed player",
+          name: publicPlayerName(p.playerName)?.trim() || "Unnamed player",
           wins: played ? p.gameWins : undefined,
         })),
         draws: played ? (players[0].gameDraws ?? 0) : undefined,

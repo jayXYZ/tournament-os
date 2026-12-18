@@ -753,3 +753,26 @@ test("a child tournament assignment opens neither its convention nor another tou
     await visitor.query(lifecycle.getManagedTournament, { publicCode }),
   ).toBeNull();
 });
+
+test("email-shaped names are withheld from every visiting role and require organizer scoring", async () => {
+  const { visit, start } = await setup(["walkup@club", "Avery"]);
+  const judge = await visit("judge", 10);
+  const keeper = await visit("scorekeeper", 11);
+  const coverage = await visit("coverage", 12);
+  await start();
+  for (const helper of [judge, keeper, coverage]) {
+    const view = await helper.read();
+    expect(
+      view?.round?.tables[0].players.map((player) => player.name).sort(),
+    ).toEqual(["Avery", "Unnamed player"]);
+    expect(JSON.stringify(view)).not.toContain("walkup@club");
+  }
+  expect((await keeper.read())?.round?.tables[0].edit).toBeNull();
+  await expect(
+    keeper.client.mutation(staff.recordScore, {
+      ...(await judge.edit()),
+      link: keeper.link,
+      ...score,
+    }),
+  ).rejects.toThrow("Ask an organizer");
+});

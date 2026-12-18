@@ -64,8 +64,8 @@ Pod-play phases (draft pods, not Swiss) are exempt.
 (Our rule — the MTR is silent on rematches.)
 
 **Reported Result**:
-A match result entered by a player or organizer. It counts immediately toward
-standings and round completion. Organizers can correct it while the round
+A match result entered by a player, organizer or assigned scorekeeper. It
+counts immediately toward standings and round completion. Organizers can correct it while the round
 is open. During entry, the three numbers show each side’s game wins followed
 by games drawn. A played result requires at least one game. An unreported
 match has no score.
