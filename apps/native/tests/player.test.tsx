@@ -250,6 +250,28 @@ test("all player panels share the registered tournament with native tabs", async
   expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
 });
 
+test("the same table appears on Match after each release and stays hidden during holds", () => {
+  for (const number of [4, 5]) {
+    const current = {
+      ...match,
+      round: { roundNumber: number, roundName: `Round ${number}` },
+      match: { ...match.match, _id: `new-${number}`, tableNumber: 37 },
+    };
+    mocks.current.mockReturnValue({ ...current, kind: "pairings_pending" });
+    render();
+    expect(document.body.textContent).not.toContain("Table 37");
+    mocks.current.mockReturnValue(current);
+    render();
+    expect(document.body.textContent).toContain("Table 37");
+    expect(document.body.textContent).not.toMatch(
+      /fixed table|accessible|reservation/i,
+    );
+    expect(mocks.announce).toHaveBeenLastCalledWith(
+      `Round ${number} · Table 37`,
+    );
+  }
+});
+
 test("a live release reaches Standings once, opens Match and retires on account change", async () => {
   expect(mocks.announce).not.toHaveBeenCalled();
   await tap("Standings");

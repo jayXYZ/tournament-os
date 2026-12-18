@@ -1,3 +1,4 @@
+import { seatHeldRound } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
@@ -156,7 +157,8 @@ export async function pairPlayersManually(
     args.playerTwoRegistrationId,
   );
 
-  const tableNumber = await nextFreeTableNumber(ctx, round._id);
+  const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
+  const tableNumber = fixed ?? (await nextFreeTableNumber(ctx, round));
   const matchId = await insertPairedMatch(ctx, {
     tournament,
     phase,
@@ -166,6 +168,14 @@ export async function pairPlayersManually(
     tableNumber,
     now: Date.now(),
   });
+  if (fixed !== undefined) {
+    // Resolve any other occupant of the requested table in this transaction.
+    await seatHeldRound(ctx, round);
+  } else {
+    await ctx.db.patch("tournamentRounds", round._id, {
+      nextManualTable: tableNumber + 1,
+    });
+  }
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -289,19 +299,15 @@ async function requireUnpairedActivePlayer(
   return registration;
 }
 
-// One past the round's highest assigned table. Broken pairings leave their
-// table numbers unreused, so a manual pairing can never collide with a table
-// players may already be walking toward.
+// Start after the ordinary Swiss draw, skipping occupied numbers. A high
+// fixed table must not push unrelated manual pairings out of the hall.
 async function nextFreeTableNumber(
   ctx: QueryCtx,
-  roundId: Id<"tournamentRounds">,
+  round: Doc<"tournamentRounds">,
 ): Promise<number> {
-  const matches = await roundMatches(ctx, roundId);
-  let highest = 0;
-  for (const match of matches) {
-    if (match.tableNumber !== undefined && match.tableNumber > highest) {
-      highest = match.tableNumber;
-    }
-  }
-  return highest + 1;
+  const matches = await roundMatches(ctx, round._id);
+  const used = new Set(matches.map((match) => match.tableNumber));
+  let next = round.nextManualTable ?? 1;
+  while (used.has(next)) next++;
+  return next;
 }

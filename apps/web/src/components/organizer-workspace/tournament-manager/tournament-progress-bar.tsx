@@ -19,6 +19,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
 import { describeNextStep } from './next-step'
 import { LiveStatusBand } from './live-status-band'
@@ -283,6 +284,7 @@ function AdvanceStepButton({
   density: ProgressBarDensity
   onAdvanced: () => void
 }) {
+  const notices = useFixedTableNotices()
   const advance = useMutation(api.tournaments.rounds.advance)
   const terminalStatus = useRef<HTMLSpanElement>(null)
   const action = advanceAction(board, density)
@@ -322,18 +324,26 @@ function AdvanceStepButton({
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
-  // The hold button confirms success on its own face; errors still toast.
+  // Keep a refused draw visible across tabs so staff can resolve conflicts.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
     try {
       await advance({ tournamentId, expectedTarget: board.advanceTarget })
+      notices?.report(null)
       if (resetsRoundSelection) {
         onAdvanced()
       }
     } catch (error) {
-      toast.error(
-        mutationErrorMessage(error, 'Could not advance the tournament.'),
+      const message = mutationErrorMessage(
+        error,
+        'Could not advance the tournament.',
       )
+      if (
+        notices &&
+        (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+      ) {
+        notices.report(message)
+      } else toast.error(message)
       throw error
     }
   }

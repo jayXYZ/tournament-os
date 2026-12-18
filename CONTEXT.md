@@ -124,6 +124,24 @@ within each group. Everyone outside the bracket follows in their relative
 order from the final Swiss standings. Their opponents' playoff results can
 change the displayed percentages but cannot reorder them.
 
+**Fixed Table**:
+Staff can record one table number on a confirmed event registration. A
+contested match uses that table after Swiss opponents or bracket seats
+are decided. Both opponents may request the same table. Different tables
+for one match or the same table for separate matches block the draw or
+edit until staff resolve the requests. A Bye, Walkover or missed round
+uses no table. Player Meeting seats are separate.
+
+Requests survive pairing edits, cuts and Rewind. A change can move held
+tables and invalidate printed sheets. A match with an entered result
+cannot move, even to free a table for someone else. New manual Swiss
+pairings count up from the initial number of contested matches, skipping
+occupied tables unless a fixed request takes precedence.
+Released rounds keep their table
+numbers, including when reopened. Staff may erase a private request
+even after the event ends. Only staff see the request. Players,
+spectators and paper receive the ordinary match assignment.
+
 **Rewind**:
 Un-pairing the current round and reopening exactly the previous round.
 Played results, Forfeits and No-Shows block Rewind. Automatic results
