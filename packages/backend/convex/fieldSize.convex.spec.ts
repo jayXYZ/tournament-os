@@ -1,7 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import { profileStanding } from "./model/playerResults";
 import {
+  rawSeed,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -295,3 +296,109 @@ test("a full opening bracket can be completed again after rewinding round two", 
     2,
   );
 }, 120000);
+
+test("a Swiss restart ignores retired seats and survives their scheduled deletion", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "Swiss recovery",
+    playerCount: 1025,
+  });
+  const event = { tournamentId };
+  const old = await owner.mutation(rounds.startTournament, event);
+  const rows = await owner.query(rounds.listRoundPairings, { roundId: old });
+  const bye = rows.find((r) => r.players[0].isBye)!;
+  const id = bye.players[0].playerId;
+  const entrant = t.withIdentity(
+    playerIdentity(registrationIds.indexOf(id) + 1),
+  );
+  const history = () => entrant.query(player.getMyMatchHistory, event);
+  const retired = () =>
+    t.run(async (ctx) => ({
+      seats: (
+        await ctx.db
+          .query("tournamentMatchPlayers")
+          .withIndex(
+            "by_tournamentRoundId_and_tournamentMatchId_and_playerId",
+            (q) => q.eq("tournamentRoundId", old),
+          )
+          .take(1026)
+      ).length,
+      match: !!(await ctx.db.get(bye.match._id)),
+      revision: !!(await ctx.db.get(bye.match.currentResultRevisionId!)),
+    }));
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBeNull();
+    expect(await retired()).toEqual({
+      seats: 1025,
+      match: false,
+      revision: true,
+    });
+    expect(await history()).toEqual([]);
+    const fresh = await owner.mutation(rounds.startTournament, event);
+    const replacement = await owner.query(rounds.listRoundPairings, {
+      roundId: fresh,
+    });
+    const newBye = replacement.find((r) => r.players[0].isBye)!;
+    expect(newBye.players[0].playerId).toBe(id);
+    expect(newBye.match._id).not.toBe(bye.match._id);
+    expect(await entrant.query(player.getMyCurrentMatch, event)).toMatchObject({
+      kind: "match",
+      match: { _id: newBye.match._id },
+    });
+    expect(await history()).toMatchObject([{ isBye: true, roundNumber: 1 }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await retired()).toEqual({
+      seats: 0,
+      match: false,
+      revision: false,
+    });
+    expect(
+      await owner.query(rounds.listRoundPairings, { roundId: fresh }),
+    ).toEqual(replacement);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
+
+test("retired seats cannot crowd a live match out of the history limit", async () => {
+  const t = createConvexTest(true);
+  const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
+    name: "History",
+    playerCount: 2,
+  });
+  const event = { tournamentId };
+  const owner = t.withIdentity(organizerIdentity);
+  const entrant = t.withIdentity(playerIdentity(1));
+  const old = await owner.mutation(rounds.startTournament, event);
+  const [{ match }] = await owner.query(rounds.listRoundPairings, {
+    roundId: old,
+  });
+  await owner.mutation(rounds.rewindLatestRound, event);
+  await rawSeed(
+    t,
+    "Simulate a backlog larger than a full history without running 128 full-field rewinds",
+    async (ctx) => {
+      for (let i = 0; i < 128; i++)
+        await ctx.db.insert("tournamentMatchPlayers", {
+          tournamentRoundId: old,
+          tournamentMatchId: match._id,
+          playerId: registrationIds[0],
+          isBye: true,
+          updatedAt: match.updatedAt,
+        });
+    },
+  );
+  const fresh = await owner.mutation(rounds.startTournament, event);
+  const [replacement] = await owner.query(rounds.listRoundPairings, {
+    roundId: fresh,
+  });
+  expect(await entrant.query(player.getMyCurrentMatch, event)).toMatchObject({
+    kind: "match",
+    match: { _id: replacement.match._id },
+  });
+  expect(await entrant.query(player.getMyMatchHistory, event)).toMatchObject([
+    { roundNumber: 1, isBye: false },
+  ]);
+});

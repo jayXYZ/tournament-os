@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { api } from "../../packages/backend/convex/_generated/api.js";
+import { recovery } from "./recovery.mjs";
 import { isolated } from "./local.mjs";
 
 const { rounds, registrations, lifecycle, publicResults } = api.tournaments;
@@ -175,13 +176,28 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
   }
 }
 
-async function rehearse({ client, live, url, initialRanking }, size) {
+const probes = ["--dq", "--late", "--automatic"].filter((flag) =>
+  process.argv.includes(flag),
+);
+assert(
+  probes.length <= 1 &&
+    (!probes.length ||
+      !process.argv.some((a) => ["--browser", "--bracket-first"].includes(a))),
+);
+const probe = probes[0];
+if (process.argv.includes("--delay-cleanup")) assert(probe);
+
+async function rehearse(
+  { client, live, url, initialRanking, roster, pendingData },
+  size,
+) {
   const review = process.argv.includes("--review-standings");
   const bracketFirst = process.argv.includes("--bracket-first");
   const staff = Array.from({ length: width }, () => client("Staff"));
   const owner = staff[0],
     spectator = client();
-  const entrants = Array.from({ length: size }, (_, i) =>
+  const opening = probe === "--late" ? size - 1 : size;
+  const entrants = Array.from({ length: opening }, (_, i) =>
     client("Player" + String(i + 1).padStart(4, "0")),
   );
   const { organizationId } = await owner.mutation(
@@ -208,7 +224,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
             {
               phaseOrder: 1,
               phaseRoundMode: "fixed",
-              phaseTotalRounds: 3,
+              phaseTotalRounds: probe ? 4 : 3,
               phaseCutoff: { kind: "top_X_players", playerCount: 8 },
             },
             {
@@ -232,15 +248,16 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     (c) => c.mutation(registrations.registerSelf, event),
     process.argv.includes("--serial-registration") ? 1 : width,
   );
-  assert.equal(new Set(ids).size, size);
+  assert.equal(new Set(ids).size, opening);
   const board = () => owner.query(rounds.getPairingsBoard, event);
   const { field, tournament } = await board();
-  assert.equal(field.confirmed, size);
-  assert.equal(field.active, size);
-  await assert.rejects(
-    client("Extra").mutation(registrations.registerSelf, event),
-    /at capacity/,
-  );
+  assert.equal(field.confirmed, opening);
+  assert.equal(field.active, opening);
+  if (opening === size)
+    await assert.rejects(
+      client("Extra").mutation(registrations.registerSelf, event),
+      /at capacity/,
+    );
   assert.equal(
     (await entrants[0].query(registrations.getMyRegistration, event))._id,
     ids[0],
@@ -326,6 +343,36 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     await assertVisibleStandings(number);
     assert.equal(await owner.query(rounds.previewStandings, { roundId }), null);
   }
+  if (probe)
+    return recovery({
+      probe,
+      pendingData,
+      extra: client("Extra"),
+      roster,
+      ids,
+      entrants,
+      event,
+      board,
+      seats,
+      current,
+      owner,
+      spectator,
+      page,
+      checkSeats,
+      burst,
+      settle,
+      measure,
+      attempt,
+      publishAndScore: (roundId, rows) =>
+        publishAndScore({
+          live,
+          page,
+          roundId,
+          rows,
+          matches: rows.filter((r) => r.players.length === 2),
+          staff,
+        }),
+    });
   let roundId;
   async function advance(label) {
     await settle();
@@ -638,6 +685,8 @@ const selected = process.argv
     (arg) =>
       arg !== "--serial-registration" &&
       arg !== "--review-standings" &&
+      arg !== probe &&
+      arg !== "--delay-cleanup" &&
       arg !== "--bracket-first" &&
       arg !== "--browser" &&
       arg !== "--metrics" &&

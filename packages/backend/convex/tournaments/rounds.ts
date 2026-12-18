@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
@@ -29,6 +29,7 @@ import {
   advanceReviewedStep as advanceTransition,
   advanceTarget,
   analyzeProgression,
+  cleanupRewoundSeats as cleanupSeats,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
   liveRoundSummary,
@@ -353,6 +354,18 @@ export const completeRound = mutation({
     const round = await requireRound(ctx, args.roundId);
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
     return await completeRoundTransition(ctx, access, args.roundId);
+  },
+});
+
+export const cleanupRewoundSeats = internalMutation({
+  args: {
+    seats: v.array(v.id("tournamentMatchPlayers")),
+    automatic: v.array(v.id("tournamentMatches")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await cleanupSeats(ctx, args);
+    return null;
   },
 });
 
