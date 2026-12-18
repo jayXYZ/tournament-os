@@ -254,3 +254,116 @@ test('a disconnect hides cached lists and cancels a time draft through reconnect
   expect(content()).toContain('no longer available')
   expect(content()).not.toMatch(/Forest|Island|extension/)
 })
+
+test('each declaration belongs to its own list and a declaration-only correction drops an open time draft', async () => {
+  const keruga = 'Keruga, the Macrosage'
+  const gyruda = 'Gyruda, Doom of Depths'
+  const restriction =
+    'Your starting deck contains only cards with mana value 3 or greater and land cards.'
+  const sideboard = [
+    { name: keruga, quantity: 2 },
+    { name: gyruda, quantity: 1 },
+  ]
+  const info = { updatedAt: Date.now() - 120000, lacksAbility: false }
+  const [north, south] = review().players
+  const first = {
+    ...north,
+    list: {
+      ...north.list,
+      sideboard,
+      companion: keruga,
+      companionInfo: { ...info, restriction },
+    },
+  }
+  const second = {
+    ...south,
+    list: { ...south.list, sideboard, companion: gyruda },
+  }
+  db.query.mockReturnValue({ collecting: true, players: [first, second] })
+  await menu()
+  await click('Check decklists')
+  const seat = (index: number) =>
+    document.querySelectorAll('[role="dialog"] section')[index].textContent
+  expect(seat(0)).toContain('Declared Companion · ' + keruga)
+  expect(seat(0)).toContain('Check the starting deck')
+  expect(seat(0)).toContain(restriction)
+  expect(seat(0)).toContain('Sideboard 3')
+  expect(seat(1)).toContain('Declared Companion · ' + gyruda)
+  expect(seat(1)).not.toContain(restriction)
+  expect(seat(1)).toContain('Card data is unavailable')
+  expect(seat(1)).toContain('Verify the Companion ability')
+  await click('Add time extension')
+  const corrected = {
+    ...second,
+    revision: 2,
+    list: {
+      ...second.list,
+      corrected: true,
+      companion: keruga,
+      companionInfo: { ...info, delayed: true, restriction },
+    },
+  }
+  db.query.mockReturnValue({ collecting: true, players: [first, corrected] })
+  await render()
+  expect(document.querySelector('form')).toBeNull()
+  expect(db.save).not.toHaveBeenCalled()
+  expect(seat(1)).toContain('Staff correction')
+  expect(seat(1)).toContain('Declared Companion · ' + keruga)
+  expect(seat(1)).toContain('Card updates are delayed')
+  expect(seat(1)).toContain(restriction)
+  expect(seat(1)).not.toContain('Declared Companion · ' + gyruda)
+  await click('Add time extension')
+  await click('Add extension')
+  expect(db.save).toHaveBeenCalledWith({
+    matchId: 'match',
+    expectedRevision: 0,
+    minutes: 5,
+    expectedDeckCheck: { ...pairing, revisions: [1, 2] },
+  })
+  db.query.mockReturnValue({
+    collecting: true,
+    players: [
+      first,
+      {
+        ...south,
+        revision: 3,
+        list: { ...south.list, sideboard, corrected: true },
+      },
+    ],
+  })
+  await render()
+  expect(seat(1)).toContain('Sideboard 3')
+  expect(seat(1)).not.toMatch(/Declared Companion|starting deck|delayed/)
+})
+
+test('an expired catalog defers a negative ability check and a paper exception never shows a declaration', async () => {
+  const [north, south] = review().players
+  const show = (updatedAt: number) => {
+    db.query.mockReturnValue({
+      collecting: true,
+      players: [
+        { ...north, list: null, exception: 'paper' },
+        {
+          ...south,
+          list: {
+            ...south.list,
+            sideboard: [{ name: 'Forest', quantity: 1 }],
+            companion: 'Forest',
+            companionInfo: { updatedAt, lacksAbility: true },
+          },
+        },
+      ],
+    })
+  }
+  show(Date.now() - 120000)
+  await menu()
+  await click('Check decklists')
+  expect(content()).toContain('paper decklist')
+  expect(content().match(/Declared Companion/g)).toHaveLength(1)
+  expect(content()).toContain('lacks the Companion ability')
+  show(0)
+  await render()
+  expect(content()).toContain('Card updates are delayed')
+  expect(content()).toContain('Verify the Companion ability')
+  expect(content()).not.toContain('lacks the Companion ability')
+})

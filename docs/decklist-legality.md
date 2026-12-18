@@ -33,15 +33,23 @@ verdict still describes the list when it was accepted.
 An active Owner, Admin or Staff member can open **Pairings** in the event
 workspace. Find the table or a player's name in the live published round.
 Open the table menu and choose **Check decklists**. Only unfinished matches
-with two players have this action. Keep this screen facing staff.
+with two players have this action. Private checks require active organization
+membership. Keep this screen facing staff.
 
 The check and time form use the names on the pairing, even after a profile
 rename. Match the short registration tag to the entry in **Registrations**
 when names are similar or have changed. Check the maindeck and sideboard
-counts against the physical cards. A staff correction
-replaces the displayed boards and shows its revision. For a paper exception,
-retrieve the paper list. A guest exception or a missing submission supplies
-no digital list. Use the roster review for corrections and exceptions.
+counts against the physical cards. For a paper exception, retrieve the paper
+list and check any declaration there. A guest exception or missing submission
+supplies no digital list. If collection is off, the check distinguishes that
+from a missing submission and still shows retained lists.
+
+For each [declared Companion](#declared-companion), check the starting deck
+against the displayed restriction. One copy is already in the sideboard
+count. If the restriction is missing or card updates are delayed, verify the
+ability and current Oracle text manually. Use roster review for exceptions
+or corrections. The table shows the latest revision, including changes to
+the declaration alone. It omits the original and correction reason.
 
 Choose **Add time extension** or **Edit time extension** without closing
 the check. Enter the total extra minutes for the match. Staff can also
@@ -49,7 +57,7 @@ remove an extension. The [match clock rules](../CONTEXT.md)
 and audit trail apply even when a list is missing. Players see the adjusted
 clock. Neither the check nor its time grant publishes any cards or notes.
 
-If a list or exception changes, review the updated entries before reopening
+If a list, declaration or exception changes, review both entries before reopening
 the time form. A changed pairing or lost connection requires a fresh check
 from Pairings. Verify the two registrations again even if the table number
 is unchanged. Losing event access removes the staff view.

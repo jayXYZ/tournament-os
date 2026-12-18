@@ -3,6 +3,7 @@ import { useConvexConnectionState, useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
 import { boardCardCount } from '@paper-pairings/shared/decklist'
+import { isCatalogDelayed } from '@paper-pairings/shared/decklist-legality'
 import { TimeExtensionDialog } from './time-extension-dialog'
 import type { FunctionArgs, FunctionReturnType } from 'convex/server'
 import type { PairingRow } from './pairing-row'
@@ -10,6 +11,7 @@ import {
   decklistExceptionText,
   decklistTag,
 } from '@/components/shared/decklist-window'
+import { useClientClock } from '@/hooks/use-client-clock'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -131,6 +133,12 @@ function DeckReview({
               </header>
               {list ? (
                 <>
+                  {list.companion && (
+                    <CompanionReview
+                      name={list.companion}
+                      info={list.companionInfo}
+                    />
+                  )}
                   <Board title="Maindeck" cards={list.maindeck} />
                   <Board title="Sideboard" cards={list.sideboard} />
                 </>
@@ -150,7 +158,8 @@ function DeckReview({
       <DialogFooter className="sm:items-center">
         {updated && (
           <p role="status" className="mr-auto">
-            A decklist changed. Review the latest entries.
+            A decklist changed since you opened this check. Review the latest
+            entries.
           </p>
         )}
         {/* Discard a pending time form when a list or exception changes. */}
@@ -162,6 +171,40 @@ function DeckReview({
         />
       </DialogFooter>
     </>
+  )
+}
+
+function CompanionReview({
+  name,
+  info,
+}: {
+  name: string
+  info: NonNullable<Review['players'][number]['list']>['companionInfo']
+}) {
+  const now = useClientClock()
+  const delayed = info && isCatalogDelayed(info, now)
+  return (
+    <div className="space-y-1 rounded-md border bg-muted p-3">
+      <p className="font-medium">Declared Companion · {name}</p>
+      <p className="text-xs text-muted-foreground">
+        One copy included in the sideboard.
+      </p>
+      {!info && <p>Card data is unavailable.</p>}
+      {delayed && (
+        <p>Card updates are delayed. Check the current Oracle text.</p>
+      )}
+      {info?.lacksAbility && !delayed ? (
+        <p>This card lacks the Companion ability. Review the declaration.</p>
+      ) : info?.restriction ? (
+        <p>
+          Check the starting deck against this restriction. {info.restriction}
+        </p>
+      ) : (
+        <p>
+          Verify the Companion ability and starting deck restriction manually.
+        </p>
+      )}
+    </div>
   )
 }
 

@@ -1,4 +1,7 @@
 import { v, type Infer } from "convex/values";
+import { cardNameKey } from "@paper-pairings/shared/decklist";
+import { companionFlag } from "@paper-pairings/shared/decklist-coverage";
+import { catalogFor } from "../cardCatalog";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { decklistExceptionValidator } from "../validators";
@@ -37,7 +40,18 @@ export const deckCheckView = v.object({
       exception: v.optional(decklistExceptionValidator),
       list: v.union(
         v.null(),
-        submittedDecklist.pick("maindeck", "sideboard", "corrected"),
+        submittedDecklist
+          .pick("maindeck", "sideboard", "corrected", "companion")
+          .extend({
+            companionInfo: v.optional(
+              v.object({
+                updatedAt: v.number(),
+                delayed: v.optional(v.boolean()),
+                lacksAbility: v.boolean(),
+                restriction: v.optional(v.string()),
+              }),
+            ),
+          }),
       ),
     }),
   ),
@@ -76,6 +90,20 @@ export async function checkDeckPairing(
   return entries;
 }
 
+// Only read the bucket for the declared card. An unavailable catalog or an
+// unrecognized name must never hide the declaration or the other seat.
+async function companionInfo(ctx: QueryCtx, name: string) {
+  const catalog = await catalogFor(ctx, [], name);
+  if (!catalog) return undefined;
+  const card = catalog.cards.get(cardNameKey(name));
+  return {
+    updatedAt: catalog.updatedAt,
+    delayed: catalog.delayed,
+    lacksAbility: !!card && companionFlag(card) === "-",
+    restriction: card?.[4],
+  };
+}
+
 export async function getDeckCheck(
   ctx: QueryCtx,
   pairing: Infer<typeof deckCheckPairing>,
@@ -112,7 +140,14 @@ export async function getDeckCheck(
           playerName: seats[i].playerName,
           revision: entry.decklistRevision ?? 0,
           exception: entry.decklistException,
-          list: list && { ...projectedBoards(list), corrected: list.corrected },
+          list: list && {
+            ...projectedBoards(list),
+            corrected: list.corrected,
+            companion: list.companion,
+            companionInfo: list.companion
+              ? await companionInfo(ctx, list.companion)
+              : undefined,
+          },
         };
       }),
     );
