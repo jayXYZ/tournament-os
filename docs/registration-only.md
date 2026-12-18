@@ -251,3 +251,41 @@ This pass used synthetic local fixtures, captured invitations, payment
 mocks and DOM rendering. It did not exercise browser downloads, a device,
 live delivery, real payments or deployment. Council review and a pull
 request remain pending the dependency merges and reviewer availability.
+
+## Local integration through pilot readiness #130, 2026-12-18
+
+Tested revision `b6bf8d865423249e629a601d48fb5e0e0e36f8d5`. Starting
+from `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07`, the branch merged
+pilot readiness `a91630252095aa15a821d63a2573a8747204749d`, then
+the pinned invitation and waitlist integration
+`8840feb5baec59290f6a8d37be8ec40138a38894`. Both merges preserved
+history. Only regression tests changed after the merges.
+
+All 625 focused tests passed with `VITEST_MAX_WORKERS=2`.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly registrationFields waitlist invitations entrantImport cloneTournament guestEnrollment eventStaff decklists standingsReview standingsNames paymentsFees entryFeeSettings paymentsCheckout paymentsPayouts paymentsRefunds organizationArchive`
+  passed 360 tests. Sharing granted the Owner access while the Staff export
+  still contained only row numbers and names. A participant who lost Staff
+  access could still read their own answers until closure. They could no
+  longer close the event or export. Replaying a stale sharing decision or
+  registration after Claim could neither restore consent nor replace answers.
+  A stale withdrawal left a promoted seat intact. Closing invalidated an
+  unused personal invitation. Late queue and payout jobs left the roster
+  intact. No order, refund, payout, transfer, phase, round, match, standings,
+  decklist or visiting staff record appeared in the standalone fixtures.
+- `pnpm --filter @paper-pairings/web test registration-controls entrant-import-dialog organizer-drop enrollment-dialogs tournament-public-page copy-tournament-dialog player-controller.test invitation-route payment-route payment-return standings-rows standings-review standings-view`
+  passed 220 tests. A direct payment return redirected to the standalone
+  event without reading an order or seat. Coverage also included competitive
+  payment outcomes, standings, keyboard navigation and registration controls.
+- `pnpm --filter @paper-pairings/native test player.test` passed 45 tests,
+  including standalone Claim, ticket display, withdrawal and closed entry
+  screens alongside competitive results.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,514 workspace tests (174 shared, 1,193 backend,
+506 tournament core, 109 native and 532 web).
+
+This was a local check with synthetic fixtures, captured invitations,
+mocked payments and DOM or component rendering. It did not exercise a live
+browser, device, email provider, payment gateway or deployment. No council
+review or pull request was part of this check.
