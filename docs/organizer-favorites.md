@@ -154,3 +154,40 @@ Two merges preserved both dependency histories in this order.
 These combined checks used synthetic Convex tests and in-memory browser
 fixtures. They did not exercise live authentication, physical printers,
 assistive technology, real payments, external delivery or a deployment.
+
+## Local integration through #130 on December 18, 2026
+
+The tested source is `13b7fead83ebcc2ed8375597fd331a5cf8e5f916`.
+From `6a9476ba`, merge `e7caa031` brought in the local
+`origin/dev/pilot-readiness` at `a91630252095aa15a821d63a2573a8747204749d`,
+including #129. Merge `a5ab0ce5` then brought in registration-only at
+`1f05a3726ec4272eb861aaa60a44b8e034371ed0` with the revised F26 review.
+The delivery history retains both sets of earlier checks.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,529 tests across five
+  packages, along with dependency, formatting, type and lint checks.
+- The focused backend run passed 167 tests. It covered closed-roster
+  Claim, private fields, ordered admission, visiting staff, revocation,
+  exports, printing and release of held standings.
+- The focused web run passed 84 tests. A live change originally moved
+  focus from rank 20 to 30 when earlier favorites disappeared. Tracking
+  the original rank fixed that jump. The test kept one tab stop through
+  insertion, removal, a rename and approval, then removed every match.
+  A separate test moved a match from table 27 to 40 while a swap dialog
+  was open. Both players stayed together and the stale edit was blocked.
+- `pnpm exec node scripts/standings-keyboard/run.mjs` passed all eight
+  public and player cases at 17 and 2,048 players in both themes.
+- Chromium and WebKit passed `test:layout --focus` and `test:layout`
+  (42 states, 11 sizes, both themes). Page Down moved from rank 2 to
+  rank 22 with every second player starred. Escape restored focus to
+  **Browse ranks**. With the table narrowed to rank 24, review and print
+  still showed all 24 placements without stars. Only the release review
+  included the unranked profile record.
+
+**Open accessibility finding.** `test:accessibility` failed six Chromium
+cases with axe's `label-content-name-mismatch`. The visible row text
+differs from its accessible name in **Browse ranks** at 390 and 1,440
+CSS pixels and on the player screen at 1,440 pixels, in both themes.
+Recheck with the pending voice-control changes. These local checks used
+synthetic data and did not exercise live accounts, assistive technology,
+payment processing, delivery or shared deployments.
