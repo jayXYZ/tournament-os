@@ -64,11 +64,21 @@ export function UserPublicTournamentCard({
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
+            {'standingsPending' in result && (
+              <span className="text-sm text-muted-foreground">
+                No standings released for this player yet.
+              </span>
+            )}
             {result.registrationStatus !== null && (
               <>
                 {result.registrationStatus === 'dropped' ? (
                   <Badge variant="secondary">Dropped</Badge>
                 ) : null}
+                {result.provisionalRound && (
+                  <span className="text-sm text-muted-foreground">
+                    After round {result.provisionalRound}
+                  </span>
+                )}
                 <Badge variant="secondary">
                   <Trophy aria-hidden="true" />
                   {result.finalRank !== null

@@ -12,7 +12,13 @@ export function sample(el, pseudo) {
     return new Color(r, g, b, 1)
   }
   const layers = []
-  for (let node = el; node; node = node.parentElement) {
+  const outset =
+    pseudo === 'outline' && parseFloat(getComputedStyle(el).outlineOffset) > 0
+  for (
+    let node = outset ? el.parentElement : el;
+    node;
+    node = node.parentElement
+  ) {
     const style = getComputedStyle(node)
     if (style.backgroundImage !== 'none' || style.opacity !== '1')
       throw Error('Check surface manually ' + node.outerHTML.slice(0, 140))

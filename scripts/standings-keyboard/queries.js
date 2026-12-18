@@ -1,5 +1,6 @@
 // Only the data seams are synthetic. Use the same display helpers as the app.
 export * from "../../packages/tournament-core/src/format";
+export { mutationErrorMessage } from "../../packages/tournament-core/src/mutation-error";
 import { getFunctionName } from "convex/server";
 
 function standings(playerView) {
@@ -38,6 +39,19 @@ export function useLatestStandings() {
 
 export function useQuery(query) {
   switch (getFunctionName(query)) {
+    case "tournaments/rounds:previewStandings":
+      return {
+        ...standings(false),
+        final: true,
+        token: "review",
+        unranked: Array.from({ length: 24 }, (_, i) => ({
+          name: `Unranked ${i + 1}`,
+          matchWins: 1,
+          matchLosses: 1,
+          matchDraws: 0,
+          matchPoints: 3,
+        })),
+      };
     case "tournaments/publicResults:getPublicStandings":
       return { standings: standings(false) };
     case "tournaments/publicResults:getPublicMatches": {
@@ -54,4 +68,10 @@ export function useQuery(query) {
     default:
       throw new Error("Unexpected query");
   }
+}
+
+export function useMutation() {
+  return () => {
+    throw new Error("Keyboard navigation must not release standings");
+  };
 }
