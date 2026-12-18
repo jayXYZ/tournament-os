@@ -7,6 +7,7 @@ import {
   Hourglass,
   MoreHorizontal,
   Settings2,
+  Table2,
   UserCheck,
   UserMinus,
   UserX,
@@ -20,6 +21,7 @@ import {
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
+import { FixedTableDialog } from './fixed-table-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
 import { AdjudicationDialog } from './adjudication-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
@@ -86,6 +88,7 @@ type RegistrationRow = {
   // Whether the entry still awaits a usable name (CONTEXT.md "Awaiting
   // Player Details") — server-computed from the same rule that holds the
   // start, so the marker and the board's refusal always agree.
+  canSetFixedTable: boolean
   awaitingPlayerDetails: boolean
   // Whether "Continue as guest" would name this row right now (null when
   // unavailable), from the same projection the verb enforces.
@@ -576,6 +579,11 @@ function getRegistrationColumns({
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
+          {row.original.registration.fixedTable !== undefined ? (
+            <Badge variant="outline">
+              Fixed table {row.original.registration.fixedTable}
+            </Badge>
+          ) : null}
           {row.original.registration.lateEntry ? (
             <Badge variant="secondary">
               Late entry · Eligible from round{' '}
@@ -883,6 +891,7 @@ function ManagePlayerMenu({
   const [disqualifying, setDisqualifying] = useState(false)
   const [confirmingDrop, setConfirmingDrop] = useState(false)
   const [confirmingReject, setConfirmingReject] = useState(false)
+  const [seating, setSeating] = useState(false)
   const [naming, setNaming] = useState(false)
 
   // Invalidate the old confirmation when eligibility changes, without
@@ -933,10 +942,21 @@ function ManagePlayerMenu({
         <DropdownMenuContent
           align="end"
           onCloseAutoFocus={(event) => {
-            if (disqualifying || conduct) event.preventDefault()
+            if (disqualifying || conduct || seating) event.preventDefault()
           }}
         >
           <DropdownMenuGroup>
+            {row.canSetFixedTable ? (
+              <DropdownMenuItem
+                disabled={disabled || busy}
+                onSelect={() => setSeating(true)}
+              >
+                <Table2 />
+                {row.registration.fixedTable === undefined
+                  ? 'Set fixed table'
+                  : 'Edit fixed table'}
+              </DropdownMenuItem>
+            ) : null}
             <ConductItems
               live={live && row.registration.entryStatus === 'confirmed'}
               disabled={disabled || busy}
@@ -1032,6 +1052,14 @@ function ManagePlayerMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {seating && row.canSetFixedTable && !disabled ? (
+        <FixedTableDialog
+          registration={row.registration}
+          name={name}
+          close={() => setSeating(false)}
+          restoreFocus={() => dqTrigger.current?.focus()}
+        />
+      ) : null}
       {conduct && (
         <ConductDialog
           key={row.registration._id}

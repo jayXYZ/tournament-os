@@ -1,0 +1,266 @@
+import { expect, test } from "vitest";
+import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import {
+  organizerIdentity,
+  playerIdentity,
+  playOutCurrentRound,
+  rawSeed,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
+import { createConvexTest } from "./specHelpers.runtime";
+
+const { registrations, rounds, player, lifecycle, publicResults } =
+  api.tournaments;
+
+async function field(count = 6, bracket = false, auto = false) {
+  const t = createConvexTest(true);
+  const staff = t.withIdentity(organizerIdentity);
+  const { tournamentId, registrationIds: ids } =
+    await seedTournamentWithPlayers(t, {
+      name: "Open",
+      playerCount: count,
+      autoPublishPairings: auto,
+      tiebreak: "descending",
+      phases: bracket
+        ? [
+            {
+              phaseOrder: 1,
+              phaseType: "single_elimination",
+              phaseRoundMode: "dynamic",
+            },
+          ]
+        : undefined,
+    });
+  const event = { tournamentId };
+  const set = (
+    registrationId: (typeof ids)[number],
+    table: number | null,
+    expectedTable: number | null = null,
+  ) =>
+    staff.mutation(registrations.setFixedTable, {
+      registrationId,
+      table,
+      expectedTable,
+    });
+  const pairs = (roundId: Id<"tournamentRounds">) =>
+    staff.query(rounds.listRoundPairings, { roundId });
+  const print = (roundId: Id<"tournamentRounds">) =>
+    staff.query(rounds.getRoundPrint, {
+      ...event,
+      roundId,
+      kind: "pairings",
+      requestKey: "preview",
+    });
+  return { t, staff, event, ids, set, pairs, print };
+}
+
+test("Swiss edits move only tables, supersede held paper, and keep requests out of released views", async () => {
+  const { t, staff, event, ids, set, pairs, print } = await field();
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const [first, second, third] = await pairs(roundId);
+  const [one, two] = second.players.map((p) => p.playerId);
+  const entrant = t.withIdentity(playerIdentity(ids.indexOf(one) + 1));
+  const view = () => entrant.query(player.getMyCurrentMatch, event);
+  const before = await print(roundId);
+  const board = await staff.query(rounds.getPairingsBoard, event);
+  expect(await set(one, 1)).toBe(true);
+  expect((await pairs(roundId)).map((p) => p.match._id)).toEqual([
+    second.match._id,
+    first.match._id,
+    third.match._id,
+  ]);
+  expect(await print(roundId)).toMatchObject({ revision: 1, held: true });
+  expect(before?.revision).toBe(0);
+  await expect(
+    staff.mutation(rounds.advance, {
+      ...event,
+      expectedTarget: board.advanceTarget,
+    }),
+  ).rejects.toThrow();
+  await expect(set(two, 3)).rejects.toThrow(/opponents.*Registrations/);
+  await expect(set(first.players[0].playerId, 1)).rejects.toThrow(
+    /different matches.*Registrations/,
+  );
+  expect(await view()).toMatchObject({ kind: "pairings_pending" });
+  expect(JSON.stringify(await view())).not.toMatch(/tableNumber|fixedTable/);
+  expect(
+    await entrant.query(registrations.getMyRegistration, event),
+  ).not.toHaveProperty("fixedTable");
+
+  await staff.mutation(rounds.breakPairing, { matchId: second.match._id });
+  expect(await print(roundId)).toBeNull();
+  await set(first.players[0].playerId, 1);
+  const repair = () =>
+    staff.mutation(rounds.pairPlayers, {
+      roundId,
+      playerOneRegistrationId: two,
+      playerTwoRegistrationId: one,
+    });
+  await expect(repair()).rejects.toThrow(/different matches/);
+  await set(first.players[0].playerId, null, 1);
+  await repair();
+  const sheet = await print(roundId);
+  if (sheet?.kind !== "pairings") throw new Error("Missing sheet");
+  expect(sheet.tables.map((row) => row.table)).toEqual([1, 2, 3]);
+  expect(sheet.tables[0]).toEqual({
+    table: 1,
+    one: expect.objectContaining({ name: second.players[0].playerName }),
+    two: expect.objectContaining({ name: second.players[1].playerName }),
+  });
+  await staff.mutation(rounds.publishPairings, { roundId });
+  expect(await view()).toMatchObject({
+    kind: "match",
+    match: { tableNumber: 1 },
+  });
+  const {
+    tournament: { publicCode },
+  } = await staff.query(lifecycle.getTournamentSetup, event);
+  const results = await t.query(publicResults.getPublicMatches, {
+    publicCode,
+    roundId,
+  });
+  expect(results?.matches.map((row) => row.tableNumber)).toEqual([1, 2, 3]);
+  expect(JSON.stringify([sheet, results, await view()])).not.toMatch(
+    /fixedTable|accessible|reservation/i,
+  );
+  await set(one, 37, 1);
+  expect(await print(roundId)).toEqual({ ...sheet, held: false });
+  expect(await view()).toMatchObject({ match: { tableNumber: 1 } });
+  await playOutCurrentRound(t, event.tournamentId);
+  const next = await staff.mutation(rounds.generateNextRound, event);
+  const nextPairs = await pairs(next);
+  expect(
+    nextPairs.find((row) => row.players.some((p) => p.playerId === one))?.match
+      .tableNumber,
+  ).toBe(37);
+  await staff.mutation(rounds.rewindLatestRound, event);
+  expect(await print(next)).toBeNull();
+  expect(await print(roundId)).toEqual({ ...sheet, held: false });
+  await staff.mutation(rounds.completeRound, { roundId });
+  const redraw = await staff.mutation(rounds.generateNextRound, event);
+  const seats = (rows: typeof nextPairs) =>
+    rows.map((row) => [
+      row.match.tableNumber,
+      ...row.players.map((p) => p.playerId),
+    ]);
+  expect(seats(await pairs(redraw))).toEqual(seats(nextPairs));
+});
+
+test("automatic release refuses conflicts atomically and compatible opponents share a table", async () => {
+  const { staff, ids, event, set, pairs, print } = await field(4, true, true);
+  await set(ids[0], 37);
+  await set(ids[3], 2);
+  const start = () => staff.mutation(rounds.startTournament, event);
+  await expect(start()).rejects.toThrow(/opponents/);
+  expect(await staff.query(rounds.getCurrentRound, event)).toBeNull();
+  await set(ids[3], 37, 2);
+  await set(ids[2], 37);
+  await expect(start()).rejects.toThrow(/different matches/);
+  await set(ids[2], null, 37);
+  const roundId = await start();
+  expect(await print(roundId)).toMatchObject({ held: false });
+  expect(
+    (await pairs(roundId)).map((r) => [
+      r.match.bracketSeat,
+      r.match.tableNumber,
+    ]),
+  ).toEqual([
+    [2, 1],
+    [1, 37],
+  ]);
+});
+
+test("bracket seats, byes and winners advance independently of physical order", async () => {
+  const { staff, ids, event, set, pairs } = await field(7, true);
+  await set(ids[0], 37);
+  await set(ids[3], 1);
+  await set(ids[1], 3);
+  const first = await staff.mutation(rounds.startTournament, event);
+  const rows = await pairs(first);
+  expect(rows.map((r) => [r.match.bracketSeat, r.match.tableNumber])).toEqual([
+    [1, undefined],
+    [2, 1],
+    [4, 2],
+    [3, 3],
+  ]);
+  expect(rows[0].players[0]).toMatchObject({ playerId: ids[0], isBye: true });
+  for (const { match, players } of rows) {
+    if (players.length === 1) continue;
+    const [winner, loser] = players
+      .map((p) => p.playerId)
+      .sort((a, b) => ids.indexOf(a) - ids.indexOf(b));
+    await staff.mutation(rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: winner,
+      playerTwoRegistrationId: loser,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+  }
+  await staff.mutation(rounds.completeRound, { roundId: first });
+  await expect(staff.mutation(rounds.generateNextRound, event)).rejects.toThrow(
+    /opponents/,
+  );
+  await set(ids[3], null, 1);
+  const next = await staff.mutation(rounds.generateNextRound, event);
+  const expected = [
+    [2, 3, [1, 2]],
+    [1, 37, [0, 3]],
+  ];
+  const seats = async (id: typeof first) =>
+    (await pairs(id)).map((r) => [
+      r.match.bracketSeat,
+      r.match.tableNumber,
+      r.players.map((p) => ids.indexOf(p.playerId)).sort(),
+    ]);
+  expect(await seats(next)).toEqual(expected);
+  await staff.mutation(rounds.rewindLatestRound, event);
+  await staff.mutation(rounds.completeRound, { roundId: first });
+  expect(
+    await seats(await staff.mutation(rounds.generateNextRound, event)),
+  ).toEqual(expected);
+});
+
+test("staff only, valid numbers, stale edits, frozen event and tableless Swiss byes", async () => {
+  const { t, staff, event, ids, set, pairs, print } = await field(5);
+  const id = ids[4];
+  await expect(
+    t.withIdentity(playerIdentity(5)).mutation(registrations.setFixedTable, {
+      registrationId: id,
+      table: 1,
+      expectedTable: null,
+    }),
+  ).rejects.toThrow();
+  for (const invalid of [-1, 0, 1.25, 10000, NaN, Infinity])
+    await expect(set(id, invalid)).rejects.toThrow(/table number/);
+  await set(id, 1);
+  await expect(set(id, 2)).rejects.toThrow(/changed/);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  const rows = await pairs(roundId);
+  expect(rows[0].players[0]).toMatchObject({ playerId: id, isBye: true });
+  expect(rows.map((r) => r.match.tableNumber)).toEqual([undefined, 1, 2]);
+  expect(await print(roundId)).toMatchObject({ byes: [{ name: "Player 5" }] });
+  await staff.mutation(lifecycle.cancelTournament, event);
+  await expect(set(id, null, 1)).rejects.toThrow(/no longer/);
+});
+
+test("an inconsistent held round cannot print, publish or release on completion", async () => {
+  const { t, staff, event, ids, set, print } = await field(4);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  await rawSeed(
+    t,
+    "Simulate inconsistent held seating that public writes reject",
+    (ctx) => ctx.db.patch(ids[0], { fixedTable: 37 }),
+  );
+  expect(await print(roundId)).toBeNull();
+  await expect(
+    staff.mutation(rounds.publishPairings, { roundId }),
+  ).rejects.toThrow(/fixed tables/);
+  await expect(playOutCurrentRound(t, event.tournamentId)).rejects.toThrow(
+    /fixed tables/,
+  );
+  await set(ids[0], 38, 37);
+  await staff.mutation(rounds.completeRound, { roundId });
+  expect(await print(roundId)).toMatchObject({ held: false });
+});

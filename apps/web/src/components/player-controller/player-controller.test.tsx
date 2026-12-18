@@ -94,6 +94,7 @@ test('held release announces once without stealing focus and the live tab remain
   const hasToast = () => container.textContent.includes('View match')
   try {
     render(held)
+    expect(container.textContent).not.toContain('Table 7')
     click('Standings')
     const input = container.querySelector('input')!
     input.focus()
@@ -131,6 +132,17 @@ test('held release announces once without stealing focus and the live tab remain
     click('Standings')
     render({ ...match })
     expect(hasToast()).toBe(false)
+    const following = {
+      ...match,
+      round: { roundNumber: 5, roundName: 'Round 5' },
+      match: { ...match.match, _id: 'following' },
+    }
+    render({ ...following, kind: 'pairings_pending' })
+    render(following)
+    expect(status()).toBe('Round 5 · Table 7')
+    expect(container.textContent).not.toMatch(
+      /fixed table|accessible|reservation/i,
+    )
     const next = {
       ...match,
       match: { ...match.match, _id: 'next', tableNumber: 12 },

@@ -963,6 +963,8 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    // Staff-only request. Player and paper views use the actual match table.
+    fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),

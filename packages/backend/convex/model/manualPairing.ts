@@ -1,3 +1,4 @@
+import { seatHeldRound } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
@@ -156,16 +157,23 @@ export async function pairPlayersManually(
     args.playerTwoRegistrationId,
   );
 
-  const tableNumber = await nextFreeTableNumber(ctx, round._id);
+  const nextTable = await nextFreeTableNumber(ctx, round._id);
   const matchId = await insertPairedMatch(ctx, {
     tournament,
     phase,
     roundId: round._id,
     playerOne,
     playerTwo,
-    tableNumber,
+    tableNumber: nextTable,
     now: Date.now(),
   });
+  const tableNumber = playerOne.fixedTable ?? playerTwo.fixedTable ?? nextTable;
+  if (
+    playerOne.fixedTable !== undefined ||
+    playerTwo.fixedTable !== undefined
+  ) {
+    await seatHeldRound(ctx, round);
+  }
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,

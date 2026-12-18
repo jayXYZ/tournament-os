@@ -1,0 +1,172 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import { userError } from "./errors";
+import { currentPhaseOrNull } from "./phases";
+import { participantRegistrations } from "./registrations";
+import type { RoundMatchWithPlayers } from "./standings";
+import {
+  isPairingsVisibleToPlayers,
+  requireRound,
+  roundMatchesWithPlayers,
+} from "./tournaments";
+
+type Registration = Doc<"tournamentRegistrations">;
+type Contest = {
+  playerOne: Registration;
+  playerTwo?: Registration;
+  tableNumber?: number;
+};
+
+function label(player: Registration) {
+  return `${player.playerName ?? "Player"} #${player._id.slice(0, 8)}`;
+}
+
+// Opponents and bracket positions are final before this pass. Reserve tables
+// for contested matches first, keep unaffected held tables, then fill gaps.
+// A request on a bye, walkover or unpaired player consumes no table.
+export function planTables(contests: Contest[]) {
+  const reserved = new Map<number, Registration>();
+  const assigned = new Map<Id<"tournamentRegistrations">, number>();
+  for (const { playerOne, playerTwo } of contests) {
+    if (!playerTwo) continue;
+    const one = playerOne.fixedTable;
+    const two = playerTwo.fixedTable;
+    if (one !== undefined && two !== undefined && one !== two) {
+      throw userError(
+        `${label(playerOne)} (table ${one}) and ${label(playerTwo)} (table ${two}) are opponents. In Registrations, choose the same fixed table for both or clear one request, then retry.`,
+      );
+    }
+    const table = one ?? two;
+    if (table === undefined) continue;
+    const player = one === undefined ? playerTwo : playerOne;
+    const other = reserved.get(table);
+    if (other) {
+      throw userError(
+        `${label(other)} and ${label(player)} need table ${table} for different matches. In Registrations, change or clear one fixed table, then retry.`,
+      );
+    }
+    reserved.set(table, player);
+    assigned.set(playerOne._id, table);
+  }
+  const used = new Set(reserved.keys());
+  for (const { playerOne, tableNumber } of contests) {
+    if (
+      tableNumber !== undefined &&
+      !assigned.has(playerOne._id) &&
+      !used.has(tableNumber)
+    ) {
+      assigned.set(playerOne._id, tableNumber);
+      used.add(tableNumber);
+    }
+  }
+  let next = 1;
+  return contests.map(({ playerOne, playerTwo }) => {
+    if (!playerTwo) return undefined;
+    const table = assigned.get(playerOne._id);
+    if (table !== undefined) return table;
+    while (used.has(next)) next++;
+    return next++;
+  });
+}
+
+function heldContests(matches: RoundMatchWithPlayers[], field: Registration[]) {
+  const registrations = new Map(field.map((row) => [row._id, row]));
+  return matches.flatMap(({ match, players }) => {
+    if (match.tableNumber === undefined) return [];
+    const playerOne = registrations.get(players[0].playerId);
+    const playerTwo = registrations.get(players[1].playerId);
+    if (!playerOne || !playerTwo) throw new Error("Missing table participant");
+    return [{ match, playerOne, playerTwo, tableNumber: match.tableNumber }];
+  });
+}
+
+// A later change to a request must never invalidate historical sheets.
+export function heldTablesValid(
+  matches: RoundMatchWithPlayers[],
+  field: Registration[],
+) {
+  const used = new Set<number>();
+  for (const { tableNumber, playerOne, playerTwo } of heldContests(
+    matches,
+    field,
+  )) {
+    if (
+      used.has(tableNumber) ||
+      [playerOne, playerTwo].some(
+        (player) =>
+          player.fixedTable !== undefined && player.fixedTable !== tableNumber,
+      )
+    )
+      return false;
+    used.add(tableNumber);
+  }
+  return true;
+}
+
+// Also used after inserting a manual pairing. Its caller owns the one
+// pairingRevision increment for the entire edit, including displaced tables.
+export async function seatHeldRound(
+  ctx: MutationCtx,
+  round: Doc<"tournamentRounds">,
+) {
+  const contests = heldContests(
+    await roundMatchesWithPlayers(ctx, round._id),
+    await participantRegistrations(ctx, round.tournamentId),
+  );
+  const tables = planTables(contests);
+  let changed = false;
+  for (const [index, { match }] of contests.entries()) {
+    if (tables[index] === match.tableNumber) continue;
+    await ctx.db.patch(match._id, {
+      tableNumber: tables[index],
+      updatedAt: Date.now(),
+    });
+    changed = true;
+  }
+  return changed;
+}
+
+export function canSetFixedTable(
+  tournament: Doc<"tournaments">,
+  registration: Registration,
+) {
+  return (
+    tournament.lifecycle !== "completed" &&
+    tournament.lifecycle !== "cancelled" &&
+    registration.entryStatus === "confirmed" &&
+    (registration.participationStatus === "active" ||
+      registration.fixedTable !== undefined)
+  );
+}
+
+export async function setFixedTable(
+  ctx: MutationCtx,
+  tournament: Doc<"tournaments">,
+  registration: Registration,
+  args: { table: number | null; expectedTable: number | null },
+) {
+  if (!canSetFixedTable(tournament, registration))
+    throw userError("This registration can no longer change tables.");
+  if ((registration.fixedTable ?? null) !== args.expectedTable)
+    throw userError(
+      "The fixed table changed. Reopen the player and review it.",
+    );
+  if (
+    args.table !== null &&
+    (!Number.isInteger(args.table) || args.table < 1 || args.table > 9999)
+  ) {
+    throw userError("Enter a table number from 1 to 9999.");
+  }
+  if (args.table === args.expectedTable) return false;
+  await ctx.db.patch(registration._id, { fixedTable: args.table ?? undefined });
+  const phase = await currentPhaseOrNull(ctx, tournament._id);
+  if (!phase?.phaseCurrentRound) return false;
+  const round = await requireRound(ctx, phase.phaseCurrentRound);
+  if (round.roundStatus !== "in_progress" || isPairingsVisibleToPlayers(round))
+    return false;
+  if (!(await seatHeldRound(ctx, round))) return false;
+  await ctx.db.patch(round._id, {
+    pairingRevision: (round.pairingRevision ?? 0) + 1,
+  });
+  return true;
+}

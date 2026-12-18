@@ -1,3 +1,4 @@
+import { planTables } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { materializeAwardedByeMatch } from "./matchResults";
@@ -81,7 +82,7 @@ export function firstPhaseBracketSeedOrder(
 // the field (CONTEXT.md "Bracket"). A field that doesn't fill it exactly
 // leaves its lowest seats empty, and each empty seat's scheduled opponent —
 // by construction the highest seeds — takes a first-round bye. Keeping
-// matches in this table order makes later rounds a simple adjacent-winner
+// matches in this seat order makes later rounds a simple adjacent-winner
 // pairing without a reseed, preserving the halves of the bracket through the
 // final.
 export function buildSingleEliminationPairings(
@@ -146,7 +147,7 @@ export async function createSingleEliminationRoundWithPairings(
     updatedAt: now,
   });
 
-  let tableNumber = 1;
+  const tables = planTables(args.pairings);
   for (const [seatIndex, pairing] of args.pairings.entries()) {
     if (pairing.isBye || !pairing.playerTwo) {
       await materializeAwardedByeMatch(ctx, {
@@ -165,11 +166,10 @@ export async function createSingleEliminationRoundWithPairings(
       roundId,
       playerOne: pairing.playerOne,
       playerTwo: pairing.playerTwo,
-      tableNumber,
+      tableNumber: tables[seatIndex]!,
       bracketSeat: pairing.bracketSeat ?? seatIndex + 1,
       now,
     });
-    tableNumber += 1;
   }
   return roundId;
 }
@@ -265,8 +265,8 @@ export async function createRoundWithPairings(
     powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
   });
 
-  let tableNumber = 1;
-  for (const pairing of pairings) {
+  const tables = planTables(pairings);
+  for (const [seatIndex, pairing] of pairings.entries()) {
     if (pairing.isBye) {
       await materializeAwardedByeMatch(ctx, {
         tournament: args.tournament,
@@ -286,10 +286,9 @@ export async function createRoundWithPairings(
       roundId,
       playerOne: pairing.playerOne,
       playerTwo: pairing.playerTwo,
-      tableNumber,
+      tableNumber: tables[seatIndex]!,
       now,
     });
-    tableNumber += 1;
   }
 
   return roundId;

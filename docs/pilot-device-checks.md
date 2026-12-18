@@ -73,3 +73,29 @@ increase text size and use VoiceOver or TalkBack.
 - [ ] For 17 players, expect 17 names, eight tables, one bye and eight
       slips. Check the posted held Top 8 against what players see after
       publication. Mark superseded copies so they cannot be posted.
+
+## Fixed accessible tables
+
+In **Registrations**, open the confirmed player's **Manage** menu and
+choose **Set fixed table**. Confirm the actual table and route with the
+player privately. Enter a whole number from 1 to 9999. The number can
+exceed the remaining match count after a cut. Use **Edit fixed table**
+to change it or **Clear request** to stop reserving it. Clearing a request
+leaves a valid current assignment in place. Changes after release take
+effect on the next draw.
+
+- [ ] Use separate staff and player accounts. Give two players on different
+      held tables the same number. Check the refusal, find the players by
+      name or #tag in Registrations and choose distinct accessible tables.
+      For opponents needing different tables, agree on one suitable table
+      with both players and update their requests before retrying the draw
+      or edit. Review the requests again before the next round.
+- [ ] Print held and released lists in both orders and cut the slips. After
+      moving a held table, replace every superseded copy. Compare the new
+      assignment and opponent with the actual table sign, player web view,
+      iPhone and Android. Check the spoken announcements. No sheet, slip,
+      public page or player screen should label the accommodation.
+- [ ] Break and remake a Swiss pairing, rewind an untouched round and
+      progress through a cut. Verify the same number for each contested
+      match. A bye or walkover has no table or slip. Check that the
+      accessible route remains open as other tables are removed.
