@@ -2811,3 +2811,39 @@ The body-focus finding at `0b146fbf` predates the dialog fix. See the
 [combined verification record](design/web-accessibility.md#combined-browser-verification)
 for the exact inputs, browser coverage and manual checks still needed.
 This was an isolated run with synthetic data.
+
+## Native tournament Checkout with admission and charge reconciliation, 2026-12-18
+
+Local revision `521683b4234340d58b27c3800b94c822324606d8` on
+`feat/pilot-native-checkout-return` started from `2d2ac890`, including
+the payment outcome fixes. Fetched dev `67c47fb3` was already present.
+Merge `16cecb8e` included convention scheduling and its dependencies at
+`8d3293aeff55522570ffcb6080f5e9de9f00a126`. Merge `a8c67ba2` then
+included charge reconciliation at `18ff3c923b049c038a03df1e7ea53267fd390d1a`.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,601 tests plus dependency,
+format, type and lint checks.
+The focused runs used the same worker limit and passed 905 tests.
+
+- The 40 native and 419 core tests covered cold and warm returns, app
+  foreground verification, HTTP viewer checks, lost responses, offer
+  revisions, private answers, Claim, Back, retries, late links and listener
+  disposal. The native tests used DOM fixtures and mocked browser events.
+- The 269 backend tests used isolated Convex data and payment doubles.
+  They covered admission, approval, invitations, offer expiry, convention
+  conflicts, badge and tournament payments, refunds and payouts. Fee
+  observations left both products' checkout data and quoted amounts
+  unchanged. They created no refund or change to the native status read.
+  A subsequent cancellation still used the original processing estimate.
+- The 177 web tests covered the explicit app link, both products' return
+  states, registration and the organizer payment view.
+- Expo SDK 56 exported iOS and Android offline with two Metro workers,
+  first with the build switch unset and then with `sandbox`. SHA-256
+  prefixes for the iOS and Android Hermes bundles were `ed5771fdabd4`
+  and `23431779d2da` by default, `4180484cf701` and `67cdc1e677a0`
+  with the opt-in switch.
+
+Native checkout remains disabled by default. No deployment, external
+delivery, real provider, wallet or device was used. The
+[isolated sandbox and physical checks](pilot-device-checks.md#native-tournament-checkout)
+and release review remain open.
