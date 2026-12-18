@@ -160,8 +160,9 @@ an isolated home and no crons, service keys, payment setup or delivery
 routes. It verifies the instance name before installing the local copy,
 samples disposable disk usage once a second, stops above 1 GiB and removes
 its own instance and executor files on exit. Never point a load test at a
-shared backend. The changed match seats require a **database reset** before
-installing this schema on an existing pre-production deployment.
+shared backend. Existing pre-production deployments need a **database reset**
+before installation. Match seats now require a round ID and registrations
+with earlier [facts](outbox.md) lack the new version counter.
 
 - Each free public event starts empty. Distinct synthetic accounts register
   in waves of eight. Eight HTTP clients sharing one organizer enter separate
