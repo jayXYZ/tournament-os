@@ -4,6 +4,44 @@ Use the [roadmap](../TODO.md#next-priorities) to choose an exercise.
 Record each run in [delivery status](delivery-status.md#recording-the-next-verification).
 The [pilot checklist](pilot-device-checks.md) covers phones and physical printing.
 
+## Swiss pairing review
+
+Until verification on the pilot build, turn off **Publish pairings
+automatically** before starting play. This affects new rounds. Assign a
+scorekeeper to review each Swiss round while held, including the first
+round after a phase change and any replacement after rewind.
+
+1. Check that everyone eligible when the round was generated appears once.
+   Exclude late entrants from the draw and field count for each round
+   they missed. A replacement round after rewind includes them if active.
+   For an odd field, check the bye against every earlier Swiss bye.
+   Use the tournament's seeded tiebreak order in round one and the previous
+   standings thereafter. The lowest-ranked player without a bye gets it,
+   or the lowest-ranked player once everyone has received one.
+2. Compare unordered pairs with all prior Swiss rounds, including earlier
+   phases. Flag repeats and any uncertainty in the review record. A
+   wider score gap can be necessary to avoid a repeat. Manual pairing edits
+   override automatic matching, so repeat the review after edits.
+3. Keep the round held if the history, build or minimum is uncertain.
+   Resolve avoidable repeats with held pairing edits. If the current
+   automatic draw appears wrong, save the build and anonymized histories
+   for investigation. Do not infer that a repeat is forced from the absence
+   of a simple swap. Escalate unresolved cases to the head judge before
+   release. Completing a held round also publishes it.
+4. Record the event, round, build, reviewer, bye, repeated pairs, edits
+   and release decision in the rehearsal notes. Explain why the repeat
+   count is minimal. Other optimal draws may repeat different pairs.
+   Replace superseded printouts. Publish only the reviewed draw.
+
+The [automatic matcher](../packages/backend/convex/model/pairing.ts)
+fixes the bye, then finds a maximum matching of fresh opponents across
+all score groups. With `n` remaining players and a maximum of `m` fresh
+matches, at least `n/2 - m` tables must repeat. Pairing the unmatched
+players attains that bound. Proximity swaps preserve it. There is no
+search cutoff or partial result to flag. A failed generation rolls back
+the round and publication together. This guarantee applies to the
+generated draw with its original field and history. See the [local checks and limits](delivery-status.md#swiss-rematch-avoidance-2026-12-17).
+
 ## Milestone 2 rehearsal
 
 Use one merged build, a free best-of-three Swiss event with a cut, Owner,
@@ -39,6 +77,12 @@ Hold, release, retry and rewind a round. Check who sees each assignment
 and when. Compare server responses, screens and provider receipts to catch
 early or duplicate delivery. See [outbox capture](outbox.md#rehearse-without-sending)
 and [invitation email](invitation-email.md#rehearsal) for setup.
+
+Run the [backend scenario](../packages/backend/convex/deliveryRehearsal.convex.spec.ts)
+with `pnpm --filter @paper-pairings/backend test deliveryRehearsal`.
+It uses synthetic accounts, an offline catalog and a fake clock. It
+steps through the outbox by hand. Check screens, actual scheduler
+timing and provider delivery separately.
 
 ### Set up one identified build
 

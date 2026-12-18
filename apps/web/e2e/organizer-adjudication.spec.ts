@@ -91,6 +91,18 @@ test('adjudication: a forfeit and a no-show award their matches without play', a
   await expect(
     page.getByText(`${tableTwo.second} wins 2–1`, { exact: true }),
   ).toBeVisible()
+  await page.goto(`${managerUrl}/log`)
+  await expect(
+    page.getByText(
+      `Recorded ${tableTwo.first} 1–2 ${tableTwo.second} (round 1, table 2)`,
+    ),
+  ).toBeVisible()
+  await expect(
+    page.getByText(`Previous result: ${tableTwo.first} 2–0 ${tableTwo.second}`),
+  ).toBeVisible()
+  await page.goto(`${managerUrl}/registrations`)
+  await expectStatus(page, tableTwo.second, 'dropped')
+  await expectStatus(page, tableOne.first, 'active')
   await advanceStep(page, 'Hold to complete round and post standings')
   await advanceStep(page, 'Hold to complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
@@ -99,6 +111,13 @@ test('adjudication: a forfeit and a no-show award their matches without play', a
   await page.goto(`${managerUrl}/standings`)
   await expect(page.locator('tbody tr')).toHaveCount(PLAYER_COUNT)
   await expect(page.getByText('Dropped', { exact: true })).toHaveCount(1)
+  await expectPlacement(page, tableOne.second, 1, true)
+  await expectPlacement(page, tableTwo.second, 2, true)
+  await expectPlacement(page, tableTwo.first, 3, false)
+  await expectPlacement(page, tableOne.first, 4, false)
+  await expect(
+    page.getByRole('row').filter({ hasText: tableTwo.second }),
+  ).toContainText('Dropped')
 })
 
 test('disqualification: the player loses their open match and leaves the standings', async ({
@@ -119,11 +138,15 @@ test('disqualification: the player loses their open match and leaves the standin
   await page.goto(`${managerUrl}/pairings`)
   await expect(page.getByLabel('Unreported')).toHaveCount(2)
   const tableOne = await tablePlayers(page, 1)
+  const tableTwo = await tablePlayers(page, 2)
 
   // -- Disqualify the first player at table 1 while their match is open -----
   await page.goto(`${managerUrl}/registrations`)
   await page.getByRole('button', { name: `Manage ${tableOne.first}` }).click()
-  await clickMenuItem(page, 'Disqualify player')
+  // The TanStack Router devtools can cover the last menu item on short screens.
+  const disqualify = page.getByRole('menuitem', { name: 'Disqualify player' })
+  await expect(disqualify).toBeEnabled()
+  await disqualify.press('Enter')
   const dialog = page.getByRole('dialog', {
     name: 'Disqualify player',
   })
@@ -145,6 +168,9 @@ test('disqualification: the player loses their open match and leaves the standin
   await expect(
     page.getByText(`${tableOne.first} has been disqualified.`),
   ).toBeVisible()
+
+  await expectStatus(page, tableOne.first, 'disqualified')
+  await expectStatus(page, tableOne.second, 'active')
 
   // -- Their open match went to the opponent --------------------------------
   await page.goto(`${managerUrl}/pairings`)
@@ -174,7 +200,30 @@ test('disqualification: the player loses their open match and leaves the standin
   await page.goto(`${managerUrl}/standings`)
   await expect(page.locator('tbody tr')).toHaveCount(PLAYER_COUNT - 1)
   await expect(page.getByText(tableOne.first)).toHaveCount(0)
+  await expectPlacement(page, tableOne.second, 1, true)
+  await expectPlacement(page, tableTwo.first, 2, true)
+  await expectPlacement(page, tableTwo.second, 3, false)
 })
+
+async function expectStatus(page: Page, name: string, status: string) {
+  const row = page.getByRole('row').filter({ hasText: name })
+  await expect(row.getByText(status, { exact: true })).toBeVisible()
+}
+
+// All winners have 33% OMW, and all losers have 100% OMW. The 2–0
+// winner outranks the 2–1 winner on GWP, and 1–2 outranks 0–2.
+async function expectPlacement(
+  page: Page,
+  name: string,
+  rank: number,
+  won: boolean,
+) {
+  const row = page.locator('tbody tr').nth(rank - 1)
+  await expect(row).toContainText(name)
+  await expect(row.getByRole('cell').first()).toHaveText(String(rank))
+  await expect(row.getByRole('cell').nth(2)).toHaveText(won ? '3' : '0')
+  await expect(row).toContainText(won ? '1–0–0' : '0–1–0')
+}
 
 // The two names on a table's score slip, in the order the slip lists them.
 async function tablePlayers(page: Page, tableNumber: number) {

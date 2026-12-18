@@ -101,7 +101,9 @@ available for inspection.
   an organizer drop that produces a bye round and a "Dropped" standings row.
 - `organizer-adjudication.spec.ts` — award a forfeit and a no-show, correct
   the result without reinstating the absent player, and disqualify a player
-  with an open match. Check the staff journal and final placements.
+  with an open match. Check the original and corrected journal entries,
+  named roster statuses and each final placement. Run both cases with
+  `pnpm test:e2e organizer-adjudication --trace off`.
 - `organizer-mid-round-drop.spec.ts` — a drop during an unreported match
   concedes it to the opponent immediately (required-wins–0, typed
   `match_conceded` audit event) and the round completes off the concession.

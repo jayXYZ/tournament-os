@@ -19,6 +19,120 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Organizer adjudication and Standard rehearsal, 2026-12-17
+
+**Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
+used the merged web app at `c380ff41`, Playwright 1.62.1 and headless
+Chromium 151.0.7922.34 on macOS 27.2.1. Temporary local overrides ran
+Vite on localhost port 3184 for adjudication and 3185 for the rehearsal
+to avoid reusing another checkout's server on port 3000.
+Separate Clerk development sessions connected over the Internet
+to Convex `dev:perceptive-guanaco-394`. The deployed backend SHA is unknown.
+All events were free synthetic test events. Tracing was off. No deployment,
+catalog refresh, real payment or external invitation was made.
+
+### Authenticated adjudication
+
+The first run passed the forfeit and no-show case. The TanStack Router
+development button intercepted a click on Disqualify player. We finished
+the interrupted fixture separately and switched that menu action to Enter.
+The [updated spec](../apps/web/e2e/organizer-adjudication.spec.ts) at
+`98fcd06d` passed setup and both cases in 54.7 seconds with an isolated
+Vite port. Run `pnpm test:e2e organizer-adjudication --trace off` with the
+[development setup](../apps/web/e2e/README.md) to repeat on port 3000.
+
+- **`M3Y52A`**. The journal identified the forfeit and no-show and kept
+  the original 2–0 under the corrected 1–2. The roster kept the forfeiting
+  player active and the absent player dropped. The four final places were
+  the 2–0 winner, dropped 2–1 winner, 1–2 loser and 0–2 loser.
+- **`ETK2SZ`**. Cancelling and reopening confirmation preceded the DQ.
+  The roster showed the DQ and active opponent. The journal kept the reason
+  and automatic 0–2 loss. The opponent ranked first, followed by the other
+  table's winner and loser. The DQ had no place.
+
+### Five Swiss rounds and Top 8
+
+Event `34M3S9` used Standard, best of three, capacity 20, an Owner, an
+Admin, two Staff, two signed-in players, 14 generated guests, a late guest
+and a signed-out spectator. A one-off Playwright exercise used the web UI
+for printing, time extension, warning, history, empty table and live views.
+Authenticated app calls handled setup, attendance, decks, admission, scores,
+pairings, rewind and completion. Read-only fixture queries supplied fixed
+tiebreak values. The browser printed to PDF after the app's round check.
+
+- **Admission and decks.** All four organizers recorded attendance. Start
+  failed with 15 of 16 checked in. Admin included the last guest by override.
+  The size check rejected a 59-card deck. Both 60-card decks and a correction
+  by Staff adding one sideboard card were **unverified** with enforcement on.
+  Player View showed the correction. The deck check reported `unavailable`
+  and `cardCatalog:latest` returned null during this run, despite the earlier
+  [scheduled refresh](#scheduled-scryfall-refresh-2026-12-17). The reason
+  the catalog was missing is unknown. Automatic Standard card legality
+  remains untested in this run. The other entries had 14 guest exceptions
+  and one paper exception.
+- **Hold and release.** The first round's eight table assignments matched
+  in PDFs before and after admission. Player View returned pending. The
+  late guest took a 0–2 missed round with no table. After publication Staff
+  added five minutes to table 8 in Pairings. Overview showed 11:55 PM EST
+  against an 11:50 PM base deadline. Player View counted down to the
+  extended deadline and showed +5. All eight results were still outstanding.
+  Staff issued a warning there and the second Staff account read it in
+  Registrations. The warning left the match open and was the only formal
+  conduct entry in the completed event.
+- **Recovery.** Admin flagged table 1 empty. Completion failed with that
+  score missing, then succeeded after recovery. Correcting the table 2
+  no-show from 2–0 to 1–2 left the absent player dropped, so 16 of 17
+  entrants remained active. Table 3 drew 0–0–3. With round 2
+  paired, editing round 1 failed. Flagging an empty table in published,
+  unscored round 2 still allowed rewind. The reopened table 1 changed
+  from 2–0 to 0–2. The journal retained both edits and both empty flags.
+  A guest withdrawal left 15 active. Replacement matches had new IDs and
+  no empty flag. The offline spectator caught up to the late guest's bye
+  on reconnect. A second rewind and reinstatement restored the field to 16.
+  The late entrant played at table 8. After the first played result, both
+  rewind and editing round 1 failed. Table 2 received a double loss. The
+  reinstated guest withdrew after round 2. Each of rounds 3–5 paired
+  15 active players at seven tables plus one bye.
+  The five retained Swiss rounds had no repeated opponent or second bye.
+- **Cut and finish.** The spectator stayed on round 5 and a qualifier saw
+  pending pairings. Owner, Admin and Staff generated held table order,
+  name order and slips. All four quarterfinals matched the published
+  pairings. The journal showed a quarterfinal DQ and automatic loss.
+  The opponent advanced. Completion blocked both rewind and editing
+  the final.
+
+A separate Python calculation used exact fractions, game scores, the
+missed loss, double loss, bye and missed-round exclusions for opponents,
+fixed random tiebreaks, bracket advancement and frozen Swiss order below
+the cut. It checked the eight seeds and advancing seats. All **128 displayed
+rows** (16 per round after DQ exclusion) matched on rank, record, points
+and three percentages. The champion finished 5–2–1 with 16 points. The
+public page and Letter and A4 final PDFs matched all 16 final ranks,
+records and points. Each PDF also matched all 48 displayed percentages.
+The one-off browser commands, Python calculation, saved round data and
+PDFs were local verification aids and are outside the repository.
+
+### Isolated access checks and remaining work
+
+At `805a3c3f` the conduct suites passed 21 in-memory backend tests and
+10 web component tests. Removing the event membership in a fixture denied
+direct manager lookup, conduct session, reads and writes even with active
+Staff access elsewhere. The player's match remained unchanged. Stale DQ
+submission failed. Simulated subscription loss cleared open private history
+and a pending penalty review. No hosted membership was revoked.
+
+The [pilot](../TODO.md#before-the-pilot) and
+[Milestone 2](../TODO.md#milestone-2--competitive-operations) checks
+remain open. Repeat on the release candidate with identified backend and
+mobile builds, a current card catalog and live access loss in isolation.
+Verify the
+[device checklist](pilot-device-checks.md), including iOS and Android
+adjudication, venue network, accessibility and physical printing. Assign
+someone to replace stale sheets. This run did not exercise a human rules
+call, provider delivery or restore. Continue manual Swiss pairing review
+until the separate rematch gate passes. Keep conduct data synthetic pending
+the access and retention decision.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
@@ -79,6 +193,136 @@ pnpm --filter @paper-pairings/backend test tournaments.convex.spec.ts manualPair
 `pnpm check` passed with 2,109 tests. Repeat on the pilot build and check
 physical voice control and screen reader activation before sign-off.
 
+## Milestone 3 capture and A5 rerun, 2026-12-17
+
+### Publication and delivery logic
+
+The [two-round rehearsal](rehearsals.md#milestone-3-rehearsal) passed in
+`convex-test` at `ad8ec53b` on `test/pilot-delivery-capture`. The
+[spec](../packages/backend/convex/deliveryRehearsal.convex.spec.ts) used
+synthetic identities, capture mail, token-free push handoffs and a blocked
+network. The clock started at 15:00 UTC on 17 December. The test stepped
+through due pages and leases manually to control failures and replay.
+These times describe the scenario, not throughput.
+
+- Staff sent one personal invitation. E could neither open D's grant nor
+  register with it. D could open it without taking a seat. A–D registered
+  and only D had mail (one handoff, one captured acceptance).
+- Staff could read the held print data. Admin saw the same two tables.
+  A–D saw pending assignments and no matches through a direct round read.
+  A's history was empty. Only A's preferred phone and B got generic
+  start notices, with no table and a tournament destination without a match ID.
+- Staff published twice. A got one assignment. B's first handoff failed
+  before acceptance, with no retry at 9.999 seconds and one successful
+  retry at 10 seconds. A's fresh query returned the same assignment.
+  The signed-out spectator and E could not read pairings.
+- The one-minute clock started at 15:05. Staff extended A and B's table
+  five minutes and scored C and D's slip. No reminder at 15:08 or one
+  millisecond before 15:13. At 15:13 only A and B received a reminder
+  each. A's report cleared both actions. Replaying the check sent nothing.
+- Holding round two preserved round-one standings and history. After
+  release A's link opened the right match for A only. B's refusal was
+  retryable. Staff started the clock, marked an unresolved table empty
+  and rewound. B's second lease was suppressed for `assignment` before
+  handoff. Replaying fan-out and the old deadlines sent nothing. A's link
+  returned null and the old score submission failed. Round one reopened
+  with no completed standings.
+- Correcting the slip changed public and entrant standings during the
+  replacement hold. Both matches had new IDs and no empty flags. A and B
+  each got one fresh assignment after release. The old link stayed dead.
+  Across the event there were 11 push handoffs, two temporary refusals
+  and nine acceptances. No delivery had two acceptances.
+- A replaced a list before play and could no longer edit during the hold.
+  Staff corrected that replacement. The directory and a known list code
+  stayed private through round completion. Finishing the tournament
+  exposed the three eligible lists including the correction, excluding
+  D's paper exception. Public ranks matched Staff, participant history
+  had two rounds and spectator pairings stayed closed.
+- In a separate held start, B's uncertain handoff parked. Applying the
+  same simulated confirmation twice left one handoff and a confirmed
+  delivery. A's permanent invalid-token response retired only the selected
+  phone. Cancellation suppressed the queued operator retry for `access`.
+  The page showed cancellation without releasing matches or lists.
+  D's invitation was again the only mail.
+
+The focused backend run passed 117 tests. Quiet hours were off during
+the rehearsal. Separate push tests checked quiet hours with simulated
+time. The 15 web and 36 native tests used mocks for announcements,
+toast dismissal, replay on reconnect, device handling and result-slip
+printing. No live browser, physical printer, native build, OS notification
+or multi-client subscription was exercised. The focused commands were
+
+```sh
+pnpm --filter @paper-pairings/backend test deliveryRehearsal.convex.spec.ts outbox.convex.spec.ts push.convex.spec.ts publication.convex.spec.ts publicDecklists.convex.spec.ts invitations.convex.spec.ts
+pnpm --filter @paper-pairings/web test player-controller.test.tsx round-print-dialog.test.tsx
+pnpm --filter @paper-pairings/native test tests/player.test.tsx tests/notification-device.test.tsx
+```
+
+### Timed outbox capture
+
+The backend at `243d0f72987b6785f50fcc885d6022fe88329213` (also the
+runtime code at `ad8ec53b`) ran in a disposable copy on macOS arm64,
+Convex `precompiled-2026-12-17-eff3605`, SQLite,
+`http://127.0.0.1:48370` with site port 48371. This repeats the
+[earlier A5 run](#local-pairing-alert-rehearsal-on-2026-12-17) after
+retry isolation and queue wakeup changes. Each row was run once on
+17 December, 23:02–23:06 Eastern, using the server wall clock.
+
+Each field had one synthetic capture route per confirmed account.
+Fixture creation was outside the measurement. A temporary internal
+mutation called the normal tournament start with automatic publication,
+twice in the same transaction for concurrent fields. Each run started
+with four staff invitations already sending and one queued. Temporary
+capture adapters waited ten seconds per invitation before returning
+uncertain and 250 ms per push batch before acceptance. The ordinary
+scheduler, sweep, fan-out, leases and handoff checks ran locally.
+The temporary `outbox.ts` (SHA-256
+`9e3adce986dab61c2fbfe382c0426f532e7e50ad326b0fa8cb652ba9394ba901`)
+rejected non-capture mail, nonempty push payloads and batches larger
+than 16. The timing changes were confined to this disposable copy.
+
+Times in seconds run from the publication fact's `occurredAt` to the
+first and last recipient's `deliveryAttempts.handoffAt`, grouped by
+`eventId`. Paired values follow event creation order. Overlap counts
+push handoffs during four simultaneous mail handoffs in progress.
+
+| Players per event | First handoff | Last handoff    | Overlap | Peak push leases |
+| ----------------- | ------------- | --------------- | ------- | ---------------- |
+| 17                | 0.056         | 0.056           | 17      | 17               |
+| 17 × 2            | 0.084 / 0.084 | 0.085 / 0.085   | 34      | 34               |
+| 128               | 0.075         | 0.690           | 128     | 64               |
+| 128 × 2           | 0.238 / 0.279 | 3.041 / 2.542   | 256     | 64               |
+| 512               | 0.120         | 3.336           | 512     | 64               |
+| 512 × 2           | 0.243 / 0.227 | 7.520 / 7.683   | 1,024   | 64               |
+| 2,048             | 0.295         | 21.292          | 816     | 64               |
+| 2,048 × 2         | 3.640 / 1.546 | 48.776 / 46.586 | 704     | 64               |
+
+All 8,115 unique event registrations had one attempt, handoff and
+simulated acceptance. Zero missing, duplicate or expired alerts.
+All 40 mail timeouts parked. No provider receipts were requested or
+received.
+
+Separate post-run queries supplied the last two columns and batch sizes.
+For each run, combine the fields' push attempts and count the maximum
+simultaneous leases from `startedAt` inclusive to `finishedAt` exclusive.
+Count a push in the overlap column if its `handoffAt` falls within four
+mail intervals from mail `handoffAt` inclusive to `finishedAt` exclusive.
+Of 1,662 scheduled jobs, 509 were `dispatchPush`. Counting leases in their
+arguments gave 507 batches of 16, one of two and one of one.
+
+The slowest handoff left **11.224 seconds** of the one-minute lifetime.
+At full capacity the single and paired runs both took longer than the
+earlier local measurements (18.904 and 45.106 seconds respectively)
+and the [virtual model](outbox.md#receipts-and-operations) (8 and 16
+seconds). One sample on each backend version cannot establish a trend.
+
+These samples omit live installation selection, provider throttling
+and device delivery. Keep posted pairings authoritative. Repeat A5 on
+the release deployment before relying on the one-minute window. Both
+Clerk token paths, controlled inboxes, signed receipts, bounce handling
+and physical iOS and Android checks remain open. No external delivery
+was enabled.
+
 ## Local pairing alert rehearsal on 2026-12-17
 
 The A5 changes were uncommitted on `12f46c54` and match the delivery
@@ -88,7 +332,7 @@ concatenated files `outbox.ts`, `model/delivery.ts`, `model/pushProvider.ts`,
 was `88a9b57a691d4299fbf885f856c0780b1c11318019ce82b4640525e20795650c`
 before adding the temporary instrumentation. The later changes to isolate
 retries and combine queue wakeups were tested separately with regression
-tests. The load rehearsal has not been repeated since those changes.
+tests. The [subsequent rerun](#timed-outbox-capture) covers those changes.
 
 An isolated local Convex backend (`precompiled-2026-11-20-3d58575`) ran
 automatic first-round publication, recipient selection, scheduling and
@@ -903,6 +1147,99 @@ available after relaunch. The runner confirmed two legal Standard
 revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
+
+## Swiss rematch avoidance, 2026-12-17
+
+Local A2 verification on `test/pilot-swiss-verification` used the pairing
+and progression code at `c380ff41` (including #89), with tests and benchmark
+in `f827851a`. No shared deployment or pilot build was tested. The host was
+an Apple M4 Pro running macOS 27.2.1, Node 26.13.1, pnpm 11.9.0 and Vitest
+4.1.8.
+
+### Regression and minimum repeats
+
+From the repository root, the focused command passed 123 tests across six
+suites. Run the benchmark separately on an idle host.
+
+```sh
+pnpm --filter @paper-pairings/backend test convex/pairing.convex.spec.ts swissRematches swiss.convex.spec.ts generative.convex.spec.ts manualPairing.convex.spec.ts tournaments.convex.spec.ts
+pnpm --filter @paper-pairings/backend exec vitest bench --run convex/pairing.bench.ts
+```
+
+- The [independent oracle](../packages/backend/convex/pairing.convex.spec.ts)
+  tries every partner recursively until it proves a minimum. Of all 32,768
+  six-player histories, 24,823 admitted zero repeats, 7,753 required one,
+  191 required two and one required three. The matcher agreed on every graph.
+  For 1,000 seeded histories of 8–11 players, the oracle removed the
+  prescribed bye first. Both shuffled and power pairings attained the
+  minimum (zero through five), covered the field exactly once and gave
+  identical ordered tables on reversed input.
+- The [mutation tests](../packages/backend/convex/swissRematches.convex.spec.ts)
+  used transaction limits in `convex-test`. In phase one, held edits arranged
+  seven or nine rounds of wins against future drops and round-robin draws
+  among the trailing players. After the drops, the reviewed board command
+  generated round 8 for 16 players and round 10 for 20. Every table crossed
+  groups. Both rounds stayed held until explicit publication. With
+  three and seven players, rewinding across the phase boundary and
+  regenerating round three preserved the bye, seats and table numbers.
+  Three players exhausted all byes and opponent pairs before the forced
+  repeat in round four.
+- As a negative control, in a disposable copy replace only
+  `packages/backend/convex/model/pairing.ts` with its version at `80f162cb`
+  and run the focused command with `-t 'floats the entire|phase two opens'`.
+  All four tests failed with that matcher. The pure fixtures reproduced
+  one and three unnecessary repeats respectively.
+
+### Local timing and limits
+
+The [benchmark](../packages/backend/convex/pairing.bench.ts) checks the
+partition and expected repeat count before timing `buildSwissPairings`,
+including ordering and repairs. These are synthetic round-128 inputs.
+They exclude history reads, fixture construction and persistence.
+
+| Players and history                                | Minimum repeats | Samples | Mean (ms) | p99 (ms) |
+| -------------------------------------------------- | --------------: | ------: | --------: | -------: |
+| 2,048 with the last 128 already mutually paired    |               0 |   1,764 |     0.283 |    0.353 |
+| 254 with fresh edges only within two groups of 127 |               1 |   1,037 |     0.482 |    0.599 |
+| 128 with all opponents exhausted                   |              64 |     139 |     3.617 |    3.886 |
+
+A separate run used a disposable loopback Convex backend
+`precompiled-2026-12-17-eff3605` with SQLite and a synthetic organizer.
+The times below are single client wall-clock measurements in milliseconds
+for `tournaments/rounds:advance`, including local HTTP, database work and
+any retries. They do not measure server CPU or establish a deployment limit.
+
+| Players | Generate round 2 | Generate round 3 | Unique pairs through round 3 | Distinct byes |
+| ------: | ---------------: | ---------------: | ---------------------------: | ------------: |
+|      17 |             11.0 |             10.3 |                           24 |             3 |
+|     128 |             25.8 |             25.5 |                          192 |             0 |
+|     512 |            299.5 |            421.3 |                          768 |             0 |
+|   2,048 |            281.2 |            304.2 |                        3,072 |             0 |
+
+To repeat on an isolated local backend with delivery disabled, use
+`organizations:createOrganizerOrganization`, then
+`tournaments/testing:createTestTournament` with that organization,
+`dummyPlayerCount` as above, `autoStart: true`, `roundsToGenerate: 3`
+and `seed: 99`. For rounds one and two, generate test results, call
+`rounds.completeRound`, read `rounds.getPairingsBoard` and pass its
+`advanceTarget` as `expectedTarget` to `rounds.advance`. For all three
+rounds, check `rounds.listRoundPairings` for complete player coverage,
+duplicate unordered registration pairs and repeated byes. Round three
+was generated only.
+
+At 2,048, `testing.generateTestRoundResults` hit the 4,096-read limit before
+pairing. An immediate scoring attempt on a fresh event also hit the local
+4 MiB/s write limit. The successful run used individual
+`rounds.recordMatchResult` calls (first listed player wins 2–0), waiting
+3.5 s after generation before scoring and 2 s after completion before
+reading the board. The bulk simulator remains limited at that size.
+The 512-player run logged write retries. These runs do not certify
+throughput under load or the full 128-round lifecycle.
+
+**Pilot follow-up.** Repeat the [held Swiss review](rehearsals.md#swiss-pairing-review)
+on the identified release candidate. Record the scorekeeper's checks and
+publication outcomes for the 17-player rehearsal, including changed or
+regenerated tables. Local verification alone cannot retire that review.
 
 ## F8 local verification, 2026-12-13
 
