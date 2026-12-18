@@ -261,6 +261,10 @@ export async function recovery({
     );
     for (const [i, row] of staff.entries()) {
       const status = dropped.has(row.standing.playerId) ? "dropped" : "active";
+      assert.equal(
+        status,
+        i < field.length - dropped.size ? "active" : "dropped",
+      );
       assert.equal(row.registrationStatus, status);
       assert.equal(visible.rows[i].registrationStatus, status);
       assert.equal(visible.rows[i].name, row.playerName);
@@ -359,15 +363,29 @@ export async function recovery({
             /Standings changed/,
           );
         }
-        await verify(2, true);
+        const survivors = (await verify(2, true)).filter(
+          (r) => !dropped.has(r.id),
+        );
         const fresh = await advance("regenerate bracket");
         assert.notEqual(fresh, roundIds[2]);
         const replacement = await seats(fresh);
         checkSeats(
           replacement,
-          ids.filter((id) => !dropped.has(id)),
+          survivors.map((r) => r.id),
           ids[0],
         );
+        // One winner per original bracket match leaves a power of two.
+        // Every high seed must face its complementary low seed.
+        const seeds = new Map(survivors.map((r, i) => [r.id, i + 1]));
+        for (const {
+          players: [a, b],
+        } of replacement) {
+          assert(b);
+          assert.equal(
+            seeds.get(a.playerId) + seeds.get(b.playerId),
+            survivors.length + 1,
+          );
+        }
         assert.equal(
           replacement
             .flatMap((r) => r.players)

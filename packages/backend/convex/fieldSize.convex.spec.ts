@@ -724,7 +724,7 @@ test.each([false, true])(
       t,
       {
         name: "Manual byes",
-        playerCount: 1025,
+        playerCount: 1027,
         autoPublishPairings: false,
         phases: [
           { phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 4 },
@@ -734,7 +734,7 @@ test.each([false, true])(
     const event = { tournamentId };
     await owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
       ...event,
-      playerCapacity: 1026,
+      playerCapacity: 1028,
       reviewStandings,
     });
     const first = await owner.mutation(rounds.startTournament, event);
@@ -753,8 +753,11 @@ test.each([false, true])(
     await playOutCurrentRound(t, tournamentId);
     const roundId = await owner.mutation(rounds.generateNextRound, event);
     const draw = await owner.query(rounds.listRoundPairings, { roundId });
+    // Keep one contested table among the 1,025 byes. Rewind must
+    // delete that match immediately even as the byes await cleanup.
+    const contested = draw.find((r) => r.players.length === 2)!.match;
     for (const { match, players } of draw) {
-      if (players.length === 1) continue;
+      if (players.length === 1 || match._id === contested._id) continue;
       await owner.mutation(rounds.breakPairing, { matchId: match._id });
       for (const seat of players)
         await owner.mutation(rounds.assignBye, {
@@ -771,7 +774,8 @@ test.each([false, true])(
     });
     if (admitted.kind !== "admitted")
       throw new Error("Expected late admission");
-    const byes = await owner.query(rounds.listRoundPairings, { roundId });
+    const edited = await owner.query(rounds.listRoundPairings, { roundId });
+    const byes = edited.filter((r) => r.match.currentResultKind === "bye");
     expect(byes).toHaveLength(1025);
     const {
       match,
@@ -791,6 +795,7 @@ test.each([false, true])(
       expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(
         second,
       );
+      expect(await t.run((ctx) => ctx.db.get(contested._id))).toBeNull();
       expect(await t.run((ctx) => ctx.db.get(match._id))).not.toBeNull();
       await expect(
         owner.mutation(rounds.breakPairing, { matchId: match._id }),
@@ -810,7 +815,7 @@ test.each([false, true])(
       const promoted = await owner.query(rounds.listRoundStandings, {
         roundId: first,
       });
-      expect(promoted).toHaveLength(1026);
+      expect(promoted).toHaveLength(1028);
       const published = await entrant.query(player.getLatestStandings, event);
       expect(published?.roundNumber).toBe(1);
       if (approval)
@@ -837,7 +842,7 @@ test.each([false, true])(
       if (reviewStandings) expect(latest).toEqual(published);
       else {
         expect(latest?.roundNumber).toBe(2);
-        expect(latest?.rows).toHaveLength(1026);
+        expect(latest?.rows).toHaveLength(1028);
       }
       await t.finishAllScheduledFunctions(vi.runAllTimers);
       expect(await entrant.query(player.getLatestStandings, event)).toEqual(
