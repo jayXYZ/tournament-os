@@ -289,6 +289,21 @@ test("a released round with no ranked players is distinct from a hold", async ()
   expect(document.body.textContent).toContain("After round 2");
   expect(document.body.textContent).toContain("No players hold a placement.");
   expect(document.body.textContent).not.toContain("No standings yet");
+  disconnect();
+  expect(document.body.textContent).toContain("Offline");
+  expect(document.body.textContent).not.toMatch(
+    /After round 2|No players hold a placement|No standings yet/,
+  );
+  mocks.standings.mockReturnValue(undefined);
+  reconnect();
+  expect(document.body.textContent).toContain("Loading standings");
+  expect(document.body.textContent).not.toMatch(
+    /After round 2|No players hold a placement|No standings yet/,
+  );
+  mocks.standings.mockReturnValue(null);
+  render();
+  expect(document.body.textContent).toContain("No standings yet");
+  expect(document.body.textContent).not.toContain("After round 2");
 });
 
 test("all player panels share the registered tournament with native tabs", async () => {
