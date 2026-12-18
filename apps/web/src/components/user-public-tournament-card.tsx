@@ -64,7 +64,7 @@ export function UserPublicTournamentCard({
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
-            {result.registrationStatus === null && result.standingsPending && (
+            {'standingsPending' in result && result.standingsPending && (
               <span className="text-sm text-muted-foreground">
                 No standings released for this player yet.
               </span>
