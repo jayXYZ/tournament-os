@@ -86,6 +86,7 @@ export function EntrantImportDialog({
   const preview = review?.preview
   const ready = preview?.rows.filter((r) => r.status === 'ready').length ?? 0
   const errors = preview?.rows.filter((r) => r.status === 'error').length ?? 0
+  const duplicates = (preview?.rows.length ?? 0) - ready - errors
   const late = preview?.late
   const blocked = !!busy || !ready || !!errors || (!!late && !reason.trim())
   async function importReady() {
@@ -174,12 +175,14 @@ export function EntrantImportDialog({
           <>
             <div aria-live="polite">
               <p className="font-medium tabular-nums">
-                {ready} ready · {preview.rows.length - ready - errors}{' '}
-                duplicates · {errors} errors
+                {ready} ready · {duplicates}{' '}
+                {duplicates === 1 ? 'duplicate' : 'duplicates'} · {errors}{' '}
+                {errors === 1 ? 'error' : 'errors'}
               </p>
               <p>
-                {preview.seatsRemaining} seats available. Duplicates will be
-                skipped.
+                {preview.seatsRemaining}{' '}
+                {preview.seatsRemaining === 1 ? 'seat' : 'seats'} available.
+                Duplicates will be skipped.
               </p>
               {errors > 0 && (
                 <p className="text-destructive">

@@ -101,6 +101,7 @@ test('correct a file, review skipped duplicates, re-preview a stale result and c
     .mockResolvedValue(review)
   await choose(invalid)
   await click('Preview CSV')
+  expect(document.body.textContent).toContain('1 ready · 1 duplicate · 1 error')
   expect(document.body.textContent).toContain('Line 4')
   expect(document.body.textContent).toContain('Enter a name or email.')
   expect(button('Confirm import (1)').disabled).toBe(true)
