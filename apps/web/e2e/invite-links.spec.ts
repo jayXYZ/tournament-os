@@ -72,12 +72,15 @@ test('a player joins a private event through its invite link', async ({
 
   // -- Signed out: the link is the only way in -----------------------------
   const anonPage = await signedOutPage(browser)
+  const appLink = anonPage.getByRole('link', { name: 'Open in the app' })
 
+  await anonPage.setViewportSize({ width: 390, height: 844 })
   await anonPage.goto(eventPath)
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
 
   await anonPage.goto('/join/0000000000')
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
+  await expect(appLink).toHaveCount(0)
 
   await anonPage.goto(joinPath)
   await expect(anonPage).toHaveURL(new RegExp(`${eventPath}\\?invite=`))
@@ -85,6 +88,21 @@ test('a player joins a private event through its invite link', async ({
   await expect(
     anonPage.getByRole('button', { name: 'Sign in to register' }),
   ).toBeVisible()
+
+  await expect(appLink).toHaveAttribute(
+    'href',
+    `paperpairings://join/${inviteCode}`,
+  )
+
+  // Copying the exact destination gives web access without a join handoff.
+  const direct = await anonPage.context().newPage()
+  await direct.setViewportSize({ width: 390, height: 844 })
+  await direct.goto(anonPage.url())
+  await expect(direct.getByText('E2E Invite Links')).toBeVisible()
+  await expect(
+    direct.getByRole('link', { name: 'Open in the app' }),
+  ).toHaveCount(0)
+  await direct.close()
 
   // -- Signed in: the invited player registers through the link ------------
   const inviteePage = await signedOutPage(browser)
@@ -152,6 +170,7 @@ test('a player joins a private event through its invite link', async ({
 
   await anonPage.goto(rotatedPath)
   await expect(anonPage.getByText('Sign in to view this event')).toBeVisible()
+  await expect(appLink).toHaveCount(0)
   await anonPage.context().close()
 })
 
@@ -194,9 +213,17 @@ test('a public event shares its join link and QR code until it goes private', as
   await closeDialog(page, qr)
 
   const anonPage = await signedOutPage(browser)
+  const appLink = anonPage.getByRole('link', { name: 'Open in the app' })
   await anonPage.goto(`/join/${publicCode}`)
   await expect(anonPage).toHaveURL(new RegExp(`/tournaments/${publicCode}$`))
   await expect(anonPage.getByText(name)).toBeVisible()
+
+  await expect(appLink).toHaveCount(0)
+  await anonPage.setViewportSize({ width: 390, height: 844 })
+  await expect(appLink).toHaveAttribute(
+    'href',
+    `paperpairings://join/${publicCode}`,
+  )
 
   // -- Private: the same link now admits nobody ----------------------------
   await page.getByLabel('Tournament visibility').click()
