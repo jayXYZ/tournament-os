@@ -1167,6 +1167,49 @@ All runs used `VITEST_MAX_WORKERS=2`.
 These checks used isolated fixtures. They did not include the pending
 event-scale branch, shared deployments, external delivery or device runs.
 
+## F26 with the frozen field-size candidate, 2026-12-18
+
+On `feat/pilot-standings-review`, `54e0a4fa` merged scale candidate
+`89137283` after pilot `143c4409`. The checks below used
+`VITEST_MAX_WORKERS=2`.
+
+- At `bf235d8d`, 425 targeted tests and all 2,331 workspace tests passed.
+  The suites covered a held table move, published tables staying locked
+  through review and rewind, visiting staff permissions, private deck checks,
+  copying policy without approvals, reinstated placement and retained rows.
+- After pilot `67c47fb3` (#116), 79 targeted backend tests and all 2,347
+  tests in `pnpm check` passed at `5108e3b1`. A batch of late entrants stayed
+  out of the approved standings until staff released the revised field.
+
+The [field-size runner](rehearsals.md#milestone-4-local-field-sizes) used
+SQLite Convex `precompiled-2026-12-17-eff3605` on separate loopback ports.
+The 2,048-player runs used `--review-standings --paced --metrics` with
+eight scoring clients. Some runs overlapped. Local identities bypassed JWT
+verification. No shared backend, paid entry, delivery, browser or device
+was involved.
+
+- With eight concurrent registrations per wave, the Swiss runs at
+  `eac0d396` and `bf235d8d` required 1 and 32 serial retries respectively.
+  The bracket opener at `44d151e7` required 13. All three verified the
+  standings after recovery and exited nonzero for those registration
+  conflicts. Automatic Swiss and bracket runs passed at 17 on `bf235d8d`.
+- With `--serial-registration --bracket-first` at `9bc507cc`, 2,048
+  registrations and 1,024 scores passed without retries. Rewind revoked
+  the release. Recompletion reproduced the placements, rejected the old
+  approval token and required fresh approval before the same redraw.
+- The Swiss control at `9bc507cc` stopped when SQLite removed a journal
+  during disk sampling. At `ea937914`, a simulated missing journal in a
+  17-player run verified the bounded retry and cleanup.
+- At `ea937914`, the 2,048-player Swiss control with `--serial-registration`
+  completed all registrations, 3,072 Swiss results and seven playoff
+  results without retries. Public and entrant rows matched each approved
+  preview. Both rewinds revoked the reopened release. Recompletion required
+  fresh approval. The held Top 8 draw stayed private. Publishing pairings
+  kept the approved rows unchanged until staff released the 2,040
+  eliminations. Closing left that table provisional until the final release
+  matched all staff placements. The final release used 2,116 queries and
+  wrote 2,050 documents. The disposable instance was removed.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex
