@@ -152,6 +152,7 @@ the workspace Playwright Chromium build. Leave loopback ports 43781 and
 export FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend"
 pnpm exec node scripts/field-size/run.mjs 17 128 --browser --metrics
 pnpm exec node scripts/field-size/run.mjs 512 2048 --browser --metrics --paced
+pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
 ```
 
 The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
@@ -159,15 +160,20 @@ The [runner](../scripts/field-size/run.mjs) accepts only those four sizes
 an isolated home and no crons, service keys, payment setup or delivery
 routes. It verifies the instance name before installing the local copy,
 samples disposable disk usage once a second, stops above 1 GiB and removes
-its own instance and executor files on exit. Never point a load test at a
-shared backend. Existing pre-production deployments need a **database reset**
+its own instance and executor files on normal exit. A hard kill bypasses
+cleanup. Check for an orphaned instance and its temporary directories
+before restarting. Never point a load test at a shared backend.
+
+Existing pre-production deployments need a **database reset**
 before installation. Match seats now require a round ID and registrations
 with earlier [facts](outbox.md) lack the new version counter.
 
 - Each free public event starts empty. Distinct synthetic accounts register
   in waves of eight. Eight HTTP clients sharing one organizer enter separate
   2–0 results, one mutation per table. One anonymous WebSocket observes
-  held and released matches. The tournament assigns its own seed.
+  held and released matches. The tournament assigns its own seed. Local
+  admin impersonation exercises application permissions without testing
+  token issuance or JWT verification.
 - The runner checks field and table coverage, one fixed table, prior
   opponents, bye order (including a local read of initial tiebreaks), scores,
   standings, access refusals, held Swiss rewind, top eight, cut rewind and
@@ -175,6 +181,11 @@ with earlier [facts](outbox.md) lack the new version counter.
   public and staff placements. A write conflict gets one serial retry. A read-limit
   refusal on held rewind or cut triggers rollback checks. Both conditions
   leave a nonzero exit even when later steps succeed.
+- `--bracket-first` runs a separate single-elimination probe. After scoring
+  the opener, it advances, rewinds the untouched second round, verifies
+  that all entrants are active and public standings are empty, then checks
+  that recompletion and regeneration reproduce the same placements and draw.
+  It stops there and skips the Swiss, browser and final-placement checks.
 - Times are client milliseconds. Bursts report first-pass wall time, nearest
   rank p95 of individual calls and failure count. Recovery is separate.
   Publication ends when the mutation returns and the observer has the new

@@ -1559,6 +1559,52 @@ pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts swiss.convex
 pnpm check
 ```
 
+### Bracket-first rewind after #101–103
+
+On the same local binary, `a356dc45` included `dev/pilot-readiness`
+at `e86296d8`. The [bracket-first probe](rehearsals.md#milestone-4-local-field-sizes)
+passed at 17. At 2,048 the first round completed (2,817 queries) and the
+second rewound (2,631). Repeating completion failed on a registration patch
+at the 4,096-query limit. All 1,024 results had been entered individually.
+
+At `9d873f4e`, inserting bracket standings with the correct exit status
+avoided per-loser lookups and repairs. Large bracket rewinds deleted 512
+old rows and hid the remainder until replacement. The same 2,048-player
+probe used the following transactions. All registrations and scores passed
+on the first attempt. The repeated standings and regenerated draw matched.
+
+| Operation               |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------- | --: | ------: | -----------------------: | --------------------: |
+| Complete opener         | 545 |   1,093 |            6,158 / 4,100 | 2,342,488 / 2,324,966 |
+| Rewind second round     | 454 |   3,144 |            6,164 / 4,104 |   2,646,004 / 777,090 |
+| Recomplete opener       | 723 |   2,629 |            9,231 / 5,637 | 4,608,335 / 2,325,291 |
+| Regenerate second round | 210 |   1,090 |            4,105 / 1,540 |   1,580,782 / 470,748 |
+
+The 17-player bracket probe and Swiss event through final standings also
+passed. At 2,048 the Swiss run completed through all seven playoff results
+and final places without retries. The Top 8 cut, rewind, Swiss recompletion
+and regeneration used 2,109 / 2,126 / 2,119 / 2,109 queries respectively.
+Client times were 1,113 / 3,049 / 2,079 / 5,564 ms on a busy host. Both
+runs removed their disposable data. The following probes used the same
+`FIELD_BACKEND` as above. The focused run passed 65 tests at `9d873f4e`.
+The workspace check includes the subsequent merge of #104 and #105 at
+`3c681adc`.
+
+```sh
+pnpm exec node scripts/field-size/run.mjs 2048 17 --bracket-first --paced --metrics
+pnpm exec node scripts/field-size/run.mjs 17 --metrics
+pnpm exec node scripts/field-size/run.mjs 2048 --paced --metrics
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test fieldSize.convex.spec.ts bracketFirstPhase.convex.spec.ts publicResults.convex.spec.ts forfeits.convex.spec.ts drops.convex.spec.ts outbox.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
+The bracket probe stops after regenerating round two. Full-field rewind
+after a high-ranked DQ, late entry, or a second rewind of an automatically
+scored round may require extra writes and remains unmeasured. The semifinal
+rewind after a cut ran only in the test harness. Local identities bypassed
+JWT verification. The four-size timings and Chromium checks above remain
+specific to their original builds.
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
