@@ -47,16 +47,14 @@ const boards = {
 export const submittedDecklist = storedDoc("tournamentDecklists")
   .pick(...decklistFields, "corrected")
   .extend(boards);
-// Start with the player-visible allowlist, then remove paste provenance,
-// acceptance details and identifiers. Project the nested card rows separately.
-export const reusableDecklist = submittedDecklist.omit(
-  "_id",
-  "_creationTime",
-  "registrationId",
-  "tournamentId",
-  "updatedAt",
-  "rawText",
-  "verdict",
+// Reuse only the current player-visible title, cards and declaration.
+// The correction flag labels the choice and is never submitted with the copy.
+export const reusableDecklist = submittedDecklist.pick(
+  "deckName",
+  "maindeck",
+  "sideboard",
+  "companion",
+  "corrected",
 );
 export const originalDecklist = storedDoc("tournamentDecklistOriginals")
   .pick(...decklistFields)

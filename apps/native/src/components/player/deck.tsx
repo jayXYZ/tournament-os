@@ -237,14 +237,7 @@ function DecklistPicker({
               </Text>
               <Action
                 label="Copy to draft"
-                onPress={() =>
-                  update({
-                    draft: beginDeckEntry({
-                      revision: saved.revision,
-                      decklist: source,
-                    }),
-                  })
-                }
+                onPress={() => update({ draft: beginDeckEntry(saved, source) })}
               />
             </>
           ) : (

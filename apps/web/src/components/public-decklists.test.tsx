@@ -4,16 +4,16 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { DecklistPage } from './player-controller/decklist/decklist-page'
 import { PublicDecklists } from './public-decklists'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
-const { query, access, saved, mutate } = vi.hoisted(() => ({
+const { query, access, saved, mutate, previous } = vi.hoisted(() => ({
   query: vi.fn(),
   access: vi.fn(),
   saved: vi.fn(),
   mutate: vi.fn(),
+  previous: vi.fn(),
 }))
 vi.mock('./player-controller/use-player-tournament-access', () => ({
   usePlayerTournamentAccess: access,
@@ -22,21 +22,7 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useMyDecklist: saved,
   useCardCatalog: () => null,
-  usePreviousDecklists: () => ({
-    choices: [],
-    status: 'Exhausted' as const,
-    select: vi.fn(),
-    loadMore: vi.fn(),
-    selected: {
-      id: 'older' as Id<'tournamentRegistrations'>,
-      label: 'Earlier Cup',
-    },
-    source: {
-      deckName: 'Private title',
-      maindeck: [{ name: 'Swamp', quantity: 60 }],
-      sideboard: [],
-    },
-  }),
+  usePreviousDecklists: previous,
 }))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -184,6 +170,48 @@ test('the event page clears the direct selection on return and close, and replac
   expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
+test('changing seats clears a copied draft and hides stale subscription results', () => {
+  previous.mockReturnValue({
+    selected: { id: 'older', label: 'Earlier Cup' },
+    source: {
+      deckName: 'Private title',
+      maindeck: [{ name: 'Swamp', quantity: 60 }],
+      sideboard: [],
+    },
+  })
+  function render(seat: string, resultSeat: string) {
+    access.mockReturnValue({
+      state: 'ready',
+      registration: { _id: seat },
+      event: {
+        tournament: { _id: 'event', name: 'Cup', decklistRequired: true },
+        publication: {},
+      },
+    })
+    saved.mockReturnValue({
+      registrationId: resultSeat,
+      revision: 0,
+      format: 'standard',
+      enforceDecklistLegality: true,
+      dataVersion: 'unavailable',
+      check: null,
+      submissionOpen: true,
+      decklist: null,
+    })
+    act(() => root.render(<DecklistPage publicCode={event.publicCode} />))
+  }
+  render('first', 'first')
+  click('Use a previous decklist')
+  click('Copy to draft')
+  expect(document.body.textContent).toContain('Swamp')
+  render('second', 'first')
+  expect(document.body.textContent).not.toContain('Swamp')
+  render('second', 'second')
+  expect(document.body.textContent).not.toContain('Swamp')
+  expect(document.querySelector('input')?.value).toBe('')
+  expect(mutate).not.toHaveBeenCalled()
+})
+
 test('the web editor preserves a private draft while reading another list and through rewind', () => {
   function render(started: boolean) {
     access.mockReturnValue({
@@ -228,39 +256,5 @@ test('the web editor preserves a private draft while reading another list and th
   render(false)
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(document.body.textContent).toContain('61')
-  expect(mutate).not.toHaveBeenCalled()
-})
-
-test('changing seats clears a copied draft and hides stale subscription results', () => {
-  function render(seat: string, resultSeat: string) {
-    access.mockReturnValue({
-      state: 'ready',
-      registration: { _id: seat },
-      event: {
-        tournament: { _id: 'event', name: 'Cup', decklistRequired: true },
-        publication: {},
-      },
-    })
-    saved.mockReturnValue({
-      registrationId: resultSeat,
-      revision: 0,
-      format: 'standard',
-      enforceDecklistLegality: true,
-      dataVersion: 'unavailable',
-      check: null,
-      submissionOpen: true,
-      decklist: null,
-    })
-    act(() => root.render(<DecklistPage publicCode={event.publicCode} />))
-  }
-  render('first', 'first')
-  click('Use a previous decklist')
-  click('Copy to draft')
-  expect(document.body.textContent).toContain('Swamp')
-  render('second', 'first')
-  expect(document.body.textContent).not.toContain('Swamp')
-  render('second', 'second')
-  expect(document.body.textContent).not.toContain('Swamp')
-  expect(document.querySelector('input')?.value).toBe('')
   expect(mutate).not.toHaveBeenCalled()
 })

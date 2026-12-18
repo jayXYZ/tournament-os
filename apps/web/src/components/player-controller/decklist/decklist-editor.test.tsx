@@ -224,11 +224,16 @@ test('preview, cancel and declined replacement preserve existing cards without s
 })
 
 test('choosing a corrected deck requires an explicit replacement, then rechecks and retains rejected edits', async () => {
+  const companion = 'Keruga, the Macrosage'
   const source = {
     deckName: 'Travel deck',
     corrected: true,
     maindeck: [{ name: 'Forest', quantity: 60 }],
-    sideboard: [{ name: 'Badgermole Cub', quantity: 1 }],
+    companion,
+    sideboard: [
+      { name: 'Badgermole Cub', quantity: 1 },
+      { name: companion, quantity: 2 },
+    ],
   }
   pages.mockReturnValue({
     results: [
@@ -273,6 +278,8 @@ test('choosing a corrected deck requires an explicit replacement, then rechecks 
   choose()
   click('Replace draft')
   expect(mutate).not.toHaveBeenCalled()
+  expect(container.querySelector('select')?.value).toBe(companion)
+  expect(container.textContent).toContain('mana value 3')
   expect(container.textContent).toContain('Draft · Illegal')
   expect(container.textContent).toContain('Forest')
   mutate.mockRejectedValueOnce(
@@ -295,6 +302,7 @@ test('choosing a corrected deck requires an explicit replacement, then rechecks 
     deckName: source.deckName,
     maindeck: source.maindeck,
     sideboard: source.sideboard,
+    companion,
   })
   act(() =>
     container
@@ -302,12 +310,62 @@ test('choosing a corrected deck requires an explicit replacement, then rechecks 
       .click(),
   )
   expect(source.maindeck[0].quantity).toBe(60)
+  expect(container.querySelector('select')?.value).toBe(companion)
   render(3, 'Island', true, undefined, false)
   expect(container.textContent).toContain('Manual review')
+  const select = container.querySelector('select')!
+  act(() => {
+    select.value = ''
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
   await submit()
+  expect(mutate.mock.calls[1][0].companion).toBeUndefined()
+  expect(mutate.mock.calls[1][0].sideboard).toEqual(source.sideboard)
   expect(mutate.mock.calls[1][0].maindeck).toEqual([
     { name: 'Forest', quantity: 61 },
   ])
+})
+
+test('losing access to a selected source leaves an unsaved pasted declaration intact', () => {
+  const companion = 'Keruga, the Macrosage'
+  pages.mockReturnValue({
+    results: [
+      {
+        registrationId: 'old',
+        tournamentName: 'Earlier event',
+        format: 'modern',
+        startDate: 1,
+        timeZone: 'UTC',
+      },
+    ],
+    status: 'Exhausted',
+  })
+  previous.mockReturnValue({
+    maindeck: [{ name: 'Forest', quantity: 60 }],
+    sideboard: [],
+  })
+  render(0, null, true)
+  click('Paste list')
+  paste(`Companion
+1 ${companion}
+Deck
+60 Island`)
+  click('Replace draft')
+  click('Use a previous decklist')
+  act(() =>
+    Array.from(container.querySelectorAll('button'))
+      .find((b) => b.textContent.includes('Earlier event'))!
+      .click(),
+  )
+  expect(container.textContent).toContain('Replace draft')
+  previous.mockReturnValue(null)
+  render(0, null, true)
+  expect(container.textContent).toContain('This decklist is unavailable.')
+  expect(container.textContent).not.toContain('Replace draft')
+  click('Cancel')
+  expect(container.querySelector('select')?.value).toBe(companion)
+  expect(container.textContent).toContain('Island')
+  expect(mutate).not.toHaveBeenCalled()
 })
 
 test('reuse is unavailable during paste, after cutoff and while resolving a stale draft', () => {
@@ -556,6 +614,7 @@ test('staff can correct only the declaration after reviewing the starting deck r
       </DecklistEditor>,
     ),
   )
+  expect(container.textContent).not.toContain('Use a previous decklist')
   expect(container.textContent).toContain('mana value 3')
   expect(container.textContent).toContain('Unable to verify')
   const select = container.querySelector('select')!

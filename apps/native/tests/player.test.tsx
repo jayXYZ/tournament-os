@@ -508,7 +508,7 @@ test.each(["failure", "age", "policy"])(
   },
 );
 
-test("a corrected previous list becomes an editable private draft, isolated across accounts", async () => {
+async function selectPreviousDeck() {
   mocks.pages.mockReturnValue({
     results: [
       {
@@ -521,19 +521,28 @@ test("a corrected previous list becomes an editable private draft, isolated acro
     ],
     status: "Exhausted",
   });
-  const source = {
-    deckName: "Travel deck",
-    corrected: true,
-    maindeck: [{ name: "Island", quantity: 60 }],
-    sideboard: [{ name: "Badgermole Cub", quantity: 1 }],
-  };
-  mocks.previous.mockReturnValue(source);
-  await tap("Deck");
   await tap("Use a previous decklist");
   const choice = Array.from(
     document.querySelectorAll<HTMLElement>("[role=button]"),
   ).find((el) => el.textContent.includes("Winter Cup"))!;
   await tap(choice.textContent);
+}
+
+test("a corrected previous list becomes an editable private draft, isolated across accounts", async () => {
+  const companion = "Keruga, the Macrosage";
+  const source = {
+    deckName: "Travel deck",
+    corrected: true,
+    maindeck: [{ name: "Island", quantity: 60 }],
+    companion,
+    sideboard: [
+      { name: "Badgermole Cub", quantity: 1 },
+      { name: companion, quantity: 2 },
+    ],
+  };
+  mocks.previous.mockReturnValue(source);
+  await tap("Deck");
+  await selectPreviousDeck();
   expect(mocks.previous).toHaveBeenCalledWith(
     expect.objectContaining({ destinationId: "reg", sourceId: "old" }),
   );
@@ -543,6 +552,8 @@ test("a corrected previous list becomes an editable private draft, isolated acro
   expect(input("Deck name").value).toBe("Travel deck");
   expect(document.body.textContent).not.toContain("Use a previous decklist");
   expect(document.body.textContent).toContain("is banned in this format");
+  expect(document.body.textContent).toContain("mana value 3");
+  expect(input("Sideboard card 2 quantity").value).toBe("2");
   mocks.submit.mockRejectedValueOnce(
     new ConvexError({
       code: "DECKLIST_REFUSED",
@@ -552,8 +563,21 @@ test("a corrected previous list becomes an editable private draft, isolated acro
   );
   await tap("Submit decklist");
   expect(document.body.textContent).toContain("Submission blocked");
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+    companion,
+    sideboard: source.sideboard,
+  });
+  expect(mocks.submit.mock.calls[0][0].rawText).toBeUndefined();
   expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
-  type("Sideboard card 1 name", "Forest");
+  // Removing the preceding row must keep the declaration on the same card.
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Remove Sideboard card 1"]')!
+      .click(),
+  );
+  expect(input("Sideboard card 1 name").value).toBe(companion);
+  type("Sideboard card 1 quantity", "3");
+  expect(source.sideboard[1].quantity).toBe(2);
   expect(source.sideboard[0].name).toBe("Badgermole Cub");
   mocks.submit.mockRejectedValueOnce(new ConvexError("Closed"));
   await tap("Submit decklist");
@@ -563,13 +587,50 @@ test("a corrected previous list becomes an editable private draft, isolated acro
     expectedRevision: 0,
     deckName: "Travel deck",
     maindeck: source.maindeck,
-    sideboard: [{ name: "Forest", quantity: 1 }],
+    companion,
+    sideboard: [{ name: companion, quantity: 3 }],
   });
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Remove Sideboard card 1"]')!
+      .click(),
+  );
+  expect(document.body.textContent).not.toContain("Declared Companion");
+  await tap("Submit decklist");
+  expect(mocks.submit.mock.calls[2][0].companion).toBeUndefined();
+  expect(mocks.submit.mock.calls[2][0].sideboard).toEqual([]);
   mocks.auth.mockReturnValue({ userId: "b" });
   render();
   await tap("Deck");
   expect(document.body.textContent).toContain("No decklist submitted yet.");
   expect(document.querySelector("input[value=Island]")).toBeNull();
+});
+
+test("native requires discard before reuse and blocks a revoked source or a closed destination", async () => {
+  await build();
+  await tap("Review saved version");
+  await tap("Discard draft");
+  await tap("Keep editing");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  await tap("Review saved version");
+  await tap("Discard draft");
+  await tap("Confirm discard");
+  mocks.previous.mockReturnValue({
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [],
+  });
+  await selectPreviousDeck();
+  expect(document.body.textContent).toContain("Copy to draft");
+  mocks.previous.mockReturnValue(null);
+  render();
+  expect(document.body.textContent).toContain("This decklist is unavailable.");
+  expect(document.body.textContent).not.toContain("Copy to draft");
+  mocks.saved.mockReturnValue({ ...saved, submissionOpen: false });
+  render();
+  expect(document.body.textContent).not.toContain("Winter Cup");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  expect(mocks.submit).not.toHaveBeenCalled();
 });
 
 test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {

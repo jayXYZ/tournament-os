@@ -21,10 +21,11 @@ that you want to discard the draft.
 
 The picker includes the signed-in player's confirmed entries with a list
 on file, even after the source event ends or if sharing is private. It uses
-the current title and cards, including staff corrections. It excludes the
-original paste, correction reason and saved verdict. The source stays
-unchanged. Copying creates a private draft in memory. Leaving the editor
-or switching accounts can clear it.
+the current title, cards and [Companion declaration](#declared-companion),
+including staff corrections. The declared copy stays in its sideboard row
+and counts once. The picker excludes the original paste, correction reason
+and saved verdict. The source stays unchanged. Copying creates a private
+draft in memory. Leaving the editor or switching accounts can clear it.
 
 Review the draft under the new event's rules and explicitly submit it.
 The server checks the current registration, submission window, revision,

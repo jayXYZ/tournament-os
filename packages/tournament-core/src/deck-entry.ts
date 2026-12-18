@@ -17,20 +17,17 @@ export type DeckEntry = {
   rawText?: string;
 };
 
-// The destination supplies the revision even when the cards come from
-// another event. A copy has no original paste.
-type DeckSnapshot = {
-  revision: number;
-  decklist: (Boards & { deckName?: string; rawText?: string }) | null;
-};
-
-// Start from a snapshot only on an explicit edit. Incoming revisions never
-// replace a draft or silently become the revision it would overwrite.
-export function beginDeckEntry(saved: DeckSnapshot): DeckEntry {
+// Snapshot only on an explicit edit or copy. The revision always belongs to
+// the destination. Only editing its own list can retain paste provenance.
+export function beginDeckEntry(
+  saved: PlayerDeck,
+  source?: Boards & { deckName?: string },
+): DeckEntry {
+  const list = source ?? saved.decklist;
   return {
     expectedRevision: saved.revision,
-    deckName: saved.decklist?.deckName ?? "",
-    ...deckRows(saved.decklist, saved.decklist?.rawText),
+    deckName: list?.deckName ?? "",
+    ...deckRows(list, source ? undefined : saved.decklist?.rawText),
   };
 }
 

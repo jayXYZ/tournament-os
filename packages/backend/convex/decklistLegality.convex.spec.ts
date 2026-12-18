@@ -494,6 +494,144 @@ test("a closed private event supplies only current corrected cards and destinati
   expect(await inspect()).toEqual(before);
 });
 
+test("reuse keeps only the current declaration and rechecks the destination after catalog and access changes", async () => {
+  const {
+    t,
+    owner,
+    player,
+    other,
+    tournamentId,
+    registrationId,
+    create,
+    view,
+    review,
+  } = await event(false);
+  const source = await create();
+  const original = "Gyruda, Doom of Depths";
+  const companion = "Keruga, the Macrosage";
+  const sideboard = [
+    { name: original, quantity: 1 },
+    { name: companion, quantity: 2 },
+  ];
+  const cards = { ...legal, sideboard };
+  const rawText = `Companion
+1 ${original}
+Deck
+60 Island
+Sideboard
+1 ${original}
+2 ${companion}`;
+  await owner.mutation(setup, {
+    tournamentId: source.tournamentId,
+    format: "modern",
+    decklistPublication: "private",
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    ...cards,
+    tournamentId: source.tournamentId,
+    expectedRevision: 0,
+    companion: original,
+    rawText,
+  });
+  const args = {
+    destinationId: registrationId,
+    sourceId: source.registrationId,
+    now: Date.now(),
+  };
+  const read = () => player.query(lists.getMyPreviousDecklist, args);
+  expect(await read()).toEqual({ ...cards, companion: original });
+  await owner.mutation(lists.correctDecklist, {
+    ...cards,
+    registrationId: source.registrationId,
+    expectedRevision: 1,
+    companion,
+    reason: "Private declaration correction",
+  });
+  const copy = await read();
+  expect(copy).toEqual({ ...cards, companion, corrected: true });
+  expect(await other.query(lists.getMyPreviousDecklist, args)).toBeNull();
+  expect((await view())?.decklist).toBeNull();
+
+  // After selection, the destination records a paper exception and a new
+  // catalog resolves cards that were unknown when the source was saved.
+  await owner.mutation(lists.setDecklistException, {
+    registrationId,
+    expectedRevision: 0,
+    exception: "paper",
+  });
+  expect(await read()).toBeNull();
+  expect(
+    (
+      await player.query(lists.listMyPreviousDecklists, {
+        destinationId: registrationId,
+        now: args.now,
+        paginationOpts: { numItems: 5, cursor: null },
+      })
+    ).page,
+  ).toEqual([]);
+  const draft = {
+    tournamentId,
+    expectedRegistrationId: registrationId,
+    expectedRevision: 0,
+    maindeck: copy!.maindeck,
+    sideboard: copy!.sideboard,
+    companion: copy!.companion,
+  };
+  await expect(player.mutation(lists.submitMyDecklist, draft)).rejects.toThrow(
+    "closed",
+  );
+  await owner.mutation(lists.setDecklistException, {
+    registrationId,
+    expectedRevision: 1,
+    exception: null,
+  });
+  await t.mutation(internal.cardCatalog.publish, release);
+  await expect(player.mutation(lists.submitMyDecklist, draft)).rejects.toThrow(
+    "changed",
+  );
+  const retry = { ...draft, expectedRevision: 2 };
+  await expect(
+    player.mutation(lists.submitMyDecklist, retry),
+  ).rejects.toMatchObject({
+    data: {
+      code: "DECKLIST_REFUSED",
+      dataVersion: release.version,
+      format: "standard",
+      rules: expect.arrayContaining(["ineligible"]),
+    },
+  });
+  expect((await view())?.decklist).toBeNull();
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await player.mutation(lists.submitMyDecklist, retry);
+  const destination = await view();
+  expect(destination?.decklist).toMatchObject({
+    ...cards,
+    companion,
+    verdict: {
+      revision: 3,
+      dataVersion: release.version,
+      status: "unverified",
+    },
+  });
+  expect(destination?.decklist?.rawText).toBeUndefined();
+  expect(destination?.decklist?.corrected).toBeUndefined();
+  expect(destination?.check?.issues).toMatchObject([
+    { rule: "companion", side: 3, card: companion },
+  ]);
+  expect((await review()).page).toMatchObject([{ registrationId, companion }]);
+  expect(
+    await owner.query(lists.getDecklistForRegistration, {
+      registrationId: source.registrationId,
+      now: args.now,
+    }),
+  ).toMatchObject({
+    revision: 2,
+    decklist: { ...cards, companion, verdict: { dataVersion: "unavailable" } },
+    original: { companion: original, rawText },
+    correctionReason: "Private declaration correction",
+  });
+});
+
 test("current format and data recheck accepted revisions, including staff corrections", async () => {
   const { owner, player, tournamentId, registrationId, view, review } =
     await event();
