@@ -13,7 +13,12 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 
-const url = "http://127.0.0.1:43781";
+const port = Number(process.env.FIELD_PORT ?? 43781);
+if (!Number.isInteger(port) || port < 1024 || port > 65534)
+  throw Error(
+    "Set FIELD_PORT to an available loopback port from 1024 to 65534",
+  );
+const url = `http://127.0.0.1:${port}`;
 const issuer = "https://field.invalid";
 
 // No deployment selector, project env files, or shared database. The temporary
@@ -45,9 +50,9 @@ export async function isolated(run) {
       "--interface",
       "127.0.0.1",
       "--port",
-      "43781",
+      String(port),
       "--site-proxy-port",
-      "43782",
+      String(port + 1),
     ],
     { cwd, env, detached: true, stdio: ["ignore", "ignore", "pipe"] },
   );
