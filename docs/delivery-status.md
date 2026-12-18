@@ -19,6 +19,17 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Organizer favorites with registration-only through #141, 2026-12-18
+
+Local merge `c78d0ef2` preserves reviewed favorites `16f0c71c` and
+the F29 pin `42df61ad7b7c65d3e2858442e344ec4cd1109a38`. The earlier
+favorites revision passed 2,535 tests, including **Manage** masking.
+On integrated source `3a86eb0b29b78270efdc8e717889d8a76f31bf66`,
+178 focused backend and 100 web tests passed. The [verification record](organizer-favorites.md#local-integration-through-141-on-december-18-2026)
+covers keyboard navigation, voice-control labels, the two-browser layout
+and CSV rehearsals, and print and publication boundaries. Synthetic
+fixtures only. No deployment or provider activity.
+
 ## Private organizer favorites, 2026-12-18
 
 **Local integration only.** On `feat/pilot-organizer-favorites`,

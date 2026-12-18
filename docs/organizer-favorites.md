@@ -4,9 +4,10 @@ In the web workspace, open **Registrations** and select the star beside a
 player. A filled star marks a favorite. Select it again to remove the star
 across this organization's tournaments. Each star button's accessible
 name includes a short registration reference to distinguish players who
-share a name. The web client omits interactions with these private controls
-from monitoring breadcrumbs and masks their labels in browser performance
-traces.
+share a name. The web client omits interactions with favorite controls
+and each roster row's **Manage** button from monitoring breadcrumbs.
+It masks their labels in browser performance traces, even when the
+favorites filter is off.
 
 Use **My favorites** in Registrations, Pairings or Standings. Select it
 again to clear just that filter. The buttons work with Space or Enter.
@@ -28,15 +29,18 @@ You can keep searching while the filter is on.
   in the full field. With **My favorites** on, choose **Browse ranks**
   to navigate all matching players in rank order across pages. Up and
   Down move one visible row, Page Up and Page Down move ten, and Home
-  and End reach the first and last match. Enter or Space toggles
+  and End reach the first and last row. Enter or Space toggles
   tiebreakers. Escape returns to **Browse ranks**. If a live update
   removes the focused rank, focus moves to the next visible rank or
-  the last remaining row.
+  the last remaining row. If all matches disappear, focus moves to
+  the empty message and returns to the first match when one appears.
 
   **Review standings** and **Print** always show the
   full staff results without stars. In **After staff review** mode, those
   results can include unpublished scores. Check the release before
-  distributing prints. Filtering has no effect on what players can see.
+  distributing prints. **Export CSV** includes all ranked players in
+  the selected released snapshot. Search, favorites and pagination affect
+  neither the file nor what players can see.
 
 ## Who can see a star
 
@@ -265,3 +269,41 @@ an SVG.
   The serializer ran locally without sending traces.
 - Chromium repeated 92 popup checks. Chromium and WebKit each passed
   the layout checks for 42 route states at 11 sizes in both themes.
+
+## Local integration through #141 on December 18, 2026
+
+The full check on `16f0c71c113d4c89d91b454a3ed062b34ea88a8d` passed
+2,535 tests, including the added **Manage** masking assertions. Merge
+`c78d0ef2f58a61559945304cf7066803128dcca2` combined that branch with
+registration-only at `42df61ad7b7c65d3e2858442e344ec4cd1109a38`. The
+26 original favorites patches retained the same added and removed lines.
+The recovery script, field-size tests and rehearsal instructions match
+the pinned revision byte for byte.
+
+The following checks used synthetic data on the implementation at
+`3a86eb0b29b78270efdc8e717889d8a76f31bf66`.
+
+- The first backend run found a missing confirmed count in the Claim
+  fixture. With F29's count of one confirmed seat, 178 focused backend
+  tests passed. Held results had no downloadable standings. Removing
+  a star left the released file unchanged. Rewind invalidated its token.
+- All 100 focused web tests passed, including focus recovery as every
+  match disappeared and a favorite returned. The Chromium keyboard
+  run passed mixed review and eight public and player cases at 17 and
+  2,048 players in light and dark themes.
+- The standings CSV rehearsal passed in Chromium and WebKit. With one
+  starred player visible, the downloaded round still contained all 31
+  ranked players. Its bytes matched an independent reconstruction from
+  the print query. The paginated round, phase and final cases also passed.
+- Both browsers passed 42 layout states at 11 sizes in both themes.
+  Filtering to rank 24 left 24 ranked rows in both print and review.
+  Only review showed the unranked profile record.
+- The accessibility run now opens **Review standings** and **Export CSV**
+  as well as print and rank browsing. The original light-theme focus
+  contrast was 2.46:1 on the review region and 1.53:1 on the snapshot
+  selector. Both measured 6.07:1 after the fix. Chromium passed 100 popup
+  checks across two sizes and both themes.
+
+The tests used local fixtures. They did not exercise a shared deployment,
+live sign-in, payments, external delivery, assistive technology, physical
+printing or a fresh standalone recovery rehearsal.
