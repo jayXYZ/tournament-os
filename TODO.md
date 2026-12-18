@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `51c974eb`. Local
-`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
+The dev branch includes the following work through `11bfe1ce`. Local
+`pnpm check` passed all 2,326 tests at `768d0194` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -90,6 +90,11 @@ until they pass on the intended build and equipment.
   (#115). Organizers can set the starting number and move or swap held
   tables. Released assignments stay locked. At `51c974eb`, 53 backend and
   29 web tests passed across table controls, staffing and deck checks.
+  Chromium and WebKit passed 1,760 layout cases with simulated insets.
+- [F18 entrant CSV import](docs/entrant-import.md) (#116). Preview up to
+  100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
+  covered invalid rows, duplicate replay and stale confirmations. Test an
+  organizer's own file before the handoff.
 
 ## Next priorities
 
