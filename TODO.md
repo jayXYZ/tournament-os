@@ -14,7 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `4ec1dfa7`. Keep
+The dev branch includes the following work through `489c36aa`. Local
+`pnpm check` passed all 2,157 tests at `b82654af` on 2026-12-17. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -35,6 +36,12 @@ until they pass on the intended build and equipment.
 - [Payout audit references](docs/audit-policy.md) and native CI guidance
   (#98). Verify a native compile when the patched Clerk Swift dependency
   changes.
+- [F20a fixed tables](docs/delivery-status.md#f20a-fixed-tables-isolated-branch-checks-2026-12-17)
+  (#99). Check live clients, accessible seating at the venue and physical
+  printouts before relying on the assignment at an event.
+- [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
+  (#100). Chromium covered approval, waitlisting, promotion and rejection
+  on the development deployment using the Settings publish dialog.
 
 ## Next priorities
 
@@ -269,9 +276,9 @@ The open work separates missing coverage from deployment verification.
 
 - [x] Add [organizer browser scenarios](apps/web/e2e/organizer-adjudication.spec.ts)
       for a forfeit, a no-show followed by a correction, and a DQ (#75).
-- [x] Run both [authenticated adjudication scenarios](docs/delivery-status.md#authenticated-adjudication)
-      against the development deployment. Verify the live journal, roster
-      and final standings (#94). Repeat on the release candidate before play.
+- [ ] Repeat both [authenticated adjudication scenarios](docs/delivery-status.md#authenticated-adjudication)
+      on the release candidate before play. The live journal, roster and
+      final standings passed on the development deployment (#94).
 - [ ] Verify web browser/SSR and native Sentry capture, with readable source
       locations, in the intended deployments/builds. Wiring is merged and a
       setup-script run was previously reported; event receipt and source-map
@@ -295,7 +302,8 @@ The open work separates missing coverage from deployment verification.
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
 - [x] Cover paid entry and approval before payment in the opt-in
       [Stripe sandbox suite](apps/web/e2e/README.md#stripe-sandbox) (#92).
-- [ ] Extend browser coverage for free approval, waitlisting and rejection.
+- [ ] Cover free approval, waitlisting and rejection in the browser
+      suite (#100 on the dev branch).
 - [ ] Repeat web and native join checks against the release candidate,
       including guest claims, payment handoff and scanning on physical devices (§8).
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
@@ -308,8 +316,9 @@ The open work separates missing coverage from deployment verification.
 - [ ] Restore an isolated copy of the hosted deployment. Verify users,
       competitive records, decklists, journal and queued work with external
       delivery disabled. Document the procedure and time to recover.
-- [ ] Merge the payout [audit policy](docs/audit-policy.md) and native
-      [CI](.github/workflows/test.yml) corrections from #98 into `main`.
+- [ ] Correct the payout function names in the [audit policy](docs/audit-policy.md)
+      and the native test comment in [CI](.github/workflows/test.yml)
+      (#98 on the dev branch).
 - [ ] Verify a native compile when upgrading the patched Clerk Swift dependency.
 - [ ] Before refactoring progression, roster, refund or payout logic,
       test the affected state transitions. Keep admission decisions shared
@@ -380,10 +389,10 @@ Staff make participation decisions separately from score corrections (§5).
   - [x] Cover the 16-player round 8 and 20-player round 10 counterexamples
         and compare small fields with exhaustive minimums, including
         unavoidable repeats (#89).
-  - [x] Benchmark larger fields and verify multi-phase history, byes
-        and deterministic output together (#96). Keep the
-        [scorekeeper review](docs/rehearsals.md#swiss-pairing-review)
-        for the pilot build.
+  - [ ] Verify multi-phase history, byes and deterministic output on the
+        pilot build and record the [scorekeeper review](docs/rehearsals.md#swiss-pairing-review).
+        The [local checks and larger-field benchmarks](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
+        passed on the dev branch (#96).
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
