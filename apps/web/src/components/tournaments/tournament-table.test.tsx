@@ -247,6 +247,7 @@ test('paged empty states distinguish a new player, filtered history and a partia
           isTestEvent: false,
           startDate: 100,
           endDate: 200,
+          timeZone: 'UTC',
           playerCapacity: 10,
         },
       },
@@ -254,4 +255,43 @@ test('paged empty states distinguish a new player, filtered history and a partia
   })
   expect(container.textContent).toContain('0 events loaded')
   expect(container.textContent).toContain('Only loaded events are sorted')
+})
+
+test('a city search carries date and format through a sparse page', () => {
+  vi.useFakeTimers()
+  try {
+    const event = item('City Cup', 'modern', 100)
+    event.tournament.venue = {
+      name: 'Hall',
+      city: 'New York',
+      region: 'NY',
+      street: '5 Elm St',
+      postalCode: '',
+      country: 'US',
+    }
+    const onSearchChange = vi.fn()
+    const search = { format: 'modern', from: 50, to: 101 }
+    render({
+      items: [],
+      search,
+      onSearchChange,
+      paging: { status: 'CanLoadMore', loadMore: vi.fn() },
+    })
+    type(
+      container.querySelector<HTMLInputElement>(
+        '[aria-label="Filter by city"]',
+      )!,
+      'NEW  york',
+    )
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
+    const filtered = { ...search, city: 'NEW  york' }
+    expect(onSearchChange).toHaveBeenCalledWith(filtered)
+    render({ items: [event, ...items], search: filtered, onSearchChange })
+    expect(rowNames()).toEqual(['City Cup'])
+    expect(container.textContent).toContain('Hall, 5 Elm St, New York, NY, US')
+  } finally {
+    vi.useRealTimers()
+  }
 })

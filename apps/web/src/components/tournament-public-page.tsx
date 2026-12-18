@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
@@ -228,6 +229,34 @@ function TournamentDetails({
               tournament.timeZone,
             )}
           />
+          {tournament.venue && (
+            <DetailLine
+              label="Venue"
+              icon={Building2}
+              value={formatVenue(tournament.venue)}
+            />
+          )}
+          {tournament.refundDeadline !== undefined && (
+            <DetailLine
+              label="Full-refund deadline"
+              icon={CalendarDays}
+              value={formatTournamentDateLong(
+                tournament.refundDeadline,
+                tournament.timeZone,
+              )}
+            />
+          )}
+          {tournament.decklistRequired &&
+            tournament.decklistDeadline !== undefined && (
+              <DetailLine
+                label="Decklist deadline"
+                icon={CalendarDays}
+                value={formatTournamentDateLong(
+                  tournament.decklistDeadline,
+                  tournament.timeZone,
+                )}
+              />
+            )}
           <DetailLine
             icon={Swords}
             label="Format"

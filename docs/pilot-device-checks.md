@@ -50,6 +50,14 @@ increase text size and use VoiceOver or TalkBack.
       venue date is still visible. The editor rejects skipped
       and repeated times. Changing the zone preserves the start wall time
       and leaves untouched deadlines at their existing instants.
+- [ ] On physical iOS and Android phones set to a different time zone, compare
+      the printed poster's address and time with Join, Your tournaments and
+      the Deck deadline. Scan the printed code. Record both builds and the
+      configured origin.
+- [ ] Reuse that venue on a convention. Check admission and sale windows and
+      the refund cutoff on mobile web across a clock change. Override a
+      child's venue and confirm its own city, time and address before and
+      after changing the parent. Combine city, format and date while paging.
 
 ## Camera, if using QR entry
 

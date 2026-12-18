@@ -31,10 +31,26 @@ must serve the same events. Omit paths, credentials, query strings and
 fragments. A missing or invalid origin disables sharing and QR printing.
 Only a loopback development server can use its own address when unset.
 
-Tournament documents now require an IANA `timeZone`. Reset and reseed
-pre-production databases containing tournaments without this field before
-applying the schema. API callers supplying just an instant default to UTC.
-The web editor defaults to the browser zone and lets staff select the venue.
+Tournaments and conventions require an IANA `timeZone`. Reset and reseed
+pre-production databases containing either kind of event without that
+field before applying this schema. No migration is provided.
+
+In event creation or settings, choose a saved venue or **Add a new venue**.
+Saving the event adds the new address and zone to the organization's list.
+For a correction, add a new venue and select it on each affected event.
+Earlier events retain their snapshots. A child starts with the convention's
+venue. Select **No venue** to use just a time zone. The browser zone is the
+initial choice for a standalone event. API calls without a venue or zone
+default to UTC on standalone creation. For a new child, omit `venue` to
+inherit or send `null` to opt out. A saved venue supplies its own zone.
+For a new child address or no venue, omitting `timeZone` uses the convention
+zone. Always pair wall times with their zone
+before submitting epoch milliseconds.
+
+Use **City** on the schedule with format and start date. Enter the entire
+city name. A location search includes places with the same city name across
+regions. Check the full address before travelling. Continue through short
+or empty pages while **Load more events** is available.
 
 ## Native app (`apps/native`)
 

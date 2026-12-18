@@ -1,3 +1,4 @@
+import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -22,6 +23,7 @@ const search = v.object({
   paginationOpts: paginationOptsValidator,
   from: v.optional(v.number()),
   to: v.optional(v.number()),
+  city: v.optional(v.string()),
   q: v.optional(v.string()),
 });
 export const tournamentSearch = search.extend({
@@ -48,11 +50,13 @@ const eventFields = [
   "publicCode",
   "lifecycle",
   "startDate",
+  "venue",
+  "timeZone",
   "playerCapacity",
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "format", "conventionId", "timeZone")
+  .pick(...eventFields, "format", "conventionId")
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")
@@ -96,6 +100,8 @@ function conventionSummary(event: Doc<"conventions">) {
     _id: event._id,
     lifecycle: event.lifecycle,
     endDate: event.endDate,
+    timeZone: event.timeZone,
+    venue: event.venue,
     name,
     publicCode,
     startDate,
@@ -151,7 +157,11 @@ function bounds(args: Search, now = -Infinity) {
 // Lowercasing can expand a name (e.g. dotted I). Longer queries cannot
 // match even an expanded name. Avoid walking pages for impossible ranges.
 function noMatches(args: Search, from: number, to: number) {
-  return from > to || (args.q?.length ?? 0) > 2 * MAX_LISTING_NAME_LENGTH;
+  return (
+    (args.city?.length ?? 0) > 500 ||
+    from > to ||
+    (args.q?.length ?? 0) > 2 * MAX_LISTING_NAME_LENGTH
+  );
 }
 function emptyPage() {
   return { page: [], continueCursor: "", isDone: true };
@@ -168,24 +178,36 @@ export async function publicTournaments(
   if (noMatches(args, from, to)) return emptyPage();
   const format = args.formats?.length === 1 ? args.formats[0] : undefined;
   const events = ctx.db.query("tournaments");
-  const range = format
+  const city = cityKey(args.city ?? "");
+  const range = city
     ? events.withIndex(
-        "by_visibility_and_lifecycle_and_format_and_startDate",
+        "by_visibility_and_lifecycle_and_cityKey_and_startDate",
         (q) =>
           q
             .eq("visibility", "public")
             .eq("lifecycle", "registration")
-            .eq("format", format)
+            .eq("cityKey", city)
             .gte("startDate", from)
             .lte("startDate", to),
       )
-    : events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("visibility", "public")
-          .eq("lifecycle", "registration")
-          .gte("startDate", from)
-          .lte("startDate", to),
-      );
+    : format
+      ? events.withIndex(
+          "by_visibility_and_lifecycle_and_format_and_startDate",
+          (q) =>
+            q
+              .eq("visibility", "public")
+              .eq("lifecycle", "registration")
+              .eq("format", format)
+              .gte("startDate", from)
+              .lte("startDate", to),
+        )
+      : events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
+          q
+            .eq("visibility", "public")
+            .eq("lifecycle", "registration")
+            .gte("startDate", from)
+            .lte("startDate", to),
+        );
   const result = await range.paginate(pageOptions(args));
   const page = await Promise.all(
     result.page
@@ -226,8 +248,29 @@ export async function publicConventions(
   const events = ctx.db.query("conventions");
   // Door sales can continue through the end of the convention. A date
   // chip still describes its start, never its ticket sale window.
-  const range =
-    args.view === "upcoming"
+  const city = cityKey(args.city ?? "");
+  const range = city
+    ? args.view === "upcoming"
+      ? events.withIndex(
+          "by_visibility_and_lifecycle_and_cityKey_and_startDate",
+          (q) =>
+            q
+              .eq("visibility", "public")
+              .eq("lifecycle", "registration")
+              .eq("cityKey", city)
+              .gte("startDate", from)
+              .lte("startDate", to),
+        )
+      : events.withIndex(
+          "by_visibility_and_lifecycle_and_cityKey_and_endDate",
+          (q) =>
+            q
+              .eq("visibility", "public")
+              .eq("lifecycle", "registration")
+              .eq("cityKey", city)
+              .gte("endDate", args.now),
+        )
+    : args.view === "upcoming"
       ? events.withIndex("by_visibility_and_lifecycle_and_startDate", (q) =>
           q
             .eq("visibility", "public")
@@ -282,24 +325,36 @@ export async function organizationTournaments(
   if (noMatches(args, from, to)) return emptyPage();
   const format = args.formats?.length === 1 ? args.formats[0] : undefined;
   const events = ctx.db.query("tournaments");
-  const range = format
+  const city = cityKey(args.city ?? "");
+  const range = city
     ? events.withIndex(
-        "by_organizationId_and_lifecycle_and_format_and_startDate",
+        "by_organizationId_and_lifecycle_and_cityKey_and_startDate",
         (q) =>
           q
             .eq("organizationId", args.organizationId)
             .eq("lifecycle", args.lifecycle)
-            .eq("format", format)
+            .eq("cityKey", city)
             .gte("startDate", from)
             .lte("startDate", to),
       )
-    : events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("organizationId", args.organizationId)
-          .eq("lifecycle", args.lifecycle)
-          .gte("startDate", from)
-          .lte("startDate", to),
-      );
+    : format
+      ? events.withIndex(
+          "by_organizationId_and_lifecycle_and_format_and_startDate",
+          (q) =>
+            q
+              .eq("organizationId", args.organizationId)
+              .eq("lifecycle", args.lifecycle)
+              .eq("format", format)
+              .gte("startDate", from)
+              .lte("startDate", to),
+        )
+      : events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
+          q
+            .eq("organizationId", args.organizationId)
+            .eq("lifecycle", args.lifecycle)
+            .gte("startDate", from)
+            .lte("startDate", to),
+        );
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
@@ -323,20 +378,40 @@ export async function organizationConventions(
   const { lifecycle, organizationId } = args;
   if (noMatches(args, from, to)) return emptyPage();
   const events = ctx.db.query("conventions");
-  const range = lifecycle
-    ? events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
-        q
-          .eq("organizationId", organizationId)
-          .eq("lifecycle", lifecycle)
-          .gte("startDate", from)
-          .lte("startDate", to),
-      )
-    : events.withIndex("by_organizationId_and_startDate", (q) =>
-        q
-          .eq("organizationId", organizationId)
-          .gte("startDate", from)
-          .lte("startDate", to),
-      );
+  const city = cityKey(args.city ?? "");
+  const range = city
+    ? lifecycle
+      ? events.withIndex(
+          "by_organizationId_and_lifecycle_and_cityKey_and_startDate",
+          (q) =>
+            q
+              .eq("organizationId", args.organizationId)
+              .eq("lifecycle", lifecycle)
+              .eq("cityKey", city)
+              .gte("startDate", from)
+              .lte("startDate", to),
+        )
+      : events.withIndex("by_organizationId_and_cityKey_and_startDate", (q) =>
+          q
+            .eq("organizationId", organizationId)
+            .eq("cityKey", city)
+            .gte("startDate", from)
+            .lte("startDate", to),
+        )
+    : lifecycle
+      ? events.withIndex("by_organizationId_and_lifecycle_and_startDate", (q) =>
+          q
+            .eq("organizationId", organizationId)
+            .eq("lifecycle", lifecycle)
+            .gte("startDate", from)
+            .lte("startDate", to),
+        )
+      : events.withIndex("by_organizationId_and_startDate", (q) =>
+          q
+            .eq("organizationId", organizationId)
+            .gte("startDate", from)
+            .lte("startDate", to),
+        );
   const result = await range.order("desc").paginate(pageOptions(args));
   return {
     ...result,
@@ -381,6 +456,7 @@ export async function playerTournaments(
           !args.lifecycles.includes(event.lifecycle)) ||
         event.startDate < from ||
         event.startDate > to ||
+        (args.city?.trim() && event.cityKey !== cityKey(args.city)) ||
         !matchesTournament(event, args)
       ) {
         return null;

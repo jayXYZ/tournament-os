@@ -13,6 +13,10 @@ import type {
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import {
+  formatAdmissionWindow,
+  formatSaleWindow,
+} from '@/components/conventions/convention-display'
+import {
   FeePreviewPanel,
   StripeOnboardingNotice,
   useFeePreview,
@@ -22,7 +26,7 @@ import {
   toDollarsValue,
 } from '@/components/organizer-workspace/paid-event/money'
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog'
-import { toDatetimeLocalValue } from '@/components/tournaments'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -91,7 +95,7 @@ export function TicketTypesCard({
         <CardDescription>
           {locked
             ? 'Ticket settings are locked once the convention is over.'
-            : 'The passes this convention sells. A ticket can cover the whole convention or single days, carry its own price and capacity, and include free entry to specific events. Sales end automatically when the ticket’s last admitted day does.'}
+            : 'Set the price, capacity, admission times and included events for each pass. Sales close at the admission end time or, if unset, the convention end time. You can set an earlier sales cutoff.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -133,6 +137,24 @@ export function TicketTypesCard({
                           : 'events'
                       }`
                     : ''}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Admission ·{' '}
+                  {formatAdmissionWindow(
+                    ticketType.admissionStartDate,
+                    ticketType.admissionEndDate,
+                    convention.timeZone,
+                  )}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Sales ·{' '}
+                  {formatSaleWindow(
+                    ticketType.saleStartDate,
+                    ticketType.saleEndDate ??
+                      ticketType.admissionEndDate ??
+                      convention.endDate,
+                    convention.timeZone,
+                  )}
                 </p>
               </div>
               {locked ? null : (
@@ -238,22 +260,22 @@ function TicketTypeDialog({
   )
   const [admissionStart, setAdmissionStart] = useState(
     ticketType?.admissionStartDate !== undefined
-      ? toDatetimeLocalValue(ticketType.admissionStartDate)
+      ? venueInput(ticketType.admissionStartDate, convention.timeZone)
       : '',
   )
   const [admissionEnd, setAdmissionEnd] = useState(
     ticketType?.admissionEndDate !== undefined
-      ? toDatetimeLocalValue(ticketType.admissionEndDate)
+      ? venueInput(ticketType.admissionEndDate, convention.timeZone)
       : '',
   )
   const [saleStart, setSaleStart] = useState(
     ticketType?.saleStartDate !== undefined
-      ? toDatetimeLocalValue(ticketType.saleStartDate)
+      ? venueInput(ticketType.saleStartDate, convention.timeZone)
       : '',
   )
   const [saleEnd, setSaleEnd] = useState(
     ticketType?.saleEndDate !== undefined
-      ? toDatetimeLocalValue(ticketType.saleEndDate)
+      ? venueInput(ticketType.saleEndDate, convention.timeZone)
       : '',
   )
   const [includedIds, setIncludedIds] = useState<Set<Id<'tournaments'>>>(
@@ -264,17 +286,6 @@ function TicketTypeDialog({
   const priceLocked = ticketType?.priceLocked ?? false
   const draftCents = parseDollarsToCents(price)
   const preview = useFeePreview(draftCents)
-
-  function parseOptionalDate(value: string, label: string) {
-    if (value === '') {
-      return undefined
-    }
-    const parsed = new Date(value).getTime()
-    if (!Number.isFinite(parsed)) {
-      throw new Error(`Enter a valid ${label}.`)
-    }
-    return parsed
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -287,13 +298,34 @@ function TicketTypeDialog({
         description: description === '' ? undefined : description,
         priceCents: draftCents,
         capacity: capacity === '' ? undefined : Number.parseInt(capacity, 10),
-        admissionStartDate: parseOptionalDate(
-          admissionStart,
-          'admission start',
-        ),
-        admissionEndDate: parseOptionalDate(admissionEnd, 'admission end'),
-        saleStartDate: parseOptionalDate(saleStart, 'sale start'),
-        saleEndDate: parseOptionalDate(saleEnd, 'sale end'),
+        admissionStartDate: admissionStart
+          ? editedTimestamp(
+              admissionStart,
+              convention.timeZone,
+              ticketType?.admissionStartDate,
+            )
+          : undefined,
+        admissionEndDate: admissionEnd
+          ? editedTimestamp(
+              admissionEnd,
+              convention.timeZone,
+              ticketType?.admissionEndDate,
+            )
+          : undefined,
+        saleStartDate: saleStart
+          ? editedTimestamp(
+              saleStart,
+              convention.timeZone,
+              ticketType?.saleStartDate,
+            )
+          : undefined,
+        saleEndDate: saleEnd
+          ? editedTimestamp(
+              saleEnd,
+              convention.timeZone,
+              ticketType?.saleEndDate,
+            )
+          : undefined,
         includedTournamentIds: [...includedIds],
       }
       if (ticketType) {
@@ -314,9 +346,10 @@ function TicketTypeDialog({
             {ticketType ? `Edit ${ticketType.name}` : 'Add ticket type'}
           </DialogTitle>
           <DialogDescription>
-            Leave the admission window empty for a pass that covers the whole
-            convention; a day pass is a one-day window. Sales end by the last
-            admitted day unless an earlier sale end is set.
+            A pass covers events that start within its admission window. Leave
+            both bounds blank for all event dates. Unless you set an earlier
+            cutoff, sales close at the admission end time or, if unset, the
+            convention end time.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
@@ -382,7 +415,7 @@ function TicketTypeDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ticket-type-admission-start">
-                  Admits from
+                  Admits from ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-admission-start"
@@ -393,7 +426,7 @@ function TicketTypeDialog({
               </Field>
               <Field>
                 <FieldLabel htmlFor="ticket-type-admission-end">
-                  Admits until
+                  Admits until ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-admission-end"
@@ -406,7 +439,7 @@ function TicketTypeDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="ticket-type-sale-start">
-                  Sale starts
+                  Sale starts ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-sale-start"
@@ -415,12 +448,12 @@ function TicketTypeDialog({
                   onChange={(event) => setSaleStart(event.target.value)}
                 />
                 <FieldDescription>
-                  Empty: on sale from publication.
+                  Leave blank to start sales at publication.
                 </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="ticket-type-sale-end">
-                  Sale ends
+                  Sale ends ({convention.timeZone})
                 </FieldLabel>
                 <Input
                   id="ticket-type-sale-end"
@@ -429,7 +462,9 @@ function TicketTypeDialog({
                   onChange={(event) => setSaleEnd(event.target.value)}
                 />
                 <FieldDescription>
-                  Empty: when its last admitted day ends.
+                  Leave blank to close sales at the exact admission end time. If
+                  admission has no end time, sales close when the convention
+                  ends.
                 </FieldDescription>
               </Field>
             </div>

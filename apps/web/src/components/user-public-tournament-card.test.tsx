@@ -24,6 +24,14 @@ test('profile placement and round history follow separate permissions, including
     format: 'standard',
     startDate: 0,
     timeZone: 'America/New_York',
+    venue: {
+      name: 'Union Hall',
+      street: '4 Test St',
+      city: 'Rye',
+      region: 'NY',
+      country: 'US',
+      postalCode: '10580',
+    },
   } as const
   try {
     act(() =>
@@ -33,6 +41,9 @@ test('profile placement and round history follow separate permissions, including
           result={{ ...event, registrationStatus: null, matchesVisible: true }}
         />,
       ),
+    )
+    expect(container.textContent).toContain(
+      'Union Hall, 4 Test St, Rye, NY 10580, US',
     )
     expect(container.textContent).not.toMatch(/#|Unranked|pts|Dropped/)
     act(() => container.querySelector('button')!.click())

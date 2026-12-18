@@ -1,4 +1,5 @@
-import moment from "moment-timezone";
+import { venuePatch, type VenueSelection } from "./venues";
+
 import { recordFact } from "./outbox";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -356,6 +357,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     lifecycle: tournament.lifecycle,
     startDate: tournament.startDate,
     timeZone: tournament.timeZone,
+    venue: tournament.venue,
     playerCapacity: tournament.playerCapacity,
     isTestEvent: tournament.isTestEvent,
   };
@@ -375,11 +377,10 @@ export function publicTournamentListing(
 
 export async function createTournament(
   ctx: MutationCtx,
-  args: {
+  args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
     startDate: number;
-    timeZone?: string;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -396,12 +397,12 @@ export async function createTournament(
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
+    ...(await venuePatch(ctx, args.organizationId, args)),
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     startDate: validStartDate(args.startDate),
-    timeZone: validTimeZone(args.timeZone ?? "UTC"),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
@@ -631,12 +632,6 @@ export function cleanName(value: string, label: string) {
   return trimmed;
 }
 
-export function validTimeZone(zone: string) {
-  if (zone.length > 80 || !moment.tz.names().includes(zone))
-    throw userError("Choose an IANA time zone, such as America/New_York.");
-  return zone;
-}
-
 // Convex's v.number() validator accepts every IEEE-754 double, including NaN
 // and the infinities (see model/pagination.ts for the same hole on page
 // sizes). startDate is denormalized onto every registration and drives an
@@ -644,7 +639,7 @@ export function validTimeZone(zone: string) {
 // tournamentStartDate), so a non-finite value must never reach the tournament
 // document or the fan-out that copies it there.
 export function validStartDate(value: number) {
-  if (!Number.isFinite(value)) {
+  if (!Number.isFinite(new Date(value).getTime())) {
     throw userError("Tournament start date must be a valid date");
   }
   return value;

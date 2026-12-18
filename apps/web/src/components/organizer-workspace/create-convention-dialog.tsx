@@ -7,6 +7,11 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useOrganization } from './organization-context'
 import type { FormEvent } from 'react'
+import { venueTimestamp } from '@/lib/venue-time'
+import {
+  VenueFields,
+  initialVenue,
+} from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -38,6 +43,7 @@ export function CreateConventionDialog() {
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
+  const [place, setPlace] = useState(() => initialVenue())
   const [name, setName] = useState('')
   const [startDateTime, setStartDateTime] = useState('')
   const [endDateTime, setEndDateTime] = useState('')
@@ -47,6 +53,7 @@ export function CreateConventionDialog() {
   const disabled = !selectedOrganizationId || busy
 
   function resetForm() {
+    setPlace(initialVenue())
     setName('')
     setStartDateTime('')
     setEndDateTime('')
@@ -60,14 +67,12 @@ export function CreateConventionDialog() {
       return
     }
     await run(async () => {
-      const startDate = new Date(startDateTime).getTime()
-      const endDate = new Date(endDateTime).getTime()
-      if (!Number.isFinite(startDate) || !Number.isFinite(endDate)) {
-        throw new Error('Enter valid start and end dates.')
-      }
+      const startDate = venueTimestamp(startDateTime, place.timeZone)
+      const endDate = venueTimestamp(endDateTime, place.timeZone)
       await createConvention({
         organizationId: selectedOrganizationId,
         name,
+        ...place,
         startDate,
         endDate,
         playerCapacity: Number.parseInt(capacity, 10),
@@ -116,8 +121,17 @@ export function CreateConventionDialog() {
             </Field>
 
             <div className="grid gap-4 md:grid-cols-2">
+              <VenueFields
+                organizationId={selectedOrganizationId}
+                value={place}
+                onChange={setPlace}
+                disabled={disabled}
+                idPrefix="convention"
+              />
               <Field>
-                <FieldLabel htmlFor="convention-start">Starts</FieldLabel>
+                <FieldLabel htmlFor="convention-start">
+                  Starts ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-start"
                   type="datetime-local"
@@ -128,7 +142,9 @@ export function CreateConventionDialog() {
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="convention-end">Ends</FieldLabel>
+                <FieldLabel htmlFor="convention-end">
+                  Ends ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-end"
                   type="datetime-local"

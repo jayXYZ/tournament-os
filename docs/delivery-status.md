@@ -1226,6 +1226,27 @@ data flows in addition to build/start success. Configuration instructions
 live in [environment](environment.md); having those instructions is not a
 record that they were followed.
 
+## F17 local venue checks, 2026-12-17
+
+On `feat/pilot-venues` at `2c7ac8f6`, `pnpm check` passed with 2,122
+tests. The six targeted web suites (48 tests) and all 92 native tests
+also passed with `TZ=Asia/Tokyo`. These use DOM-backed components.
+Coverage includes a New York spring transition, both fall-back deadline
+instants, convention refunds, venue selection and city filters across pages.
+
+An isolated anonymous Convex process on `http://127.0.0.1:3210` accepted
+the schema and functions. Using a synthetic organizer and a placeholder
+issuer, the local CLI saved a venue on an independent tournament, reused
+it for a convention and created a child with that default. After publishing
+both tournaments, an anonymous city, format and date query returned both
+with the correct zone and normalized address. Neither exposed the directory
+ID or the unpublished parent. Convex tests also covered cross-organization
+refusals and changing a parent without moving its children.
+
+No shared deployment, real sign-in, payment, delivery, browser session or
+physical device was exercised. [Phone and printed poster checks](pilot-device-checks.md#organizer-confirmation-and-venue-time)
+remain open.
+
 ## F11 table tools, isolated branch checks (2026-12-13)
 
 Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for

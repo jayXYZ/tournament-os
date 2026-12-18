@@ -53,6 +53,7 @@ const decklistView = v.object({
   submissionOpen: v.boolean(),
   revision: v.number(),
   deadline: v.optional(v.number()),
+  timeZone: v.string(),
   exception: v.optional(decklistExceptionValidator),
 });
 

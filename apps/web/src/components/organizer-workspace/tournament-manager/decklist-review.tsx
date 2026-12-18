@@ -66,7 +66,7 @@ export function MissingDecklists({
             ? 'Opens with registration.'
             : closed
               ? 'Player submissions closed.'
-              : decklistWindow(deadline)}
+              : decklistWindow(deadline, tournament.timeZone)}
         </span>
       </summary>
       <p className="my-2 text-muted-foreground">
@@ -140,7 +140,7 @@ export function DecklistReview({
           </DialogTitle>
           <DialogDescription>
             {data?.submissionOpen
-              ? decklistWindow(data.deadline)
+              ? decklistWindow(data.deadline, data.timeZone)
               : data
                 ? 'Player submissions closed.'
                 : 'Loading decklist…'}

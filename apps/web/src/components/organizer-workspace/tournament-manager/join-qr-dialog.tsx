@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useMutation, useQuery } from 'convex/react'
 import { Download, Link2, Printer } from 'lucide-react'
 import { QRCodeCanvas } from 'qrcode.react'
@@ -214,6 +215,7 @@ function JoinQrSheet({
         aria-hidden
       />
       <JoinQrPrintSheet
+        venue={tournament.venue && formatVenue(tournament.venue)}
         name={tournament.name}
         start={formatTournamentDateLong(
           tournament.startDate,
@@ -233,6 +235,7 @@ function JoinQrSheet({
 // app.css can hide everything around it, the dialog included. Print preview
 // doubles as a full-screen venue display.
 function JoinQrPrintSheet({
+  venue,
   name,
   start,
   url,
@@ -241,6 +244,7 @@ function JoinQrPrintSheet({
   title,
 }: {
   name: string
+  venue?: string
   start: string
   url: string
   caption: string
@@ -257,6 +261,7 @@ function JoinQrPrintSheet({
     >
       <h1 className="text-4xl font-semibold text-balance">{name}</h1>
       <p className="text-xl">{start}</p>
+      {venue && <p className="text-lg wrap-anywhere">{venue}</p>}
       <QrCode value={url} title={title} className="max-w-[14cm]" />
       <p className="text-2xl">{caption}</p>
       <p className="font-mono text-4xl font-semibold tracking-widest">

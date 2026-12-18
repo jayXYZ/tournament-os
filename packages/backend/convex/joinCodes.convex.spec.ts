@@ -130,6 +130,7 @@ test("a minted public code skips one its table already holds", async () => {
       updatedAt: now,
     });
     await ctx.db.insert("conventions", {
+      timeZone: "UTC",
       name: "Holds BBBBBB",
       publicCode: "BBBBBB",
       organizationId,

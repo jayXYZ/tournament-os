@@ -113,6 +113,7 @@ function render(
           submissionOpen,
           exception,
           deadline: undefined,
+          timeZone: 'UTC',
         }}
         onDirtyChange={() => {}}
       >

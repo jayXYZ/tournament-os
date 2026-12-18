@@ -170,6 +170,7 @@ async function decklistView(
     revision: registration.decklistRevision ?? 0,
     exception: registration.decklistException,
     deadline: tournament.decklistDeadline,
+    timeZone: tournament.timeZone,
     submissionOpen: submissionOpen(tournament, registration, now),
   };
 }

@@ -1,3 +1,4 @@
+import { formatVenue, normalizeCity } from '@paper-pairings/shared'
 import * as React from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
@@ -16,6 +17,7 @@ import {
 } from './tournament-display'
 import { useTournamentTableSearch } from './use-tournament-table-search'
 import type {
+  Column,
   ColumnDef,
   ColumnFiltersState,
   Row,
@@ -29,6 +31,7 @@ import type {
 } from '@/components/ui/data-table-toolbar'
 
 import type { EventPaging } from './event-paging'
+import { Input } from '@/components/ui/input'
 import { formatConventionDateRange } from '@/components/conventions/convention-display'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -60,6 +63,7 @@ export type TournamentTableTournament = Pick<
   | 'lifecycle'
   | 'startDate'
   | 'timeZone'
+  | 'venue'
   | 'playerCapacity'
   | 'isTestEvent'
   | 'conventionId'
@@ -88,6 +92,8 @@ export type TournamentTableConvention = {
     | 'lifecycle'
     | 'startDate'
     | 'endDate'
+    | 'timeZone'
+    | 'venue'
     | 'playerCapacity'
     | 'isTestEvent'
   >
@@ -278,6 +284,16 @@ export function TournamentTable({
           )
           return (
             <DataTableToolbar
+              actions={
+                <Input
+                  className="w-full sm:max-w-48"
+                  type="search"
+                  maxLength={120}
+                  aria-label="Filter by city"
+                  placeholder="City (exact match)"
+                  {...cityInput(table.getColumn('city'))}
+                />
+              }
               search={columnSearch(
                 table.getColumn('tournament'),
                 grouped ? 'Search events' : 'Search tournaments',
@@ -513,6 +529,29 @@ function buildTournamentColumns(
         ),
     },
     {
+      id: 'city',
+      header: 'Venue',
+      accessorFn: (row) =>
+        (row.kind === 'convention' ? row.convention : row.tournament).venue
+          ?.city ?? '',
+      filterFn: (row, id, value: string) =>
+        !value.trim() ||
+        normalizeCity(row.getValue<string>(id)) === normalizeCity(value),
+      cell: ({ row }) => {
+        const event =
+          row.original.kind === 'convention'
+            ? row.original.convention
+            : row.original.tournament
+        return event.venue ? (
+          <span className="block w-52 whitespace-normal wrap-anywhere">
+            {formatVenue(event.venue)}
+          </span>
+        ) : (
+          '—'
+        )
+      },
+    },
+    {
       id: 'startDate',
       accessorFn: rowStartDate,
       filterFn: dateRangeFilter,
@@ -521,10 +560,7 @@ function buildTournamentColumns(
       ),
       cell: ({ row }) =>
         row.original.kind === 'convention' ? (
-          formatConventionDateRange(
-            row.original.convention.startDate,
-            row.original.convention.endDate,
-          )
+          <ConventionStartCell convention={row.original.convention} />
         ) : (
           <TournamentStartCell tournament={row.original.tournament} />
         ),
@@ -882,5 +918,32 @@ function TournamentTableAction({
         View details
       </Link>
     </Button>
+  )
+}
+
+function cityInput(column: Column<TournamentTableRow, unknown> | undefined) {
+  return {
+    value: String(column?.getFilterValue() ?? ''),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      column?.setFilterValue(event.target.value || undefined),
+  }
+}
+
+function ConventionStartCell({
+  convention,
+}: {
+  convention: TournamentTableConvention['convention']
+}) {
+  const { startDate, endDate, timeZone } = convention
+  const local = formatTournamentDateShort(startDate)
+  return (
+    <div className="max-w-72 whitespace-normal">
+      {formatConventionDateRange(startDate, endDate, timeZone)}
+      {local !== formatTournamentDateShort(startDate, timeZone) && (
+        <span className="block text-xs text-muted-foreground">
+          Your time · {local}
+        </span>
+      )}
+    </div>
   )
 }

@@ -283,6 +283,16 @@ export const tournamentPhaseCutoffValidator = v.union(
   v.null(),
 );
 
+export const venueAddress = v.object({
+  name: v.string(),
+  street: v.string(),
+  city: v.string(),
+  region: v.string(),
+  postalCode: v.string(),
+  country: v.string(),
+});
+export const venueChoice = v.union(v.id("venues"), venueAddress, v.null());
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
@@ -291,6 +301,7 @@ export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
   timeZone: v.optional(v.string()),
+  venue: v.optional(venueChoice),
   playerCapacity: v.number(),
   format: tournamentFormatValidator,
   decklistRequired: v.optional(v.boolean()),

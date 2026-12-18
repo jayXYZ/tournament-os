@@ -1,3 +1,4 @@
+import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
   deriveJoinAction,
@@ -181,6 +182,28 @@ export function JoinEventView({
             label="Starts"
             value={formatEventDate(tournament.startDate, tournament.timeZone)}
           />
+          {tournament.venue && (
+            <Detail label="Venue" value={formatVenue(tournament.venue)} />
+          )}
+          {tournament.refundDeadline !== undefined && (
+            <Detail
+              label="Full-refund deadline"
+              value={formatEventDate(
+                tournament.refundDeadline,
+                tournament.timeZone,
+              )}
+            />
+          )}
+          {tournament.decklistRequired &&
+            tournament.decklistDeadline !== undefined && (
+              <Detail
+                label="Decklist deadline"
+                value={formatEventDate(
+                  tournament.decklistDeadline,
+                  tournament.timeZone,
+                )}
+              />
+            )}
           <Detail label="Format" value={capitalize(tournament.format)} />
           <Detail
             label="Players"

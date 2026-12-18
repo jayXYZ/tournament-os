@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useConvexConnectionState } from 'convex/react'
 import { Link } from '@tanstack/react-router'
@@ -26,6 +27,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
@@ -308,6 +310,7 @@ function ControllerReady({
             {showDecklistCallout ? (
               <DecklistCallout
                 deadline={myDecklist.deadline}
+                timeZone={myDecklist.timeZone}
                 publicCode={publicCode}
                 className="lg:hidden"
               />
@@ -321,6 +324,20 @@ function ControllerReady({
                   'lg:gap-6',
                 )}
               >
+                {event.tournament.lifecycle === 'registration' && (
+                  <div className="text-sm text-muted-foreground">
+                    <p>
+                      Starts ·{' '}
+                      {formatTournamentDateLong(
+                        event.tournament.startDate,
+                        event.tournament.timeZone,
+                      )}
+                    </p>
+                    {event.tournament.venue && (
+                      <p>{formatVenue(event.tournament.venue)}</p>
+                    )}
+                  </div>
+                )}
                 <CurrentMatchCard
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
@@ -413,11 +430,13 @@ function LiveTimerPill() {
 // would be noise.
 function DecklistCallout({
   deadline,
+  timeZone,
   publicCode,
   className,
 }: {
   publicCode: string
   deadline?: number
+  timeZone: string
   className?: string
 }) {
   return (
@@ -433,7 +452,7 @@ function DecklistCallout({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">Submit your decklist</span>
         <span className="block text-xs text-muted-foreground">
-          {decklistWindow(deadline)}
+          {decklistWindow(deadline, timeZone)}
         </span>
       </span>
       <ChevronRight

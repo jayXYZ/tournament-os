@@ -7,7 +7,11 @@ import { ConventionVisibilitySelect } from './convention-visibility-select'
 import { isConventionLocked } from './is-convention-locked'
 import type { FormEvent } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
-import { toDatetimeLocalValue } from '@/components/tournaments'
+import {
+  VenueFields,
+  initialVenue,
+} from '@/components/tournaments/venue-fields'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -30,12 +34,13 @@ export function ConventionSettingsCard({
   const updateSetup = useMutation(
     api.conventions.lifecycle.updateConventionSetup,
   )
+  const [place, setPlace] = useState(() => initialVenue(convention))
   const [name, setName] = useState(convention.name)
   const [startDateTime, setStartDateTime] = useState(
-    toDatetimeLocalValue(convention.startDate),
+    venueInput(convention.startDate, convention.timeZone),
   )
   const [endDateTime, setEndDateTime] = useState(
-    toDatetimeLocalValue(convention.endDate),
+    venueInput(convention.endDate, convention.timeZone),
   )
   const [capacity, setCapacity] = useState(String(convention.playerCapacity))
   const { busy, run } = useBusyAction()
@@ -45,24 +50,23 @@ export function ConventionSettingsCard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    // The datetime-local inputs are minute-truncated; submit stored values
-    // unless the organizer actually changed them (same guard the tournament
-    // settings card documents).
-    const startDate =
-      startDateTime === toDatetimeLocalValue(convention.startDate)
-        ? convention.startDate
-        : new Date(startDateTime).getTime()
-    const endDate =
-      endDateTime === toDatetimeLocalValue(convention.endDate)
-        ? convention.endDate
-        : new Date(endDateTime).getTime()
     await run(async () => {
-      if (!Number.isFinite(startDate) || !Number.isFinite(endDate)) {
-        throw new Error('Enter valid start and end dates.')
-      }
+      const startDate = editedTimestamp(
+        startDateTime,
+        place.timeZone,
+        convention.startDate,
+        convention.timeZone,
+      )
+      const endDate = editedTimestamp(
+        endDateTime,
+        place.timeZone,
+        convention.endDate,
+        convention.timeZone,
+      )
       await updateSetup({
         conventionId: convention._id,
         name,
+        ...place,
         startDate,
         endDate,
         playerCapacity: Number.parseInt(capacity, 10),
@@ -97,10 +101,29 @@ export function ConventionSettingsCard({
                 required
               />
             </Field>
+            <div className="grid gap-4 md:grid-cols-2">
+              <VenueFields
+                organizationId={convention.organizationId}
+                current={convention.venue}
+                value={place}
+                onChange={setPlace}
+                disabled={disabled}
+                idPrefix="convention-settings"
+              />
+            </div>
+            {place.timeZone !== convention.timeZone && (
+              <p role="status">
+                Start and end stay at the times shown in the new zone. Existing
+                events and explicit deadlines keep their instants. The default
+                refund cutoff follows the new start. Sales without a set end
+                follow the admission cutoff or, if unset, the new convention
+                end.
+              </p>
+            )}
             <div className="grid gap-4 md:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="convention-settings-start">
-                  Starts
+                  Starts ({place.timeZone})
                 </FieldLabel>
                 <Input
                   id="convention-settings-start"
@@ -112,7 +135,9 @@ export function ConventionSettingsCard({
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="convention-settings-end">Ends</FieldLabel>
+                <FieldLabel htmlFor="convention-settings-end">
+                  Ends ({place.timeZone})
+                </FieldLabel>
                 <Input
                   id="convention-settings-end"
                   type="datetime-local"
