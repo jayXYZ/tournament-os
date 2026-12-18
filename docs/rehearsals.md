@@ -216,6 +216,10 @@ with earlier [facts](outbox.md) lack the new version counter.
   cut, publish the regenerated pairings, then approve the eliminations and
   later the final table. In a bracket opener, require a fresh release after
   recompletion even when the order is unchanged.
+- Add `--serial-registration` to isolate the standings workflow from
+  concurrent registration conflicts. This control registers one entrant at
+  a time and keeps the same scoring waves. Report it separately from the
+  default eight-client run.
 - Times are client milliseconds. Bursts report first-pass wall time, nearest
   rank p95 of individual calls and failure count. Recovery is separate.
   Publication ends when the mutation returns and the observer has the new
