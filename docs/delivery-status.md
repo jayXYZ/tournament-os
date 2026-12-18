@@ -19,6 +19,44 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Two-staff confirmations, 2026-12-17
+
+The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
+passed against the Vite server at `http://localhost:3000` on clean
+`main` at `83c9b509` (#89 and #91 included). The new Playwright spec ran
+from an uncommitted worktree based on that revision. The existing Convex
+development deployment was `dev:perceptive-guanaco-394`. Its exact deployed
+SHA was unavailable and no functions were redeployed. Playwright 1.62.1
+used headless Chromium 151.0.7922.34 on macOS 27.2.1. An Owner and a Staff
+member signed in through separate Clerk development sessions. Both events
+used four synthetic players, free entry and two fixed Swiss rounds.
+Invitation mail was disabled.
+
+`pnpm test:e2e organizer-two-staff --trace off` passed all three tests
+(authentication setup and two scenarios) in one minute. In each scenario
+the owner published round one, generated round two and completed the final
+round while the scorekeeper was confirming those same actions.
+
+- **Hold, `MQN0R8`.** The scorekeeper's clock paused halfway through the
+  800 ms hold. After the remote change, continuing past the deadline and
+  releasing Enter or the mouse sent no tournament mutation.
+- **Review, `DB4JFX`.** Click, Enter and Space opened a dialog naming the
+  action and its event or round. Cancel had initial focus. Cancellation
+  returned focus to the trigger. A remote advance closed the review and
+  focused the replacement action without sending a command.
+
+After each interruption the owner's reloaded board still offered the
+expected next step. Fresh confirmation sent exactly one command to start
+the timer, publish the second round or finish the tournament, respectively.
+The owner observed each result live and after reload. A separate read of
+the stored records for each event found two audit actors, one timer start,
+two publications, two completed rounds with four standings rows each and
+one tournament completion.
+
+The focused web and backend runs passed 49 and 89 tests respectively.
+`pnpm check` passed with 2,109 tests. Repeat on the pilot build and check
+physical voice control and screen reader activation before sign-off.
+
 ## Local pairing alert rehearsal on 2026-12-17
 
 The A5 changes were uncommitted on `12f46c54` and match the delivery

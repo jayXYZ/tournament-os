@@ -46,9 +46,9 @@ ranking fix. Physical printing and the broader device checks remain open.
 
 #### Before the pilot
 
-- [ ] A1, A6 · Verify that two staff members can advance play without
-      confirming a changed action. Provide an accessible confirmation
-      path for anyone unable to sustain a hold ([§10](#10-design-system-and-platform-polish)).
+- [ ] A1, A6 · Repeat the [two-staff development check](docs/delivery-status.md#two-staff-confirmations-2026-12-17)
+      on the pilot build. Check voice control and screen reader activation
+      on the intended equipment ([§10](#10-design-system-and-platform-polish)).
 - [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation). Until the fix is proven,
       hold every Swiss round for a scorekeeper to check and resolve
       avoidable repeats before release. Record the review.
@@ -1348,14 +1348,15 @@ PR #34 the Radix-based component styling. The Figma ledger records design
 work, not deployment or accessibility verification. Current conventions are
 in [the design guide](docs/design/README.md).
 
-- [ ] A1 · Cancel a pending confirmation if its event, phase, round or
-      action changes. Check the reviewed target again on write. In two
-      staff sessions test generate → publish, publish → start timer and
-      complete round → finish event. The stale control must send no new
-      command and a fresh confirmation must succeed once.
-- [ ] A6 · Open a dialog naming the exact action and target on a single
-      click. Require a separate confirmation. Cover keyboard activation,
-      cancellation, focus return and a concurrent board change.
+- [x] A1 · Cancel a hold when the event, phase, round or action changes
+      and recheck the reviewed target on write (#89, #91).
+- [x] A6 · Offer a separate confirmation dialog naming the action and
+      target on click or keyboard activation (#91).
+- [ ] Repeat [two-staff verification](docs/delivery-status.md#two-staff-confirmations-2026-12-17)
+      on the pilot build for generate → publish, publish → start timer and
+      complete round → finish event. Check cancellation and focus return.
+      An interrupted hold or review must send no command. A fresh
+      confirmation must succeed once.
 - [ ] Check voice control and screen reader activation on the pilot build.
 - [x] Establish the shared web design foundation
   - [x] Share player-facing site chrome through SiteShell

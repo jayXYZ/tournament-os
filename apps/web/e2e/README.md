@@ -29,6 +29,28 @@ the `e2e-organizer@example.com` user, mints a sign-in ticket, activates the
 session through `window.Clerk`, and saves the browser storage state to
 `e2e/.auth/organizer.json` (gitignored) for the test projects.
 
+## Two staff advancing play
+
+Run `pnpm test:e2e organizer-two-staff --trace off` from the root. Use Clerk
+test keys and set `CONVEX_DEPLOYMENT=dev:…` in `packages/backend/.env.local`
+to match the web URL. If Vite is already on port 3000, check its revision
+and deployment first.
+
+On first use, the organizer needs permission to invite staff in **E2E Test
+Organization**. The test uses the Convex CLI to check that
+`INVITATION_MAIL_MODE` is unset before creating an in-app Staff invitation
+for `e2e-scorekeeper@example.com`. It signs that account in with its own
+Clerk ticket in an empty browser context. Subsequent runs reuse membership.
+If mail is configured, use an existing membership or a separate dev deployment
+with mail disabled.
+
+Each case creates a free four-player test event with two fixed Swiss rounds.
+The owner advances while the scorekeeper holds the button or reviews the
+same action. The spec checks publish → timer in round one, generate → publish
+between rounds and complete round → finish at the end. It observes outgoing
+Convex mutations, reloads the owner's board before and after each retry,
+and leaves both finished events available for inspection.
+
 ## Coverage
 
 - `organizer-happy-path.spec.ts` — create → publish → register → pair →
