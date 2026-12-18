@@ -32,7 +32,8 @@ const messages = {
   confirmed: "Payment received. Your seat is confirmed.",
   unconfirmed: unconfirmedEntryPayment,
   refunded: "Your payment was refunded in full.",
-  partially_refunded: "Your payment was partially refunded.",
+  partially_refunded:
+    "Your payment was partially refunded. Contact the organizer if you have questions about the amount.",
   disputed: "This payment is under dispute.",
   incomplete:
     "Payment was not completed. Return to the event to check your registration.",

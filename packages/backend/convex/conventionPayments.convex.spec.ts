@@ -7,8 +7,10 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelBadgeAsPlayer,
   organizerIdentity,
+  paymentReturnForPlayer,
   playerIdentity,
   rawSeed,
+  refundFeesFirst,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -258,6 +260,10 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
   });
   expect(badge?.entryStatus).toBe("pending");
   let order = await latestBadgeOrder(t, conventionId, 1);
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "pending" },
+    order: { orderId: order._id, status: "awaiting_payment" },
+  });
   expect(order).toMatchObject({
     conventionId,
     status: "awaiting_payment",
@@ -271,6 +277,10 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
   });
   expect(badge?.entryStatus).toBe("confirmed");
   order = await latestBadgeOrder(t, conventionId, 1);
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "confirmed" },
+    order: { orderId: order._id, status: "paid" },
+  });
   expect(order.status).toBe("paid");
   expect(
     (await t.run(async (ctx) => ctx.db.get(conventionId)))
@@ -304,7 +314,13 @@ test("a payment landing after badges sell out refunds instead of overselling", a
     });
 
   await completePayment(t, await latestBadgeOrder(t, conventionId, 1), "won");
-  await completePayment(t, await latestBadgeOrder(t, conventionId, 2), "lost");
+  const player = t.withIdentity(playerIdentity(2));
+  const losingOrder = await latestBadgeOrder(t, conventionId, 2);
+  await completePayment(t, losingOrder, "lost");
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: losingOrder._id, status: "paid", cancelOutcome: null },
+  });
 
   expect(
     (
@@ -317,6 +333,14 @@ test("a payment landing after badges sell out refunds instead of overselling", a
   expect(gatewayState.refunds).toHaveLength(1);
   const loserOrder = await latestBadgeOrder(t, conventionId, 2);
   expect(loserOrder.status).toBe("refunded");
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: {
+      orderId: losingOrder._id,
+      status: "refunded",
+      cancelOutcome: null,
+    },
+  });
   const refund = await t.run(async (ctx) =>
     ctx.db
       .query("paymentRefunds")
@@ -325,6 +349,9 @@ test("a payment landing after badges sell out refunds instead of overselling", a
   );
   expect(refund).toMatchObject({
     reason: "seat_unavailable",
+    kind: "full",
+    status: "succeeded",
+    amountCents: loserOrder.amountBreakdown.totalCents,
     conventionId,
   });
   expect(
@@ -333,7 +360,7 @@ test("a payment landing after badges sell out refunds instead of overselling", a
   ).toBe(1);
 });
 
-async function repeatBadgeCancellation() {
+async function queueRepeatBadgeCancellation() {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const { conventionId, ticketTypeId } = await seedPaidConvention(
@@ -363,9 +390,40 @@ async function repeatBadgeCancellation() {
     "second",
   );
   await cancelBadgeAsPlayer(player, conventionId);
+  return { t, organizationId, conventionId, ticketTypeId, player };
+}
+
+test("a convention fee refund can settle before the badge cost", async () => {
+  const { t, conventionId, player } = await queueRepeatBadgeCancellation();
+  const order = await latestBadgeOrder(t, conventionId, 1);
+  await refundFeesFirst(t, { conventionId }, order._id);
+  const total = order.amountBreakdown.totalCents;
+  expect(gatewayState.refunds.map((r) => r.amountCents)).toEqual([
+    total,
+    total - BADGE_FEE_CENTS,
+  ]);
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: order._id, status: "partially_refunded" },
+  });
+  await drainScheduler(t);
+  expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("refunded");
+});
+
+async function repeatBadgeCancellation() {
+  const { t, organizationId, conventionId, ticketTypeId, player } =
+    await queueRepeatBadgeCancellation();
   await drainScheduler(t);
   const secondOrder = await latestBadgeOrder(t, conventionId, 1);
   expect(secondOrder.status).toBe("partially_refunded");
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: {
+      orderId: secondOrder._id,
+      status: "partially_refunded",
+      cancelOutcome: null,
+    },
+  });
   expect(gatewayState.refunds).toHaveLength(2);
   expect(gatewayState.refunds[1]!.amountCents).toBe(BADGE_FEE_CENTS);
 
@@ -419,6 +477,7 @@ test("the badge refund default anchors to the convention start: the panel promis
   ).toBe("full_refund");
 
   // Mid-con, the panel and the cancel mutation agree: no refund.
+  const purchase = await latestBadgeOrder(t, conventionId, 1);
   vi.setSystemTime(START + 60 * 60 * 1000);
   expect(
     (await player.query(api.payments.queries.getMyBadgeOrder, {
@@ -430,6 +489,10 @@ test("the badge refund default anchors to the convention start: the panel promis
   await drainScheduler(t);
   expect(gatewayState.refunds).toHaveLength(0);
   expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("paid");
+  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId: purchase._id, status: "paid", cancelOutcome: null },
+  });
 });
 
 test("cancelling the convention makes every badge holder whole", async () => {

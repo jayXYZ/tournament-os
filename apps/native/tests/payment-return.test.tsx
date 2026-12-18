@@ -382,7 +382,14 @@ test.each([
   expect(text()).toContain(expected);
   expect(text()).not.toContain("Retry");
   expect(text()).not.toContain("entry cost");
-  if (state === "paid") expect(text()).not.toContain("refund");
+  if (state === "paid") {
+    expect(text()).not.toContain("refund");
+    expect(text()).toContain("contact the organizer");
+  }
+  if (state === "partially_refunded") {
+    expect(text()).not.toMatch(/fees|repeat|in full/i);
+    expect(text()).toContain("Contact the organizer");
+  }
 });
 
 test("a claimed registration, unsafe provider URL and revoked browser grant cannot open another page", async () => {

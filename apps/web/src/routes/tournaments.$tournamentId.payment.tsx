@@ -43,10 +43,10 @@ const copy: PaymentReturnCopy = {
     'Payment received and your seat is confirmed. See you at the event.',
   paidUnconfirmedTitle: 'Payment received — seat not confirmed',
   paidUnconfirmedDescription:
-    'Your seat could not be confirmed when the payment landed — the event may have filled up, closed, or your entry may have changed during checkout — so the payment is being refunded in full automatically.',
-  partialRefundTitle: 'Entry cost refunded',
+    'We can’t tell whether you’ll get a refund. If you expected a seat or have questions about the charge, contact the organizer.',
+  partialRefundTitle: 'Partial refund',
   partialRefundDescription:
-    'Your entry cost was refunded; the platform and payment processing fees are not refunded on a repeat drop.',
+    'Part of your entry payment was refunded. Contact the organizer if you have questions about the amount.',
   notCompletedDescription:
     "This checkout didn't finish. You can start again from the event page.",
 }
