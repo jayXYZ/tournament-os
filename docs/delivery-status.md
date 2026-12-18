@@ -1271,6 +1271,10 @@ other test and documentation changes.
   membership loss, stale writes, replacement pairings, byes, missing lists,
   exceptions, corrections and disconnect handling. Revocation and connection
   changes were simulated in tests, outside the Chromium run.
+- Repeated both Chromium runs on `8cebddb4a858` after changing the query
+  to require a fresh subscription on reopen and keeping the pairing names
+  through profile changes. All 39 focused backend and 24 focused web tests
+  passed, including a profile rename and simulated revocation across reconnect.
 - The fixture used local test identities and live subscriptions. It skipped
   Clerk sign-in, full route navigation, physical cards and devices. No
   shared deployment, external delivery, native judge workspace or fixed
