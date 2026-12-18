@@ -1,7 +1,6 @@
 import { EventAccess } from "@/components/event-access";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { useAuth } from "@clerk/expo";
 import { useEffect, useState } from "react";
 import { useQuery } from "convex/react";
 import {
@@ -19,23 +18,18 @@ import {
   useNotificationSettings,
   useLivePlayerWrite,
   type PlayerTournamentAccess,
-  useViewerAuthGate,
   type NotificationOwner,
 } from "@paper-pairings/core";
 import { useTabScrollInset } from "@/lib/tab-spacing";
-import { useAppAuth } from "@/lib/use-app-auth";
 import { useNotificationTournament } from "@/lib/tab-tournament";
 import { binding, permission, syncDevice } from "@/lib/notification-device";
 import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
-import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 
 export default function NotificationsScreen() {
   const tabInset = useTabScrollInset();
   const code = useNotificationTournament();
-  const { live, scope } = usePlayerConnection();
-  const { userId } = useAuth();
-  const gate = useViewerAuthGate(useAppAuth());
+  const { live, scope, subject } = usePlayerConnection();
   return (
     <SafeAreaView style={ui.fill} edges={["left", "right"]}>
       <ScrollView
@@ -44,27 +38,21 @@ export default function NotificationsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {!live && <ConnectionStatus />}
-        {scope && (
-          <RetryBoundary key={`${scope}:${userId}:${code ?? "account"}`}>
-            {gate === "signedOut" ? (
-              <>
-                <Text style={ui.text}>Sign in to manage notifications.</Text>
-                <SignInButton />
-              </>
-            ) : live && gate === "unverified" ? (
-              <>
-                <Text style={ui.text}>We couldn’t verify your account.</Text>
-                <UnverifiedViewerActions />
-              </>
-            ) : (live && gate === "pending") || !userId ? (
-              <Text style={ui.text}>Loading…</Text>
-            ) : code ? (
+        {live && !subject && (
+          <>
+            <Text style={ui.text}>Sign in to manage notifications.</Text>
+            <SignInButton />
+          </>
+        )}
+        {scope && subject && (
+          <RetryBoundary key={`${scope}:${code ?? "account"}`}>
+            {code ? (
               <EventAccess code={code}>
                 {(access) => <EventSettings access={access} connected={live} />}
               </EventAccess>
             ) : (
               <>
-                <Devices subject={userId} />
+                <Devices subject={subject} />
                 <Editor />
               </>
             )}

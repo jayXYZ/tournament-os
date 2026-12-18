@@ -357,3 +357,46 @@ test.each([true, false])(
     expect(setup).toHaveBeenCalledTimes(stillPresent ? 2 : 1);
   },
 );
+
+test.each(["transport", "refusal"])(
+  "a Guest arriving during setup respects the retry policy after %s",
+  async (failure) => {
+    let fail!: (error: Error) => void;
+    const setup = vi
+      .fn()
+      .mockResolvedValue("user")
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+      );
+    let result!: ReturnType<typeof useEnsureUserRow>;
+    function Account() {
+      result = useEnsureUserRow(setup, true, connection.connectionCount);
+      return null;
+    }
+    const render = () => act(async () => root.render(createElement(Account)));
+    await render();
+    guest.mockReturnValue(true);
+    await render();
+    await act(async () =>
+      fail(
+        failure === "transport"
+          ? new Error("transport")
+          : new ConvexError("Name required"),
+      ),
+    );
+    await render();
+    expect(setup).toHaveBeenCalledOnce();
+    expect(result.failure).not.toBeNull();
+    connection.connectionCount++;
+    await render();
+    if (failure === "refusal") {
+      expect(setup).toHaveBeenCalledOnce();
+      expect(result.failure).toContain("Name required");
+      await act(async () => result.retry());
+    }
+    expect(setup).toHaveBeenCalledTimes(2);
+    expect(result.failure).toBeNull();
+  },
+);

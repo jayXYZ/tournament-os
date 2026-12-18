@@ -91,9 +91,11 @@ External checkout and OS permission prompts have their own lifetimes.
 During an access check, the app suppresses foreground notification banners.
 Automatic sign-in can claim a guest entry. If transport interrupted setup,
 a new verified socket and a current guest lookup permit a fresh setup
-attempt. If a guest entry appears during setup, the app checks whether
-it still needs claiming once setup finishes. A server refusal leaves **Try again** available. This recovery
-never resends an explicit Claim, registration, consent or competitive action.
+attempt. If a Guest entry appears during setup, the app checks whether
+it still needs claiming once setup succeeds. A new Guest cannot bypass
+the wait for a fresh connection after a transport failure. A server refusal
+requires a manual **Try again**. This recovery never resends an explicit
+Claim, registration, consent or competitive action.
 
 These signals describe the app's connection to Convex. A radio outage can
 precede socket failure detection. The app cannot guarantee immediate

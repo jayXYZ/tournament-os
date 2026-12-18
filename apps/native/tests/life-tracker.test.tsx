@@ -140,11 +140,11 @@ vi.mock("@clerk/expo", () => ({
 }));
 vi.mock("@/lib/notification-device", () => ({}));
 vi.mock("@clerk/expo/native", () => ({
+  AuthView: () => <input aria-label="Clerk sign-in" />,
   UserProfileView: () => <input aria-label="Clerk verification" />,
 }));
 vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
 vi.mock("@/components/brand-mark", () => ({ BrandMark: () => null }));
-vi.mock("@/components/sign-in-button", () => ({ SignInButton: () => null }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
@@ -428,6 +428,12 @@ test("Notifications opens the selected tournament on an event link", () => {
 
 test("Settings and Notifications stay available to a signed-out player", () => {
   mocks.viewer.mockReturnValue("signedOut");
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "public",
+    subject: null,
+    status: "live",
+  });
   act(() => root.render(<SettingsScreen />));
   act(() => button("Notifications").click());
   expect(mocks.navigate).toHaveBeenCalledOnce();
@@ -435,6 +441,31 @@ test("Settings and Notifications stay available to a signed-out player", () => {
   expect(document.body.textContent).toContain(
     "Sign in to manage notifications.",
   );
+});
+
+test("Notifications closes an open sign-in sheet offline and offers a fresh sign-in on return", () => {
+  mocks.viewer.mockReturnValue("signedOut");
+  function show(live: boolean) {
+    mocks.network.mockReturnValue({
+      live,
+      scope: "public",
+      subject: null,
+      status: live ? "live" : "offline",
+    });
+    act(() => root.render(<NotificationsScreen />));
+  }
+  const sheet = () => document.querySelector('[aria-label="Clerk sign-in"]');
+  show(true);
+  act(() => button("Sign in").click());
+  expect(sheet()).not.toBeNull();
+  show(false);
+  expect(sheet()).toBeNull();
+  expect(document.body.textContent).toContain("Offline");
+  expect(document.body.textContent).not.toContain("Sign in");
+  show(true);
+  expect(sheet()).toBeNull();
+  act(() => button("Sign in").click());
+  expect(sheet()).not.toBeNull();
 });
 
 test.each([1, 2])(

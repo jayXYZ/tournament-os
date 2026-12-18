@@ -114,11 +114,14 @@ export function useEnsureUserRow(
     }
     // A transport failure permits fresh automatic sign-in only after a
     // different socket verifies this session and the Guest signal resolves.
+    // Keep native server refusals for manual retry, even when a new
+    // Guest arrived while the failed request was in flight.
     const due =
-      (failure?.failedConnection !== undefined &&
-        failure.failedConnection !== connectionCount) ||
-      signedInWith.current === null ||
-      (unclaimedGuest && !signedInWith.current);
+      write && failure
+        ? failure.failedConnection !== undefined &&
+          failure.failedConnection !== connectionCount
+        : signedInWith.current === null ||
+          (unclaimedGuest && !signedInWith.current);
     signedInWith.current = unclaimedGuest;
     if (due) {
       retry();
@@ -131,6 +134,7 @@ export function useEnsureUserRow(
     failure,
     connectionCount,
     settingUp,
+    write,
   ]);
 
   return { failure: failure?.message ?? null, retry };
