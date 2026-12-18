@@ -19,6 +19,39 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F23 local standings recovery integration, 2026-12-18
+
+**Local branch check only.** Tested `feat/pilot-registration-fields` at
+`8901a9efb427108f5c48d1584c296905425fd1ca`. Starting at `fc7c1d25`,
+merge `c6f5a6d5` incorporated the local `origin/dev/pilot-readiness`
+reference at `c0be1a5ffbd080adf635e90ada6c9c1d2d8fcb7e`. Merge `751428b9`
+then incorporated only the pinned F26 update at
+`fbb71df87d784492cd0d7df331d7d4e3971ba6ed`. Neither merge required manual
+resolution. Earlier verification records describe their own revisions.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,462 tests (174 shared, 1,164 backend, 505 core,
+  107 native and 512 web).
+- Focused runs with `VITEST_MAX_WORKERS=2` passed 242 backend, 423 core,
+  50 native and 181 web tests, including standings keyboard navigation,
+  stale review dialogs, admission, Claim, CSV and delayed cleanup.
+- The new in-memory Swiss fixture imported 1,024 synthetic entries and
+  admitted two more by CSV after round two. An early filing remained
+  private through 179 simulated days and Claim. Rewinding round four
+  revoked round three's release. Both before and after scheduled cleanup,
+  entrants and public readers saw the approved first round with current
+  names. Staff could review round two with all 1,026 names, including
+  the late entrant's event alias. Unapproved scores and qualifier answers
+  stayed out of published standings.
+- Recompletion refused the previous approval. The stale Claim and CSV
+  confirmations failed, the late file preview identified both duplicates,
+  and a fresh approval published all 1,026 rows. The test found exactly
+  1,026 distinct filings and no sharing grants.
+- Only synthetic Convex fixtures, mocked payment code and DOM component
+  tests ran. No shared services, live payment, external delivery, deployment,
+  browser or device session. This check does not measure SQLite throughput
+  or concurrent admission. No council or PR at this revision.
+
 ## F23 with pinned standings review, scale and names, 2026-12-18
 
 **Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
