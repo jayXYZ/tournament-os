@@ -3331,3 +3331,18 @@ This checks browser focus behavior under both motion preferences. Physical
 keyboard and touch behavior, soft keyboards, screen readers and the wider
 section 10 audit remain open. No credentials, live writes or deployment
 were involved.
+
+## Combined web accessibility and focus checks, 2026-12-18
+
+On `fix/pilot-web-accessibility` at `732972f3`, Escape restored focus to
+the mobile sidebar trigger and Report result under both motion preferences.
+The body-focus finding at `0b146fbf` predates the dialog fix. See the
+[combined verification record](design/web-accessibility.md#combined-browser-verification)
+for the exact inputs, browser coverage and manual checks still needed.
+This was an isolated run with synthetic data.
+
+At `18b59157` the same branch passed the expanded keyboard, dialog focus,
+motion, layout and accessibility checks after integration with #129.
+A follow-up at `62727c34` passed the 60 accessibility scans with additional
+focus contrast checks. See the [current matrix and remaining risks](design/web-accessibility.md#current-matrix-and-remaining-contrast-risks)
+for the revisions, unresolved checks and manual verification still needed.
