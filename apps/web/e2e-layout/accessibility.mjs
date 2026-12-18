@@ -15,6 +15,18 @@ const cases = [
     'searchbox',
     'Search name or #tag',
   ],
+  [
+    organizer + '/registrations?roster',
+    'Waitlist ticket 9',
+    'searchbox',
+    'Search name or #tag',
+  ],
+  [
+    organizer + '/standings?review',
+    'Review standings',
+    'searchbox',
+    'Search players',
+  ],
   [organizer + '/pairings?unpaired', 'Pair player', 'button', 'Pair player'],
   [
     organizer + '/pairings?ready',
@@ -123,7 +135,12 @@ async function exercise(page, session, [path, , role, name], id) {
     .all()) {
     ratios.push(await input.evaluate(sample, '::placeholder'))
   }
-  if (path.startsWith(organizer)) {
+  const roster = path.endsWith('/registrations?roster')
+  if (roster) {
+    ax('button', 'Download confirmed roster (CSV)')
+    ax('button', 'Favorite Casey Player')
+    await tabTo(page, button('Enroll player'), button('Add guest'))
+  } else if (path.startsWith(organizer)) {
     ax('StaticText', 'Swiss, Round 3, Not started')
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
     const round = page.getByRole('link', {
@@ -131,9 +148,24 @@ async function exercise(page, session, [path, , role, name], id) {
     })
     ratios.push(await round.evaluate(sample))
   }
-  if (path.endsWith('/registrations')) {
+  if (
+    roster ||
+    path.endsWith('/registrations') ||
+    path.endsWith('/standings?review') ||
+    path.endsWith('/pairings?unpaired')
+  ) {
+    const filter = button('My favorites')
+    const search = page.getByRole('searchbox')
+    await tabTo(page, search, filter)
+    await filter.press('Space')
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+    await audit(page, id + ' favorites')
+    await filter.press('Enter')
+    assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+  }
+  if (roster || path.endsWith('/registrations')) {
     const trigger = button('Filter by status')
-    await tabTo(page, key, trigger)
+    await tabTo(page, button('My favorites'), trigger)
     await page.keyboard.press('Enter')
     const option = page.getByRole('checkbox', { name: 'Confirmed' })
     await option.click()
@@ -172,7 +204,9 @@ async function exercise(page, session, [path, , role, name], id) {
   }
   if (path.endsWith('/decklist')) {
     ax('combobox', 'Add cards to maindeck')
-    await tabTo(page, key, button('Paste list'))
+    const previous = button('Use a previous decklist')
+    await tabTo(page, key, previous)
+    await tabTo(page, previous, button('Paste list'))
     await page.keyboard.press('Enter')
     const paste = page.getByRole('textbox', { name: 'Paste list' })
     await paste.fill('0 Island')

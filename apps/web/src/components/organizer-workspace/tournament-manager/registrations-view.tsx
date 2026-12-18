@@ -383,6 +383,10 @@ export function RegistrationsView({
 
   const cachedSearchRows =
     lastSearchResults.current !== null &&
+    // Search rows include private stars. Only reuse them while the live
+    // roster still identifies the same organizer membership.
+    lastSearchResults.current.rows[0]?.favoriteMembershipId ===
+      results[0]?.favoriteMembershipId &&
     lastSearchResults.current.tournamentId === tournamentId &&
     lastSearchResults.current.filter === filter &&
     lastSearchResults.current.paymentKey === paymentKey

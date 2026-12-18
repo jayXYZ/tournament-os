@@ -279,7 +279,7 @@ test('the roster sends guarded writes and skips empty favorite windows without l
   expect(items.join(' ')).toMatch(/Drop/)
 })
 test('pending search results cannot change favorites and clearing does not reuse another filter’s results', async () => {
-  db.page.mockReturnValue({ status: 'Exhausted', results: [] })
+  db.page.mockReturnValue({ status: 'Exhausted', results: [row] })
   db.search.mockReturnValue([row])
   await registrations()
   await search('A')
@@ -289,9 +289,32 @@ test('pending search results cannot change favorites and clearing does not reuse
     host.querySelector<HTMLButtonElement>('button[aria-label="Favorite Alex"]')!
       .disabled,
   ).toBe(true)
+  db.page.mockReturnValue({ status: 'Exhausted', results: [] })
   await toggle()
   expect(body().textContent).toContain('No favorites match')
+  db.page.mockReturnValue({ status: 'Exhausted', results: [row] })
   await toggle()
   expect(body().textContent).toContain('Searching registrations')
   expect(body().textContent).not.toContain('Alex')
+})
+
+test('an account change hides cached search stars while the next query loads', async () => {
+  db.page.mockReturnValue({ status: 'Exhausted', results: [row] })
+  db.search.mockReturnValue([row])
+  await registrations()
+  await search('A')
+  db.search.mockReturnValue(undefined)
+  await search('Al')
+  const star = () => host.querySelector('button[aria-label="Favorite Alex"]')
+  expect(star()?.getAttribute('aria-pressed')).toBe('true')
+  const other = { ...row, favoriteMembershipId: 'other', favorite: false }
+  for (const results of [[], [other]]) {
+    db.page.mockReturnValue({ status: 'Exhausted', results })
+    await registrations()
+    expect(star()).toBeNull()
+    expect(body().textContent).toContain('Searching registrations')
+  }
+  db.search.mockReturnValue([other])
+  await registrations()
+  expect(star()?.getAttribute('aria-pressed')).toBe('false')
 })

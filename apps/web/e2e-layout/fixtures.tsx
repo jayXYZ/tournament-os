@@ -84,13 +84,16 @@ const convention = {
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
+const roster = location.search.includes('roster')
 const tournament = {
+  reviewStandings: location.search.includes('review'),
+  automaticWaitlist: roster,
   ...convention,
   _id: 'cup',
   name: 'Friday Night Championship',
-  format: 'modern',
-  decklistRequired: true,
-  lifecycle: 'in_progress',
+  format: roster ? 'registration only' : 'modern',
+  decklistRequired: !roster,
+  lifecycle: roster ? 'registration' : 'in_progress',
   roundTimer: {
     kind: 'running',
     roundId: 'r2',
@@ -190,6 +193,24 @@ const answers: Record<string, unknown> = {
   'payments/queries:getMyEntryOrder': null,
   'organizations:getArchiveBlocker': null,
   'tournaments/registrations:getLateEntrySeats': null,
+  'personalInvitations:canSend': false,
+  'tournaments/rounds:previewStandings': {
+    token: 'local-review',
+    roundNumber: 1,
+    final: false,
+    rows,
+  },
+  'tournaments/rounds:getRoundPrint': {
+    kind: 'standings',
+    tournament: tournament.name,
+    revision: 1,
+    phase: 'Swiss',
+    round: 'Round 1',
+    rows: rows.map((row) => ({
+      ...row,
+      player: { name: row.name, number: row.rank },
+    })),
+  },
 
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
@@ -349,18 +370,42 @@ const pages: Record<string, Array<unknown>> = {
       favorite: true,
       favoriteMembershipId: 'member',
     },
+    ...(roster
+      ? [
+          {
+            registration: {
+              _id: 'waiting',
+              entryStatus: 'waitlisted',
+              waitlistTicket: 9,
+            },
+            favorite: false,
+            favoriteMembershipId: 'member',
+            playerName: 'Waiting Player',
+          },
+        ]
+      : []),
   ],
 }
 export function usePaginatedQuery(
   ref: FunctionReference<'query'>,
-  args: { lifecycle?: string } | 'skip',
+  args: { lifecycle?: string; favorites?: object } | 'skip',
 ) {
   if (
     args === 'skip' ||
     (args.lifecycle && args.lifecycle !== tournament.lifecycle)
   )
     return empty
-  return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
+  const key = getFunctionName(ref)
+  const results = pages[key] ?? empty.results
+  if (
+    key === 'tournaments/registrations:listRegistrationPage' &&
+    args.favorites
+  )
+    return {
+      ...empty,
+      results: results.filter((row) => (row as { favorite: boolean }).favorite),
+    }
+  return { ...empty, results }
 }
 const write = () => Promise.resolve(null)
 // Let the motion check inspect pending feedback before the local write resolves.

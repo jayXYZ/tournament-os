@@ -39,6 +39,8 @@ const cases = {
   '/admin/tournaments/LOCAL/registrations': 'Casey Player',
   '/admin/tournaments/LOCAL/pairings': 'Avery Player',
   '/admin/tournaments/LOCAL/standings': 'Player 24',
+  '/admin/tournaments/LOCAL/standings?review': 'Review standings',
+  '/admin/tournaments/LOCAL/registrations?roster': 'Waitlist ticket 9',
   '/admin/tournaments/LOCAL/timer': 'Pause',
   '/?guest': 'Sign in',
   '/admin?guest': 'Sign in to manage',
@@ -488,7 +490,11 @@ async function run(engine) {
     }
     for (const [path, label] of Object.entries(cases)) {
       try {
-        await page.goto('http://layout.test' + path)
+        await page.goto(
+          (path.endsWith('?review') ? 'https' : 'http') +
+            '://layout.test' +
+            path,
+        )
         await page.waitForFunction(
           (text) => document.body?.innerText.includes(text),
           label,
@@ -506,7 +512,7 @@ async function run(engine) {
             colorScheme,
           )
           if (
-            /^\/admin\/tournaments\/LOCAL\/(registrations|pairings|standings)$/.test(
+            /^\/admin\/tournaments\/LOCAL\/(registrations|pairings|standings)(\?(review|roster))?$/.test(
               path,
             )
           ) {
@@ -516,6 +522,68 @@ async function run(engine) {
             })
             await filter.press('Space')
             assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+            if (path.endsWith('?roster')) {
+              assert.equal(await page.locator('tbody tr').count(), 1)
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Casey Player/,
+              )
+              assert.equal(
+                await page
+                  .getByRole('button', {
+                    name: 'Download confirmed roster (CSV)',
+                  })
+                  .count(),
+                1,
+              )
+              const sections = page.getByRole('navigation', {
+                name: 'Tournament sections',
+              })
+              assert.equal(await sections.getByRole('link').count(), 4)
+              assert.equal(
+                await sections
+                  .getByLabel('2 registrations awaiting review')
+                  .count(),
+                1,
+              )
+              assert.equal(
+                await sections
+                  .getByRole('link', { name: /^(Pairings|Timer|Standings)$/ })
+                  .count(),
+                0,
+              )
+            }
+            if (path.endsWith('?review')) {
+              assert.equal(await page.locator('tbody tr').count(), 1)
+              const dialog = page.getByRole('dialog')
+              for (const name of ['Review standings', 'Print']) {
+                await page
+                  .getByRole('button', { name, exact: true })
+                  .press('Enter')
+                await dialog.waitFor()
+                const review = name === 'Review standings'
+                const entries = dialog.locator(
+                  review ? 'ol li button' : 'tbody tr',
+                )
+                assert.equal(await entries.count(), 24)
+                assert.doesNotMatch(await dialog.innerHTML(), /favorite/i)
+                if (review) {
+                  await entries.first().press('End')
+                  assert(
+                    await entries
+                      .last()
+                      .evaluate((el) => el === document.activeElement),
+                  )
+                  await entries.last().press('Space')
+                  assert.equal(
+                    await entries.last().getAttribute('aria-expanded'),
+                    'true',
+                  )
+                }
+                await page.keyboard.press('Escape')
+                await dialog.waitFor({ state: 'hidden' })
+              }
+            }
             if (path.endsWith('standings'))
               assert.equal(await page.locator('tbody tr').count(), 1)
             if (path.endsWith('pairings'))
@@ -525,6 +593,11 @@ async function run(engine) {
               )
             await filter.press('Enter')
             assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+            if (path.endsWith('?roster'))
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Waitlist ticket 9/,
+              )
           }
           for (const size of sizes) {
             await resize(page, size)

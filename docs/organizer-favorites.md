@@ -12,13 +12,19 @@ You can keep searching while the filter is on.
   controls. Use **Load more favorites** for additional results. Check-in
   totals and the review count still cover the event. The shortcut to all
   players awaiting check-in clears the filter, as does finding a newly
-  admitted late entrant.
+  admitted late entrant. With **Waitlisted** selected, an automatic
+  waitlist keeps its ticket order. Hidden players keep their place.
+  In a registration-only event, **Download confirmed roster (CSV)**
+  includes all confirmed players and omits stars.
 - **Pairings** keeps both players, the table and the result when either
   player is a favorite. Byes remain visible for starred players. The held
   table change dialog can still swap with a hidden table. Unpaired players
   remain available for manual pairing.
 - **Standings** keeps each player's rank, record, tiebreakers and status
-  in the full field. Printed round sheets still cover the full round.
+  in the full field. **Review standings** and **Print** always show the
+  full staff results without stars. In **After staff review** mode, those
+  results can include unpublished scores. Check the release before
+  distributing prints. Filtering has no effect on what players can see.
 
 ## Who can see a star
 
@@ -50,8 +56,10 @@ The database stores one row per organization, organizer account and
 Participant. Only the authenticated organizer and the selected tournament
 determine the scope. An ordinary roster page or search checks each
 returned Participant against that index. With **My favorites** on, the
-server pages through the organizer's index in windows of 100 and looks up
-each entry in the event. Name search narrows the search index by both
+server normally pages through the organizer's index in windows of 100 and
+looks up each entry in the event. For an automatic waitlist filtered to
+**Waitlisted**, it walks tickets in order and checks each Participant
+against the private index. Name search narrows the search index by both
 event and Participant, so a popular name cannot hide a favorite beyond
 the ordinary search cap. The client follows empty windows until it has
 results or reaches the end. Sparse matches can require several requests.
