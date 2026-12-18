@@ -1983,3 +1983,30 @@ Both [switches](payments.md#native-tournament-checkout) remain off by
 default. No live provider, Stripe sandbox, wallet, signed delivery or
 hardware exercise took place. The [physical checks](pilot-device-checks.md#native-tournament-checkout)
 and current-release payment verification remain open.
+
+## Combined native and web payment returns, 2026-12-18
+
+On `feat/pilot-native-checkout-return`, merge `3d5a2e6daedbe95482580cb4631f700634f10ce4`
+combined the prepared native branch at `5723d119` with the pinned web
+payment copy at `418f82e2b11605de074e3bd4cf0d82f55cd854a0`. The fetched
+`dev/pilot-readiness` base was already present at `67c47fb3`.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,370 tests and the dependency,
+format, type and lint checks. The focused suites passed 163 tests with
+the same worker limit.
+The 24 web and 15 native component tests used the real shared payment
+state mapping with synthetic query results. Ten core tests covered the
+mapping and link validation. The four backend suites passed 114 tests
+using in-memory Convex and a mocked Stripe gateway. Both tournament
+return queries showed a partial refund when only fees had settled. The
+native read changed to a full refund once the entry cost settled too.
+Neither client promises a refund on a paid order without a confirmed seat
+or attributes a partial refund to a particular component of the price.
+
+This exercise covered only the payment copy dependency. Claim, registration
+fields, invitations and waitlist, convention work and native reconnect
+remain outside the combined revision. Native Checkout is still disabled
+by default and restricted to sandbox use. No deployment, external delivery,
+provider transaction, wallet, device run or new bundle export was part of
+this verification. The [device and release gates](payments.md#native-tournament-checkout)
+remain open.
