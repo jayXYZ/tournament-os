@@ -28,6 +28,30 @@ A review flag never removes an accepted submission. Changes to format,
 policy or the active catalog recheck saved boards on read. The saved
 verdict still describes the list when it was accepted.
 
+## Check a table on the web
+
+An active Owner, Admin or Staff member can open **Pairings** in the event
+workspace. Find the table or a player's name in the live published round.
+Open the table menu and choose **Check decklists**. Only unfinished matches
+with two players have this action. Keep this screen facing staff.
+
+Compare each player's name and registration tag with the pairing. Check the
+maindeck and sideboard counts against the physical cards. A staff correction
+replaces the displayed boards and shows its revision. For a paper exception,
+retrieve the paper list. A guest exception or a missing submission supplies
+no digital list. Use the roster review for corrections and exceptions.
+
+Choose **Add time extension** or **Edit time extension** without closing
+the check. Enter the total extra minutes for the match. Staff can also
+remove an extension. The [match clock rules](../CONTEXT.md)
+and audit trail apply even when a list is missing. Players see the adjusted
+clock. Neither the check nor its time grant publishes any cards or notes.
+
+If a list or exception changes, review the updated entries before reopening
+the time form. A changed pairing or lost connection requires a fresh check
+from Pairings. Verify the two registrations again even if the table number
+is unchanged. Losing event access removes the staff view.
+
 ## Shared lists
 
 The event page and Player View use the [publication policy](../CONTEXT.md#participation)

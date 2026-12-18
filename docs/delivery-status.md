@@ -1251,6 +1251,31 @@ Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
   devices, screen readers and the merged Milestone 2 rehearsal remain open.
   Verify missed rounds and adjudicated results when F8 and F9 are integrated.
 
+## F24 table deck checks, local rehearsal (2026-12-17)
+
+Rehearsed the [web workflow](decklist-legality.md#check-a-table-on-the-web)
+on `243d0f72` with the F24 changes applied. The Git trees were `adf0517b5c1a`
+for apps and `02f2ded79507` for packages. The same F24 changes landed on the
+feature branch in `41ca95a7dfa3` after updating the base to `8483afda` for
+other test and documentation changes.
+
+- A temporary Chromium fixture mounted the web Pairings table against
+  an isolated local Convex backend (`precompiled-2026-12-17-eff3605`).
+  At 1280 × 800 light and 375 × 690 dark, a synthetic owner opened both
+  submissions. A correction from another client replaced the current cards
+  and dismissed an open extension draft. The owner then granted seven
+  minutes and removed the extension. Both player match queries returned
+  the extra time without boards or notes. The dialogs fit both widths
+  and closing the check restored keyboard focus to the table menu.
+- 38 focused backend tests and 24 focused web tests passed. They covered
+  membership loss, stale writes, replacement pairings, byes, missing lists,
+  exceptions, corrections and disconnect handling. Revocation and connection
+  changes were simulated in tests, outside the Chromium run.
+- The fixture used local test identities and live subscriptions. It skipped
+  Clerk sign-in, full route navigation, physical cards and devices. No
+  shared deployment, external delivery, native judge workspace or fixed
+  seating integration was tested. No schema change or database reset.
+
 ## F9 adjudication, local integration checks (2026-12-13)
 
 Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
