@@ -195,8 +195,8 @@ export async function setTableEmpty(
   return match._id;
 }
 
-// Large manual draws can leave bye matches awaiting cleanup. Resolve
-// those against their round before accepting a match ID or a seat.
+// Only byes can outlive their round. Rewind deletes every other match
+// in the same transaction. Extend this guard if more deletes are deferred.
 async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
   const match = await ctx.db.get(matchId);
   if (

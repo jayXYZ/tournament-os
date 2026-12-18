@@ -3213,13 +3213,26 @@ Staff saw 2,048 places. Replaying the old approval failed. Fresh approval
 included the guest. Both redraws preceded cleanup, with the same pending
 counts and drain as in automatic publication.
 
-At `7805e429` the focused run passed 84 tests. At `d1a41d73` (evidence
-update only) the workspace check passed all 2,443 tests, including
-1,147 backend tests and the new field-size regressions.
+At `7805e429` the focused run passed 84 tests across the seven suites
+below. The field-size regressions ran separately as part of the workspace
+check at `d1a41d73` (evidence update only), which passed all 2,443 tests,
+including 1,147 backend tests.
 
 ```sh
 VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 manualPairing.convex.spec.ts drops.convex.spec.ts lateEntry.convex.spec.ts standingsNames.convex.spec.ts standingsReview.convex.spec.ts publicResults.convex.spec.ts swiss.convex.spec.ts
 VITEST_MAX_WORKERS=2 pnpm check
+```
+
+At `ef6d3d0b` both publication modes passed the mixed Swiss regression.
+A contested match disappeared immediately while 1,025 retired byes
+awaited cleanup. The 17- and 128-player bracket controls also passed
+the added checks for advancing players ahead of drops and replacement
+pairings seeded from the recompleted Swiss ranks. These extra assertions
+postdate the 2,048-player runs. Use the same loopback port and binary.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'late admission and more'
+pnpm exec node scripts/field-size/run.mjs 17 128 --bracket-drops --review-standings --serial-drops --serial-registration --metrics
 ```
 
 **Limits.** Both probes used free, open registration and impersonated

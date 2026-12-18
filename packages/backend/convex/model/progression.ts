@@ -1587,7 +1587,8 @@ export async function rewindLatestRound(
     const batch = 512;
     for (
       let i = 0;
-      i < Math.max(seats.length, automatic.length, standings.length);
+      i <
+      Math.max(seats.length, automatic.length, byes.length, standings.length);
       i += batch
     ) {
       await ctx.scheduler.runAfter(
