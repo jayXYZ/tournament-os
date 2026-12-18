@@ -47,6 +47,8 @@ export function StartingTable({
         <div className="flex flex-wrap gap-2">
           <Input
             id="starting-table"
+            aria-invalid={!valid}
+            aria-describedby={valid ? undefined : 'starting-table-error'}
             className="max-w-28"
             type="number"
             inputMode="numeric"
@@ -64,7 +66,11 @@ export function StartingTable({
             Save starting table
           </Button>
         </div>
-        {!valid && <p role="alert">Enter a whole number from 1 to 9999.</p>}
+        {!valid && (
+          <p id="starting-table-error" role="alert">
+            Enter a whole number from 1 to 9999.
+          </p>
+        )}
       </Field>
     </form>
   )
