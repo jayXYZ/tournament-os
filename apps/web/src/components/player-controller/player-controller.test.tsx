@@ -128,6 +128,16 @@ test('held release announces once without stealing focus and the live tab remain
     render(match)
     expect(container.querySelector('[aria-label="Score draft"]')).toBe(draft)
     expect(draft.value).toBe('2–1')
+    mocks.access.mockReturnValue({
+      ...ready,
+      event: { ...ready.event, convention: { scheduleWarning: 'both_live' } },
+    })
+    render(match)
+    expect(container.textContent).toContain('two events underway')
+    expect(container.querySelector('[aria-label="Score draft"]')).toBe(draft)
+    mocks.access.mockReturnValue(ready)
+    render(match)
+    expect(container.textContent).not.toContain('Schedule conflict')
     expect(status()).toBe('')
     click('Standings')
     render({ ...match })

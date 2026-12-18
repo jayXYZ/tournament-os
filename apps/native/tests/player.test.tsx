@@ -1284,3 +1284,19 @@ test("native preserves a saved declaration when changing quantities and clears i
   expect(mocks.submit.mock.calls[1][0].companion).toBeUndefined();
   expect(mocks.submit.mock.calls[1][0].sideboard).toEqual([]);
 });
+
+test("the confirmed player sees a live convention conflict until it clears", () => {
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      tournament: { ...access.event.tournament, lifecycle: "in_progress" },
+      convention: { scheduleWarning: "both_live" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("two events underway");
+  mocks.access.mockReturnValue(access);
+  render();
+  expect(document.body.textContent).not.toContain("Schedule conflict");
+});

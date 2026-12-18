@@ -43,6 +43,7 @@ import {
   TournamentLifecycleBadge,
   formatTournamentDateLong,
 } from '@/components/tournaments'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { useBusyAction } from '@/hooks/use-busy-action'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -392,6 +393,7 @@ function TournamentDetails({
             viewer={viewer}
           />
         )}
+        {viewer === 'ready' && <ScheduleWarning convention={convention} />}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}

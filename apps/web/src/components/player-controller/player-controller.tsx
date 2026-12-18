@@ -27,6 +27,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
@@ -341,6 +342,7 @@ function ControllerReady({
                     )}
                   </div>
                 )}
+                <ScheduleWarning convention={event.convention} />
                 <CurrentMatchCard
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}

@@ -1437,3 +1437,84 @@ test.each([true, false])(
     }
   },
 );
+
+test.each([false, true])(
+  "a convention conflict leaves paid checkout and fulfillment unchanged (approval %s)",
+  async (requiresApproval) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const owner = t.withIdentity(organizerIdentity);
+    const player = t.withIdentity(playerIdentity(1));
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      requiresApproval,
+    });
+    const conventionId = await owner.mutation(
+      api.conventions.lifecycle.createConvention,
+      {
+        organizationId,
+        name: "Summer Con",
+        startDate: START_DATE,
+        endDate: START_DATE + 86400000,
+        playerCapacity: 100,
+      },
+    );
+    await owner.mutation(api.conventions.lifecycle.publishConvention, {
+      conventionId,
+    });
+    await owner.mutation(api.conventions.events.attachTournament, {
+      tournamentId,
+      conventionId,
+    });
+    const free = await owner.mutation(
+      api.conventions.events.createTournamentForConvention,
+      {
+        conventionId,
+        name: "Side Event",
+        playerCapacity: 16,
+        format: "draft",
+        phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+      },
+    );
+    await owner.mutation(api.tournaments.lifecycle.publishTournament, {
+      tournamentId: free,
+    });
+    await player.mutation(api.tournaments.registrations.registerSelf, {
+      tournamentId: free,
+    });
+    const warning = async (id: typeof free) =>
+      (
+        await player.query(api.tournaments.lifecycle.getPublicTournament, {
+          publicCode: (await tournamentDoc(t, id)).publicCode,
+        })
+      )?.convention?.scheduleWarning;
+    expect(await warning(tournamentId)).toBe("same_start");
+    if (requiresApproval) {
+      const registrationId = await player.mutation(
+        api.tournaments.registrations.registerSelf,
+        { tournamentId },
+      );
+      await owner.mutation(api.tournaments.registrations.approveRegistration, {
+        registrationId,
+      });
+      expect(await warning(tournamentId)).toBe("same_start");
+    }
+    expect(gatewayState.sessions).toHaveLength(0);
+    await player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+    });
+    expect(await warning(free)).toBe("same_start");
+    const order = await latestOrderFor(t, tournamentId, 1);
+    expect(order.amountBreakdown.totalCents).toBe(2194);
+    expect(
+      (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+    ).toBe(0);
+    await completePayment(t, order, "conflict");
+    expect(
+      (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
+    ).toBe(1);
+    expect((await tournamentDoc(t, free)).confirmedRegistrationCount).toBe(1);
+    expect(await warning(tournamentId)).toBe("same_start");
+    expect(gatewayState.sessions).toHaveLength(1);
+    expect(gatewayState.refunds).toHaveLength(0);
+  },
+);

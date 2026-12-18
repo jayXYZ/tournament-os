@@ -200,6 +200,7 @@ export const createTournamentForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
     ...tournamentCreationArgs,
+    startDate: v.optional(v.number()),
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args): Promise<Id<"tournaments">> => {
@@ -211,7 +212,7 @@ export const createTournamentForConvention = mutation({
     const { tournamentId } = await createTournamentModel(ctx, {
       organizationId: convention.organizationId,
       name: args.name,
-      startDate: args.startDate,
+      startDate: args.startDate ?? convention.startDate,
       timeZone:
         args.timeZone ??
         (typeof args.venue === "string" ? undefined : convention.timeZone),

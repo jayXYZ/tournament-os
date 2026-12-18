@@ -1467,3 +1467,35 @@ test('a private decklist selection waits for authorization and disappears with a
     'This decklist is unavailable to you.',
   )
 })
+
+describe('personal convention warnings', () => {
+  const convention = { ...summerCon, scheduleWarning: 'same_start' } as const
+  test.each([
+    ['Register for this event', {}],
+    ['Request to register', { approval: true, paid: true }],
+    ['Register — $16.52', { paid: true }],
+    [
+      'Complete payment — $16.52',
+      {
+        paid: true,
+        approval: true,
+        registration: pending(),
+        order: order('requires_payment', 'post_approval'),
+      },
+    ],
+  ] as const)('keeps %s available', (label, scenario) => {
+    render({ ...scenario, convention })
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'starts at the same time',
+    )
+    expect(button(label).disabled).toBe(false)
+  })
+  test('clears the warning across sign-out and schedule updates', () => {
+    render({ convention, registration: confirmed('active') })
+    expect(container.textContent).toContain('Schedule conflict')
+    render({ convention, viewer: 'signedOut' })
+    expect(container.textContent).not.toContain('Schedule conflict')
+    render({ convention: summerCon })
+    expect(container.textContent).not.toContain('Schedule conflict')
+  })
+})

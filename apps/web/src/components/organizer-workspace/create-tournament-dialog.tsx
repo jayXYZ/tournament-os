@@ -48,15 +48,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { venueTimestamp } from '@/lib/venue-time'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
-
-const initialBasics: TournamentBasicsValue = {
-  name: '',
-  playerCapacity: '32',
-  startDateTime: '',
-  ...initialVenue(),
-}
 
 // With a `conventionId`, the dialog creates the tournament as a child of
 // that convention (api.conventions.events.createTournamentForConvention):
@@ -68,7 +61,14 @@ export function CreateTournamentDialog({
   convention?: Doc<'conventions'>
 }) {
   const conventionId = convention?._id
-  const defaults = { ...initialBasics, ...initialVenue(convention) }
+  const defaults: TournamentBasicsValue = {
+    name: '',
+    playerCapacity: '32',
+    ...initialVenue(convention),
+    startDateTime: convention
+      ? venueInput(convention.startDate, convention.timeZone)
+      : '',
+  }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
     api.tournaments.lifecycle.createTournamentWithPhases,
@@ -79,7 +79,16 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [basics, setBasics] = useState<TournamentBasicsValue>(defaults)
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const basics = { ...defaults, ...draft }
+
+  // A live convention reschedule should refresh an untouched start without
+  // closing the dialog or replacing an organizer's override.
+  function changeBasics(next: TournamentBasicsValue) {
+    const { startDateTime, ...fields } = next
+    setDraft(startDateTime === defaults.startDateTime ? fields : next)
+  }
+
   const [format, setFormat] = useState<TournamentFormat>('standard')
   const [enforce, setEnforce] = useState(true)
   const [decklistRequired, setDecklistRequired] = useState(false)
@@ -92,7 +101,7 @@ export function CreateTournamentDialog({
     (conventionId === undefined && !selectedOrganizationId) || busy
 
   function resetForm() {
-    setBasics(defaults)
+    setDraft({})
     setFormat('standard')
     setDecklistRequired(false)
     setEnforce(true)
@@ -109,7 +118,12 @@ export function CreateTournamentDialog({
     await run(async () => {
       const shared = {
         name: basics.name,
-        startDate: venueTimestamp(basics.startDateTime, basics.timeZone),
+        startDate: editedTimestamp(
+          basics.startDateTime,
+          basics.timeZone,
+          convention?.startDate,
+          convention?.timeZone,
+        ),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -151,8 +165,9 @@ export function CreateTournamentDialog({
           <DialogHeader>
             <DialogTitle>Create tournament</DialogTitle>
             <DialogDescription>
-              Add the tournament details, Swiss rounds, and an optional
-              single-elimination playoff.
+              {convention
+                ? 'The venue and start come from the convention. You can change either for this event.'
+                : 'Add the tournament details, Swiss rounds, and an optional single-elimination playoff.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -165,7 +180,7 @@ export function CreateTournamentDialog({
               disabled={disabled}
               idPrefix="tournament"
               value={basics}
-              onChange={setBasics}
+              onChange={changeBasics}
             />
 
             <Field>

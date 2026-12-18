@@ -1,0 +1,70 @@
+# Schedule convention events
+
+## Create a child tournament
+
+In the organizer workspace, open the convention, choose **Events**, then
+**Create event**. Check the venue, time zone and start before saving.
+A new tournament starts with the convention's venue and start. A convention
+without a venue still supplies its time zone. Check that the proposed start
+is still suitable if the convention has already begun.
+
+- Change the date or time to schedule a different slot. Selecting another
+  venue keeps the displayed wall time and uses the new venue's zone. Clear
+  the venue to choose a zone independently. Avoid times the clock skips or
+  repeats. Keeping the original time and zone preserves the exact instant,
+  including seconds and the original occurrence of a repeated hour.
+- The child creation API takes an optional start in epoch milliseconds.
+  Omitting it copies the convention's instant. The web form submits the
+  reviewed instant. A change to the convention start refreshes an untouched
+  default in the form. Saved children keep their own schedules.
+- Check badge admission windows against the child's actual start. A child
+  may fall outside the convention dates. The convention end does not give
+  the tournament an end time.
+- Attaching or detaching a tournament keeps its venue, schedule and roster.
+  Standalone creation still requires a start. Copying a tournament uses
+  the source tournament's local clock on the chosen new date, even for a
+  child. See [Tournament Copy](../CONTEXT.md#participation).
+
+## Check your own schedule
+
+Open an event while signed in. Look above the registration or payment
+action on the web or in the app. After registration, check the Match view
+in the web player controller or the app. The warning also appears on
+authorized web invitation previews. It has no effect on eligibility,
+approval, fees, refunds, payment, seating or match reporting.
+
+- **Same start** means another entry at this convention has the same
+  scheduled instant, even if the venues show different local times. Open
+  applications, waitlists and pending payments count while registration
+  is open. They do not guarantee seats.
+- **Both underway** means you have active confirmed seats in two live
+  tournaments. Their scheduled starts can differ.
+- **Incomplete check** means the lookup reached its limit without finding a
+  conflict. Review your entries manually.
+
+Ask the organizers about expected finishes and travel between venues.
+Different starts alone cannot establish overlap. Round lengths, extensions,
+deadlines and the number of rounds cannot guarantee a finish. A missing
+warning does not guarantee that you can play both events.
+
+## Scope and privacy
+
+The event page checks the signed-in participant's own entries after event
+and convention access checks. The warning contains no sibling name, code,
+identifier, time, count or link. A hidden parent has no warning. The player
+can still see a badge requirement without learning the parent's identity.
+Staff receive no additional access to other people's schedules.
+
+The check excludes the event itself, other conventions, standalone events,
+setup, cleanup, completed and cancelled tournaments, rejected or cancelled
+entries, and players who have left active play. A cancelled player can see
+a prospective warning when considering re-entry. Cancelling the convention
+leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
+
+The query reads up to 65 unarchived registration rows for the participant,
+including one overflow row. It starts at the target's scheduled time, then
+uses the remaining budget for earlier rows, newest first. Up to 64 candidate
+tournaments supply the current parent, lifecycle and start. The indexed
+registration date may lag a reschedule and only affects lookup order.
+Unrelated or inactive entries can consume this budget. Large accounts can
+miss a conflict beyond the limit. No public list or roster scan is needed.

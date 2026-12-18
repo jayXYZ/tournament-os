@@ -6,6 +6,7 @@ import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   describeCurrentMatch,
   myMatchTimeExtension,
   opponentDecklistLink,
@@ -407,6 +408,7 @@ function Play({
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
+  const warning = scheduleWarningText(event.convention);
   const current = useMatchDuringReconnect(
     view,
     registrationId,
@@ -470,6 +472,14 @@ function Play({
                   </Text>
                 )}
               </View>
+            )}
+            {warning && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.cardSubtitle}
+              >
+                {warning}
+              </Text>
             )}
             <RoundTimerPill
               timer={current === undefined ? null : event.tournament.roundTimer}

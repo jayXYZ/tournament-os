@@ -64,6 +64,7 @@ backend. Neither builds nor unit tests establish deployment readiness.
 
 ## Reference
 
+- [Schedule convention events](docs/convention-schedules.md)
 - [Import tournament entrants from CSV](docs/entrant-import.md)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)

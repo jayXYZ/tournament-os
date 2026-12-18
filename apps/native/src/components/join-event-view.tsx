@@ -1,6 +1,7 @@
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   deriveJoinAction,
   mutationErrorMessage,
   useCancelMyRegistration,
@@ -69,6 +70,7 @@ export function JoinEventView({
     convention,
     badgeGate,
   } = event;
+  const warning = signedIn && scheduleWarningText(convention);
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
@@ -239,6 +241,11 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {warning && (
+          <Text accessibilityLiveRegion="polite" style={styles.detailValue}>
+            {warning}
+          </Text>
+        )}
         <ActionSection
           action={action}
           busy={busy}
