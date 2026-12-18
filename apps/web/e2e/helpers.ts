@@ -95,7 +95,12 @@ export async function ensureOrganization(page: Page) {
  */
 export async function createTestTournament(
   page: Page,
-  options: { name: string; playerCount: number; roundCount: number },
+  options: {
+    name: string
+    playerCount: number
+    roundCount: number
+    collectDecklists?: boolean
+  },
 ): Promise<string> {
   await page.getByRole('button', { name: 'Create new tournament' }).click()
   const dialog = page.getByRole('dialog', { name: 'Create tournament' })
@@ -103,6 +108,10 @@ export async function createTestTournament(
   await dialog.getByLabel('Start date').fill(tomorrowAtSixPm())
   await dialog.getByLabel('Capacity').fill(String(options.playerCount))
   await dialog.getByLabel('Mark as test event').check()
+  if (options.collectDecklists) {
+    await dialog.getByLabel('Collect decklists').check()
+    await expect(dialog.getByLabel('Enforce format legality')).toBeChecked()
+  }
   await dialog
     .getByRole('combobox')
     .filter({ hasText: 'Dynamic rounds' })
