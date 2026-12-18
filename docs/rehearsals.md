@@ -93,6 +93,8 @@ installs only the local test issuer and [fixture](../scripts/pilot/fixture.ts)
 in each temporary project. Leave provider credentials and delivery
 configuration unset. The web entry bundles the route tree and CSS with
 local Clerk and Start adapters. It does not run hosted login or SSR.
+The synthetic tokens expire after 30 minutes. Restart the run with
+fresh identities if a pause takes it past that limit.
 
 1. Run the free 17-entry Standard exercise. The scorekeeper checks the
    field, prior pairs and lowest eligible bye before every Swiss release,
@@ -124,6 +126,17 @@ and limits. Each `scores` row gives table (0 for bye), lower and higher
 entry numbers, their game wins and drawn games. The first round-one ledger
 is superseded. See the [worked example](delivery-status.md#combined-local-rehearsal-2026-12-18).
 Keep credentials, raw logs and private history out of the record.
+
+To compare two successful runs, filter their local logs to the numbered
+draw reviews, score ledgers and final standings. This includes discarded
+draws and the replay. Event codes and browser timings vary between runs.
+For example, in Bash or zsh with `before` and `after` set to the log paths,
+check that both filters produce rows and inspect any differences.
+
+```sh
+rows='^(scores |review [0-9]|[0-9]+ [a-zA-Z]+.*#)'
+diff -u <(grep -E "$rows" "$before") <(grep -E "$rows" "$after")
+```
 
 ### Repeating the first pairing release
 
