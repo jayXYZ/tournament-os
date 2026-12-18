@@ -125,6 +125,13 @@ open Create new tournament on `/admin`, press Escape immediately and enable
 reduced motion during the exit. Check that the dialog and backdrop detach,
 focus returns and the menu opens.
 
+At `bd0c2052beb9b9bfa962f26c0d6ed92cef59193e`, both engines passed the
+expanded dismissal checks across all 24 combinations. All 1,760 layout
+cases and 2,326 repository tests passed. The timing scan missed a 1 px lift
+on hover because it happened instantly. A new hover assertion reproduced
+the movement under reduced motion at 390 × 844 in Chromium. The runner
+now checks the button's vertical transform in both motion preferences.
+
 ## Limits
 
 - Escape leaves focus on the body for the phone navigation sheet and player

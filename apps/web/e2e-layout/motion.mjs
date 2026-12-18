@@ -184,6 +184,16 @@ async function exercise(page, open, reduce, width) {
     ),
     reduce ? 'none' : 'advance-step-ring',
   )
+  // A transform can still move the button when its transition is instant.
+  await hold.hover()
+  assert.equal(
+    await hold.evaluate((el) => {
+      const transform = getComputedStyle(el).transform
+      return transform === 'none' ? 0 : new DOMMatrix(transform).m42
+    }),
+    reduce ? 0 : -1,
+  )
+  await page.mouse.move(0, 0)
   await dismiss(hold, '[role=alertdialog]', '0.2s')
   assert.equal(await page.evaluate(() => window.advances.length), 0)
   await hold.focus()

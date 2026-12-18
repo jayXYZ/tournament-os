@@ -529,7 +529,7 @@
 .advance-step-attention > [data-slot='button'] {
   box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 16%, transparent);
 }
-@media (hover: hover) {
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .advance-step-attention
     > [data-slot='button']:not([data-phase='holding']):hover {
     box-shadow: 0 4px 10px
@@ -557,7 +557,6 @@
     opacity: 0;
   }
   .advance-step-attention > [data-slot='button'],
-  .advance-step-attention > [data-slot='button']:hover,
   .advance-step-attention > [data-slot='button']:focus-visible {
     transition: none;
     transform: none;
