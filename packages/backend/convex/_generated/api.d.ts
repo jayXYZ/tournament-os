@@ -43,6 +43,7 @@ import type * as model_entrantCsv from "../model/entrantCsv.js";
 import type * as model_entrantImport from "../model/entrantImport.js";
 import type * as model_errors from "../model/errors.js";
 import type * as model_eventStaff from "../model/eventStaff.js";
+import type * as model_favorites from "../model/favorites.js";
 import type * as model_fixedTables from "../model/fixedTables.js";
 import type * as model_invitationMail from "../model/invitationMail.js";
 import type * as model_invites from "../model/invites.js";
@@ -170,6 +171,7 @@ declare const fullApi: ApiFromModules<{
   "model/entrantImport": typeof model_entrantImport;
   "model/errors": typeof model_errors;
   "model/eventStaff": typeof model_eventStaff;
+  "model/favorites": typeof model_favorites;
   "model/fixedTables": typeof model_fixedTables;
   "model/invitationMail": typeof model_invitationMail;
   "model/invites": typeof model_invites;

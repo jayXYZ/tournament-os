@@ -29,6 +29,12 @@ import {
   configureCheckIn,
   recordAttendance,
 } from "../model/attendance";
+import {
+  favoriteIds,
+  favoritePage,
+  fieldFavorites,
+  setFavorite,
+} from "../model/favorites";
 import { currentUserOrNull } from "../model/access";
 import { userError } from "../model/errors";
 import {
@@ -87,6 +93,8 @@ import {
   requireCompetition,
   requireOrganizerAccess,
   requireTournament,
+  requireRound,
+  type TournamentAccess,
 } from "../model/tournaments";
 import { enforceRateLimit } from "../rateLimits";
 import {
@@ -98,6 +106,8 @@ import {
 import { myRegistration, project, storedDoc } from "../model/views";
 
 const registrationRow = v.object({
+  favorite: v.boolean(),
+  favoriteMembershipId: v.id("organizationMemberships"),
   registration: storedDoc("tournamentRegistrations").pick(
     "_id",
     "_creationTime",
@@ -155,9 +165,14 @@ const registrationRow = v.object({
 
 async function registrationRows(
   ctx: QueryCtx,
-  tournament: Doc<"tournaments">,
+  access: TournamentAccess,
   registrations: Array<Doc<"tournamentRegistrations">>,
+  favoritesOnly = false,
 ) {
+  const { tournament } = access;
+  const starred = favoritesOnly
+    ? null
+    : new Set(await favoriteIds(ctx, access, registrations));
   const busy = await queueBusy(ctx, tournament);
   // One open-round scan serves every row's concession fact below.
   const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
@@ -175,6 +190,8 @@ async function registrationRows(
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
   return registrations.map((registration, index) => ({
+    favorite: starred?.has(registration._id) ?? true,
+    favoriteMembershipId: access.membership._id,
     canSetFixedTable: canSetFixedTable(tournament, registration),
     registration: project(registrationRow.fields.registration, registration),
     playerName: registrationOrganizerLabel(registration),
@@ -433,6 +450,34 @@ export const listMyTournaments = query({
   handler: playerTournaments,
 });
 
+export const setPlayerFavorite = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    expectedParticipantId: v.id("participants"),
+    expectedMembershipId: v.id("organizationMemberships"),
+    favorite: v.boolean(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
+    await setFavorite(ctx, access, args);
+    return null;
+  },
+});
+
+export const roundFavorites = query({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.array(v.id("tournamentRegistrations")),
+  handler: async (ctx, args) => {
+    const round = await requireRound(ctx, args.roundId);
+    return fieldFavorites(
+      ctx,
+      await requireOrganizerAccess(ctx, round.tournamentId),
+    );
+  },
+});
+
 // Every registration workflow record, newest first — or, under a filter,
 // one slice of it: an entry status, or the review queue (see
 // registrationFilterValidator). Unlike confirmed participants,
@@ -449,23 +494,29 @@ export const listRegistrationPage = query({
     tournamentId: v.id("tournaments"),
     filter: v.optional(registrationFilterValidator),
     payment: v.optional(v.array(paymentOrderStatusValidator)),
+    favorites: v.optional(v.object({ search: v.optional(v.string()) })),
     paginationOpts: paginationOptsValidator,
   },
   returns: paginationResultValidator(registrationRow),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
     requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
-    const page = await paginateRegistrationHistory(
-      ctx,
-      args.tournamentId,
-      args.filter,
-      args.paginationOpts,
-      args.payment,
-      tournament.automaticWaitlist,
-    );
+    const page = args.favorites
+      ? await favoritePage(ctx, access, {
+          ...args,
+          search: args.favorites.search,
+        })
+      : await paginateRegistrationHistory(
+          ctx,
+          args.tournamentId,
+          args.filter,
+          args.paginationOpts,
+          args.payment,
+          access.tournament.automaticWaitlist,
+        );
     return {
       ...page,
-      page: await registrationRows(ctx, tournament, page.page),
+      page: await registrationRows(ctx, access, page.page, !!args.favorites),
     };
   },
 });
@@ -495,7 +546,7 @@ export const searchRegistrations = query({
   },
   returns: v.array(registrationRow),
   handler: async (ctx, args) => {
-    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    const access = await requireOrganizerAccess(ctx, args.tournamentId);
     const matches = await searchRegistrationHistory(
       ctx,
       args.tournamentId,
@@ -504,7 +555,7 @@ export const searchRegistrations = query({
       args.payment,
     );
 
-    return await registrationRows(ctx, tournament, matches);
+    return await registrationRows(ctx, access, matches);
   },
 });
 
