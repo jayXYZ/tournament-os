@@ -1,9 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { QueryCtx } from "../_generated/server";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import type { Pairing } from "./pairing";
-import { eliminatePlayers } from "./participation";
-import { type RoundMatchWithPlayers, bracketMatchWinner } from "./standings";
+import { bracketMatchWinner } from "./standings";
 import { roundMatchesWithPlayers } from "./tournaments";
 
 // A bracket seat's holder entering the next round: the registration that won
@@ -112,45 +111,6 @@ export function planSingleEliminationPairings(
     }
   }
   return pairings;
-}
-
-export async function eliminateSingleEliminationLosers(
-  ctx: MutationCtx,
-  round: Doc<"tournamentRounds">,
-  matchesWithPlayers: RoundMatchWithPlayers[],
-  participants: Iterable<{ registration: Doc<"tournamentRegistrations"> }>,
-) {
-  // Only a winner (including a bye) holds a seat in the next round.
-  // Checking the roster also covers a reinstatement after a walkover or
-  // after a no-cut bracket was seeded without the dropped player. Neither
-  // has a match to lose. A double loss leaves both players without a seat.
-  const winners = new Set<Id<"tournamentRegistrations">>();
-  for (const pairing of matchesWithPlayers) {
-    const winner = bracketMatchWinner(pairing);
-    if (winner) winners.add(winner.playerId);
-  }
-  const eliminated: Doc<"tournamentRegistrations">[] = [];
-  const droppedDepartures: Doc<"tournamentRegistrations">[] = [];
-  for (const { registration } of participants) {
-    if (winners.has(registration._id)) continue;
-    if (registration.participationStatus === "active") {
-      eliminated.push(registration);
-    } else if (
-      registration.participationStatus === "dropped" &&
-      !registration.eliminatedByRoundId
-    ) {
-      // Keep the drop and stamp the exit for any later reinstatement.
-      droppedDepartures.push(registration);
-    }
-  }
-  // completeRound calls this right after rewriting the round's standings, so
-  // round._id is the tournament's latest completed round — the contract
-  // eliminatePlayers needs to land the status repair on that round's rows.
-  await eliminatePlayers(ctx, {
-    active: eliminated,
-    dropped: droppedDepartures,
-    byRoundId: round._id,
-  });
 }
 
 // Named from the round's structural position — how many bracket rounds remain,
