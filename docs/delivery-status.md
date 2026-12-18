@@ -70,6 +70,39 @@ These were local Convex fixtures and DOM-backed client tests with mocked
 providers. No shared deployment, external delivery, real payment, browser
 session or physical device was used. F18 integration remains untested.
 
+### CSV Claim and mobile handoff integration, 2026-12-18
+
+On `fix/pilot-claim-and-join` at `7b28835efe3b92c1004964ecca2fe674586f40fb`,
+including #112 and #116, `VITEST_MAX_WORKERS=2 pnpm check` passed all
+2,348 tests. Focused runs passed 172 backend, 393 core, 167 web and 44
+native tests. The subsequent readiness sync through `67c47fb3` changed
+only the roadmap.
+
+- The private paid CSV fixture checked in an email-only Guest before
+  sign-in. After Claim, invite rotation and an account email change, Register
+  and mocked checkout returned the same seat with its attendance intact.
+  The new holder of the old address could not claim it. Stale and repeated
+  CSV confirmations added no seats. The pre-Claim cancellation review
+  failed and the post-Claim review succeeded. Releasing the seat cleared
+  attendance and the Claim marker while retaining the CSV digest. No
+  orders, payment sessions or refunds were created.
+- An anonymous Convex instance at `127.0.0.1:3210` loaded both schema
+  fields with a dummy issuer. A synthetic CSV filled private event
+  `F62HGN`. The invite opened the Claim, sign-in linked the checked-in
+  seat, and retries after an email change returned its original ID.
+  Reimport previews flagged both rows as duplicates before and after
+  a reviewed cancellation reduced the seat count from two to one.
+- Headless Chromium and WebKit ran the merged web routes using temporary
+  in-memory service fixtures adapted from the layout suite. At 390 px the
+  app link carried the invite and the web Claim passed that invite with
+  `claimOnly`. The link disappeared at 768 px and on a copied URL opened
+  in a fresh tab. A same-tab reload can retain the join history marker.
+  Staff joining by public code saw the invitation requirement.
+
+The browser checks inspected the app link without launching a native app.
+Native tests used DOM-backed components. No shared deployment, real
+account session, external delivery, real payment or physical device was used.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
