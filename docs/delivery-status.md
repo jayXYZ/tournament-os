@@ -19,6 +19,27 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F17 local venue checks, 2026-12-17
+
+On `feat/pilot-venues` at `2c7ac8f6`, `pnpm check` passed with 2,122
+tests. The six targeted web suites (48 tests) and all 92 native tests
+also passed with `TZ=Asia/Tokyo`. These use DOM-backed components.
+Coverage includes a New York spring transition, both fall-back deadline
+instants, convention refunds, venue selection and city filters across pages.
+
+An isolated anonymous Convex process on `http://127.0.0.1:3210` accepted
+the schema and functions. Using a synthetic organizer and a placeholder
+issuer, the local CLI saved a venue on an independent tournament, reused
+it for a convention and created a child with that default. After publishing
+both tournaments, an anonymous city, format and date query returned both
+with the correct zone and normalized address. Neither exposed the directory
+ID or the unpublished parent. Convex tests also covered cross-organization
+refusals and changing a parent without moving its children.
+
+No shared deployment, real sign-in, payment, delivery, browser session or
+physical device was exercised. [Phone and printed poster checks](pilot-device-checks.md#organizer-confirmation-and-venue-time)
+remain open.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
