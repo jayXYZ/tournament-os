@@ -204,6 +204,10 @@ test("a full opening bracket can be completed again after rewinding round two", 
     ],
   });
   const event = { tournamentId };
+  await owner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    ...event,
+    reviewStandings: true,
+  });
   const roundId = await owner.mutation(rounds.startTournament, event);
   await playOutCurrentRound(t, tournamentId);
 
@@ -220,6 +224,16 @@ test("a full opening bracket can be completed again after rewinding round two", 
     });
   }
   const original = await snapshot();
+  const entrant = t.withIdentity(playerIdentity(1));
+  const standings = () => entrant.query(player.getLatestStandings, event);
+  const preview = () => owner.query(rounds.previewStandings, { roundId });
+  const release = (expectedToken: string) =>
+    owner.mutation(rounds.releaseStandings, { roundId, expectedToken });
+  const approval = (await preview())!;
+  expect(await standings()).toBeNull();
+  await release(approval.token);
+  const approved = await standings();
+  expect(approved?.rows).toHaveLength(2048);
   await owner.mutation(rounds.generateNextRound, event);
   expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(roundId);
   expect((await owner.query(rounds.getPairingsBoard, event)).field.active).toBe(
@@ -241,9 +255,27 @@ test("a full opening bracket can be completed again after rewinding round two", 
         ).length,
     );
   expect(await retainedCount()).toBe(1536);
+  expect(
+    (await t.run((ctx) => ctx.db.get(roundId)))?.standingsRelease,
+  ).toBeUndefined();
+  expect(await preview()).toBeNull();
+  expect(await standings()).toBeNull();
   await owner.mutation(rounds.completeRound, { roundId });
   expect(await snapshot()).toEqual(original);
   expect(await retainedCount()).toBe(2048);
+  const first = await t.run((ctx) =>
+    ctx.db
+      .query("roundStandings")
+      .withIndex("by_tournamentRoundId_and_rank", (q) =>
+        q.eq("tournamentRoundId", roundId),
+      )
+      .first(),
+  );
+  expect(first?.released).toBeUndefined();
+  expect(await standings()).toBeNull();
+  await expect(release(approval.token)).rejects.toThrow(/changed/);
+  await release((await preview())!.token);
+  expect(await standings()).toEqual(approved);
   expect(
     (await t.run((ctx) => ctx.db.get(roundId)))?.retainedStandings,
   ).toBeUndefined();
