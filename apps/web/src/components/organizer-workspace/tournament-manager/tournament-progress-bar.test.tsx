@@ -22,10 +22,75 @@ vi.mock('@/components/tournaments', () => ({
   parseRoundSelectionSearch: () => ({}),
   useTournamentRoundNavigation: () => ({}),
 }))
-vi.mock('./round-timer-chip', () => ({ RoundTimerChip: () => null }))
+vi.mock(import('./round-timer-chip'), async (original) => ({
+  ...(await original()),
+  RoundTimerChip: () => null,
+}))
 vi.mock('./attendance', () => ({}))
 vi.mock('./live-status-band', () => ({}))
 const { TournamentProgressBar } = await import('./tournament-progress-bar')
+const { RoundTimerView } = await import('./round-timer-view')
+
+test('a remote timer reset while reviewing focuses the new timer status', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  state.send.mockClear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  const render = (running: boolean) => {
+    state.board = {
+      tournament: {
+        _id: tournamentId,
+        name: 'Friday Cup',
+        roundTimer: running
+          ? {
+              kind: 'running',
+              roundId: 'r1',
+              durationMs: 60000,
+              endsAt: Date.now() + 60000,
+            }
+          : undefined,
+      },
+      phases: [
+        {
+          phase: { _id: 'p1', phaseType: 'swiss' },
+          timeline: { startRoundNumber: 1, plannedRoundCount: 3 },
+          rounds: [
+            {
+              _id: 'r1',
+              tournamentPhaseId: 'p1',
+              roundNumber: 1,
+              roundStatus: 'in_progress',
+              pairingsPublishedAt: 1,
+            },
+          ],
+        },
+      ],
+    }
+    act(() => root.render(<RoundTimerView tournamentId={tournamentId} />))
+  }
+  try {
+    render(true)
+    act(() =>
+      host
+        .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+        .click(),
+    )
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    render(false)
+    await act(() => vi.advanceTimersByTimeAsync(5))
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Timer not started')
+    expect(state.send).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
 
 test.each([
   ['generateNextRound', 'publishPairings'],
@@ -99,3 +164,87 @@ test.each([
     }
   },
 )
+
+test('one-shot activation reviews the current target, restores focus and rejects a stale board', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  state.send.mockClear()
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  const render = (advanceTarget: string, ready = true) => {
+    state.board = {
+      tournament: {
+        _id: tournamentId,
+        name: 'Friday Cup',
+        lifecycle: 'in_progress',
+      },
+      field: { active: 4 },
+      phases: [],
+      nextStep: {
+        kind: 'publishPairings',
+        ready,
+        reason: null,
+        roundId: 'r1',
+      },
+      advanceTarget,
+    }
+    act(() =>
+      root.render(
+        <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />,
+      ),
+    )
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"]')
+  const settle = async () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(5)
+    })
+  try {
+    render('original')
+    const trigger = host.querySelector('button')!
+    act(() => trigger.click())
+    expect(dialog()?.textContent).toContain('Publish pairings?')
+    expect(dialog()?.textContent).toContain('Friday Cup · Round 1')
+    expect(state.send).not.toHaveBeenCalled()
+    const cancel = dialog()!.querySelector('button')!
+    expect(document.activeElement).toBe(cancel)
+    act(() => cancel.click())
+    await settle()
+    expect(document.activeElement).toBe(trigger)
+
+    act(() => trigger.click())
+    render('original', false)
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('[role="status"]'))
+    expect(document.activeElement?.textContent).toContain('The board changed')
+    render('original')
+
+    act(() => trigger.click())
+    render('changed')
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(state.send).not.toHaveBeenCalled()
+    for (const type of ['keydown', 'keyup']) {
+      act(() => {
+        trigger.dispatchEvent(
+          new KeyboardEvent(type, { key: ' ', bubbles: true }),
+        )
+      })
+    }
+    expect(state.send).not.toHaveBeenCalled()
+    await act(() => dialog()!.querySelectorAll('button')[1].click())
+    expect(state.send).toHaveBeenCalledExactlyOnceWith(
+      'tournaments/rounds:advance',
+      { tournamentId, expectedTarget: 'changed' },
+    )
+  } finally {
+    act(() => root.unmount())
+    host.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})

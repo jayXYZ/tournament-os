@@ -15,10 +15,7 @@ import type { TournamentFormat } from '@paper-pairings/shared/tournament-creatio
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
-import {
-  TournamentBasicsFields,
-  toDatetimeLocalValue,
-} from '@/components/tournaments'
+import { TournamentBasicsFields } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
   Field,
@@ -40,6 +37,7 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { venueInput, venueTimestamp } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function TournamentSettingsCard({
@@ -52,7 +50,7 @@ export function TournamentSettingsCard({
   const locked = isPreStartLocked(tournament)
   return (
     <SettingsForm
-      key={locked ? 'locked' : 'editable'}
+      key={`${tournament._id}-${locked}`}
       tournament={tournament}
       locked={locked}
     />
@@ -70,11 +68,29 @@ function SettingsForm({
     api.tournaments.lifecycle.updateTournamentSetup,
   )
 
-  const [basics, setBasics] = useState<TournamentBasicsValue>({
+  // A wall time and its zone are one edit. Untouched fields follow the
+  // subscription and never overwrite another organizer's changes on save.
+  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
+  const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
-    startDateTime: toDatetimeLocalValue(tournament.startDate),
-  })
+    startDateTime: venueInput(tournament.startDate, tournament.timeZone),
+    timeZone: tournament.timeZone,
+  }
+  const basics = { ...saved, ...draft }
+  function editBasics(next: TournamentBasicsValue) {
+    setDraft({
+      ...(next.name !== saved.name && { name: next.name }),
+      ...(next.playerCapacity !== saved.playerCapacity && {
+        playerCapacity: next.playerCapacity,
+      }),
+      ...((next.timeZone !== saved.timeZone ||
+        next.startDateTime !== saved.startDateTime) && {
+        timeZone: next.timeZone,
+        startDateTime: next.startDateTime,
+      }),
+    })
+  }
   const [nextFormat, setFormat] = useState<TournamentFormat>()
   const format = nextFormat ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
@@ -87,36 +103,27 @@ function SettingsForm({
   const savedDeadline =
     tournament.decklistDeadline === undefined
       ? ''
-      : toDatetimeLocalValue(tournament.decklistDeadline)
+      : venueInput(tournament.decklistDeadline, basics.timeZone)
   const [registrationRequiresApproval, setRegistrationRequiresApproval] =
-    useState(tournament.registrationRequiresApproval)
+    useState<boolean>()
   const { busy, run } = useBusyAction()
 
   const disabled = locked || busy
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    // The datetime-local input is minute-truncated, so an untouched field
-    // would round-trip as a spuriously different timestamp and trigger the
-    // backend's per-registration start-date sync. Submit the stored value
-    // unless the organizer actually picked a different time.
-    const startDate =
-      basics.startDateTime === toDatetimeLocalValue(tournament.startDate)
-        ? tournament.startDate
-        : new Date(basics.startDateTime).getTime()
     await run(async () => {
-      // new Date(...).getTime() is NaN for an unparseable datetime-local
-      // value; catch it here so the organizer gets a clear message instead
-      // of a rejected mutation (the mutation also rejects non-finite dates
-      // server-side, since it's public API).
-      if (!Number.isFinite(startDate)) {
-        throw new Error('Enter a valid start date and time.')
-      }
       await updateTournamentSetup({
         tournamentId: tournament._id,
-        name: basics.name,
-        startDate,
-        playerCapacity: Number.parseInt(basics.playerCapacity, 10),
+        name: draft.name,
+        ...(draft.startDateTime !== undefined && {
+          startDate: venueTimestamp(draft.startDateTime, basics.timeZone),
+          timeZone: basics.timeZone,
+        }),
+        playerCapacity:
+          draft.playerCapacity === undefined
+            ? undefined
+            : Number.parseInt(draft.playerCapacity, 10),
         format: nextFormat,
         enforceDecklistLegality: decklistRequired ? enforce : undefined,
         decklistRequired: collect,
@@ -133,10 +140,12 @@ function SettingsForm({
           !decklistRequired || deadline === undefined
             ? undefined
             : deadline
-              ? new Date(deadline).getTime()
+              ? venueTimestamp(deadline, basics.timeZone)
               : null,
         registrationRequiresApproval,
       })
+      setDraft({})
+      setRegistrationRequiresApproval(undefined)
       setFormat(undefined)
       setEnforce(undefined)
       setPublication({})
@@ -169,8 +178,15 @@ function SettingsForm({
               disabled={disabled}
               idPrefix="settings"
               value={basics}
-              onChange={setBasics}
+              onChange={editBasics}
             />
+            {basics.timeZone !== tournament.timeZone && (
+              <FieldDescription role="status">
+                The start stays at the time shown in the new zone. Saved
+                decklist and refund deadlines keep their original instants
+                unless you edit them.
+              </FieldDescription>
+            )}
 
             <Field>
               <FieldLabel htmlFor="settings-format">Format</FieldLabel>
@@ -232,7 +248,7 @@ function SettingsForm({
             {decklistRequired ? (
               <Field>
                 <FieldLabel htmlFor="settings-decklist-deadline">
-                  Decklist deadline (optional)
+                  Decklist deadline ({basics.timeZone}, optional)
                 </FieldLabel>
                 <Input
                   id="settings-decklist-deadline"
@@ -242,7 +258,7 @@ function SettingsForm({
                   onChange={(event) => setDeadline(event.target.value)}
                 />
                 <FieldDescription>
-                  Use your local time. Player submissions close at this time or
+                  Use the venue time. Player submissions close at this time or
                   when play starts, whichever comes first. Leave blank to close
                   at the start of play. Rewinding round one reopens submissions
                   unless the deadline has passed.
@@ -264,7 +280,10 @@ function SettingsForm({
               </FieldContent>
               <Switch
                 id="settings-registration-approval"
-                checked={registrationRequiresApproval}
+                checked={
+                  registrationRequiresApproval ??
+                  tournament.registrationRequiresApproval
+                }
                 disabled={disabled}
                 onCheckedChange={setRegistrationRequiresApproval}
                 aria-label="Require registration approval"
@@ -276,7 +295,7 @@ function SettingsForm({
               collects={decklistRequired}
               disabled={disabled}
               change={(patch) =>
-                setPublication((draft) => ({ ...draft, ...patch }))
+                setPublication((current) => ({ ...current, ...patch }))
               }
             />
 

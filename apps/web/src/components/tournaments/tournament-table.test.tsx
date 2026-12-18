@@ -32,6 +32,7 @@ function item(
       format,
       lifecycle: 'registration',
       startDate,
+      timeZone: 'UTC',
       playerCapacity: 16,
       isTestEvent: false,
     },
@@ -102,6 +103,29 @@ function type(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+test('the start filter uses the labeled viewer date when the venue is across midnight', () => {
+  const instant = Date.parse('2027-01-01T15:30Z')
+  const event = item('Remote Cup', 'modern', instant)
+  // Tokyo is on Jan 2 and Los Angeles is on Jan 1. Pick the opposite day
+  // from the test runner so this covers a date crossing in every zone.
+  const day = new Date(instant).getDate()
+  event.tournament.timeZone = day === 1 ? 'Asia/Tokyo' : 'America/Los_Angeles'
+  render({
+    items: [event, item('Later', 'draft', instant + 86_400_000)],
+    search: {
+      from: new Date(2027, 0, day).getTime(),
+      to: new Date(2027, 0, day + 1).getTime() - 1,
+    },
+    onSearchChange: vi.fn(),
+  })
+  expect(toolbar()?.textContent).toContain('Start date (your time)')
+  expect(rowNames()).toEqual(['Remote Cup'])
+  expect(container.textContent).toContain(
+    `Venue · Jan ${day === 1 ? 2 : 1}, 2027`,
+  )
+  expect(container.textContent).toContain(`Your time · Jan ${day}, 2027`)
+})
 
 test('withholds the toolbar, and the filters it holds, while pages are still to come', () => {
   render({ hasUnloadedItems: true })

@@ -279,6 +279,66 @@ test("cancelling a convention leaves its children attached and untouched", async
   expect(child?.conventionId).toBe(conventionId);
 });
 
+test("a completed convention retains free badges and its journal after a child detaches", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const conventionId = await seedConvention(t, organizationId);
+  const tournamentId = await seedStandaloneTournament(t, organizationId);
+  const organizer = t.withIdentity(organizerIdentity);
+  await organizer.mutation(api.conventions.events.attachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  await organizer.mutation(api.conventions.events.detachTournament, {
+    conventionId,
+    tournamentId,
+  });
+  const [ticket] = await organizer.query(
+    api.conventions.ticketTypes.listTicketTypesForOrganizer,
+    { conventionId, now: Date.now() },
+  );
+  const badge = await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.conventions.registrations.registerSelfForConvention, {
+      conventionId,
+      ticketTypeId: ticket._id,
+    });
+  await organizer.mutation(api.conventions.lifecycle.completeConvention, {
+    conventionId,
+  });
+  await expect(
+    organizer.mutation(api.conventions.lifecycle.deleteConvention, {
+      conventionId,
+    }),
+  ).rejects.toThrow("badge history");
+  const { publicCode } = (await t.run((ctx) => ctx.db.get(conventionId)))!;
+  expect(
+    await organizer.query(api.conventions.lifecycle.getManagedConvention, {
+      publicCode,
+    }),
+  ).toMatchObject({ retainHistory: true });
+  const roster = await organizer.query(
+    api.conventions.registrations.listBadgePage,
+    {
+      conventionId,
+      paginationOpts: { cursor: null, numItems: 10 },
+    },
+  );
+  expect(roster.page).toMatchObject([
+    { registration: { _id: badge, entryStatus: "confirmed" } },
+  ]);
+  expect(
+    (await t.run((ctx) => ctx.db.get(tournamentId)))!.conventionId,
+  ).toBeUndefined();
+  const journal = await organizer.query(
+    api.conventions.auditLog.listAuditEvents,
+    { conventionId, paginationOpts: { cursor: null, numItems: 20 } },
+  );
+  expect(journal.page.map((row) => row.event.type)).toEqual(
+    expect.arrayContaining(["tournament_detached", "convention_completed"]),
+  );
+});
+
 test("deleting a convention detaches children, preserves them, and removes the convention's own rows", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

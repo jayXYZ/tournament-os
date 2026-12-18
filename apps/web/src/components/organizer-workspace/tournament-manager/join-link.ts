@@ -9,13 +9,27 @@ export function joinPath(code: string) {
   return `/join/${code}`
 }
 
-// The full URL is built from whichever deployment the organizer has open.
-// SSR has no window, but every caller renders from a client-side query, so
-// the path-only fallback never reaches the screen in practice.
+export const missingJoinOrigin =
+  'Sharing and printing are unavailable. Ask the site administrator to configure the public join address.'
+
+// A preview host can disappear while a poster is still on the wall.
 export function joinUrl(code: string) {
-  return typeof window === 'undefined'
-    ? joinPath(code)
-    : `${window.location.origin}${joinPath(code)}`
+  const configured = import.meta.env.VITE_WEB_APP_ORIGIN?.trim()
+  if (
+    !configured &&
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ) {
+    return window.location.origin + joinPath(code)
+  }
+  if (!configured || !/^https:\/\/[^/?#@\s\\]+\/?$/i.test(configured))
+    return null
+  try {
+    return new URL(configured).origin + joinPath(code)
+  } catch {
+    return null
+  }
 }
 
 // How an invite code reads when typed by hand: two groups of five. The

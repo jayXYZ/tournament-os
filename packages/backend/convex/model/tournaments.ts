@@ -1,3 +1,4 @@
+import moment from "moment-timezone";
 import { recordFact } from "./outbox";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -354,6 +355,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     format: tournament.format,
     lifecycle: tournament.lifecycle,
     startDate: tournament.startDate,
+    timeZone: tournament.timeZone,
     playerCapacity: tournament.playerCapacity,
     isTestEvent: tournament.isTestEvent,
   };
@@ -377,6 +379,7 @@ export async function createTournament(
     organizationId: Id<"organizations">;
     name: string;
     startDate: number;
+    timeZone?: string;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -398,6 +401,7 @@ export async function createTournament(
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     startDate: validStartDate(args.startDate),
+    timeZone: validTimeZone(args.timeZone ?? "UTC"),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
@@ -625,6 +629,12 @@ export function cleanName(value: string, label: string) {
     throw userError(`${label} must be at least 2 characters`);
   }
   return trimmed;
+}
+
+export function validTimeZone(zone: string) {
+  if (zone.length > 80 || !moment.tz.names().includes(zone))
+    throw userError("Choose an IANA time zone, such as America/New_York.");
+  return zone;
 }
 
 // Convex's v.number() validator accepts every IEEE-754 double, including NaN

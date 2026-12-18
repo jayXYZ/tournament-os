@@ -20,6 +20,7 @@ import {
 } from "../model/discovery";
 import {
   canViewConvention,
+  retainConventionHistory,
   createConvention as createConventionModel,
   requireConventionEditable,
   requireConventionOrganizerAccess,
@@ -146,13 +147,19 @@ export const getPublicConvention = query({
 // Unknown and inaccessible codes both close the managed route.
 export const getManagedConvention = query({
   args: { publicCode: v.string() },
-  returns: v.union(v.null(), v.object({ convention: managedConvention })),
+  returns: v.union(
+    v.null(),
+    v.object({ convention: managedConvention, retainHistory: v.boolean() }),
+  ),
   handler: async (ctx, args) => {
     const found = await conventionByPublicCode(ctx, args.publicCode);
     if (!found || !(await canOpenWorkspace(ctx, found.organizationId))) {
       return null;
     }
-    return { convention: project(managedConvention, found) };
+    return {
+      convention: project(managedConvention, found),
+      retainHistory: await retainConventionHistory(ctx, found),
+    };
   },
 });
 
@@ -413,10 +420,8 @@ export const cancelConvention = mutation({
   },
 });
 
-// Permanently deletes a convention. Children are force-detached (never
-// deleted — the events themselves are preserved, TODO.md §4); badges,
-// payment history, and the audit trail drain in scheduled batches. Refused
-// while any badge money is unsettled, like tournament deletion.
+// Only test conventions and those without admission history can be
+// deleted. Children survive as standalone tournaments.
 export const deleteConvention = mutation({
   args: { conventionId: v.id("conventions") },
   returns: v.id("conventions"),
@@ -425,6 +430,10 @@ export const deleteConvention = mutation({
       ctx,
       args.conventionId,
     );
+    if (await retainConventionHistory(ctx, convention))
+      throw userError(
+        "Conventions with badge history cannot be deleted. The roster and journal are retained.",
+      );
     await requireEventPaymentsSettled(ctx, {
       kind: "convention",
       event: convention,
@@ -454,11 +463,11 @@ export const deleteConvention = mutation({
 export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
-    if (!(await ctx.db.get(args.conventionId))) {
+    const convention = await ctx.db.get(args.conventionId);
+    if (!convention || (await retainConventionHistory(ctx, convention))) {
       return null;
     }
-    // A webhook can create new work between deletion batches. Leave the
-    // remaining records for recovery and let the organizer retry afterward.
+    // Leave the remaining records for recovery if a webhook adds a hold.
     if (await eventPaymentHold(ctx, args.conventionId)) {
       return null;
     }

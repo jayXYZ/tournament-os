@@ -44,6 +44,7 @@ async function seedPublicTournament(
       playerCapacity: 64,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,

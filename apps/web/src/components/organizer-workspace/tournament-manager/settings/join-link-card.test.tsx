@@ -44,6 +44,7 @@ function tournament(
     visibility,
     lifecycle: 'registration',
     startDate: 0,
+    timeZone: 'America/New_York',
     playerCapacity: 16,
     format: 'standard',
     isTestEvent: false,
@@ -61,6 +62,7 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
+  vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -73,6 +75,7 @@ afterEach(() => {
   })
   container.remove()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 function render(visibility: Doc<'tournaments'>['visibility']) {
@@ -111,7 +114,10 @@ function openQrDialog() {
 test('a public event encodes its public code in every QR rendering', () => {
   render('public')
   openQrDialog()
-  const url = `${window.location.origin}/join/7K3M9Q`
+  expect(document.querySelector('[data-print-sheet]')?.textContent).toContain(
+    'America/New_York',
+  )
+  const url = 'https://events.example.test/join/7K3M9Q'
   expect(encodedValues()).toEqual([
     ['canvas', url],
     ['svg', url],
@@ -125,10 +131,18 @@ test('an open QR dialog stays open and switches codes when the event goes privat
 
   render('private')
   expect(dialog()).not.toBeNull()
-  const url = `${window.location.origin}/join/ABCDEFGHJK`
+  const url = 'https://events.example.test/join/ABCDEFGHJK'
   expect(encodedValues()).toEqual([
     ['canvas', url],
     ['svg', url],
     ['svg', url],
   ])
+})
+
+test('an invalid canonical origin leaves no printable or copyable preview URL', () => {
+  vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/preview')
+  render('public')
+  expect(container.textContent).toContain('configure the public join address')
+  expect(container.querySelector('input')).toBeNull()
+  expect(container.textContent).not.toContain('Show QR code')
 })

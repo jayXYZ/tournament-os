@@ -137,8 +137,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] A5 · Measure [outbox throughput](docs/outbox.md#receipts-and-operations)
       at 17, 128, 512 and 2,048 devices with slow invitations and concurrent
       events. Record publication-to-handoff time, expired alerts and receipts
-      separately. If alerts miss the one-minute window, test batching or
-      reserved push capacity before relying on delivery at that size.
+      separately. Verify the reserved push slots and batching on the
+      release deployment before relying on the one-minute window.
       Keep posted pairings authoritative.
 
 ### Milestone 4 — Discovery and scale
@@ -236,8 +236,7 @@ across formats unless a separate decision reopens them.
       regression tests, settlement and recovery exercises, charge-level
       reconciliation, an exception queue for Owners and Admins and live
       configuration verification (§9). Prioritize these over new markets.
-- [ ] A8 · Decide badge and journal retention before live convention
-      admission, including free badges (§4).
+- [ ] A8 · Retain convention admission history, including free badges (§4).
 
 ## 0. Delivery guardrails
 
@@ -266,10 +265,8 @@ The open work separates missing coverage from deployment verification.
 - [ ] Configure and verify the custom domain, including DNS, TLS, auth
       origins, and payment redirects. Account-side setup remains unverified;
       universal links in section 8 depend on a stable domain.
-  - [ ] A7 · Use the canonical origin for printed join links and QR codes.
-        Configure it per environment instead of using `window.location.origin`
-        in `tournament-manager/join-link.ts`. Verify a poster printed from
-        a preview still works after the preview expires.
+  - [ ] A7 · Use `VITE_WEB_APP_ORIGIN` for shared links and QR codes.
+  - [ ] Verify a poster printed from a preview after the preview expires.
 - [x] Cover invite rotation and disabling, obsolete links, QR sharing and
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
 - [ ] Extend browser coverage for approval, waitlist, rejection and paid entry.
@@ -822,11 +819,9 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
-- [ ] A8 · Before issuing live badges, decide whether conventions with
-      admission history must be archived. Deletion currently checks
-      settlement and detaches children but can remove badge and journal
-      history. Test retention and staff access with a free badge, a settled
-      paid badge and a detached child event.
+- [ ] A8 · Preserve non-test conventions with any badge or order, including
+      cancelled badges. Cover free and settled paid badges, a detached child
+      and organizer journal access.
 - [ ] F29 · Let organizers collect a standalone roster, close registration
       and export authorized fields without a convention, round, results or
       final standings. Define who may download the roster and when.
@@ -935,8 +930,11 @@ Keep event discovery separate from what visitors can see on the event page.
   - [ ] Store name, structured address, IANA time zone and optional
         normalized place or coordinates. Show venue and labeled local time
         on public and player-facing screens.
-  - [ ] A7 · Schedule from another time zone. Verify local date and time
-        through daylight-saving transitions on web and native.
+  - [ ] A7 · Store a tournament venue zone and test remote scheduling and
+        daylight saving transitions on web and native.
+  - [ ] Check venue times on physical phones and a printed poster.
+  - [ ] Extend zone labels to native decklist deadlines and convention
+        schedules, ticket windows and refund deadlines.
   - [ ] Index venue data for location filtering.
 - [ ] Add upcoming-tournament filters
   - [x] Format (Format chip on the public schedule and organizer tables)
@@ -1355,11 +1353,10 @@ in [the design guide](docs/design/README.md).
       staff sessions test generate → publish, publish → start timer and
       complete round → finish event. The stale control must send no new
       command and a fresh confirmation must succeed once.
-- [ ] A6 · Offer a single activation that opens a separate confirmation
-      naming the exact action and target. Verify keyboard, voice control,
-      screen reader, cancellation, focus return and a live update while
-      the confirmation is open. A single click must never execute the
-      consequential action.
+- [ ] A6 · Open a dialog naming the exact action and target on a single
+      click. Require a separate confirmation. Cover keyboard activation,
+      cancellation, focus return and a concurrent board change.
+- [ ] Check voice control and screen reader activation on the pilot build.
 - [x] Establish the shared web design foundation
   - [x] Share player-facing site chrome through SiteShell
   - [x] Share workspace headers, table states, result badges, and common interaction components

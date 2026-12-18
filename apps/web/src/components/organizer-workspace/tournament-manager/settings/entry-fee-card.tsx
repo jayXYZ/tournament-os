@@ -36,6 +36,7 @@ export function EntryFeeCard({
 
   return (
     <PaidEventFeeCard
+      key={tournament.timeZone}
       paidEvent={tournament}
       locked={isPreStartLocked(tournament)}
       idPrefix="settings"

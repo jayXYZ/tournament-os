@@ -179,7 +179,7 @@ export function JoinEventView({
           <Text style={styles.title}>{tournament.name}</Text>
           <Detail
             label="Starts"
-            value={formatEventDate(tournament.startDate)}
+            value={formatEventDate(tournament.startDate, tournament.timeZone)}
           />
           <Detail label="Format" value={capitalize(tournament.format)} />
           <Detail

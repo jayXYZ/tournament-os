@@ -52,7 +52,7 @@ const eventFields = [
   "isTestEvent",
 ] as const;
 const tournamentRow = schema.tables.tournaments.validator
-  .pick(...eventFields, "format", "conventionId")
+  .pick(...eventFields, "format", "conventionId", "timeZone")
   .extend({ _id: v.id("tournaments"), registeredCount: v.number() });
 const conventionRow = schema.tables.conventions.validator
   .pick(...eventFields, "endDate")

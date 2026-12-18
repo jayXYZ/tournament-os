@@ -10,15 +10,17 @@ export function formatCents(cents: number) {
   });
 }
 
-const eventDateFormatter = new Intl.DateTimeFormat("en-US", {
-  weekday: "long",
-  month: "long",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+export function formatEventDate(timestamp: number, timeZone: string) {
+  const eventDateFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "short",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
-export function formatEventDate(timestamp: number) {
-  return eventDateFormatter.format(new Date(timestamp));
+  return `${eventDateFormatter.format(timestamp)} (${timeZone})`;
 }

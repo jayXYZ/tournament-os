@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import {
   Link,
   useLocation,
@@ -19,6 +20,7 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { AwaitingLink } from './attendance'
+import { describeNextStep } from './next-step'
 import { LiveStatusBand } from './live-status-band'
 import { phaseLabel } from './phase-label'
 import {
@@ -26,6 +28,7 @@ import {
   activeRoundStepPresentation,
   advanceAction,
   betweenRoundTarget,
+  describeAdvanceTarget,
   phaseSlots,
 } from './progression-timeline'
 import { RoundTimerChip } from './round-timer-chip'
@@ -281,16 +284,23 @@ function AdvanceStepButton({
   onAdvanced: () => void
 }) {
   const advance = useMutation(api.tournaments.rounds.advance)
+  const terminalStatus = useRef<HTMLSpanElement>(null)
   const action = advanceAction(board, density)
   if (action.kind === 'tournamentCancelled') {
-    return <Badge variant="destructive">Tournament cancelled</Badge>
+    return (
+      <span ref={terminalStatus} tabIndex={-1}>
+        <Badge variant="destructive">Tournament cancelled</Badge>
+      </span>
+    )
   }
   if (action.kind === 'tournamentCompleted') {
     return (
-      <Button type="button" disabled>
-        <Trophy />
-        Tournament complete
-      </Button>
+      <span ref={terminalStatus} tabIndex={-1}>
+        <Button type="button" disabled>
+          <Trophy />
+          Tournament complete
+        </Button>
+      </span>
     )
   }
 
@@ -307,6 +317,8 @@ function AdvanceStepButton({
     generateNextRound: Swords,
     completeTournament: Trophy,
   } satisfies Record<AdvanceStep['kind'], typeof Globe>
+  const verb = action.label.replace(/^Hold to /, '')
+  const context = describeAdvanceTarget(board, step)
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
@@ -332,6 +344,15 @@ function AdvanceStepButton({
       data-attention={step.ready || undefined}
     >
       <HoldButton
+        fallbackFocusRef={terminalStatus}
+        actionLabel={verb.charAt(0).toUpperCase() + verb.slice(1)}
+        targetLabel={[
+          board.tournament.name,
+          context,
+          describeNextStep(board).hint,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         holdTarget={board.advanceTarget}
         variant="brand"
         disabled={!step.ready}

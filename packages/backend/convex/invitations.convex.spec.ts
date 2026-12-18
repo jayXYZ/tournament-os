@@ -10,6 +10,7 @@ import {
   seedOrganizer,
   seedTournamentWithPlayers,
 } from "./specHelpers";
+import { deliverySlots } from "./model/delivery";
 import { sendEmail } from "./invitationEmail";
 
 function playerIdentity(number: number) {
@@ -494,6 +495,54 @@ test.each(["revoke", "cancel"])(
     expect(log).not.toContain(address);
   },
 );
+
+test("a saturated invitation queue cannot consume pairing slots", async () => {
+  const { t, owner, tournamentId, registrationIds, send, deliveries } =
+    await fixture(2);
+  await send();
+  const [{ _id, _creationTime, ...mail }] = await deliveries();
+  await rawSeed(
+    t,
+    "Simulate a backlog beyond the invitation rate limit",
+    async (ctx) => {
+      for (let i = 0; i < deliverySlots.email; i++)
+        await ctx.db.insert("deliveries", mail);
+    },
+  );
+  await t.mutation(jobs.pump, {});
+  const leased = await deliveries();
+  expect(leased.filter((d) => d.state === "leased")).toHaveLength(
+    deliverySlots.email,
+  );
+  expect(leased.some((d) => d.state === "ready")).toBe(true);
+  await t.mutation(jobs.configureCapture, {
+    registrationId: registrationIds[0],
+    enabled: true,
+    response: "accepted",
+  });
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  for (const page of await t.run((ctx) =>
+    ctx.db.query("outboxConsumers").take(5),
+  ))
+    await t.mutation(jobs.fanOut, { id: page._id });
+  await t.mutation(jobs.pump, {});
+  const push = await t.run((ctx) =>
+    ctx.db
+      .query("deliveries")
+      .withIndex("by_channel_and_state_and_dueAt", (q) =>
+        q.eq("channel", "push"),
+      )
+      .unique(),
+  );
+  expect(push?.state).toBe("leased");
+  await t.action(jobs.dispatchPush, {
+    leases: [{ id: push!._id, attempt: 1 }],
+  });
+  expect(await t.run((ctx) => ctx.db.get(push!._id))).toMatchObject({
+    state: "accepted",
+  });
+  expect(await deliveries()).toEqual(leased);
+});
 
 test("one pump leases a staff invitation and a pairing with independent retry schedules", async () => {
   const { t, owner, tournamentId, organizationId, registrationIds } =

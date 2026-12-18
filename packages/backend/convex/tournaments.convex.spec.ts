@@ -43,6 +43,7 @@ test("listPublic returns future public tournaments in start date order", async (
       playerCapacity: 32,
       format: "standard" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -146,6 +147,7 @@ test("getPublicTournament hides private and unpublished events and reports regis
       playerCapacity: 32,
       format: "standard" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -306,6 +308,7 @@ test("getPublicTournament keeps private events resolvable for registered players
       playerCapacity: 32,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -434,6 +437,7 @@ test("registerSelf lets a cancelled player rejoin a private event but admits no 
       playerCapacity: 32,
       format: "standard",
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -537,6 +541,7 @@ test("listMyTournaments returns every confirmed seat for ongoing and upcoming ev
       playerCapacity: 32,
       format: "standard" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -690,6 +695,7 @@ test("listForOrganization returns every tournament for one organization, newest 
       playerCapacity: 32,
       format: "standard" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -808,6 +814,7 @@ test("listForOrganization reads only the requested lifecycle", async () => {
       format: "standard" as const,
       visibility: "public" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -872,6 +879,7 @@ test("listForOrganization keeps a live event reachable behind a long completed h
       format: "standard" as const,
       visibility: "public" as const,
       isTestEvent: false,
+      timeZone: "UTC",
       autoPublishPairings: false,
       decklistRequired: false,
       enforceDecklistLegality: true,
@@ -932,6 +940,7 @@ test("createTournamentWithPhases creates an unpublished public tournament with o
     .mutation(api.tournaments.lifecycle.createTournamentWithPhases, {
       organizationId,
       name: "Store Championship",
+      timeZone: "America/Denver",
       startDate: now + 86_400_000,
       playerCapacity: 32,
       format: "modern",
@@ -942,6 +951,7 @@ test("createTournamentWithPhases creates an unpublished public tournament with o
     .withIdentity(organizerIdentity)
     .query(api.tournaments.lifecycle.getTournamentSetup, { tournamentId });
 
+  expect(setup.tournament.timeZone).toBe("America/Denver");
   expect(setup.tournament.name).toBe("Store Championship");
   expect(setup.tournament.publicCode).toMatch(PUBLIC_CODE_SHAPE);
   expect(setup.tournament.visibility).toBe("public");
@@ -973,6 +983,20 @@ test("createTournamentWithPhases creates an unpublished public tournament with o
   await organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
     tournamentId,
     name: "Published and still editable",
+    timeZone: "Asia/Tokyo",
+  });
+  await expect(
+    organizer.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+      tournamentId,
+      timeZone: "Not/AZone",
+    }),
+  ).rejects.toThrow("IANA time zone");
+  expect(
+    await t.query(api.tournaments.lifecycle.getPublicTournament, {
+      publicCode: setup.tournament.publicCode,
+    }),
+  ).toMatchObject({
+    tournament: { timeZone: "Asia/Tokyo", startDate: now + 86_400_000 },
   });
   await organizer.mutation(api.tournaments.lifecycle.updateTournamentPhases, {
     tournamentId,

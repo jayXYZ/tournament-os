@@ -21,7 +21,10 @@ type PushDelivery = Extract<Delivery, { channel: "push" }>;
 type Outcome = Infer<typeof outcome>;
 const minute = 60_000;
 const leaseMs = 15_000;
-export const slots = 8;
+// Keep slow mail from filling the action scheduler. Count push leases per
+// recipient even when several share a single provider request.
+export const deliverySlots = { push: 64, email: 4 } as const;
+export const pushBatchSize = 16;
 const pageSize = 16;
 
 // Capture has no provider deduplication guarantee. Its stable provider key is
@@ -221,7 +224,9 @@ async function enqueue(
     if (dueAt >= values.expiresAt) return;
     await ctx.db.patch(existing._id, { ...values, dueAt });
     if (dueAt > Date.now()) {
-      await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {});
+      await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {
+        channel: "push",
+      });
       return;
     }
     return true;
@@ -413,7 +418,8 @@ export async function fanOutPage(ctx: MutationCtx, id: Id<"outboxConsumers">) {
   if (!page.isDone)
     await ctx.scheduler.runAfter(0, internal.outbox.fanOut, { id });
   // One wake-up per page with newly ready work, even at a shared deadline.
-  if (queued) await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+  if (queued)
+    await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "push" });
 }
 
 export function byState(ctx: QueryCtx, state: Delivery["state"]) {
@@ -437,11 +443,23 @@ export function currentAttempt(ctx: QueryCtx, d: Delivery) {
 
 // The indexed lease set is also the concurrency limit. Concurrent pumps
 // conflict transactionally on the same ranges and cannot overbook the pool.
-export async function pump(ctx: MutationCtx) {
+export async function pump(ctx: MutationCtx, channel?: Delivery["channel"]) {
+  if (channel) return pumpChannel(ctx, channel);
+  await pumpChannel(ctx, "push");
+  await pumpChannel(ctx, "email");
+}
+
+async function pumpChannel(ctx: MutationCtx, channel: Delivery["channel"]) {
   const now = Date.now();
-  let available = slots;
+  const slots = deliverySlots[channel];
+  let available: number = slots;
   for (const state of ["leased", "sending"] as const) {
-    for (const d of await byState(ctx, state).take(slots)) {
+    for (const d of await ctx.db
+      .query("deliveries")
+      .withIndex("by_channel_and_state_and_dueAt", (q) =>
+        q.eq("channel", channel).eq("state", state),
+      )
+      .take(slots)) {
       if (d.dueAt! > now) {
         available--;
         continue;
@@ -465,10 +483,11 @@ export async function pump(ctx: MutationCtx) {
   if (available <= 0) return;
   const due = await ctx.db
     .query("deliveries")
-    .withIndex("by_state_and_dueAt", (q) =>
-      q.eq("state", "ready").lte("dueAt", now),
+    .withIndex("by_channel_and_state_and_dueAt", (q) =>
+      q.eq("channel", channel).eq("state", "ready").lte("dueAt", now),
     )
     .take(available);
+  const pushes: { id: Id<"deliveries">; attempt: number }[] = [];
   let skipped = false;
   for (const d of due) {
     if (now >= d.expiresAt) {
@@ -504,14 +523,18 @@ export async function pump(ctx: MutationCtx) {
       tokenVersion: d.channel === "push" ? d.tokenVersion : undefined,
       startedAt: now,
     });
-    await ctx.scheduler.runAfter(0, internal.outbox.dispatch, {
-      id: d._id,
-      attempt,
+    const lease = { id: d._id, attempt };
+    if (d.channel === "push" && !d.retryIndividually) pushes.push(lease);
+    else await ctx.scheduler.runAfter(0, internal.outbox.dispatch, lease);
+  }
+  for (let i = 0; i < pushes.length; i += pushBatchSize) {
+    await ctx.scheduler.runAfter(0, internal.outbox.dispatchPush, {
+      leases: pushes.slice(i, i + pushBatchSize),
     });
   }
   // A skipped delivery has no worker to release its slot and continue.
   if (skipped && due.length === available)
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+    await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel });
 }
 
 type Suppression = Infer<typeof suppression>;
@@ -669,6 +692,7 @@ export async function handoff(
   ctx: MutationCtx,
   id: Delivery["_id"],
   attempt: number,
+  { wake = true } = {},
 ) {
   const d = await ctx.db.get(id);
   if (
@@ -692,7 +716,10 @@ export async function handoff(
       outcome: "suppressed",
       finishedAt: Date.now(),
     });
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+    if (wake)
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: d.channel,
+      });
     return null;
   }
   const sending = {
@@ -750,13 +777,18 @@ export function retryAt(
 
 export async function finish(
   ctx: MutationCtx,
-  id: Delivery["_id"],
-  attempt: number,
-  response: Outcome,
-  retryAfterMs?: number,
-  providerRef?: string,
-  invalid?: boolean,
+  result: {
+    id: Delivery["_id"];
+    attempt: number;
+    response: Outcome;
+    retryAfterMs?: number;
+    providerRef?: string;
+    invalid?: boolean;
+    retryIndividually?: boolean;
+  },
+  { wake = true } = {},
 ) {
+  const { id, attempt, response, retryAfterMs, providerRef, invalid } = result;
   const d = await ctx.db.get(id);
   if (!d || d.attempt !== attempt) return;
   // A late acceptance ticket can safely resolve this exact parked attempt.
@@ -804,6 +836,9 @@ export async function finish(
   await ctx.db.patch(id, {
     state,
     dueAt,
+    ...(d.channel === "push" && result.retryIndividually
+      ? { retryIndividually: true }
+      : {}),
     retryNotBefore:
       response === "temporary" && retryFloorMs !== undefined
         ? now + retryFloorMs
@@ -815,9 +850,14 @@ export async function finish(
       attempt,
       poll: 0,
     });
+  if (!wake) return dueAt;
   if (dueAt !== undefined)
-    await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {});
-  await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+    await ctx.scheduler.runAt(dueAt, internal.outbox.pump, {
+      channel: d.channel,
+    });
+  await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+    channel: d.channel,
+  });
 }
 
 // A receipt proves acceptance, even when final delivery failed. Confirmation
@@ -849,7 +889,9 @@ export async function reconcile(
   if (d.channel === "push" && invalid) await retire(ctx, row);
   await ctx.db.patch(id, { state: "accepted", confirmation, dueAt: undefined });
   if (d.state === "sending")
-    await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+    await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+      channel: d.channel,
+    });
 }
 
 export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
@@ -866,6 +908,6 @@ export async function requeue(ctx: MutationCtx, id: Delivery["_id"]) {
   if (d.retryNotBefore !== undefined && d.retryNotBefore > Date.now())
     return false;
   await ctx.db.patch(id, { state: "ready", dueAt: Date.now() });
-  await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+  await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: d.channel });
   return true;
 }

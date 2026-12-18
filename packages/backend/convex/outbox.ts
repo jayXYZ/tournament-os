@@ -37,7 +37,9 @@ export const checkDeadline = internalMutation({
   returns: v.null(),
   handler: async (ctx, { matchId, expected }) => {
     if (await delivery.checkDeadline(ctx, matchId, expected))
-      await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: "push",
+      });
   },
 });
 export const fanOut = internalMutation({
@@ -48,10 +50,10 @@ export const fanOut = internalMutation({
   },
 });
 export const pump = internalMutation({
-  args: {},
+  args: { channel: v.optional(v.union(v.literal("push"), v.literal("email"))) },
   returns: v.null(),
-  handler: async (ctx) => {
-    await delivery.pump(ctx);
+  handler: async (ctx, { channel }) => {
+    await delivery.pump(ctx, channel);
   },
 });
 export const sweep = internalMutation({
@@ -80,25 +82,19 @@ export const begin = internalMutation({
   returns: v.union(v.null(), request, emailRequest),
   handler: (ctx, args) => delivery.handoff(ctx, args.id, args.attempt),
 });
+const finishArgs = {
+  ...lease,
+  retryIndividually: v.optional(v.boolean()),
+  providerRef: v.optional(v.string()),
+  invalid: v.optional(v.boolean()),
+  response: outcome,
+  retryAfterMs: v.optional(v.number()),
+};
 export const finish = internalMutation({
-  args: {
-    ...lease,
-    providerRef: v.optional(v.string()),
-    invalid: v.optional(v.boolean()),
-    response: outcome,
-    retryAfterMs: v.optional(v.number()),
-  },
+  args: finishArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    await delivery.finish(
-      ctx,
-      args.id,
-      args.attempt,
-      args.response,
-      args.retryAfterMs,
-      args.providerRef,
-      args.invalid,
-    );
+    await delivery.finish(ctx, args);
   },
 });
 
@@ -118,6 +114,71 @@ export function capture({
     retryAfterMs,
   };
 }
+// Recheck all recipients at the same handoff boundary. Only lease IDs are
+// scheduled. Tokens and message bodies stay out of durable job arguments.
+const pushLeases = { leases: v.array(v.object(lease)) };
+const preparedPush = request.extend({ attempt: v.number() });
+export const beginPush = internalMutation({
+  args: pushLeases,
+  returns: v.array(preparedPush),
+  handler: async (ctx, { leases }) => {
+    const ready = [];
+    for (const { id, attempt } of leases) {
+      const next = await delivery.handoff(ctx, id, attempt, { wake: false });
+      if (!next) continue;
+      if ("to" in next) throw new Error("Expected a push lease");
+      ready.push({ ...next, attempt });
+    }
+    if (ready.length < leases.length)
+      await ctx.scheduler.runAfter(0, internal.outbox.pump, {
+        channel: "push",
+      });
+    return ready;
+  },
+});
+
+export const finishPush = internalMutation({
+  args: { results: v.array(v.object(finishArgs)) },
+  returns: v.null(),
+  handler: async (ctx, { results }) => {
+    // A batch-wide refusal shares one retry time. Distinct Retry-After
+    // values still need their own wake so no recipient waits for a sweep.
+    const retries = new Set<number>();
+    for (const result of results) {
+      const due = await delivery.finish(ctx, result, { wake: false });
+      if (due !== undefined) retries.add(due);
+    }
+    for (const due of retries)
+      await ctx.scheduler.runAt(due, internal.outbox.pump, { channel: "push" });
+    await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "push" });
+  },
+});
+
+export const dispatchPush = internalAction({
+  args: pushLeases,
+  returns: v.null(),
+  handler: async (ctx, args): Promise<void> => {
+    const ready: Infer<typeof preparedPush>[] = await ctx.runMutation(
+      internal.outbox.beginPush,
+      args,
+    );
+    if (!ready.length) return;
+    const messages = ready.flatMap((r) =>
+      r.token && r.preview ? [provider.message(r.token, r.preview)] : [],
+    );
+    const tickets = await provider.sendBatch(messages);
+    let i = 0;
+    const results = ready.map((r) => ({
+      id: r.key,
+      attempt: r.attempt,
+      ...(r.token && r.preview
+        ? tickets[i++]
+        : { response: r.response, retryAfterMs: r.retryAfterMs }),
+    }));
+    await ctx.runMutation(internal.outbox.finishPush, { results });
+  },
+});
+
 export const dispatch = internalAction({
   args: lease,
   returns: v.null(),

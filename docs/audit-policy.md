@@ -32,10 +32,11 @@ This is an event history for organizers, not an organization security log:
   its journal together. Tournament deletion requires a test event or an
   unpublished event with no enrolled players (`requireTournamentDeletable`);
   other tournaments must be cancelled, preserving their history. Convention
-  deletion has the payment-settlement guard but no equivalent badge-history
-  gate; it detaches child tournaments and purges the convention's rows and
-  journal. Both event kinds require `requireEventPaymentsSettled` before
-  deletion. The convention policy follow-up is in roadmap section 4.
+  deletion requires a test convention or one with no badge registrations
+  or orders. Pending and cancelled badges count, including free ones.
+  Completion and cancellation preserve the journal and roster for staff.
+  Eligible deletions detach child tournaments. Both event kinds require
+  `requireEventPaymentsSettled` before deletion.
 - **One event per operation.** Side effects an operation performs on the
   way are part of its own event rather than separate rows: timer cleanup on
   round completion, rewind, and cancellation; auto-publication at pairing

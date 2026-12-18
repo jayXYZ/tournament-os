@@ -11,7 +11,6 @@ import {
   rawSeed,
   seedOrganizer,
 } from "./specHelpers";
-import { createEntryOrder, patchOrder } from "./model/payments";
 import { createConvexTest } from "./specHelpers.runtime";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
@@ -372,7 +371,7 @@ test("cancelling a paid badge refunds in full, and only the badge cost on a repe
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     }),
-  ).rejects.toThrow("let payments settle");
+  ).rejects.toThrow("badge history");
   await owner.mutation(api.conventions.lifecycle.cancelConvention, {
     conventionId,
   });
@@ -380,11 +379,13 @@ test("cancelling a paid badge refunds in full, and only the badge cost on a repe
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     }),
-  ).rejects.toThrow("let payments settle");
+  ).rejects.toThrow("badge history");
   await drainScheduler(t);
-  await owner.mutation(api.conventions.lifecycle.deleteConvention, {
-    conventionId,
-  });
+  await expect(
+    owner.mutation(api.conventions.lifecycle.deleteConvention, {
+      conventionId,
+    }),
+  ).rejects.toThrow("badge history");
   await owner.mutation(api.organizations.archiveOrganization, {
     organizationId,
     confirmationName: "Test Org",
@@ -515,6 +516,22 @@ test("completing a paid convention pays the badge fees out to the organization",
     .withIdentity(organizerIdentity)
     .query(api.payments.payouts.getConventionPayout, { conventionId });
   expect(summary?.status).toBe("completed");
+  await expect(
+    organizer.mutation(api.conventions.lifecycle.deleteConvention, {
+      conventionId,
+    }),
+  ).rejects.toThrow("badge history");
+  const journal = await organizer.query(
+    api.conventions.auditLog.listAuditEvents,
+    {
+      conventionId,
+      paginationOpts: { cursor: null, numItems: 20 },
+    },
+  );
+  expect(journal.page.map((row) => row.event.type)).toContain(
+    "convention_completed",
+  );
+  expect((await latestBadgeOrder(t, conventionId, 1)).status).toBe("paid");
   await archive();
 });
 
@@ -808,32 +825,7 @@ test.each(["before", "after"] as const)(
   },
 );
 
-async function fillDeletionBatch(
-  t: TestConvex<typeof schema>,
-  conventionId: Id<"conventions">,
-  ticketTypeId: Id<"conventionTicketTypes">,
-  order: Doc<"paymentOrders">,
-) {
-  await rawSeed(
-    t,
-    "Fill the first deletion batch with expired badge checkouts beyond the public checkout rate limit",
-    async (ctx) => {
-      const event = (await ctx.db.get(conventionId))!;
-      const ticketType = (await ctx.db.get(ticketTypeId))!;
-      const registration = (await ctx.db.get(order.registrationId))!;
-      for (let i = 0; i < 512; i++) {
-        const expired = await createEntryOrder(ctx, {
-          owner: { kind: "convention", event, ticketType },
-          registration,
-          purpose: "registration",
-        });
-        await patchOrder(ctx, expired, { status: "expired" });
-      }
-    },
-  );
-}
-
-test("a late dispute stops deletion between batches and keeps the workspace available", async () => {
+test("a late dispute remains recoverable after a refused deletion and stale continuation", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const { conventionId, ticketTypeId } = await seedPaidConvention(
@@ -846,8 +838,12 @@ test("a late dispute stops deletion between batches and keeps the workspace avai
     conventionId,
   });
   await drainScheduler(t);
-  await fillDeletionBatch(t, conventionId, ticketTypeId, order);
-  await owner.mutation(api.conventions.lifecycle.deleteConvention, {
+  await expect(
+    owner.mutation(api.conventions.lifecycle.deleteConvention, {
+      conventionId,
+    }),
+  ).rejects.toThrow("badge history");
+  await t.mutation(internal.conventions.lifecycle.continueDeleteConvention, {
     conventionId,
   });
   expect(await t.run((ctx) => ctx.db.get(order._id))).not.toBeNull();
@@ -1103,7 +1099,7 @@ test("direct deletion of a live convention preserves a failed stray refund until
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     });
-  await expect(remove()).rejects.toThrow("let payments settle");
+  await expect(remove()).rejects.toThrow("badge history");
   await owner.mutation(api.conventions.lifecycle.cancelConvention, {
     conventionId,
   });
@@ -1120,7 +1116,7 @@ test("direct deletion of a live convention preserves a failed stray refund until
     refundStatus: "succeeded",
     stripeEventId: "evt_recovery",
   });
-  await remove();
+  await expect(remove()).rejects.toThrow("badge history");
   await owner.mutation(api.organizations.archiveOrganization, {
     organizationId,
     confirmationName: "Test Org",
@@ -1186,11 +1182,10 @@ test("a full refund on another attempt clears the failed primary refund obligati
   });
 });
 
-test("a late charge during deletion cannot turn completed convention fees into a cancellation debt", async () => {
+test("a late charge after refused deletion cannot turn completed convention fees into a cancellation debt", async () => {
   const { t, organizationId, conventionId, ticketTypeId, secondOrder } =
     await repeatBadgeCancellation();
   const owner = t.withIdentity(organizerIdentity);
-  await fillDeletionBatch(t, conventionId, ticketTypeId, secondOrder);
   await insertPlayerUser(t, 2);
   const player = t.withIdentity(playerIdentity(2));
   await player.action(api.payments.checkout.createBadgeCheckout, {
@@ -1224,7 +1219,7 @@ test("a late charge during deletion cannot turn completed convention fees into a
     owner.mutation(api.conventions.lifecycle.deleteConvention, {
       conventionId,
     });
-  await remove();
+  await expect(remove()).rejects.toThrow("badge history");
   await completePayment(t, order, "late");
   await drainScheduler(t);
   expect(await t.run((ctx) => ctx.db.get(order._id))).toMatchObject({
@@ -1236,7 +1231,7 @@ test("a late charge during deletion cannot turn completed convention fees into a
   expect(
     await owner.query(api.organizations.getArchiveBlocker, { organizationId }),
   ).toBeNull();
-  await remove();
+  await expect(remove()).rejects.toThrow("badge history");
   await drainScheduler(t);
   await owner.mutation(api.organizations.archiveOrganization, {
     organizationId,

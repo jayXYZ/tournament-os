@@ -12,6 +12,7 @@ import { parseDollarsToCents, toDollarsValue } from './money'
 import type { FormEvent } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { SectionHeader } from '@/components/shared/section-header'
+import { venueInput, venueTimestamp } from '@/lib/venue-time'
 import { toDatetimeLocalValue } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
 import {
@@ -59,6 +60,7 @@ export function PaidEventFeeCard({
   paidEvent: {
     entryFeeCents?: number
     refundDeadline?: number
+    timeZone?: string
     organizationId: Id<'organizations'>
   }
   locked: boolean
@@ -75,11 +77,13 @@ export function PaidEventFeeCard({
   )
 
   const [fee, setFee] = useState(toDollarsValue(paidEvent.entryFeeCents))
-  const [refundDeadline, setRefundDeadline] = useState(
-    paidEvent.refundDeadline !== undefined
-      ? toDatetimeLocalValue(paidEvent.refundDeadline)
-      : '',
-  )
+  const savedDeadline =
+    paidEvent.refundDeadline === undefined
+      ? ''
+      : paidEvent.timeZone
+        ? venueInput(paidEvent.refundDeadline, paidEvent.timeZone)
+        : toDatetimeLocalValue(paidEvent.refundDeadline)
+  const [refundDeadline, setRefundDeadline] = useState(savedDeadline)
   const { busy, run } = useBusyAction()
 
   const payoutsReady = paymentSettings?.connection?.payoutsReady ?? false
@@ -99,13 +103,20 @@ export function PaidEventFeeCard({
         throw new Error(copy.invalidFeeMessage)
       }
       const deadline =
-        refundDeadline === '' ? null : new Date(refundDeadline).getTime()
+        refundDeadline === '' || draftCents === 0
+          ? null
+          : refundDeadline === savedDeadline &&
+              paidEvent.refundDeadline !== undefined
+            ? paidEvent.refundDeadline
+            : paidEvent.timeZone
+              ? venueTimestamp(refundDeadline, paidEvent.timeZone)
+              : new Date(refundDeadline).getTime()
       if (deadline !== null && !Number.isFinite(deadline)) {
         throw new Error('Enter a valid refund deadline.')
       }
       await onSave({
         entryFeeCents: draftCents,
-        refundDeadline: draftCents === 0 ? null : deadline,
+        refundDeadline: deadline,
       })
       toast.success(copy.savedMessage)
     }, copy.saveFailedMessage)
@@ -141,6 +152,7 @@ export function PaidEventFeeCard({
               <Field>
                 <FieldLabel htmlFor={`${idPrefix}-refund-deadline`}>
                   Full-refund deadline
+                  {paidEvent.timeZone && ` (${paidEvent.timeZone})`}
                 </FieldLabel>
                 <Input
                   id={`${idPrefix}-refund-deadline`}

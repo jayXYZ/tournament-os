@@ -31,8 +31,8 @@ does a dispute matching a stored order's charge. Disputes on separate
 stray charges cannot be matched this way. The event stays closed.
 If a webhook creates a hold during a multi-batch deletion, the next batch
 stops. Resolve the payment work before retrying deletion or archive.
-A live convention cannot be deleted while cancellation would owe
-remaining fees or a stray charge still needs a refund.
+A non-test convention with any badge or payment order stays on file even
+after settlement. Complete or cancel it before archiving the organization.
 
 An Admin can edit the organization profile and manage invitations and payments.
 All three roles can run and delete eligible events. The app has no operation

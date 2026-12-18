@@ -662,6 +662,7 @@ test("a held Top 2 stays out of listings and both standings until release", asyn
       format: "standard",
       lifecycle,
       startDate,
+      timeZone: "UTC",
       playerCapacity: 16,
       isTestEvent: false,
     };

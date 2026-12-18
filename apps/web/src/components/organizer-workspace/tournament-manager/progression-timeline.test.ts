@@ -3,6 +3,7 @@ import {
   activeRoundProgress,
   advanceAction,
   betweenRoundTarget,
+  describeAdvanceTarget,
   phaseSlots,
 } from './progression-timeline'
 import type { AdvanceStep, PhaseBoard, Round } from './progression-timeline'
@@ -212,6 +213,26 @@ describe('betweenRoundTarget', () => {
     ready: true,
     reason: null,
   } as const
+
+  test('the confirmation names the cut and its first round like the timeline', () => {
+    const swiss = phase({ startRoundNumber: 1, plannedRoundCount: 1 }, [
+      round(1, 'completed'),
+    ])
+    swiss.phase.phaseCutoff = { kind: 'top_X_players', playerCount: 8 }
+    const cut = phase({ startRoundNumber: 2, plannedRoundCount: 3 }, [], topId)
+    cut.phase.phaseType = 'single_elimination'
+    const phases = [swiss, cut]
+    expect(describeAdvanceTarget(board(generate, phases), generate)).toBe(
+      'Top 8, round 1',
+    )
+    const meeting = {
+      kind: 'startPlayerMeeting',
+      ready: true,
+      reason: null,
+      phaseId: topId,
+    } as const
+    expect(describeAdvanceTarget(board(meeting, phases), meeting)).toBe('Top 8')
+  })
 
   test('targets the next slot within the current phase', () => {
     const phases = [

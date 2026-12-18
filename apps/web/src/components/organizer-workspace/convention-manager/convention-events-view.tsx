@@ -127,6 +127,7 @@ function ChildEventRow({
     name: string
     publicCode: string
     startDate: number
+    timeZone: string
     lifecycle:
       | 'setup'
       | 'registration'
@@ -156,7 +157,7 @@ function ChildEventRow({
         </Link>
       </TableCell>
       <TableCell className="text-muted-foreground">
-        {formatTournamentDateShort(tournament.startDate)}
+        {formatTournamentDateShort(tournament.startDate, tournament.timeZone)}
       </TableCell>
       <TableCell>
         <TournamentLifecycleBadge lifecycle={tournament.lifecycle} />
@@ -249,7 +250,10 @@ function AttachTournamentDialog({
                     {tournament.name}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatTournamentDateShort(tournament.startDate)}
+                    {formatTournamentDateShort(
+                      tournament.startDate,
+                      tournament.timeZone,
+                    )}
                   </p>
                 </div>
                 <Button

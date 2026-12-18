@@ -164,6 +164,7 @@ const profileEvent = v.object({
   tournamentPublicCode: v.string(),
   tournamentName: v.string(),
   startDate: v.number(),
+  timeZone: v.string(),
   format: tournamentFormatValidator,
 });
 
@@ -324,6 +325,7 @@ export const getPublicPlayerResults = query({
               tournamentPublicCode: tournament.publicCode,
               tournamentName: tournament.name,
               startDate: tournament.startDate,
+              timeZone: tournament.timeZone,
               format: tournament.format,
             };
             if (!audience.standings) {

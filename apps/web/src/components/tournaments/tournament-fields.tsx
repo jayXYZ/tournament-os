@@ -16,7 +16,10 @@ export type TournamentBasicsValue = {
   name: string
   playerCapacity: string
   startDateTime: string
+  timeZone: string
 }
+
+const venueZones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])]
 
 export function TournamentBasicsFields({
   className,
@@ -32,7 +35,7 @@ export function TournamentBasicsFields({
   value: TournamentBasicsValue
 }) {
   return (
-    <div className={cn('grid gap-4 md:grid-cols-[1.2fr_1fr_120px]', className)}>
+    <div className={cn('grid gap-4 md:grid-cols-2', className)}>
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
         <Input
@@ -56,6 +59,28 @@ export function TournamentBasicsFields({
           disabled={disabled}
           required
         />
+      </Field>
+      <Field data-disabled={disabled || undefined}>
+        <FieldLabel htmlFor={`${idPrefix}-zone`}>Venue time zone</FieldLabel>
+        <select
+          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          id={`${idPrefix}-zone`}
+          value={value.timeZone}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...value, timeZone: event.target.value })
+          }
+        >
+          {!venueZones.includes(value.timeZone) && (
+            <option>{value.timeZone}</option>
+          )}
+          {venueZones.map((zone) => (
+            <option key={zone}>{zone}</option>
+          ))}
+        </select>
+        <FieldDescription>
+          Enter the start time as it will read at the venue.
+        </FieldDescription>
       </Field>
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>

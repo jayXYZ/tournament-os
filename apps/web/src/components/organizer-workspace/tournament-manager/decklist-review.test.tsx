@@ -39,8 +39,10 @@ const tournament = {
   name: 'Standard',
   playerCapacity: 16,
   startDate: Date.UTC(2027, 0, 2),
+  timeZone: 'America/New_York',
   format: 'standard',
   lifecycle: 'registration',
+  registrationRequiresApproval: false,
   decklistRequired: true,
   enforceDecklistLegality: true,
   decklistDeadline: Date.UTC(2027, 0, 1),
@@ -68,6 +70,61 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+})
+
+test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  expect(start.value).toBe('2027-01-01T19:00')
+  act(() => {
+    zone.value = 'America/Los_Angeles'
+    zone.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(start.value).toBe('2027-01-01T19:00')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    timeZone: 'America/Los_Angeles',
+    startDate: Date.UTC(2027, 0, 2, 3),
+  })
+})
+
+test('an unrelated save preserves a live venue correction by another organizer', async () => {
+  const render = (timeZone: string, startDate: number) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={{ ...tournament, timeZone, startDate }}
+        />,
+      ),
+    )
+  render('America/New_York', Date.UTC(2027, 0, 2, 15))
+  const start = container.querySelector<HTMLInputElement>('#settings-start')!
+  const zone = container.querySelector<HTMLSelectElement>('#settings-zone')!
+  expect(start.value).toBe('2027-01-02T10:00')
+  act(() =>
+    container
+      .querySelector<HTMLButtonElement>('#settings-registration-approval')!
+      .click(),
+  )
+  render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18))
+  expect(zone.value).toBe('America/Los_Angeles')
+  expect(start.value).toBe('2027-01-02T10:00')
+  render('America/Los_Angeles', Date.UTC(2027, 0, 2, 18, 30))
+  expect(start.value).toBe('2027-01-02T10:30')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  const args = mutate.mock.calls[0][0]
+  expect(args.registrationRequiresApproval).toBe(true)
+  expect(args).not.toHaveProperty('timeZone')
+  expect(args).not.toHaveProperty('startDate')
 })
 
 test('an untouched deadline is omitted, clearing sends null and disabling collection omits the cutoff', async () => {

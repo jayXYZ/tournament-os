@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { Minus, Pause, Play, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,6 +14,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { mutationErrorMessage, useRoundTimer } from '@paper-pairings/core'
 
+import { describeCurrentRound } from './next-step'
 import { inProgressRound } from './pairings-board'
 import { activeRoundTimer } from './round-timer-chip'
 import type { FormEvent } from 'react'
@@ -62,6 +63,7 @@ export function RoundTimerView({
 }
 
 function TimerCard({ board }: { board: PairingsBoard }) {
+  const timerStatus = useRef<HTMLParagraphElement>(null)
   const startTimer = useMutation(api.tournaments.timer.startTimer)
   const pauseTimer = useMutation(api.tournaments.timer.pauseTimer)
   const resumeTimer = useMutation(api.tournaments.timer.resumeTimer)
@@ -133,7 +135,11 @@ function TimerCard({ board }: { board: PairingsBoard }) {
                 )
               : formatted}
           </p>
-          <p className="text-sm text-muted-foreground">
+          <p
+            ref={timerStatus}
+            tabIndex={-1}
+            className="text-sm text-muted-foreground"
+          >
             {phase === 'idle'
               ? currentRound
                 ? pairingsPublished
@@ -231,6 +237,9 @@ function TimerCard({ board }: { board: PairingsBoard }) {
               />
             ))}
             <HoldButton
+              fallbackFocusRef={timerStatus}
+              actionLabel="Reset timer"
+              targetLabel={`${board.tournament.name} · ${describeCurrentRound(board)}`}
               holdTarget={JSON.stringify([timer?.roundId, revision])}
               variant="destructive"
               disabled={disabled}

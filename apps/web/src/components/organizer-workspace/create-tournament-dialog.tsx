@@ -47,12 +47,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { venueTimestamp } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 const initialBasics: TournamentBasicsValue = {
   name: '',
   playerCapacity: '32',
   startDateTime: '',
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 }
 
 // With a `conventionId`, the dialog creates the tournament as a child of
@@ -104,7 +106,8 @@ export function CreateTournamentDialog({
     await run(async () => {
       const shared = {
         name: basics.name,
-        startDate: new Date(basics.startDateTime).getTime(),
+        startDate: venueTimestamp(basics.startDateTime, basics.timeZone),
+        timeZone: basics.timeZone,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
         format,
         decklistRequired,

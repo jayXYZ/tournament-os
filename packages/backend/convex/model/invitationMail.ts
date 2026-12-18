@@ -92,7 +92,7 @@ export async function queueInvitation(
     handoffs: 0,
     dueAt: Date.now(),
   });
-  await ctx.scheduler.runAfter(0, internal.outbox.pump, {});
+  await ctx.scheduler.runAfter(0, internal.outbox.pump, { channel: "email" });
   return id;
 }
 

@@ -59,6 +59,7 @@ export type TournamentTableTournament = Pick<
   | 'format'
   | 'lifecycle'
   | 'startDate'
+  | 'timeZone'
   | 'playerCapacity'
   | 'isTestEvent'
   | 'conventionId'
@@ -270,7 +271,7 @@ export function TournamentTable({
             {
               id: 'startDate',
               kind: 'dateRange',
-              label: 'Start date',
+              label: 'Start date (your time)',
               secondary: true,
               column: table.getColumn('startDate'),
             },
@@ -519,12 +520,14 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Start date" />
       ),
       cell: ({ row }) =>
-        row.original.kind === 'convention'
-          ? formatConventionDateRange(
-              row.original.convention.startDate,
-              row.original.convention.endDate,
-            )
-          : formatTournamentDateShort(row.original.tournament.startDate),
+        row.original.kind === 'convention' ? (
+          formatConventionDateRange(
+            row.original.convention.startDate,
+            row.original.convention.endDate,
+          )
+        ) : (
+          <TournamentStartCell tournament={row.original.tournament} />
+        ),
     },
     {
       id: 'players',
@@ -607,6 +610,27 @@ function buildTournamentColumns(
   )
 
   return columns
+}
+
+// Both the paged query and the client filter use the viewer's day boundaries.
+// Show the date that matches the filter alongside a remote venue's time.
+function TournamentStartCell({
+  tournament,
+}: {
+  tournament: TournamentTableTournament
+}) {
+  const { startDate, timeZone } = tournament
+  const venue = formatTournamentDateShort(startDate, timeZone)
+  const local = formatTournamentDateShort(startDate)
+  if (venue === local) return venue
+  return (
+    <>
+      <span>Venue · {venue}</span>
+      <span className="block text-xs text-muted-foreground">
+        Your time · {local}
+      </span>
+    </>
+  )
 }
 
 function ConventionNameCell({ row }: { row: Row<TournamentTableRow> }) {

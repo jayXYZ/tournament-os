@@ -315,7 +315,8 @@ independently.
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
-public or unlisted event's QR code encodes its Public Code; a private
+printed poster uses the configured site for the event and shows the start
+in the tournament's IANA venue time zone. A public or unlisted event's QR code encodes its Public Code; a private
 event's encodes its Invite Link. An event gets
 one only while registration is open: before publication its code opens
 nothing, and once registration closes there is nothing left to join.
@@ -509,7 +510,10 @@ Child Events, and never nests inside another convention. Its lifecycle is
 registration for the whole live run; there is no separate start action.
 Ticket-type sale windows govern purchases, including door sales. The organizer
 completes or cancels it explicitly, and completion releases the badge-fee
-payout. See ADR 0004.
+payout. Once a non-test convention has any badge or payment order, staff
+retain its roster and journal. Complete or cancel it to close admission.
+Only test conventions and those with no admission history can be deleted
+after settlement. Deletion detaches child events. See ADR 0004.
 _Avoid_: umbrella event, series, meta event
 
 **Badge**:

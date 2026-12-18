@@ -54,7 +54,10 @@ export function ConventionSettingsView() {
       />
       <ConventionPayoutCard convention={convention} />
       <ConventionLifecycleCard convention={convention} />
-      <ConventionDangerZoneCard convention={convention} />
+      <ConventionDangerZoneCard
+        convention={convention}
+        retainHistory={managed.retainHistory}
+      />
     </section>
   )
 }

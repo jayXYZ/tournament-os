@@ -19,7 +19,9 @@ import { Separator } from '@/components/ui/separator'
 
 export function ConventionDangerZoneCard({
   convention,
+  retainHistory,
 }: {
+  retainHistory: boolean
   convention: Doc<'conventions'>
 }) {
   const cancelConvention = useMutation(
@@ -74,42 +76,50 @@ export function ConventionDangerZoneCard({
             <Separator />
           </>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="grid gap-1 text-sm">
-            <p className="font-medium">Delete this convention</p>
-            <p className="text-muted-foreground">
-              Permanently removes the convention, its badges, and its history.
-              Events are detached, never deleted.
-            </p>
-          </div>
-          <ConfirmActionDialog
-            trigger={
-              <Button type="button" variant="destructive">
-                <Trash2 data-icon="inline-start" />
-                Delete convention
-              </Button>
-            }
-            icon={<Trash2 />}
-            destructive
-            title={`Delete ${convention.name}?`}
-            description="This permanently deletes the convention along with every badge registration and its audit history. Events held at the convention are detached and preserved as standalone events. This cannot be undone."
-            confirmationText={convention.name}
-            cancelLabel="Keep convention"
-            actionLabel="Delete forever"
-            failureMessage="Could not delete convention."
-            onConfirm={async () => {
-              await deleteConvention({ conventionId: convention._id })
-              toast.success('Convention deleted.')
-              try {
-                await navigate({ to: '/admin/conventions' })
-              } catch {
-                toast.error(
-                  'Convention deleted, but the convention list could not be opened.',
-                )
+        {retainHistory ? (
+          <p className="text-sm text-muted-foreground">
+            This convention has badge history and cannot be deleted. Staff can
+            still review its roster and journal after completion or
+            cancellation.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid gap-1 text-sm">
+              <p className="font-medium">Delete this convention</p>
+              <p className="text-muted-foreground">
+                Permanently removes the convention, its badges, and its history.
+                Events are detached, never deleted.
+              </p>
+            </div>
+            <ConfirmActionDialog
+              trigger={
+                <Button type="button" variant="destructive">
+                  <Trash2 data-icon="inline-start" />
+                  Delete convention
+                </Button>
               }
-            }}
-          />
-        </div>
+              icon={<Trash2 />}
+              destructive
+              title={`Delete ${convention.name}?`}
+              description="This permanently deletes the convention along with every badge registration and its audit history. Events held at the convention are detached and preserved as standalone events. This cannot be undone."
+              confirmationText={convention.name}
+              cancelLabel="Keep convention"
+              actionLabel="Delete forever"
+              failureMessage="Could not delete convention."
+              onConfirm={async () => {
+                await deleteConvention({ conventionId: convention._id })
+                toast.success('Convention deleted.')
+                try {
+                  await navigate({ to: '/admin/conventions' })
+                } catch {
+                  toast.error(
+                    'Convention deleted, but the convention list could not be opened.',
+                  )
+                }
+              }}
+            />
+          </div>
+        )}
       </CardContent>
     </Card>
   )

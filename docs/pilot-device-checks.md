@@ -33,12 +33,33 @@ increase text size and use VoiceOver or TalkBack.
       and safe areas around the camera cutout and home indicator. Turn the
       phone sideways and back. The app requests portrait orientation.
 
+## Organizer confirmation and venue time
+
+- [ ] Click once or tap Enter or Space to review advancement and timer reset.
+      Check the action, event and round, then cancel and check focus returns.
+      Repeat with voice control and a screen reader. Change the target from a
+      second session and confirm that the old dialog closes without acting.
+- [ ] Finish a hold and release outside the button. Once the next action
+      is ready, activate it once with a screen reader. Check that the first
+      activation opens its confirmation without executing the action.
+- [ ] Schedule a tournament from another time zone. Select the venue zone
+      and enter the advertised wall time. Verify the organizer view, public
+      listing, printed poster and native join screen agree. Check dates on
+      both sides of a daylight saving change. For a start across midnight,
+      filter the listing by the date shown under “Your time” and confirm the
+      venue date is still visible. The editor rejects skipped
+      and repeated times. Changing the zone preserves the start wall time
+      and leaves untouched deadlines at their existing instants.
+
 ## Camera, if using QR entry
 
 - [ ] Deny camera access, enter a code by hand, then grant access.
       After a permanent refusal, enable access in Settings and return to
       the scanner without relaunching the app.
-- [ ] Scan a real Join QR. Keep it in frame and verify only one screen opens.
+- [ ] Verify `VITE_WEB_APP_ORIGIN` points to the stable HTTPS site for this
+      database in the preview and release builds.
+- [ ] Print a Join QR from a preview. Check the canonical HTTPS URL and
+      scan it on iOS and Android after the preview expires. Keep it in frame and verify only one screen opens.
       Go back, move the code out of frame and scan again. Check haptics,
       torch and camera shutdown when leaving the scanner.
 - [ ] Scan an unrelated QR code. Confirm the app refuses it and stays ready

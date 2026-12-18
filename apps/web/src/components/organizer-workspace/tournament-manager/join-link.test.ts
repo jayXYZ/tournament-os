@@ -1,8 +1,42 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { formatInviteCode, joinPath, joinQrCaption } from './join-link'
+import { formatInviteCode, joinPath, joinQrCaption, joinUrl } from './join-link'
 
 describe('join links', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('uses the configured site without doubling the slash', () => {
+    vi.stubEnv('VITE_WEB_APP_ORIGIN', 'https://events.example.test/')
+    expect(joinUrl('7K3M9Q')).toBe('https://events.example.test/join/7K3M9Q')
+  })
+
+  it('falls back only on a loopback development server', () => {
+    vi.stubEnv('VITE_WEB_APP_ORIGIN', '')
+    vi.stubEnv('DEV', true)
+    vi.stubGlobal('window', { location: new URL('http://localhost:3000') })
+    expect(joinUrl('7K3M9Q')).toBe('http://localhost:3000/join/7K3M9Q')
+    vi.stubGlobal('window', {
+      location: new URL('https://preview.example.test'),
+    })
+    expect(joinUrl('7K3M9Q')).toBeNull()
+    vi.stubGlobal('window', { location: new URL('http://localhost:3000') })
+    vi.stubEnv('DEV', false)
+    expect(joinUrl('7K3M9Q')).toBeNull()
+  })
+  it.each([
+    '',
+    'http://example.com',
+    'https://user@example.com',
+    'https://example.com/?test=1',
+  ])('disables sharing without a canonical HTTPS origin (%s)', (origin) => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_WEB_APP_ORIGIN', origin)
+    expect(joinUrl('7K3M9Q')).toBeNull()
+  })
+
   it('puts either kind of code under /join', () => {
     expect(joinPath('7K3M9Q')).toBe('/join/7K3M9Q')
     expect(joinPath('ABCDEFGHJK')).toBe('/join/ABCDEFGHJK')

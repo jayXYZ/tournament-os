@@ -208,6 +208,7 @@ test("public and participant views keep organizer fields and new columns private
     isTestEvent: false,
     playerCapacity: 16,
     startDate: stored.tournament.startDate,
+    timeZone: "UTC",
     decklistRequired: false,
     registrationRequiresApproval: false,
   });
