@@ -73,6 +73,39 @@ fields and registration-only branches were outside this run.
   authenticated browser or physical device was used. Deployed Clerk claims,
   inbox delivery and payment-provider behavior remain unverified.
 
+## F23 local standings recovery integration, 2026-12-18
+
+**Local branch check only.** Tested `feat/pilot-registration-fields` at
+`8901a9efb427108f5c48d1584c296905425fd1ca`. Starting at `fc7c1d25`,
+merge `c6f5a6d5` incorporated the local `origin/dev/pilot-readiness`
+reference at `c0be1a5ffbd080adf635e90ada6c9c1d2d8fcb7e`. Merge `751428b9`
+then incorporated only the pinned F26 update at
+`fbb71df87d784492cd0d7df331d7d4e3971ba6ed`. Neither merge required manual
+resolution. Earlier verification records describe their own revisions.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,462 tests (174 shared, 1,164 backend, 505 core,
+  107 native and 512 web).
+- Focused runs with `VITEST_MAX_WORKERS=2` passed 242 backend, 423 core,
+  50 native and 181 web tests, including standings keyboard navigation,
+  stale review dialogs, admission, Claim, CSV and delayed cleanup.
+- The new in-memory Swiss fixture imported 1,024 synthetic entries and
+  admitted two more by CSV after round two. An early filing remained
+  private through 179 simulated days and Claim. Rewinding round four
+  revoked round three's release. Both before and after scheduled cleanup,
+  entrants and public readers saw the approved first round with current
+  names. Staff could review round two with all 1,026 names, including
+  the late entrant's event alias. Unapproved scores and qualifier answers
+  stayed out of published standings.
+- Recompletion refused the previous approval. The stale Claim and CSV
+  confirmations failed, the late file preview identified both duplicates,
+  and a fresh approval published all 1,026 rows. The test found exactly
+  1,026 distinct filings and no sharing grants.
+- Only synthetic Convex fixtures, mocked payment code and DOM component
+  tests ran. No shared services, live payment, external delivery, deployment,
+  browser or device session. This check does not measure SQLite throughput
+  or concurrent admission. No council or PR at this revision.
+
 ## F23 with pinned standings review, scale and names, 2026-12-18
 
 **Branch only. Council and PR on hold.** Tested `feat/pilot-registration-fields`
@@ -1823,6 +1856,73 @@ was involved.
   eliminations. Closing left that table provisional until the final release
   matched all staff placements. The final release used 2,116 queries and
   wrote 2,050 documents. The disposable instance was removed.
+
+## F26 reviewed names and rewind, 2026-12-18
+
+At `abd2988b` on `feat/pilot-standings-review` (pilot `f7495821` and
+names candidate `77738076`), 516 focused tests passed with two workers.
+The four-round case released rounds one and three. Rewind revoked round
+three and skipped unreleased round two. Both player and public views
+restored round one's ranks, records and statuses with the current account
+name and the original organizer-assigned name. Clock changes preserved
+an open review. A rename invalidated it.
+
+The isolated [read probe](rehearsals.md) passed at 16 and 2,048 with
+`--metrics --review-standings` on SQLite Convex
+`precompiled-2026-12-17-eff3605`. At 2,048, when round two was held,
+the public and entrant queries read 4,101 and 4,104 documents respectively.
+They took only names from the newer standings. After approving round two
+the counts were 2,053 and 2,056. Rewinding round three restored round one
+with the new name at 2,052 and 2,055 reads. Pairing history retained the
+paired name. A separate test checked that neither standings path scanned
+the roster. These are single-query measurements with synthetic players,
+not a simultaneous subscriber load test. Both local instances were removed.
+
+## F26 local keyboard and recovery integration, 2026-12-18
+
+On `feat/pilot-standings-review`, `bdeac43821167a3cd4e49aaa1d178391c476006d`
+combined pilot `96481e0c`, keyboard `70424882` and recovery `9b4fa2cc`.
+With `VITEST_MAX_WORKERS=2`, 520 focused tests and all 2,418 tests in
+`pnpm check` passed. A 1,025-player Swiss test checked both reader feeds
+with retired seats still present, after recompletion and after scheduled
+deletion. The prior approval kept its records and the current name until
+a fresh release.
+
+- The keyboard runner passed all eight combinations of public and player
+  views, light and dark themes, and 17 and 2,048 rows in Chromium
+  `151.0.7922.34`. Focus and expanded details survived a released cut.
+  Removing ranks moved focus within the list, and an empty release showed
+  the no-placement message. The runner supplied synthetic query results.
+- On SQLite Convex `precompiled-2026-12-17-eff3605`, the 16-player name
+  probe verified rename and rewind. At 17, reviewed Swiss play through
+  the final release, all three reviewed recovery probes and an automatic
+  standings control with late admission passed.
+- At 2,048, the [recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+  used `--review-standings --serial-registration --metrics --paced --delay-cleanup`.
+  With `--late`, staff saw the new entrant while both reader feeds kept the
+  approved 2,047 rows. Rewind restored round one. Recompletion rejected
+  the stale token and a fresh release showed all 2,048 players. The
+  discarded draw had zero matches, 2,047 seats and one bye revision
+  pending. After the 30-second delay those counts were zero. The new
+  draw and released standings were unchanged.
+- The first `--automatic` run rewound both rounds but could not check
+  cleanup. The Convex CLI printed only a diagnostic for an empty match
+  table. At `c89ffe3c5fb13969d1ed5df1aece5201f4ff6df6` only the CLI
+  handling from `d28e9ffc` was applied to the pinned runner. It accepts
+  that specific diagnostic with successful exit and empty output.
+  The 520 focused tests and `pnpm check` passed again with two workers.
+- On that revision, two of 1,024 concurrent concessions needed serial
+  retry. The recovered run verified cleanup and exited nonzero for those
+  conflicts. A repeat passed without retries for all 2,048 serial
+  registrations and 1,024 concessions in eight-client waves.
+  Rewinding both rounds revoked the standings and left the sampled match
+  histories empty. The 3,072 discarded seats and 1,024 automatic result
+  revisions drained to zero. Both feeds still returned no standings.
+
+These checks used disposable loopback instances and synthetic identities.
+Shared deployments, JWT verification, subscriber load, physical devices,
+assistive technology and the subsequent voice-control changes remain
+outside this verification.
 
 ## Automatic card refresh, 2026-12-12
 

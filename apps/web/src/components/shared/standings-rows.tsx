@@ -24,7 +24,8 @@ export type StandingsRowData = Omit<StandingRow, 'isMe'> & { isMe?: boolean }
 // Keep every rank available to browser Find and screen-reader list navigation.
 // Only the last focused disclosure participates in the page's Tab order.
 export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
-  return rows.length ? <RankedList rows={rows} /> : null
+  if (!rows.length) return <p>No players hold a placement.</p>
+  return <RankedList rows={rows} />
 }
 
 function RankedList({ rows }: { rows: Array<StandingsRowData> }) {

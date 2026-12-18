@@ -620,7 +620,7 @@ boards without exposing the original or reason.
 By default, standings update automatically after each completed round.
 Before play, staff may instead choose **After staff review**. In that mode
 only an explicit release of the latest completed round updates standings.
-Until then, web, native, profiles and results exports show the last approved
+Until then, web, native, profiles and the public results API show the last approved
 ranks, records, tiebreakers and statuses, or none before the first release.
 An approved table keeps those values even when later pairings reveal a cut,
 a late entry changes ranks or a player drops or is disqualified. Staff can

@@ -220,3 +220,64 @@ test("registration privacy cannot queue offline or send a previous viewer’s de
   ]);
   expect(observe).not.toHaveBeenCalled();
 });
+
+test("HTTP keeps private intake separate from Claim and rejects a viewer swap after consent reaches the server", async () => {
+  const register = api.tournaments.registrations.registerSelf;
+  const admission = {
+    tournamentId,
+    inviteCode: "ABCDEFGHJK",
+    expectedRevision: "revision-2",
+    answers: { publisherId: "SYN-PRIVATE", eligible: true },
+  };
+  const claim = {
+    tournamentId: "other-event" as Id<"tournaments">,
+    inviteCode: "KJHGFEDCBA",
+    claimOnly: true,
+  };
+  const consent = {
+    registrationId,
+    answerId: "answer" as Id<"registrationAnswers">,
+    revision: 2,
+    decision: "share" as const,
+  };
+  observe
+    .mockResolvedValueOnce("player")
+    .mockResolvedValueOnce("player")
+    .mockResolvedValueOnce("new-viewer");
+  respond("player");
+  respond(registrationId);
+  await write(register, admission);
+  respond("player");
+  respond("claimed-seat");
+  await write(register, claim);
+  respond("player");
+  respond(null);
+  await expect(
+    write(api.tournaments.registrationFields.decide, consent),
+  ).rejects.toThrow(/session changed/);
+
+  const bodies = request.mock.calls.map(([, options]) =>
+    JSON.parse(options.body),
+  );
+  const preflight = expect.objectContaining({ path: "users:viewerSubject" });
+  expect(bodies).toEqual([
+    preflight,
+    expect.objectContaining({
+      path: "tournaments/registrations:registerSelf",
+      args: [admission],
+    }),
+    preflight,
+    expect.objectContaining({
+      path: "tournaments/registrations:registerSelf",
+      args: [claim],
+    }),
+    preflight,
+    expect.objectContaining({
+      path: "tournaments/registrationFields:decide",
+      args: [consent],
+    }),
+  ]);
+  expect(JSON.stringify([bodies[0], ...bodies.slice(2)])).not.toContain(
+    "SYN-PRIVATE",
+  );
+});

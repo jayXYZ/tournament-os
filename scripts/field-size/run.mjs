@@ -285,6 +285,20 @@ async function rehearse(
   // In review mode the public and player feeds must agree with the last
   // approved preview, even if staff have since changed the live standings.
   const approvals = new Map();
+  // Fixtures have unique names. Retain each approval's rank and record
+  // while following a profile rename, including the viewer's own row.
+  let viewerName = "Player0001";
+  function rename(previous, name) {
+    if (viewerName === previous) viewerName = name;
+    for (const [number, preview] of approvals) {
+      approvals.set(number, {
+        ...preview,
+        rows: preview.rows.map((row) =>
+          row.name === previous ? { ...row, name } : row,
+        ),
+      });
+    }
+  }
   async function assertVisibleStandings(number) {
     const posted = (
       await spectator.query(publicResults.getPublicStandings, page)
@@ -303,19 +317,29 @@ async function rehearse(
     assert.equal(posted.final, approved.final);
     assert.deepEqual(posted.rows, approved.rows);
     assert.equal(mine.roundNumber, number);
-    assert.equal(mine.rows.filter((r) => r.isMe).length, 1);
+    // A disqualified viewer no longer holds a place after a new approval.
+    assert.deepEqual(
+      mine.rows.filter((r) => r.isMe).map((r) => r.name),
+      approved.rows.filter((r) => r.name === viewerName).map((r) => r.name),
+    );
     assert.deepEqual(
       mine.rows.map(({ isMe, ...row }) => row),
       approved.rows,
     );
   }
-  async function approve(roundId, number, active, final = false) {
+  async function approve(
+    roundId,
+    number,
+    active,
+    final = false,
+    ranked = size,
+  ) {
     const preview = await measure("preview standings " + number, () =>
       owner.query(rounds.previewStandings, { roundId }),
     );
     assert.equal(preview.roundNumber, number);
     assert.equal(preview.final, final);
-    assert.equal(preview.rows.length, size);
+    assert.equal(preview.rows.length, ranked);
     if (active !== null)
       assert(
         preview.rows.every(
@@ -346,6 +370,9 @@ async function rehearse(
   if (probe)
     return recovery({
       probe,
+      reviewStandings: review
+        ? { approve, assertVisibleStandings, rename }
+        : null,
       pendingData,
       client,
       roster,
