@@ -11,7 +11,10 @@ const header =
 function text(value: string) {
   // Quoting alone doesn't prevent spreadsheet formula evaluation. Check
   // past spaces, tabs, line breaks, invisible marks and other controls.
-  const prefix = /^[\s\p{Cc}\p{Cf}]*[=+@-]/u.test(value) ? "'" : ''
+  // Normalize only for detection so the file keeps the original spelling.
+  const formula =
+    /^[\s\p{Cc}\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]*[=+@-]/u
+  const prefix = formula.test(value.normalize('NFKC')) ? "'" : ''
   return `"${prefix}${value.replaceAll('"', '""')}"`
 }
 
@@ -19,6 +22,7 @@ function slug(label: string, fallback: string) {
   return (
     label
       .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .slice(0, 48)

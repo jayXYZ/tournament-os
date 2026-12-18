@@ -185,13 +185,29 @@ test("F18 to prize sheet: approved Swiss cut and Top 8 final match print, includ
   expect(rows.slice(8).map((r) => r.player)).toEqual(
     swiss.rows!.slice(8).map((r) => r.player),
   );
-  expect(rows[0].player).toBe(
-    swiss.rows!.find((r) => r.player.startsWith(winner.playerName + " #"))!
-      .player,
-  );
-  expect(rows[1].player).toBe(
-    swiss.rows!.find((r) => r.player.startsWith(departed.playerName + " #"))!
-      .player,
+  // Seating can put either seed first. Derive places independently
+  // from who won each semifinal and the fixed 1v8, 4v5, 2v7, 3v6 draw.
+  const seed = (player: typeof winner) =>
+    swiss.rows!.find((row) => row.player.startsWith(player.playerName + " #"))!
+      .rank;
+  const finalists = [seed(winner), seed(departed)];
+  const semifinalists = matches
+    .map((m) => seed(m.players[1]))
+    .sort((a, b) => a - b);
+  // First-round wins were sweeps. The two semifinal losers both faced
+  // undefeated finalists. Of the quarterfinal losers, those facing a
+  // finalist beat those facing a 2–1 semifinalist on OMW. Within each
+  // tied pair the tournament's residual order matches the Swiss seeds.
+  const opponents = (seeds: number[]) =>
+    seeds.map((s) => 9 - s).sort((a, b) => a - b);
+  const expected = [
+    ...finalists,
+    ...semifinalists,
+    ...opponents(finalists),
+    ...opponents(semifinalists),
+  ];
+  expect(rows.slice(0, 8).map((row) => row.player)).toEqual(
+    expected.map((s) => swiss.rows![s - 1].player),
   );
   expect(rows.slice(0, 2).map((r) => r.matchWins)).toEqual([4, 3]);
   expect(await f.download(first, "phase")).toEqual(swiss);
@@ -359,3 +375,113 @@ test("a held late import cannot add players or replace released percentages", as
   await f.release(f.first);
   expect((await f.download(f.first)).rows).toHaveLength(5);
 });
+
+test.each([true, false])(
+  "a DQ after the cut changes live print but only automatic historical exports (review %s)",
+  async (review) => {
+    const f = await field(review, true);
+    await f.finish();
+    if (review) await f.release(f.first);
+    const swiss = await f.download(f.first, "phase");
+    const [winner] = await f.owner.query(rounds.listRoundStandings, {
+      roundId: f.first,
+    });
+    const quarter = await f.next();
+    await f.finish();
+    await adjudicate(f.owner, {
+      kind: "dq",
+      registrationId: winner.standing.playerId,
+      reason: "Ruling after quarterfinals",
+    });
+    if (review) await f.release(quarter);
+    const latest = await f.download(quarter);
+    expect(latest.count).toBe(16);
+    expect(latest.rows!.map((r) => r.player)).not.toContain(
+      swiss.rows![0].player,
+    );
+    const print = await f.owner.query(rounds.getRoundPrint, {
+      ...f.args,
+      roundId: f.first,
+      kind: "standings",
+      requestKey: "later",
+    });
+    if (print?.kind !== "standings") throw new Error("Missing Swiss print");
+    expect(print.rows).toHaveLength(16);
+    const history = await f.download(f.first, "phase");
+    if (review) expect(history).toEqual(swiss);
+    else
+      expect(history.rows).toEqual(
+        swiss.rows!.slice(1).map((row, i) => ({ ...row, rank: i + 1 })),
+      );
+  },
+);
+
+test("a cut rewind revokes the phase token even after reapproval and identical scores", async () => {
+  const f = await field(true, true);
+  await f.finish();
+  await f.release(f.first);
+  const swiss = await f.download(f.first, "phase");
+  await f.next();
+  await f.owner.mutation(rounds.rewindLatestRound, f.args);
+  expect(await f.read(f.first, "phase", swiss.token)).toBeNull();
+  await f.finish();
+  await f.release(f.first);
+  expect((await f.download(f.first, "phase")).rows).toEqual(swiss.rows);
+  expect(await f.read(f.first, "phase", swiss.token)).toBeNull();
+});
+
+test.each(["completed", "cancelled"])(
+  "automatic %s event allows staff and admins to export only released scopes",
+  async (lifecycleState) => {
+    const f = await field();
+    const { tournament } = await f.owner.query(
+      lifecycle.getTournamentSetup,
+      f.args,
+    );
+    const members = [];
+    for (const [i, role] of (["admin", "staff"] as const).entries()) {
+      const member = f.t.withIdentity(playerIdentity(10 + i));
+      const userId = await member.mutation(api.users.upsertMe, {});
+      await rawSeed(
+        f.t,
+        "Set up organization membership without sending invitations",
+        (ctx) =>
+          ctx.db.insert("organizationMemberships", {
+            organizationId: tournament.organizationId,
+            userId,
+            role,
+            status: "active",
+            updatedAt: Date.now(),
+          }),
+      );
+      members.push(member);
+    }
+    await f.finish();
+    await f.owner.mutation(
+      lifecycleState === "completed"
+        ? lifecycle.completeTournament
+        : lifecycle.cancelTournament,
+      f.args,
+    );
+    const final = await f.read(f.first, "final");
+    expect(!!final).toBe(lifecycleState === "completed");
+    const scope = final ? "final" : "round";
+    const file = await f.download(f.first, scope);
+    for (const member of members) {
+      const request = {
+        ...f.args,
+        scope,
+        roundId: f.first,
+        requestKey: "preview",
+      } as const;
+      const preview = await member.query(rounds.getStandingsCsv, request);
+      expect(
+        await member.query(rounds.getStandingsCsv, {
+          ...request,
+          expectedToken: preview!.token,
+          requestKey: "download",
+        }),
+      ).toEqual(file);
+    }
+  },
+);

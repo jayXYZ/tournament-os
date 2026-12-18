@@ -86,6 +86,23 @@ test('spreadsheet text is neutralized after controls, filenames are bounded, rec
   )
 })
 
+test('detects compatibility formulas behind invisible characters without rewriting names', () => {
+  const names = ['\ufe0f＝1', '\u2800＋1', '\u3164－1', '\u200b＠name']
+  const { csv, name } = standingsFile({
+    ...file,
+    event: 'São Paulo',
+    phase: 'Étoile',
+    count: names.length,
+    rows: names.map((player, index) => ({
+      ...file.rows[0],
+      rank: index + 1,
+      player,
+    })),
+  })
+  expect(name).toBe('sao-paulo-etoile-round-1-round.csv')
+  for (const player of names) expect(csv).toContain(`"'${player}"`)
+})
+
 let root: ReturnType<typeof createRoot>
 let container: HTMLDivElement
 const clickDownload = vi.fn()

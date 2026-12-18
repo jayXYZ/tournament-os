@@ -29,7 +29,10 @@ checks membership through its [adapter](../../../packages/backend/convex/tournam
 and rechecks the release and selected snapshot on download. Rewind
 invalidates a preview even after identical results are entered again.
 In review mode, held changes to scores and ranks stay out of the file.
-Print uses the live staff table, which can differ until approval.
+Only the latest completed round can be approved again. An older
+approved sheet keeps its released ranks even after a newer round records
+a disqualification. Automatic exports and staff printouts remove
+disqualified players from earlier standings and close the gaps.
 
 ## Snapshot and columns
 

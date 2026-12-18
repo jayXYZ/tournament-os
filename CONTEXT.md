@@ -600,9 +600,12 @@ _Avoid_: spectator view, live results
 
 **Standings CSV**:
 Organization members can download a scorekeeper’s prize sheet for a
-completed round with released standings. The file follows the approved
-places and scores during a review hold, even if a staff printout already
-shows a later ruling. Each name comes from that round's stored stamp,
+completed round with released standings. With staff review, each round
+keeps its approved places and scores. Only the latest completed round
+can be approved again. A later disqualification can therefore leave a
+player in an earlier approved file even after a newer release excludes
+them. Automatic exports and staff printouts always remove disqualified
+players and close the gaps. Each name comes from that round's stored stamp,
 with email-shaped names withheld and the printed event-local number
 appended. A phase export uses the last round of a completed phase.
 A final export requires completed play and released final standings.

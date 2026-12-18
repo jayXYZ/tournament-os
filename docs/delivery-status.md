@@ -44,6 +44,16 @@ offline. No deployment was configured for full code generation.
   CSV writer. The checks covered redaction, duplicate names, Unicode,
   embedded quotes and newlines, and formula-like names.
 
+At `76b37dd0`, after merging the roadmap update from
+`dev/pilot-readiness`, all six browser downloads passed again.
+A disposable local Convex backend (`2026-12-17-eff3605`) generated the
+same API declarations after excluding the cron module omitted by the
+local harness. With staff review enabled, a separate F18 import of 17
+synthetic guests ran through Swiss and Top 8. The backend withheld
+unapproved standings. Exports for rounds 1–3, the Swiss and bracket
+phase exports and the final followed print order. The Swiss snapshot
+remained unchanged after the final.
+
 These checks used local fixtures only. No shared deployment, participant
 files, spreadsheet application or physical printout was tested. Repeat
 the full check and browser rehearsal after F26 lands on the integration

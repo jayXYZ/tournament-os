@@ -46,6 +46,14 @@ export function StandingsView({
     'completed',
     roundSelection,
   )
+  // Pairings can leave the timeline on a phase with no completed round.
+  // Keep the previous phase's sheet available without moving the timeline.
+  const exportRound =
+    navigation.selectedRound ??
+    phases
+      .flatMap(({ rounds }) => rounds)
+      .filter((round) => round.roundStatus === 'completed')
+      .at(-1)
 
   return (
     <section className="flex flex-col gap-4">
@@ -61,7 +69,7 @@ export function StandingsView({
           <StandingsExport
             key={tournamentId}
             board={board}
-            roundId={navigation.selectedRound?._id}
+            roundId={exportRound?._id}
           />
         )}
         <RoundPrintDialog
