@@ -5,18 +5,20 @@ import { expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
 import { FixedTableNotices } from './fixed-table-notices'
+import { UnpairedPlayersPanel } from './pairings/unpaired-players-panel'
 import { RegistrationsView } from './registrations-view'
 import { FixedTableDialog } from './fixed-table-dialog'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const save = vi.hoisted(() => vi.fn())
+const query = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => save,
-  useQuery: () => undefined,
+  useQuery: query,
   usePaginatedQuery: roster,
 }))
-vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 test('staff can retry a conflict, replace paper, or clear the reviewed request', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -154,6 +156,54 @@ test('the roster shows the request and opens the tagged editor from Manage', asy
   } finally {
     await act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('manual pairing conflicts stay inside the staff event across tabs', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const message = 'Bo #abcd1234 and Ali #efgh5678 need table 37.'
+  save.mockRejectedValueOnce(new ConvexError(message))
+  query.mockReturnValue([
+    { registrationId: 'bo', playerName: 'Bo' },
+    { registrationId: 'ali', playerName: 'Ali' },
+  ])
+  try {
+    await act(() =>
+      root.render(
+        <FixedTableNotices key="event">
+          <UnpairedPlayersPanel
+            roundId={'round' as Doc<'tournamentRounds'>['_id']}
+          />
+        </FixedTableNotices>,
+      ),
+    )
+    await act(() => host.querySelector('button')!.click())
+    const dialog = document.querySelector('[role=dialog]')!
+    const submit = Array.from(dialog.querySelectorAll('button')).find(
+      (item) => item.textContent === 'Pair players',
+    )!
+    await act(() => submit.click())
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(message)
+    expect(toast.error).not.toHaveBeenCalled()
+    await act(() =>
+      root.render(
+        <FixedTableNotices key="event">Registrations</FixedTableNotices>,
+      ),
+    )
+    expect(host.querySelector('[role=alert]')?.textContent).toBe(message)
+    await act(() =>
+      root.render(
+        <FixedTableNotices key="other">Other event</FixedTableNotices>,
+      ),
+    )
+    expect(host.textContent).not.toContain(message)
+  } finally {
+    await act(() => root.unmount())
+    query.mockReset()
+    host.remove()
     vi.unstubAllGlobals()
   }
 })
