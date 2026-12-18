@@ -8,6 +8,13 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import {
+  FavoriteMark,
+  FavoritesFilter,
+  NoFavorites,
+  RoundFavoritesProvider,
+  useRoundFavorites,
+} from './favorites'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
@@ -103,6 +110,7 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       })
       return (
         <p className="font-medium text-foreground">
+          <FavoriteMark seat={row.original.standing.playerId} />
           {displayPlayerName(row.original.playerName)}
           {statusLabel ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -180,6 +188,8 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
     roundId,
   })
 
+  const favorites = useRoundFavorites(roundId)
+
   if (standings === undefined) {
     return <TableLoadingSkeleton />
   }
@@ -195,16 +205,42 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   }
 
   return (
-    <DataTable
-      columns={standingColumns}
-      data={standings}
-      className="min-w-[640px]"
-      noResultsLabel="No players match your search."
-      toolbar={(table) => (
-        <DataTableToolbar
-          search={columnSearch(table.getColumn('player'), 'Search players')}
-        />
-      )}
-    />
+    <RoundFavoritesProvider value={favorites.seats}>
+      <DataTable
+        columns={standingColumns}
+        data={
+          favorites.only
+            ? standings.filter((row) =>
+                favorites.seats.has(row.standing.playerId),
+              )
+            : standings
+        }
+        className="min-w-[640px]"
+        noResultsLabel={
+          favorites.only ? (
+            favorites.loading ? (
+              'Loading favorites…'
+            ) : (
+              <NoFavorites />
+            )
+          ) : (
+            'No players match your search.'
+          )
+        }
+        toolbar={(table) => (
+          <DataTableToolbar
+            search={columnSearch(table.getColumn('player'), 'Search players')}
+          >
+            <FavoritesFilter
+              active={favorites.only}
+              onChange={(next) => {
+                table.setPageIndex(0)
+                favorites.setOnly(next)
+              }}
+            />
+          </DataTableToolbar>
+        )}
+      />
+    </RoundFavoritesProvider>
   )
 }

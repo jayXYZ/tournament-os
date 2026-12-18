@@ -92,6 +92,7 @@ export function columnSearch(
 export function DataTableToolbar({
   search,
   filters = [],
+  children,
   actions,
   className,
 }: {
@@ -101,6 +102,7 @@ export function DataTableToolbar({
     placeholder?: string
     label?: string
   }
+  children?: React.ReactNode
   filters?: Array<DataTableFilterDef>
   actions?: React.ReactNode
   className?: string
@@ -139,6 +141,7 @@ export function DataTableToolbar({
         </InputGroup>
       ) : null}
 
+      {children}
       {visible.map((filter) =>
         filter.kind === 'dateRange' ? (
           <DataTableDateRangeFilter

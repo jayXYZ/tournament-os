@@ -134,6 +134,7 @@ const round = {
 }
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
+  playerId: 'reg' + i,
   name: 'Player ' + (i + 1),
   matchPoints: 3,
   matchWins: 1,
@@ -154,6 +155,7 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   name,
   playerName: name,
   registrationId: 'reg' + i,
+  playerId: 'reg' + i,
   isBye: false,
   gameWins: null,
   gameLosses: null,
@@ -289,6 +291,7 @@ const answers: Record<string, unknown> = {
     ],
   },
 
+  'tournaments/registrations:roundFavorites': ['reg0'],
   'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
     standing,
     playerName: standing.name,
@@ -331,7 +334,12 @@ const pages: Record<string, Array<unknown>> = {
     },
   ],
   'tournaments/registrations:listRegistrationPage': [
-    { registration, playerName: player.name },
+    {
+      registration,
+      playerName: player.name,
+      favorite: true,
+      favoriteMembershipId: 'member',
+    },
   ],
 }
 export function usePaginatedQuery(

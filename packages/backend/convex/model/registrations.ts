@@ -752,6 +752,13 @@ export async function pendingReviewCount(
   };
 }
 
+export function registrationSearchTag(search: string) {
+  return search
+    .trim()
+    .match(/^#\s*([a-z0-9]{8})$/i)?.[1]
+    .toLowerCase();
+}
+
 // Name search across the full registration history. The search index
 // prefix-matches the last term, which suits name-as-you-type, and results
 // are relevance-ordered and bounded to one page — the caller never has to
@@ -773,13 +780,13 @@ export async function searchRegistrationHistory(
 ) {
   // The roster's short registration tag also distinguishes duplicate names.
   // Only confirmed seats have tags. This walk is bounded by event capacity.
-  const tag = search.trim().match(/^#\s*([a-z0-9]{8})$/i)?.[1];
+  const tag = registrationSearchTag(search);
   if (tag) {
     const field = await participantRegistrations(ctx, tournamentId);
     return field
       .filter(
         (row) =>
-          row._id.slice(0, 8).toLowerCase() === tag.toLowerCase() &&
+          row._id.slice(0, 8).toLowerCase() === tag &&
           (!filter ||
             filter === "confirmed" ||
             filter === row.participationStatus ||

@@ -44,6 +44,8 @@ const privateFields = new Set([
   "cityKey",
   "attendance",
   "attendanceRevision",
+  "favorite",
+  "favoriteMembershipId",
   "fixedTable",
   "canSetFixedTable",
   "attendanceAtStart",

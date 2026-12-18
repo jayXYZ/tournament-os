@@ -20,6 +20,7 @@ import {
   effectiveRegistrationStatus,
 } from '@paper-pairings/shared/registration-status'
 import { toast } from 'sonner'
+import { FavoriteButton, FavoritesFilter, NoFavorites } from './favorites'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { OrganizerDropDialog } from './organizer-drop-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
@@ -83,6 +84,8 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 import { cn } from '@/lib/utils'
 
 type RegistrationRow = {
+  favorite: boolean
+  favoriteMembershipId: Id<'organizationMemberships'>
   registration: Doc<'tournamentRegistrations'>
   // The organizer label: the player's name, or the entry's email while it
   // has none (an entry enrolled by email, or a nameless account).
@@ -267,12 +270,16 @@ export function RegistrationsView({
     () => paymentStatusesForLabels(paymentLabels),
     [paymentLabels],
   )
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+  const search = searchTerm.trim()
   const { results, status, loadMore } = usePaginatedQuery(
     api.tournaments.registrations.listRegistrationPage,
     {
       tournamentId,
       filter,
       payment,
+      favorites: favoritesOnly ? { search } : undefined,
     },
     { initialNumItems: REGISTRATION_PAGE_SIZE },
   )
@@ -303,9 +310,9 @@ export function RegistrationsView({
   // client-side would falsely report a player on an unloaded page as "no
   // match". While a term is active the table instead shows a server-side
   // search over the full history, bounded to one page of best matches.
-  const [searchTerm, setSearchTerm] = useState('')
-  const search = searchTerm.trim()
-  const searching = search !== ''
+  // A favorites search stays paginated across the private list, even when
+  // the same name fills more than a page of ordinary results.
+  const searching = !favoritesOnly && search !== ''
   const searchResults = useQuery(
     api.tournaments.registrations.searchRegistrations,
     searching ? { tournamentId, search, filter, payment } : 'skip',
@@ -378,6 +385,7 @@ export function RegistrationsView({
           summary={attendance}
           onShowAwaiting={() => {
             handleSearchTermChange('')
+            setFavoritesOnly(false)
             setPaymentLabels([])
             setFilter('awaiting_check_in')
           }}
@@ -409,6 +417,11 @@ export function RegistrationsView({
           collectsDecklists={setup?.tournament.decklistRequired ?? false}
           inspect={setInspecting}
           registrations={rows}
+          favoritesOnly={favoritesOnly}
+          onFavoritesChange={(next) => {
+            lastSearchResults.current = null
+            setFavoritesOnly(next)
+          }}
           filter={filter}
           onFilterChange={setFilter}
           paymentLabels={paymentLabels}
@@ -434,6 +447,7 @@ export function RegistrationsView({
                   tournamentId={tournamentId}
                   onAdmitted={(registrationId) => {
                     setFilter(undefined)
+                    setFavoritesOnly(false)
                     setPaymentLabels([])
                     handleSearchTermChange(decklistTag(registrationId))
                   }}
@@ -459,8 +473,14 @@ export function RegistrationsView({
             className="mt-4"
             status={status}
             onLoadMore={() => loadMore(REGISTRATION_PAGE_SIZE)}
-            label="Load older registrations"
-            loadingLabel="Loading older registrations…"
+            label={
+              favoritesOnly ? 'Load more favorites' : 'Load older registrations'
+            }
+            loadingLabel={
+              favoritesOnly
+                ? 'Loading favorites…'
+                : 'Loading older registrations…'
+            }
           />
         ) : null}
       </div>
@@ -542,6 +562,7 @@ function getRegistrationColumns({
   collectsDecklists,
   inspect,
   actionsDisabled,
+  returnFocus,
   showPaymentColumn,
 }: {
   live: boolean
@@ -549,6 +570,7 @@ function getRegistrationColumns({
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   actionsDisabled: boolean
+  returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
 }): Array<ColumnDef<RegistrationRow>> {
   const paymentColumn: Array<ColumnDef<RegistrationRow>> = showPaymentColumn
@@ -587,6 +609,12 @@ function getRegistrationColumns({
       meta: { className: 'w-full' },
       cell: ({ row }) => (
         <div className="flex flex-wrap items-center gap-2">
+          <FavoriteButton
+            row={row.original}
+            returnFocus={returnFocus}
+            disabled={actionsDisabled}
+            name={displayPlayerName(row.original.playerName)}
+          />
           <p className="font-medium text-foreground">
             {displayPlayerName(row.original.playerName)}
           </p>
@@ -689,6 +717,8 @@ function RegistrationsTable({
   collectsDecklists,
   inspect,
   registrations,
+  favoritesOnly,
+  onFavoritesChange,
   filter,
   onFilterChange,
   paymentLabels,
@@ -705,6 +735,8 @@ function RegistrationsTable({
   collectsDecklists: boolean
   inspect: (id: Id<'tournamentRegistrations'>) => void
   registrations: Array<RegistrationRow> | undefined
+  favoritesOnly: boolean
+  onFavoritesChange: (next: boolean) => void
   filter: RegistrationFilter | undefined
   onFilterChange: (filter: RegistrationFilter | undefined) => void
   paymentLabels: Array<string>
@@ -716,7 +748,8 @@ function RegistrationsTable({
   showPaymentColumn: boolean
   actions?: React.ReactNode
 }) {
-  const searching = searchTerm.trim() !== ''
+  const filterButton = useRef<HTMLButtonElement>(null)
+  const searching = !favoritesOnly && searchTerm.trim() !== ''
   // `registrations` may still be the previous term's rows, kept on screen
   // (via RegistrationsView's lastSearchResults cache) so the table doesn't
   // flash empty on every keystroke. While that's true, those rows are not
@@ -731,6 +764,7 @@ function RegistrationsTable({
         collectsDecklists,
         inspect,
         actionsDisabled: searchPending,
+        returnFocus: favoritesOnly ? filterButton : undefined,
         showPaymentColumn,
       }),
     [
@@ -739,6 +773,7 @@ function RegistrationsTable({
       collectsDecklists,
       inspect,
       searchPending,
+      favoritesOnly,
       showPaymentColumn,
     ],
   )
@@ -760,6 +795,8 @@ function RegistrationsTable({
     )
   ) : listPending ? (
     'Loading registrations…'
+  ) : favoritesOnly ? (
+    <NoFavorites />
   ) : registrations.length === 0 ? (
     filter === undefined && paymentLabels.length === 0 ? (
       <TableEmptyState
@@ -805,7 +842,7 @@ function RegistrationsTable({
         // TanStack column filters, which would only re-filter the rows the
         // server already cut to a page (or to the search's best matches)
         // and so could report a player on a later page as "no match".
-        toolbar={() => {
+        toolbar={(table) => {
           const filters: Array<DataTableFilterDef> = [
             {
               id: 'status',
@@ -842,7 +879,16 @@ function RegistrationsTable({
               }}
               filters={filters}
               actions={actions}
-            />
+            >
+              <FavoritesFilter
+                active={favoritesOnly}
+                buttonRef={filterButton}
+                onChange={(next) => {
+                  table.setPageIndex(0)
+                  onFavoritesChange(next)
+                }}
+              />
+            </DataTableToolbar>
           )
         }}
       />

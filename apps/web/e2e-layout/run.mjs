@@ -549,6 +549,27 @@ async function run(engine) {
             (theme) => document.documentElement.classList.contains(theme),
             colorScheme,
           )
+          if (
+            /^\/admin\/tournaments\/LOCAL\/(registrations|pairings|standings)$/.test(
+              path,
+            )
+          ) {
+            const filter = page.getByRole('button', {
+              name: 'My favorites',
+              exact: true,
+            })
+            await filter.press('Space')
+            assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+            if (path.endsWith('standings'))
+              assert.equal(await page.locator('tbody tr').count(), 1)
+            if (path.endsWith('pairings'))
+              assert.match(
+                await page.locator('tbody').innerText(),
+                /Avery Player/,
+              )
+            await filter.press('Enter')
+            assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+          }
           for (const size of sizes) {
             await resize(page, size)
             const issues = await page.evaluate(checkLayout, size)
