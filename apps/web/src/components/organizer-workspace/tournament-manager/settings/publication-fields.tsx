@@ -19,6 +19,7 @@ export type PublicationDraft = Pick<
   Doc<'tournaments'>,
   | 'pairingsAudience'
   | 'standingsAudience'
+  | 'reviewStandings'
   | 'decklistPublication'
   | 'decklistAudience'
 >
@@ -109,6 +110,17 @@ export function PublicationFields({
           disabled={disabled}
           onChange={(standingsAudience) => change({ standingsAudience })}
         />
+        <Choice
+          id="settings-standings-release"
+          label="Release standings"
+          options={{
+            automatic: 'After each round',
+            review: 'After staff review',
+          }}
+          value={settings.reviewStandings ? 'review' : 'automatic'}
+          disabled={disabled}
+          onChange={(value) => change({ reviewStandings: value === 'review' })}
+        />
         {collects && (
           <Choice
             id="settings-decklist-publication"
@@ -131,8 +143,9 @@ export function PublicationFields({
         )}
       </div>
       <FieldDescription>
-        Standings update when each round finishes. Choose automatic or manual
-        release below for new pairings.
+        With staff review, players see the last release until you approve new
+        results in Standings. Release final standings after closing the event.
+        Pairings have their own release setting.
       </FieldDescription>
     </FieldSet>
   )

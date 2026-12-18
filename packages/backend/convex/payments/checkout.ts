@@ -1,10 +1,14 @@
-import { requirePersonal } from "../model/personalInvitations";
+import { requireRevision } from "../model/waitlist";
+import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
+import { registrationAnswers } from "../registrationValues";
+import { fileAnswers, requireIntake } from "../model/registrationFields";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   action,
+  env,
   internalAction,
   internalMutation,
   type ActionCtx,
@@ -45,10 +49,14 @@ import {
 } from "../model/registrations";
 import { heldOrClaimedEntry } from "../model/roster";
 import { requireTournament } from "../model/tournaments";
-import { ensureCurrentUser, signInCurrentUser } from "../model/users";
+import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
-import { requireStripeSecretKey, requireWebAppOrigin } from "../stripe/config";
+import {
+  isStripeConfigured,
+  requireStripeSecretKey,
+  requireWebAppOrigin,
+} from "../stripe/config";
 import { closeOpenOrdersForRegistration } from "./refunds";
 
 // Entry-fee Checkout, for both kinds of paid entry: a tournament's entry fee
@@ -85,48 +93,39 @@ function entryBlocksCheckout(
 }
 
 // What the entry begin hands the action: a checkout to mint a session for,
-// or the registration an enrolled player already holds — handed to them by
-// the Claim in that very begin, with nothing to pay.
+// or a claimed seat with nothing to pay.
 type EntryCheckoutBegin =
   | ({ kind: "checkout"; tournamentPublicCode: string } & CheckoutBegin)
   | { kind: "registered"; registrationId: Id<"tournamentRegistrations"> };
 
 export const beginEntryCheckout = internalMutation({
   args: {
+    expectedOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
-    const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
+    const user = await ensureCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
-    if (args.personalInvitation !== undefined)
-      await requirePersonal(ctx, tournament, args.personalInvitation);
+    const invitation =
+      args.personalInvitation !== undefined
+        ? await requirePersonal(ctx, tournament, args.personalInvitation)
+        : undefined;
     if (!isPaidEvent(tournament)) {
       throw userError("This event has no entry fee");
     }
-    // The row this checkout acts on (model/roster.ts heldOrClaimedEntry):
-    // the account's, or — when it holds none — the entry a Guest carrying
-    // its email holds here, claimed now. As in registerSelf, the Claim is
-    // how an enrolled entry becomes the player's own, and filing a pending
-    // row beside it would seat the same person twice once paid and leave
-    // the guest unclaimable. A confirmed entry either Claim handed the
-    // player in this call — the sign-in's just above, or the targeted one —
-    // is their registration: an enrolled seat has nothing to pay for, so
-    // the begin answers with it and the hand-over commits. Refusing it as
-    // already registered would roll the hand-over back with the refusal,
-    // and the paid-event page offers nothing but this checkout, so the
-    // player would be told "already registered" by a page that still shows
-    // them unregistered — for good, when a collision in another event keeps
-    // the guest from the sign-in's Claim.
-    const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
+    // The confirmed seat may have been claimed here or by an earlier
+    // sign-in. Neither case needs a payment order or a gateway session.
+    const existing = await heldOrClaimedEntry(ctx, {
       tournament,
       user,
-      claimedBySignIn: claimedRegistrationIds,
       now: Date.now(),
     });
-    if (claimedHere && existing?.entryStatus === "confirmed") {
+    if (existing?.claimedGuestSeat && existing.entryStatus === "confirmed") {
       return { kind: "registered", registrationId: existing._id };
     }
     // Same admission gates as registerSelf: open lifecycle, and a private
@@ -162,6 +161,24 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
+    // A retry from a stale payment screen must never start a new admission.
+    if (args.expectedOrderId && order?._id !== args.expectedOrderId) {
+      throw userError("Your order changed. Check the event before paying.");
+    }
+    requireRevision(existing, args.expectedRevision);
+    if (
+      tournament.automaticWaitlist &&
+      (!order ||
+        !order.offerExpiresAt ||
+        order.offerExpiresAt <= Date.now() ||
+        order.offerGeneration !== (tournament.offerGeneration ?? 0))
+    )
+      throw userError("Register first or check your payment offer.");
+    if (!existing || existing.entryStatus === "cancelled") {
+      if (tournament.inviteOnly && !invitation)
+        throw userError("Use your personal invitation to register.");
+      await acceptPersonal(ctx, invitation, user._id);
+    }
     if (tournament.registrationRequiresApproval) {
       // Approval mode: the free application was filed by registerSelf and
       // approveEntry created the payable order. Without one, this player has
@@ -206,6 +223,9 @@ export const beginEntryCheckout = internalMutation({
         const registrationId = await ctx.db.insert("tournamentRegistrations", {
           tournamentId: args.tournamentId,
           participantId: participant._id,
+          admissionRevision: tournament.inviteOnly
+            ? crypto.randomUUID()
+            : undefined,
           tournamentStartDate: tournament.startDate,
           entryStatus: "pending",
           ...registrationNameStamp(user),
@@ -237,6 +257,19 @@ export const beginEntryCheckout = internalMutation({
 
     if (!registration) {
       throw new Error("Registration not found");
+    }
+    if (!existing || existing.entryStatus === "cancelled") {
+      await fileAnswers(
+        ctx,
+        tournament,
+        registration._id,
+        "player",
+        args.answers,
+      );
+    } else {
+      if (args.answers)
+        throw userError("Registration already filed. Refresh before paying.");
+      requireIntake(tournament, registration);
     }
     order ??= await createEntryOrder(ctx, {
       owner: { kind: "tournament", event: tournament },
@@ -425,6 +458,16 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    if (order.offerExpiresAt && order.tournamentId) {
+      const t = await ctx.db.get(order.tournamentId);
+      if (
+        !t ||
+        t.lifecycle !== "registration" ||
+        (t.offerGeneration ?? 0) !== order.offerGeneration ||
+        order.offerExpiresAt <= Date.now()
+      )
+        return false;
+    }
     // A rival begin superseded this attempt; its attach owns the order now.
     if (order.checkoutAttempt !== args.checkoutAttempt) {
       return false;
@@ -473,6 +516,7 @@ async function mintAndAttachSession(
   gateway: StripeGateway,
   begin: CheckoutBegin,
   eventUrl: string,
+  appReturnId?: string,
 ): Promise<{ url: string }> {
   if (begin.existingSessionId) {
     // The old session must be provably dead before a replacement is
@@ -505,8 +549,12 @@ async function mintAndAttachSession(
     productName: begin.productName,
     totalCents: begin.totalCents,
     transferGroup: begin.transferGroup,
-    successUrl: `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
-    cancelUrl: eventUrl,
+    successUrl: appReturnId
+      ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}`
+      : `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: appReturnId
+      ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}&cancelled=true`
+      : eventUrl,
     // Keyed by the persisted attempt token: SDK-level retries of this one
     // request replay as the same session, while distinct begins always
     // mint distinct sessions. Concurrent attempts are resolved by the
@@ -539,12 +587,14 @@ async function mintAndAttachSession(
 }
 
 // What a paid entry's checkout comes to: the Stripe-hosted Checkout URL the
-// client redirects to, or — for a player an organizer enrolled, whose seat
-// the Claim handed them in this very call (beginEntryCheckout) — their
-// registration, already confirmed, with nothing to pay and no page to go
-// to. The client's live registration query shows the seat from here.
+// client redirects to, or confirmation of an already claimed seat.
+// The live registration query shows the seat. This response needs no ID.
 const entryCheckoutOutcome = v.union(
-  v.object({ kind: v.literal("checkout"), url: v.string() }),
+  v.object({
+    kind: v.literal("checkout"),
+    url: v.string(),
+    appReturnId: v.optional(v.string()),
+  }),
   v.object({ kind: v.literal("registered") }),
 );
 export type EntryCheckoutOutcome = Infer<typeof entryCheckoutOutcome>;
@@ -552,22 +602,56 @@ export type EntryCheckoutOutcome = Infer<typeof entryCheckoutOutcome>;
 // Public entry point for both paid tournament flows.
 export const createEntryCheckout = action({
   args: {
+    returnTo: v.optional(v.literal("app")),
+    expectedSubject: v.optional(v.string()),
+    expectedOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
+    answers: v.optional(registrationAnswers),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
+    if (
+      args.expectedSubject !== undefined &&
+      (await ctx.auth.getUserIdentity())?.subject !== args.expectedSubject
+    ) {
+      throw userError("Your account changed. Reopen the event.");
+    }
+    if (args.returnTo === "app") {
+      if (
+        env.NATIVE_ENTRY_CHECKOUT !== "sandbox" ||
+        !isStripeConfigured() ||
+        !/^(sk|rk)_test_/.test(secretKey)
+      ) {
+        throw userError("App checkout is disabled. Pay on the web.");
+      }
+      const url = new URL(origin);
+      if (
+        url.origin !== origin ||
+        (url.protocol !== "https:" &&
+          !(
+            url.protocol === "http:" &&
+            ["localhost", "127.0.0.1"].includes(url.hostname)
+          ))
+      ) {
+        throw new Error("Invalid web origin for app checkout");
+      }
+    }
     const gateway = getStripeGateway(secretKey);
 
     const begin: EntryCheckoutBegin = await ctx.runMutation(
       internal.payments.checkout.beginEntryCheckout,
       {
+        expectedOrderId: args.expectedOrderId,
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
+        expectedRevision: args.expectedRevision,
+        answers: args.answers,
       },
     );
     if (begin.kind === "registered") {
@@ -575,7 +659,18 @@ export const createEntryCheckout = action({
     }
 
     const eventUrl = `${origin}/tournaments/${begin.tournamentPublicCode}`;
-    const { url } = await mintAndAttachSession(ctx, gateway, begin, eventUrl);
+    // Public correlation only. A late return must not dismiss a newer
+    // browser for this event. Never put a Stripe or player identifier here.
+    const appReturnId =
+      args.returnTo === "app" ? crypto.randomUUID() : undefined;
+    const { url } = await mintAndAttachSession(
+      ctx,
+      gateway,
+      begin,
+      eventUrl,
+      appReturnId,
+    );
+    if (appReturnId) return { kind: "checkout", url, appReturnId };
     return { kind: "checkout", url };
   },
 });

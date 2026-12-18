@@ -3,6 +3,10 @@
 // formatEventDate the web's formatTournamentDateLong
 // (components/tournaments/tournament-display.tsx).
 
+// The server counts a prior full cancellation refund even while pending.
+export const repeatCancellationWarning =
+  "If you pay and cancel again by the refund deadline, only the entry cost is refundable.";
+
 export function formatCents(cents: number) {
   return (cents / 100).toLocaleString("en-US", {
     style: "currency",

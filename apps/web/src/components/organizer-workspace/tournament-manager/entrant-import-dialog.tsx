@@ -5,7 +5,10 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import type { FunctionReturnType } from 'convex/server'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,11 +28,14 @@ type Preview = FunctionReturnType<typeof imports.preview>
 
 export function EntrantImportDialog({
   tournamentId,
-  inProgress,
+  mode,
+  fields,
 }: {
+  fields?: Doc<'tournaments'>['registrationFields']
   tournamentId: Id<'tournaments'>
-  inProgress: boolean
+  mode: 'roster' | 'registration' | 'late'
 }) {
+  const inProgress = mode === 'late'
   const seats = useQuery(
     api.tournaments.registrations.getLateEntrySeats,
     inProgress ? { tournamentId } : 'skip',
@@ -44,6 +50,14 @@ export function EntrantImportDialog({
   const [busy, setBusy] = useState<'preview' | 'import'>()
   const request = useRef(0)
   if (!open && inProgress && seats == null) return null
+
+  const header = ['name', 'email']
+  if (fields && fields.publisher !== 'off') header.push('publisher_id')
+  if (fields && fields.eligibility !== 'off') header.push('eligibility')
+  const template = fields
+    ? 'data:text/csv;charset=utf-8,' +
+      encodeURIComponent(header.join(',') + '\r\n')
+    : '/entrants.csv'
 
   function select(next?: File) {
     request.current++
@@ -138,10 +152,11 @@ export function EntrantImportDialog({
         <DialogHeader>
           <DialogTitle>Import entrants</DialogTitle>
           <DialogDescription>
-            {inProgress
-              ? 'Late entrants need a name. Email is optional for a later claim.'
-              : 'Use a name, email or both. Email alone leaves the player awaiting details.'}{' '}
-            Settle any entry fees outside the app.
+            {mode === 'roster'
+              ? 'Use a name, email or both. Import confirms each ready entry immediately. Roster downloads omit emails and show Name withheld for entries without a display name.'
+              : inProgress
+                ? 'Late entrants need a name. Email is optional for a later claim. Settle any entry fees outside the app.'
+                : 'Use a name, email or both. Email alone leaves the player awaiting details. Settle any entry fees outside the app.'}
           </DialogDescription>
         </DialogHeader>
         <Field>
@@ -161,11 +176,32 @@ export function EntrantImportDialog({
           />
           <p className="text-muted-foreground">
             UTF-8 · 100 entrants · 64 KiB maximum.{' '}
-            <a className="underline" href="/entrants.csv" download>
-              Download name,email template
+            <a className="underline" href={template} download="entrants.csv">
+              Download {header.join(',')} template
             </a>
           </p>
         </Field>
+        {fields && (
+          <div className="grid gap-1 text-sm">
+            {fields.publisher !== 'off' && (
+              <p>
+                Publisher ID ({fields.publisher}) · 3–32 letters, digits or
+                hyphens
+              </p>
+            )}
+            {fields.eligibility !== 'off' && (
+              <p>
+                Eligibility ({fields.eligibility}) · Enter yes only if the
+                player confirmed.
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              Use only player-supplied answers. Leave optional cells blank. No
+              birthdates, documents or sharing choices. Answers stay private
+              unless the player shares them.
+            </p>
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-destructive">
             {error}
@@ -173,6 +209,35 @@ export function EntrantImportDialog({
         )}
         {preview && (
           <>
+            {fields && (
+              <div className="grid gap-1 text-sm">
+                <p className="font-medium">Registration field mapping</p>
+                {(['publisher_id', 'eligibility'] as const).map((column) => {
+                  const index = preview.columns.indexOf(column)
+                  const fieldMode =
+                    column === 'publisher_id'
+                      ? fields.publisher
+                      : fields.eligibility
+                  if (fieldMode === 'off') return null
+                  return (
+                    <p key={column}>
+                      {column === 'publisher_id'
+                        ? 'Publisher ID'
+                        : 'Eligibility'}{' '}
+                      ·{' '}
+                      {index < 0
+                        ? 'No column'
+                        : `Column ${index + 3} (${column})`}{' '}
+                      · {fieldMode}
+                    </p>
+                  )
+                })}
+                <p className="text-muted-foreground">
+                  Private values are hidden. Importing does not grant sharing
+                  permission.
+                </p>
+              </div>
+            )}
             <div aria-live="polite">
               <p className="font-medium tabular-nums">
                 {ready} ready · {duplicates}{' '}
@@ -199,7 +264,9 @@ export function EntrantImportDialog({
                   <div className="min-w-0 grow wrap-anywhere">
                     <p className="font-medium">
                       {[row.name, row.email].filter(Boolean).join(' · ') ||
-                        'Empty row'}
+                        (row.status === 'error'
+                          ? 'Check source row'
+                          : 'Empty row')}
                     </p>
                     {row.detail && (
                       <p className="text-muted-foreground">{row.detail}</p>

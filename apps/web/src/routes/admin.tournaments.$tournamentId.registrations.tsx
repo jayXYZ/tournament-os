@@ -19,12 +19,13 @@ export const Route = createFileRoute(
 })
 
 function RouteComponent() {
-  const { tournamentId } = useManagedTournament()
+  const { tournament } = useManagedTournament()
   const { status } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <RegistrationsView
-      tournamentId={tournamentId}
+      key={tournament._id}
+      tournament={tournament}
       filter={status}
       setFilter={(value) =>
         void navigate({ search: { status: value }, replace: true })

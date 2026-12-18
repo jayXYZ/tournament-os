@@ -63,7 +63,7 @@ export function Standings({ tournamentId }: EventProps) {
         {data === undefined
           ? "Loading standings…"
           : data === null
-            ? "No standings yet. Standings appear after a round is complete."
+            ? "No standings yet. Check back when results are released."
             : `No standings after round ${data.roundNumber}.`}
       </Text>
     );

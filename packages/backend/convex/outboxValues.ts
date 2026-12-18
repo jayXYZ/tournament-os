@@ -67,6 +67,7 @@ export const fact = v.union(
   }),
   v.object({
     kind: v.union(
+      v.literal("registration_closed"),
       v.literal("tournament_completed"),
       v.literal("tournament_cancelled"),
     ),

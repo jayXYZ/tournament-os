@@ -17,6 +17,22 @@ have reached the server even when the phone lost its response.
 | Join and payment           | Wait for current access, registration and order data. No offline registration, withdrawal, Claim or payment handoff. Checkout remains on the web.                                                                                                                                             |
 | Settings                   | Hide account details, device records and notification controls. Keep mounted notification drafts for the same account or event registration. Device permissions remain in system settings.                                                                                                    |
 
+The previous-deck picker closes on disconnect. A copy already made into
+the open editor follows the local draft rules above. A registration-only
+event stays on the roster screen. Hide seat status, ticket numbers, payment
+offers and saved answers until access is live again. Reopen registration
+details or start cancellation again to review the current record.
+[Convention schedule warnings](convention-schedules.md) and parent links
+stay hidden until the current viewer has live access again.
+
+Unsubmitted registration answers can survive a gap in the mounted form
+for the same session, event, invite, field configuration and admission
+revision. The fields are hidden during the gap. Discard them on loss of
+access, a new admission or a switch to Claim. A Claim sends only the seat
+request with the applicable invite and revision. It never submits form
+answers or falls back to ordinary registration. Personal invitations still
+require the web flow.
+
 Only the existing active subscriptions and mounted editors supply private
 data. There is no private disk snapshot or new queue. Leaving an editor,
 losing registration or changing accounts or sessions can discard work.
@@ -45,8 +61,9 @@ opponent access, dropping or the clock. A new assignment during normal
 connected play can still announce once.
 
 Report, drop and deck submission use the existing authenticated HTTP
-preflight and server transaction. Registration, sign-in Claim and notification
-preference writes also use bounded HTTP on native. They verify the caller
+preflight and server transaction. Registration, withdrawal, Claim,
+sharing or withdrawing consent, deleting answers and notification preference
+changes also use bounded HTTP on native. They verify the caller
 and wait for a new socket read after acceptance. A lost response, a timeout
 or a change of connection during preflight never schedules a replay.
 The existing push installation binding, refresh and detachment lifecycle
@@ -76,3 +93,24 @@ without creating user profiles.
 The fixtures do not exercise real socket timing, device suspension, native
 screen readers, payment processing or push delivery. No simulator, hosted
 backend, credentials or deployment were used for these checks.
+
+### Combined registration and reconnect checks on 2026-12-18
+
+Tested merge `fe855980317588b7edc36d5e0aeebba56630aa35` combines native
+`f424bbe958eb65750c765bf76361350b0bb4e827` with the pinned registration-only
+revision `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07`. Pilot base
+`67c47fb3025d67c3c857b62e0b312193c93a6046` was already present.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependencies, formatting, types,
+lint and all 2,492 tests (174 shared, 1,169 backend, 510 core, 125 native
+and 514 web). Focused runs also passed the 125 native tests, 374 core
+join-action and player-write tests and 158 backend tests for registration,
+invitations, waitlists, guest enrollment, decklists and viewer identity.
+
+Synthetic fixtures exercised an offline viewer switch, a mismatched subject
+on resume, a changed admission revision, a revoked Claim, private answer
+replacement and loss of access, cancellation review, previous-deck selection
+and local Life Tracker use. HTTP tests blocked a sharing decision while
+offline and rejected the prior viewer’s decision on reconnect. The local
+fixture limits above apply to this revision too. These checks do not establish
+deployment or real-device behavior.

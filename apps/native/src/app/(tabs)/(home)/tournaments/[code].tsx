@@ -5,6 +5,7 @@ import {
 } from "@/components/event-recovery";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
+import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
@@ -13,6 +14,7 @@ import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   describeCurrentMatch,
   myMatchTimeExtension,
   opponentDecklistLink,
@@ -108,7 +110,10 @@ export function EventScreen({
   const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
-    access.state === "ready" ? access.event.tournament.publicCode : undefined,
+    access.state === "ready" &&
+      access.event.tournament.format !== "registration only"
+      ? access.event.tournament.publicCode
+      : undefined,
   );
 
   // Update the header title once the event resolves. Done via setOptions
@@ -125,7 +130,14 @@ export function EventScreen({
     return () => navigation.setOptions({ title: "Tournament" });
   }, [navigation, tournamentName]);
 
-  if (!live && access.state !== "ready")
+  if (
+    !live &&
+    access.state !== "ready" &&
+    !(
+      access.state === "notRegistered" &&
+      access.event.tournament.registrationFields
+    )
+  )
     return (
       <EventMessage>
         <ConnectionStatus />
@@ -168,7 +180,10 @@ export function EventScreen({
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
-    if (access.event.publication.decklists?.canView) {
+    if (
+      access.event.tournament.format === "registration only" ||
+      access.event.publication.decklists?.canView
+    ) {
       return (
         <JoinEventView
           event={access.event}
@@ -200,7 +215,10 @@ export function EventScreen({
 
   // The join panel keeps any invite from a direct event link. A confirmed
   // registration moves the access ladder to ready and opens Player View.
-  if (access.state === "notRegistered") {
+  if (
+    access.state === "notRegistered" ||
+    access.event.tournament.format === "registration only"
+  ) {
     return (
       <JoinEventView
         event={access.event}
@@ -441,6 +459,7 @@ function Play({
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
+  const warning = scheduleWarningText(event.convention);
   const current = useMatchDuringReconnect(
     view,
     registrationId,
@@ -556,6 +575,20 @@ function Play({
                   </Text>
                 )}
               </View>
+            )}
+            {view && tab === "Match" && warning && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.cardSubtitle}
+              >
+                {warning}
+              </Text>
+            )}
+            {view && tab === "Match" && event.tournament.registrationFields && (
+              <RegistrationPrivacy
+                key={registrationId}
+                registrationId={registrationId}
+              />
             )}
             <RoundTimerPill
               timer={view === undefined ? null : event.tournament.roundTimer}

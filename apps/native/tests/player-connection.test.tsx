@@ -288,3 +288,36 @@ test("a sign-in sheet render failure is private, dismissible and retryable", () 
     quiet.mockRestore();
   }
 });
+
+test("a viewer change offline clears the previous session before the new socket can expose data", () => {
+  render();
+  const first = state.scope;
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  render();
+  expect(state).toMatchObject({ live: false, scope: first });
+  viewer("b", "second");
+  render();
+  expect(state.scope).toBeNull();
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  expect(state).toMatchObject({ live: false, scope: null });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({
+    live: false,
+    scope: null,
+    status: "unverified",
+  });
+  mocks.observation.mockReturnValue({ status: "success", data: "b" });
+  render();
+  expect(state).toMatchObject({ live: true, subject: "b" });
+  expect(state.scope).toBeTruthy();
+  expect(state.scope).not.toBe(first);
+});

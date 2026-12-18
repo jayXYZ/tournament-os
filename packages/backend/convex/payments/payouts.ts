@@ -108,6 +108,7 @@ async function payoutSourceEvent(
   const tournament = await ctx.db.get(owner.tournamentId);
   if (
     !tournament ||
+    tournament.format === "registration only" ||
     tournament.lifecycle !== "completed" ||
     (tournament.entryFeeCents ?? 0) <= 0
   ) {

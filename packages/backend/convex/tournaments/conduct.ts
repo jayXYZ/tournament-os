@@ -55,6 +55,7 @@ export const session = query({
     if (
       !user ||
       !tournament ||
+      tournament.format === "registration only" ||
       !(await canOpenWorkspace(ctx, tournament.organizationId))
     )
       return null;

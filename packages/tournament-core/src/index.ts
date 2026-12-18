@@ -5,6 +5,7 @@ export {
 export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
+  useLiveEntryCheckout,
   useLivePlayerWrite,
   useDropSelf,
   useReportResult,
@@ -18,6 +19,7 @@ export {
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
   useStaffDecklist,
@@ -58,6 +60,7 @@ export {
 export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
 export {
   decklistSharingLabel,
+  scheduleWarningText,
   displayPlayerName,
   formatGameScoreline,
   formatPercent,
@@ -134,3 +137,8 @@ export {
   type OpponentDecklistLink,
   type DecklistReaderProps,
 } from "./public-decklists";
+export {
+  paymentReturnState,
+  unconfirmedEntryPayment,
+  paymentAppLink,
+} from "./payment-return";

@@ -29,6 +29,7 @@ export function TournamentSettingsView({
     tournamentId,
   })
 
+  const registrationOnly = setup?.tournament.format === 'registration only'
   return (
     <section className="flex flex-col gap-4">
       {setup === undefined ? (
@@ -46,7 +47,9 @@ export function TournamentSettingsView({
               {setup.tournament.lifecycle === 'cancelled'
                 ? 'This tournament has been cancelled. Its settings can no longer be changed.'
                 : setup.tournament.lifecycle === 'completed'
-                  ? 'This tournament is complete. You can still change visibility and event details.'
+                  ? registrationOnly
+                    ? 'Registration is closed. You can still change visibility and event details.'
+                    : 'This tournament is complete. You can still change visibility and event details.'
                   : 'Core settings, phases, audiences and decklist sharing are locked during play. You can still edit visibility and event details. Starting table and automatic release changes apply to future rounds.'}
             </p>
           ) : null}
@@ -55,29 +58,39 @@ export function TournamentSettingsView({
               key={setup.tournament._id}
               tournament={setup.tournament}
             />
-            <JoinLinkCard tournament={setup.tournament} />
-            <EventStaff key={tournamentId} tournamentId={tournamentId} />
-            <EntryFeeCard
-              key={`${setup.tournament._id}-entry-fee`}
-              tournament={setup.tournament}
-            />
-            <PayoutCard tournament={setup.tournament} />
-            <PairingsPublicationCard tournament={setup.tournament} />
-            <ResultReminders
-              key={setup.tournament.reminderMinutes ?? 'off'}
-              tournament={setup.tournament}
-            />
+            {(!registrationOnly ||
+              !isPreStartLocked(setup.tournament) ||
+              setup.tournament.visibility === 'private') && (
+              <JoinLinkCard tournament={setup.tournament} />
+            )}
+            {!registrationOnly && (
+              <>
+                <EventStaff key={tournamentId} tournamentId={tournamentId} />
+                <EntryFeeCard
+                  key={`${setup.tournament._id}-entry-fee`}
+                  tournament={setup.tournament}
+                />
+                <PayoutCard tournament={setup.tournament} />
+                <PairingsPublicationCard tournament={setup.tournament} />
+                <ResultReminders
+                  key={setup.tournament.reminderMinutes ?? 'off'}
+                  tournament={setup.tournament}
+                />
+              </>
+            )}
             <EventDetailsCard
               key={`${setup.tournament._id}-details`}
               tournament={setup.tournament}
             />
-            <PhaseSettingsCard
-              key={setup.phases
-                .map((phase) => `${phase._id}:${phase.updatedAt}`)
-                .join('|')}
-              tournament={setup.tournament}
-              phases={setup.phases}
-            />
+            {!registrationOnly && (
+              <PhaseSettingsCard
+                key={setup.phases
+                  .map((phase) => `${phase._id}:${phase.updatedAt}`)
+                  .join('|')}
+                tournament={setup.tournament}
+                phases={setup.phases}
+              />
+            )}
             <DangerZoneCard tournament={setup.tournament} />
           </SectionStack>
         </>

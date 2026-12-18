@@ -167,6 +167,40 @@ export function useSubmitMyDecklist(registrationId: Seat["registrationId"]) {
     });
 }
 
+async function requireViewer(client: ConvexHttpClient, subject: string | null) {
+  if (
+    !subject ||
+    (await client.query(api.users.viewerSubject, { observation: 0 })) !==
+      subject
+  )
+    throw new ConvexError(
+      "Your session changed. Check your account and try again.",
+    );
+  return subject;
+}
+
+// Never queue a payment for reconnect. The request can outlive the screen
+// while the token and viewer are being checked, so recheck focus at send.
+export function useLiveEntryCheckout(subject: string | null) {
+  const write = usePlayerWrite();
+  const checkout = api.payments.checkout.createEntryCheckout;
+  return (
+    args: Omit<FunctionArgs<typeof checkout>, "returnTo" | "expectedSubject">,
+    active: () => boolean,
+  ) =>
+    write(async (client) => {
+      const expectedSubject = await requireViewer(client, subject);
+      return () => {
+        if (!active()) throw new Error("Checkout closed.");
+        return client.action(checkout, {
+          ...args,
+          returnTo: "app",
+          expectedSubject,
+        });
+      };
+    });
+}
+
 // Negative keys keep one-shot observations separate from the native root's
 // positive reconnect counter. The HTTP response alone does not advance the
 // socket, so wait for the active subscriptions before unlocking the form.
@@ -182,14 +216,7 @@ export function useLivePlayerWrite(subject: string | null) {
     args: FunctionArgs<M>,
   ): Promise<FunctionReturnType<M>> =>
     write(async (client) => {
-      if (
-        !subject ||
-        (await client.query(api.users.viewerSubject, { observation: 0 })) !==
-          subject
-      )
-        throw new ConvexError(
-          "Your session changed. Check your account and try again.",
-        );
+      await requireViewer(client, subject);
       return async () => {
         const result = await client.mutation(mutation, args, {
           skipQueue: true,

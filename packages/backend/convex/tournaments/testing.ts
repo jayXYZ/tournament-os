@@ -35,7 +35,7 @@ import {
   seedTestPlayers as seedTestPlayersModel,
 } from "../model/testing";
 import { enforceRateLimit } from "../rateLimits";
-import { tournamentFormatValidator } from "../validators";
+import { competitiveFormatValidator } from "../validators";
 
 type TestTournamentSeedArgs = {
   tournamentId: Id<"tournaments">;
@@ -87,6 +87,10 @@ async function resetTestTournamentBatch(
     checkInLocked: undefined,
     attendanceAtStart: undefined,
     confirmedRegistrationCount: 0,
+    lastTicket: undefined,
+    closedThrough: undefined,
+    openOffers: undefined,
+    offerGeneration: undefined,
     participationCounts: ZERO_PARTICIPATION_COUNTS,
     updatedAt: Date.now(),
   });
@@ -105,7 +109,7 @@ export const createTestTournament = mutation({
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
-    format: v.optional(tournamentFormatValidator),
+    format: v.optional(competitiveFormatValidator),
     dummyPlayerCount: v.optional(v.number()),
     roundsToGenerate: v.optional(v.number()),
     seed: v.optional(v.number()),

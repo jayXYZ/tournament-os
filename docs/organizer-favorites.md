@@ -1,0 +1,148 @@
+# Private organizer favorites
+
+In the web workspace, open **Registrations** and select the star beside a
+player. A filled star marks a favorite. Select it again to remove the star
+across this organization's tournaments.
+
+Use **My favorites** in Registrations, Pairings or Standings. Select it
+again to clear just that filter. The buttons work with Space or Enter.
+You can keep searching while the filter is on.
+
+- **Registrations** combines favorites with the status, payment and search
+  controls. Use **Load more favorites** for additional results. Check-in
+  totals and the review count still cover the event. The shortcut to all
+  players awaiting check-in clears the filter, as does finding a newly
+  admitted late entrant. With **Waitlisted** selected, an automatic
+  waitlist keeps its ticket order. Hidden players keep their place.
+  In a registration-only event, **Download confirmed roster (CSV)**
+  includes all confirmed players and omits stars.
+- **Pairings** keeps both players, the table and the result when either
+  player is a favorite. Byes remain visible for starred players. The held
+  table change dialog can still swap with a hidden table. Unpaired players
+  remain available for manual pairing.
+- **Standings** keeps each player's rank, record, tiebreakers and status
+  in the full field. **Review standings** and **Print** always show the
+  full staff results without stars. In **After staff review** mode, those
+  results can include unpublished scores. Check the release before
+  distributing prints. Filtering has no effect on what players can see.
+
+## Who can see a star
+
+A favorite belongs to one signed-in organizer in one organization. Regulars
+can be easy to find at the next event without sharing a personal list with
+coworkers or carrying it into another organization's workspace. Owners,
+admins and staff each have their own list. Visiting assignments grant no
+access. Stars never appear in public results, player views, round sheets
+or the shared audit log.
+
+Reads and writes require active membership in the event's active
+organization. Losing access hides the list and blocks edits. The same
+account can use its stars again if access is restored. Switching accounts
+changes lists. A stale edit from another membership or a seat whose
+participant changed is refused.
+
+Stars use the exact [Participant](../CONTEXT.md#participation) on the
+registration. A rename preserves the star. Two people with the same name
+remain distinct. A Guest can be starred and will match wherever the same
+Guest appears. Adding a guest by name creates a separate Participant each
+time. A Claim can move a seat to an account's Participant. Check the
+current star and star that Participant separately if needed. The old star
+does not transfer. Favorites never infer identity from a name, address,
+profile or registration tag.
+
+## How filtering scales
+
+The database stores one row per organization, organizer account and
+Participant. Only the authenticated organizer and the selected tournament
+determine the scope. An ordinary roster page or search checks each
+returned Participant against that index. With **My favorites** on, the
+server normally pages through the organizer's index in windows of 100 and
+looks up each entry in the event. For an automatic waitlist filtered to
+**Waitlisted**, it walks tickets in order and checks each Participant
+against the private index. Name search narrows the search index by both
+event and Participant, so a popular name cannot hide a favorite beyond
+the ordinary search cap. The client follows empty windows until it has
+results or reaches the end. Sparse matches can require several requests.
+
+The round lookup returns only starred confirmed registration IDs for that
+event. Below 256 favorites it looks up the corresponding seats directly.
+For longer lists it checks the confirmed field in batches, bounded by
+the 2,048-player limit. This keeps private lookups out of the competitive
+queries. A deleted Participant can leave an inert index row that matches
+no seats.
+
+## Local verification on December 18, 2026
+
+Tested implementation `99279e0d79df78d0e877b7bbc11b669810c34b04` on
+`dev/pilot-readiness` base `67c47fb3`. All identities and data were synthetic.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed, including 2,336 tests across
+  five packages.
+- Six [backend tests](../packages/backend/convex/favorites.convex.spec.ts)
+  passed with transaction limits enabled. Cases included duplicate names,
+  renames, cross-event reuse, organization boundaries, guest claims, stale
+  membership, revocation, archival, public results and all three visiting
+  roles. The pagination test found 111 same-name favorites across pages,
+  then found the sole matching seat after an empty first window. The
+  large-field test exercised 2,048 confirmed registrations.
+- A disposable local Convex instance accepted the schema and functions.
+  In a 2,048-player test tournament with a paired round, the round lookup
+  and paginated full-text roster search returned the same 260 starred
+  seats. The first attempt hit the local write-rate limit immediately
+  after bulk seeding. A fresh run with a four-second pause after seeding
+  passed. Sustained write throughput remains untested.
+- Four [web interaction tests](../apps/web/src/components/organizer-workspace/tournament-manager/favorites.test.tsx)
+  passed with mocked subscriptions. They covered original rank and status,
+  byes, opponent search, hidden swap targets, roster controls, focus on
+  removal, empty windows and stale search results.
+- `pnpm --filter @paper-pairings/web test:layout` passed in Chromium and
+  WebKit with in-memory service fixtures. Both themes covered 40 route
+  states at 11 sizes. Space and Enter toggled and cleared each filter.
+  These runs did not exercise live authentication or a shared deployment.
+
+## Combined verification on December 18, 2026
+
+Tested `a96d356efa1fd712f1edae1a1328f69463a31b70`. The starting favorites
+commit `9df4014811ce93455b21a1c803002119b930757e` already contained
+`dev/pilot-readiness` at `67c47fb3025d67c3c857b62e0b312193c93a6046`.
+Two merges preserved both dependency histories in this order.
+
+| Dependency                                                   | Pinned revision                            | Merge      |
+| ------------------------------------------------------------ | ------------------------------------------ | ---------- |
+| Registration-only, waitlist, Claim and standings review      | `f3cad74abe3f7f4d26e4fa4200cd0c0d47289a07` | `f8814fac` |
+| Accessibility, focus, motion and standings keyboard controls | `e1612e9d79cfca3147dec04e44b5eeccf6c42d06` | `c73ac55c` |
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed, including 2,487 tests across
+  five packages.
+- The 131 focused backend tests included nine favorites cases. The first
+  automatic waitlist page could be empty and still lead to the next
+  starred ticket. The first unstarred entrant was promoted ahead of both
+  favorites. The confirmed roster CSV stayed identical after starring.
+  A Claim on a closed roster left the Guest star behind, rejected the
+  stale edit and kept private CSV answers out of the shared view.
+- In **After staff review** mode, starring a player left the full staff
+  print data and release token unchanged. The public and player queries
+  withheld standings until release. Rewind withdrew the approval.
+- The 60 focused web tests covered the favorites filters, registration
+  actions, import, drops, table controls, standings, review and print.
+  A pending search hid cached stars when the live membership changed
+  or could no longer be verified.
+- `test:layout` passed 42 states at 11 sizes in both themes in Chromium
+  and WebKit. With one favorite visible, review and print still displayed
+  all 24 players without stars. End moved to the last reviewed player
+  and Space expanded their details. The registration-only fixture exposed
+  an overflowing toolbar at narrow widths. Its actions now wrap.
+- `test:layout --focus` and `test:motion` passed in Chromium 151 and
+  WebKit 26.5 with reduced and standard motion at three sizes in both themes.
+- `pnpm exec node scripts/standings-keyboard/run.mjs` passed all eight
+  Chromium cases covering public and player standings with 17 and 2,048
+  players in light and dark themes.
+- `test:accessibility` passed in Chromium at 390 and 1,440 CSS pixels in
+  both themes. Checks included keyboard focus on the wrapped roster
+  actions and 16 scans with favorites active across four organizer views.
+  Axe reported no violations. Some ARIA references and tab contrast
+  still require manual review.
+
+These combined checks used synthetic Convex tests and in-memory browser
+fixtures. They did not exercise live authentication, physical printers,
+assistive technology, real payments, external delivery or a deployment.

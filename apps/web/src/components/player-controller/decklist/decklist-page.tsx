@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import { decklistSharingLabel, useMyDecklist } from '@paper-pairings/core'
 import { ChevronLeft, ScrollText } from 'lucide-react'
 
@@ -11,7 +11,10 @@ import {
 import { usePlayerTournamentAccess } from '../use-player-tournament-access'
 import { LocalDeckPreview } from './paste-list'
 import { DecklistEditor } from './decklist-editor'
-import type { PlayerTournamentEvent } from '../use-player-tournament-access'
+import type {
+  PlayerRegistration,
+  PlayerTournamentEvent,
+} from '../use-player-tournament-access'
 import { PublicDecklists } from '@/components/public-decklists'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
@@ -25,6 +28,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 // editable and read-only from the server's submissionOpen verdict.
 export function DecklistPage({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   if (access.state !== 'ready') {
     return (
@@ -53,17 +67,26 @@ export function DecklistPage({ publicCode }: { publicCode: string }) {
     )
   }
 
-  return <DecklistReady publicCode={publicCode} event={access.event} />
+  return (
+    <DecklistReady
+      key={access.registration._id}
+      registrationId={access.registration._id}
+      publicCode={publicCode}
+      event={access.event}
+    />
+  )
 }
 
 // Mounted only in the `ready` access state, so getMyDecklist is subscribed
 // only while the viewer holds a confirmed registration.
 function DecklistReady({
+  registrationId,
   publicCode,
   event,
 }: {
   publicCode: string
   event: PlayerTournamentEvent
+  registrationId: PlayerRegistration['_id']
 }) {
   const typedTournamentId = event.tournament._id
   // Fetched even when the tournament no longer collects decklists: the
@@ -78,7 +101,7 @@ function DecklistReady({
   // destroys the draft.
   const [editorDirty, setEditorDirty] = useState(false)
 
-  if (decklistData === undefined || decklistData === null) {
+  if (decklistData?.registrationId !== registrationId) {
     return (
       <DecklistFrame publicCode={publicCode} eventName={event.tournament.name}>
         <PlayerPageSkeleton />

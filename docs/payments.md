@@ -31,15 +31,50 @@ preserves the record and defines the evidence needed for the next pass.
 
 Current-release sandbox verification and live-mode readiness remain open in
 roadmap section 9. The setup instructions below describe required
-configuration. Native players can join free events and apply for approval
-in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
-opens the web event page for payment. Returning directly to the app after
-Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
+configuration. Native players can join free events, apply for approval and
+request a place on an automatic waitlist in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
+opens the web event page for payment. [App returns](#native-tournament-checkout)
+are disabled by default.
+
+## Web Checkout return
+
+The tournament and convention pages read the signed-in player's current
+registration or badge alongside `getMyEntryOrder` or `getMyBadgeOrder`.
+For a confirmed entry the query looks up its seat purchase. Otherwise it
+looks up the latest order for that entry. Reopening a Checkout link can
+therefore show a later outcome. The URL's `session_id` does not select
+the purchase.
+
+- While either query loads, the page waits. An `awaiting_payment` order
+  still needs confirmation. A `paid` order with a confirmed entry shows
+  registration success.
+- A lost capacity race queues a full refund. Cancelling after the refund
+  deadline queues none. Both can show `paid` with a `cancelled` entry and
+  `cancelOutcome: null`. These reads cannot tell the player whether a
+  refund is due or in progress. Players who expected a seat or badge
+  can contact the organizer about their registration or charge.
+- A `partially_refunded` order confirms that some money came back. A repeat
+  cancellation can return just the entry or badge cost. If the organizer
+  then cancels the event, the fee refund can settle first. The order view
+  does not identify which part settled. Only `refunded` confirms the full
+  payment was returned.
+
+**Local verification on 2026-12-18.** At `370a7f0d603ab9793ca98f187674f1d4dfdfe2eb`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,338 tests. The four focused
+backend suites (`paymentsCheckout`, `paymentsRefunds`, `paymentsSweeps` and
+`conventionPayments`) passed 110 tests using in-memory Convex and a mocked
+Stripe gateway. Both event types reproduced the outcomes above through
+the public event lookup and player queries, including fees settling first.
+The [route tests](../apps/web/src/components/payment-route.test.tsx)
+rendered both pages in jsdom with mocked query results. Together with the
+payment return auth tests, 21 web tests passed. This exercise did not use
+a payment provider, a deployment, a browser session or a native device.
 
 ## Organization permissions
 
 Owners and Admins can connect and manage Stripe, open the dashboard,
-review payouts and refunds, check refund status and retry settlement.
+review payouts and refunds, check processing fees and refund status, and
+retry settlement.
 These permissions follow the organization that owns each event, even
 when a different workspace is selected in the sidebar.
 
@@ -47,6 +82,89 @@ Staff can see whether fees are available and set entry and ticket prices.
 All three roles can remove entrants and cancel events. The same automatic
 refund policy applies to every role. Only the Owner can archive the
 organization, after all events close and payments settle.
+
+## Processing fee checks
+
+In **Organization profile → Payments → Review processing fees**, Owners and
+Admins can review tournament entries and convention badges, newest payments
+first. Use **Load more charges** to continue. Opening the list reads local
+records only. Match the order reference and event, then select **Check fee**
+on one order. Give the order reference to the platform operator for help.
+Never share keys, Checkout links, payer details or raw Stripe responses.
+
+The view shows the original estimate and, once verified, the actual fee
+and check time. The platform absorbs any excess and retains any savings
+relative to the estimate. The check cannot
+change the player's price, seat, refund, dispute, organizer deduction,
+transfer or payout. It does not establish settlement or clear exceptions.
+
+- **Pending** means Stripe hasn't returned the expanded transaction. Wait
+  and check again. [Asynchronous capture](https://docs.stripe.com/expand/use-cases)
+  can leave it null even after payment. The transaction's own pending funds
+  status does not prevent reading an itemized fee.
+- **Unavailable** can mean a lookup failure, missing configuration or an
+  unsupported breakdown. Retry later. If it persists, have the operator
+  check the platform key, pricing plan and fee report. IC+ pricing needs
+  Stripe's Payment fees report. Empty or mixed fee details stay unresolved.
+- **Invalid or mismatched** records require operator investigation. Verify
+  the account, mode, original charge, PaymentIntent, transfer group, currency,
+  amount and transaction source in Stripe. Never issue a replacement payment
+  or adjust a payout from this view. If an order changed during a check,
+  review its new state before trying again.
+- Only a verified result is stored. A failed check leaves the actual fee
+  unknown. Reloading shows the saved result. Concurrent checks can
+  read Stripe twice, but the first verified result is final for the order.
+  Escalate conflicting evidence to the platform operator.
+
+The check makes at most one [platform charge GET](https://docs.stripe.com/api/charges/retrieve)
+with `balance_transaction` expanded, using the existing platform key,
+without a connected-account header or automatic retry. It covers the
+recorded charge on paid, refunded, partially refunded and disputed orders.
+Stray payments on superseded sessions remain separate refund cases.
+The [original charge](https://docs.stripe.com/api/charges/object) excludes
+later refund and dispute activity. We require full USD capture, a matching
+[balance transaction](https://docs.stripe.com/api/balance_transactions/object)
+and USD `stripe_fee` lines accounting for the entire fee. The server stores
+the verified cents and references in `paymentOrders.chargeFee`. The estimate
+in `amountBreakdown` remains the only processing fee used in settlement.
+No new webhook subscription, scheduled sweep or data reset is needed.
+
+### Local verification on 2026-12-18
+
+Revision `ec37651f6ca73a9228ad01d183bf147240644a3e` passed
+`VITEST_MAX_WORKERS=2 pnpm check` (2,338 tests). The focused runs passed
+190 tests across nine backend payment suites and eight organization profile
+tests. The fee suite used synthetic Convex orders and a Stripe SDK double
+with only charge retrieval. It covered both event kinds, original fee
+deductions after cancellation, permission and order changes during lookup,
+duplicate references, mismatches, delayed results and repeat calls.
+No Stripe API, sandbox or deployed environment participated.
+
+### Provider rehearsal still required
+
+On a named isolated sandbox and deployed SHA, verify all of the following
+before relying on the view. The installed Stripe SDK is 23.0.0 with API
+`2026-09-30.endive`. Keep that pin when comparing with newer docs.
+
+1. Verify the platform restricted key can retrieve the charge and expand
+   its transaction. Stripe [lists](https://docs.stripe.com/keys/permissions-reference)
+   `charge_read` for charge retrieval and `balance_read` for direct transaction
+   retrieval. Confirm the actual expansion permissions and a refused read
+   without granting connected-account access or adding write privileges.
+2. Check a direct entry, an approval entry and a badge. Compare the captured
+   total, group, original transaction reference, fee lines, net and signed
+   difference with the platform Dashboard. Include an international card
+   where supported and record any simulated pricing limitations. Check
+   dynamic payment methods separately.
+3. Check immediately after payment and after transaction availability.
+   Record whether a delay was observed. Repeat the check and race two
+   authorized viewers. Confirm one saved observation, no provider writes
+   and no new request on a saved result.
+4. Repeat around refunds, dispute delivery and payout completion. Verify
+   the original fee stays separate, existing refund and transfer arithmetic
+   holds, and the player and Staff views reveal no fee observations.
+   Record revision, environment, sanitized references and outcomes. Live
+   configuration and actual live pricing remain separate verification gates.
 
 ## Payment exceptions
 
@@ -139,13 +257,20 @@ owning event and related records before returning references.
   tested invariant) that the estimated fee on the total never eats into
   entry + platform fee. Each order snapshots its breakdown at creation;
   config changes never reprice open orders. Variance between the estimate
-  and Stripe's actual per-card fee lands on the platform. Actual-fee
-  reconciliation remains open in roadmap section 9.
+  and Stripe's actual per-charge fee lands on the platform. See
+  [processing fee checks](#processing-fee-checks).
 - **State model** — payment state lives on order records, never on
   registration status. "Awaiting payment" is a `pending` entry plus a live
   `paymentOrders` row. Seats are taken exclusively by the webhook, which
   re-checks capacity at payment time and auto-refunds in full when the seat
   is gone. Approval-mode paid events charge **after** approval.
+  With an [automatic waitlist](invitation-email.md#automatic-waitlist),
+  each open order counts against further offers for up to 24 hours.
+  It remains outside the confirmed-seat count. Unpaid session expiry
+  or failure closes even a post-approval offer on these events. Retries
+  do not extend the deadline. The webhook checks both the deadline and
+  the registration period before seating. Other events retain the usual
+  post-approval retry policy.
 - **Refunds** — a player's first pre-deadline cancel refunds in full, with
   the non-returnable processing estimate deducted from the organizer's
   payout; a repeat cancel (derived from refund records per participant)
@@ -292,6 +417,60 @@ All Stripe I/O funnels through `convex/stripe/client.ts` (fetch HTTP client +
 SubtleCrypto webhook verification — no Node runtime), which is also the mock
 seam for the specs. Guests cannot pay (self-serve only); test events cannot
 charge.
+
+## Native tournament Checkout
+
+Keep the web handoff available. Leave both switches unset for normal use.
+For a separately authorized rehearsal, use a signed development build and
+an isolated deployment with a named Stripe sandbox. Set
+`EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in the build and
+`NATIVE_ENTRY_CHECKOUT=sandbox` on that backend only. The server refuses
+app returns with non-test keys. Configure the same HTTPS site for
+`WEB_APP_ORIGIN` and `EXPO_PUBLIC_WEB_ORIGIN` and verify signed webhook
+delivery before testing. Remove the server switch to stop new app attempts.
+An already issued session can still complete and needs its webhook.
+
+The app offers **Pay with Stripe** alongside web payment for direct entry,
+approved applications and active payment offers. A claimed seat needs no
+Checkout. File required answers with the first entry or application only.
+An automatic waitlist requires a payment offer first. The server checks
+the current admission and offer deadline again on every attempt.
+Convention schedule conflicts remain advisory.
+
+Each tap requires a live connection and a matching signed-in player.
+Checkout uses a single authenticated HTTP action. If the response is lost,
+check the current registration before retrying. The app does not queue a
+payment for reconnect. The app requests `returnTo: "app"` and opens the
+returned Stripe page in
+[Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
+Both provider redirects use the public tournament payment page. Tap
+**Return to the app** there, even when the browser is signed out.
+The link includes only the Public Code, a random attempt ID and an optional
+cancellation hint. The ID matches an open browser in memory. It cannot
+identify a player, fetch an order or authorize a payment. Web entry and
+badge Checkout retain their existing success and cancel URLs.
+
+The app opens one status screen. Android opening a Custom Tab does not
+finish Checkout. Foregrounding after leaving the app, closing Safari or a
+matching return resumes the order lookup. Cold links and foreground
+returns wait for account verification. Only the current player's order
+can show a retry, including its frozen total and any offer deadline.
+Organizer charge fee observations have no effect on that total or on
+refund calculations. A pending full player cancellation refund already
+sets the repeat cancellation warning. The warning describes the next
+cancellation policy without claiming the previous refund arrived.
+
+App returns never sign anyone in, create an order or award a seat.
+If you just paid, wait for confirmation. **Retry payment** explicitly
+reuses the open order and the usual checks on the previous Stripe session.
+**Back to event** leaves the order alone. A paid order without a confirmed
+seat does not by itself establish a refund. A partial refund does not
+identify the portion returned.
+
+The [device checks](pilot-device-checks.md#native-tournament-checkout)
+and current-release sandbox evidence are required before enabling this for
+players. Live use requires a separate change to the server guard and the
+existing payment release review. No switch here authorizes live payments.
 
 ## Deployment setup
 

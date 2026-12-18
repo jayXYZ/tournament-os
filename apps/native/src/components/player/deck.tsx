@@ -9,6 +9,7 @@ import {
   editCard,
   reviewBoard,
   useMyDecklist,
+  usePreviousDecklists,
   useCardCatalog,
   useSubmitMyDecklist,
   type Board,
@@ -203,6 +204,7 @@ function DeckContent({
       ) : (
         <>
           <SavedDeck saved={saved} />
+          {open && <PreviousDecklists saved={saved} update={update} />}
           {open && (
             <Action
               primary
@@ -213,6 +215,96 @@ function DeckContent({
         </>
       )}
     </ScrollView>
+  );
+}
+
+// Only offer reuse before entering the editor. Starting over from an
+// unsaved draft requires the editor's existing explicit discard flow.
+function PreviousDecklists({
+  saved,
+  update,
+}: {
+  saved: PlayerDeck;
+  update: Update;
+}) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <DecklistPicker
+      saved={saved}
+      update={update}
+      close={() => setOpen(false)}
+    />
+  ) : (
+    <Action label="Use a previous decklist" onPress={() => setOpen(true)} />
+  );
+}
+
+function DecklistPicker({
+  saved,
+  update,
+  close,
+}: {
+  saved: PlayerDeck;
+  update: Update;
+  close: () => void;
+}) {
+  const { choices, selected, source, status, loadMore, select } =
+    usePreviousDecklists(saved.registrationId);
+  return (
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.title}>
+        Your previous decklists
+      </Text>
+      {selected ? (
+        <>
+          <Text style={ui.text}>{selected.label}</Text>
+          {source ? (
+            <>
+              {source.corrected && (
+                <Text style={ui.text}>Includes staff corrections.</Text>
+              )}
+              <Text style={ui.muted}>
+                The copy stays private until you submit it.
+                {saved.decklist &&
+                  " Submitting it will replace your list on file."}
+              </Text>
+              <Action
+                label="Copy to draft"
+                onPress={() => update({ draft: beginDeckEntry(saved, source) })}
+              />
+            </>
+          ) : (
+            <Text style={ui.muted}>
+              {source === null
+                ? "This decklist is unavailable."
+                : "Loading decklist…"}
+            </Text>
+          )}
+          <Action label="Choose another" onPress={() => select(null)} />
+        </>
+      ) : (
+        <>
+          {choices.map((choice) => (
+            <Action
+              key={choice.id}
+              label={choice.label}
+              onPress={() => select(choice.id)}
+            />
+          ))}
+          {status === "Exhausted" && !choices.length && (
+            <Text style={ui.muted}>No previous submissions.</Text>
+          )}
+          {status === "CanLoadMore" ? (
+            <Action label="Load more" onPress={loadMore} />
+          ) : (
+            status !== "Exhausted" && (
+              <Text style={ui.muted}>Loading decklists…</Text>
+            )
+          )}
+        </>
+      )}
+      <Action label="Cancel" onPress={close} />
+    </View>
   );
 }
 
@@ -394,6 +486,7 @@ function EditDeck({
           submit,
           {
             tournamentId,
+            expectedRegistrationId: saved.registrationId,
             expectedRevision: draft.expectedRevision,
             deckName: draft.deckName.trim() || undefined,
             maindeck: main.cards,

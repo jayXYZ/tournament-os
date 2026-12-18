@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -8,6 +9,7 @@ import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
+  viewer: vi.fn(),
   write: vi.fn(),
   show: vi.fn(),
   open: vi.fn(),
@@ -24,7 +26,7 @@ vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: mocks.connection,
 }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
-vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: "a" }) }));
+vi.mock("@clerk/expo", () => ({ useAuth: mocks.viewer }));
 vi.mock("@/lib/tab-tournament", () => ({
   useNotificationTournament: mocks.notificationCode,
   usePublishTabTournament: () => {},
@@ -36,9 +38,15 @@ vi.mock("@/lib/notification-device", () => ({
 }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
-  useRouter: () => ({ dismissTo: mocks.dismissTo }),
-  useNavigation: () => ({ setOptions: mocks.setOptions }),
+  useRouter: () => ({ dismissTo: mocks.dismissTo, replace: mocks.open }),
+  useNavigation: () => ({
+    getState: () => undefined,
+    setOptions: mocks.setOptions,
+  }),
   useLocalSearchParams: mocks.params,
+}));
+vi.mock("@/components/unverified-viewer-shell", () => ({
+  UnverifiedViewerShell: () => null,
 }));
 vi.mock("expo-web-browser", () => ({ openBrowserAsync: mocks.handoff }));
 vi.mock("react-native-safe-area-context", async () => ({
@@ -93,15 +101,21 @@ const event: PlayerTournamentEvent = {
   },
   publication: { standings: false, pairings: false },
   registeredCount: 0,
+  joinAccess: { invited: false, canClaim: false },
   organizationName: null,
   convention: null,
   badgeGate: null,
 };
 let root: Root;
-function network(live: boolean, scope: string | null = "session") {
+function network(
+  live: boolean,
+  scope: string | null = "session",
+  subject = "a",
+) {
+  mocks.viewer.mockReturnValue({ userId: subject });
   mocks.connection.mockReturnValue({
     scope,
-    subject: "a",
+    subject,
     live,
     status: live ? "live" : "offline",
   });
@@ -112,6 +126,12 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   network(true);
   mocks.notificationCode.mockReturnValue("ABC123");
+  mocks.params.mockReturnValue({ code: "ABCDEFGHJK" });
+  mocks.resolve.mockReturnValue({
+    state: "resolved",
+    publicCode: "ABC123",
+    inviteCode: "ABCDEFGHJK",
+  });
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -305,4 +325,196 @@ test("a failed device list leaves account preferences intact and distinguishes p
   } finally {
     quiet.mockRestore();
   }
+});
+
+const qualifier = {
+  ...event,
+  tournament: {
+    ...event.tournament,
+    visibility: "private",
+    registrationFields: { publisher: "optional", eligibility: "required" },
+  },
+  joinAccess: { invited: true, canClaim: false },
+};
+function showJoin() {
+  act(() => root.render(<JoinScreen />));
+}
+test("a private join draft survives only the same verified viewer and submits with the invitation revision", async () => {
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: qualifier,
+    registration: {
+      _id: "previous",
+      entryStatus: "cancelled",
+      admissionRevision: "rev2",
+    },
+  });
+  showJoin();
+  const publisher = () =>
+    document.querySelector<HTMLInputElement>(
+      'input[aria-label="Publisher ID"]',
+    );
+  const check = () => document.querySelector<HTMLElement>('[role="checkbox"]');
+  act(() => {
+    const field = publisher()!;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(field, "A-PRIVATE");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => check()!.click());
+  network(false);
+  showJoin();
+  expect(publisher()).toBeNull();
+  expect(check()).toBeNull();
+  expect(document.body.textContent).not.toMatch(
+    /Fixture|Register for this event/,
+  );
+  network(true);
+  showJoin();
+  expect(publisher()?.value).toBe("A-PRIVATE");
+  expect(check()?.textContent).toContain("☑");
+  expect(mocks.write).not.toHaveBeenCalled();
+  mocks.write.mockRejectedValueOnce(new Error("Check the latest entry"));
+  await act(async () => button("Register for this event").click());
+  expect(mocks.write).toHaveBeenCalledOnce();
+  expect(getFunctionName(mocks.write.mock.calls[0][0])).toBe(
+    "tournaments/registrations:registerSelf",
+  );
+  expect(mocks.write.mock.calls[0][1]).toEqual({
+    tournamentId: "event",
+    inviteCode: "ABCDEFGHJK",
+    expectedRevision: "rev2",
+    answers: { publisherId: "A-PRIVATE", eligible: true },
+  });
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(publisher()?.value).toBe("A-PRIVATE");
+  network(false);
+  showJoin();
+  network(false, null, "b");
+  showJoin();
+  expect(document.querySelector("input")).toBeNull();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: qualifier,
+    registration: null,
+  });
+  network(true, "other", "b");
+  showJoin();
+  expect(publisher()?.value).toBe("");
+  expect(check()?.textContent).toContain("☐");
+  expect(mocks.write).toHaveBeenCalledOnce();
+});
+
+test("private answers and confirmations close across gaps, revoked reads and viewer changes", async () => {
+  const roster = {
+    ...qualifier,
+    tournament: { ...qualifier.tournament, format: "registration only" },
+  };
+  mocks.access.mockReturnValue({
+    state: "ready",
+    event: roster,
+    registration: {
+      _id: "seat",
+      entryStatus: "confirmed",
+      participationStatus: "active",
+    },
+  });
+  const record = {
+    answerId: "answer",
+    revision: 1,
+    answers: { publisherId: "PRIVATE-A" },
+    shared: false,
+  };
+  mocks.settings.mockReturnValue(record);
+  showJoin();
+  await act(async () => button("My registration details").click());
+  expect(document.body.textContent).toContain("PRIVATE-A");
+  await act(async () => button("Delete answers").click());
+  expect(button("Confirm deletion")).toBeTruthy();
+  mocks.settings.mockClear();
+  network(false);
+  showJoin();
+  expect(document.body.textContent).not.toMatch(
+    /PRIVATE-A|registered|Confirm deletion|Cancel registration|Share with/,
+  );
+  expect(mocks.settings).not.toHaveBeenCalled();
+  network(true);
+  showJoin();
+  expect(document.body.textContent).not.toMatch(/PRIVATE-A|Confirm deletion/);
+  await act(async () => button("My registration details").click());
+  expect(document.body.textContent).toContain("PRIVATE-A");
+  mocks.settings.mockReturnValue(null);
+  showJoin();
+  expect(document.body.textContent).not.toMatch(
+    /PRIVATE-A|registration details|Share with/,
+  );
+  mocks.settings.mockReturnValue({
+    ...record,
+    answerId: "new-answer",
+    answers: { publisherId: "PRIVATE-NEW" },
+  });
+  showJoin();
+  expect(button("My registration details")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("PRIVATE-NEW");
+  network(false, null, "b");
+  showJoin();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: roster,
+    registration: null,
+  });
+  network(true, "other", "b");
+  showJoin();
+  expect(document.body.textContent).not.toMatch(
+    /PRIVATE-A|PRIVATE-NEW|My registration details|Hide registration details|Cancel registration/,
+  );
+  expect(
+    document.querySelector<HTMLInputElement>('input[aria-label="Publisher ID"]')
+      ?.value,
+  ).toBe("");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+test("a new admission revision and a revoked Claim cannot reuse a stale join decision", () => {
+  const cancelled = (admissionRevision: string) =>
+    mocks.access.mockReturnValue({
+      state: "notRegistered",
+      event: qualifier,
+      registration: {
+        _id: "same",
+        entryStatus: "cancelled",
+        admissionRevision,
+      },
+    });
+  cancelled("v1");
+  showJoin();
+  const check = () => document.querySelector<HTMLElement>('[role="checkbox"]');
+  act(() => check()!.click());
+  expect(check()?.textContent).toContain("☑");
+  network(false);
+  showJoin();
+  cancelled("v2");
+  network(true);
+  showJoin();
+  expect(check()?.textContent).toContain("☐");
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: { ...qualifier, joinAccess: { invited: true, canClaim: true } },
+    registration: null,
+  });
+  showJoin();
+  expect(button("Claim your seat")).toBeTruthy();
+  network(false);
+  showJoin();
+  expect(document.body.textContent).not.toContain("Claim your seat");
+  mocks.access.mockReturnValue({ state: "notFound" });
+  network(true);
+  showJoin();
+  expect(document.body.textContent).toContain("Code not found");
+  expect(document.body.textContent).not.toMatch(
+    /Claim your seat|Fixture|Register for this event/,
+  );
+  expect(mocks.write).not.toHaveBeenCalled();
 });

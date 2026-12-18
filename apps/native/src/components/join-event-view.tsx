@@ -1,15 +1,18 @@
-import type { FunctionArgs } from "convex/server";
 import { ConnectionStatus } from "@/components/connection-status";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
+import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
+import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   deriveJoinAction,
   mutationErrorMessage,
   useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
+  useMyRefundFlag,
 } from "@paper-pairings/core";
 import type {
   JoinAction,
@@ -28,13 +31,19 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackToTournaments } from "@/components/event-recovery";
+import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
+import { useEntryCheckout } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { useClientClock } from "@/lib/client-clock";
-import { formatCents, formatEventDate } from "@/lib/format";
+import {
+  formatCents,
+  formatEventDate,
+  repeatCancellationWarning,
+} from "@/lib/format";
 import { palette } from "@/lib/palette";
 import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 
@@ -43,14 +52,7 @@ import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 // /join/<code> and an event page whose viewer holds no confirmed seat.
 // Status copy is the web RegistrationPanel's, word for word, until the
 // player-side copy is settled (see the plan's Decisions).
-export function JoinEventView({
-  event,
-  signedIn,
-  registration,
-  inviteCode,
-  onOpenEvent,
-  decklist,
-}: {
+type JoinProps = {
   decklist?: string;
   event: PlayerTournamentEvent;
   signedIn: boolean;
@@ -63,6 +65,79 @@ export function JoinEventView({
   // takes a seat, and offered on an existing one. Omitted where the caller
   // is the event page, which switches to the match view by itself.
   onOpenEvent?: () => void;
+};
+type Answers = Doc<"registrationAnswers">["answers"];
+
+export function JoinEventView(props: JoinProps) {
+  const { scope } = usePlayerConnection();
+  if (!scope) return <ConnectionStatus />;
+  const { tournament } = props.event;
+  return (
+    <JoinDraft
+      key={JSON.stringify([
+        scope,
+        tournament._id,
+        props.inviteCode,
+        tournament.registrationFields,
+      ])}
+      {...props}
+    />
+  );
+}
+
+// Only the local form survives a connection gap. Close private reads,
+// confirmations and in-flight navigation with the live subtree.
+function JoinDraft(props: JoinProps) {
+  const { live } = usePlayerConnection();
+  const [answers, setAnswers] = useState<Answers>();
+  // A re-entry can reuse the same registration row. Clear its form without
+  // remounting the navigation callback for an accepted registration.
+  const admission = JSON.stringify([
+    props.registration?._id,
+    props.registration?.admissionRevision,
+  ]);
+  const [previous, setPrevious] = useState(admission);
+  if (previous !== admission) {
+    setPrevious(admission);
+    setAnswers(undefined);
+  }
+  if (!live) return <ConnectionStatus />;
+  const Join =
+    nativeCheckoutEnabled() &&
+    props.signedIn &&
+    (props.event.tournament.entryFeeCents ?? 0) > 0
+      ? SandboxJoin
+      : LiveJoin;
+  return <Join {...props} answers={answers} setAnswers={setAnswers} />;
+}
+
+type DraftProps = JoinProps & {
+  answers?: Answers;
+  setAnswers: (value: Answers | undefined) => void;
+};
+
+// Keep the request alive as a new filing becomes a pending order.
+function SandboxJoin(props: DraftProps) {
+  const { tournament } = props.event;
+  const checkout = useEntryCheckout(tournament.publicCode);
+  const refundFlag = useMyRefundFlag(tournament._id);
+  return <LiveJoin {...props} checkout={checkout} refundFlag={refundFlag} />;
+}
+
+function LiveJoin({
+  event,
+  signedIn,
+  registration,
+  inviteCode,
+  onOpenEvent,
+  decklist,
+  answers,
+  setAnswers,
+  checkout,
+  refundFlag,
+}: DraftProps & {
+  checkout?: ReturnType<typeof useEntryCheckout>;
+  refundFlag?: ReturnType<typeof useMyRefundFlag>;
 }) {
   // `convention` is null for a standalone event and for a parent the viewer
   // may not open; `badgeGate` holds either way (getPublicTournament).
@@ -70,9 +145,12 @@ export function JoinEventView({
     tournament,
     organizationName,
     registeredCount,
-    convention,
+    convention: summary,
     badgeGate,
   } = event;
+  const registrationOnly = tournament.format === "registration only";
+  const convention = registrationOnly ? null : summary;
+  const warning = signedIn && scheduleWarningText(convention);
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
@@ -81,15 +159,12 @@ export function JoinEventView({
   // clock's only reader here, so where it is skipped (a free event, a
   // signed-out viewer) the clock stands still rather than re-rendering the
   // whole view once a minute.
-  const { live, subject } = usePlayerConnection();
-  const wantsOrder = live && isPaid && signedIn;
+  const { subject } = usePlayerConnection();
+  const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
   const write = useLivePlayerWrite(subject);
-  const registerSelf = (
-    args: FunctionArgs<typeof api.tournaments.registrations.registerSelf>,
-  ) => write(api.tournaments.registrations.registerSelf, args);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -103,12 +178,25 @@ export function JoinEventView({
   const action = deriveJoinAction({
     tournament,
     signedIn,
+    joinAccess: event.joinAccess,
     registration,
     order,
     badgeGate,
     badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft,
   });
+
+  const fields = tournament.registrationFields;
+  const entering =
+    fields &&
+    (action.kind === "register" ||
+      action.kind === "requestToRegister" ||
+      action.kind === "joinQueue" ||
+      (!!checkout && action.kind === "pay")) &&
+    (!registration || registration.entryStatus === "cancelled");
+  useEffect(() => {
+    if (!entering && action.kind !== "loading") setAnswers(undefined);
+  }, [action.kind, entering, setAnswers]);
 
   // Runs one mutation at a time and reports how it went; resolves false on
   // failure, after the toast has said why. `success` is null where the
@@ -125,7 +213,8 @@ export function JoinEventView({
       if (success) show(success);
       return true;
     } catch (error) {
-      show(mutationErrorMessage(error, fallback), "destructive");
+      if (mounted.current)
+        show(mutationErrorMessage(error, fallback), "destructive");
       return false;
     } finally {
       setBusy(false);
@@ -142,12 +231,19 @@ export function JoinEventView({
     // ladder to the match view, and this view's toast goes with it. The
     // match page itself is the confirmation.
     const ok = await run(
-      () => registerSelf({ tournamentId: tournament._id, inviteCode }),
+      () =>
+        write(api.tournaments.registrations.registerSelf, {
+          tournamentId: tournament._id,
+          inviteCode,
+          expectedRevision: registration?.admissionRevision,
+          ...(entering ? { answers } : {}),
+          ...(action.kind === "claim" ? { claimOnly: true } : {}),
+        }),
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
     );
     // An application stays here and turns into its live pending state.
-    if (ok && !application) {
+    if (ok && !application && action.kind !== "joinQueue") {
       onOpenEvent?.();
     }
   };
@@ -157,6 +253,7 @@ export function JoinEventView({
       () =>
         write(api.tournaments.registrations.cancelMyRegistration, {
           tournamentId: tournament._id,
+          expectedRevision: registration?.admissionRevision,
         }),
       "Your registration has been withdrawn.",
       "Could not withdraw your registration.",
@@ -172,12 +269,13 @@ export function JoinEventView({
     }
   };
 
-  if (!live) return <ConnectionStatus />;
-  const total = feePreview ? formatCents(feePreview.totalCents) : null;
+  const purchase =
+    action.kind === "completePayment" ? order?.amountBreakdown : feePreview;
+  const total = purchase ? formatCents(purchase.totalCents) : null;
   const entry = isPaid
-    ? feePreview
-      ? `${total} (${formatCents(feePreview.entryFeeCents)} entry + ${formatCents(
-          feePreview.platformFeeCents + feePreview.processingFeeCents,
+    ? purchase
+      ? `${total} (${formatCents(purchase.entryFeeCents)} entry + ${formatCents(
+          purchase.platformFeeCents + purchase.processingFeeCents,
         )} fees)`
       : formatCents(tournament.entryFeeCents!)
     : "Free";
@@ -237,14 +335,25 @@ export function JoinEventView({
               )}
             </Text>
           )}
-          {tournament.registrationRequiresApproval ? (
+          {registrationOnly && (
+            <Text style={styles.muted}>
+              {tournament.lifecycle === "completed"
+                ? "Registration is closed. The confirmed roster is final."
+                : tournament.lifecycle === "cancelled"
+                  ? "This event was cancelled."
+                  : "Organizers can download confirmed display names."}
+            </Text>
+          )}
+          {tournament.registrationRequiresApproval &&
+          (!registrationOnly || tournament.lifecycle === "registration") ? (
             <Text style={styles.muted}>
               The organizer approves each registration.
             </Text>
           ) : null}
         </View>
 
-        {registration !== undefined &&
+        {!registrationOnly &&
+          registration !== undefined &&
           (event.publication.decklists?.canView || decklist) && (
             <PublicDecklists
               canView={!!event.publication.decklists?.canView}
@@ -264,9 +373,86 @@ export function JoinEventView({
             this event.
           </Text>
         )}
+        {registrationOnly &&
+          action.kind === "registered" &&
+          tournament.lifecycle === "registration" && (
+            <CancelRegistration
+              key={JSON.stringify([
+                registration?._id,
+                registration?.admissionRevision,
+              ])}
+              busy={busy}
+              withdraw={withdraw}
+            />
+          )}
+        {action.kind === "waitlisted" && registration?.waitlistTicket ? (
+          <Text style={styles.muted}>
+            Ticket {registration.waitlistTicket}. Check here for promotion. No
+            email is sent.
+          </Text>
+        ) : null}
+        {action.kind === "completePayment" && order?.offerExpiresAt ? (
+          <Text style={styles.muted}>
+            Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your seat
+            is confirmed only after payment.
+          </Text>
+        ) : null}
+        {entering && (
+          <RegistrationInputs
+            fields={fields}
+            answers={answers}
+            change={setAnswers}
+            busy={busy || !!checkout?.busy}
+          />
+        )}
+        {fields && signedIn && registration && (
+          <RegistrationPrivacy
+            key={registration._id}
+            registrationId={registration._id}
+          />
+        )}
+        {warning && (
+          <Text accessibilityLiveRegion="polite" style={styles.detailValue}>
+            {warning}
+          </Text>
+        )}
+        {refundFlag?.repeatDropFeesKept &&
+          (action.kind === "pay" ||
+            action.kind === "completePayment" ||
+            (action.kind === "joinQueue" && action.payable)) && (
+            <Text style={styles.muted}>{repeatCancellationWarning}</Text>
+          )}
         <ActionSection
           action={action}
-          busy={busy}
+          busy={busy || !!checkout?.busy}
+          appCheckout={
+            checkout && (
+              <>
+                <Button
+                  label={total ? `Pay ${total} with Stripe` : "Pay with Stripe"}
+                  busy={checkout.busy}
+                  disabled={
+                    busy || checkout.disabled || !refundFlag || !purchase
+                  }
+                  onPress={() =>
+                    void checkout.pay({
+                      tournamentId: tournament._id,
+                      inviteCode,
+                      expectedRevision: registration?.admissionRevision,
+                      ...(entering ? { answers } : {}),
+                      expectedOrderId:
+                        action.kind === "completePayment"
+                          ? order?.orderId
+                          : undefined,
+                    })
+                  }
+                />
+                {checkout.error && (
+                  <Text style={styles.muted}>{checkout.error}</Text>
+                )}
+              </>
+            )
+          }
           spotsLeft={spotsLeft}
           isPaid={isPaid}
           total={total}
@@ -290,8 +476,45 @@ export function JoinEventView({
   );
 }
 
+function CancelRegistration({
+  busy,
+  withdraw,
+}: {
+  busy: boolean;
+  withdraw: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  return confirm ? (
+    <View style={styles.section}>
+      <Text style={styles.muted}>This releases your place on the roster.</Text>
+      <Button
+        label="Keep place"
+        variant="outline"
+        disabled={busy}
+        onPress={() => setConfirm(false)}
+      />
+      <Button
+        label="Confirm cancellation"
+        busy={busy}
+        onPress={() => {
+          setConfirm(false);
+          withdraw();
+        }}
+      />
+    </View>
+  ) : (
+    <Button
+      label="Cancel registration"
+      variant="outline"
+      busy={busy}
+      onPress={() => setConfirm(true)}
+    />
+  );
+}
+
 function ActionSection({
   action,
+  appCheckout,
   busy,
   spotsLeft,
   isPaid,
@@ -305,6 +528,7 @@ function ActionSection({
   onOpenWeb,
 }: {
   action: JoinAction;
+  appCheckout: React.ReactNode;
   busy: boolean;
   spotsLeft: number;
   isPaid: boolean;
@@ -331,17 +555,21 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
-  // Until in-app Checkout lands, payment happens on the web. The in-app
-  // browser carries no session from the app, so the player signs in there.
+  // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
-        <Button label={label} onPress={() => onOpenWeb(eventUrl)} />
+        <Button
+          label={label}
+          disabled={busy}
+          variant={appCheckout ? "outline" : "primary"}
+          onPress={() => onOpenWeb(eventUrl)}
+        />
         <Text style={styles.muted}>
           You’ll sign in again on the web to pay.
         </Text>
       </>
-    ) : (
+    ) : appCheckout ? null : (
       <Text style={styles.muted}>
         Paying isn’t available in the app yet. Finish on the web.
       </Text>
@@ -361,6 +589,48 @@ function ActionSection({
           <SignInButton label="Sign in to register" />
           <Text style={styles.muted}>{spots}</Text>
         </View>
+      );
+    case "personalInvitationRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite only. Open your personal invitation email and sign in on the
+          web with the verified address it was sent to.
+        </Text>
+      );
+    case "joinQueue":
+      return (
+        <View style={styles.section}>
+          <Button
+            label={
+              action.waiting
+                ? "Join waitlist"
+                : action.payable
+                  ? "Request payment offer"
+                  : "Register for this event"
+            }
+            busy={busy}
+            onPress={onRegister}
+          />
+          <Text style={styles.muted}>
+            When full, eligible entries wait in order. Check back here for
+            promotion. No email is sent.
+            {action.payable
+              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
+              : action.comped
+                ? " Included with your badge."
+                : ""}
+          </Text>
+        </View>
+      );
+    case "inviteRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite required to register for this private event.
+        </Text>
+      );
+    case "claim":
+      return (
+        <Button label="Claim your seat" busy={busy} onPress={onRegister} />
       );
     case "register":
       return (
@@ -399,6 +669,7 @@ function ActionSection({
     case "pay":
       return (
         <View style={styles.section}>
+          {appCheckout}
           {payOnWeb(total ? `Pay ${total} on the web` : "Pay on the web")}
           <Text style={styles.muted}>{spots}</Text>
         </View>
@@ -411,7 +682,14 @@ function ActionSection({
               ? "Application approved — payment required"
               : "Payment required to finish registering"}
           </Badge>
-          {payOnWeb(total ? `Complete payment — ${total}` : "Complete payment")}
+          {appCheckout}
+          {payOnWeb(
+            appCheckout
+              ? "Pay on the web"
+              : total
+                ? `Complete payment — ${total}`
+                : "Complete payment",
+          )}
           {withdrawButton}
         </View>
       );

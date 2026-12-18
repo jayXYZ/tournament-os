@@ -2,7 +2,7 @@ import { extendRoundTimer } from "@paper-pairings/shared/timer-utils";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { logAuditEvent } from "./auditLog";
-import { requireOrganizerAccess } from "./tournaments";
+import { requireCompetition, requireOrganizerAccess } from "./tournaments";
 import { recordFact } from "./outbox";
 import { userError } from "./errors";
 
@@ -12,6 +12,7 @@ export async function setSchedule(
   minutes: number | null,
 ) {
   const { tournament, user } = await requireOrganizerAccess(ctx, tournamentId);
+  requireCompetition(tournament);
   if (
     tournament.lifecycle === "cancelled" ||
     tournament.lifecycle === "completed"

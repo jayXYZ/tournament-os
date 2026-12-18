@@ -1,5 +1,11 @@
 import Stripe from "stripe";
 
+import {
+  readChargeFee,
+  type ChargeFeeRequest,
+  type ChargeFeeResult,
+} from "./chargeFee";
+
 import type { StripeCountry } from "@paper-pairings/shared/payment-fees";
 
 // Every Stripe API call funnels through this gateway so behavioral specs can
@@ -95,6 +101,7 @@ export interface StripeGateway {
   retrievePaymentIntentCharge(args: {
     paymentIntentId: string;
   }): Promise<{ chargeId: string | null }>;
+  retrieveChargeFee(args: ChargeFeeRequest): Promise<ChargeFeeResult>;
   createRefund(args: {
     chargeId: string;
     amountCents: number;
@@ -302,6 +309,18 @@ export function getStripeGateway(secretKey: string): StripeGateway {
       return {
         chargeId: typeof charge === "string" ? charge : (charge?.id ?? null),
       };
+    },
+
+    async retrieveChargeFee(args) {
+      // Separate charges live on the platform. Never scope this to a recipient.
+      const charge = await stripe.charges.retrieve(
+        args.chargeId,
+        {
+          expand: ["balance_transaction"],
+        },
+        { maxNetworkRetries: 0, timeout: 10000 },
+      );
+      return readChargeFee(charge, args, /^(sk|rk)_live_/.test(secretKey));
     },
 
     async createRefund(args) {
