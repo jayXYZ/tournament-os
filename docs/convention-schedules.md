@@ -44,7 +44,9 @@ uses the existing seat and sends no new registration answers. A paid
 handoff still opens Checkout on the web.
 
 - **Same start** means another entry at this convention has the same
-  scheduled instant, even if the venues show different local times. Open
+  scheduled instant, even if the venues show different local times. The
+  check compares milliseconds. Two starts in the same displayed minute
+  can differ if one was set through the API with extra seconds. Open
   applications, waitlists and pending payments count while registration
   is open. They do not guarantee seats.
 - **Both underway** means you have active confirmed seats in two live
@@ -71,9 +73,11 @@ During a connection gap, the parent link and personal warning disappear.
 They require a live event view and a matching account on the current
 connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
-changes. A warning-only refresh keeps a draft for the same authorized
-invitee and event. If a refresh fails, use **Try again** to recheck without
-losing answers. A refresh cannot extend the original preview expiry. See
+changes. Seat counts, capacity and warnings can refresh without clearing
+answers while the same recipient can still use the same registration form.
+Changing accounts, links or admission rules resets the form. If a refresh
+fails, use **Try again** to recheck without losing answers. A refresh
+cannot extend the original preview expiry. See
 [Native player connectivity](native-reconnect.md) for draft
 retention and the limits on offline actions.
 
@@ -313,3 +317,52 @@ roster eligibility, private favorite controls, standings focus and reconnect.
 These checks used synthetic data and in-memory browser routes. They did
 not exercise assistive technology, physical devices or printing, provider
 sessions, external delivery, real payments or a shared deployment.
+
+## Local integration through #141 on December 18, 2026
+
+The starting revision was `1131ddc9163cab72419a9b0fd788efc985899b89`.
+Both dependencies include the standalone roster at
+`42df61ad7b7c65d3e2858442e344ec4cd1109a38` and pilot through
+`2b6c1c5c84dda9062a0f5b79d78836f15be812f1`.
+
+| Source              | Pinned revision                            | Local merge                                |
+| ------------------- | ------------------------------------------ | ------------------------------------------ |
+| Organizer favorites | `4f113b28c8e43fc29d3453632b2fd8af61f91e9c` | `7c2c13c49b5b87d3733e1e6a613fc049786ee31c` |
+| Native reconnect    | `15e35741074c15015e192f042f746b76072aace3` | `b568fb04ef9b2e31cf522302d402312f924b1da5` |
+
+The second merge was the tested revision. Compared with the two pinned
+trees combined, it changed 34 files, including the README links and the
+filtered rank assertion. The field-size scripts, field-size tests and
+rehearsal instructions matched both pins byte for byte. All earlier
+delivery records were retained.
+
+`VITEST_MAX_WORKERS=2 pnpm check` started at 17:20:20 Eastern and passed
+dependency, format, type and lint checks and 2,691 tests in 175 files.
+The focused runs passed 316 backend, 275 web, 156 native and 399 shared
+player tests. Another 15 web cases passed with `TZ=Asia/Kathmandu` and
+one worker.
+
+- The invitation regression first reproduced a form reset when a guest
+  took a seat. After the fix, seat counts, capacity and schedule warnings
+  refreshed independently of the form. Authentication, admission changes,
+  revocation, expiry and retry retained their separate checks.
+- The tests covered retired offers before cleanup after rewind, with and
+  without approval, and closed queue tickets. Native cases covered larger
+  text, disabled score controls offline, loss of private subscriptions,
+  roster details, draft retention and warning removal during a gap.
+- Chromium 151 passed 120 accessibility scans, including eight convention
+  warning cases, and 100 popup focus cycles. Axe found no violations.
+  Incomplete observations included 160 closed popup references, 72 tab
+  contrast checks, 56 hidden focus checks and 56 obscured sidebar checks.
+  The browser measured 96 tab captures and exercised the mixed standings
+  review and all eight public and player keyboard cases.
+- Chromium 151 and WebKit 26.5 passed layout checks for 42 states at 11
+  sizes in both themes, plus focus and motion at three sizes. Both engines
+  passed round, phase, final and filtered standings CSV checks. With a
+  single favorite visible, the round file still matched all 31 ranked
+  players and the independently reconstructed bytes.
+
+These were synthetic fixtures and in-memory browser runs. The standalone
+recovery rehearsal was not run. Live providers, physical devices, assistive
+technology, real payments, external delivery and deployment were outside
+these checks.
