@@ -2823,6 +2823,64 @@ VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 f
 VITEST_MAX_WORKERS=2 pnpm check
 ```
 
+#### Later consecutive rewinds and retained standings
+
+At `4a8bcd61`, two played rounds preceded 1,024 self-drop concessions
+in round three. The 17-player control passed. At 2,048, two concessions
+needed serial recovery (64 ms). The first rewind used 585 queries
+(202 ms). The second hit 4,096 after 373 ms while deleting retained
+standings. The draw and all 2,048 round-two ranks survived rollback.
+Unlike rewinding the opener, removing round three also required updating
+1,024 participation statuses in the promoted round-one standings.
+
+Reproduce at `4a8bcd61` with the same local binary. Use the
+[recovery commands](rehearsals.md#swiss-recovery-under-roster-changes)
+on the later build to repeat all four cases.
+
+```sh
+FIELD_PORT=45861 pnpm exec node scripts/field-size/run.mjs 2048 --automatic-third --paced --metrics --delay-cleanup
+```
+
+At `5ff9efae`, the second rewind scheduled removal of the discarded
+standings by ID. The 17-player control used 103 then 139 queries. At
+2,048, the later case passed without retries. Both continuing and
+dropped players saw only their first two rounds. A rename updated the
+promoted standings while 3,072 retired seats, 1,024 automatic revisions
+and 2,048 discarded standings rows still existed. All 2,048 ranks
+matched before the rename, afterward and after six jobs removed all
+retired rows. The opener and roster cases ran at `960f2791`, which
+added only a regression and runbook changes. The opener produced the
+same pending counts, then drained to zero. Two opener registrations
+needed serial recovery (29 ms), leaving the run nonzero.
+
+| Operation                     |  ms | Queries | Documents read / written |  Bytes read / written |
+| ----------------------------- | --: | ------: | -----------------------: | --------------------: |
+| Later, rewind R4              | 183 |     581 |              7,190 / 519 |     3,301,816 / 2,432 |
+| Later, rewind R3              | 368 |   2,118 |           11,285 / 2,055 |   6,126,900 / 730,496 |
+| Opener, rewind R2             | 128 |     580 |              5,139 / 519 |     1,776,141 / 2,432 |
+| Opener, rewind R1             | 218 |   1,092 |            8,204 / 1,029 |     3,803,413 / 1,621 |
+| DQ, disqualify                | 260 |   2,134 |            4,129 / 2,060 | 3,058,289 / 1,529,074 |
+| DQ, rewind R3                 | 418 |   3,134 |           12,301 / 3,072 | 5,630,230 / 1,451,545 |
+| DQ, complete R2 again         | 551 |   2,117 |           11,281 / 4,100 | 6,443,611 / 1,524,959 |
+| DQ, redraw R3                 | 432 |      67 |           10,250 / 3,079 |   5,329,852 / 919,870 |
+| Late entry, admit             | 547 |   2,135 |           11,277 / 4,106 | 6,441,039 / 1,527,734 |
+| Late entry, rewind R3         | 632 |   3,144 |           19,475 / 5,128 | 9,024,539 / 1,457,215 |
+| Late entry, complete R2 again | 558 |   2,117 |           11,280 / 4,100 | 6,442,840 / 1,524,817 |
+| Late entry, redraw R3         | 420 |      66 |           10,251 / 3,076 |   5,330,599 / 918,812 |
+
+The DQ case passed without retries (round-one rank eight, round-two
+rank one). One of 2,047 starters in the guest event exhausted registration
+conflict retries, recovered in 16 ms and left a nonzero exit. The admission
+itself succeeded on the first attempt. Every rank, rename, historical
+pairing and stale release check passed again. Both redraws preceded
+cleanup and survived it unchanged. The largest rewind left 952 queries
+unused. Sampled peak storage was 162,692 KiB. All four instances were
+removed. The focused and workspace commands above passed 153 and 2,408
+tests respectively with the additional consecutive rewind regression
+at `960f2791`. The local runs used the same limits and exclusions as
+above. They covered mass drop repair with a retained snapshot, but no
+simultaneous DQ and admission or later multi-phase recovery.
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
