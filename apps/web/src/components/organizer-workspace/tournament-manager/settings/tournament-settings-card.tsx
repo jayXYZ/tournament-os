@@ -142,6 +142,7 @@ function SettingsForm({
         decklistRequired: collect,
         pairingsAudience: publication.pairingsAudience,
         standingsAudience: publication.standingsAudience,
+        reviewStandings: publication.reviewStandings,
         decklistPublication: decklistRequired
           ? publication.decklistPublication
           : undefined,
