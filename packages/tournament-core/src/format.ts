@@ -1,7 +1,10 @@
 import type { PlayerTournamentEvent } from "./player-access";
 
 export function scheduleWarningText(
-  convention: PlayerTournamentEvent["convention"],
+  convention: Pick<
+    NonNullable<PlayerTournamentEvent["convention"]>,
+    "scheduleWarning"
+  > | null,
 ) {
   switch (convention?.scheduleWarning) {
     case "same_start":

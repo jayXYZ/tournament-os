@@ -5,6 +5,7 @@ export {
 export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
+  useLiveEntryCheckout,
   useLivePlayerWrite,
   useDropSelf,
   useReportResult,

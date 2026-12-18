@@ -11,7 +11,7 @@ import {
 
 import { query, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
-import { badgeForUser } from "../model/conventions";
+import { badgeForUser, eventConventionDetails } from "../model/conventions";
 import {
   exceptionSection,
   paymentException,
@@ -22,6 +22,7 @@ import {
   cancellationOutcome,
   hasPriorPlayerCancelFullRefund,
   playerEntryOrder,
+  isOpenOrderStatus,
   paidEntryCancelOutcome,
 } from "../model/payments";
 import {
@@ -35,6 +36,7 @@ import {
   orderAmountBreakdownValidator,
   paymentOrderPurposeValidator,
   paymentOrderStatusValidator,
+  scheduleWarningValidator,
 } from "../validators";
 
 const priceBreakdown = orderAmountBreakdownValidator.pick(
@@ -161,12 +163,16 @@ export const getMyEntryPayment = query({
       tournamentId: v.id("tournaments"),
       name: v.string(),
       confirmed: v.boolean(),
+      admissionRevision: v.optional(v.string()),
+      scheduleWarning: scheduleWarningValidator,
+      repeatDropFeesKept: v.optional(v.boolean()),
       order: v.union(
         v.null(),
         v.object({
           orderId: v.id("paymentOrders"),
           status: paymentOrderStatusValidator,
           totalCents: v.number(),
+          offerExpiresAt: v.optional(v.number()),
         }),
       ),
     }),
@@ -183,15 +189,31 @@ export const getMyEntryPayment = query({
       user && (await registrationForUser(ctx, tournament._id, user._id));
     const confirmed = registration?.entryStatus === "confirmed";
     const order = registration && (await playerEntryOrder(ctx, registration));
+    const payable = order && isOpenOrderStatus(order.status);
+    const details =
+      payable && tournament.conventionId
+        ? await eventConventionDetails(ctx, tournament, user, "viewer")
+        : null;
     return {
       tournamentId: tournament._id,
       name: tournament.name,
       confirmed,
+      admissionRevision: registration?.admissionRevision,
+      scheduleWarning: details?.convention?.scheduleWarning,
+      repeatDropFeesKept:
+        payable && registration
+          ? await hasPriorPlayerCancelFullRefund(
+              ctx,
+              { kind: "tournament", event: tournament },
+              registration.participantId,
+            )
+          : undefined,
       order: order
         ? {
             orderId: order._id,
             status: order.status,
             totalCents: order.amountBreakdown.totalCents,
+            offerExpiresAt: order.offerExpiresAt,
           }
         : null,
     };

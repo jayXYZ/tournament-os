@@ -430,9 +430,18 @@ app returns with non-test keys. Configure the same HTTPS site for
 delivery before testing. Remove the server switch to stop new app attempts.
 An already issued session can still complete and needs its webhook.
 
-The app offers **Pay with Stripe** alongside web payment for direct entry
-and approved applications. A claimed seat needs no Checkout. The app
-requests `returnTo: "app"` and opens the returned Stripe page in
+The app offers **Pay with Stripe** alongside web payment for direct entry,
+approved applications and active payment offers. A claimed seat needs no
+Checkout. File required answers with the first entry or application only.
+An automatic waitlist requires a payment offer first. The server checks
+the current admission and offer deadline again on every attempt.
+Convention schedule conflicts remain advisory.
+
+Each tap requires a live connection and a matching signed-in player.
+Checkout uses a single authenticated HTTP action. If the response is lost,
+check the current registration before retrying. The app does not queue a
+payment for reconnect. The app requests `returnTo: "app"` and opens the
+returned Stripe page in
 [Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
 Both provider redirects use the public tournament payment page. Tap
 **Return to the app** there, even when the browser is signed out.
@@ -443,8 +452,15 @@ badge Checkout retain their existing success and cancel URLs.
 
 The app opens one status screen. Android opening a Custom Tab does not
 finish Checkout. Foregrounding after leaving the app, closing Safari or a
-matching return resumes the order lookup. Cold links check the current
-account. App returns never sign anyone in, create an order or award a seat.
+matching return resumes the order lookup. Cold links and foreground
+returns wait for account verification. Only the current player's order
+can show a retry, including its frozen total and any offer deadline.
+Organizer charge fee observations have no effect on that total or on
+refund calculations. A pending full player cancellation refund already
+sets the repeat cancellation warning. The warning describes the next
+cancellation policy without claiming the previous refund arrived.
+
+App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
 **Back to event** leaves the order alone. A paid order without a confirmed

@@ -38,7 +38,11 @@ import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { useClientClock } from "@/lib/client-clock";
-import { formatCents, formatEventDate } from "@/lib/format";
+import {
+  formatCents,
+  formatEventDate,
+  repeatCancellationWarning,
+} from "@/lib/format";
 import { palette } from "@/lib/palette";
 import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 
@@ -96,11 +100,27 @@ function JoinDraft(props: JoinProps) {
     setPrevious(admission);
     setAnswers(undefined);
   }
-  return live ? (
-    <LiveJoin {...props} answers={answers} setAnswers={setAnswers} />
-  ) : (
-    <ConnectionStatus />
-  );
+  if (!live) return <ConnectionStatus />;
+  const Join =
+    nativeCheckoutEnabled() &&
+    props.signedIn &&
+    (props.event.tournament.entryFeeCents ?? 0) > 0
+      ? SandboxJoin
+      : LiveJoin;
+  return <Join {...props} answers={answers} setAnswers={setAnswers} />;
+}
+
+type DraftProps = JoinProps & {
+  answers?: Answers;
+  setAnswers: (value: Answers | undefined) => void;
+};
+
+// Keep the request alive as a new filing becomes a pending order.
+function SandboxJoin(props: DraftProps) {
+  const { tournament } = props.event;
+  const checkout = useEntryCheckout(tournament.publicCode);
+  const refundFlag = useMyRefundFlag(tournament._id);
+  return <LiveJoin {...props} checkout={checkout} refundFlag={refundFlag} />;
 }
 
 function LiveJoin({
@@ -112,9 +132,11 @@ function LiveJoin({
   decklist,
   answers,
   setAnswers,
-}: JoinProps & {
-  answers?: Answers;
-  setAnswers: (value: Answers | undefined) => void;
+  checkout,
+  refundFlag,
+}: DraftProps & {
+  checkout?: ReturnType<typeof useEntryCheckout>;
+  refundFlag?: ReturnType<typeof useMyRefundFlag>;
 }) {
   // `convention` is null for a standalone event and for a parent the viewer
   // may not open; `badgeGate` holds either way (getPublicTournament).
@@ -140,10 +162,6 @@ function LiveJoin({
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
-  const checkout = useEntryCheckout(tournament.publicCode);
-  const refundFlag = useMyRefundFlag(
-    nativeCheckoutEnabled() && wantsOrder ? tournament._id : null,
-  );
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
   const write = useLivePlayerWrite(subject);
   const mounted = useRef(false);
@@ -172,7 +190,8 @@ function LiveJoin({
     fields &&
     (action.kind === "register" ||
       action.kind === "requestToRegister" ||
-      action.kind === "joinQueue") &&
+      action.kind === "joinQueue" ||
+      (!!checkout && action.kind === "pay")) &&
     (!registration || registration.entryStatus === "cancelled");
   useEffect(() => {
     if (!entering && action.kind !== "loading") setAnswers(undefined);
@@ -376,7 +395,7 @@ function LiveJoin({
             fields={fields}
             answers={answers}
             change={setAnswers}
-            busy={busy}
+            busy={busy || !!checkout?.busy}
           />
         )}
         {fields && signedIn && registration && (
@@ -390,18 +409,18 @@ function LiveJoin({
             {warning}
           </Text>
         )}
+        {refundFlag?.repeatDropFeesKept &&
+          (action.kind === "pay" ||
+            action.kind === "completePayment" ||
+            (action.kind === "joinQueue" && action.payable)) && (
+            <Text style={styles.muted}>{repeatCancellationWarning}</Text>
+          )}
         <ActionSection
           action={action}
-          busy={busy || checkout.busy}
+          busy={busy || !!checkout?.busy}
           appCheckout={
-            nativeCheckoutEnabled() && (
+            checkout && (
               <>
-                {refundFlag?.repeatDropFeesKept && (
-                  <Text style={styles.muted}>
-                    You received a refund before. If you cancel again by the
-                    deadline, only the entry cost is refundable.
-                  </Text>
-                )}
                 <Button
                   label={total ? `Pay ${total} with Stripe` : "Pay with Stripe"}
                   busy={checkout.busy}
@@ -412,6 +431,8 @@ function LiveJoin({
                     void checkout.pay({
                       tournamentId: tournament._id,
                       inviteCode,
+                      expectedRevision: registration?.admissionRevision,
+                      ...(entering ? { answers } : {}),
                       expectedOrderId:
                         action.kind === "completePayment"
                           ? order?.orderId

@@ -329,6 +329,13 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     absorbedFeeCents: 94,
     status: "pending",
   });
+  // A pending refund already changes the next cancellation policy. The
+  // player warning cannot conclude that the funds have reached the player.
+  expect(
+    await asPlayer.query(api.payments.queries.getMyRefundFlag, {
+      tournamentId,
+    }),
+  ).toEqual({ repeatDropFeesKept: true });
   await runQueuedRefund(t, firstOrderId);
   expect((await latestOrder(t, tournamentId)).status).toBe("refunded");
 

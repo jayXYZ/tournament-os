@@ -1,9 +1,11 @@
-import { useAuth } from "@clerk/expo";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RetryBoundary } from "@/components/player/controls";
+import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   paymentReturnState,
   unconfirmedEntryPayment,
-  useViewerAuthGate,
+  scheduleWarningText,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -17,9 +19,8 @@ import {
   nativeCheckoutEnabled,
   useCheckoutBrowser,
 } from "@/lib/checkout-browser";
-import { formatCents } from "@/lib/format";
+import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
-import { useAppAuth } from "@/lib/use-app-auth";
 import { useEntryCheckout } from "@/lib/use-entry-checkout";
 
 const messages = {
@@ -43,13 +44,12 @@ export default function PaymentScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
   const focused = useIsFocused();
-  const { userId, sessionId } = useAuth();
-  const gate = useViewerAuthGate(useAppAuth());
+  const { live, scope, subject, status } = usePlayerConnection();
   const { browser } = useCheckoutBrowser();
   const owner = useRef<object | null>(null);
   useEffect(() => {
     if (!focused || browser?.code !== code) return;
-    if (browser.subject !== userId) {
+    if (browser.subject !== subject || status === "unverified") {
       browser.close(true);
       return;
     }
@@ -61,24 +61,24 @@ export default function PaymentScreen() {
         if (owner.current === lease) browser.close(true);
       });
     };
-  }, [focused, browser, code, userId, sessionId]);
+  }, [focused, browser, code, subject, status]);
   const valid =
     typeof code === "string" && /^[0-9A-HJKMNP-TV-Z]{6}$/.test(code);
   const enabled = nativeCheckoutEnabled() && valid;
-  if (enabled && gate === "unverified") return <UnverifiedViewerShell />;
+  if (enabled && status === "unverified") return <UnverifiedViewerShell />;
   return (
     <SafeAreaView style={styles.page} edges={["bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         {!enabled ? (
           <Text style={styles.text}>App checkout isn’t available.</Text>
-        ) : gate === "signedOut" ? (
+        ) : !live ? (
+          <ConnectionStatus />
+        ) : !subject ? (
           <SignInButton label="Sign in to check your payment" />
-        ) : gate === "ready" && userId && focused ? (
-          <Order
-            key={JSON.stringify([code, userId, sessionId])}
-            code={code}
-            subject={userId}
-          />
+        ) : focused ? (
+          <RetryBoundary key={JSON.stringify([code, scope])}>
+            <Order code={code} subject={subject} />
+          </RetryBoundary>
         ) : (
           <Text style={styles.text}>Checking your account…</Text>
         )}
@@ -123,6 +123,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
     return <Text style={styles.text}>Event unavailable for this account.</Text>;
   const state = paymentReturnState(event?.order, event?.confirmed);
   const order = event?.order;
+  const warning = scheduleWarningText(event ?? null);
   return (
     <>
       {event && <Text style={styles.title}>{event.name}</Text>}
@@ -131,6 +132,20 @@ function Order({ code, subject }: { code: string; subject: string }) {
       </Text>
       {event && order && (state === "awaiting" || state === "required") && (
         <>
+          {warning && (
+            <Text accessibilityLiveRegion="polite" style={styles.text}>
+              {warning}
+            </Text>
+          )}
+          {order.offerExpiresAt && (
+            <Text style={styles.text}>
+              Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your
+              seat is confirmed only after payment.
+            </Text>
+          )}
+          {event.repeatDropFeesKept && (
+            <Text style={styles.text}>{repeatCancellationWarning}</Text>
+          )}
           <Button
             label={`Retry payment · ${formatCents(order.totalCents)}`}
             busy={checkout.busy}
@@ -139,6 +154,7 @@ function Order({ code, subject }: { code: string; subject: string }) {
               void checkout.pay({
                 tournamentId: event.tournamentId,
                 expectedOrderId: order.orderId,
+                expectedRevision: event.admissionRevision,
               })
             }
           />

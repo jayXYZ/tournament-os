@@ -144,6 +144,7 @@ async function seedPaidTournament(
     playerCapacity?: number;
     requiresApproval?: boolean;
     collect?: boolean;
+    automaticWaitlist?: boolean;
   },
 ) {
   const asOwner = t.withIdentity(organizerIdentity);
@@ -181,6 +182,7 @@ async function seedPaidTournament(
   await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
     tournamentId,
     entryFeeCents: 2000,
+    automaticWaitlist: overrides?.automaticWaitlist,
     registrationRequiresApproval: overrides?.requiresApproval ?? false,
     registrationFields: overrides?.collect
       ? {
@@ -1773,7 +1775,9 @@ test("native private entry returns only to the public code and observes the curr
   vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  const tournamentId = await seedPaidTournament(t, organizationId);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
   const owner = t.withIdentity(organizerIdentity);
   await owner.mutation(api.tournaments.lifecycle.updateTournamentVisibility, {
     tournamentId,
@@ -1792,7 +1796,18 @@ test("native private entry returns only to the public code and observes the curr
   await expect(
     player.action(checkout, { ...args, inviteCode, expectedSubject: "other" }),
   ).rejects.toThrow("account changed");
-  const result = await player.action(checkout, { ...args, inviteCode });
+  await expect(
+    player.action(checkout, { ...args, inviteCode }),
+  ).rejects.toThrow("publisher ID");
+  expect(gatewayState.sessions).toHaveLength(0);
+  const result = await player.action(checkout, {
+    ...args,
+    inviteCode,
+    answers: { publisherId: "PLAYER-PRIVATE" },
+  });
+  expect(JSON.stringify(gatewayState.sessions)).not.toMatch(
+    /PLAYER-PRIVATE|publisherId/,
+  );
   if (result.kind !== "checkout") throw new Error("Expected checkout");
   expect(result.appReturnId).toMatch(/^[a-f0-9-]{36}$/);
   const url = `https://app.test/tournaments/${publicCode}/payment?returnTo=app&attempt=${result.appReturnId}`;
@@ -1819,6 +1834,7 @@ test("native private entry returns only to the public code and observes the curr
     tournamentId,
     name: "Paid Cup",
     confirmed: false,
+    repeatDropFeesKept: false,
     order: { orderId: order._id, totalCents: 2194, status: "awaiting_payment" },
   });
   const retry = { ...args, expectedOrderId: order._id };
@@ -2180,6 +2196,15 @@ test.each([false, true])(
     await player.action(api.payments.checkout.createEntryCheckout, {
       tournamentId,
     });
+    const snapshot = await player.query(
+      api.payments.queries.getMyEntryPayment,
+      {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: playerIdentity(1).subject,
+      },
+    );
+    expect(snapshot?.scheduleWarning).toBe("same_start");
+    expect(JSON.stringify(snapshot)).not.toMatch(/Side Event|Summer Con/);
     expect(await warning(free)).toBe("same_start");
     const order = await latestOrderFor(t, tournamentId, 1);
     expect(order.amountBreakdown.totalCents).toBe(2194);
@@ -2196,3 +2221,68 @@ test.each([false, true])(
     expect(gatewayState.refunds).toHaveLength(0);
   },
 );
+
+test("native waitlist retry binds the open offer, current admission and expiry without resubmitting answers", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    automaticWaitlist: true,
+    collect: true,
+  });
+  const player = t.withIdentity(playerIdentity(1));
+  const registrationId = await player.mutation(
+    api.tournaments.registrations.registerSelf,
+    {
+      tournamentId,
+      answers: { publisherId: "SYN-OFFER" },
+    },
+  );
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  const expectedSubject = playerIdentity(1).subject;
+  const read = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject,
+    });
+  const view = await read();
+  const order = await latestOrderFor(t, tournamentId, 1);
+  const registration = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
+  expect(registration?._id).toBe(registrationId);
+  expect(view?.admissionRevision).toBeTruthy();
+  expect(order.offerExpiresAt).toBeGreaterThan(Date.now());
+  expect(view).toMatchObject({
+    admissionRevision: registration?.admissionRevision,
+    order: {
+      orderId: order._id,
+      status: "requires_payment",
+      offerExpiresAt: order.offerExpiresAt,
+    },
+  });
+  const args = {
+    tournamentId,
+    expectedSubject,
+    returnTo: "app" as const,
+    expectedOrderId: order._id,
+    expectedRevision: view?.admissionRevision,
+  };
+  const start = api.payments.checkout.createEntryCheckout;
+  await expect(
+    player.action(start, { ...args, expectedRevision: "old" }),
+  ).rejects.toThrow("Registration changed");
+  expect(gatewayState.sessions).toHaveLength(0);
+  await player.action(start, args);
+  await player.action(start, args);
+  expect(gatewayState.sessions).toHaveLength(2);
+  expect((await read())?.order?.offerExpiresAt).toBe(order.offerExpiresAt);
+  for (const value of [view, gatewayState.sessions]) {
+    expect(JSON.stringify(value)).not.toContain("SYN-OFFER");
+  }
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(
+    view!.admissionRevision!,
+  );
+  expect(await orderCount(t)).toBe(1);
+});

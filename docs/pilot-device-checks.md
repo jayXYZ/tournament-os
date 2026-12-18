@@ -99,6 +99,13 @@ build identifiers and outcomes. Omit secrets and checkout URLs.
 - [ ] Start with both switches off. Verify web handoff and default web
       entry and badge returns. Enable only in isolation. Check direct,
       private and post-approval entry. Verify a claimed seat needs no payment.
+- [ ] File required answers once. Confirm they stay out of links and
+      retries. Check an active waitlist offer, its deadline and a stale
+      retry after withdrawal. Verify that any convention conflict warning
+      appears without naming the other event or blocking payment.
+- [ ] Go offline during the account check. Reconnect under another player
+      and verify no stale order, queued payment or browser launch. Return
+      under the original player and check the total and refund warning.
 - [ ] Complete hosted card Checkout and check Apple Pay on iOS and Google
       Pay on Android with eligible sandbox wallets. Record availability
       and actual outcomes independently. Missing or untested wallet paths

@@ -1,8 +1,6 @@
-import { useAuth } from "@clerk/expo";
-import { api } from "@paper-pairings/backend/convex/_generated/api";
-import { useAction, useConvexConnectionState } from "convex/react";
+import { useLiveEntryCheckout } from "@paper-pairings/core";
+import { usePlayerConnection } from "./player-connection";
 import { ConvexError } from "convex/values";
-import type { FunctionArgs } from "convex/server";
 import { useIsFocused, useRouter } from "expo-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -14,26 +12,18 @@ import {
   useCheckoutBrowser,
 } from "./checkout-browser";
 
-const checkout = api.payments.checkout.createEntryCheckout;
-
 // A double tap can arrive before React disables the button. A change of
 // screen or account during the request must invalidate the handoff too.
 export function useEntryCheckout(code: string, retry = false) {
-  const { userId, sessionId, isSignedIn } = useAuth();
+  const { live, scope: viewer, subject } = usePlayerConnection();
   const focused = useIsFocused();
-  const { isWebSocketConnected } = useConvexConnectionState();
   const router = useRouter();
-  const start = useAction(checkout);
+  const start = useLiveEntryCheckout(subject);
   const { browser, requesting: busy } = useCheckoutBrowser();
   const [error, setError] = useState<string>();
   const pending = useRef<object | null>(null);
-  const enabled =
-    nativeCheckoutEnabled() &&
-    isSignedIn &&
-    userId &&
-    focused &&
-    isWebSocketConnected;
-  const scope = JSON.stringify([code, userId, sessionId, enabled]);
+  const enabled = nativeCheckoutEnabled() && live && !!subject && focused;
+  const scope = JSON.stringify([code, viewer, enabled]);
   const [lastScope, setLastScope] = useState(scope);
   if (scope !== lastScope) {
     setLastScope(scope);
@@ -45,10 +35,10 @@ export function useEntryCheckout(code: string, retry = false) {
     };
   }, [scope]);
 
-  async function pay(args: FunctionArgs<typeof checkout>) {
+  async function pay(args: Parameters<typeof start>[0]) {
     if (
       !enabled ||
-      !userId ||
+      !subject ||
       AppState.currentState !== "active" ||
       !beginCheckoutRequest()
     )
@@ -57,15 +47,14 @@ export function useEntryCheckout(code: string, retry = false) {
     pending.current = request;
     setError(undefined);
     try {
-      const result = await start({
-        ...args,
-        returnTo: "app",
-        expectedSubject: userId,
-      });
+      const result = await start(
+        args,
+        () => pending.current === request && AppState.currentState === "active",
+      );
       if (pending.current !== request || result.kind === "registered") return;
       if (!result.appReturnId || AppState.currentState !== "active")
         throw new Error();
-      openCheckoutBrowser(code, userId, result.appReturnId, result.url);
+      openCheckoutBrowser(code, subject, result.appReturnId, result.url);
       if (!retry)
         router.push({
           pathname: "/tournaments/[code]/payment",

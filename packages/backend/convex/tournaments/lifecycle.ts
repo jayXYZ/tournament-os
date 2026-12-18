@@ -11,7 +11,7 @@ import {
   cloneTournament as cloneTournamentModel,
   previewClone,
 } from "../model/cloneTournament";
-import { venueChoice } from "../validators";
+import { scheduleWarningValidator, venueChoice } from "../validators";
 import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
@@ -119,13 +119,7 @@ const parentConvention = v.union(
     name: v.string(),
     publicCode: v.string(),
     myBadgeCompsThisEvent: v.boolean(),
-    scheduleWarning: v.optional(
-      v.union(
-        v.literal("same_start"),
-        v.literal("both_live"),
-        v.literal("incomplete"),
-      ),
-    ),
+    scheduleWarning: scheduleWarningValidator,
   }),
 );
 
