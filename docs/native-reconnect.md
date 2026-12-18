@@ -207,3 +207,10 @@ socket, loss of that socket during recovery, timeout, viewer replacement,
 sign-out and a pending Clerk task on a notification link. The fixtures
 simulated authentication and socket ordering. They do not measure radio
 outages or actual token timing.
+
+On `fc3525f7dec3db063f4640952326902a588fc2d3`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,568 tests with unchanged
+timeouts. The 126 focused native tests included four socket replacements
+sharing one final handshake, a transient authenticated verdict before the
+viewer matched and a deadline expiring offline. These cases used synthetic
+auth transitions and a simulated clock.
