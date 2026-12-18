@@ -264,3 +264,42 @@ test("a profile rename keeps the pairing and deck check on the same round name",
     view?.players.find((p) => p.registrationId === registrationId),
   ).toMatchObject({ playerName: "Player 1", list: boards("Forest") });
 });
+
+test("after a fixed table swap only the published occupants receive the grant", async () => {
+  const { owner, rows, pairing, grant } = await fixture(4, false, 4);
+  const { roundId, tableNumber } = pairing;
+  const moved = rows[1];
+  await owner.mutation(api.tournaments.registrations.setFixedTable, {
+    registrationId: moved.players[0].playerId,
+    table: tableNumber,
+    expectedTable: null,
+  });
+  await owner.mutation(rounds.publishPairings, { roundId });
+  expect(await owner.query(check, pairing)).toBeNull();
+  await expect(
+    owner.mutation(timer.setMatchTimeExtension, grant),
+  ).rejects.toThrow(/pairing changed/);
+  const current = {
+    roundId,
+    tableNumber,
+    matchId: moved.match._id,
+    registrationIds: moved.players.map((p) => p.playerId),
+  };
+  const view = await owner.query(check, current);
+  expect(view?.players.map((p) => p.registrationId)).toEqual(
+    current.registrationIds,
+  );
+  expect(JSON.stringify(view)).not.toContain("fixedTable");
+  await owner.mutation(timer.setMatchTimeExtension, {
+    ...grant,
+    matchId: current.matchId,
+    expectedDeckCheck: {
+      ...current,
+      revisions: view!.players.map((p) => p.revision),
+    },
+  });
+  const published = await owner.query(rounds.listRoundPairings, { roundId });
+  expect(
+    published.filter((r) => r.match.timeExtension).map((r) => r.match._id),
+  ).toEqual([current.matchId]);
+});
