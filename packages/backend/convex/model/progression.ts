@@ -1,3 +1,4 @@
+import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
@@ -163,7 +164,7 @@ export type ProgressionFacts = {
   // cannot be seated — while any remain: every entrant included in play
   // must have a name other players can see.
   playersAwaitingDetails: Doc<"tournamentRegistrations">[] | null;
-  // The completed bracket round's seat winners in table order (departed
+  // The completed bracket round's winners in bracket seat order (departed
   // winners included — their seats advance and the walkover materializes at
   // pairing; see model/singleElimination.ts). Loaded only between bracket
   // rounds, where the next-round verdict and mutation need them; null
@@ -725,8 +726,13 @@ export function advanceTarget({
     generate.mode === "startNextPhase"
       ? generate.nextPhase._id
       : null,
+    // Future numbering belongs to the draw review only. The shared
+    // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
-      ? facts.tournament.autoPublishPairings
+      ? [
+          facts.tournament.autoPublishPairings,
+          facts.tournament.startingTable ?? 1,
+        ]
       : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
@@ -1320,6 +1326,7 @@ async function executeCompleteTournament(
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1384,6 +1391,7 @@ export async function cancelTournament(
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,

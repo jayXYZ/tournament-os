@@ -12,6 +12,7 @@ import {
   specPublicCode,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
+import type { FunctionArgs } from "convex/server";
 import type { TestConvex } from "convex-test";
 import type schema from "./schema";
 
@@ -53,6 +54,7 @@ const gatewayState = vi.hoisted(() => ({
     destinationAccountId: string;
   } | null,
   transferLookups: 0,
+  onLookup: null as (() => Promise<void>) | null,
   // When set, createRefund throws it — an ambiguous failure on every call.
   createRefundError: null as Error | null,
   // What Stripe reports when asked for the refund stamped with a row.
@@ -134,6 +136,7 @@ vi.mock("./stripe/client", () => ({
     },
     findTransferForRow: async () => {
       gatewayState.transferLookups += 1;
+      await gatewayState.onLookup?.();
       return gatewayState.foundTransfer;
     },
   }),
@@ -152,6 +155,7 @@ beforeEach(() => {
   gatewayState.crashRecordingOnCreate = 0;
   gatewayState.foundTransfer = null;
   gatewayState.transferLookups = 0;
+  gatewayState.onLookup = null;
   gatewayState.createRefundError = null;
   gatewayState.existingRefund = null;
   vi.useFakeTimers();
@@ -460,6 +464,18 @@ test("a refund that exhausted its retries blocks the payout with a specific reas
         .query(api.payments.payouts.getTournamentPayout, { tournamentId }),
     ).toMatchObject({ status: "blocked", error: blocked.error });
 
+    const queue = () =>
+      t
+        .withIdentity(organizerIdentity)
+        .query(api.payments.queries.listPaymentExceptions, {
+          organizationId,
+          section: "blockedPayout",
+          paginationOpts: { numItems: 2, cursor: null },
+        });
+    expect((await queue()).page).toMatchObject([
+      { event: { tournamentId }, details: { waitingForRefunds: true } },
+    ]);
+
     // Stripe did hold the refund a dropped attempt created: the owner's
     // status check settles the row from it (no create), and the payout
     // retry then proceeds with the absorbed fee deducted.
@@ -476,6 +492,9 @@ test("a refund that exhausted its retries blocks the payout with a specific reas
           refundId: refund!._id,
         }),
     ).toEqual({ result: "settled", status: "succeeded" });
+    expect((await queue()).page).toMatchObject([
+      { event: { tournamentId }, details: { waitingForRefunds: false } },
+    ]);
     expect(gatewayState.refunds).toHaveLength(0);
     await t
       .withIdentity(organizerIdentity)
@@ -538,6 +557,43 @@ test("persistent transfer failures exhaust their retries and fail the payout", a
   expect(auditTypes).toContain("payout_failed");
 });
 
+test("stale organization stamps on transfers and payouts cannot expose another workspace's event", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const other = await owner.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Other workspace" },
+  );
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  gatewayState.failTransfers = true;
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  const payout = await payoutDoc(t, tournamentId);
+  const [transfer] = await transferRows(t, tournamentId);
+  expect(payout.status).toBe("failed");
+  expect(transfer.status).toBe("failed");
+  await rawSeed(
+    t,
+    "Simulate corrupt organization stamps on both sides of a payout.",
+    async (ctx) => {
+      await ctx.db.patch(payout._id, other);
+      await ctx.db.patch(transfer._id, other);
+    },
+  );
+  for (const section of ["failedTransfer", "failedPayout"] as const) {
+    const result = await owner.query(
+      api.payments.queries.listPaymentExceptions,
+      { ...other, section, paginationOpts: { numItems: 8, cursor: null } },
+    );
+    expect(result.page).toEqual([]);
+  }
+});
+
 test("the absorbed-fee deduction sums past a single summing page", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -553,6 +609,7 @@ test("the absorbed-fee deduction sums past a single summing page", async () => {
     const now = Date.now();
     for (let i = 0; i < 300; i++) {
       await ctx.db.insert("paymentRefunds", {
+        organizationId: order.organizationId,
         orderId,
         tournamentId,
         registrationId: order.registrationId,
@@ -978,6 +1035,13 @@ test("a late stray charge restores access through a parked refund and the owner'
   await archive();
   expect(await owner.query(api.organizations.listMine, {})).toEqual([]);
 
+  const queue = () =>
+    owner.query(api.payments.queries.listPaymentExceptions, {
+      organizationId,
+      section: "parkedRefund",
+      paginationOpts: { numItems: 2, cursor: null },
+    });
+  await expect(queue()).rejects.toThrow("Organization not found");
   gatewayState.createRefundError = new Error("socket hang up");
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -1003,6 +1067,9 @@ test("a late stray charge restores access through a parked refund and the owner'
     },
   );
   expect(page).toHaveLength(1);
+  expect((await queue()).page).toMatchObject([
+    { event: { tournamentId }, details: { refundId: page[0].refundId } },
+  ]);
   await expect(archive()).rejects.toThrow("Check refunds and payouts");
   gatewayState.existingRefund = {
     stripeRefundId: "re_stray",
@@ -1015,7 +1082,14 @@ test("a late stray charge restores access through a parked refund and the owner'
       refundId: page[0].refundId,
     }),
   ).toEqual({ result: "settled", status: "succeeded" });
+  expect((await queue()).page).toEqual([]);
+  expect(
+    await owner.action(api.payments.refunds.checkRefundStatus, {
+      refundId: page[0].refundId,
+    }),
+  ).toEqual({ result: "settled", status: "succeeded" });
   await archive();
+  await expect(queue()).rejects.toThrow("Organization not found");
 });
 
 test.each([
@@ -1053,6 +1127,7 @@ test.each([
           const stripeChargeId = "ch_retry_" + i;
           const eligible = i >= before && i < before + count;
           await ctx.db.insert("payoutTransfers", {
+            organizationId,
             payoutId: id,
             tournamentId,
             orderId,
@@ -1105,3 +1180,220 @@ test.each([
     expect((await payoutDoc(t, tournamentId)).status).toBe("failed");
   },
 );
+
+test("payment exception pages isolate workspaces, recheck membership and keep later rows reachable", async () => {
+  const t = createConvexTest(true);
+  const { organizationId } = await seedOrganizer(t);
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  const other = await owner.mutation(
+    api.organizations.createOrganizerOrganization,
+    { name: "Second workspace" },
+  );
+  const member = t.withIdentity(playerIdentity(5));
+  await owner.mutation(api.organizations.inviteMember, {
+    organizationId,
+    email: playerIdentity(5).email,
+    role: "admin",
+  });
+  await member.mutation(api.users.upsertMe, {});
+  const { membership } = await member.query(api.organizations.getById, {
+    organizationId,
+  });
+
+  const refundIds = await rawSeed(
+    t,
+    "Keep a mixed backlog stationary without running the refund executor.",
+    async (ctx) => {
+      const order = (await ctx.db.get(orderId))!;
+      const refund = {
+        organizationId,
+        tournamentId,
+        orderId,
+        registrationId: order.registrationId,
+        participantId: order.participantId,
+        amountCents: 2194,
+        kind: "full" as const,
+        reason: "player_cancel" as const,
+        absorbedFeeCents: 94,
+        attemptCount: 5,
+        updatedAt: Date.now(),
+      };
+      for (let i = 0; i < 75; i++)
+        await ctx.db.insert("paymentRefunds", { ...refund, status: "pending" });
+      await ctx.db.insert("paymentRefunds", {
+        ...refund,
+        status: "pending",
+        stripeRefundId: "re_private",
+      });
+      await ctx.db.insert("paymentRefunds", { ...refund, status: "succeeded" });
+      await ctx.db.insert("paymentRefunds", { ...refund, status: "failed" });
+      // A stale organization stamp must not disclose the source event to the second workspace.
+      await ctx.db.insert("paymentRefunds", {
+        ...refund,
+        ...other,
+        status: "needs_attention",
+      });
+      const ids = [];
+      for (let i = 0; i < 5; i++)
+        ids.push(
+          await ctx.db.insert("paymentRefunds", {
+            ...refund,
+            status: "needs_attention",
+            lastError: "private diagnostic",
+          }),
+        );
+      return ids;
+    },
+  );
+
+  const list = api.payments.queries.listPaymentExceptions;
+  const args = {
+    organizationId,
+    section: "parkedRefund" as const,
+    paginationOpts: { numItems: 2, cursor: null },
+  };
+  await expect(t.query(list, args)).rejects.toThrow();
+  expect((await owner.query(list, { ...args, ...other })).page).toEqual([]);
+  await expect(member.query(list, { ...args, ...other })).rejects.toThrow(
+    "Unauthorized",
+  );
+  await expect(
+    member.query(list, {
+      ...args,
+      paginationOpts: { numItems: 1000, cursor: null },
+    }),
+  ).rejects.toThrow("Page size");
+  const first = await member.query(list, args);
+  expect(first.page).toHaveLength(2);
+  expect(first.isDone).toBe(false);
+  expect(first.page[0]).toMatchObject({
+    event: { tournamentId },
+    name: "Payout Cup",
+    details: { refundId: refundIds[0], orderId, canCheck: true },
+  });
+  expect(JSON.stringify(first.page)).not.toMatch(
+    /private diagnostic|participantId|registrationId|stripeChargeId/,
+  );
+  const processing = await member.query(list, {
+    ...args,
+    section: "processingRefund",
+  });
+  expect(processing.page).toHaveLength(1);
+  expect(JSON.stringify(processing.page)).not.toContain("re_private");
+  expect(
+    (await member.query(list, { ...args, section: "failedRefund" })).page,
+  ).toEqual([]);
+  const next = {
+    ...args,
+    paginationOpts: { numItems: 3, cursor: first.continueCursor },
+  };
+  expect(
+    (await member.query(list, next)).page.map(
+      (item) => item.details.kind === "refund" && item.details.refundId,
+    ),
+  ).toEqual(refundIds.slice(2));
+
+  await rawSeed(
+    t,
+    "Demote the Admin with a page and two recovery controls still open.",
+    (ctx) => ctx.db.patch(membership._id, { role: "staff" }),
+  );
+  await expect(member.query(list, next)).rejects.toThrow("Unauthorized");
+  await expect(
+    member.action(api.payments.refunds.checkRefundStatus, {
+      refundId: refundIds[0],
+    }),
+  ).rejects.toThrow("Unauthorized");
+  await expect(
+    member.action(api.payments.payouts.retryPayout, { tournamentId }),
+  ).rejects.toThrow("Unauthorized");
+  await rawSeed(t, "An inactive membership keeps its previous role.", (ctx) =>
+    ctx.db.patch(membership._id, { role: "admin", status: "inactive" }),
+  );
+  await expect(member.query(list, args)).rejects.toThrow("Unauthorized");
+  expect((await owner.query(list, args)).page).toEqual(first.page);
+});
+
+test("a dispute survives repeated payout recovery while uncertain transfers follow the sender", async () => {
+  const t = createConvexTest(true);
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  await markCompleted(t, tournamentId);
+  const owner = t.withIdentity(organizerIdentity);
+  const list = api.payments.queries.listPaymentExceptions;
+  const page = async (section: FunctionArgs<typeof list>["section"]) =>
+    (
+      await owner.query(list, {
+        organizationId,
+        section,
+        paginationOpts: { numItems: 8, cursor: null },
+      })
+    ).page;
+  gatewayState.lostResponses = Infinity;
+  await t.mutation(internal.payments.payouts.startPayoutSweep, {
+    tournamentId,
+  });
+  await drainScheduler(t);
+  expect(await page("failedPayout")).toMatchObject([
+    { event: { tournamentId }, details: { waitingForRefunds: false } },
+  ]);
+  expect(await page("failedTransfer")).toMatchObject([
+    { details: { orderId, outcomeUnknown: true, payoutStatus: "failed" } },
+  ]);
+  await t.mutation(internal.payments.webhooks.handleDisputeCreated, {
+    stripeEventId: "evt_disputed",
+    stripeChargeId: "ch_p1",
+  });
+  const inFlight: Awaited<ReturnType<typeof page>>[] = [];
+  gatewayState.onLookup = async () => {
+    inFlight.push(await page("sendingUnknown"));
+  };
+  gatewayState.lostResponses = 0;
+  gatewayState.transfersByKey.clear();
+  const retry = () =>
+    owner.action(api.payments.payouts.retryPayout, { tournamentId });
+  await retry();
+  await expect(retry()).rejects.toThrow("not awaiting a retry");
+  await drainScheduler(t);
+  expect(await page("failedTransfer")).toEqual([]);
+  expect(await page("failedPayout")).toEqual([]);
+  expect(await page("parkedTransfer")).toMatchObject([
+    { details: { orderId, outcomeUnknown: true, payoutStatus: "blocked" } },
+  ]);
+  expect(await page("blockedPayout")).toHaveLength(1);
+  expect(await page("disputed")).toMatchObject([
+    { details: { orderId, transferStatus: "needs_attention" } },
+  ]);
+  gatewayState.capabilityStatus = "inactive";
+  await retry();
+  await drainScheduler(t);
+  expect(await page("parkedTransfer")).toEqual([]);
+  expect(await page("queuedUnknown")).toMatchObject([
+    { details: { orderId, payoutStatus: "blocked" } },
+  ]);
+  gatewayState.capabilityStatus = "active";
+  gatewayState.foundTransfer = {
+    stripeTransferId: "tr_test_1",
+    amountCents: 2000,
+    destinationAccountId: "acct_test_ready",
+  };
+  await retry();
+  await drainScheduler(t);
+  expect(await page("disputed")).toMatchObject([
+    { details: { orderId, transferStatus: "sent" } },
+  ]);
+  expect(await page("blockedPayout")).toEqual([]);
+  expect(await page("queuedUnknown")).toEqual([]);
+  expect(await page("sendingUnknown")).toEqual([]);
+  expect(gatewayState.transfers).toHaveLength(1);
+  expect(inFlight).toHaveLength(2);
+  for (const rows of inFlight) {
+    expect(rows).toMatchObject([
+      { details: { orderId, outcomeUnknown: true, payoutStatus: "sending" } },
+    ]);
+  }
+  expect(gatewayState.transferLookups).toBe(2);
+});

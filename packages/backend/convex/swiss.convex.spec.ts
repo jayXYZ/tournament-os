@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { organizerIdentity, seedOrganizer } from "./specHelpers";
+import { organizerDrop, organizerIdentity, seedOrganizer } from "./specHelpers";
 import {
   createConvexTest,
   expectStandingsMatchOracle,
@@ -259,9 +259,7 @@ test("dropped players keep feeding their opponents' tiebreakers", async () => {
     }
     throw new Error("Expected a decisive round-one match");
   });
-  await authed.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(authed, droppedId);
 
   const roundTwoId = await authed.mutation(
     api.tournaments.rounds.generateNextRound,

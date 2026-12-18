@@ -1,6 +1,7 @@
 import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { EventStaff } from './event-staff'
 import { ResultReminders } from './result-reminders'
 import { DangerZoneCard } from './danger-zone-card'
 import { EntryFeeCard } from './entry-fee-card'
@@ -46,7 +47,7 @@ export function TournamentSettingsView({
                 ? 'This tournament has been cancelled. Its settings can no longer be changed.'
                 : setup.tournament.lifecycle === 'completed'
                   ? 'This tournament is complete. You can still change visibility and event details.'
-                  : 'Core settings, phases, audiences and decklist sharing are locked during play. You can still change visibility, event details and automatic release for future rounds.'}
+                  : 'Core settings, phases, audiences and decklist sharing are locked during play. You can still edit visibility and event details. Starting table and automatic release changes apply to future rounds.'}
             </p>
           ) : null}
           <SectionStack>
@@ -55,6 +56,7 @@ export function TournamentSettingsView({
               tournament={setup.tournament}
             />
             <JoinLinkCard tournament={setup.tournament} />
+            <EventStaff key={tournamentId} tournamentId={tournamentId} />
             <EntryFeeCard
               key={`${setup.tournament._id}-entry-fee`}
               tournament={setup.tournament}

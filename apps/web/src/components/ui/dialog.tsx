@@ -65,7 +65,7 @@ function DialogContent({
           // Radix Themes Dialog.Content, size 3: a 20px-padded panel at radius
           // 5 under elevation 6, 450px wide by default, entering with Themes'
           // 5px rise and 0.97 scale on an ease-out-expo curve.
-          'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-(--radius-5) bg-popover p-5 text-sm text-popover-foreground shadow-6 duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none sm:max-w-[450px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-open:slide-in-from-bottom-[5px] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.99] data-closed:slide-out-to-bottom-[5px]',
+          'safe-dialog fixed z-50 grid max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-(--radius-5) bg-popover p-5 text-sm text-popover-foreground shadow-6 duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none sm:max-w-[450px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-open:slide-in-from-bottom-[5px] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.99] data-closed:slide-out-to-bottom-[5px]',
           className,
         )}
         {...props}

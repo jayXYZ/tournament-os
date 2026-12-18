@@ -8,6 +8,7 @@ import { userError } from "../model/errors";
 import { readRoundPrint, roundPrint } from "../model/roundPrint";
 import {
   assignByeManually,
+  changeTable as changeTableTransition,
   breakPairing as breakPairingTransition,
   pairPlayersManually,
   unpairedActiveRegistrations,
@@ -35,6 +36,7 @@ import {
 import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
+  organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
 import {
@@ -99,9 +101,31 @@ export const publishPairings = mutation({
   },
 });
 
-// Organizer pairing edits (model/manualPairing.ts): breaking a generated
-// pairing and re-pairing the freed players by hand. Only available while the
-// round's pairings are still organizer-only; the model owns the gates.
+// Held table moves and manual Swiss pairing edits. The model owns both
+// sets of gates and invalidates the reviewed sheet in the same transaction.
+
+export const changeTable = mutation({
+  args: {
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    expectedOccupant: v.union(v.id("tournamentMatches"), v.null()),
+    expectedRevision: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const round = await ctx.db.get("tournamentRounds", args.roundId);
+    if (!round)
+      throw userError("This round was removed. Review the current pairings.");
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    await changeTableTransition(ctx, { ...args, round, tournament, user });
+    return null;
+  },
+});
 
 export const breakPairing = mutation({
   args: { matchId: v.id("tournamentMatches") },
@@ -231,8 +255,9 @@ export const recordMatchResult = mutation({
     playerOneGameWins: v.number(),
     playerTwoGameWins: v.number(),
     gameDraws: v.optional(v.number()),
-    // Interactive editors pin the revision they opened (null for a new
-    // result) so a concurrent report cannot turn entry into an override.
+    // Interactive editors pin the table and result revision they opened.
+    // A move retires the old slip. A report must not become an override.
+    expectedTable: v.optional(v.number()),
     expectedResultRevisionId: v.optional(
       v.union(v.id("matchResultRevisions"), v.null()),
     ),
@@ -243,6 +268,13 @@ export const recordMatchResult = mutation({
   handler: async (ctx, args) => {
     const { match, phase, round, players, user } =
       await requireAdjudicableMatch(ctx, args.matchId);
+    if (
+      args.expectedTable !== undefined &&
+      args.expectedTable !== match.tableNumber
+    )
+      throw userError(
+        "This match moved. Check the new table and score slip before entering a result.",
+      );
     if (
       args.expectedResultRevisionId !== undefined &&
       args.expectedResultRevisionId !== (match.currentResultRevisionId ?? null)
@@ -442,6 +474,7 @@ export const getPairingsBoard = query({
       v.object({
         registrationId: v.id("tournamentRegistrations"),
         label: v.union(v.string(), v.null()),
+        dropToken: v.union(v.string(), v.null()),
       }),
     ),
   }),
@@ -474,11 +507,15 @@ export const getPairingsBoard = query({
     // them beside its refusal with the resolution each one needs. Organizer-
     // only query: the label is the enrollment email for an unnamed entry.
     // Empty whenever the roster is not loaded (in play, finished).
-    const playersAwaitingDetails = (facts.playersAwaitingDetails ?? []).map(
-      (registration) => ({
+    const playersAwaitingDetails = await Promise.all(
+      (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
+        dropToken:
+          tournament.lifecycle === "registration"
+            ? await organizerDropToken(tournament, registration)
+            : null,
         registrationId: registration._id,
         label: registrationOrganizerLabel(registration) ?? null,
-      }),
+      })),
     );
     return {
       tournament: project(managedTournament, tournament),

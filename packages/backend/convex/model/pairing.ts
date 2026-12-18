@@ -142,12 +142,13 @@ export async function createSingleEliminationRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: args.roundName,
+    startingTable: args.tournament.startingTable,
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
   });
 
-  const tables = planTables(args.pairings);
+  const tables = planTables(args.pairings, args.tournament.startingTable);
   for (const [seatIndex, pairing] of args.pairings.entries()) {
     if (pairing.isBye || !pairing.playerTwo) {
       await materializeAwardedByeMatch(ctx, {
@@ -250,7 +251,10 @@ export async function createRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: `Round ${args.roundNumber}`,
-    nextManualTable: Math.floor(args.registrations.length / 2) + 1,
+    nextManualTable:
+      Math.floor(args.registrations.length / 2) +
+      (args.tournament.startingTable ?? 1),
+    startingTable: args.tournament.startingTable,
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
@@ -266,7 +270,7 @@ export async function createRoundWithPairings(
     powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
   });
 
-  const tables = planTables(pairings);
+  const tables = planTables(pairings, args.tournament.startingTable);
   for (const [seatIndex, pairing] of pairings.entries()) {
     if (pairing.isBye) {
       await materializeAwardedByeMatch(ctx, {

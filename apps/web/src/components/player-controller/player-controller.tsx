@@ -264,7 +264,7 @@ function ControllerReady({
           <div
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
-            className="fixed inset-x-4 bottom-20 z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
+            className="fixed left-[calc(var(--safe-left)+1rem)] right-[calc(var(--safe-right)+1rem)] bottom-[calc(var(--bottom-clearance)+1rem)] z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
           >
             <span aria-hidden="true">{alert.text}</span>
             <Button
@@ -294,7 +294,10 @@ function ControllerReady({
             is what collapses the strip (rule and all) whenever the timer is
             idle and there is no badge, the same conditions that blank the app
             bar's status slot on phones. */}
-        <div className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background py-2 lg:flex lg:empty:hidden">
+        <div
+          data-site-sticky
+          className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background pt-[calc(var(--safe-top)+0.5rem)] pb-2 lg:flex lg:empty:hidden"
+        >
           {liveStatus}
         </div>
 
@@ -341,6 +344,7 @@ function ControllerReady({
                 <CurrentMatchCard
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
+                  live={isWebSocketConnected && view !== undefined}
                 />
               </section>
             ) : null}

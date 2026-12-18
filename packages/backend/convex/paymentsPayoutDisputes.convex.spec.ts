@@ -871,6 +871,7 @@ test("a zero-amount row disputed after completion leaves the totals and never se
   await t.run(async (ctx) => {
     const order = (await ctx.db.get(skippedOrderId))!;
     await ctx.db.insert("paymentRefunds", {
+      organizationId: order.organizationId,
       orderId: skippedOrderId,
       tournamentId,
       registrationId: order.registrationId,

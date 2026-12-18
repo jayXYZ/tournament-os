@@ -2,8 +2,8 @@
 
 The event journal (`tournamentAuditEvents`, `conventionAuditEvents`) records
 participation, played and awarded results, lifecycle transitions, explicit
-pairings publication, empty table decisions, organizer timer changes, and
-money outcomes. The domain operation appends its event in the same mutation
+pairings publication, manual table moves, empty table decisions, organizer
+timer changes and money outcomes. The domain operation appends its event in the same mutation
 as the change. The write and its event always land together.
 Failed writes and idempotent no-ops append nothing.
 
@@ -11,8 +11,18 @@ The [delivery outbox](outbox.md) records separate facts in the same mutation.
 The journal's historical `round_started` marks pairing generation. In the
 outbox, `round_started` means the first clock start. Only a live publication
 can alert players. Provider attempts and diagnostics stay out of the journal.
-Staff and personal invitation changes are silent in the journal. The outbox
+Organization invitations and personal invitations are silent in the journal. The outbox
 stores invitation IDs and operations, never recipient addresses or links.
+
+Assigning or revoking [visiting staff](event-staff.md) records the organizer,
+target account and name, role, assignment ID and action in the tournament
+journal. Codes and links stay out. Automatic retirement belongs to the event
+closing or cleanup operation. A visiting judge's extension and a visiting
+scorekeeper's score record their account, name and actual role. The result
+revision also records the scorekeeper's account and role. Visitors cannot
+read the journal. Organization Staff can see visiting staff names and
+roles in the journal. Only Owners and Admins can open the assignment list
+and change access.
 
 Owners and Admins can read the full journal. Staff see a generic payment
 activity entry for payouts, disputed orders and stalled or failed refunds.
@@ -25,7 +35,7 @@ This is an event history for organizers, not an organization security log:
 
 - **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,
   publication audiences, decklist sharing time, automatic pairing release,
-  ticket types, and invite-link administration change how an
+  starting table, ticket types, and invite-link administration change how an
   event is set up, not what happened in it. Invite links are also secrets the
   journal must never copy.
 - **Hard deletion leaves no record.** Deleting an event purges its rows and
@@ -80,13 +90,16 @@ decisions write nothing. These actions require no separate conduct record.
 | Module        | Mutations                                                                                                                           | Policy / owner                                                                                                                                                                                                                                      |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | lifecycle     | createTournament, createTournamentWithPhases                                                                                        | Silent draft creation. A decklist settings change can precede publication.                                                                                                                                                                          |
+| lifecycle     | cloneTournament                                                                                                                     | The new journal records disabled decklist enforcement and explicit decklist deadlines. Other inherited settings, including check-in and reminders, are silent. A child attachment appears in the convention journal.                                |
 | lifecycle     | updateTournamentSetup, updateTournamentDetails, updateTournamentPhases, updateTournamentVisibility, updatePairingsAutoPublish       | Silent configuration except for `decklist_settings_changed`, which records collection toggles and both cutoffs including removals.                                                                                                                  |
+| lifecycle     | setStartingTable                                                                                                                    | Silent configuration for future draws.                                                                                                                                                                                                              |
 | lifecycle     | continueRegistrationStartDateSync                                                                                                   | Silent continuation of a configuration denormalization.                                                                                                                                                                                             |
 | lifecycle     | publishTournament, cancelTournament, completeTournament                                                                             | model/progression: `tournament_published`, `tournament_cancelled` (clears the timer, schedules the money sweeps), `tournament_completed` (schedules the payout).                                                                                    |
 | lifecycle     | deleteTournament, continueDeleteTournament                                                                                          | Silent purge of operational data and the journal, refused unless the event is a test event or unpublished with no entries, then after the payment-settlement check. The interim cancel-and-hide is part of the purge, not a `tournament_cancelled`. |
 | rounds        | startTournament, generateNextRound, completeRound, rewindLatestRound                                                                | model/progression: `tournament_started`, `round_started` (the created round's stored number), `round_completed`, `round_rewound`. Auto-publication and timer cleanup are part of these events.                                                      |
 | rounds        | publishPairings                                                                                                                     | model/progression: `pairings_published` with actor and round number, once; publishing already-public pairings appends nothing.                                                                                                                      |
 | rounds        | breakPairing, pairPlayers, assignBye                                                                                                | model/manualPairing: `pairing_broken`, `pairing_created`.                                                                                                                                                                                           |
+| rounds        | changeTable                                                                                                                         | `table_changed` records the round, original and destination numbers, match ID and any swapped match ID in one entry. Held changes create no player notifications.                                                                                   |
 | rounds        | setTableEmpty                                                                                                                       | model/tournaments: `table_status_changed` on each explicit mark or reopen.                                                                                                                                                                          |
 | conduct       | record, correct, history, priorEvents, awards, purgeExpired                                                                         | See [private conduct history](#private-conduct-history). Only record and correct append a general journal reference.                                                                                                                                |
 | adjudication  | record                                                                                                                              | model/adjudication and model/matchResults record `match_forfeited`, `match_no_show` (plus each `player_dropped`) or `player_disqualified` (plus `match_lost_to_disqualification` for an unresolved pairing).                                        |

@@ -15,6 +15,14 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 
+// Only a successful /join redirect sets this history entry's code. A
+// copied event URL (even one with ?invite) stays a normal web link.
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    joinCode?: string
+  }
+}
+
 // The join URL an organizer shares or prints (or a player types from a code
 // read aloud). The code is either the event's public code or, for a private
 // event, its invite code; the server tells them apart and resolves either to
@@ -40,6 +48,7 @@ function RouteComponent() {
         to="/tournaments/$tournamentId"
         params={{ tournamentId: resolution.publicCode }}
         search={{ invite: resolution.inviteCode }}
+        state={{ joinCode: resolution.inviteCode ?? resolution.publicCode }}
         replace
       />
     )

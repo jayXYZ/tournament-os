@@ -128,7 +128,7 @@ export function AdminHeader() {
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         {/* Below md the sidebar is a sheet with no header of its own, so the
             toggle lives here. */}
         <SidebarTrigger className="-ml-2 md:hidden" />

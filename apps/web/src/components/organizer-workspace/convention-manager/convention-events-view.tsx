@@ -74,7 +74,7 @@ export function ConventionEventsView() {
             registration, rounds, and standings.
           </CardDescription>
           <CardAction>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <AttachTournamentDialog conventionId={conventionId} />
               {managed && (
                 <CreateTournamentDialog

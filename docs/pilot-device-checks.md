@@ -26,6 +26,13 @@ increase text size and use VoiceOver or TalkBack.
       opponent, table and clock. Enter a partial result, switch tabs and
       return. Open and cancel a draw confirmation. Check the announcement
       and where focus returns.
+- [ ] In an event sharing lists from start, pair two players with eligible
+      submissions. During a hold, check that only the directory offers
+      lists. Release the round, enter a partial score and open **View
+      opponent’s decklist** on Match. Compare both boards with web after
+      a staff correction. Check that the reason stays private and the
+      score survives closing the reader. Reopen it and rewind the unscored
+      round. Confirm it closes and stays closed after new pairings.
 - [ ] With the next pairings held, open the drop confirmation in History.
       Check that the warning explains the concession without naming an
       opponent. Cancel and verify the player remains active.
@@ -39,6 +46,13 @@ increase text size and use VoiceOver or TalkBack.
       Check the action, event and round, then cancel and check focus returns.
       Repeat with voice control and a screen reader. Change the target from a
       second session and confirm that the old dialog closes without acting.
+- [ ] In Registrations, open **Drop player**. From a second test session,
+      start play, replace a held pairing or make the player ineligible.
+      Check each change closes the original dialog without submitting it.
+      Restore eligibility and verify the dialog stays closed. Reopen it
+      and check the player, cancellation or refund, and concession warning
+      before confirming. Repeat with a private ruling draft open and check
+      that the draft and fixed table request survive the pairing change.
 - [ ] Finish a hold and release outside the button. Once the next action
       is ready, activate it once with a screen reader. Check that the first
       activation opens its confirmation without executing the action.
@@ -90,8 +104,8 @@ player privately. Enter a whole number from 1 to 9999. The number can
 exceed the remaining match count after a cut. Use **Edit fixed table**
 to change it or **Clear request** to stop reserving it. Clearing a request
 leaves a valid current assignment in place. Changes after release take
-effect on the next draw. An entered score, forfeit or no-show locks
-that table even during a hold. If a request would move it, arrange another
+effect on the next draw. Any score or award, including a drop concession
+or DQ loss, locks that table even during a hold. If a request would move it, arrange another
 suitable table or set the request after release for the next round.
 
 Only the number is saved. Leave out personal details and reasons. The
@@ -121,3 +135,37 @@ outstanding changes with the next scorekeeper before handing over.
       progress through a cut. Verify the same number for each contested
       match. A bye or walkover has no table or slip. Check that the
       accessible route remains open as other tables are removed.
+
+## Shared halls and table changes
+
+1. Agree on separate ranges with other scorekeepers. In **Settings** under
+   **Pairing publication**, save the **Starting table** before drawing.
+   Numbers run from 1 to 9999. The app checks occupancy within this round
+   only. Verify signs, fixed requests and meeting seats against the hall
+   plan. Leave room for manual Swiss pairings beyond the initial draw.
+   **Copy event** carries the starting number into the new draft. Recheck
+   the hall plan and add any fixed requests to the new registrations.
+2. Turn off **Publish pairings automatically** before generating a round
+   you want to edit. Confirm the starting table in the draw review. Saving
+   a different start affects future draws, including a redraw after rewind.
+3. In **Pairings**, select **Change table**. Enter the current and
+   destination numbers. Check both player names at each occupied number.
+   Choose **Move match** for a free number or **Swap tables** for an
+   occupied one. Neither action changes opponents. For a fixed table,
+   first [review the request](#fixed-accessible-tables) privately.
+4. Replace old lists and slips before publishing. Confirm the final
+   assignment in Player View. Published tables stay locked even when
+   reopened. If a released draw needs replacement, follow the Rewind
+   rules, tell players to wait and check the new pairings after release.
+   Never erase a score to move a match.
+
+- [ ] Start at 101. Move a held match and swap two others. Check that a
+      second staff screen with an old print preview, score entry or release
+      confirmation requires review. Print both lists and slips again.
+- [ ] During the hold, verify that neither player sees a table or opponent.
+      Release and compare the new assignments on web, iPhone and Android
+      with the paper. Check the single live announcement and any opted-in
+      pairing alert. Reconnect and check that the alert stays dismissed.
+- [ ] Try a bye, walkover, fixed table, entered score and awarded result.
+      Confirm none moves. Swap two held bracket matches, advance the
+      winners and check the next opponents by bracket seat.

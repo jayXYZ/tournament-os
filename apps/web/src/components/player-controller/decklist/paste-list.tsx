@@ -70,7 +70,9 @@ export function PasteList({
         <FieldLabel htmlFor={id}>Paste list</FieldLabel>
         <p className="text-muted-foreground">
           One card per line, like 4 Island (FDN) 123. Start the sideboard with
-          “Sideboard”. Blank lines don’t switch boards.
+          “Sideboard”. Blank lines don’t switch boards. For a Companion, put
+          “Companion” above one copy. Include it in any sideboard quantity for
+          that card.
         </p>
         <Textarea
           id={id}
@@ -115,6 +117,9 @@ export function PasteList({
             {preview[board].map((entry) => (
               <p key={entry.name}>
                 {entry.quantity} {entry.name}
+                {board === 'sideboard' && entry.name === preview.companion
+                  ? ' · 1 declared Companion'
+                  : null}
               </p>
             ))}
           </div>
@@ -147,6 +152,7 @@ export function PasteList({
                 replace({
                   maindeck: preview.maindeck,
                   sideboard: preview.sideboard,
+                  companion: preview.companion,
                 })
               }
             }}

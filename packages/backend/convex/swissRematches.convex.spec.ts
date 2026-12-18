@@ -3,13 +3,14 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playOutCurrentRound,
   seedTournamentWithPlayers,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
-const { rounds, registrations } = api.tournaments;
+const { rounds } = api.tournaments;
 
 test.each([8, 10])(
   "phase two opens at round %i with every leader floating after the trailing group draws round-robin",
@@ -98,9 +99,7 @@ test.each([8, 10])(
       }
     }
     for (const registrationId of departing) {
-      await organizer.mutation(registrations.dropRegistration, {
-        registrationId,
-      });
+      await organizerDrop(organizer, registrationId);
     }
 
     // Exercise the same reviewed transitions as the organizer board.

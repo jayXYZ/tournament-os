@@ -18,6 +18,8 @@ import {
   attendanceDecisionValidator,
   attendanceTotalsValidator,
   auditActorRoleValidator,
+  eventStaffRole,
+  tournamentActorRole,
   conventionAuditEventValidator,
   conventionLifecycleValidator,
   eventPayoutStatusValidator,
@@ -75,6 +77,8 @@ const decklistContents = {
   // holds the rest of the pool. Size rules are per-format submission-time
   // validation, not schema shape.
   sideboard: v.array(decklistCardEntryValidator),
+  // Submitted spelling of the sideboard row containing the declared copy.
+  companion: v.optional(v.string()),
   // The submission exactly as the player typed or pasted it (ordering,
   // set codes, comments), so the editor round-trips their input and
   // disputes can reference the original text. Absent when the list was
@@ -449,6 +453,7 @@ export default defineSchema({
     paidAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
     .index("by_conventionId_and_status", ["conventionId", "status"])
@@ -466,6 +471,7 @@ export default defineSchema({
   // tournamentId/conventionId is set, copied from the refunded order by
   // queueRefund (payments/refunds.ts), the single insertion point.
   paymentRefunds: defineTable({
+    organizationId: v.id("organizations"),
     orderId: v.id("paymentOrders"),
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
@@ -501,6 +507,11 @@ export default defineSchema({
     initiatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_stripeRefundId", [
+      "organizationId",
+      "status",
+      "stripeRefundId",
+    ])
     .index("by_orderId", ["orderId"])
     .index("by_outstandingSeatRefundFor", ["outstandingSeatRefundFor"])
     .index("by_tournamentId_and_participantId", [
@@ -566,6 +577,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_tournamentId", ["tournamentId"])
     .index("by_conventionId", ["conventionId"]),
 
@@ -574,9 +586,10 @@ export default defineSchema({
   // payment. amountCents is the entry fee minus this row's share of the
   // absorbed-fee deduction.
   payoutTransfers: defineTable({
+    organizationId: v.id("organizations"),
     payoutId: v.id("eventPayouts"),
-    // Provenance copy of the payout's owner pair (exactly one set); never
-    // queried by owner — reads go through by_payoutId_and_status/by_orderId.
+    // The queue rechecks the payout's owner pair (exactly one set)
+    // against the organization, order and payout before showing a transfer.
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
     orderId: v.id("paymentOrders"),
@@ -601,6 +614,11 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_outcomeUnknown", [
+      "organizationId",
+      "status",
+      "outcomeUnknown",
+    ])
     .index("by_payoutId_and_status", ["payoutId", "status"])
     .index("by_payoutId_and_status_and_attemptCount", [
       "payoutId",
@@ -819,6 +837,24 @@ export default defineSchema({
     event: conventionAuditEventValidator,
   }).index("by_conventionId", ["conventionId"]),
 
+  eventStaffCodes: defineTable({
+    userId: v.id("users"),
+    code: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_userId", ["userId"]),
+
+  eventStaff: defineTable({
+    tournamentId: v.id("tournaments"),
+    userId: v.id("users"),
+    role: eventStaffRole,
+    link: v.string(),
+  })
+    .index("by_tournamentId_and_userId", ["tournamentId", "userId"])
+    .index("by_userId", ["userId"])
+    .index("by_link", ["link"]),
+
   tournaments: defineTable({
     name: v.string(),
     // Random URL identity (CONTEXT.md "Public Code", model/publicCodes.ts):
@@ -854,6 +890,8 @@ export default defineSchema({
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
+    // First ordinary table for future draws. Fixed requests are absolute.
+    startingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
@@ -1309,6 +1347,8 @@ export default defineSchema({
     pairingRevision: v.optional(v.number()),
     // Swiss manual edits number new tables independently of sparse requests.
     nextManualTable: v.optional(v.number()),
+    // Keep held edits in the original range if staff change the next draw.
+    startingTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),
@@ -1388,7 +1428,7 @@ export default defineSchema({
     // Who entered the result. Absent for system-written revisions: byes at
     // pairing time and seeded test simulation.
     actorUserId: v.optional(v.id("users")),
-    actorRole: v.optional(auditActorRoleValidator),
+    actorRole: v.optional(tournamentActorRole),
     // Optional organizer note explaining a correction, for dispute context
     // beyond what the audit log records.
     note: v.optional(v.string()),
@@ -1455,7 +1495,8 @@ export default defineSchema({
     opponentGameWinPct: v.number(),
     // Swiss standings use "not_started". Once single elimination begins,
     // this snapshots whether the player is still advancing, was eliminated
-    // in a played round, or missed the playoff cut.
+    // or missed a cut. Only a bracket seat has an elimination round.
+    // A drop before no-cut seeding is eliminated without a round number.
     playoffStatus: v.union(
       v.literal("not_started"),
       v.literal("active"),
@@ -1549,7 +1590,7 @@ export default defineSchema({
     // Denormalized at write time so the log renders without per-row user
     // joins and reflects the actor's name as of the action.
     actorName: v.union(v.string(), v.null()),
-    actorRole: auditActorRoleValidator,
+    actorRole: tournamentActorRole,
     event: tournamentAuditEventValidator,
   })
     .index("by_tournamentId", ["tournamentId"])

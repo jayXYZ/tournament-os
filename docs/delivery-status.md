@@ -133,6 +133,36 @@ call, provider delivery or restore. Continue manual Swiss pairing review
 until the separate rematch gate passes. Keep conduct data synthetic pending
 the access and retention decision.
 
+## Organizer drop confirmation, 2026-12-17
+
+On `fix/pilot-drop-confirmation` at `5a2f7f91`, `pnpm check` passed
+(2,170 tests across five workspaces). At the base revision `b82654af`,
+a simulated roster update made the entrant ineligible while the confirmation
+still showed an active **Drop player** button.
+
+- Web tests with simulated subscriptions verified dismissal on eligibility,
+  identity, refund, lifecycle and pairing changes. Returning to the earlier
+  state did not reopen the dialog. An unchanged review submitted once.
+  A private ruling draft and fixed table request survived a pairing change.
+- In-memory Convex tests rejected a different registration, a claimed guest,
+  a newly named entry, a payment dispute, start, rewind and new or replaced
+  held pairings. The payment gateway was mocked. Fresh reviews still allowed
+  cancellations, refunds and immediate concessions.
+- The organizer mutation now requires `expectedDropToken`. Release the web
+  app and backend together. No schema reset is needed. No shared deployment,
+  real payment or external delivery was exercised. The
+  [two-session device check](pilot-device-checks.md#organizer-confirmation-and-venue-time)
+  remains open.
+
+On 2026-12-18 a mocked failed refund exposed an additional race at
+`83943956`. An older purchase became refundable while the newest order on
+the reused seat stayed expired. At `8219c5a0`, 109 focused backend tests and
+25 web tests passed. The selected entry now loads every refundable order
+before enabling cancellation. Changing the set closes the dialog, even
+when the count stays the same. The stale command left the seat confirmed
+and queued no refund. A fresh confirmation queued one. The tests used
+in-memory Convex, a mocked payment gateway and simulated subscriptions.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
@@ -362,6 +392,30 @@ expired. No real provider requests or receipt checks ran. This exercise
 omitted live installation selection, provider throttling and device delivery.
 Repeat on the release deployment before relying on the one-minute window.
 
+## Payment exceptions, isolated branch checks (2026-12-17)
+
+On `feat/pilot-payment-exceptions` at `84b2d14d96db71cec7ff44b66d58b69b95190a10`,
+`pnpm check` passed with 2,160 tests across five workspaces. An isolated
+anonymous Convex instance at `http://127.0.0.1:39331` accepted the schema,
+indexes and functions with a dummy issuer. Reset and reseed older
+pre-production refund and transfer fixtures for the required organization IDs.
+
+- Five targeted backend suites passed 140 tests using synthetic data and
+  mocked Stripe calls. Coverage included a demoted Admin with an open
+  cursor, workspace isolation, a late refund restoring access, paging
+  across disputed convention and tournament orders, and a lost response
+  followed by a dispute, repeated retries and a capability block. The
+  gateway recorded one transfer through that recovery.
+- The organization profile and payout card suites passed 11 tests with
+  simulated subscriptions. A separate local Chromium 151.0.7922.34
+  component exercise at 360 and 920 pixels used the web styles, mocked
+  routing and Convex hooks, and blocked network requests. It checked
+  paging, conflict feedback, refund and payout action arguments, visible
+  retry feedback and horizontal overflow.
+- No shared deployment, authenticated browser session, external delivery
+  or real provider request was used. Live subscriptions, release sandbox
+  reconciliation, dispute resolution and live-mode readiness remain open.
+
 ## Delivery baseline and follow-ups
 
 The original audit on 2026-10-28 examined the repository at `7fc16a3`.
@@ -397,6 +451,41 @@ does not establish convention ticket coverage, native Checkout, or live-mode
 readiness. Retain it as historical evidence and repeat the relevant cases for
 the release candidate. See [payments](payments.md) and the
 [refund recovery runbook](refund-recovery.md).
+
+## F21 local tournament copy checks, 2026-12-17
+
+On `feat/pilot-event-cloning` at `dfbadd57`, based on
+`dev/pilot-readiness` at `b82654af`, `pnpm check` passed with 2,169 tests.
+`SENTRY_AUTH_TOKEN='' pnpm build:web` passed with uploads disabled.
+Node 26.13.1 reported a deprecation warning for `module.register()`.
+
+With `TZ=Asia/Tokyo`, these focused checks passed on the same revision.
+
+- `pnpm --filter @paper-pairings/backend test cloneTournament returnContracts`
+  passed 16 tests. In isolated Convex fixtures, New York weekly starts
+  kept their local times across both 2027 clock changes. Skipped and
+  repeated starts and deadlines were refused. Checks covered permissions,
+  stale settings and venues, convention attachment, payout readiness,
+  fresh codes and isolation of entries, invitations, submissions, rounds
+  and a pending order.
+- `pnpm --filter @paper-pairings/web test copy-tournament-dialog venue-time`
+  passed 9 tests. DOM tests with mocked Convex and navigation checked
+  deadline suggestions, edits, clearing, renewed confirmation after date
+  changes, stale review and opening draft settings.
+
+No authenticated browser, shared deployment, external invitation or
+payment provider was exercised. This verifies a single copy locally.
+Recurring series remain separate.
+
+## F21 deadline review checks, 2026-12-18
+
+On `feat/pilot-event-cloning` at `76a323c0` with dev through `140d5066`,
+`pnpm check` passed all 2,175 tests. The same two focused commands above
+passed 16 backend and 12 web tests with `TZ=Asia/Tokyo`. The web build
+passed with Sentry uploads disabled. Additional cases covered five-digit
+year input, correcting an invalid deadline, the past-date warning and
+phase overrides. These were local checks with the same limits as the
+December 17 run.
 
 ## Native join on the iOS simulator, 2026-11-04
 
@@ -507,6 +596,37 @@ This development check covers web controls. It did not attempt a direct
 mutation to bypass rejection, withdraw from the waitlist or reject a
 confirmed entrant. Native clients, paid flows and release deployments
 were outside this run.
+
+## Mobile web join handoff, 2026-12-18
+
+Local checks on `feat/pilot-open-in-app` at `76c39ee5` covered
+[QR stage 2c](plans/qr-join.md#open-in-the-app). A temporary Vite harness
+on localhost port 43178 loaded the join and tournament routes, TanStack
+browser history, event components and styles in Chromium 152. It used
+synthetic events, the backend code normalizer and local stand-ins for
+authentication, queries and registration.
+
+- At 390 × 844, signed-out public and private joins normalized lowercase,
+  dashed and lookalike input. The redirects used the Public Code for the
+  event path and added only `?invite` for the invite. The app link carried
+  the corresponding six or ten characters. No automatic launch occurred.
+  Resizing to 1280 × 844 hid the link. Fresh event links with or without
+  the invite and arbitrary search input showed no app link.
+- Both web sign-in buttons retained the event URL in the fixture. Free
+  registration sent the invite only on the private path. Selecting and
+  closing a decklist changed only `decklist` and kept the app link.
+  Revocation removed the link even when the registered viewer retained
+  the event. Unknown codes offered sign-in when signed out. Signed-in
+  unknown and malformed codes showed **Code not found**.
+- Focused tests passed across web (133), backend (31, including rotation
+  and disabling), shared link parsing (36) and native player UI (39).
+  Expo Router 56.2.21's path extractor and the shared parser preserved both
+  normalized codes and leading-zero numeric examples in Node. The native
+  join screen passes that path parameter to the shared resolver.
+
+The authenticated Playwright cases were listed only. No deployment,
+Clerk redirect, live registration, OS scheme launch, device or simulator
+was tested. Installed and missing-app behavior still needs device checks.
 
 ## Web registration panel on the shared derivation, 2026-11-04
 
@@ -815,6 +935,57 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## F20b shared halls and table changes, isolated checks (2026-12-18)
+
+On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
+`pnpm check` passed with 2,172 tests across five workspaces. A copy of the
+backend loaded on anonymous local Convex at `http://127.0.0.1:33817` with
+a dummy issuer. Generated types matched the checkout. No shared deployment
+or external delivery was used. The optional numbering fields need no reset.
+
+- The focused backend run passed 66 tests across fixed tables, manual
+  pairing and push. Synthetic draws covered Swiss and bracket numbering,
+  independent meeting seats, fixed requests, swaps, awards, scores, stale
+  writes, cancellation, advancement and rewind. Held assignments stayed
+  out of player and public responses. Simulated detailed push showed the
+  moved table at release.
+- Five web suites passed 49 tests. Staff saved a starting number, reviewed
+  a draw and swapped held bracket matches across a table filter. A stale
+  score draft and old slip preview could not be submitted or printed.
+  Web and native player tests checked the release announcement and hidden
+  tables during a hold. The focused native run passed 37 tests. Client
+  checks used DOM fixtures and simulated subscriptions.
+- Live multi-client use, physical printing and device announcements remain
+  open. Follow [shared halls and table changes](pilot-device-checks.md#shared-halls-and-table-changes).
+  Check other events' ranges with their scorekeepers. Occupancy is per round.
+
+**Pending integration checks.** F21 should copy the event's starting
+number as a draft setting and leave requests, round counters and match
+moves behind. For F26, verify that a standings hold neither unlocks
+released tables nor changes pairing visibility, print revisions or alert
+timing. Neither branch was included in this run.
+
+### F20b with F21 and F22, 2026-12-18
+
+At `65827a1ba676b688183851163191a858e317e2fb`, including
+`dev/pilot-readiness` through `2b252a38`, focused local suites with
+`VITEST_MAX_WORKERS=2` passed 95 backend, 58 web and 40 native tests.
+The backend ran in memory and the clients used simulated subscriptions.
+
+- A source event started at 101 with a fixed table at 102, a manual move
+  and a Swiss pairing edit. The draft retained 101, with no roster, fixed
+  requests, rounds, matches or inherited counters. A new request at 37
+  left the first ordinary table at 101. A changed starting number invalidated
+  an open copy review.
+- Visiting judges, scorekeepers and coverage helpers saw no held tables
+  and could neither set the starting number nor move a match. They saw
+  the final table at release. The organizer could no longer move it.
+
+**F26 follow-up.** Independently hold standings and pairings in both
+orders, including across a cut and rewind. Check that standings release
+does not publish a held assignment, change a pairing print revision,
+repeat an alert or unlock released tables. F26 was outside this run.
+
 ## Milestone 1 rehearsal, 2026-12-12
 
 **Development rehearsal with PDF output.** Free, unlisted Standard test
@@ -948,6 +1119,128 @@ bundles built locally. Native cache restart and partial writes were
 tested with a mocked Expo filesystem. No device or browser session was
 used for this verification.
 
+## Chromium restart and Standard follow-up, 2026-12-18 UTC
+
+The [catalog browser suite](../apps/web/e2e/README.md#card-catalog-and-browser-restart)
+passed both cases in 25.5 seconds at 04:25 UTC. The tested tree matches
+`cd81e170e75c29e871add1a38d1283a6242633b4` (web app at `243d0f72` plus
+the tests and guide). Vite served `http://localhost:3128` on macOS 27.2.1.
+Playwright 1.62.1 used headless Chromium 151.0.7922.34, tracing off,
+and separate Clerk development sessions for the event. The pilot was
+`dev:perceptive-guanaco-394` (`https://perceptive-guanaco-394.convex.cloud`).
+The deployed backend SHA was unavailable. No deployment changed.
+
+**Manual refresh.** After `pnpm cards:status` returned no catalog, the
+coordinating agent ran `pnpm cards:refresh` once around 04:17 UTC. The
+cause of the missing catalog was not established. This was separate from
+[Thursday's scheduled run](#scheduled-scryfall-refresh-2026-12-17).
+Read-only status checks confirmed `scryfall-1797545178881-55d96dfe35ba5cb6`
+from the [22:06 UTC export](https://data.scryfall.io/default-cards/default-cards-20261217220618.jsonl.gz)
+on December 17, with no delayed flag. The gameplay SHA-256
+`f9047915e6de3744ea195add62d8f3e9651468391d507407c84bef09dbb2049a`
+and all six counts matched Thursday's earlier export. Standard had 5,459,
+Modern 23,003, Pioneer 15,371, Legacy 32,427, Vintage 32,445 and Premodern 5,375.
+
+**Browser restart passed.** The signed-out checker began with an empty
+temporary profile. Outgoing Convex sync frames showed one
+`cardCatalog:preview` request. IndexedDB held 311,348 gzip bytes whose
+decoded SHA-256 matched the requested hash. After Chromium exited, a
+new process opened the same profile. The record was present before the
+checker opened. Both processes subscribed to `cardCatalog:latest`, rated
+60 Islands legal and flagged Black Lotus as outside Standard. The second
+process made zero preview requests. The profile was removed after the run.
+
+**Standard enforcement passed.** A new free, unlisted test event
+`6H9HZ5` used one synthetic player. The editor flagged an invented name
+as unverifiable. The player did not submit that draft. With 59 Islands
+and one Black Lotus, the editor showed Illegal and Convex refused the
+save. The browser console reported `DECKLIST_REFUSED` with rule
+`ineligible`. The draft remained editable. Replacing it with 60 Islands
+saved revision 1. The organizer added one Forest to the sideboard
+and supplied a correction reason.
+Staff could still inspect the original 60 Islands with no Forest. The
+player saw the corrected sideboard without reloading. The audit query
+returned exactly two `decklist_submitted` entries, player 60/0 and
+organizer 60/1. Both recorded legal Standard verdicts with enforcement
+on and the manual release above. Single-card autocomplete was blocked
+during the correction.
+
+During test development one background profile update hit the shared
+`upsertMe` rate limit. The final run used in-app manager links to reduce
+sign-in writes and passed without rate-limit errors. No limits were reset.
+Three earlier unlisted fixtures remain. Registration is open on `N8XTXX`
+and `ZFWATC`, and `MQYA1E` is unpublished.
+
+At 04:29 UTC both cases passed again in 24.1 seconds on `873cdaf0`
+after integrating `8483afda` and tightening the catalog and connection
+checks. Event `E6K6A0` reproduced both saved verdicts and the refusal.
+The cold and restarted processes again made one and zero preview queries
+respectively. Neither run covered the later venue changes in #97.
+
+This check followed up on the [December 17 rehearsal](#organizer-adjudication-and-standard-rehearsal-2026-12-17)
+with 17 players. The catalog was unavailable during that event (`34M3S9`).
+Its two submissions and staff correction remain **unverified** at save.
+A read-only check at 04:30 UTC still found the completed event and its
+test workspace, created at 03:13 UTC before the manual refresh. This
+does not establish when or why the catalog disappeared. Check catalog
+status again before the release rehearsal.
+
+This run did not repeat the tournament or change earlier events. Native cache
+persistence, physical iOS and Android checks, camera scanning, printer
+output and paper posting remain unverified by this run.
+
+### Local native preview restart, 2026-12-18 UTC
+
+Both development clients reused the catalog after process termination at
+05:43–05:44 UTC. The [standalone Metro test](../apps/native/README.md#local-preview-restart)
+ran the code at `90a256373cb2fe6c19d6c5885ad5961d95aea3e7` (app at
+`140d5066`, before #103) on loopback port 8097 with Expo 56.0.23 and
+`expo-file-system` 56.0.11 JS. An earlier iOS attempt decoded the fixture
+but failed to persist it when Metro could not resolve the lazy filesystem
+import. The recorded runs used eager bundling and a fresh private cache
+directory for run `92BB80EB-D722-4FA3-9919-5AA75E07FFCD`.
+
+| Device                                             | Cold PID | File before | Pulls | Relaunched PID | File before | Pulls |
+| -------------------------------------------------- | -------- | ----------- | ----- | -------------- | ----------- | ----- |
+| iPhone 17 Pro simulator, iOS 26.5                  | 78581    | Absent      | 1     | 80117          | Present     | 0     |
+| PaperPairings_API_36 emulator, Android 16 (API 36) | 3676     | Absent      | 1     | 4095           | Present     | 0     |
+
+Each launch used the unchanged `nativePreview` adapter, real Expo file
+operations and shared core. All four returned the single expected row
+from `[["Restart Fixture","LLLLLL",0]]` (uncompressed SHA-256
+`79e6e00b6c3cf8f513eaa7c89f422fd47ba169e7db3057f6192134e0de0bc9ac`)
+and read back all 48 matching gzip bytes. Pulls count calls to the local
+fixture callback. It could supply bytes only on a cold start. The device
+runner used `open --relaunch` with the same development client URL.
+
+Both installed clients identified as `com.paperpairings.app` 0.1.0 (1).
+Their source revisions were unknown. Installed file SHA-256 values were
+`3c7bf787ed230e17131202ed54618a2a8854300ba32f7bfaa7387b6bb80218f5`
+for iOS `PaperPairings.debug.dylib` and
+`3375baa996f963b3411b77fa745d531bef1d8a94e4051231ca4238bc4b40ebd6`
+for Android `base.apk`. Separate local production exports contained the
+adapter filename and none of the harness markers (`PREVIEW_RUN`,
+`preview-restart-`, `Restart Fixture`).
+
+This verifies local adapter reuse with a redirected cache root. It did
+not exercise login, the deck screen, live catalog queries, a deployed
+build, physical devices or cache eviction. No hosted data changed.
+
+## Expo platform checks, 2026-12-18
+
+Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
+56.1.26 with dummy public settings, dotenv loading off and Sentry uploads
+disabled. Compared with `140d5066`, `expo config --type public --json`
+removed web from the platform list and dropped the web output and favicon
+settings. All other public values matched.
+
+The native platform test passed. An explicit `expo export --platform web`
+exited 1 at the platform check, before Metro or static rendering, and left
+the temporary output directory empty. The native build script exported
+exactly two Hermes bundles, iOS (9,672,246 bytes) and Android (9,858,972
+bytes), confirmed against `metadata.json`. This exercise covered local
+exports only. No native compilation, device run or deployment took place.
+
 ## Native player rehearsal, 2026-12-12
 
 Maestro 2.12.1 ran on an iPhone 17 Pro simulator with iOS 26.5, Clerk
@@ -973,6 +1266,55 @@ because a list saved for staff review also reaches the saved screen.
 
 Android, physical devices, the remaining manual and accessibility checks
 and physical printing remain open in [§8](../TODO.md#8-event-day-outputs-and-client-parity).
+
+## F27 opponent decklists, isolated branch checks, 2026-12-17
+
+On `feat/pilot-opponent-list` at `17cb6708`, `pnpm check` passed with
+2,172 tests. Separate targeted runs passed 68 backend, 6 web and 38
+native tests. An isolated Convex process on `127.0.0.1:45972` accepted
+the schema and functions with a placeholder issuer.
+
+- In-memory Convex tests checked both audiences in private events, invite
+  revocation, held and released pairings, byes, missing lists, paper
+  exceptions, unauthorized direct reads, corrections, stale forms and
+  replacement matches after rewind. Losing confirmation or active status,
+  recording a result, disqualification and cancellation closed match
+  access. Directory checks retained their separate publication rules.
+- Web and native component tests used simulated subscriptions and DOM
+  rendering. They checked corrections, refusal, disconnect and replacement.
+  The native score survived opening and closing the reader and cleared
+  when the match changed.
+
+No shared deployment, external delivery, live sign-in, browser or device
+session was used. [Device checks](pilot-device-checks.md#player-workflow)
+and integration with F25 Companion support remain open.
+
+## F27 with declared Companions, isolated branch checks, 2026-12-18
+
+After integrating #103 on `feat/pilot-opponent-list`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,196 tests at `3d4172b7`.
+Targeted runs at `db84ce5c` passed 91 backend, 27 web and 40 native cases.
+Web and native component tests used simulated subscriptions and DOM
+rendering. Both readers marked one copy in the sideboard count and removed the marker
+when staff cleared the declaration. In-memory tests also checked that
+ending a catalog delay changed live review without changing publication
+of the accepted, recognized revision.
+
+An isolated Convex backend on `127.0.0.1:45972` ran the functions from
+`3d4172b7` with a fixed catalog, synthetic identities and a placeholder
+issuer. In a private, free Modern event, the registered directory showed
+the saved catalog spelling during a hold. Match withheld the opponent.
+After release, a live subscription showed the declared copy and updated
+when staff cleared it. Only the staff inspection returned the original
+paste and correction reason. Anonymous, organizer and wrong-seat reads
+of the match link returned no list.
+
+An illegal declaration withdrew the list. An unresolved name kept it
+hidden. Restoring eligibility required a fresh link, as did replacing
+the round after rewind. Reporting the replacement result ended match
+access and left the directory available. No shared deployment, external
+delivery, real sign-in, browser or physical device was exercised.
+[Device checks](pilot-device-checks.md#player-workflow) remain open.
 
 ## Cross-client pilot rehearsal, 2026-12-12
 
@@ -1315,6 +1657,73 @@ Tested on `feat/m2-table-tools` from `3c57828b`. The Git trees for
   devices, screen readers and the merged Milestone 2 rehearsal remain open.
   Verify missed rounds and adjudicated results when F8 and F9 are integrated.
 
+## F24 table deck checks, local rehearsal (2026-12-17)
+
+Rehearsed the [web workflow](decklist-legality.md#check-a-table-on-the-web)
+on `243d0f72` with the F24 changes applied. The Git trees were `adf0517b5c1a`
+for apps and `02f2ded79507` for packages. The same F24 changes landed on the
+feature branch in `41ca95a7dfa3` after updating the base to `8483afda` for
+other test and documentation changes.
+
+- A temporary Chromium fixture mounted the web Pairings table against
+  an isolated local Convex backend (`precompiled-2026-12-17-eff3605`).
+  At 1280 × 800 light and 375 × 690 dark, a synthetic owner opened both
+  submissions. A correction from another client replaced the current cards
+  and dismissed an open extension draft. The owner then granted seven
+  minutes and removed the extension. Both player match queries returned
+  the extra time without boards or notes. The dialogs fit both widths
+  and closing the check restored keyboard focus to the table menu.
+- 38 focused backend tests and 24 focused web tests passed. They covered
+  membership loss, stale writes, replacement pairings, byes, missing lists,
+  exceptions, corrections and disconnect handling. Revocation and connection
+  changes were simulated in tests, outside the Chromium run.
+- Repeated both Chromium runs on `8cebddb4a858` after changing the query
+  to require a fresh subscription on reopen and keeping the pairing names
+  through profile changes. All 39 focused backend and 24 focused web tests
+  passed, including a profile rename and simulated revocation across reconnect.
+- After syncing through `b82654af` (#99 and #100), tested `1faf2059451b`
+  with four players. A fixed seat moved the second match to table 1 before
+  publication. At both Chromium sizes, table 1 showed the moved players'
+  boards. Only those two players received seven minutes. The correction,
+  removal, privacy and focus checks passed again. The combined focused
+  suites passed 52 backend and 29 web tests. Playwright listed both free
+  approval scenarios. They were not executed.
+- The fixture used local test identities and live subscriptions. It skipped
+  Clerk sign-in, full route navigation, physical cards and devices. No
+  shared deployment, external delivery or native judge workspace was
+  tested. F24 requires no schema change or database reset.
+
+## F24 Companion review, isolated tests (2026-12-18)
+
+Tested `b5a86bc6e68a` with F25 through `e86296d8`. Single-worker runs
+passed 54 shared decklist tests, 58 backend tests and 27 web tests. Package
+type checks and focused lint passed. In-memory Convex and web component
+fixtures covered both declarations, sideboard counts, missing and delayed
+card data, restriction text, a paper exception and a correction that
+changed only the declaration. That correction dismissed an open time draft.
+The server rejected stale edits and removals. Unauthorized callers could
+not read the check, and the player match omitted cards and review details.
+
+Private checks still require active organization membership. The proposed
+visiting judge role has no private decklist access. These tests did not
+include F22 assignments, its timer changes, a browser rehearsal or a
+deployment. The earlier Chromium results predate the Companion display.
+
+## F24 with event staff, isolated tests (2026-12-18)
+
+Tested `a4e45c93c206` with dev through `8f065ed9`. Convex fixtures denied
+all three visiting roles access to private boards even with the correct
+match and registration IDs. A visiting judge could grant initial time
+with a reason. That grant invalidated an open organizer form. Tests
+covered edits and removal by an organization member, the visitor limits
+and revoked assignments. A visiting judge needs active organization
+membership to inspect private submissions.
+
+The focused backend and web suites also covered changed Companions,
+manual re-pairing, guest exceptions and checks retired after a result.
+These were local automated tests. The Chromium runs above predate the
+event staff and Companion integrations.
+
 ## F9 adjudication, local integration checks (2026-12-13)
 
 Tested `feat/m2-adjudication` with F8 at `8d5df128` and F11 at
@@ -1338,6 +1747,43 @@ and `1332eee8b47a`. The new audit variants require no database reset.
   authenticated live subscriptions requires a deployment with the new
   functions. That run, native device checks and the full Milestone 2
   rehearsal remain open. No deployment or shared data changed.
+
+## F22 visiting staff, local checks (2026-12-17)
+
+On the pilot base `7b1fd44b`, the implementation at `7ac5b848` ran on
+an isolated anonymous Convex backend with synthetic identities. Two
+independent clients subscribed as the same scorekeeper. Both saw the
+assignment waiting for publication, live and then unavailable after the
+Owner revoked it during play. The second client's stale score was refused.
+
+At `e091d9e5`, `pnpm check` and `pnpm build:web` passed. The focused
+Convex run passed 29 tests across event staff, F7, return contracts and
+extensions. These covered two live sibling events, private links, player
+rights, archived workspaces, venue isolation, stale edits and journal
+attribution. A mounted web component test used simulated query updates
+to check removal of unsaved inputs and table data. See the
+[role matrix and operating steps](event-staff.md).
+
+After integrating pilot base `489c36aa`, `pnpm check` (2,166 tests) and
+`pnpm build:web` passed at `6cdbc19b`. The 32 focused backend and 13 web
+tests covered fixed-table privacy, blocked publication and completion,
+stale advancement and deferral of indistinguishable player names to an
+organizer. Regenerated the API types on isolated Convex. In a repeat of
+the two-client check both clients saw released table 37. Changing the
+private request to 94 left both views unchanged. The server refused a
+visiting scorekeeper's seating edit, an organizer's stale advance and
+a score submitted after revocation.
+
+No Clerk browser rehearsal, shared deployment, real invitations, payments
+or external delivery were involved. This checks connected clients. An
+offline tab can retain data it received until it reconnects.
+
+On 2026-12-18 at `cdd542fa`, 55 focused backend tests passed, including
+code expiry, assignment and code limits, revocation at zero balance,
+convention child access, empty tables and cleanup. The isolated two-client
+check passed again with the limits enabled. The released table stayed
+at 37 after the private request changed to 94. Both connected clients lost
+the board on revocation and the stale score was refused.
 
 ## F10 conduct, local integration checks (2026-12-13)
 
@@ -1474,3 +1920,24 @@ within the event. Refusals identify players by searchable roster tags.
 Dismissing an error kept the restoration reminder. The clear-only dialog
 and erasure after completion were covered. Hardware and live multi-client
 checks remain open.
+
+## F25 local Companion checks, 2026-12-17
+
+On `feat/pilot-companion-review` at `44c775a3`, `pnpm check` passed all
+2,177 tests. The targeted runs passed 54 shared, 54 backend, 42 web and
+39 native tests. Fixed catalog fixtures covered declared and ordinary
+copies, legality and size failures, unresolved names, changed declarations,
+staff corrections, private originals and eligible shared lists. Web and
+native used DOM-backed component tests.
+
+An isolated anonymous Convex instance at `http://127.0.0.1:3210` loaded
+the schema and functions with a placeholder issuer and no catalog. In a
+free Modern event, a synthetic player submitted a Companion repeated under
+Sideboard. The saved check counted one sideboard card and sent the list to
+staff as unverified. A synthetic organizer cleared the declaration on
+revision two. The organizer could inspect the original declaration and
+paste. The player response omitted the original and correction reason.
+
+No shared deployment, bulk refresh, authenticated browser or device run
+was performed. Staff still verify the starting deck restriction manually.
+The separate F24 pairing view was outside this check.

@@ -258,7 +258,12 @@ test('a refused draw stays visible when staff switch to Registrations', async ()
   const root = createRoot(host)
   const tournamentId = 'event' as Id<'tournaments'>
   state.board = {
-    tournament: { _id: tournamentId, name: 'Open', lifecycle: 'in_progress' },
+    tournament: {
+      _id: tournamentId,
+      name: 'Open',
+      lifecycle: 'in_progress',
+      startingTable: 101,
+    },
     field: { active: 4 },
     phases: [],
     nextStep: { kind: 'generateNextRound', ready: true, reason: null },
@@ -276,6 +281,9 @@ test('a refused draw stays visible when staff switch to Registrations', async ()
       ),
     )
     await act(() => host.querySelector('button')!.click())
+    expect(document.querySelector('[role=alertdialog]')?.textContent).toContain(
+      'Starting table 101',
+    )
     await act(() =>
       document
         .querySelector('[role=alertdialog]')!

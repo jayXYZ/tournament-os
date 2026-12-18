@@ -14,8 +14,8 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `489c36aa`. Local
-`pnpm check` passed all 2,157 tests at `b82654af` on 2026-12-17. Keep
+The dev branch includes the following work through `51c974eb`. Local
+`pnpm check` passed all 2,267 tests at `56576f9e` on 2026-12-18. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -42,6 +42,54 @@ until they pass on the intended build and equipment.
 - [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
   (#100). Chromium covered approval, waitlisting, promotion and rejection
   on the development deployment using the Settings publish dialog.
+- [Bracket standings](CONTEXT.md) (#101). A player reinstated after seeding
+  who missed the bracket without a cut now appears as **Eliminated**.
+  Their placement stays the same.
+- [Chromium restart and Standard checks](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+  (#102). After a manual catalog refresh, Chromium reused the cached preview
+  across restarts. Two new events passed legality and correction checks.
+  The earlier rehearsal's saved verdicts remain unverified.
+- [F25 declared Companions](docs/delivery-status.md#f25-local-companion-checks-2026-12-17)
+  (#103). Players can designate a sideboard copy on web and native.
+  Staff must still check the starting deck against the Companion restriction.
+- [Expo platform checks](docs/delivery-status.md#expo-platform-checks-2026-12-18)
+  (#104). Expo exports iOS and Android bundles. Use `apps/web` for browsers.
+- [Payment exceptions](docs/delivery-status.md#payment-exceptions-isolated-branch-checks-2026-12-17)
+  (#105). Owners and Admins can review unresolved payments across events.
+  Reset and reseed pre-production databases with older refund or transfer
+  records before applying the schema. Provider verification remains open.
+- [F21 event cloning](docs/delivery-status.md#f21-local-tournament-copy-checks-2026-12-17)
+  (#106). Review the new venue-local date and deadlines before publishing.
+- [Ownership transfer and offboarding plan](docs/plans/ownership-offboarding.md)
+  (#107). The proposal describes how to keep an active Owner during handover.
+  The transfer workflow remains unimplemented.
+- [Organizer drop confirmation](docs/delivery-status.md#organizer-drop-confirmation-2026-12-17)
+  (#108). Changes to eligibility or refundable orders invalidate the
+  confirmation. Deploy the web and backend changes together.
+- [F22 visiting staff](docs/event-staff.md) (#109). Judges, scorekeepers and
+  coverage staff can work one event. Private decklists remain restricted to
+  organization members.
+- [F27 opponent decklists](docs/delivery-status.md#f27-with-declared-companions-isolated-branch-checks-2026-12-18)
+  (#110). Eligible lists open from a released match awaiting a result.
+  Check focus and announcements on physical devices when access ends.
+- [Native preview restart](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+  (#111). The iOS simulator and Android emulator reused a synthetic catalog
+  after a process restart. Physical devices and cache eviction remain untested.
+- [Mobile web join handoff](docs/delivery-status.md#mobile-web-join-handoff-2026-12-18)
+  (#112). After a valid join, visitors can tap **Open in the app** or stay
+  on the web. Verify live sign-in redirects and phone behavior with and
+  without the app installed.
+- [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
+  (#113). Organization members can inspect both lists and grant time from
+  the pairing. A visiting judge can grant an initial extension. The visiting
+  role alone gives no access to private lists.
+- [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
+  covered portrait and landscape in both themes. Check actual screen
+  insets, menus and fixed bars on physical devices before the pilot.
+- [F20b shared halls and table changes](docs/delivery-status.md#f20b-with-f21-and-f22-2026-12-18)
+  (#115). Organizers can set the starting number and move or swap held
+  tables. Released assignments stay locked. At `51c974eb`, 53 backend and
+  29 web tests passed across table controls, staffing and deck checks.
 
 ## Next priorities
 
@@ -1015,9 +1063,10 @@ Keep event discovery separate from what visitors can see on the event page.
         show only eligible current submissions, including staff corrections.
         Exclude disqualified players, exceptions, missing or illegal lists
         and unresolved card names. Keep originals and correction reasons private.
-- [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
-      after a browser or app restart. The recorded restart tests used
-      simulated storage.
+- [x] Verify preview cache reuse across process restarts.
+      [Chromium](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+      used the development catalog (#102). The [iOS simulator and Android emulator](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+      used an isolated fixture with the native storage adapter (#111).
 - [ ] F25 · Record a declared Companion separately from ordinary sideboard
       cards. Route its deck restriction to staff until the checker can
       verify it. Test legal, illegal and unresolved cases on import, edit,
@@ -1158,10 +1207,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [ ] Complete the visual/design pass
   - [ ] Add robust error and empty states across every workflow
   - [ ] Define and implement offline/read-cache tolerance
-  - [ ] Fix or drop the native app's web target: `expo export --platform web`
-        fails in the router's static render (`requireNativeComponent` is not
-        a function), so the native build script and the CI smoke check export
-        ios+android only
+  - [ ] Retire the unsupported Expo web target (#104 on the dev branch).
+        Keep iOS and Android exports in CI and browser development in `apps/web`.
 - [ ] Finish [native join and payment follow-ups](docs/plans/qr-join.md)
   - [x] Support free entry and approval requests at `/join/<code>`. Paid
         entry opens the web event page when `EXPO_PUBLIC_WEB_ORIGIN` is set (#51).
@@ -1184,7 +1231,7 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [x] Share [registration decisions](packages/tournament-core/src/join-action.ts)
         across web and native (#51). See the [web registration checks](docs/delivery-status.md#web-registration-panel-on-the-shared-derivation-2026-11-04).
   - [ ] Offer "Open in the app" on the mobile web event page reached
-        through `/join`, until universal links exist
+        through `/join`, until universal links exist (#112 on the dev branch).
   - [ ] Pay in the app: Stripe Checkout in `expo-web-browser`, returning
         through a `paperpairings://` deep link, with the payment-status
         dispatch shared from core

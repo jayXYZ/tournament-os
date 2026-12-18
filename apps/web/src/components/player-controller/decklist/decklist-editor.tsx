@@ -78,6 +78,7 @@ function draftFromDecklist(
     deckName: decklist?.deckName ?? '',
     maindeck: decklist?.maindeck ?? [],
     sideboard: decklist?.sideboard ?? [],
+    companion: decklist?.companion,
   }
 }
 
@@ -206,6 +207,10 @@ export function DecklistEditor({
     setDraft((current) => ({
       ...current,
       rawText: undefined,
+      companion:
+        boardId === 'sideboard' && current.companion === name
+          ? undefined
+          : current.companion,
       [boardId]: removeFromBoard(current[boardId], name),
     }))
   }
@@ -233,6 +238,7 @@ export function DecklistEditor({
         deckName: draft.deckName.trim() || undefined,
         maindeck: draft.maindeck,
         sideboard: draft.sideboard,
+        companion: draft.companion,
       }
       if (staff) {
         await correctDecklist({
@@ -430,6 +436,42 @@ export function DecklistEditor({
           />
         )
       ) : null}
+      {submissionOpen && draft.sideboard.length ? (
+        <Field>
+          <FieldLabel htmlFor={deckNameId + '-companion'}>
+            Declared Companion
+          </FieldLabel>
+          <select
+            id={deckNameId + '-companion'}
+            className="w-full min-w-0 rounded-md border bg-background p-2 text-sm"
+            value={draft.companion ?? ''}
+            disabled={submitting}
+            onChange={(event) => {
+              const companion = event.target.value || undefined
+              setDraft((current) => ({
+                ...current,
+                companion,
+                rawText: undefined,
+              }))
+            }}
+          >
+            <option value="">None</option>
+            {draft.sideboard.map((entry) => (
+              <option key={entry.name} value={entry.name}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-sm text-muted-foreground">
+            Choose one copy already in your sideboard. Staff review the starting
+            deck restriction.
+          </p>
+        </Field>
+      ) : draft.companion ? (
+        <p className="text-sm wrap-anywhere">
+          Declared Companion · {draft.companion} (included in sideboard)
+        </p>
+      ) : null}
       <Tabs
         value={board}
         onValueChange={(value) => setBoard(value as BoardId)}
@@ -561,12 +603,7 @@ function BoardList({
             key={flashed ? `${key}:${flash.nonce}` : key}
             ref={flashed ? flashedRowRef : undefined}
             className={cn(
-              // The scroll outsets keep the add bar's scrollIntoView from
-              // parking this row behind the fixed chrome, where the 0.9s
-              // confirmation flash would play invisibly: scroll-mb-20 clears
-              // the ~65px submit bar the shell pins to the viewport bottom,
-              // scroll-mt-16 the ~61px sticky phone app bar.
-              'flex scroll-mt-16 scroll-mb-20 items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
+              'flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5',
               flashed && 'deck-row-added',
             )}
           >

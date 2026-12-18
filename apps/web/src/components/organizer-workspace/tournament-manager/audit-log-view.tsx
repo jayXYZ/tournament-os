@@ -79,6 +79,14 @@ export function AuditLogView({
   )
 }
 
+const actorBadge = {
+  organizer: 'default',
+  player: 'secondary',
+  system: 'outline',
+  judge: 'brand',
+  scorekeeper: 'brand',
+} as const
+
 function AuditEventItem({ row }: { row: AuditEventRow }) {
   // Any result-changing event that replaced an existing result is an edit
   // and shows what it replaced, whichever event type carried it.
@@ -88,20 +96,8 @@ function AuditEventItem({ row }: { row: AuditEventRow }) {
   return (
     <li className="flex flex-col gap-1 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          variant={
-            row.actorRole === 'organizer'
-              ? 'default'
-              : row.actorRole === 'system'
-                ? 'outline'
-                : 'secondary'
-          }
-        >
-          {row.actorRole === 'organizer'
-            ? 'Organizer'
-            : row.actorRole === 'system'
-              ? 'System'
-              : 'Player'}
+        <Badge variant={actorBadge[row.actorRole]}>
+          {row.actorRole[0].toUpperCase() + row.actorRole.slice(1)}
         </Badge>
         {previousResult !== null && (
           <Badge variant="destructive">Result edit</Badge>
