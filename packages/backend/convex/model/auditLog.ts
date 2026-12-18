@@ -67,7 +67,10 @@ export async function logAuditEvent(
   args: {
     tournamentId: Id<"tournaments">;
     event: TournamentAuditEvent;
-  } & AuditActorArgs,
+  } & (
+    | AuditActorArgs
+    | { actor: Doc<"users">; actorRole: "judge" | "scorekeeper" }
+  ),
 ) {
   const actor = "actor" in args ? args.actor : null;
   return await ctx.db.insert("tournamentAuditEvents", {

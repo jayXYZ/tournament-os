@@ -10,7 +10,11 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { organizerIdentity, seedTournamentWithPlayers } from "./specHelpers";
+import {
+  organizerDrop,
+  organizerIdentity,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 type Test = ReturnType<typeof createConvexTest>;
@@ -261,9 +265,7 @@ test("a conceded pairing can be broken, and a dropped player never blocks publis
   // Rewind: nothing anyone entered is destroyed).
   const [pairing] = await pairings(organizer, roundId);
   const dropped = pairing.players[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: dropped.playerId,
-  });
+  await organizerDrop(organizer, dropped.playerId);
   await organizer.mutation(api.tournaments.rounds.breakPairing, {
     matchId: pairing.match._id,
   });
@@ -298,9 +300,7 @@ test("manual pairing rejects inactive, already-paired, and self pairings", async
     matchId: broken.match._id,
   });
   const [freedOne, freedTwo] = broken.players;
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: freedTwo.playerId,
-  });
+  await organizerDrop(organizer, freedTwo.playerId);
 
   await expect(
     organizer.mutation(api.tournaments.rounds.pairPlayers, {

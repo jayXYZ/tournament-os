@@ -14,6 +14,7 @@ import type { Id } from "./_generated/dataModel";
 import { publicPlayerName } from "./model/publicResults";
 import schema from "./schema";
 import {
+  organizerDrop,
   currentRound,
   organizerIdentity,
   playOutCurrentRound,
@@ -958,9 +959,7 @@ test("holding a second cut keeps the first cut visible in both standings", async
     { roundId: finalId },
   );
   const finalist = final.players[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: finalist.playerId,
-  });
+  await organizerDrop(organizer, finalist.playerId);
   const dropped = await read();
   for (const standings of [dropped.public?.standings, dropped.registered]) {
     expect(
@@ -982,6 +981,79 @@ test("holding a second cut keeps the first cut visible in both standings", async
       })
     )?.round?.roundNumber,
   ).toBe(2);
+});
+
+test("a prior Swiss cut and a drop before no-cut seeding keep distinct statuses in Swiss order", async () => {
+  const t = createConvexTest();
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Swiss cut then no cut",
+    playerCount: 6,
+    autoPublishPairings: false,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: { kind: "top_X_players", playerCount: 4 },
+      },
+      {
+        phaseOrder: 2,
+        phaseRoundMode: "fixed",
+        phaseTotalRounds: 1,
+        phaseCutoff: null,
+      },
+      {
+        phaseOrder: 3,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const publicCode = await publicCodeOf(t, tournamentId);
+  const read = async () =>
+    (await t.query(api.tournaments.publicResults.getPublicStandings, {
+      publicCode,
+    }))!.standings!.rows;
+  const staff = t.withIdentity(organizerIdentity);
+  const { rounds, registrations } = api.tournaments;
+  await start(t, tournamentId);
+  await playOutCurrentRound(t, tournamentId);
+  const roundId = await staff.mutation(rounds.generateNextRound, {
+    tournamentId,
+  });
+  await playOutCurrentRound(t, tournamentId);
+  const swiss = await staff.query(rounds.listRoundStandings, { roundId });
+  const drop = swiss
+    .filter((row) => row.registrationStatus === "active")
+    .at(-1)!;
+  const outside = swiss.filter(
+    (row) => row === drop || row.registrationStatus === "eliminated",
+  );
+  expect(outside).toHaveLength(3);
+  const registrationId = drop.standing.playerId;
+  const before = await read();
+  await organizerDrop(staff, registrationId);
+  await staff.mutation(rounds.generateNextRound, { tournamentId });
+  await staff.mutation(registrations.reinstateRegistration, { registrationId });
+  expect(await read()).toEqual(before);
+
+  // The opener and the final must preserve the same order and reason for exit.
+  for (const round of [3, 4]) {
+    if (round === 4)
+      await staff.mutation(rounds.generateNextRound, { tournamentId });
+    await playOutCurrentRound(t, tournamentId);
+    const rows = (await read()).slice(3);
+    expect(rows.map((row) => row.name)).toEqual(
+      outside.map((row) => row.playerName),
+    );
+    expect(rows.map((row) => row.rank)).toEqual([4, 5, 6]);
+    expect(rows.map((row) => row.playoffStatus)).toEqual(
+      outside.map((row) => (row === drop ? "eliminated" : "cut")),
+    );
+    expect(rows.every((row) => row.eliminatedInRoundNumber === null)).toBe(
+      true,
+    );
+  }
 });
 
 test("an email address typed as a player's name is withheld from the public", async () => {

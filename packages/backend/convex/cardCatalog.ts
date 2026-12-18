@@ -127,11 +127,15 @@ export const preview = query({
 
 // One consistent read per submission or review page. Only fetch buckets
 // containing submitted names, without shipping the catalog in player views.
-export async function catalogFor(ctx: QueryCtx, lists: Boards[]) {
+export async function catalogFor(
+  ctx: QueryCtx,
+  lists: Boards[],
+  companionHeader?: string,
+) {
   const release = await currentRelease(ctx);
   if (!release) return null;
   const buckets = await Promise.all(
-    bucketNumbers(lists).map((number) =>
+    bucketNumbers(lists, companionHeader).map((number) =>
       ctx.db
         .query("cardBuckets")
         .withIndex("by_number", (q) => q.eq("number", number))
