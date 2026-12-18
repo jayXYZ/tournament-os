@@ -123,11 +123,10 @@ test('closing after release focuses the status if the trigger is gone', async ()
   await render('Alex')
   await act(() => button('Review standings').click())
   let finish!: () => void
-  mocks.release.mockReturnValueOnce(
-    new Promise<void>((resolve) => {
-      finish = resolve
-    }),
-  )
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  mocks.release.mockReturnValueOnce(pending)
   await act(() => button('Release final standings').click())
   mocks.read.mockReturnValue(null)
   const released = {
@@ -148,7 +147,10 @@ test('closing after release focuses the status if the trigger is gone', async ()
   )
   expect(button('Release final standings').disabled).toBe(true)
   expect(document.querySelector('[role="alert"]')).toBeNull()
-  await act(async () => finish())
+  await act(async () => {
+    finish()
+    await pending
+  })
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(document.activeElement?.textContent).toBe('Final standings released')
 })
