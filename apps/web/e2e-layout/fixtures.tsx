@@ -243,6 +243,7 @@ const answers: Record<string, unknown> = {
   },
   'tournaments/rounds:getPairingsBoard': {
     tournament,
+    advanceTarget: 'local-round-2',
     rewind: { eligible: false },
     field: {
       active: 24,
@@ -353,6 +354,17 @@ export function usePaginatedQuery(
   return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
 }
 const write = () => Promise.resolve(null)
-export const useMutation = () => write
-export const useAction = useMutation
+// Let the motion check inspect pending feedback before the local write resolves.
+function advance() {
+  return new Promise<void>((resolve) => {
+    const request = new CustomEvent('layout-advance', {
+      cancelable: true,
+      detail: resolve,
+    })
+    if (window.dispatchEvent(request)) resolve()
+  })
+}
+export const useMutation = (ref: FunctionReference<'mutation'>) =>
+  getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
+export const useAction = () => write
 export const useConvex = () => ({ query: write })

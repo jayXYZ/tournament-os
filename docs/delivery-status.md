@@ -19,6 +19,16 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Local web motion checks, 2026-12-18
+
+At `0b146fbff840d014f69b7aead2bfc84c22545520`, isolated Chromium and
+WebKit passed the [motion checks](design/web-motion.md) in light and dark,
+with normal and reduced motion at 390 × 844, 667 × 375 and 1440 × 900.
+The guide lists the organizer, player and component routes and how to
+repeat the tests. Escape still leaves focus on the body after closing
+the phone sidebar or player score dialog, also observed on `c0fde5d5`.
+No deployment, hosted widget, physical device or screen reader was tested.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs

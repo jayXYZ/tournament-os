@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
  * everything else. Outline buttons use iris-11 for contrast on gray surfaces.
  */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center align-top font-medium whitespace-nowrap outline-none select-none transition-[background-color,box-shadow,color,filter] duration-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:text-gray-a8 disabled:[filter:none] aria-invalid:ring-1 aria-invalid:ring-red-a8 aria-invalid:ring-inset [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center align-top font-medium whitespace-nowrap outline-none select-none transition-[background-color,box-shadow,color,filter] duration-(--motion-fast) focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:text-gray-a8 disabled:[filter:none] aria-invalid:ring-1 aria-invalid:ring-red-a8 aria-invalid:ring-inset [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

@@ -466,7 +466,7 @@ function PhaseSection({
                 >
                   <span
                     className={cn(
-                      'block h-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                      'block h-full bg-primary transition-[width] duration-(--motion-slow) ease-out motion-reduce:transition-none',
                       isBetweenRoundTarget
                         ? 'w-1/2'
                         : filled
@@ -500,7 +500,7 @@ function PhaseSection({
 }
 
 const nodeClassName =
-  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-300 ease-out motion-reduce:transition-none'
+  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-slow) ease-out motion-reduce:transition-none'
 
 const nodeEntranceClassName =
   'animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none'
@@ -743,7 +743,7 @@ function InertNode({
           {isBetweenRounds ? (
             <span
               aria-hidden
-              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-200 ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
+              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-(--motion-panel) ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
             />
           ) : null}
         </span>
