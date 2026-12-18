@@ -1348,6 +1348,13 @@ test("registration-only links stay on the roster after sign-up and close, includ
   );
   mocks.access.mockReturnValue({
     state: "notRegistered",
+    event: { ...event, registeredCount: 8 },
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).toContain("Event is full");
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
     event,
     registration: null,
   });

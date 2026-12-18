@@ -1529,11 +1529,14 @@ export async function exportRoster(
     );
   const entries = await participantRegistrations(ctx, tournament._id);
   const rows = entries.map(({ playerName }, index) => {
+    // Strip directional overrides and invisible separators, preserving
+    // joiners used in names and emoji. Format-only cells have no name.
+    const display = publicPlayerName(playerName)
+      ?.replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+      .trim();
     const name =
-      publicPlayerName(playerName)
-        ?.replace(/\p{Cf}/gu, "")
-        .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
-        .trim() || "Name withheld";
+      display && /[^\p{Cf}\s]/u.test(display) ? display : "Name withheld";
     // Only a letter or number can lead an unprefixed cell. This also
     // neutralizes invisible prefixes and full-width formula characters.
     const safe = /^[\p{L}\p{N}]/u.test(name) ? name : "'" + name;

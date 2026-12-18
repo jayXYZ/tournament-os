@@ -105,6 +105,7 @@ test("default rosters reject stale signups and withdrawals across a replacement 
       .admissionRevision;
   const first = { ...event, expectedRevision: await revision() };
   await player.mutation(registrations.cancelMyRegistration, first);
+  const staleRestore = { registrationId, answers: apply.answers };
   await expect(
     player.mutation(registrations.registerSelf, apply),
   ).rejects.toThrow("changed");
@@ -130,6 +131,19 @@ test("default rosters reject stale signups and withdrawals across a replacement 
   expect(await owner.mutation(registrations.exportRoster, event)).toBe(
     'Row,Display name\r\n1,"Player 1"\r\n',
   );
+  await player.mutation(registrations.cancelMyRegistration, {
+    ...event,
+    expectedRevision: await revision(),
+  });
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, staleRestore),
+  ).rejects.toThrow("registration only");
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
 });
 
 test("an empty roster closes without a minimum field", async () => {
@@ -423,7 +437,8 @@ test("export projects confirmed display names, escapes CSV and neutralizes sprea
     "＝1",
     "contact@example.test",
     "Ka\u202eia",
-    "\u200b",
+    "\u200b\u200d",
+    "زین\u200cالعابدین 👨\u200d👩\u200d👧",
   ]) {
     await owner.mutation(registrations.addGuest, { ...event, displayName });
   }
@@ -441,6 +456,7 @@ test("export projects confirmed display names, escapes CSV and neutralizes sprea
     '9,"Name withheld"',
     '10,"Kaia"',
     '11,"Name withheld"',
+    '12,"زین\u200cالعابدین 👨\u200d👩\u200d👧"',
     "",
   ]);
 });

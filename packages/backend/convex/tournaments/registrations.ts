@@ -613,6 +613,9 @@ export const reinstateRegistration = mutation({
       ctx,
       registration.tournamentId,
     );
+    // A withdrawn standalone seat needs a fresh admission. Never let an
+    // old restore request undo a later withdrawal on the same row.
+    requireCompetition(tournament);
     const reinstateEffect = registrationReinstateEffect(
       tournament.lifecycle,
       registration,

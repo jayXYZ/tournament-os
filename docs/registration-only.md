@@ -20,8 +20,10 @@ member of the active organization can run it on the web.
    registration**, review the name and confirm **Remove entry**. If the
    entry changes, reopen the menu and review it again. The cancellation
    remains in Activity and the entry leaves the download. A participant
-   can apply again while registration is open. If a promotion, withdrawal
-   or re-entry changes the decision, review the current entry before retrying.
+   can apply again while registration is open. Staff can enroll them again
+   with fresh details. Reinstatement applies only to competitive events.
+   If a promotion, withdrawal or re-entry changes the decision, review
+   the current entry before retrying.
 5. In **Overview**, select **Close registration**, review the confirmed count
    and confirm. A count change requires another review. Resolve pending
    and waitlisted entries first. Even an empty roster can close. Closing is
@@ -114,9 +116,10 @@ download excludes publisher IDs, eligibility and sharing choices.
 Names may repeat. Claims or account updates can change names after closure
 without changing who was admitted. Row numbers are unsuitable for matching
 people across files. Import the file as UTF-8 comma-separated text with
-double-quoted names. Embedded quotes are doubled. Unicode formatting
-characters are removed, control characters and line breaks become spaces,
-and names left blank become `Name withheld`. Names starting with anything
+double-quoted names. Embedded quotes are doubled. Direction controls and
+invisible separators are removed. Joiners within names and emoji remain.
+Control characters and line breaks become spaces. Blank or formatting-only
+names become `Name withheld`. Names starting with anything
 other than a letter or number get a leading apostrophe to prevent
 spreadsheet formulas.
 
@@ -297,3 +300,35 @@ This was a local check with synthetic fixtures, captured invitations,
 mocked payments and DOM or component rendering. It did not exercise a live
 browser, device, email provider, payment gateway or deployment. No council
 review or pull request was part of this check.
+
+## Council verification through pilot readiness #132, 2026-12-18
+
+Revision `4b8a45c23c6492780c26656d6819c0f4532bf09c` merged pilot readiness
+`e835dbf7658cd7007c7a404a19b2c860235c4fd0` into the pinned branch. The first
+round of focused checks passed 360 backend, 221 web and 45 native tests.
+The workspace run started on that revision passed 2,517 tests. The first
+review edits began while its web tests were finishing.
+
+An intermediate run during the fixes timed out at 120 seconds in the
+2,048-player consecutive Swiss rewinds case with standings review off.
+The same case passed with the original timeout in the clean run on
+`c9c42ad5c102d78ca2a384883b0caee1e164a9a7`. That revision passed
+`VITEST_MAX_WORKERS=2 pnpm check` with 2,521 tests. Focused runs covering
+the changes used the same worker limit.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly invitations waitlist registrationFields cloneTournament`
+  passed 99 tests. They covered draft visibility, stale admission decisions,
+  changed confirmed counts, Claim with an expired invitation and CSV safety.
+  An earlier edit applied the count check to copy previews by mistake.
+  The rerun verified that only closing a roster requires the count.
+- `pnpm --filter @paper-pairings/web test registration-controls organizer-drop tournament-public-page`
+  passed 161 tests, including dismissal of stale rejection and closure
+  dialogs and the timestamped download filename.
+- `pnpm --filter @paper-pairings/native test player.test` passed 45 tests on
+  the preceding native changes in `e785afdf`. The event details appeared
+  before the eligibility confirmation. Native code was unchanged at
+  `c9c42ad5`.
+
+These checks used local synthetic fixtures, captured invitations, payment
+mocks and DOM rendering. They did not exercise a live browser, native
+device, shared deployment, external delivery or payment gateway.

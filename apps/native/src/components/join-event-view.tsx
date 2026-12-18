@@ -336,6 +336,7 @@ export function JoinEventView({
           />
         )}
         <ActionSection
+          registrationOnly={registrationOnly}
           action={action}
           busy={busy}
           spotsLeft={spotsLeft}
@@ -358,6 +359,7 @@ export function JoinEventView({
 }
 
 function ActionSection({
+  registrationOnly,
   action,
   busy,
   spotsLeft,
@@ -371,6 +373,7 @@ function ActionSection({
   onOpenEvent,
   onOpenWeb,
 }: {
+  registrationOnly: boolean;
   action: JoinAction;
   busy: boolean;
   spotsLeft: number;
@@ -557,7 +560,7 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Button
-            label="Tournament is full"
+            label={registrationOnly ? "Event is full" : "Tournament is full"}
             variant="outline"
             disabled
             onPress={() => {}}
