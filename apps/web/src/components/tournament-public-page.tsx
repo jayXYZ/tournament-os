@@ -566,8 +566,15 @@ function RegistrationPanel({
   })
 
   const fresh = !registration || registration.entryStatus === 'cancelled'
+  // Guest enrollment can replace an open form with Claim while the player
+  // is typing. Discard the draft when the form stops accepting a new entry.
+  const entering =
+    fresh &&
+    (action.kind === 'register' ||
+      action.kind === 'requestToRegister' ||
+      action.kind === 'pay')
   const { inputs, answers } = useRegistrationInputs(
-    fresh ? tournament.registrationFields : undefined,
+    entering ? tournament.registrationFields : undefined,
     pending,
   )
   const details =

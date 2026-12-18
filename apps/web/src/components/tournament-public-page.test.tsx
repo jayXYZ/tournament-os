@@ -396,6 +396,65 @@ describe('Open in the app', () => {
     expect(state.createEntryCheckout).not.toHaveBeenCalled()
   })
 
+  test('a private qualifier link keeps only the invite and discards draft answers when Claim replaces registration', async () => {
+    const available = {
+      visibility: 'private',
+      fields: { publisher: 'required', eligibility: 'required' },
+      joinAccess: { invited: true, canClaim: false },
+    } as const
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    setScenario(available)
+    show(inviteCode, inviteCode)
+    const publisher = () =>
+      container.querySelector<HTMLInputElement>('input[autocomplete="off"]')
+    const input = publisher()!
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, 'SYN-DRAFT')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(publisher()?.value).toBe('SYN-DRAFT')
+    setScenario({ ...available, joinAccess: { invited: true, canClaim: true } })
+    show(inviteCode, inviteCode)
+    expect(publisher()).toBeNull()
+    expect(container.querySelector('input[type=checkbox]')).toBeNull()
+    expect(appLink()?.getAttribute('href')).toBe(
+      'paperpairings://join/ABCDEFGHJK',
+    )
+    await click('Claim your seat')
+    expect(state.registerSelf.mock.calls).toEqual([
+      [
+        {
+          tournamentId,
+          inviteCode,
+          personalInvitation: undefined,
+          claimOnly: true,
+        },
+      ],
+    ])
+    expect(state.decide).not.toHaveBeenCalled()
+    setScenario(available)
+    show(inviteCode, inviteCode)
+    expect(publisher()?.value).toBe('')
+    const registration = { ...confirmed('active'), _id: 'registration' }
+    state.mine.mockReturnValue({
+      answerId: 'filing',
+      revision: 0,
+      shared: false,
+      answers: { publisherId: 'SYN-STAFF', eligible: true },
+    })
+    setScenario({ ...available, registration })
+    show(inviteCode, inviteCode)
+    expect(publisher()).toBeNull()
+    expect(container.textContent).toContain('My registration details · Private')
+    expect(container.textContent).toContain('SYN-STAFF')
+    expect(container.textContent).not.toContain('SYN-DRAFT')
+    expect(state.decide).not.toHaveBeenCalled()
+    state.mine.mockReturnValue(null)
+  })
+
   test('a signed-out public join keeps web sign-in', async () => {
     setScenario({ viewer: 'signedOut' })
     state.resolveJoinCode.mockReturnValue({ publicCode })

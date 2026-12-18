@@ -33,6 +33,28 @@ publisher membership, adjudicate eligibility or submit a report.
    carries no answers. Standard fee, capacity, approval, badge, invitation,
    late entry and refund rules still apply.
 
+## Claim an existing seat
+
+If enrolled by email, sign in with the matching account. Sign-in can claim
+the seat automatically. If **Claim your seat** appears, use it to link the
+existing registration. Claim never asks for answers or starts a payment.
+It cannot replace a cancelled entry. To register again after cancellation,
+supply the required fields again and follow the current admission rules.
+
+A Claim gives the holder control of the original filing, including any
+staff or CSV answers. It leaves sharing off. Repeated sign-ins, registration
+and checkout retries preserve a player's later choice, including revocation
+or deletion. An empty optional filing stays empty. If the form changes to
+**Claim your seat** while you type, the app discards the unsent draft.
+Check the details after Claim and contact the organizer privately if they
+are wrong.
+
+The existing [Guest Claim policy](adr/0002-participant-identity-and-guest-claim.md)
+accepts a missing email verification flag and rejects an explicit false.
+A mistyped address can therefore hand the seat and answers to the wrong
+account. Verify the address before enrollment. An account that later takes
+the old address cannot use it to access a previously claimed filing.
+
 ## Sharing and deletion
 
 Open **My registration details** on the web event page, native join screen

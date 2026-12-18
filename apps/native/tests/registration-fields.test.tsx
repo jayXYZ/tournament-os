@@ -55,6 +55,7 @@ test("native join collects only configured answers and requires a distinct shari
     },
     registeredCount: 0,
     publication: {},
+    joinAccess: { invited: false, canClaim: false },
     badgeGate: null,
   } as unknown as PlayerTournamentEvent;
   const click = async (label: string) => {

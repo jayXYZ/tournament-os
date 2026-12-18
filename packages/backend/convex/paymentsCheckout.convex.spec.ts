@@ -1741,3 +1741,147 @@ test.each([true, false])(
     ).toMatchObject({ answers, shared: false });
   },
 );
+
+test.each([false, true])(
+  "paid CSV Claim preserves private answers, revocation and deletion across checkout retries, prior sign-in %s",
+  async (priorSignIn) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      collect: true,
+    });
+    const event = { tournamentId };
+    const owner = t.withIdentity(organizerIdentity);
+    const identity = { ...playerIdentity(1), emailVerified: true };
+    const player = t.withIdentity(identity);
+    const {
+      registrations,
+      entrantImport,
+      lifecycle,
+      registrationFields: privacy,
+      eventStaff,
+    } = api.tournaments;
+    const checkout = api.payments.checkout.createEntryCheckout;
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility: "private",
+    });
+    const visitor = t.withIdentity(playerIdentity(2));
+    await visitor.mutation(api.users.upsertMe, {});
+    const code = await visitor.mutation(eventStaff.issueCode, {});
+    await owner.mutation(eventStaff.assign, {
+      ...event,
+      role: "scorekeeper",
+      code,
+    });
+    const answers = { publisherId: "SYN-PAID", eligible: true };
+    await expect(
+      visitor.action(checkout, { ...event, answers }),
+    ).rejects.toThrow("not open for registration");
+    const missing = { ...event, csv: "name,email\n," + identity.email };
+    const blocked = await owner.query(entrantImport.preview, missing);
+    expect(blocked.rows[0].detail).toContain("publisher ID");
+    await expect(
+      owner.mutation(entrantImport.confirm, {
+        ...missing,
+        token: blocked.token,
+      }),
+    ).rejects.toThrow("Fix errors");
+    expect(await registrationRows(t, tournamentId)).toEqual([]);
+    const file = {
+      ...event,
+      csv:
+        "name,email,publisher_id,eligibility\n," +
+        identity.email +
+        ",SYN-PAID,yes",
+    };
+    const review = await owner.query(entrantImport.preview, file);
+    expect(JSON.stringify(review)).not.toContain(answers.publisherId);
+    expect(
+      await owner.mutation(entrantImport.confirm, {
+        ...file,
+        token: review.token,
+      }),
+    ).toBe(1);
+    const [guest] = await registrationRows(t, tournamentId);
+    const target = { registrationId: guest._id };
+    expect(await player.query(privacy.mine, target)).toBeNull();
+    if (priorSignIn) await player.mutation(api.users.upsertMe, {});
+    expect(await player.action(checkout, event)).toEqual({
+      kind: "registered",
+    });
+    const mine = await player.query(privacy.mine, target);
+    expect(mine).toMatchObject({ answers, shared: false, revision: 0 });
+    expect(await owner.query(privacy.shared, target)).toBeNull();
+    const version = { ...target, answerId: mine!.answerId };
+    await player.mutation(privacy.decide, {
+      ...version,
+      decision: "share",
+      revision: 0,
+    });
+    expect(await owner.query(privacy.shared, target)).toEqual(answers);
+    expect(await visitor.query(privacy.shared, target)).toBeNull();
+    expect(await visitor.query(privacy.mine, target)).toBeNull();
+    await player.mutation(privacy.decide, {
+      ...version,
+      decision: "withdraw",
+      revision: 1,
+    });
+    const moved = t.withIdentity({ ...identity, email: "moved@example.test" });
+    await moved.mutation(api.users.upsertMe, {});
+    const successor = t.withIdentity({
+      ...playerIdentity(3),
+      email: identity.email,
+      emailVerified: true,
+    });
+    await successor.mutation(api.users.upsertMe, {});
+    expect(await successor.query(privacy.mine, target)).toBeNull();
+    await expect(
+      successor.mutation(privacy.decide, {
+        ...version,
+        revision: 2,
+        decision: "share",
+      }),
+    ).rejects.toThrow("changed");
+    expect(
+      await moved.mutation(registrations.registerSelf, {
+        ...event,
+        claimOnly: true,
+      }),
+    ).toBe(guest._id);
+    expect(
+      await moved.action(checkout, {
+        ...event,
+        answers: { publisherId: "SYN-NEW" },
+      }),
+    ).toEqual({ kind: "registered" });
+    const replay = await owner.query(entrantImport.preview, file);
+    expect(replay.rows[0].status).toBe("duplicate");
+    await expect(
+      owner.mutation(entrantImport.confirm, { ...file, token: replay.token }),
+    ).rejects.toThrow("at least one new entrant");
+    expect(await moved.query(privacy.mine, target)).toEqual({
+      ...mine,
+      revision: 2,
+      shared: false,
+    });
+    expect(await owner.query(privacy.shared, target)).toBeNull();
+    await moved.mutation(privacy.decide, {
+      ...version,
+      revision: 2,
+      decision: "delete",
+    });
+    expect(await moved.action(checkout, event)).toEqual({ kind: "registered" });
+    expect(await moved.query(privacy.mine, target)).toBeNull();
+    expect(await registrationRows(t, tournamentId)).toMatchObject([
+      {
+        _id: guest._id,
+        claimedGuestSeat: true,
+        csvEmailKey: guest.csvEmailKey,
+      },
+    ]);
+    expect(await orderCount(t)).toBe(0);
+    expect(gatewayState.sessions).toEqual([]);
+    expect(gatewayState.refunds).toEqual([]);
+  },
+);

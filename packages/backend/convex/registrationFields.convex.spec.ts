@@ -730,3 +730,139 @@ test("100 configured CSV admissions stay within transaction limits", async () =>
     await t.run((ctx) => ctx.db.query("registrationAnswers").take(101)),
   ).toHaveLength(100);
 });
+
+test("Claim links an existing filing only, preserves revocation and cannot revive a released seat", async () => {
+  const { t, owner, event, tournament, records } = await setup();
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const claim = { ...event, claimOnly: true };
+  const { publicCode } = tournament;
+  const page = (client: typeof player) =>
+    client.query(lifecycle.getPublicTournament, { publicCode });
+  await expect(
+    player.mutation(roster.registerSelf, { ...claim, answers }),
+  ).rejects.toThrow("no longer available");
+  expect(await records()).toEqual([]);
+  const registrationId = await owner.mutation(roster.enrollPlayer, {
+    ...event,
+    email: identity.email,
+    answers,
+  });
+  const target = { registrationId };
+  const [filing] = await records();
+  const unverified = t.withIdentity({ ...identity, emailVerified: false });
+  await unverified.mutation(api.users.upsertMe, {});
+  expect((await page(unverified))?.joinAccess.canClaim).toBe(false);
+  await expect(unverified.mutation(roster.registerSelf, claim)).rejects.toThrow(
+    "no longer available",
+  );
+  expect(await unverified.query(privacy.mine, target)).toBeNull();
+  const before = await page(player);
+  expect(before?.joinAccess.canClaim).toBe(true);
+  expect(JSON.stringify(before)).not.toMatch(
+    /SYN-0042|publisherId|eligible"|answerId/,
+  );
+  expect(await player.mutation(roster.registerSelf, claim)).toBe(
+    registrationId,
+  );
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  expect(await player.query(privacy.mine, target)).toEqual({
+    answers,
+    answerId: filing._id,
+    revision: 0,
+    shared: false,
+  });
+  const version = { ...target, answerId: filing._id };
+  await player.mutation(privacy.decide, {
+    ...version,
+    revision: 0,
+    decision: "share",
+  });
+  expect(await owner.query(privacy.shared, target)).toEqual(answers);
+  await player.mutation(privacy.decide, {
+    ...version,
+    revision: 1,
+    decision: "withdraw",
+  });
+  for (const args of [
+    claim,
+    event,
+    { ...claim, answers: { publisherId: "STALE" } },
+  ]) {
+    await player.mutation(api.users.upsertMe, {});
+    expect(await player.mutation(roster.registerSelf, args)).toBe(
+      registrationId,
+    );
+  }
+  expect(await records()).toEqual([{ ...filing, revision: 2, shared: false }]);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+  await player.mutation(privacy.decide, {
+    ...version,
+    revision: 2,
+    decision: "delete",
+  });
+  expect(await player.mutation(roster.registerSelf, claim)).toBe(
+    registrationId,
+  );
+  expect(await records()).toEqual([]);
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  await expect(
+    player.mutation(roster.registerSelf, { ...claim, answers }),
+  ).rejects.toThrow("no longer available");
+  await expect(player.mutation(roster.registerSelf, event)).rejects.toThrow(
+    "publisher ID",
+  );
+  await expect(
+    player.mutation(roster.registerSelf, {
+      ...event,
+      answers: { publisherId: "SYN-NEW" },
+    }),
+  ).rejects.toThrow("eligibility");
+  const fresh = { ...answers, publisherId: "SYN-NEW" };
+  expect(
+    await player.mutation(roster.registerSelf, { ...event, answers: fresh }),
+  ).toBe(registrationId);
+  expect(await player.query(privacy.mine, target)).toMatchObject({
+    answers: fresh,
+    revision: 0,
+    shared: false,
+  });
+  await expect(player.mutation(roster.registerSelf, claim)).rejects.toThrow(
+    "no longer available",
+  );
+  await expect(
+    player.mutation(privacy.decide, {
+      ...version,
+      revision: 0,
+      decision: "share",
+    }),
+  ).rejects.toThrow("changed");
+  expect(await owner.query(privacy.shared, target)).toBeNull();
+});
+
+test("an optional CSV admission with no answers stays empty through sign-in and stale registration retries", async () => {
+  const { owner, player, records, event } = await setup({
+    publisher: "optional",
+    eligibility: "optional",
+  });
+  const file = { ...event, csv: "name,email\n,player1@example.test" };
+  const { token } = await owner.query(imports.preview, file);
+  await owner.mutation(imports.confirm, { ...file, token });
+  await player.mutation(api.users.upsertMe, {});
+  const seat = await player.query(roster.getMyRegistration, event);
+  expect(seat?.entryStatus).toBe("confirmed");
+  const registrationId = seat!._id;
+  await player.mutation(api.users.upsertMe, {});
+  expect(
+    await player.mutation(roster.registerSelf, { ...event, claimOnly: true }),
+  ).toBe(registrationId);
+  expect(
+    await player.mutation(roster.registerSelf, { ...event, answers }),
+  ).toBe(registrationId);
+  expect(await player.query(privacy.mine, { registrationId })).toBeNull();
+  expect(await owner.query(privacy.shared, { registrationId })).toBeNull();
+  expect(await records()).toEqual([]);
+  expect((await owner.query(imports.preview, file)).rows[0].status).toBe(
+    "duplicate",
+  );
+});
