@@ -1,0 +1,188 @@
+import { resolve } from "node:path";
+import { chromium, expect } from "@playwright/test";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { build } from "vite";
+
+// Build in memory without the app config, credentials, or a server.
+const queries = resolve("scripts/standings-keyboard/queries.js");
+const [bundle] = await build({
+  root: resolve("apps/web"),
+  configFile: false,
+  envFile: false,
+  logLevel: "error",
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  plugins: [tailwindcss(), react()],
+  resolve: {
+    alias: {
+      "@": resolve("apps/web/src"),
+      "@paper-pairings/core": queries,
+      "convex/react": queries,
+    },
+  },
+  build: {
+    write: false,
+    lib: {
+      entry: resolve("scripts/standings-keyboard/fixture.jsx"),
+      formats: ["es"],
+    },
+  },
+});
+
+async function check(browser, size, playerView, dark) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e));
+  await page.route("**/*", (route) => route.abort());
+  await page.setContent(
+    `<!doctype html><html class="${dark ? "dark" : ""}"><body><main id="root" class="px-4 pb-24"></main></body></html>`,
+  );
+  await page.evaluate(
+    (data) => {
+      Object.assign(window, data);
+    },
+    { size, playerView },
+  );
+  await page.addStyleTag({
+    content: bundle.output.find((o) => o.fileName.endsWith(".css")).source,
+  });
+  await page.addScriptTag({
+    type: "module",
+    content: bundle.output.find((o) => o.isEntry).code,
+  });
+  const key = (k) => page.keyboard.press(k);
+  if (!playerView) {
+    const tab = (name) => page.getByRole("tab", { name });
+    await expect(tab("Matches")).toBeVisible();
+    await key("Tab");
+    await expect(tab("Matches")).toBeFocused();
+    await key("Tab");
+    await expect(page.getByRole("tabpanel")).toBeFocused();
+    await key("Tab");
+    const search = page.getByRole("searchbox", { name: "Find a player" });
+    await expect(search).toBeFocused();
+    await page.keyboard.type("Brook");
+    await expect(page.getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByRole("listitem")).toContainText("Brook");
+    await key("Shift+Tab");
+    await key("Shift+Tab");
+    await expect(tab("Matches")).toBeFocused();
+    await key("ArrowRight");
+    await expect(tab("Standings")).toBeFocused();
+    await key("Tab");
+    await expect(page.getByRole("tabpanel")).toBeFocused();
+  }
+  const list = page.getByRole("list", { name: "Standings by rank" });
+  const rows = list.getByRole("button");
+  await expect(rows).toHaveCount(size);
+  await expect(page.getByText(/Home or End/)).toBeVisible();
+  await key("Tab");
+  await expect(rows.first()).toBeFocused();
+  await expect(rows.first()).toHaveAccessibleDescription(/Home or End/);
+  await key("Space");
+  await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+  await key("End");
+  await expect(rows.last()).toBeFocused();
+  await key("Enter");
+  await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  const bottom = await rows
+    .last()
+    .evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(740 - 80);
+  await expect(rows.last()).toHaveCSS("outline-width", "2px");
+  await expect(list.locator('button[tabindex="0"]')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    360,
+  );
+
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  const roles = (role) =>
+    nodes.filter((n) => !n.ignored && n.role.value === role);
+  expect(roles("listitem")).toHaveLength(size);
+  const buttons = roles("button");
+  expect(buttons).toHaveLength(size);
+  const property = (node, name) =>
+    node.properties.find((p) => p.name === name)?.value.value;
+  expect(property(buttons[0], "expanded")).toBe(true);
+  expect(property(buttons[1], "expanded")).toBe(false);
+  expect(buttons[1].name.value).toContain("Dropped");
+  const last = buttons.at(-1);
+  expect(property(last, "focused")).toBe(true);
+  expect(property(last, "expanded")).toBe(true);
+  expect(last.name.value).toContain(`${size} Player ${size}`);
+  expect(last.name.value.includes("(you)")).toBe(playerView);
+  expect(last.name.value).toContain("OMW 50.0% · GW 50.0% · OGW 50.0%");
+
+  await key("ArrowDown");
+  await expect(rows.last()).toBeFocused();
+  await key("ArrowUp");
+  await expect(rows.nth(size - 2)).toBeFocused();
+  await key("Tab");
+  await expect(page.getByRole("link", { name: "After results" })).toBeFocused();
+  await key("Shift+Tab");
+  await expect(rows.nth(size - 2)).toBeFocused();
+  await key("ArrowDown");
+  await expect(rows.last()).toBeFocused();
+  await key("Space");
+  await expect(rows.last()).toHaveAttribute("aria-expanded", "false");
+  await key("Home");
+  await key("ArrowUp");
+  await expect(rows.first()).toBeFocused();
+  await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+  // Exercise Chromium's text search on a row outside the Tab order.
+  expect(await page.evaluate(() => window.find(`Player ${window.size}`))).toBe(
+    true,
+  );
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  await key("End");
+  await expect(rows.last()).toBeFocused();
+  await page.evaluate(() => window.renderField(3));
+  await expect(rows).toHaveCount(3);
+  await expect(rows.last()).toBeFocused();
+  await key("Tab");
+  await page.evaluate(() => window.renderField(1));
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("link")).toBeFocused();
+  await key("Shift+Tab");
+  await expect(rows.first()).toBeFocused();
+  await page.evaluate(() => window.renderField(0));
+  await expect(list).toHaveCount(0);
+  await key("Tab");
+  await expect(page.getByRole("link")).toBeFocused();
+  await page.evaluate(() => window.renderField(3));
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByRole("link")).toBeFocused();
+  await key("Shift+Tab");
+  await expect(rows.first()).toBeFocused();
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.nth(1)).toHaveAttribute("tabindex", "0");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    360,
+  );
+  await key("ArrowDown");
+  await expect(rows.last()).toBeFocused();
+  expect(errors).toEqual([]);
+  console.log(
+    browser.version(),
+    size,
+    playerView ? "player" : "public",
+    dark ? "dark" : "light",
+    "passed",
+  );
+  await page.close();
+}
+
+const browser = await chromium.launch();
+try {
+  for (const size of [17, 2048]) {
+    for (const playerView of [false, true]) {
+      for (const dark of [false, true])
+        await check(browser, size, playerView, dark);
+    }
+  }
+} finally {
+  await browser.close();
+}
