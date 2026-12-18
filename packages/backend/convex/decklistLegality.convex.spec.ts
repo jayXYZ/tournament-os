@@ -314,6 +314,324 @@ test.each(["staff", "admin"] as const)(
   },
 );
 
+test("reuse lists only the caller's other confirmed submissions and checks both seats on direct reads", async () => {
+  const { t, player, other, owner, tournamentId, registrationId, create } =
+    await event();
+  const destination = await create();
+  const now = Date.now();
+  const destinationId = destination.registrationId;
+  const args = {
+    destinationId,
+    now,
+    paginationOpts: { numItems: 25, cursor: null },
+  };
+  const read = { destinationId, now, sourceId: registrationId };
+  await player.mutation(lists.submitMyDecklist, {
+    tournamentId,
+    expectedRevision: 0,
+    deckName: "Private",
+    ...legal,
+    rawText: "60 Island",
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    tournamentId: destination.tournamentId,
+    expectedRevision: 0,
+    ...legal,
+  });
+  await other.mutation(lists.submitMyDecklist, {
+    tournamentId,
+    expectedRevision: 0,
+    deckName: "Someone else's list",
+    ...legal,
+  });
+  for (const viewer of [t, other, owner]) {
+    expect(
+      (await viewer.query(lists.listMyPreviousDecklists, args)).page,
+    ).toEqual([]);
+    expect(await viewer.query(lists.getMyPreviousDecklist, read)).toBeNull();
+  }
+  const otherSeat = await other.query(lists.getMyDecklist, {
+    tournamentId: destination.tournamentId,
+    now,
+  });
+  expect(
+    await other.query(lists.getMyPreviousDecklist, {
+      ...read,
+      destinationId: otherSeat!.registrationId,
+    }),
+  ).toBeNull();
+  expect(
+    await player.query(lists.getMyPreviousDecklist, {
+      ...read,
+      sourceId: destinationId,
+    }),
+  ).toBeNull();
+  const page = await player.query(lists.listMyPreviousDecklists, args);
+  expect(page.page).toEqual([
+    {
+      registrationId,
+      tournamentName: "Standard",
+      deckName: "Private",
+      format: "standard",
+      startDate: now,
+      timeZone: expect.any(String),
+    },
+  ]);
+  expect(await player.query(lists.getMyPreviousDecklist, read)).toEqual({
+    deckName: "Private",
+    ...legal,
+  });
+  await expect(
+    other.mutation(lists.submitMyDecklist, {
+      tournamentId: destination.tournamentId,
+      expectedRegistrationId: destinationId,
+      expectedRevision: 0,
+      ...legal,
+    }),
+  ).rejects.toThrow("Registration changed");
+  await player.mutation(api.tournaments.registrations.cancelMyRegistration, {
+    tournamentId,
+  });
+  expect(await player.query(lists.getMyPreviousDecklist, read)).toBeNull();
+  expect(
+    (await player.query(lists.listMyPreviousDecklists, args)).page,
+  ).toEqual([]);
+});
+
+test("a closed private event supplies only current corrected cards and destination rules govern every save", async () => {
+  const { t, player, owner, tournamentId, registrationId, create, view } =
+    await event();
+  const source = await create();
+  await owner.mutation(setup, {
+    tournamentId: source.tournamentId,
+    format: "modern",
+    decklistPublication: "private",
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    tournamentId: source.tournamentId,
+    expectedRevision: 0,
+    ...legal,
+    rawText: "60 Island",
+  });
+  await owner.mutation(lists.correctDecklist, {
+    registrationId: source.registrationId,
+    expectedRevision: 1,
+    ...banned,
+    deckName: "Modern list",
+    reason: "Private staff note",
+  });
+  await rawSeed(
+    t,
+    "Close play without simulating rounds, keeping the corrected submission on file",
+    async (ctx) => {
+      await ctx.db.patch(source.tournamentId, { lifecycle: "completed" });
+    },
+  );
+  const now = Date.now();
+  const inspect = () =>
+    owner.query(lists.getDecklistForRegistration, {
+      registrationId: source.registrationId,
+      now,
+    });
+  const before = await inspect();
+  expect(before).toMatchObject({
+    submissionOpen: false,
+    correctionReason: "Private staff note",
+    original: { rawText: "60 Island" },
+    decklist: { verdict: { status: "legal", format: "modern" } },
+  });
+  const args = {
+    destinationId: registrationId,
+    now,
+    sourceId: source.registrationId,
+  };
+  const result = await player.query(lists.getMyPreviousDecklist, args);
+  expect(result).toEqual({
+    deckName: "Modern list",
+    corrected: true,
+    ...banned,
+  });
+  expect(await view()).toMatchObject({ revision: 0, decklist: null });
+  const { deckName, maindeck, sideboard } = result!;
+  const draft = {
+    deckName,
+    maindeck,
+    sideboard,
+    tournamentId,
+    expectedRevision: 0,
+    expectedRegistrationId: registrationId,
+  };
+  await expect(
+    player.mutation(lists.submitMyDecklist, draft),
+  ).rejects.toMatchObject({
+    data: {
+      code: "DECKLIST_REFUSED",
+      format: "standard",
+      status: "illegal",
+      revision: 1,
+    },
+  });
+  expect((await view())?.decklist).toBeNull();
+  await owner.mutation(setup, { tournamentId, enforceDecklistLegality: false });
+  await player.mutation(lists.submitMyDecklist, draft);
+  expect((await view())?.decklist?.verdict).toMatchObject({
+    revision: 1,
+    status: "illegal",
+    enforceDecklistLegality: false,
+  });
+  await owner.mutation(setup, { tournamentId, enforceDecklistLegality: true });
+  const edited = { ...draft, sideboard: [], expectedRevision: 1 };
+  await player.mutation(lists.submitMyDecklist, edited);
+  expect((await view())?.decklist?.verdict).toMatchObject({
+    revision: 2,
+    status: "legal",
+  });
+  await owner.mutation(setup, { tournamentId, decklistDeadline: now });
+  expect(await player.query(lists.getMyPreviousDecklist, args)).toBeNull();
+  await expect(
+    player.mutation(lists.submitMyDecklist, { ...edited, expectedRevision: 2 }),
+  ).rejects.toThrow("closed");
+  expect(await inspect()).toEqual(before);
+});
+
+test("reuse keeps only the current declaration and rechecks the destination after catalog and access changes", async () => {
+  const {
+    t,
+    owner,
+    player,
+    other,
+    tournamentId,
+    registrationId,
+    create,
+    view,
+    review,
+  } = await event(false);
+  const source = await create();
+  const original = "Gyruda, Doom of Depths";
+  const companion = "Keruga, the Macrosage";
+  const sideboard = [
+    { name: original, quantity: 1 },
+    { name: companion, quantity: 2 },
+  ];
+  const cards = { ...legal, sideboard };
+  const rawText = `Companion
+1 ${original}
+Deck
+60 Island
+Sideboard
+1 ${original}
+2 ${companion}`;
+  await owner.mutation(setup, {
+    tournamentId: source.tournamentId,
+    format: "modern",
+    decklistPublication: "private",
+  });
+  await player.mutation(lists.submitMyDecklist, {
+    ...cards,
+    tournamentId: source.tournamentId,
+    expectedRevision: 0,
+    companion: original,
+    rawText,
+  });
+  const args = {
+    destinationId: registrationId,
+    sourceId: source.registrationId,
+    now: Date.now(),
+  };
+  const read = () => player.query(lists.getMyPreviousDecklist, args);
+  expect(await read()).toEqual({ ...cards, companion: original });
+  await owner.mutation(lists.correctDecklist, {
+    ...cards,
+    registrationId: source.registrationId,
+    expectedRevision: 1,
+    companion,
+    reason: "Private declaration correction",
+  });
+  const copy = await read();
+  expect(copy).toEqual({ ...cards, companion, corrected: true });
+  expect(await other.query(lists.getMyPreviousDecklist, args)).toBeNull();
+  expect((await view())?.decklist).toBeNull();
+
+  // After selection, the destination records a paper exception and a new
+  // catalog resolves cards that were unknown when the source was saved.
+  await owner.mutation(lists.setDecklistException, {
+    registrationId,
+    expectedRevision: 0,
+    exception: "paper",
+  });
+  expect(await read()).toBeNull();
+  expect(
+    (
+      await player.query(lists.listMyPreviousDecklists, {
+        destinationId: registrationId,
+        now: args.now,
+        paginationOpts: { numItems: 5, cursor: null },
+      })
+    ).page,
+  ).toEqual([]);
+  const draft = {
+    tournamentId,
+    expectedRegistrationId: registrationId,
+    expectedRevision: 0,
+    maindeck: copy!.maindeck,
+    sideboard: copy!.sideboard,
+    companion: copy!.companion,
+  };
+  await expect(player.mutation(lists.submitMyDecklist, draft)).rejects.toThrow(
+    "closed",
+  );
+  await owner.mutation(lists.setDecklistException, {
+    registrationId,
+    expectedRevision: 1,
+    exception: null,
+  });
+  await t.mutation(internal.cardCatalog.publish, release);
+  await expect(player.mutation(lists.submitMyDecklist, draft)).rejects.toThrow(
+    "changed",
+  );
+  const retry = { ...draft, expectedRevision: 2 };
+  await expect(
+    player.mutation(lists.submitMyDecklist, retry),
+  ).rejects.toMatchObject({
+    data: {
+      code: "DECKLIST_REFUSED",
+      dataVersion: release.version,
+      format: "standard",
+      rules: expect.arrayContaining(["ineligible"]),
+    },
+  });
+  expect((await view())?.decklist).toBeNull();
+  await owner.mutation(setup, { tournamentId, format: "modern" });
+  await player.mutation(lists.submitMyDecklist, retry);
+  const destination = await view();
+  expect(destination?.decklist).toMatchObject({
+    ...cards,
+    companion,
+    verdict: {
+      revision: 3,
+      dataVersion: release.version,
+      status: "unverified",
+    },
+  });
+  expect(destination?.decklist?.rawText).toBeUndefined();
+  expect(destination?.decklist?.corrected).toBeUndefined();
+  expect(destination?.check?.issues).toMatchObject([
+    { rule: "companion", side: 3, card: companion },
+  ]);
+  expect((await review()).page).toMatchObject([{ registrationId, companion }]);
+  expect(
+    await owner.query(lists.getDecklistForRegistration, {
+      registrationId: source.registrationId,
+      now: args.now,
+    }),
+  ).toMatchObject({
+    revision: 2,
+    decklist: { ...cards, companion, verdict: { dataVersion: "unavailable" } },
+    original: { companion: original, rawText },
+    correctionReason: "Private declaration correction",
+  });
+});
+
 test("current format and data recheck accepted revisions, including staff corrections", async () => {
   const { owner, player, tournamentId, registrationId, view, review } =
     await event();
