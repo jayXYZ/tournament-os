@@ -1,6 +1,6 @@
 # Web accessibility checks
 
-The current runner makes **60 scans** across four theme and viewport
+The current runner makes **68 scans** across four theme and viewport
 combinations. Start with [the commands](#repeat-locally) and the
 [current matrix and remaining contrast risks](#current-matrix-and-remaining-contrast-risks).
 Earlier runs below describe the code at the named revisions.
@@ -266,8 +266,9 @@ For the wider focused test run, add `unmount-dialog-root.test.tsx`,
 
 Run `pnpm --filter @paper-pairings/web test:accessibility` from the root.
 The [original routes](#initial-coverage-at-c6fb4226) still apply. The
-runner takes 15 scans in each theme at each width. Nine are initial
-states and six follow interactions.
+runner takes 17 scans in each theme at each width. Eleven are initial
+states, including the additional organizer settings routes with
+`?timer=idle` and `?timer=paused`. Six follow interactions.
 
 | Route                   | Interaction before the extra scan                                  |
 | ----------------------- | ------------------------------------------------------------------ |
@@ -278,12 +279,15 @@ states and six follow interactions.
 | Decklist                | Open Use a previous decklist with an empty history.                |
 | Decklist                | Cancel the picker, open Paste list and enter `0 Island`.           |
 
-The three Tab checks go from registration search to the status filter,
+Three Tab checks go from registration search to the status filter,
 from Deck name to Use a previous decklist, and from that button to
 Paste list. Each checks the outline on both ends and hit-tests the
-destination. The runner also samples the first expanded public and
-player standings buttons. It identifies the player's unnamed atomic
-status separately from named score statuses.
+destination. A fourth Tab check reaches Clear status filter after
+Escape. It checks the outline and verifies that Enter returns focus.
+The runner also samples the first expanded public and player standings
+buttons. It identifies the player's unnamed atomic status separately
+from named score statuses and checks that pending scores have live
+updates off.
 
 At `18b5915741c2533d5280309366803c7b9f483da6` the corrected rank markup
 passed all 60 scans, eight standings keyboard cases, 24 focus cases, 24
@@ -303,10 +307,36 @@ iris-11 locally. Both viewport sizes passed the expanded checks.
 | Highlighted player standings row  | 2.24 / 2.80          | 5.52 / 8.11         |
 
 The 60 scans at `62727c34` still left 44 closed popup references and
-64 tab contrast checks unresolved. The runner now fails on incomplete
-checks outside those two categories or above either total. Inspect the
-logged targets when controls change. The totals cannot detect one
-unresolved tab or popup replacing another.
+64 tab contrast checks unresolved. At
+`3fef5e18677dccb29ffc6d6eb0d6e29abfc1803c` those 60 scans, eight
+keyboard cases, 24 focus cases, 24 motion cases and 1,760 layout
+combinations passed. The 12 focused suites passed 251 tests and
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,406 tests.
+
+### Timer and invalid-field follow-up
+
+With the application code at `3fef5e18`, isolated settings fixtures
+reproduced label-in-name failures in both themes at 1440 × 900. The
+timer chip joined the state and value without a space in its visible
+text. The running chip and the separate overview link passed. At
+`5294cd2fa726cf04f7b52b16335ffee9d9d7f8dd` the chip separates the state
+and time. The runner checks “Not started 50:00” and “Paused 12:34” in
+the link names. It also measures the focused Tournament visibility
+selector and the invalid fields after entering 0 and `0 Island`.
+
+| Outline                               | Before, light / dark | After, light / dark |
+| ------------------------------------- | -------------------- | ------------------- |
+| Tournament visibility                 | 2.46 / 3.22          | 6.07 / 9.30         |
+| Invalid Starting table and Paste list | 2.39 / 3.64          | 5.21 / 9.28         |
+
+At `5294cd2f`, 68 scans passed with 1,490 passing target checks and
+2,862 passing contrast checks. The original matrix still has limits
+of 44 closed popup references and 64 tab contrast checks. The eight
+new timer scans repeat two closed popup triggers each, with a separate
+limit of 16. All 60 popup references and 64 tab contrast checks remain
+unresolved. The runner fails on higher counts or other categories.
+Inspect logged targets when controls change. The totals cannot detect
+one unresolved tab or popup replacing another.
 
 ### Remaining contrast and announcement checks
 
@@ -316,11 +346,13 @@ uses remain at risk. Contrast depends on the actual surface and state.
 
 - The default iris-8 ring remains on other button variants and composite
   controls. Check their full focus perimeters and invalid-field outlines.
-- Destructive red-9 text remains on the deck editor submission alert and
-  the overtime timer pill. Check both against their own light and dark
-  backgrounds. The error text fix above covered the pasted-list preview.
-- The chip combobox still uses gray-a10 for its placeholder. Check empty,
-  populated, read-only and disabled states for contrast and distinction.
+- Destructive red-9 text remains on the deck editor submission alert,
+  overtime timer pill and organizer errors such as entrant import, table
+  changes and phase settings. Check these against their own light and
+  dark backgrounds. The error text fix covered the pasted-list preview.
+- The chip combobox and select still use gray-a10 for placeholders, as
+  do some menu group labels. Check empty, populated, read-only and
+  disabled states for contrast and distinction.
 - With a screen reader, listen for repeated announcements while focusing
   the changing timer links and navigating pending scores. Confirm that the
   disabled live updates on those scores work as intended. The broader
