@@ -2,10 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { userError } from "./errors";
 import { currentPhaseOrNull } from "./phases";
-import {
-  registrationOrganizerLabel,
-  participantRegistrations,
-} from "./registrations";
+import { participantRegistrations } from "./registrations";
 import type { RoundMatchWithPlayers } from "./standings";
 import {
   isPairingsVisibleToPlayers,
@@ -21,8 +18,9 @@ type Contest = {
   tableNumber?: number;
 };
 
+// Only roster search tags belong in a refusal. Errors can enter diagnostics.
 function label(player: Registration) {
-  return `${registrationOrganizerLabel(player) ?? "Player"} #${player._id.slice(0, 8)}`;
+  return `#${player._id.slice(0, 8)}`;
 }
 
 // Opponents and bracket positions are final before this pass. Reserve tables
@@ -37,7 +35,7 @@ export function planTables(contests: Contest[]) {
     const two = playerTwo.fixedTable;
     if (one !== undefined && two !== undefined && one !== two) {
       throw userError(
-        `${label(playerOne)} (table ${one}) and ${label(playerTwo)} (table ${two}) are opponents. In Registrations, choose the same fixed table for both or clear one request, then retry.`,
+        `${label(playerOne)} and ${label(playerTwo)} are opponents. Search each tag in Registrations. Choose the same fixed table for both or clear one request, then retry.`,
       );
     }
     const table = one ?? two;
@@ -46,7 +44,7 @@ export function planTables(contests: Contest[]) {
     const other = reserved.get(table);
     if (other) {
       throw userError(
-        `${label(other)} and ${label(player)} need table ${table} for different matches. In Registrations, change or clear one fixed table, then retry.`,
+        `${label(other)} and ${label(player)} need the same table for different matches. Search each tag in Registrations. Change or clear one fixed table, then retry.`,
       );
     }
     reserved.set(table, player);
@@ -136,10 +134,10 @@ export async function seatHeldRound(
     if (tables[index] === match.tableNumber) continue;
     if (matchHasEnteredResult(match)) {
       throw userError(
-        `Table ${match.tableNumber} has a recorded result and cannot move. Choose another table in Registrations or wait until release to set a future request.`,
+        `A match with a recorded result cannot move. Check the pairing and change or clear the request in Registrations, or set it after release for future rounds.`,
       );
     }
-    await ctx.db.patch(match._id, {
+    await ctx.db.patch("tournamentMatches", match._id, {
       tableNumber: tables[index],
       updatedAt: Date.now(),
     });
@@ -182,7 +180,9 @@ export async function setFixedTable(
     throw userError("Enter a table number from 1 to 9999.");
   }
   if (args.table !== args.expectedTable) {
-    await ctx.db.patch(registration._id, {
+    // updatedAt participates in the player drop token. A staff-only request
+    // has its own stale-write check and must not invalidate that token.
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       fixedTable: args.table ?? undefined,
     });
   }
@@ -195,7 +195,7 @@ export async function setFixedTable(
   if (round.roundStatus !== "in_progress" || isPairingsVisibleToPlayers(round))
     return false;
   if (!(await seatHeldRound(ctx, round))) return false;
-  await ctx.db.patch(round._id, {
+  await ctx.db.patch("tournamentRounds", round._id, {
     pairingRevision: (round.pairingRevision ?? 0) + 1,
   });
   return true;

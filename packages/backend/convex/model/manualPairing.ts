@@ -172,7 +172,9 @@ export async function pairPlayersManually(
     // Resolve any other occupant of the requested table in this transaction.
     await seatHeldRound(ctx, round);
   } else {
-    await ctx.db.patch(round._id, { nextManualTable: tableNumber + 1 });
+    await ctx.db.patch("tournamentRounds", round._id, {
+      nextManualTable: tableNumber + 1,
+    });
   }
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {

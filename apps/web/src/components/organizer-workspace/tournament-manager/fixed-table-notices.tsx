@@ -20,31 +20,25 @@ export function FixedTableNotices({ children }: { children: ReactNode }) {
   }
   return (
     <Context.Provider value={{ report, remind }}>
-      {conflict || tags.length ? (
+      {conflict ? (
         <div className="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-sm">
-          <div className="max-h-32 overflow-y-auto">
-            {conflict ? (
-              <p role="alert" className="text-destructive">
-                Last pairing attempt failed. {conflict}
-              </p>
-            ) : null}
-            {tags.length ? (
-              <p role="status">
-                Fixed table requests changed for {tags.join(', ')}. If a change
-                was for one matchup, restore the request in Registrations after
-                release and before the next draw.
-              </p>
-            ) : null}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              report(null)
-              setTags([])
-            }}
-          >
-            Dismiss
+          <p role="alert" className="text-destructive">
+            Last pairing attempt failed. {conflict}
+          </p>
+          <Button type="button" variant="outline" onClick={() => report(null)}>
+            Dismiss error
+          </Button>
+        </div>
+      ) : null}
+      {tags.length ? (
+        <div className="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-sm">
+          <p role="status" className="max-h-32 overflow-y-auto">
+            Fixed table requests changed for {tags.join(', ')}. If a change was
+            for one matchup, restore the request in Registrations after release
+            and before the next draw.
+          </p>
+          <Button type="button" variant="outline" onClick={() => setTags([])}>
+            Dismiss reminder
           </Button>
         </div>
       ) : null}

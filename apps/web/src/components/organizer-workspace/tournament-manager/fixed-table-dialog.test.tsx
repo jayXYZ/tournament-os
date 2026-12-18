@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { FixedTableNotices } from './fixed-table-notices'
+import { FixedTableNotices, useFixedTableNotices } from './fixed-table-notices'
 import { UnpairedPlayersPanel } from './pairings/unpaired-players-panel'
 import { RegistrationsView } from './registrations-view'
 import { FixedTableDialog } from './fixed-table-dialog'
@@ -25,11 +25,12 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
   const close = vi.fn()
-  const render = (fixedTable?: number) =>
+  const render = (fixedTable?: number, clearOnly = false) =>
     act(() =>
       root.render(
         <FixedTableNotices>
           <FixedTableDialog
+            clearOnly={clearOnly}
             name="Bo"
             close={close}
             restoreFocus={vi.fn()}
@@ -77,7 +78,9 @@ test('staff can retry a conflict, replace paper, or clear the reviewed request',
     expect(close).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('changed for #abcd1234')
     await act(() => root.render(null))
-    await render(37)
+    await render(37, true)
+    expect(document.querySelector('[role=dialog] input')).toBeNull()
+    expect(document.body.textContent).not.toContain('Save fixed table')
     await act(() => button('Clear request').click())
     expect(save).toHaveBeenLastCalledWith({
       registrationId: 'abcd1234seat',
@@ -164,7 +167,11 @@ test('manual pairing conflicts stay inside the staff event across tabs', async (
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  const message = 'Bo #abcd1234 and Ali #efgh5678 need table 37.'
+  function Reminder() {
+    const notices = useFixedTableNotices()
+    return <button onClick={() => notices?.remind('#prior123')}>Remind</button>
+  }
+  const message = '#abcd1234 and #efgh5678 need the same table.'
   save.mockRejectedValueOnce(new ConvexError(message))
   query.mockReturnValue([
     { registrationId: 'bo', playerName: 'Bo' },
@@ -190,18 +197,31 @@ test('manual pairing conflicts stay inside the staff event across tabs', async (
     expect(toast.error).not.toHaveBeenCalled()
     await act(() =>
       root.render(
-        <FixedTableNotices key="event">Registrations</FixedTableNotices>,
+        <FixedTableNotices key="event">
+          Registrations
+          <Reminder />
+        </FixedTableNotices>,
       ),
     )
     expect(host.querySelector('[role=alert]')?.textContent).toBe(
       `Last pairing attempt failed. ${message}`,
     )
+    const click = (text: string) =>
+      act(() =>
+        Array.from(host.querySelectorAll('button'))
+          .find((b) => b.textContent === text)!
+          .click(),
+      )
+    await click('Remind')
+    await click('Dismiss error')
+    expect(host.textContent).not.toContain(message)
+    expect(host.textContent).toContain('#prior123')
     await act(() =>
       root.render(
         <FixedTableNotices key="other">Other event</FixedTableNotices>,
       ),
     )
-    expect(host.textContent).not.toContain(message)
+    expect(host.textContent).not.toContain('#prior123')
   } finally {
     await act(() => root.unmount())
     query.mockReset()

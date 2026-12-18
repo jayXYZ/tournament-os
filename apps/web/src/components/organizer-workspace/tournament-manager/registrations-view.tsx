@@ -827,9 +827,7 @@ function RegistrationsTable({
               search={{
                 value: searchTerm,
                 onChange: onSearchTermChange,
-                placeholder: !checkIn
-                  ? 'Search players'
-                  : 'Search name or #tag',
+                placeholder: 'Search name or #tag',
               }}
               filters={filters}
               actions={actions}

@@ -153,7 +153,7 @@ test("automatic release refuses conflicts atomically and compatible opponents sh
   await set(ids[0], 37);
   await set(ids[3], 2);
   const start = () => staff.mutation(rounds.startTournament, event);
-  await expect(start()).rejects.toThrow(/opponents/);
+  await expect(start()).rejects.toThrow(/#\w+ and #\w+ are opponents/);
   expect(await staff.query(rounds.getCurrentRound, event)).toBeNull();
   await set(ids[3], 37, 2);
   await set(ids[2], 37);
@@ -299,10 +299,10 @@ test("a recorded result locks the table against both direct and displaced moves"
   });
   const sheet = await print(roundId);
   await expect(set(first.players[0].playerId, 37)).rejects.toThrow(
-    /Table 1 has a recorded result/,
+    /recorded result cannot move/,
   );
   await expect(set(second.players[0].playerId, 1)).rejects.toThrow(
-    /Table 1 has a recorded result/,
+    /recorded result cannot move/,
   );
   expect(await print(roundId)).toEqual(sheet);
   await staff.mutation(rounds.breakPairing, { matchId: second.match._id });
@@ -438,4 +438,17 @@ test("departures keep a request for reinstatement or permit private removal", as
   expect((await pairs(roundId)).map((row) => row.match.tableNumber)).toContain(
     37,
   );
+});
+
+test("completed events allow only erasure, without changing paper", async () => {
+  const { t, staff, ids, event, set, print } = await field(2, true);
+  await set(ids[0], 37);
+  const roundId = await staff.mutation(rounds.startTournament, event);
+  await playOutCurrentRound(t, event.tournamentId);
+  await staff.mutation(lifecycle.completeTournament, event);
+  const before = await print(roundId);
+  await expect(set(ids[0], 38, 37)).rejects.toThrow(/no longer/);
+  await set(ids[0], null, 37);
+  expect(await print(roundId)).toEqual(before);
+  await expect(set(ids[0], 37)).rejects.toThrow(/no longer/);
 });
