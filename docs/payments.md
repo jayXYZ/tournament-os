@@ -95,6 +95,17 @@ the verified cents and references in `paymentOrders.chargeFee`. The estimate
 in `amountBreakdown` remains the only processing fee used in settlement.
 No new webhook subscription, scheduled sweep or data reset is needed.
 
+### Local verification on 2026-12-18
+
+Revision `ec37651f6ca73a9228ad01d183bf147240644a3e` passed
+`VITEST_MAX_WORKERS=2 pnpm check` (2,338 tests). The focused runs passed
+190 tests across nine backend payment suites and eight organization profile
+tests. The fee suite used synthetic Convex orders and a Stripe SDK double
+with only charge retrieval. It covered both event kinds, original fee
+deductions after cancellation, permission and order changes during lookup,
+duplicate references, mismatches, delayed results and repeat calls.
+No Stripe API, sandbox or deployed environment participated.
+
 ### Provider rehearsal still required
 
 On a named isolated sandbox and deployed SHA, verify all of the following
