@@ -134,8 +134,13 @@ for removal, voluntary departure and departure at acceptance.
   cannot revive them. Check validity on listing, refresh, resend, delivery and
   acceptance. Skip queued mail. Already sent mail can still open sign-in,
   but cannot restore access. Keep unrelated invitations and accepted history.
-  Require a fresh invitation to rejoin with its stated role. Reject
-  issuance from a form opened before the latest departure in the team.
+- **Rejoin by fresh invitation.** Advance a team departure counter on each
+  exit. Require the latest counter when issuing or changing invitations so
+  an old form cannot grant access again. If a pending invitation predates
+  the latest departure, an explicit re-invite or role change must expire
+  it and issue a new number, even for the same address and role. Bind the
+  replacement to the current issuer's membership. Resending mail alone
+  never changes the number or restores a revoked invitation.
 - **Preserve history.** Leave event ownership, registrations, badges,
   results, rulings, payments, personal player invitations and previous
   actor attribution intact. Losing team access ends membership-based
@@ -188,6 +193,8 @@ for these future acceptance tests.
   Reject fixtures with zero or multiple active Owners. Test two
   workspaces, open tabs, direct links, offline saves and fresh invitations.
   Check old addresses, queued mail and concurrent invitation acceptance.
+  Re-invite a former address with the same role and with a changed role.
+  Only the replacement invitation should work for the returning account.
   If activation wins first, retain the accepted member. If the issuer
   leaves first, deny activation.
   Verify unchanged player access and original journal attribution.
