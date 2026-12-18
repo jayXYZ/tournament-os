@@ -31,8 +31,8 @@ export const MAX_ROUNDS = 16;
 export { MAX_TOURNAMENT_PHASES };
 
 // A registration plays at most one match per round, so a player's
-// tournamentMatchPlayers rows are bounded by the round cap times the phase
-// cap. The bound behind every whole-history read for one player.
+// live seats are bounded by the round cap times the phase cap. Seats
+// pending rewind cleanup do not count toward this bound.
 export const MAX_MATCHES_PER_PLAYER = MAX_ROUNDS * MAX_TOURNAMENT_PHASES;
 
 export type TournamentPhaseCutoffInput =

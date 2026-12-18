@@ -76,7 +76,7 @@ async function targetFor(
       status !== "disputed") ||
     order.paidAt === undefined ||
     !stripeChargeId ||
-    !/^ch_[a-zA-Z0-9_]+$/.test(stripeChargeId) ||
+    !/^(ch|py)_[a-zA-Z0-9_]+$/.test(stripeChargeId) ||
     !stripePaymentIntentId ||
     !/^pi_[a-zA-Z0-9_]+$/.test(stripePaymentIntentId) ||
     currency !== "usd" ||
@@ -145,12 +145,15 @@ export async function recordChargeFee(
   const { order } = current;
   if (order.chargeFee) {
     if (
-      observation.result === "verified" &&
-      (observation.balanceTransactionId !==
-        order.chargeFee.balanceTransactionId ||
-        observation.actualCents !== order.chargeFee.actualCents)
-    )
+      observation.result === "mismatch" ||
+      (observation.result === "verified" &&
+        (observation.balanceTransactionId !==
+          order.chargeFee.balanceTransactionId ||
+          observation.actualCents !== order.chargeFee.actualCents))
+    ) {
+      console.warn("Conflicting charge fee observation");
       return "mismatch" as const;
+    }
     return "recorded" as const;
   }
   if (observation.result !== "verified") return observation.result;
@@ -163,6 +166,7 @@ export async function recordChargeFee(
     .first();
   if (claimed) return "mismatch" as const;
   const { chargeId, paymentIntentId, totalCents, estimatedCents } = expected;
+  // Keep the shared registration mirror invariant without changing order status.
   await patchOrder(ctx, order, {
     chargeFee: {
       chargeId,

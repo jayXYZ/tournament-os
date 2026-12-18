@@ -104,8 +104,10 @@ transfer or payout. It does not establish settlement or clear exceptions.
   status does not prevent reading an itemized fee.
 - **Unavailable** can mean a lookup failure, missing configuration or an
   unsupported breakdown. Retry later. If it persists, have the operator
-  check the platform key, pricing plan and fee report. IC+ pricing needs
-  Stripe's Payment fees report. Empty or mixed fee details stay unresolved.
+  check the platform key, pricing plan and fee report. The server logs
+  only a failure category for thrown errors, such as access or connection.
+  IC+ pricing needs Stripe's Payment fees report. Empty or mixed fee
+  details stay unresolved.
 - **Invalid or mismatched** records require operator investigation. Verify
   the account, mode, original charge, PaymentIntent, transfer group, currency,
   amount and transaction source in Stripe. Never issue a replacement payment
@@ -116,9 +118,11 @@ transfer or payout. It does not establish settlement or clear exceptions.
   read Stripe twice, but the first verified result is final for the order.
   Escalate conflicting evidence to the platform operator.
 
-The check makes at most one [platform charge GET](https://docs.stripe.com/api/charges/retrieve)
-with `balance_transaction` expanded, using the existing platform key,
-without a connected-account header or automatic retry. It covers the
+Each check makes at most one SDK [charge lookup](https://docs.stripe.com/api/charges/retrieve)
+with `balance_transaction` expanded, using the existing platform key
+without a connected-account header. Stripe SDK 23.0.0 can retry a closed
+connection (`ECONNRESET` or `EPIPE`) once even with `maxNetworkRetries: 0`.
+Allow up to two GET attempts per check. The lookup covers the
 recorded charge on paid, refunded, partially refunded and disputed orders.
 Stray payments on superseded sessions remain separate refund cases.
 The [original charge](https://docs.stripe.com/api/charges/object) excludes
@@ -140,6 +144,11 @@ deductions after cancellation, permission and order changes during lookup,
 duplicate references, mismatches, delayed results and repeat calls.
 No Stripe API, sandbox or deployed environment participated.
 
+After integration through #119, revision `318839d0fe395d0867780959385497c07ac56cc5`
+passed `VITEST_MAX_WORKERS=2 pnpm check` (2,368 tests). Focused runs passed
+192 backend payment tests and 29 web tests covering the organization profile,
+payment returns and both routes. These checks used local fixtures only.
+
 ### Provider rehearsal still required
 
 On a named isolated sandbox and deployed SHA, verify all of the following
@@ -151,11 +160,14 @@ before relying on the view. The installed Stripe SDK is 23.0.0 with API
    `charge_read` for charge retrieval and `balance_read` for direct transaction
    retrieval. Confirm the actual expansion permissions and a refused read
    without granting connected-account access or adding write privileges.
-2. Check a direct entry, an approval entry and a badge. Compare the captured
+2. Confirm the first page and **Load more charges** show only paid orders
+   with a payment timestamp, newest first, including later refunds and disputes.
+   Check a direct entry, an approval entry and a badge. Compare the captured
    total, group, original transaction reference, fee lines, net and signed
    difference with the platform Dashboard. Include an international card
    where supported and record any simulated pricing limitations. Check
-   dynamic payment methods separately.
+   dynamic payment methods separately. Verify both [charge ID formats](https://support.stripe.com/questions/getting-started-with-stripe-through-a-third-party-platform)
+   (`ch_` and `py_`) where available.
 3. Check immediately after payment and after transaction availability.
    Record whether a delay was observed. Repeat the check and race two
    authorized viewers. Confirm one saved observation, no provider writes

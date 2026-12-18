@@ -34,7 +34,7 @@ function PopoverContent({
         className={cn(
           // Radix Themes Popover.Content, size 2: a 16px-padded panel at
           // radius 4 under elevation 5, never narrower than its trigger.
-          'z-50 flex max-h-(--radix-popover-content-available-height) overflow-y-auto w-72 min-w-(--radix-popover-trigger-width) origin-(--radix-popover-content-transform-origin) flex-col gap-4 rounded-(--radius-4) bg-popover p-4 text-sm text-popover-foreground shadow-5 outline-hidden duration-(--motion-standard) ease-out-expo data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.97]',
+          'z-50 flex max-h-(--radix-popover-content-available-height) overflow-y-auto w-72 min-w-(--radix-popover-trigger-width) origin-(--radix-popover-content-transform-origin) flex-col gap-4 rounded-(--radius-4) bg-popover p-4 text-sm text-popover-foreground shadow-5 outline-hidden duration-(--motion-standard) ease-out-expo data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1 data-[side=top]:slide-in-from-bottom-1 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-dismiss data-closed:fade-out-0 data-closed:zoom-out-[0.97]',
           className,
         )}
         {...props}

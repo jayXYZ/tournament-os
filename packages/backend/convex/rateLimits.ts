@@ -180,7 +180,7 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
-  // One platform charge read including its balance transaction.
+  // One SDK lookup. A closed connection can trigger a second GET.
   checkChargeFee: {
     kind: "token bucket",
     rate: 120,

@@ -36,7 +36,7 @@ function AlertDialogOverlay({
     <AlertDialogPrimitive.Overlay
       data-slot="alert-dialog-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-overlay duration-(--motion-panel) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        'fixed inset-0 z-50 bg-overlay duration-(--motion-panel) data-open:animate-in data-open:fade-in-0 data-closed:animate-dismiss data-closed:fade-out-0',
         className,
       )}
       {...props}
@@ -61,7 +61,7 @@ function AlertDialogContent({
           // Same panel as Dialog: Radix Themes size 3 (20px padding, radius 5,
           // elevation 6) with Themes' rise-and-scale entrance. `sm` is the
           // compact two-button confirm.
-          'group/alert-dialog-content safe-dialog fixed z-50 grid max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-(--radius-5) bg-popover p-5 text-sm text-popover-foreground shadow-6 duration-(--motion-panel) ease-out-expo outline-none data-[size=sm]:max-w-72 data-[size=default]:sm:max-w-[450px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-open:slide-in-from-bottom-[5px] data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-[0.99] data-closed:slide-out-to-bottom-[5px]',
+          'group/alert-dialog-content safe-dialog fixed z-50 grid max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-(--radius-5) bg-popover p-5 text-sm text-popover-foreground shadow-6 duration-(--motion-panel) ease-out-expo outline-none data-[size=sm]:max-w-72 data-[size=default]:sm:max-w-[450px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-open:slide-in-from-bottom-[5px] data-closed:animate-dismiss data-closed:fade-out-0 data-closed:zoom-out-[0.99] data-closed:slide-out-to-bottom-[5px]',
           className,
         )}
         {...props}
