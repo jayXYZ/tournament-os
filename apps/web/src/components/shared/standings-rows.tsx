@@ -17,6 +17,7 @@ export type StandingsRowData = Omit<StandingRow, 'isMe'> & { isMe?: boolean }
 // event page. Ranks are unique within a round, so they key the rows. Each row
 // expands to its tiebreakers.
 export function StandingsRows({ rows }: { rows: Array<StandingsRowData> }) {
+  if (!rows.length) return <p>No players hold a placement.</p>
   return (
     <div className="grid gap-1.5">
       {rows.map((row) => (

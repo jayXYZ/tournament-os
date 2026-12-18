@@ -299,6 +299,33 @@ test("a replacement after late admission is held, and cancellation freezes the p
   expect((await f.mine())?.roundNumber).toBe(1);
 });
 
+test("an all-disqualified field releases no places and staff review the unranked records", async () => {
+  const f = await field();
+  await f.finish();
+  for (const registrationId of f.registrationIds) {
+    await adjudicate(f.staff, {
+      kind: "dq",
+      registrationId,
+      reason: "Private ruling",
+    });
+  }
+  const review = (await f.preview(f.first))!;
+  expect(review.rows).toEqual([]);
+  expect(review.unranked).toHaveLength(4);
+  expect(review.unranked[0]).not.toHaveProperty("rank");
+  expect(JSON.stringify(review)).not.toContain("Private ruling");
+  await f.release(f.first, review.token);
+  expect(await f.mine()).toEqual({ roundNumber: 1, rows: [] });
+  expect(await f.standings()).toMatchObject({ roundNumber: 1, rows: [] });
+  expect(await f.standings()).not.toHaveProperty("unranked");
+  await f.staff.mutation(lifecycle.completeTournament, f.args);
+  await f.release(f.first);
+  expect(await f.profile()).toMatchObject({
+    registrationStatus: "disqualified",
+    finalRank: null,
+  });
+});
+
 test("the approved field survives a DQ and re-ranking until a fresh review", async () => {
   const f = await field();
   await f.finish();

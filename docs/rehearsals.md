@@ -49,8 +49,9 @@ generated draw with its original field and history. See the [local checks and li
    Leave **After each round** selected for automatic publication.
 2. Complete a round. In **Standings**, select the latest completed round.
    The table and print preview are staff copies. Use **Review standings**
-   to check what players will see, including ranks and tiebreakers. Keep
-   unreleased printouts at the staff desk.
+   to check ranks and tiebreakers. Check **Unranked profile records** for
+   disqualified players. Their records can appear on eligible profiles
+   after the event closes. Keep unreleased printouts at the staff desk.
 3. Choose **Release standings**. Check the event page and a registered
    player's Standings tab. Continue play independently of approval.
    If a new cut is held, its eliminations stay hidden in the release.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from 'convex/react'
 import { toast } from 'sonner'
+import { displayPlayerName, formatRecord } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -93,10 +94,32 @@ export function StandingsReview({
               </DialogDescription>
             </DialogHeader>
             <div className="overflow-y-auto">
-              {review.rows.length ? (
-                <StandingsRows rows={review.rows} />
-              ) : (
-                'No players hold a placement.'
+              <StandingsRows rows={review.rows} />
+              {review.unranked.length > 0 && (
+                <section className="mt-4 space-y-2 text-sm">
+                  <h3 className="font-medium">Unranked profile records</h3>
+                  <p className="text-muted-foreground">
+                    Disqualified players have no placement. Their records can
+                    appear on eligible profiles after the event closes.
+                  </p>
+                  <ul>
+                    {review.unranked.map((row, index) => (
+                      <li key={index} className="flex justify-between gap-2">
+                        <span className="min-w-0 break-words">
+                          {displayPlayerName(row.name)}
+                        </span>
+                        <span className="shrink-0 tabular-nums">
+                          {formatRecord(
+                            row.matchWins,
+                            row.matchLosses,
+                            row.matchDraws,
+                          )}{' '}
+                          · {row.matchPoints} pts
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
             </div>
             <DialogFooter>

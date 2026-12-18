@@ -639,6 +639,15 @@ export const previewStandings = query({
       final: v.boolean(),
       roundNumber: v.number(),
       rows: v.array(publicStanding),
+      unranked: v.array(
+        publicStanding.pick(
+          "name",
+          "matchWins",
+          "matchLosses",
+          "matchDraws",
+          "matchPoints",
+        ),
+      ),
     }),
   ),
   handler: async (ctx, { roundId }) => {
@@ -653,6 +662,11 @@ export const previewStandings = query({
       token: review.token,
       final: review.final,
       roundNumber: round.roundNumber,
+      unranked: review.rows.flatMap(({ name, values }) => {
+        if (values.registrationStatus !== "disqualified") return [];
+        const { matchWins, matchLosses, matchDraws, matchPoints } = values;
+        return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
+      }),
       rows: review.rows.flatMap(({ name, values }) =>
         values.registrationStatus === "disqualified"
           ? []
