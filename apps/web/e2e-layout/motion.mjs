@@ -93,6 +93,11 @@ async function exercise(page, open, reduce, width) {
     const surface = page.locator(selector)
     await surface.waitFor()
     await timing(surface, duration)
+    if (reduce)
+      assert.equal(
+        await surface.evaluate((el) => getComputedStyle(el).opacity),
+        '1',
+      )
     await check()
     await page.waitForFunction(
       (count) => window.escapeHandlers.size > count,
@@ -106,7 +111,7 @@ async function exercise(page, open, reduce, width) {
       await page.emulateMedia({ reducedMotion: 'reduce' })
     }
     await surface.waitFor({ state: 'detached' })
-    // The mobile Sheet has an external button, not a Radix Trigger.
+    // The mobile sheet opens from an external button.
     await closed(selector === '[data-mobile=true]' ? null : trigger, baseline)
     if (flip) await page.emulateMedia({ reducedMotion: 'no-preference' })
   }
@@ -136,6 +141,24 @@ async function exercise(page, open, reduce, width) {
       )
     await brand.waitFor()
   }
+
+  // Closing a nested listbox must leave its parent dialog usable.
+  await open('/admin/tournaments/LOCAL/pairings?unpaired')
+  const beforePair = await page.evaluate(() => window.escapeHandlers.size)
+  await button('Pair player').first().press('Enter')
+  const opponent = page.getByRole('combobox', { name: 'Opponent' })
+  await opponent.press('Enter')
+  const choices = page.getByRole('listbox')
+  await choices.waitFor()
+  await check()
+  await page.keyboard.press('Escape')
+  await choices.waitFor({ state: 'detached' })
+  await page.waitForFunction(
+    (el) => document.activeElement === el,
+    await opponent.elementHandle(),
+  )
+  await page.keyboard.press('Escape')
+  await closed(null, beforePair)
 
   await open('/admin/tournaments/LOCAL/pairings?ready')
   await page.evaluate(() => {

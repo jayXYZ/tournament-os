@@ -350,11 +350,11 @@ const write = () => Promise.resolve(null)
 // Let the motion check inspect pending feedback before the local write resolves.
 function advance() {
   return new Promise<void>((resolve) => {
-    const event = new CustomEvent('layout-advance', {
+    const request = new CustomEvent('layout-advance', {
       cancelable: true,
       detail: resolve,
     })
-    if (window.dispatchEvent(event)) resolve()
+    if (window.dispatchEvent(request)) resolve()
   })
 }
 export const useMutation = (ref: FunctionReference<'mutation'>) =>
