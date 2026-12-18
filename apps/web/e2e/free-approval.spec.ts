@@ -7,7 +7,7 @@ import {
   createTestTournament,
   ensureOrganization,
 } from './helpers'
-import type { Browser, Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 
 // Stay in the same app session. A full navigation repeats the organizer's
 // rate-limited sign-in mutation on every tab change.
@@ -17,7 +17,10 @@ function section(page: Page, name: string) {
     .getByRole('link', { name, exact: true })
 }
 
-const test = base.extend<{ manager: string; eventPath: string }>({
+const test = base.extend<{
+  manager: string
+  applicant: (firstName: string) => ReturnType<typeof openApplicant>
+}>({
   manager: async ({ page }, use, testInfo) => {
     await openDevPage(page, '/admin')
     await ensureOrganization(page)
@@ -46,7 +49,7 @@ const test = base.extend<{ manager: string; eventPath: string }>({
       .click()
     await expect(page.getByText('Tournament cancelled.')).toBeVisible()
   },
-  eventPath: async ({ page, manager }, use) => {
+  applicant: async ({ browser, page, manager, baseURL }, use) => {
     await section(page, 'Settings').click()
     await page
       .getByRole('switch', { name: 'Require registration approval' })
@@ -62,24 +65,29 @@ const test = base.extend<{ manager: string; eventPath: string }>({
       .click()
     await expect(page.getByText('Tournament published.')).toBeVisible()
     await section(page, 'Registrations').click()
-    await use(`/tournaments/${manager.split('/').at(-1)}`)
+    const path = `/tournaments/${manager.split('/').at(-1)}`
+    const contexts: Array<BrowserContext> = []
+    await use(async (firstName) => {
+      const context = await browser.newContext({
+        baseURL,
+        storageState: { cookies: [], origins: [] },
+      })
+      contexts.push(context)
+      return openApplicant(await context.newPage(), page, path, firstName)
+    })
+    await Promise.all(contexts.map((context) => context.close()))
   },
 })
 
 // Each applicant signs in by ticket inside the test.
 test.use({ trace: 'off' })
 
-async function applicant(
-  browser: Browser,
+async function openApplicant(
+  player: Page,
   organizer: Page,
   path: string,
   firstName: string,
 ) {
-  const context = await browser.newContext({
-    baseURL: new URL(organizer.url()).origin,
-    storageState: { cookies: [], origins: [] },
-  })
-  const player = await context.newPage()
   await signInWithTicket(
     player,
     `e2e-approval-${firstName.toLowerCase()}@example.com`,
@@ -125,10 +133,9 @@ async function applicant(
 
 test('a free approval takes a seat and waitlist promotion needs a vacancy', async ({
   page,
-  browser,
-  eventPath,
+  applicant,
 }) => {
-  const waiting = await applicant(browser, page, eventPath, 'Wendy')
+  const waiting = await applicant('Wendy')
   await waiting.apply()
   await waiting.manage.click()
   await clickMenuItem(page, 'Move to waitlist')
@@ -137,7 +144,7 @@ test('a free approval takes a seat and waitlist promotion needs a vacancy', asyn
   await expect(waiting.player.getByText("You're on the waitlist")).toBeVisible()
   await expect(waiting.withdraw).toBeEnabled()
 
-  const admitted = await applicant(browser, page, eventPath, 'Avery')
+  const admitted = await applicant('Avery')
   await admitted.apply()
   await expect(waiting.player.getByText('0 of 2 registered')).toBeVisible()
   await admitted.approve()
@@ -181,10 +188,9 @@ test('a free approval takes a seat and waitlist promotion needs a vacancy', asyn
 
 test('only the organizer can reverse a rejected application', async ({
   page,
-  browser,
-  eventPath,
+  applicant,
 }) => {
-  const declined = await applicant(browser, page, eventPath, 'Riley')
+  const declined = await applicant('Riley')
   await declined.apply()
   await declined.withdraw.click()
   await declined.status('cancelled')
