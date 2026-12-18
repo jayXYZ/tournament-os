@@ -1,5 +1,4 @@
-import { requireTournament, type TournamentAccess } from "./tournaments";
-import { requireIdentity } from "../auth";
+import type { TournamentAccess } from "./tournaments";
 import { publicPlayerName } from "./publicResults";
 import type { RegistrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "./registrationFields";
@@ -62,6 +61,7 @@ import {
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
+  holdsPaymentOffer,
   registrationCancelEffect,
   registrationDropEffect,
   organizerDropToken,
@@ -84,6 +84,8 @@ import {
   userByTokenIdentifier,
   usersHoldingEmail,
 } from "./users";
+import { currentUserOrNull } from "./access";
+import { requireTournament } from "./tournaments";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -117,6 +119,7 @@ import { normalizeEmail, presentText } from "../validators";
 // never diverge.
 
 export type RosterTransitionArgs = {
+  filingVersion?: number;
   answers?: RegistrationAnswers;
   tournament: Doc<"tournaments">;
   registration: Doc<"tournamentRegistrations">;
@@ -431,7 +434,14 @@ async function entrySettlesFeeOutsideApp(
 // window) reseats directly.
 export async function restoreEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (
     registrationReinstateEffect(tournament.lifecycle, registration) !==
@@ -440,6 +450,11 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
+  if (
+    tournament.registrationFields &&
+    filingVersion !== (registration.factVersion ?? 0)
+  )
+    throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
   if (await queueBusy(ctx, tournament))
@@ -526,7 +541,14 @@ export async function restoreEntry(
 // restoreEntry.
 export async function approveEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (actorRole !== "organizer") {
     throw new Error("Only an organizer can approve a registration");
@@ -541,16 +563,24 @@ export async function approveEntry(
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
-      (await queueBusy(ctx, tournament)))
+      (!holdsPaymentOffer(registration) && (await queueBusy(ctx, tournament))))
   )
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireCapacityAvailable(tournament);
-  if (approveEffect === "rejected")
+  if (approveEffect === "rejected") {
+    // A pending approval never sends an intake object. Reversing rejection
+    // must be deliberate even when both fields can be left blank.
+    if (
+      tournament.registrationFields &&
+      (answers === undefined ||
+        filingVersion !== (registration.factVersion ?? 0))
+    )
+      throw userError("Entry changed. Review the rejection before approving.");
     await fileAnswers(ctx, tournament, registration._id, "staff", answers);
-  else {
-    if (answers)
+  } else {
+    if (answers || filingVersion !== undefined)
       throw userError("Entry changed. Review the current application.");
     requireIntake(tournament, registration);
   }
@@ -808,6 +838,24 @@ export async function canClaimGuestSeat(
   return (await registrationForUser(ctx, tournament._id, account._id)) === null;
 }
 
+// Compare a submission with the entry the account could actually see.
+// Both sign-in and targeted Claim can move a cancelled Guest row within
+// this transaction. Its revision was never available to the caller.
+export async function admissionContext(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const tournament = await requireTournament(ctx, tournamentId);
+  const viewer = usesAdmissionRevision(tournament)
+    ? await currentUserOrNull(ctx)
+    : null;
+  const beforeClaim = viewer
+    ? await registrationForUser(ctx, tournamentId, viewer._id)
+    : null;
+  const user = await ensureCurrentUser(ctx);
+  return { tournament, user, beforeClaim };
+}
+
 // The entry a player's own admission into an event starts from, shared by
 // the self-registration (registerEntry) and the entry checkout
 // (payments/checkout.ts beginEntryCheckout): the row the account holds,
@@ -861,12 +909,16 @@ export async function heldOrClaimedEntry(
 
 // Standalone rosters reuse a row after withdrawal, even without a queue.
 // Bind each later decision to the admission that was actually reviewed.
-function initialAdmissionRevision(tournament: Doc<"tournaments">) {
-  return tournament.format === "registration only" ||
+function usesAdmissionRevision(tournament: Doc<"tournaments">) {
+  return (
+    tournament.format === "registration only" ||
     tournament.automaticWaitlist ||
     tournament.inviteOnly
-    ? crypto.randomUUID()
-    : undefined;
+  );
+}
+
+function initialAdmissionRevision(tournament: Doc<"tournaments">) {
+  return usesAdmissionRevision(tournament) ? crypto.randomUUID() : undefined;
 }
 
 // A signed-in player's own entry into the event (the registerSelf endpoint):
@@ -879,14 +931,18 @@ function initialAdmissionRevision(tournament: Doc<"tournaments">) {
 export async function registerEntry(
   ctx: MutationCtx,
   {
-    tournamentId,
+    tournament,
+    user,
+    beforeClaim,
     inviteCode,
     personalInvitation,
     expectedRevision,
     answers,
     claimOnly,
   }: {
-    tournamentId: Id<"tournaments">;
+    tournament: Doc<"tournaments">;
+    user: Doc<"users">;
+    beforeClaim: Doc<"tournamentRegistrations"> | null;
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
@@ -894,19 +950,6 @@ export async function registerEntry(
     claimOnly?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
-  const identity = await requireIdentity(ctx);
-  const tournament = await requireTournament(ctx, tournamentId);
-  // getMyRegistration only shows account-held entries. Either sign-in
-  // or the targeted Claim below can move a guest row in this transaction.
-  // Compare standalone retries with what the account held before either.
-  const standalone = tournament.format === "registration only";
-  const account = standalone
-    ? await userByTokenIdentifier(ctx, identity.tokenIdentifier)
-    : null;
-  const beforeClaim = account
-    ? await registrationForUser(ctx, tournamentId, account._id)
-    : null;
-  const user = await ensureCurrentUser(ctx);
   const now = Date.now();
   // Claim relies on the account and its existing seat. A stale invitation
   // cannot authorize or prevent Claim, and Claim never accepts an invitation.
@@ -924,7 +967,7 @@ export async function registerEntry(
   }
   // A stale Claim button must never file a new entry or revive a cancellation.
   if (claimOnly) throw userError("This seat is no longer available to claim.");
-  requireRevision(standalone ? beforeClaim : existing, expectedRevision);
+  requireRevision(beforeClaim, expectedRevision);
   if (
     tournament.inviteOnly &&
     !invitation &&

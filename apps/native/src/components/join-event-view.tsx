@@ -148,7 +148,14 @@ export function JoinEventView({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
-          ...(entering ? { answers } : {}),
+          ...(entering && answers
+            ? {
+                answers: {
+                  ...answers,
+                  publisherId: answers.publisherId?.trim() || undefined,
+                },
+              }
+            : {}),
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
@@ -312,15 +319,17 @@ export function JoinEventView({
             is confirmed only after payment.
           </Text>
         ) : null}
-        {entering && fields.eligibility !== "off" && (
-          <View style={styles.card}>
-            <Text style={styles.muted}>Event details</Text>
-            <Text selectable style={styles.muted}>
-              {tournament.detailsMarkdown?.trim() ||
-                "Ask the organizer for the eligibility rules before confirming."}
-            </Text>
-          </View>
-        )}
+        {entering &&
+          (tournament.detailsMarkdown?.trim() ||
+            fields.eligibility !== "off") && (
+            <View style={styles.card}>
+              <Text style={styles.eyebrow}>Event details</Text>
+              <Text selectable style={styles.detailValue}>
+                {tournament.detailsMarkdown?.trim() ||
+                  "Ask the organizer for the eligibility rules before confirming."}
+              </Text>
+            </View>
+          )}
         {entering && (
           <RegistrationInputs
             fields={fields}

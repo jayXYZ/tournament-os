@@ -65,6 +65,7 @@ backend. Neither builds nor unit tests establish deployment readiness.
 ## Reference
 
 - [Import entrants from CSV](docs/entrant-import.md)
+- [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),

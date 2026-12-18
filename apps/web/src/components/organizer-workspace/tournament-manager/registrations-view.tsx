@@ -115,6 +115,7 @@ type RegistrationRow = {
   dropWouldConcede: boolean
   dropToken: string | null
   canReinstate: boolean
+  filingVersion?: number
   // The entry-review actions available on this row (null when unavailable),
   // from the same projections the verbs enforce, so the menu offers exactly
   // what the server would accept. approveEffect is named by the state the
@@ -1002,9 +1003,18 @@ function ManagePlayerMenu({
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [reversing, setReversing] = useState<RegistrationRow>()
-  const canReverse = !!fields && row.approveEffect === 'rejected' && !disabled
+  const canReverse =
+    !!fields &&
+    row.approveEffect === 'rejected' &&
+    row.filingVersion !== undefined &&
+    !disabled
   // Fresh answers belong only to the rejection the organizer reviewed.
-  if (reversing && (!canReverse || admissionChanged(reversing)))
+  if (
+    reversing &&
+    (!canReverse ||
+      admissionChanged(reversing) ||
+      reversing.filingVersion !== row.filingVersion)
+  )
     setReversing(undefined)
   const { inputs, answers } = useRegistrationInputs(
     reversing ? fields : undefined,
@@ -1089,7 +1099,7 @@ function ManagePlayerMenu({
                   disabled={disabled || busy}
                   onSelect={() => setShowDetails(true)}
                 >
-                  View shared registration details
+                  View shared registration details (owners only)
                 </DropdownMenuItem>
               )}
             {showFixedTable ? (
@@ -1214,7 +1224,7 @@ function ManagePlayerMenu({
           close={() => setShowDetails(false)}
         />
       )}
-      {reversing && canReverse && (
+      {reversing && (
         <Dialog
           open
           onOpenChange={(open) => {
@@ -1238,6 +1248,7 @@ function ManagePlayerMenu({
                         reversing.registration.admissionRevision,
                       registrationId: reversing.registration._id,
                       answers: answers ?? {},
+                      filingVersion: reversing.filingVersion,
                     })
                     setReversing(undefined)
                   },

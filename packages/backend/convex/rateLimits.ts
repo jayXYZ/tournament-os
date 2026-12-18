@@ -59,6 +59,13 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Only new sharing grants consume tokens. A player can always revoke or erase.
+  shareRegistration: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
   dropSelf: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
   // A real player reports at most once a round.
   reportResult: { kind: "token bucket", rate: 120, period: HOUR, capacity: 40 },

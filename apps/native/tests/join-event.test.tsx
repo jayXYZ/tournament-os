@@ -116,11 +116,15 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
     ...event,
     tournament: {
       ...event.tournament,
+      detailsMarkdown: "Only invited finalists may enter.",
       registrationFields: { publisher: "required", eligibility: "required" },
     },
     joinAccess: { invited: true, canClaim: false },
   };
   render(ready);
+  expect(document.body.textContent).toContain(
+    "Only invited finalists may enter.",
+  );
   const checkbox = () =>
     document.querySelector<HTMLElement>('[role="checkbox"]');
   act(() => checkbox()!.click());

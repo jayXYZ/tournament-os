@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
   organizerIdentity,
+  organizerDrop,
   playerIdentity,
   rawSeed,
   seedOrganizer,
@@ -731,17 +732,40 @@ test("approval offer expiry retires one private filing and promotes only the fir
     status: "requires_payment",
   });
   expect(await order(4)).toBeNull();
+  const offerId = (await order(3))!.orderId;
   const begin = checkout.beginEntryCheckout;
   await expect(player(3).mutation(begin, { ...event, ...old })).rejects.toThrow(
     "changed",
   );
-  await expect(
-    player(3).mutation(begin, {
-      ...event,
-      ...(await revision(3)),
-      answers: filing,
-    }),
-  ).rejects.toThrow("already filed");
+  // A retry against the current offer may include an old form. It must
+  // reuse the same order and leave the filing and revoked consent intact.
+  const target = { registrationId: (await entry(3))!._id };
+  const original = (await player(3).query(privacy.mine, target))!;
+  const decision = { ...target, answerId: original.answerId };
+  await player(3).mutation(privacy.decide, {
+    ...decision,
+    revision: original.revision,
+    decision: "share",
+  });
+  expect(await owner.query(privacy.shared, target)).toEqual(filing);
+  await player(3).mutation(privacy.decide, {
+    ...decision,
+    revision: original.revision + 1,
+    decision: "withdraw",
+  });
+  const withdrawn = await player(3).query(privacy.mine, target);
+  const replay = await player(3).mutation(begin, {
+    ...event,
+    ...(await revision(3)),
+    answers: { ...filing, publisherId: "SYN-999" },
+  });
+  expect(replay).toMatchObject({
+    kind: "checkout",
+    orderId: offerId,
+  });
+  expect(JSON.stringify(replay)).not.toMatch(/SYN-042|SYN-999/);
+  expect(await player(3).query(privacy.mine, target)).toEqual(withdrawn);
+  expect(await owner.query(privacy.shared, target)).toBeNull();
   const attempt = await player(3).mutation(begin, {
     ...event,
     ...(await revision(3)),
@@ -814,9 +838,9 @@ test("a copy preserves admission and qualifier policies without invitations, fil
   ).toBeNull();
 });
 
-test.each([true, false])(
-  "organizer badge comp retires a live offer and cannot revive an expired one, expired %s",
-  async (expired) => {
+test.each(["live", "at capacity", "expired"])(
+  "organizer approval converts only an existing live offer when a badge starts covering it (%s)",
+  async (scenario) => {
     const {
       t,
       owner,
@@ -874,7 +898,21 @@ test.each([true, false])(
       priceCents: 0,
       includedTournamentIds: [event.tournamentId],
     });
-    if (expired) {
+    const full = scenario === "at capacity";
+    if (full) {
+      await register(2);
+      await register(3);
+      expect((await entry(3))?.waitlistTicket).toBe(1);
+      const target = (await entry(1))!._id;
+      const list = await owner.query(registrations.listRegistrationPage, {
+        ...event,
+        paginationOpts,
+      });
+      expect(
+        list.page.find((r) => r.registration._id === target)?.approveEffect,
+      ).toBe("pending");
+    }
+    if (scenario === "expired") {
       vi.setSystemTime((await order(1))!.offerExpiresAt!);
       await expect(
         owner.mutation(registrations.approveRegistration, {
@@ -896,13 +934,18 @@ test.each([true, false])(
     });
     expect(await tournament()).toMatchObject({
       confirmedRegistrationCount: 1,
-      openOffers: 0,
+      openOffers: full ? 1 : 0,
     });
     expect((await t.run((ctx) => ctx.db.get(begin.orderId)))?.status).toBe(
       "canceled",
     );
     expect(await order(1)).toBeNull();
-    await register(2);
+    if (!full) await register(2);
+    else {
+      await t.mutation(workers.advanceWaitlist, event);
+      expect((await entry(3))?.waitlistTicket).toBe(1);
+      expect(await order(3)).toBeNull();
+    }
     expect((await order(2))?.status).toBe("requires_payment");
     await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
       orderId: begin.orderId,
@@ -999,4 +1042,90 @@ test("a cancelled entrant cannot use a stale optional link before the expiry job
     expectedRevision: (await entry(1))!.admissionRevision,
   });
   expect((await entry(1))?.entryStatus).toBe("confirmed");
+});
+
+test("an old restoration cannot recreate expired payment offers or qualifying answers", async () => {
+  const {
+    t,
+    owner,
+    event,
+    register,
+    entry,
+    order,
+    revision,
+    cancel,
+    fee,
+    tournament,
+  } = await fixture({ qualifier: true });
+  await fee();
+  const registrationId = await register(1, undefined, filing);
+  await cancel(1);
+  const { page } = await owner.query(registrations.listRegistrationPage, {
+    ...event,
+    paginationOpts,
+  });
+  const restore = {
+    registrationId,
+    ...(await revision(1)),
+    filingVersion: page[0].filingVersion,
+    answers: filing,
+  };
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, {
+      ...restore,
+      expectedRevision: undefined,
+    }),
+  ).rejects.toThrow("Registration changed");
+  await owner.mutation(registrations.reinstateRegistration, restore);
+  const offer = (await order(1))!;
+  vi.setSystemTime(offer.offerExpiresAt!);
+  await t.mutation(workers.expireOffer, { orderId: offer.orderId });
+  expect((await entry(1))?.entryStatus).toBe("cancelled");
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, restore),
+  ).rejects.toThrow("Registration changed");
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  expect((await tournament())?.openOffers).toBe(0);
+});
+
+test("a new checkout can claim a cancelled Guest on sign-in but a stale retry cannot reopen it", async () => {
+  const { t, event, player, owner, entry, send, fee, cancel, order } =
+    await fixture({
+      automaticWaitlist: false,
+      inviteOnly: true,
+      qualifier: true,
+    });
+  await fee();
+  const link = await send(1);
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    ...event,
+    email: link.email,
+    answers: filing,
+  });
+  await organizerDrop(owner, registrationId);
+  expect(await entry(1)).toBeNull();
+  const args = {
+    ...event,
+    personalInvitation: link.reference,
+    answers: filing,
+  };
+  await expect(
+    player(1).mutation(checkout.beginEntryCheckout, args),
+  ).resolves.toMatchObject({ kind: "checkout" });
+  expect(await entry(1)).toMatchObject({
+    _id: registrationId,
+    entryStatus: "pending",
+  });
+  const accepted = await t.run((ctx) => ctx.db.get(link._id));
+  expect(accepted?.acceptedAt).toBeTypeOf("number");
+  await cancel(1);
+  await expect(
+    player(1).mutation(checkout.beginEntryCheckout, args),
+  ).rejects.toThrow("changed");
+  expect((await entry(1))?.entryStatus).toBe("cancelled");
+  expect((await order(1))?.status).toBe("canceled");
+  expect(await t.run((ctx) => ctx.db.get(link._id))).toEqual(accepted);
+  expect(await player(1).query(privacy.mine, { registrationId })).toBeNull();
 });

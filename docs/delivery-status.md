@@ -19,6 +19,36 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 after the second review and F23 integration, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, 142 focused backend tests passed
+at `c2ae1b7e2ac735f627e2d9998080f5a78da1ee58`. The tests cover re-entry
+after Claim, converting a live offer to a badge-covered seat while offers
+fill capacity, and refusing a replayed restoration after payment expiry.
+
+Merge `a09c156779a6c04deb769342734b2f7a8b880a2b` added F23 at
+`16c3cd44c58c69623ab8c60d88a7df277190ce70`, including F26 and F2.
+Native join keeps event details, normalized answers, Claim and admission
+revisions. Organizer reviews check both the admission revision and the
+version of a replacement filing. A checkout retry with the current
+revision reuses the order, ignores resubmitted answers and leaves revoked
+sharing off. A stale revision still fails. Focused checks passed 209
+backend, 366 core, 6 native and 179 web tests. A syntax check and an
+offline mock exercised the standings recovery rename callback, retained
+ranks and scores, and viewer markers for late entry, disqualification
+and automatic third place.
+
+The first full check stopped at an unused test fixture in backend lint.
+At `84cdd991ae4d6755b8444deec49f3c98ede8df8c`, the test also checks
+that stale checkout leaves acceptance intact and answers erased. All 23
+waitlist tests passed. `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+formatting, type and lint checks and all 2,533 tests (174 shared, 1,210
+backend, 506 core, 108 native and 535 web). Timeouts were unchanged.
+
+These checks used local synthetic fixtures, capture and mocked gateways.
+No deployment, external mail, live payment, authenticated browser, physical
+device or full field-size rehearsal was exercised.
+
 ## F19 admission fixes after first review, 2026-12-18
 
 On `feat/pilot-invitations-waitlist`, the full check passed 2,494 tests
@@ -110,6 +140,115 @@ fields and registration-only branches were outside this run.
   unpaid order fixtures. No shared deployment, live payment, external mail,
   authenticated browser or physical device was used. Deployed Clerk claims,
   inbox delivery and payment-provider behavior remain unverified.
+
+## F23 with F26 review and F2 standings CSV, 2026-12-18
+
+**Local branch only.** Starting at `3ee5105a` on
+`feat/pilot-registration-fields`, merge `48f79637` added F26 at
+`55610c7699f3f0f5ee25ae5863f226418b64f7d2`. Merge `1aa163d7` added F2 at
+`a5704cc2935a0af8aa9dcad71a7540eb7e2bed82`. The delivery record was the
+only conflict. Both sections were preserved byte-for-byte. Comparing
+against a merge of the pins alone showed the same F23 additions and
+deletions in all 49 files as before this integration.
+
+Tested `5cc2bc3e6c2096cf031891fb79948550b0306473` with two Vitest workers.
+Focused runs passed 154 backend and 169 web tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,499 tests (174 shared, 1,186 backend, 505 core,
+107 native and 527 web).
+
+- A six-player qualifier used F18 preview, confirmation and duplicate
+  detection for four original and two late entries. An owner could read
+  a shared filing but received only the nine permitted score and player
+  fields per F2 row. Revocation left the approved export unchanged.
+- Held rounds and the held final had no export. Rewind invalidated both
+  open previews. The first test attempt assumed the historical round
+  already used the renamed account. It kept its original name until
+  promotion. The corrected test verified the new name, unchanged scores
+  and event numbers. After final approval, phase and final rows matched
+  and the closed event still withheld registration answers.
+- Only the F23 test and this record changed after the merges. Synthetic
+  local fixtures and mock checkout only. No browser download rehearsal,
+  spreadsheet application, shared service, deployment or real payment.
+
+## F23 after the web accessibility audit, 2026-12-18
+
+**Branch verification only.** On `feat/pilot-registration-fields`, merge
+`d572dc28` brought in dev through #133 at `bbf78aaf`. Merge
+`2a026be3c2ae47ca8f0534019055e9704f190ea6` added the pinned standings
+review revision `eca5f7d8accd87fb2b416c4131c9c1066cc73506`. At that
+merge, 135 backend, 169 web and 6 native focused tests passed.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,470 tests.
+
+At `76d60190fc02e080f7b4f4ec11d1366f3383d594` after review fixes,
+focused runs passed 72 backend, 144 web and 6 native tests.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,475 tests.
+
+- With eligibility as the only optional field, staff removal was available
+  for both blank and populated filings, including after Claim and player
+  erasure. A spent removal token could not erase a replacement filing.
+  Revocation and deletion remained available after the player exhausted
+  the separate sharing budget.
+- Stale approval of a rejected application failed. A deliberate reversal
+  with an empty optional filing succeeded. A competitive reinstatement
+  refused fresh answers. The native join screen showed the event rules,
+  and Settings prevented publication during an unsaved field change.
+
+The second review identified two additional replay paths. At
+`ed8851b33a3d1d69dc7446473b52f00a76bc8751`, 74 backend, 194 web and 6
+native focused tests passed. The workspace check then caught a missing
+field in the web roster type. After the type-only correction at
+`e2a1fc0a618a66fbddc280a5829d06be3a62a894`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+lint checks and all 2,478 tests (174 shared, 1,172 backend, 505 core,
+107 native and 520 web).
+
+- A second rejection or cancellation invalidated the first replacement
+  form. The web roster closed the superseded review and cleared its draft.
+  Direct and post-approval Checkout retries with identical or changed
+  inputs kept the same order, left the existing details intact and never
+  restored deleted answers. No private values reached the mock gateway.
+- The 1,026-player test exercised held standings, name changes, Claim,
+  CSV replay and private filings before and after deferred Swiss cleanup.
+  Qualification used the cutoff reader. No playoff started in this fixture.
+- Only synthetic local tests ran, with mocked checkout and component tests.
+  No deployment, browser or device exercise, external delivery or real
+  payment. Real use still requires confirming the identity provider's
+  email verification policy. Claim rejects explicit false and continues
+  to accept an absent verification flag.
+
+## F23 local check with merged Swiss recovery (#131), 2026-12-18
+
+**Local branch only.** Tested `feat/pilot-registration-fields` at
+`b0fc4d3ccedc21b1de65694aabf36bf2affe9618`. From `05e7024a`, merge
+`0ce3fbdd` incorporated `origin/dev/pilot-readiness` at
+`37a8175d16031b2a9ba0ea4caeb1f58794040f16`. Merge `a7dca584` added
+the pinned F26 head `fcf8fc2c64592ec2b4d2a08b04b1c94abd649e64`.
+The rehearsal guide, recovery script and field-size tests that conflicted
+in the first merge matched the F26 pin exactly after resolution.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,464 tests (174 shared, 1,166 backend, 505 core,
+  107 native and 512 web).
+- Focused runs with `VITEST_MAX_WORKERS=2` passed 346 backend, 423 core,
+  50 native and 181 web tests.
+- The 1,026-player Swiss test checked stale Claim requests and CSV
+  confirmations with retired seats still present and again after scheduled
+  deletion. A valid Claim returned the same seat. Both late rows were
+  duplicates on replay. One private filing per entrant remained, including
+  the early filing held through 179 simulated days. No sharing was granted.
+- After rewind, public standings skipped unapproved round two. A rename during
+  pending cleanup reached the promoted standings and the first approved
+  table. The late entrant kept the event alias. The held third round
+  supplied the staff Top 8 calculation while the late entrant's profile
+  had no released placement. Match history contained two missed rounds
+  and one played round. The fresh review stayed valid across cleanup.
+- The Top 8 check used the cutoff reader on the current standings. No
+  playoff was started in this fixture. Separate field-size tests exercised
+  two successive Swiss rewinds. Only synthetic in-memory fixtures, mocked
+  payment code and DOM tests ran. No browser, device, shared service,
+  deployment, external delivery or load rehearsal. Accessibility integration,
+  council and PR remain separate.
 
 ## F23 local standings recovery integration, 2026-12-18
 
@@ -261,6 +400,52 @@ with `dev/pilot-readiness` through `143c4409`. See the
 - F18 and the separate Claim changes were inspected only. Combined CSV
   mapping, errors, duplicate handling and confirmation remain unverified,
   as do future F2 and roster export surfaces. No council round or PR.
+
+## F2 local standings CSV, 2026-12-18
+
+On `feat/pilot-standings-csv`, implementation
+`2f2057afdc1ce4b9f04c00c15dd20c55ce4ced48` includes the pinned F26
+commit `fcf8fc2c64592ec2b4d2a08b04b1c94abd649e64` via a local merge.
+`VITEST_MAX_WORKERS=2 pnpm check` passed with 2,447 tests. The two new
+API declaration lines matched the installed Convex generator template
+offline. No deployment was configured for full code generation.
+
+- In-memory Convex tests imported 17 synthetic guests through F18,
+  checked the approved Swiss standings during a held Top 8 and compared
+  final places with the separate print query. The semifinal winner who
+  stayed won the walkover and ranked first. The dropped finalist ranked
+  second. All 17 appeared once and places 9–17 kept Swiss order.
+- Further checks covered the exact tiebreak regression, withheld revisions
+  after a late entry and disqualification, cancellation, cross-event and
+  revoked access, and identical recompletion after rewind in both modes.
+- The [download rehearsal](rehearsals.md#standings-csv) replayed synthetic
+  query responses on the web route in isolated Chromium and WebKit.
+  In each browser, the 31-player round from page two and both 17-player
+  downloads with no search matches parsed successfully. All six files
+  matched the expected UTF-8 bytes built from print rows using Python's
+  CSV writer. The checks covered redaction, duplicate names, Unicode,
+  embedded quotes and newlines, and formula-like names.
+
+At `76b37dd0`, after merging the roadmap update from
+`dev/pilot-readiness`, all six browser downloads passed again.
+A disposable local Convex backend (`2026-12-17-eff3605`) generated the
+same API declarations after excluding the cron module omitted by the
+local harness. With staff review enabled, a separate F18 import of 17
+synthetic guests ran through Swiss and Top 8. The backend withheld
+unapproved standings. Exports for rounds 1–3, the Swiss and bracket
+phase exports and the final followed print order. The Swiss snapshot
+remained unchanged after the final.
+
+At `5709b332`, including the integration branch through #133, 13 backend
+CSV tests, 25 focused web tests and all six browser downloads passed.
+These checks included Swiss export with an open quarterfinal selected,
+historical disqualifications in both release modes and independent
+placement checks for all eight bracket players.
+
+These checks used local fixtures only. No shared deployment, participant
+files, spreadsheet application or physical printout was tested. Repeat
+the full check and browser rehearsal after F26 lands on the integration
+branch, before merging F2.
 
 ## Guest Claim and private join checks, 2026-12-17
 

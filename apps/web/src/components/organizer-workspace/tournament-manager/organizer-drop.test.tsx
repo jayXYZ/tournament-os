@@ -119,6 +119,51 @@ async function selectAction(label: string) {
   await act(() => item.click())
 }
 
+test('a replacement rejection closes the earlier reversal and clears its answers', async () => {
+  const fields = { publisher: 'off', eligibility: 'optional' } as const
+  const rejected = {
+    ...active,
+    registration: {
+      ...seat,
+      entryStatus: 'rejected',
+      participationStatus: undefined,
+    },
+    dropEffect: null,
+    dropToken: null,
+    approveEffect: 'rejected',
+  }
+  await render({ ...rejected, filingVersion: 2 }, false, fields)
+  await selectAction('Approve registration')
+  const check = () =>
+    document.querySelector<HTMLInputElement>(
+      '[role=dialog] input[type=checkbox]',
+    )
+  await act(() => check()!.click())
+  expect(check()!.checked).toBe(true)
+  await render(
+    {
+      ...rejected,
+      filingVersion: 4,
+    },
+    false,
+    fields,
+  )
+  expect(check()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Approve registration')
+  expect(check()!.checked).toBe(false)
+  const confirm = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'),
+  ).find((button) => button.textContent === 'Approve registration')!
+  await act(() => confirm.click())
+  expect(drop).toHaveBeenCalledWith({
+    registrationId: 'seat',
+    filingVersion: 4,
+    expectedRevision: undefined,
+    answers: {},
+  })
+})
+
 test.each([
   ['ineligible', active, { ...active, dropEffect: null, dropToken: null }],
   [
@@ -268,6 +313,7 @@ test('a new rejection invalidates a pending approval and clears its private answ
       {
         ...active,
         registration: { ...seat, entryStatus: 'rejected', admissionRevision },
+        filingVersion: 3,
         dropEffect: null,
         approveEffect: 'rejected',
       },
@@ -299,6 +345,7 @@ test('a new rejection invalidates a pending approval and clears its private answ
   expect(drop).toHaveBeenCalledExactlyOnceWith({
     registrationId: seat._id,
     expectedRevision: 'replacement',
+    filingVersion: 3,
     answers: { eligible: true },
   })
 })

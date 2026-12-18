@@ -209,7 +209,13 @@ function SettingsForm({
         actions={
           <div className="flex items-center gap-2">
             <VisibilitySelect tournament={tournament} />
-            <PublishTournamentButton tournament={tournament} />
+            {editable && change ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Save registration fields before publishing.
+              </p>
+            ) : (
+              <PublishTournamentButton tournament={tournament} />
+            )}
           </div>
         }
       />

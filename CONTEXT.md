@@ -619,7 +619,7 @@ a late entry changes ranks or a player drops or is disqualified. Staff can
 release a revised table for the same round. Names still follow the account.
 Organization members use live standings for pairing, adjudication and
 printing. A visiting event assignment grants no permission to preview,
-print or release standings.
+print, export or release standings.
 
 Closing the event in review mode leaves final standings pending until
 staff release them, including any champion. An earlier release stays
@@ -652,6 +652,19 @@ An event-local name stays with that entry. Otherwise the name keeps
 following the account after completion or cancellation. The event page’s
 matches keep the name as it stood when the round was paired.
 _Avoid_: spectator view, live results
+
+**Standings CSV**:
+Organization members can download a scorekeeper’s prize sheet for a
+completed round with released standings. With staff review, each round
+keeps its approved places and scores. Only the latest completed round
+can be approved again. A later disqualification can therefore leave a
+player in an earlier approved file even after a newer release excludes
+them. Automatic exports and staff printouts always remove disqualified
+players and close the gaps. Each name comes from that round's stored stamp,
+with email-shaped names withheld and the printed event-local number
+appended. A phase export uses the last round of a completed phase.
+A final export requires completed play and released final standings.
+Rewind invalidates open export previews.
 
 ### Containers
 

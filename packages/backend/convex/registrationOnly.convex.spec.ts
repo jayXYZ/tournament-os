@@ -1055,6 +1055,17 @@ test("no visiting staff assignment or competition access, even with a stale staf
     ...event,
     expectedCount: 1,
   });
+  for (const expectedToken of [undefined, "stale"]) {
+    expect(
+      await owner.query(rounds.getStandingsCsv, {
+        ...event,
+        roundId,
+        scope: "final",
+        requestKey: "foreign-round",
+        expectedToken,
+      }),
+    ).toBeNull();
+  }
   expect(
     await player.query(publicResults.listPublicDecklists, code),
   ).toBeNull();
@@ -1247,6 +1258,8 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     registrationId: await player.mutation(registrations.registerSelf, claim),
   };
   const mine = await player.query(privacy.mine, target);
+  const filingToken = await owner.query(privacy.removable, target);
+  expect(filingToken).toBeTruthy();
   expect(mine).toMatchObject({
     shared: false,
     answers: { publisherId: "SYN-SECRET", eligible: true },
@@ -1269,7 +1282,7 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
     await t.run((ctx) => ctx.db.query("tournamentAuditEvents").take(30)),
   ];
   expect(JSON.stringify(surfaces)).not.toMatch(
-    /SYN-|publisherId|eligible"|answerId/,
+    /SYN-|publisherId|eligible"|answerId|staffFilingToken/,
   );
   await player.mutation(privacy.decide, {
     ...consent,
@@ -1306,6 +1319,13 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   ).rejects.toThrow("changed");
   expect(await owner.query(privacy.shared, target)).toBeNull();
   expect(await player.query(privacy.mine, target)).toBeNull();
+  expect(await owner.query(privacy.removable, target)).toBeNull();
+  await expect(
+    owner.mutation(privacy.removeStaffAnswers, {
+      ...target,
+      token: filingToken!,
+    }),
+  ).rejects.toThrow("no longer available");
   expect(
     (await second.query(lifecycle.getPublicTournament, code))?.joinAccess
       .canClaim,
@@ -1318,6 +1338,9 @@ test("required CSV answers stay private through Claim, explicit sharing, downloa
   expect(await csv()).toBe(names.replace("Name withheld", "Player 2"));
   await expectNoCompetitionOrPayments(t);
   await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
+  expect(
+    (await t.run((ctx) => ctx.db.get(target.registrationId)))?.staffFilingToken,
+  ).toBeUndefined();
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();
