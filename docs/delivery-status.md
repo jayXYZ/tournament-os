@@ -53,6 +53,13 @@ the stored records for each event found two audit actors, one timer start,
 two publications, two completed rounds with four standings rows each and
 one tournament completion.
 
+The rerun with the test code committed as `05c408a4` used the same server
+and deployment. Both cases passed again (`BXPV8T` hold, `5RJE5X` review),
+including active Owner and Staff membership checks. A separate read found
+the same audit counts and standings row counts. Setup also refused an
+invalid Clerk secret key, a mismatched web deployment URL and a mismatched
+Clerk publishable key in three separate checks before sign-in.
+
 The focused web and backend runs passed 49 and 89 tests respectively.
 `pnpm check` passed with 2,109 tests. Repeat on the pilot build and check
 physical voice control and screen reader activation before sign-off.
