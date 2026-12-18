@@ -7,6 +7,11 @@ const { rounds, registrations, lifecycle, publicResults } = api.tournaments;
 const now = () => performance.now();
 const ms = (start) => Math.round(now() - start);
 const width = 8;
+// Keep the local write-rate window separate from transaction limits.
+// Never pause between calls within a registration or scoring burst.
+async function settle() {
+  if (process.argv.includes("--paced")) await sleep(4000);
+}
 
 async function measure(label, work) {
   const start = now();
@@ -146,6 +151,7 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
       JSON.stringify(latest),
       /fixedTable|playerId|@field.invalid/,
     );
+    await settle();
     await burst("recordMatchResult", matches, (row, j) =>
       staff[j].mutation(rounds.recordMatchResult, score(row)),
     );
@@ -241,6 +247,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
   const current = () => owner.query(rounds.getCurrentRound, event);
   const seats = (roundId) => owner.query(rounds.listRoundPairings, { roundId });
   async function advance(label) {
+    await settle();
     const { advanceTarget } = await board();
     const outcome = await attempt(label, () =>
       owner.mutation(rounds.advance, {
@@ -272,6 +279,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
     let rows = await seats(roundId);
     if (n === 3) {
       const original = roundId;
+      await settle();
       const reopened = await attempt("held rewind", () =>
         owner.mutation(rounds.rewindLatestRound, event),
       );
@@ -280,6 +288,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
         assert.equal(previous._id, reopened);
         assert.equal(previous.roundNumber, 2);
         assert.equal(previous.roundStatus, "in_progress");
+        await settle();
         await owner.mutation(rounds.completeRound, { roundId: reopened });
         roundId = await advance("redraw");
         assert(roundId && roundId !== original);
@@ -322,6 +331,7 @@ async function rehearse({ client, live, url, initialRanking }, size) {
       owner.mutation(rounds.recordMatchResult, score(matches[0])),
       /result changed/i,
     );
+    await settle();
     await measure("completeRound", () =>
       owner.mutation(rounds.completeRound, { roundId }),
     );
@@ -353,6 +363,10 @@ async function rehearse({ client, live, url, initialRanking }, size) {
         ranking.indexOf(a.playerId) + ranking.indexOf(b.playerId),
         7,
       );
+    const held = await spectator.query(publicResults.getPublicStandings, page);
+    assert(held.standings.rows.every((r) => r.registrationStatus === "active"));
+    assert.equal((await board()).field.active, 8);
+    await settle();
     await measure("cut rewind", () =>
       owner.mutation(rounds.rewindLatestRound, event),
     );
@@ -371,7 +385,25 @@ async function rehearse({ client, live, url, initialRanking }, size) {
       (await owner.query(rounds.listRoundStandings, { roundId })).length,
       0,
     );
-    console.log("cut and rewind verified", size);
+    await settle();
+    await measure("recomplete", () =>
+      owner.mutation(rounds.completeRound, { roundId }),
+    );
+    const regenerated = await advance("regenerate cut");
+    assert(regenerated && regenerated !== cut);
+    assert.deepEqual(draw(await seats(regenerated)), draw(bracket));
+    await owner.mutation(rounds.publishPairings, { roundId: regenerated });
+    const visible = await spectator.query(
+      publicResults.getPublicStandings,
+      page,
+    );
+    assert.equal(visible.standings.rows.length, size);
+    assert(
+      visible.standings.rows.every(
+        (r, i) => r.registrationStatus === (i < 8 ? "active" : "eliminated"),
+      ),
+    );
+    console.log("cut, rewind and regeneration verified", size);
   } else {
     const standings = await owner.query(rounds.listRoundStandings, { roundId });
     assert.deepEqual(
@@ -384,14 +416,16 @@ async function rehearse({ client, live, url, initialRanking }, size) {
   }
   if (process.argv.includes("--browser")) {
     const { browserCheck } = await import("./browser.mjs");
-    await browserCheck(url, page.publicCode, size);
+    await browserCheck(url, page.publicCode, size, cut ? 4 : 3);
   }
 }
 
 const sizes = [17, 128, 512, 2048];
 const selected = process.argv
   .slice(2)
-  .filter((arg) => arg !== "--browser")
+  .filter(
+    (arg) => arg !== "--browser" && arg !== "--metrics" && arg !== "--paced",
+  )
   .map(Number);
 for (const size of selected.length ? selected : sizes) {
   if (process.exitCode === 130) break;

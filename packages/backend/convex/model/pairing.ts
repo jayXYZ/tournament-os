@@ -202,6 +202,7 @@ export async function insertPairedMatch(
     updatedAt: args.now,
   });
   await ctx.db.insert("tournamentMatchPlayers", {
+    tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,
     playerId: args.playerOne._id,
     playerName: args.playerOne.playerName,
@@ -210,6 +211,7 @@ export async function insertPairedMatch(
     updatedAt: args.now,
   });
   await ctx.db.insert("tournamentMatchPlayers", {
+    tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,
     playerId: args.playerTwo._id,
     playerName: args.playerTwo.playerName,

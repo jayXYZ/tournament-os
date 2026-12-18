@@ -14,6 +14,12 @@ groups facts from a single mutation. The [organizer journal](audit-policy.md)
 keeps its own audience and vocabulary. Rewind preserves facts about the
 removed round. Hard deletion and test reset drain owned rows in batches.
 
+Tournament registrations carry their latest fact version. A cut or rewind
+appends one participation fact per changed player and advances the version
+in the same registration patch. Other registration facts also update that
+counter. Keep these writes together so a field-wide change needs no stream
+lookup per player.
+
 Only live publication starts pairing delivery. The original round's
 published seats and the registration's installation version bound the
 audience. A new enrollment or Claim cannot inherit an earlier publication.

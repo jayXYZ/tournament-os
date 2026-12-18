@@ -68,6 +68,7 @@ import {
 } from "./singleElimination";
 import {
   type RoundMatchWithPlayers,
+  deleteStandingsForRound,
   replaceStandingsForRound,
 } from "./standings";
 import {
@@ -1531,7 +1532,7 @@ export async function rewindLatestRound(
     }
   }
   // One operation owns the whole participation unwind — restoring the
-  // eliminations these rounds recorded, deleting the reopened round's
+  // eliminations these rounds recorded, invalidating the reopened round's
   // standings, and repairing the round that promotes to latest completed —
   // so no ordering constraint between those steps leaks out here.
   await restoreEliminationsForRewind(ctx, tournament, {
@@ -1543,7 +1544,10 @@ export async function rewindLatestRound(
     for (const player of players) {
       await ctx.db.delete(player._id);
     }
-    await deleteResultRevisionsForMatch(ctx, match._id);
+    // Entered results block rewind. No revision exists at an untouched table.
+    if (match.currentResultRevisionId) {
+      await deleteResultRevisionsForMatch(ctx, match._id);
+    }
     await ctx.db.delete(match._id);
   }
   await recordTimerClear(ctx, tournament);
@@ -1552,6 +1556,7 @@ export async function rewindLatestRound(
     roundId: round._id,
     reopenedRoundId: previousRound?._id,
   });
+  if (round.retainedStandings) await deleteStandingsForRound(ctx, round._id);
   await ctx.db.delete(round._id);
 
   if (previousRound) {
@@ -1561,6 +1566,7 @@ export async function rewindLatestRound(
     );
     await ctx.db.patch(previousRound._id, {
       roundStatus: "in_progress",
+      cutEliminations: undefined,
       updatedAt: now,
     });
     await reopenPhaseAtRound(ctx, previousPhase._id, previousRound._id);

@@ -26,7 +26,7 @@ async function bundle() {
   return result.output;
 }
 
-export async function browserCheck(url, publicCode, size) {
+export async function browserCheck(url, publicCode, size, rounds) {
   const output = await bundle();
   const browser = await chromium.launch();
   try {
@@ -73,7 +73,9 @@ export async function browserCheck(url, publicCode, size) {
       ).toBeLessThanOrEqual(360);
     const tab = (name) => page.getByRole("tab", { name });
     const search = page.getByRole("searchbox", { name: "Find a player" });
-    await expect(page.getByRole("listitem")).toHaveCount(Math.ceil(size / 2));
+    await expect(page.getByRole("listitem")).toHaveCount(
+      rounds === 4 ? 4 : Math.ceil(size / 2),
+    );
     await fits();
     await key("Tab");
     await expect(tab("Matches")).toBeFocused();
@@ -82,7 +84,11 @@ export async function browserCheck(url, publicCode, size) {
       page.getByRole("button", { name: "Previous round" }),
     ).toBeFocused();
     await key("Enter");
-    await expect(page.getByText("2 of 3 rounds")).toBeVisible();
+    await expect(
+      page.getByText(`${rounds - 1} of ${rounds} rounds`),
+    ).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveCount(Math.ceil(size / 2));
+    await fits();
     await key("Tab");
     await expect(
       page.getByRole("button", { name: "Next round" }),

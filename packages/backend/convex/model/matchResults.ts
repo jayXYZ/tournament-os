@@ -454,6 +454,7 @@ export async function materializeAwardedByeMatch(
     updatedAt: args.now,
   });
   const rowId = await ctx.db.insert("tournamentMatchPlayers", {
+    tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,
     playerId: args.registration._id,
     playerName: args.registration.playerName,

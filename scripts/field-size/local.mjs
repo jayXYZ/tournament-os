@@ -1,7 +1,14 @@
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import {
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
@@ -105,6 +112,25 @@ export async function isolated(run) {
         filter: (path) => !path.endsWith("/crons.ts"),
       });
     }
+    if (process.argv.includes("--metrics")) {
+      // Instrument only the disposable adapters. Log after the real operation
+      // to include its access checks, scheduling and audit writes.
+      const path = cwd + "/convex/tournaments/rounds.ts";
+      const source = readFileSync(path, "utf8");
+      let count = 0;
+      const instrumented = source.replace(
+        /(return )?await ((?:advance|completeRound|rewindLatestRound)Transition\([^;]+\));/g,
+        (_, returns, call) => {
+          count++;
+          return `const result=await ${call};
+            const metrics=await ctx.meta.getTransactionMetrics();
+            console.log("transaction",JSON.stringify(Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,v.used]))));
+            ${returns ? "return result;" : ""}`;
+        },
+      );
+      if (count !== 3) throw Error("Unexpected round adapters");
+      writeFileSync(path, instrumented);
+    }
     symlinkSync(
       resolve("packages/backend/node_modules"),
       cwd + "/node_modules",
@@ -126,7 +152,7 @@ export async function isolated(run) {
     cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
     const client = (subject) => {
       const http = new ConvexHttpClient(url, {
-        logger: false,
+        logger: subject === "Staff" && process.argv.includes("--metrics"),
         fetch: (input, init) => {
           if (killed || backend.exitCode !== null || backend.signalCode)
             throw Error("Local backend stopped");

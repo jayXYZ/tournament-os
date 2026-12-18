@@ -227,9 +227,21 @@ export async function standingsForDisplay(
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
+  if (round.retainedStandings) return [];
   const rows = (await standingsInRankOrder(ctx, round._id)).filter(
     (row) => row.participationStatus !== "disqualified",
   );
+  // Later drops and disqualifications always override the cut. The snapshot
+  // disappears together with the cut when this round reopens.
+  if (round.cutEliminations) {
+    const eliminated = new Set(round.cutEliminations);
+    for (const row of rows)
+      if (
+        (row.participationStatus ?? "active") === "active" &&
+        eliminated.has(row.playerId)
+      )
+        row.participationStatus = "eliminated";
+  }
   if (
     tournament.lifecycle !== "completed" ||
     rows[0]?.playoffStatus !== "active"
@@ -252,12 +264,9 @@ export type DisplayStanding = Awaited<
   ReturnType<typeof standingsForDisplay>
 >[number];
 
-// Module-private on purpose: dropping a round's standings without either
-// rewriting them or repairing the rows this promotes leaves a stale
-// participation status on the standings every player reads. Callers outside
-// this module go through replaceStandingsForRound or
-// deleteStandingsForReopenedRound.
-async function deleteStandingsForRound(
+// Only discard a snapshot during replacement, invalidation, or removal of
+// the round itself. Rewind also repairs the promoted round below.
+export async function deleteStandingsForRound(
   ctx: MutationCtx,
   roundId: Id<"tournamentRounds">,
 ) {
@@ -267,7 +276,7 @@ async function deleteStandingsForRound(
   }
 }
 
-// Deletes the standings of a round a rewind is reopening, then repairs the
+// Invalidates the standings of a round a rewind is reopening, then repairs the
 // participation status denormalized onto the rows this promotes to "latest
 // completed round" — the rows every player's standings query will now read.
 // Called only by restoreEliminationsForRewind (model/participation.ts), which
@@ -281,12 +290,18 @@ async function deleteStandingsForRound(
 // again. Reading them back from the live registrations closes that window.
 // replaceStandingsForRound needs no equivalent — it rewrites the same round's
 // rows from the live registrations in the same transaction.
-export async function deleteStandingsForReopenedRound(
+export async function invalidateReopenedStandings(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
-  await deleteStandingsForRound(ctx, round._id);
+  // Invalidate large snapshots atomically. Deleting all 2,048 rows on
+  // top of the registration or seat writes cannot fit in one rewind.
+  if (tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 2) {
+    await ctx.db.patch(round._id, { retainedStandings: true });
+  } else {
+    await deleteStandingsForRound(ctx, round._id);
+  }
   const promoted = await previousTournamentRound(ctx, round);
   if (!promoted) {
     return;
@@ -340,6 +355,8 @@ export async function replaceStandingsForRound(
   prefetchedMatches?: RoundMatchWithPlayers[],
 ): Promise<MapIterator<PlayerStats>> {
   await deleteStandingsForRound(ctx, round._id);
+  if (round.retainedStandings)
+    await ctx.db.patch(round._id, { retainedStandings: undefined });
 
   const matchesWithPlayers =
     prefetchedMatches ?? (await roundMatchesWithPlayers(ctx, round._id));
