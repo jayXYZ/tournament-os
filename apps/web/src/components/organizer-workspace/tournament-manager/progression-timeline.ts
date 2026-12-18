@@ -119,19 +119,19 @@ export const activeRoundStepPresentation: Record<
     label: 'pairings ready to publish',
     tooltip: 'Pairings ready to publish',
     className:
-      'border-round-pairings bg-round-pairings/10 text-round-pairings ring-2 ring-round-pairings/20 hover:bg-round-pairings/20',
+      'border-round-pairings bg-round-pairings/10 text-foreground ring-2 ring-round-pairings/20 hover:bg-round-pairings/20',
   },
   timerReady: {
     label: 'pairings published; timer not started',
     tooltip: 'Pairings published · Timer not started',
     className:
-      'border-round-timer bg-round-timer/10 text-round-timer ring-2 ring-round-timer/20 hover:bg-round-timer/20',
+      'border-round-timer bg-round-timer/10 text-foreground ring-2 ring-round-timer/20 hover:bg-round-timer/20',
   },
   playing: {
     label: 'round in progress',
     tooltip: 'Round in progress',
     className:
-      'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
+      'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
   },
   readyToComplete: {
     label: 'results reported; ready to complete',

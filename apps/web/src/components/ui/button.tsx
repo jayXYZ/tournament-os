@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
  *
  * Disabled is Themes' own: gray-a8 text on gray-a3, never opacity. Focus is a
  * 2px outline in the accent's step 8, offset outward on solids and inset on
- * everything else.
+ * everything else. Outline buttons use iris-11 for contrast on gray surfaces.
  */
 const buttonVariants = cva(
   "group/button inline-flex shrink-0 items-center justify-center align-top font-medium whitespace-nowrap outline-none select-none transition-[background-color,box-shadow,color,filter] duration-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:text-gray-a8 disabled:[filter:none] aria-invalid:ring-1 aria-invalid:ring-red-a8 aria-invalid:ring-inset [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -34,7 +34,7 @@ const buttonVariants = cva(
         brand:
           'bg-accent-brand text-accent-brand-foreground hover:bg-iris-10 focus-visible:outline-offset-2 active:bg-iris-10 active:[filter:brightness(0.92)_saturate(1.1)] disabled:bg-gray-a3 aria-expanded:bg-iris-10 dark:active:[filter:brightness(1.08)] [&_svg]:opacity-90',
         outline:
-          'bg-gray-surface text-foreground ring-1 ring-gray-a7 ring-inset hover:ring-gray-a8 focus-visible:-outline-offset-1 active:bg-gray-a3 active:ring-gray-a8 disabled:bg-gray-a2 disabled:ring-gray-a6 aria-expanded:ring-gray-a8 [&_svg]:opacity-90',
+          'bg-gray-surface text-foreground ring-1 ring-gray-a7 ring-inset hover:ring-gray-a8 focus-visible:outline-iris-11 focus-visible:-outline-offset-1 active:bg-gray-a3 active:ring-gray-a8 disabled:bg-gray-a2 disabled:ring-gray-a6 aria-expanded:ring-gray-a8 [&_svg]:opacity-90',
         secondary:
           'bg-gray-a3 text-foreground hover:bg-gray-a4 focus-visible:-outline-offset-1 active:bg-gray-a5 disabled:bg-gray-a3 aria-expanded:bg-gray-a4 [&_svg]:opacity-90',
         ghost:

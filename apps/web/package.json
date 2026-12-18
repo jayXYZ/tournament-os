@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:layout": "node e2e-layout/run.mjs",
+    "test:accessibility": "node e2e-layout/accessibility.mjs",
     "test:e2e:stripe": "playwright test --config playwright.stripe.config.ts"
   },
   "dependencies": {
@@ -73,6 +74,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.2",
     "autoprefixer": "^10.5.0",
+    "axe-core": "^4.14.1",
     "jsdom": "^30.1.2",
     "prettier": "^3.8.3",
     "stripe": "^23.0.0",

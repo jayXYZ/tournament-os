@@ -263,12 +263,19 @@ const answers: Record<string, unknown> = {
         phase,
         timeline: { startRoundNumber: 1, plannedRoundCount: plannedRounds },
         rounds: [
-          { ...round, _id: 'r1', roundNumber: 1, roundStatus: 'completed' },
+          {
+            ...round,
+            _id: 'r1',
+            roundNumber: 1,
+            roundName: 'Round 1',
+            roundStatus: 'completed',
+          },
           round,
         ],
       },
     ],
     nextStep: {
+      roundId: round._id,
       kind: manualPairing ? 'publishPairings' : 'completeRound',
       ready: location.search.includes('ready'),
       reason: manualPairing ? '2 unpaired players' : 'Matches pending',
