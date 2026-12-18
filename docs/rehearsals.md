@@ -52,6 +52,9 @@ generated draw with its original field and history. See the [local checks and li
    to check ranks and tiebreakers. Check **Unranked profile records** for
    disqualified players. Their records can appear on eligible profiles
    after the event closes. Keep unreleased printouts at the staff desk.
+   Tab from the preview into the ranked list. Press End to reach the last
+   rank. If the preview includes unranked records, Tab to their heading
+   and press End again to see the last record before moving to the footer.
    Press Escape and verify focus returns to **Review standings**. Reopen
    the dialog. If another organizer releases this table first, the old
    confirmation should be disabled. Closing it should focus the release

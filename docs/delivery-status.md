@@ -1769,6 +1769,14 @@ manual review. Those scans use synthetic routes. The staff confirmation
 tests used jsdom. Physical keyboards, voice input and screen readers remain
 manual checks.
 
+At `7e8c33ac`, 597 focused tests and all 2,440 workspace tests in
+`VITEST_MAX_WORKERS=2 pnpm check` passed. The eight public and player
+keyboard cases, 24 focus cases and 68 accessibility scans passed again.
+Those cases did not cover scrolling through the approval preview. A
+separate Chromium reproduction with 17 ranked and 24 unranked records
+showed that Tab from the final ranked player moved to Close while the
+last unranked record was still out of view.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex

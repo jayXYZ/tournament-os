@@ -109,11 +109,21 @@ export function StandingsReview({
                 . Held pairings stay private.
               </DialogDescription>
             </DialogHeader>
-            <div className="overflow-y-auto">
+            <div
+              role="region"
+              aria-label="Standings preview"
+              tabIndex={0}
+              className="overflow-y-auto rounded-md focus-visible:focus-ring"
+            >
               <StandingsRows rows={review.rows} />
               {review.unranked.length > 0 && (
                 <section className="mt-4 space-y-2 text-sm">
-                  <h3 className="font-medium">Unranked profile records</h3>
+                  <h3
+                    tabIndex={0}
+                    className="font-medium focus-visible:focus-ring"
+                  >
+                    Unranked profile records
+                  </h3>
                   <p className="text-muted-foreground">
                     Disqualified players have no placement. Their records can
                     appear on eligible profiles after the event closes.

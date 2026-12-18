@@ -72,6 +72,20 @@ test('profile placement and round history follow separate permissions, including
     expect(container.textContent).not.toContain('Loading round results')
     expect(container.querySelector('button')).toBeNull()
     expect(query).toHaveBeenCalledOnce()
+    act(() =>
+      root.render(
+        <UserPublicTournamentCard
+          publicCode="123"
+          result={{ ...event, registrationStatus: null, matchesVisible: false }}
+        />,
+      ),
+    )
+    expect(container.textContent).toContain(
+      'No standings released for this player yet.',
+    )
+    expect(container.textContent).not.toMatch(/#|Unranked|pts|Dropped/)
+    expect(container.querySelector('button')).toBeNull()
+    expect(query).toHaveBeenCalledOnce()
   } finally {
     act(() => root.unmount())
     vi.unstubAllGlobals()

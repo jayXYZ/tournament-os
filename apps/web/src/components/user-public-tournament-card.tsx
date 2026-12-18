@@ -64,6 +64,11 @@ export function UserPublicTournamentCard({
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
+            {result.registrationStatus === null && !result.matchesVisible && (
+              <span className="text-sm text-muted-foreground">
+                No standings released for this player yet.
+              </span>
+            )}
             {result.registrationStatus !== null && (
               <>
                 {result.registrationStatus === 'dropped' ? (
