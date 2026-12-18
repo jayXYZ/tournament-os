@@ -277,6 +277,54 @@ with earlier [facts](outbox.md) lack the new version counter.
   for controlled updates and player navigation. Repeat with assistive
   technology and real devices before relying on this workflow at an event.
 
+### Swiss recovery under roster changes
+
+Use one recovery flag per run. These probes stop before the cut and skip
+browser checks. Run sizes and probes sequentially on the same loopback
+setup as above. Keep the eight-client waves and the four-second pauses
+for the large field.
+
+```sh
+for probe in --dq --late --automatic --automatic-third; do
+  pnpm exec node scripts/field-size/run.mjs 17 "$probe" --metrics
+  pnpm exec node scripts/field-size/run.mjs 2048 "$probe" --metrics --paced --delay-cleanup
+done
+```
+
+- `--dq` disqualifies the round-two leader during held round three.
+  `--late` starts one seat short with four Swiss rounds planned. Staff
+  preview and admit a guest while round three is held. Check that the
+  guest misses three rounds before rewind, keeps two losses afterward
+  and plays in the replacement. Both probes reopen and complete round
+  two again, then regenerate round three. Each changes one continuing
+  player's account name during the hold. Check the new name on promoted
+  standings and replacement pairings, the old name on the earlier draws
+  and refusal of the discarded round's release confirmation.
+- `--automatic` has one entrant per table drop with a reviewed self-drop
+  token. Concessions and any bye complete round one. Rewind held round
+  two and then round one without recompleting. Registration must reopen
+  with the drops intact and empty histories.
+- `--automatic-third` plays two rounds before the concessions. Rewind
+  round four and then round three. Check the first round's promoted
+  standings, including the drops and an account rename while the old
+  snapshot is waiting for removal. Both checked histories should end
+  with round two.
+- The oracle uses the disposable registration tiebreaks, opponents,
+  byes and known 2–0 results through at most three rounds. It checks every
+  staff and public rank. Metrics also cover adjudication and admission.
+- Swiss rewinds above 512 confirmed players remove the round and
+  matches immediately. Each scheduled mutation deletes up to 512 old
+  seats, 512 automatic revisions and 512 retired standings rows. The
+  latter apply to removed rounds with a retained snapshot (above
+  1,024 players). `--delay-cleanup` changes
+  only the disposable schedule from zero to 30 seconds. It checks that
+  retired rows still exist after regeneration or the
+  second rewind, verifies their removal and rechecks replacement seats.
+  Omit the flag to exercise normal scheduling.
+- Check scheduled job failures separately. A permanently failed batch
+  leaves its rows hidden but still stored. Tournament deletion follows
+  surviving rounds and matches and cannot reclaim those rows.
+
 Record failures separately from recovered runs. Include the revision, local
 binary, timings and untested paths in [delivery status](delivery-status.md).
 

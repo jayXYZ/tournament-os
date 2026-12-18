@@ -53,6 +53,7 @@ import {
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
   participantRegistrations,
@@ -69,7 +70,7 @@ import {
 } from "./singleElimination";
 import {
   type RoundMatchWithPlayers,
-  deleteStandingsForRound,
+  standingsInRankOrder,
   replaceStandingsForRound,
 } from "./standings";
 import {
@@ -1492,6 +1493,19 @@ export async function advance(
   };
 }
 
+export async function cleanupRewoundRows(
+  ctx: MutationCtx,
+  args: {
+    seats: Id<"tournamentMatchPlayers">[];
+    automatic: Id<"tournamentMatches">[];
+    standings: Id<"roundStandings">[];
+  },
+) {
+  for (const id of args.standings) await ctx.db.delete(id);
+  for (const id of args.seats) await ctx.db.delete(id);
+  for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
+}
+
 export async function rewindLatestRound(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
@@ -1540,23 +1554,52 @@ export async function rewindLatestRound(
     reopenedRound: previousRound,
   });
 
-  for (const { match, players } of matchesWithPlayers) {
-    for (const player of players) {
-      await ctx.db.delete(player._id);
+  // A full Swiss draw alone costs 3,072 deletes. Promoting standings
+  // after a DQ or admission, or deleting a retained snapshot on another
+  // rewind, can add 2,048 more. Retire every match now so nothing can
+  // read or change it. Retired seats, automatic revisions and standings
+  // can drain later. Even 1,024 players can exhaust the budget with
+  // concessions plus a full standings invalidation and status repair.
+  const deferred =
+    phase.phaseType === SWISS_FORMAT &&
+    tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+  const seats = matchesWithPlayers.flatMap(({ players }) =>
+    players.map((p) => p._id),
+  );
+  const automatic = matchesWithPlayers
+    .filter(({ match }) => match.currentResultRevisionId)
+    .map(({ match }) => match._id);
+  const standings = round.retainedStandings
+    ? (await standingsInRankOrder(ctx, round._id)).map((row) => row._id)
+    : [];
+  if (deferred) {
+    // At most 512 each of seats, standings and automatic revisions.
+    // Each revision also takes one unique read. Only immutable IDs
+    // cross the scheduling boundary, never reusable round numbers.
+    const batch = 512;
+    for (
+      let i = 0;
+      i < Math.max(seats.length, automatic.length, standings.length);
+      i += batch
+    ) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.tournaments.rounds.cleanupRewoundRows,
+        {
+          seats: seats.slice(i, i + batch),
+          automatic: automatic.slice(i, i + batch),
+          standings: standings.slice(i, i + batch),
+        },
+      );
     }
-    // Entered results block rewind. No revision exists at an untouched table.
-    if (match.currentResultRevisionId) {
-      await deleteResultRevisionsForMatch(ctx, match._id);
-    }
-    await ctx.db.delete(match._id);
-  }
+  } else await cleanupRewoundRows(ctx, { seats, automatic, standings });
+  for (const { match } of matchesWithPlayers) await ctx.db.delete(match._id);
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",
     roundId: round._id,
     reopenedRoundId: previousRound?._id,
   });
-  if (round.retainedStandings) await deleteStandingsForRound(ctx, round._id);
   await ctx.db.delete(round._id);
 
   if (previousRound) {
