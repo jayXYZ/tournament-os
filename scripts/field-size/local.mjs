@@ -119,7 +119,7 @@ export async function isolated(run) {
       const source = readFileSync(path, "utf8");
       let count = 0;
       const instrumented = source.replace(
-        /(return )?await ((?:advance|completeRound|rewindLatestRound)Transition\([^;]+\));/g,
+        /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|release)\([^;]+\));/g,
         (_, returns, call) => {
           count++;
           return `const result=await ${call};
@@ -128,7 +128,7 @@ export async function isolated(run) {
             ${returns ? "return result;" : ""}`;
         },
       );
-      if (count !== 3) throw Error("Unexpected round adapters");
+      if (count !== 4) throw Error("Unexpected round adapters");
       writeFileSync(path, instrumented);
     }
     symlinkSync(
