@@ -84,7 +84,7 @@ physical voice control and screen reader activation before sign-off.
 ### Publication and delivery logic
 
 The [two-round rehearsal](rehearsals.md#milestone-3-rehearsal) passed in
-`convex-test` at `6293c63e` on `test/pilot-delivery-capture`. The
+`convex-test` at `94ed1f9b` on `test/pilot-delivery-capture`. The
 [spec](../packages/backend/convex/deliveryRehearsal.convex.spec.ts) used
 synthetic identities, capture mail, token-free push handoffs and a blocked
 network. The clock started at 15:00 UTC on 17 December. The test stepped
@@ -100,7 +100,7 @@ These times describe the scenario, not throughput.
   start notices, with no table and a tournament destination.
 - Staff published twice. A got one assignment. B's first handoff failed
   before acceptance, with no retry at 9.999 seconds and one successful
-  retry at 10 seconds. A's fresh observation produced no extra push.
+  retry at 10 seconds. A's fresh query returned the same assignment.
   The signed-out spectator and E could not read pairings.
 - The one-minute clock started at 15:05. Staff extended A and B's table
   five minutes and scored C and D's slip. No reminder at 15:08 or one
@@ -133,13 +133,20 @@ These times describe the scenario, not throughput.
 The focused backend run passed 117 tests. Separately, the web Player
 Controller test and 36 native player and notification tests passed with
 mocked inputs, covering announcement, toast dismissal, reconnect and
-device handling. No live browser, printer, native build, OS notification
-or multi-client subscription was exercised here.
+device handling. Only the client mocks checked replay on reconnect.
+No live browser, printer, native build, OS notification or multi-client
+subscription was exercised here. The focused commands were
+
+```sh
+pnpm --filter @paper-pairings/backend test deliveryRehearsal.convex.spec.ts outbox.convex.spec.ts push.convex.spec.ts publication.convex.spec.ts publicDecklists.convex.spec.ts invitations.convex.spec.ts
+pnpm --filter @paper-pairings/web test player-controller.test.tsx
+pnpm --filter @paper-pairings/native test tests/player.test.tsx tests/notification-device.test.tsx
+```
 
 ### Timed outbox capture
 
 The backend at `243d0f72987b6785f50fcc885d6022fe88329213` (also the
-runtime code at `6293c63e`) ran in a disposable copy on macOS arm64,
+runtime code at `94ed1f9b`) ran in a disposable copy on macOS arm64,
 Convex `precompiled-2026-12-17-eff3605`, SQLite,
 `http://127.0.0.1:48370` with site port 48371. This repeats the
 [earlier A5 run](#local-pairing-alert-rehearsal-on-2026-12-17) after
@@ -154,6 +161,10 @@ with four staff invitations already sending and one queued. Temporary
 capture adapters waited ten seconds per invitation before returning
 uncertain and 250 ms per push batch before acceptance. The ordinary
 scheduler, sweep, fan-out, leases and handoff checks ran locally.
+The temporary `outbox.ts` (SHA-256
+`9e3adce986dab61c2fbfe382c0426f532e7e50ad326b0fa8cb652ba9394ba901`)
+rejected non-capture mail, nonempty push payloads and batches larger
+than 16. The timing changes were confined to this disposable copy.
 
 Times in seconds run from the publication fact's `occurredAt` to the
 first and last recipient's `deliveryAttempts.handoffAt`, grouped by
@@ -173,10 +184,16 @@ push handoffs during four simultaneous mail handoffs in progress.
 
 All 8,115 unique event registrations had one attempt, handoff and
 simulated acceptance. Zero missing, duplicate or expired alerts.
-The scheduler recorded 507 batches of 16, one of two and one of one.
-Peak leases count overlapping attempt start-to-finish intervals across
-both fields. All 40 mail timeouts parked. No provider receipts were
-requested or received.
+All 40 mail timeouts parked. No provider receipts were requested or
+received.
+
+Separate post-run queries supplied the last two columns and batch sizes.
+For each run, combine the fields' push attempts and count the maximum
+simultaneous leases from `startedAt` inclusive to `finishedAt` exclusive.
+Count a push in the overlap column if its `handoffAt` falls within four
+mail intervals from mail `handoffAt` inclusive to `finishedAt` exclusive.
+Of 1,662 scheduled jobs, 509 were `dispatchPush`. Counting leases in their
+arguments gave 507 batches of 16, one of two and one of one.
 
 These samples omit live installation selection, provider throttling
 and device delivery. Keep posted pairings authoritative. Repeat A5 on
