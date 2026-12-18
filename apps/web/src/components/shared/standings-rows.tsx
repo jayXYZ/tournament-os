@@ -87,8 +87,8 @@ function RankedList({ rows }: { rows: Array<StandingsRowData> }) {
   )
 }
 
-// Leave room for Player View's fixed bars on focus and again after expansion,
-// when a long name and tiebreakers can make the row considerably taller.
+// The document's scroll padding tracks the visible bars and safe insets.
+// Recheck after expansion because long names and tiebreakers can wrap.
 function revealFocusedRow(element: HTMLElement | null) {
   element?.closest('button:focus-visible')?.scrollIntoView({ block: 'nearest' })
 }
@@ -124,7 +124,7 @@ const StandingsRow = memo(function StandingsRow({
         aria-expanded={expanded}
         aria-describedby={hintId}
         className={cn(
-          'w-full scroll-mt-16 scroll-mb-20 rounded-md border px-3 py-2 text-left focus-visible:focus-ring',
+          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring',
           row.isMe ? 'border-primary bg-primary/5' : 'border-border',
         )}
       >
