@@ -1962,6 +1962,81 @@ Shared deployments, JWT verification, subscriber load, physical devices,
 assistive technology and the subsequent voice-control changes remain
 outside this verification.
 
+## F26 consecutive Swiss rewinds, 2026-12-18
+
+On `feat/pilot-standings-review`, `674d93e47b3bb9d8cc7c4aab6a795d6ce2640f92`
+combined pilot `1d53ee91` and recovery `4ea82cec`. With
+`VITEST_MAX_WORKERS=2`, 522 focused tests and all 2,434 workspace
+tests in `pnpm check` passed.
+
+- The 1,025-player field spec ran with automatic publication and with
+  staff approval. In review mode, staff released three rounds. Rewinding
+  held round four restored the round-two approval. Removing round three
+  restored round one. The public and entrant tables matched the earlier
+  approvals, and the profile projection used the same round and record.
+  A rename reached round one while the removed round's rows and the
+  reopened round's invalid snapshot still existed. A subsequent drop
+  changed the live status but left the approval intact. Scheduled cleanup
+  removed the retired row and preserved the earlier release.
+- A temporary in-memory adapter ran the [four recovery probes](rehearsals.md#swiss-recovery-under-roster-changes)
+  at 17 players in both modes. The first late-entry attempt used a stale
+  fixture roster after rewind. Refreshing the adapter's roster after
+  rewind let all eight cases pass.
+- At 2,048, the in-memory `--automatic-third --review-standings` run
+  scored two rounds, recorded 1,024 concessions in round three and
+  approved each table. Both rewinds restored the expected ranks. A
+  rename reached the approved first round without publishing the later
+  drops. All 2,048 retired round-three rows were present before scheduled
+  cleanup and none remained afterward. The entrant table stayed identical.
+
+These checks used synthetic identities, Convex Test and controlled timers.
+The adapter refreshed queries directly. No deployment, network subscription,
+live transaction budget or wall-clock cleanup timing was tested.
+
+## F26 review dialog and keyboard checks, 2026-12-18
+
+At `fcf8fc2c` with pilot through #131, 522 focused tests and all 2,434
+workspace tests passed with two workers. The standings keyboard runner
+passed at 17 and 2,048 rows. A separate compatibility build with
+`fe0f7b3a` passed the same eight cases with the new voice-command labels.
+A jsdom reproduction then showed focus leaving the dialog for the
+document body after Escape and after release removed the opener.
+
+At `5c5800b2` with pilot through #132, 269 focused web tests passed,
+including both focus regressions. All eight [standings keyboard cases](design/README.md#public-and-player-standings)
+passed in Chromium 151.0.7922.34, including the transition from a focused
+rank to an empty release. The local route fixtures passed 24 focus cases
+in Chromium and WebKit 26.5. The 68 accessibility scans reported no
+violations and retained 60 popup references and 64 contrast checks for
+manual review. Those scans use synthetic routes. The staff confirmation
+tests used jsdom. Physical keyboards, voice input and screen readers remain
+manual checks.
+
+At `7e8c33ac`, 597 focused tests and all 2,440 workspace tests in
+`VITEST_MAX_WORKERS=2 pnpm check` passed. The eight public and player
+keyboard cases, 24 focus cases and 68 accessibility scans passed again.
+Those cases did not cover scrolling through the approval preview. A
+separate Chromium reproduction with 17 ranked and 24 unranked records
+showed that Tab from the final ranked player moved to Close while the
+last unranked record was still out of view.
+
+At `78645963`, 343 focused web, native and core tests and all 2,440
+workspace tests passed. The nine Chromium keyboard cases included the
+mixed approval preview. Tab reached the unranked heading, End exposed the
+last record and Escape restored focus to the opener. The 24 focus cases
+and 68 accessibility scans passed with the same manual checks. A separate
+17-player in-memory bracket rehearsal failed at the preview assertion.
+The runner expected nine active players despite 15 byes and one match
+winner advancing.
+
+At `eca5f7d8`, after the bye-count fix in `9242c11a`, the 17- and
+128-player bracket rehearsals passed approval, rewind, recompletion and
+draw regeneration. All 15 byes and the match winner advanced at 17.
+These runs used synthetic Convex Test data and direct query refreshes
+without a live subscription. The two-worker workspace check passed 2,440
+tests. The 502 focused tests, nine keyboard cases, 24 focus cases and 68
+accessibility scans passed with the same manual checks as `5c5800b2`.
+
 ## Automatic card refresh, 2026-12-12
 
 The working tree based on `791217b6` was pushed to the personal Convex

@@ -624,8 +624,8 @@ print or release standings.
 Closing the event in review mode leaves final standings pending until
 staff release them, including any champion. An earlier release stays
 labelled by round. Cancellation freezes publication. Neither releasing
-standings nor holding them changes access to pairings, match history,
-the decklist directory or an opponent's list on Match.
+standings nor holding them changes access to Player Meeting seats, pairings,
+match history, the decklist directory or an opponent's list on Match.
 
 Matches are listed per round, and only for rounds whose
 pairings have been released to players: a round still held for the
