@@ -5,6 +5,7 @@ import type { RegistrationFilter } from "../validators";
 import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { userError } from "./errors";
 import {
+  paginateRegistrationHistory,
   participantRegistrations,
   registrationForParticipant,
   registrationSearchTag,
@@ -111,15 +112,32 @@ export async function favoritePage(
     payment?: Doc<"paymentOrders">["status"][];
   },
 ) {
-  const page = await favorites(ctx, access).paginate(args.paginationOpts);
   const event = access.tournament._id;
   const { filter, payment } = args;
+  // An automatic queue is ordered across page boundaries. Walk tickets
+  // first so a favorite on a later page cannot jump an earlier ticket.
+  const page =
+    access.tournament.automaticWaitlist && filter === "waitlisted"
+      ? await paginateRegistrationHistory(
+          ctx,
+          event,
+          filter,
+          args.paginationOpts,
+          payment,
+          true,
+        )
+      : await favorites(ctx, access).paginate(args.paginationOpts);
   const search = args.search?.trim();
   const tag = search && registrationSearchTag(search);
+  const items: Array<Registration | Doc<"organizerFavorites">> = page.page;
   const rows = await mapAsyncInBatches(
-    page.page,
+    items,
     DATABASE_IO_BATCH_SIZE,
-    async ({ participantId }) => {
+    async (item) => {
+      const { participantId } = item;
+      const ticket = "entryStatus" in item ? item : null;
+      if (ticket && !(await favorites(ctx, access, participantId).unique()))
+        return null;
       const row =
         search && !tag
           ? await ctx.db
@@ -131,7 +149,8 @@ export async function favoritePage(
                   .eq("participantId", participantId),
               )
               .unique()
-          : await registrationForParticipant(ctx, event, participantId);
+          : (ticket ??
+            (await registrationForParticipant(ctx, event, participantId)));
       if (
         !row ||
         (tag &&

@@ -186,7 +186,14 @@ export const handleCheckoutCompleted = internalMutation({
     // check is not a hold, so two payers can race past it and the loser is
     // made whole here instead of overfilling the field (a badge's ticket
     // type selling out counts the same as the whole convention).
-    if (!lateSuccess && (await isEntrySeatable(ctx, owner, entry))) {
+    if (
+      !lateSuccess &&
+      (order.offerExpiresAt === undefined ||
+        (order.offerExpiresAt > now &&
+          owner.kind === "tournament" &&
+          order.offerGeneration === (owner.event.offerGeneration ?? 0))) &&
+      (await isEntrySeatable(ctx, owner, entry))
+    ) {
       const payer = await ctx.db.get(order.userId);
       await confirmPaidEntry(ctx, {
         owner,
@@ -240,7 +247,7 @@ async function closeUnpaidSession(
 
   const now = Date.now();
   const entry = await registrationForOrder(ctx, order);
-  if (order.purpose === "post_approval") {
+  if (order.purpose === "post_approval" && !order.offerExpiresAt) {
     await patchOrder(ctx, order, {
       status: "requires_payment",
       stripeCheckoutSessionId: undefined,

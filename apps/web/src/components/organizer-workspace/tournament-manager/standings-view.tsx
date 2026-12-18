@@ -15,6 +15,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
 import type { ColumnDef } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
@@ -44,6 +45,7 @@ export function StandingsView({
     tournamentId,
   })
 
+  const tournament = board?.tournament
   const phases = board?.phases ?? []
   const navigation = useTournamentRoundNavigation(
     phases,
@@ -54,6 +56,13 @@ export function StandingsView({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-end gap-2 empty:hidden">
+        {board && tournament?.reviewStandings && navigation.selectedRound && (
+          <StandingsReview
+            key={navigation.selectedRound._id}
+            board={board}
+            roundId={navigation.selectedRound._id}
+          />
+        )}
         <RoundPrintDialog
           tournamentId={tournamentId}
           kind="standings"
@@ -64,6 +73,12 @@ export function StandingsView({
           }
         />
       </div>
+      {board && tournament?.reviewStandings && navigation.selectedRound && (
+        <p className="text-sm text-muted-foreground">
+          This table and its printout show staff results. Check the release
+          before posting copies.
+        </p>
+      )}
       {board === undefined ? (
         <TableLoadingSkeleton />
       ) : !navigation.selectedRound ? (

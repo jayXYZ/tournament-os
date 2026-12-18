@@ -1,3 +1,4 @@
+import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
@@ -91,7 +92,10 @@ export function EventScreen({
   const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
-    access.state === "ready" ? access.event.tournament.publicCode : undefined,
+    access.state === "ready" &&
+      access.event.tournament.format !== "registration only"
+      ? access.event.tournament.publicCode
+      : undefined,
   );
 
   // Update the header title once the event resolves. Done via setOptions
@@ -145,7 +149,10 @@ export function EventScreen({
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
-    if (access.event.publication.decklists?.canView) {
+    if (
+      access.event.tournament.format === "registration only" ||
+      access.event.publication.decklists?.canView
+    ) {
       return (
         <JoinEventView
           event={access.event}
@@ -177,7 +184,10 @@ export function EventScreen({
 
   // The join panel keeps any invite from a direct event link. A confirmed
   // registration moves the access ladder to ready and opens Player View.
-  if (access.state === "notRegistered") {
+  if (
+    access.state === "notRegistered" ||
+    access.event.tournament.format === "registration only"
+  ) {
     return (
       <JoinEventView
         event={access.event}
@@ -470,6 +480,9 @@ function Play({
                   </Text>
                 )}
               </View>
+            )}
+            {event.tournament.registrationFields && (
+              <RegistrationPrivacy registrationId={registrationId} />
             )}
             <RoundTimerPill
               timer={current === undefined ? null : event.tournament.roundTimer}

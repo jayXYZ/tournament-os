@@ -1,3 +1,4 @@
+import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
 import {
@@ -195,6 +196,25 @@ export async function patchOrder(
   await syncRegistrationPaymentStatus(ctx, order);
   if (patch.status !== undefined) {
     await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+    if (
+      order.tournamentId &&
+      order.offerExpiresAt &&
+      isOpenOrderStatus(order.status) &&
+      !isOpenOrderStatus(patch.status)
+    ) {
+      const t = await ctx.db.get(order.tournamentId);
+      if (t?.automaticWaitlist) {
+        await ctx.db.patch(t._id, {
+          openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
+        });
+        if (t.lifecycle === "registration")
+          await ctx.scheduler.runAfter(
+            0,
+            internal.tournaments.registrations.advanceWaitlist,
+            { tournamentId: t._id },
+          );
+      }
+    }
   }
 }
 
@@ -735,7 +755,14 @@ export async function createEntryOrder(
     throw new Error("Guest entries cannot pay an entry fee");
   }
   const now = Date.now();
+  const waitlist =
+    args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
+      ? args.owner.event
+      : null;
+  const offerExpiresAt = waitlist ? now + 24 * 60 * 60 * 1000 : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
+    offerExpiresAt,
+    offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,
     ...paidEventOwnerColumns(args.owner),
     organizationId: args.owner.event.organizationId,
     registrationId: args.registration._id,
@@ -747,6 +774,16 @@ export async function createEntryOrder(
     status: "requires_payment",
     updatedAt: now,
   });
+  if (waitlist && offerExpiresAt) {
+    await ctx.db.patch(waitlist._id, {
+      openOffers: (waitlist.openOffers ?? 0) + 1,
+    });
+    await ctx.scheduler.runAt(
+      offerExpiresAt,
+      internal.tournaments.registrations.expireOffer,
+      { orderId },
+    );
+  }
   await recordFact(ctx, registrationEventId, {
     kind: "payment_requested",
     registrationId: args.registration._id,

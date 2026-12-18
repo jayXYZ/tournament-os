@@ -6,7 +6,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RegistrationsView } from './registrations-view'
 import { StandingsView } from './standings-view'
 import { PairingsTable } from './pairings/pairings-table'
-import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 
 const db = vi.hoisted(() => ({
   page: vi.fn(),
@@ -212,7 +215,13 @@ function registrations() {
   return act(() =>
     root.render(
       <RegistrationsView
-        tournamentId={tournamentId}
+        tournament={
+          {
+            _id: tournamentId,
+            format: 'standard',
+            lifecycle: 'in_progress',
+          } as Doc<'tournaments'>
+        }
         filter="active"
         setFilter={vi.fn()}
       />,

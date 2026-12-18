@@ -740,6 +740,8 @@ export async function attachTournamentToConvention(
   if (args.tournament.organizationId !== args.convention.organizationId) {
     throw new Error("Tournament belongs to a different organization");
   }
+  if (args.tournament.format === "registration only")
+    throw userError("Registration-only events must stay standalone.");
   if (
     args.convention.lifecycle === "completed" ||
     args.convention.lifecycle === "cancelled"

@@ -10,7 +10,7 @@ import {
   tournamentRoundTimerValidator,
   matchOutcomeValidator,
   matchResultKindValidator,
-  tournamentParticipationStatusValidator,
+  releasedStanding,
 } from "../validators";
 
 // Convex 1.42 has no schema.doc(). Only project object tables here.
@@ -65,12 +65,16 @@ export const managedTournament = storedDoc("tournaments").pick(
   "startingTable",
   "pairingsAudience",
   "standingsAudience",
+  "reviewStandings",
   "decklistAudience",
   "decklistPublication",
   "decklistRequired",
   "enforceDecklistLegality",
   "decklistDeadline",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
+  "registrationFields",
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
@@ -111,11 +115,15 @@ const tournamentDetails = managedTournament.pick(
   "decklistRequired",
   "decklistDeadline",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
+  "registrationFields",
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
 );
 export const publicTournament = tournamentDetails.extend({
+  queueBusy: v.optional(v.boolean()),
   roundTimer: v.optional(v.union(runningTimer, pausedTimer)),
 });
 export function publicTournamentView(
@@ -179,6 +187,8 @@ export const eventSummaryFields = {
 };
 
 export const myRegistration = storedDoc("tournamentRegistrations").pick(
+  "waitlistTicket",
+  "admissionRevision",
   "_id",
   "tournamentStartDate",
   "entryStatus",
@@ -217,29 +227,11 @@ export const publicHistoryRow = matchHistory.element.pick(
   "result",
 );
 
-export const displayedPlayoffStatus = v.union(
-  storedDoc("roundStandings").fields.playoffStatus,
-  v.literal("champion"),
-  v.null(),
-);
+export const displayedPlayoffStatus = releasedStanding.fields.playoffStatus;
 
-export const publicStanding = storedDoc("roundStandings")
-  .pick(
-    "rank",
-    "matchPoints",
-    "matchWins",
-    "matchLosses",
-    "matchDraws",
-    "opponentMatchWinPct",
-    "gameWinPct",
-    "opponentGameWinPct",
-  )
-  .extend({
-    playoffStatus: displayedPlayoffStatus,
-    name: v.union(v.string(), v.null()),
-    eliminatedInRoundNumber: v.union(v.number(), v.null()),
-    registrationStatus: tournamentParticipationStatusValidator,
-  });
+export const publicStanding = releasedStanding.extend({
+  name: v.union(v.string(), v.null()),
+});
 
 export const managedPhase = storedDoc("tournamentPhases").pick(
   "_id",
@@ -268,6 +260,7 @@ export const managedRound = storedDoc("tournamentRounds").pick(
   "roundName",
   "roundStatus",
   "pairingsPublishedAt",
+  "standingsRelease",
   "pairingRevision",
   "updatedAt",
 );

@@ -9,6 +9,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { useRegistrationInputs } from '@/components/registration-fields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -30,8 +31,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 // The organizer's direct enrollments (CONTEXT.md "Enrollment") and the
-// follow-up that names an entry still awaiting player details. Each dialog
-// asks for exactly one thing: "Enroll player" an email, "Add guest" a name,
+// follow-up that names an entry still awaiting player details. Each identifies a player by "Enroll player" an email, "Add guest" a name,
 // "Continue as guest" a name. Both enrollments seat the player at once —
 // confirmed, counted against capacity, no in-app entry payment — and differ
 // only in what the entry has to start with: a guest added by name is ready
@@ -55,11 +55,11 @@ export function canEnroll(tournament: Doc<'tournaments'> | undefined) {
   )
 }
 
-// The shared single-field dialog: one input, one submit, locked while the
+// The shared enrollment dialog: one submit, locked while the
 // mutation runs. The form's `required` and type attributes are the first
 // line of validation; the server's refusal (toasted by useBusyAction) is
 // the final word.
-function SingleFieldDialog({
+function EnrollmentDialog({
   open,
   onOpenChange,
   trigger,
@@ -90,7 +90,7 @@ function SingleFieldDialog({
       }}
     >
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
@@ -119,6 +119,11 @@ export function EnrollPlayerDialog({
   const enrollPlayer = useMutation(api.tournaments.registrations.enrollPlayer)
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
+  const { inputs, answers, clear } = useRegistrationInputs(
+    tournament?.registrationFields,
+    busy,
+    true,
+  )
   const [email, setEmail] = useState('')
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -128,20 +133,28 @@ export function EnrollPlayerDialog({
     }
     await run(async () => {
       const trimmedEmail = email.trim()
-      await enrollPlayer({ tournamentId: tournament._id, email: trimmedEmail })
+      await enrollPlayer({
+        tournamentId: tournament._id,
+        email: trimmedEmail,
+        answers,
+      })
       // Same words whoever the email belongs to, and whether or not the
       // entry already has a name (a cancelled, named entry re-enrolled keeps
       // it): the roster row says if it awaits player details.
       toast.success(`${trimmedEmail} has been enrolled.`)
       setEmail('')
+      clear()
       setOpen(false)
     }, 'Could not enroll player.')
   }
 
   return (
-    <SingleFieldDialog
+    <EnrollmentDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        clear()
+        setOpen(next)
+      }}
       trigger={
         <Button
           type="button"
@@ -153,28 +166,37 @@ export function EnrollPlayerDialog({
         </Button>
       }
       title="Enroll a player"
-      description="Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them."
+      description={
+        tournament?.format === 'registration only'
+          ? 'Confirm a place by email. The email is never included in the roster download.'
+          : 'Seat a player by email. They take a confirmed seat right away, with no entry payment in the app; any fee is yours to settle with them.'
+      }
       input={
-        <Field>
-          <FieldLabel htmlFor="enroll-player-email">Email</FieldLabel>
-          <Input
-            id="enroll-player-email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="jordan@example.com"
-            autoComplete="off"
-            disabled={busy}
-            required
-          />
-          <FieldDescription>
-            The entry shows as awaiting player details until the player opens
-            the app signed in with this email, or until you name them with
-            &ldquo;Continue as guest&rdquo;. The app doesn&apos;t email the
-            player, so let them know. Play can&apos;t start while an entrant has
-            no name.
-          </FieldDescription>
-        </Field>
+        <>
+          <Field>
+            <FieldLabel htmlFor="enroll-player-email">Email</FieldLabel>
+            <Input
+              id="enroll-player-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="jordan@example.com"
+              autoComplete="off"
+              disabled={busy}
+              required
+            />
+            <FieldDescription>
+              The entry shows as awaiting player details until the player opens
+              the app signed in with this email, or until you name them with
+              &ldquo;Continue as guest&rdquo;. The app doesn&apos;t email the
+              player, so let them know.{' '}
+              {tournament?.format === 'registration only'
+                ? 'Unnamed entries appear as “Name withheld” in downloads.'
+                : "Play can't start while an entrant has no name."}
+            </FieldDescription>
+          </Field>
+          {inputs}
+        </>
       }
       submitLabel="Enroll player"
       busy={busy}
@@ -192,6 +214,11 @@ export function AddGuestDialog({
   const addGuest = useMutation(api.tournaments.registrations.addGuest)
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
+  const { inputs, answers, clear } = useRegistrationInputs(
+    tournament?.registrationFields,
+    busy,
+    true,
+  )
   const [displayName, setDisplayName] = useState('')
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -200,17 +227,21 @@ export function AddGuestDialog({
       return
     }
     await run(async () => {
-      await addGuest({ tournamentId: tournament._id, displayName })
+      await addGuest({ tournamentId: tournament._id, displayName, answers })
       toast.success(`${displayName.trim()} has been added as a guest.`)
       setDisplayName('')
+      clear()
       setOpen(false)
     }, 'Could not add guest.')
   }
 
   return (
-    <SingleFieldDialog
+    <EnrollmentDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        clear()
+        setOpen(next)
+      }}
       trigger={
         <Button
           type="button"
@@ -222,25 +253,33 @@ export function AddGuestDialog({
         </Button>
       }
       title="Add a guest"
-      description="Seat a player by name alone. They take a confirmed seat right away and need no email or account; any fee is yours to settle with them."
+      description={
+        tournament?.format === 'registration only'
+          ? 'Confirm a place by name. No email or account is needed.'
+          : 'Seat a player by name alone. They take a confirmed seat right away and need no email or account; any fee is yours to settle with them.'
+      }
       input={
-        <Field>
-          <FieldLabel htmlFor="add-guest-name">Name</FieldLabel>
-          <Input
-            id="add-guest-name"
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="Jordan Lee"
-            maxLength={ENROLLMENT_NAME_MAX_LENGTH}
-            autoComplete="off"
-            disabled={busy}
-            required
-          />
-          <FieldDescription>
-            Shown on pairings and standings for this event. Guests report
-            through you or their opponent.
-          </FieldDescription>
-        </Field>
+        <>
+          <Field>
+            <FieldLabel htmlFor="add-guest-name">Name</FieldLabel>
+            <Input
+              id="add-guest-name"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="Jordan Lee"
+              maxLength={ENROLLMENT_NAME_MAX_LENGTH}
+              autoComplete="off"
+              disabled={busy}
+              required
+            />
+            <FieldDescription>
+              {tournament?.format === 'registration only'
+                ? 'Use a display name suitable for the roster download.'
+                : 'Shown on pairings and standings for this event. Guests report through you or their opponent.'}
+            </FieldDescription>
+          </Field>
+          {inputs}
+        </>
       }
       submitLabel="Add guest"
       busy={busy}
@@ -253,6 +292,7 @@ export function AddGuestDialog({
 // Controlled by the caller (a dropdown item or a list row opens it), since a
 // menu item unmounts on select.
 export function ContinueAsGuestDialog({
+  registrationOnly,
   open,
   onOpenChange,
   registrationId,
@@ -263,6 +303,7 @@ export function ContinueAsGuestDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   registrationId: Id<'tournamentRegistrations'>
+  registrationOnly?: boolean
   currentLabel: string
 }) {
   const continueAsGuest = useMutation(
@@ -282,7 +323,7 @@ export function ContinueAsGuestDialog({
   }
 
   return (
-    <SingleFieldDialog
+    <EnrollmentDialog
       open={open}
       onOpenChange={onOpenChange}
       title={`Continue ${currentLabel} as a guest`}
@@ -301,8 +342,10 @@ export function ContinueAsGuestDialog({
             required
           />
           <FieldDescription>
-            Shown on pairings and standings for this event only. If the player
-            later signs in, this name stays; their other events are not renamed.
+            {registrationOnly
+              ? 'Use a display name suitable for the roster download.'
+              : 'Shown on pairings and standings for this event only.'}{' '}
+            If the player later signs in, the name stays for this event only.
           </FieldDescription>
         </Field>
       }

@@ -1,4 +1,5 @@
 import {
+  Navigate,
   Outlet,
   createFileRoute,
   useChildMatches,
@@ -29,6 +30,17 @@ function TournamentManagerLayout() {
   // compact strip here so the timeline stays the round selector everywhere.
   // Asked of the router's matched route tree rather than the URL text, so a
   // trailing slash, base path, or param encoding cannot show both at once.
+  const registrationOnly = managed?.tournament.format === 'registration only'
+  const competitionRoute = useChildMatches({
+    select: (matches) =>
+      matches.some((match) =>
+        [
+          '/admin/tournaments/$tournamentId/pairings',
+          '/admin/tournaments/$tournamentId/timer',
+          '/admin/tournaments/$tournamentId/standings',
+        ].includes(match.routeId),
+      ),
+  })
   const isOverview = useChildMatches({
     select: (matches) =>
       matches.some(
@@ -40,13 +52,14 @@ function TournamentManagerLayout() {
     <div className="flex min-h-0 flex-1 flex-col">
       {managed && (
         <TournamentManagerSubnav
+          registrationOnly={registrationOnly}
           publicCode={publicCode}
           tournamentId={managed.tournament._id}
         />
       )}
 
       <FixedTableNotices key={managed?.tournament._id}>
-        {managed && !isOverview ? (
+        {managed && !registrationOnly && !isOverview ? (
           <TournamentProgressBar
             tournamentId={managed.tournament._id}
             publicCode={publicCode}
@@ -68,12 +81,24 @@ function TournamentManagerLayout() {
                 tournament: managed.tournament,
               }}
             >
-              <PrintedRounds
-                key={managed.tournament._id}
-                tournamentId={managed.tournament._id}
-              >
-                <Outlet />
-              </PrintedRounds>
+              {registrationOnly ? (
+                competitionRoute ? (
+                  <Navigate
+                    to="/admin/tournaments/$tournamentId"
+                    params={{ tournamentId: publicCode }}
+                    replace
+                  />
+                ) : (
+                  <Outlet />
+                )
+              ) : (
+                <PrintedRounds
+                  key={managed.tournament._id}
+                  tournamentId={managed.tournament._id}
+                >
+                  <Outlet />
+                </PrintedRounds>
+              )}
             </ManagedTournamentProvider>
           )}
         </AdminViewsLayout>

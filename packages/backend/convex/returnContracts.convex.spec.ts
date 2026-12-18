@@ -16,6 +16,8 @@ import { createConvexTest } from "./specHelpers.runtime";
 // organizer reads may expose operational fields, including nested fields
 // and optional properties absent from fixtures.
 const managedReads = new Set([
+  "./tournaments/registrationFields.ts:mine",
+  "./tournaments/registrationFields.ts:shared",
   "./venues.ts:list",
   "./conventions/auditLog.ts:listAuditEvents",
   "./conventions/events.ts:listAttachableTournaments",
@@ -40,6 +42,9 @@ const managedReads = new Set([
   "./tournaments/rounds.ts:listRoundStandings",
 ]);
 const privateFields = new Set([
+  "intakeChecked",
+  "publisherId",
+  "eligible",
   "venueId",
   "cityKey",
   "attendance",
@@ -65,6 +70,7 @@ const privateFields = new Set([
   "tokenIdentifier",
   "contactEmail",
   "csvEmailKey",
+  "claimedGuestSeat",
   "organizerLabel",
   "organizerNamed",
   "seed",

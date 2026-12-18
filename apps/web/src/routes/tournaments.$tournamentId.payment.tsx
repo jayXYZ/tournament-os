@@ -1,4 +1,4 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, Navigate, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { SearchX } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
@@ -86,6 +86,14 @@ function PaymentOutcome({ publicCode }: { publicCode: string }) {
       />
     )
   }
+  if (event.tournament.format === 'registration only')
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
   return (
     <OrderOutcome tournamentId={event.tournament._id} backLink={backLink} />
   )

@@ -259,6 +259,7 @@ export async function organizerDropToken(
       registration._id,
       registration.participantId,
       registration.updatedAt,
+      registration.admissionRevision,
       registration.playerName,
       registration.organizerLabel,
       registration.participationStatus,
@@ -433,6 +434,7 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  busy = false,
 ) {
   const approveEffect = registrationApproveEffect(
     tournament.lifecycle,
@@ -440,14 +442,17 @@ export function entryReviewActions(
   );
   return {
     approveEffect:
-      approveEffect !== null && hasCapacityAvailable(tournament)
+      approveEffect !== null &&
+      hasCapacityAvailable(tournament) &&
+      !busy &&
+      !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
-    waitlistEffect: registrationWaitlistEffect(
-      tournament.lifecycle,
-      registration,
-    ),
+    waitlistEffect:
+      tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
+        ? null
+        : registrationWaitlistEffect(tournament.lifecycle, registration),
   };
 }
 
@@ -645,8 +650,17 @@ export async function paginateRegistrationHistory(
   filter: RegistrationFilter | undefined,
   paginationOpts: PaginationOptions,
   payment?: ReadonlyArray<PaymentOrderStatus>,
+  automaticWaitlist = false,
 ) {
-  const walk = registrationHistoryWalk(ctx, tournamentId, filter);
+  const walk =
+    automaticWaitlist && filter === "waitlisted"
+      ? ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+            q.eq("tournamentId", tournamentId).gt("waitlistTicket", 0),
+          )
+          .order("asc")
+      : registrationHistoryWalk(ctx, tournamentId, filter);
   if (payment === undefined || payment.length === 0) {
     return await walk.paginate(paginationOpts);
   }

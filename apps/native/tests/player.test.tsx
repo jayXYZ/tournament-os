@@ -14,6 +14,8 @@ import TournamentScreen, {
 } from "@/app/(tabs)/(home)/tournaments/[code]";
 
 const mocks = vi.hoisted(() => ({
+  register: vi.fn(),
+  cancel: vi.fn(),
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
@@ -26,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   current: vi.fn(),
   saved: vi.fn(),
+  pages: vi.fn(),
+  previous: vi.fn(),
   catalog: vi.fn(),
   standings: vi.fn(),
   history: vi.fn(),
@@ -37,8 +41,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
   useConvexConnectionState: mocks.connection,
+  useConvexAuth: () => ({ isAuthenticated: true }),
+  usePaginatedQuery: mocks.pages,
   useQuery: (query: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(query);
+    if (name === "tournaments/decklists:getMyPreviousDecklist")
+      return args === "skip" ? undefined : mocks.previous(args);
     if (
       name !== "tournaments/publicResults:listPublicDecklists" &&
       name !== "tournaments/player:getOpponentDecklist" &&
@@ -74,9 +82,19 @@ vi.mock("react-native-safe-area-context", async () => ({
 }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: mocks.appAuth }));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: mocks.clock }));
-vi.mock("@/components/join-event-view", () => ({
-  JoinEventView: () => <div>Join</div>,
-}));
+vi.mock("expo-web-browser", () => ({ openBrowserAsync: vi.fn() }));
+vi.mock("@/components/join-event-view", async (original) => {
+  const { JoinEventView } =
+    await original<typeof import("@/components/join-event-view")>();
+  return {
+    JoinEventView: (props: React.ComponentProps<typeof JoinEventView>) =>
+      props.event.tournament.format === "registration only" ? (
+        <JoinEventView {...props} />
+      ) : (
+        <div>Join</div>
+      ),
+  };
+});
 vi.mock("@/components/sign-in-button", () => ({
   SignInButton: () => <button>Sign in</button>,
 }));
@@ -112,6 +130,10 @@ vi.mock("@/components/hold-button", () => ({
 }));
 vi.mock("@paper-pairings/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@paper-pairings/core")>()),
+  useRegisterSelf: () => mocks.register,
+  useCancelMyRegistration: () => mocks.cancel,
+  useFeePreview: () => null,
+  useMyEntryOrder: () => null,
   usePlayerTournamentAccess: mocks.access,
   useMyCurrentMatch: mocks.current,
   useMyDecklist: mocks.saved,
@@ -510,6 +532,161 @@ test.each(["failure", "age", "policy"])(
     expect(document.body.textContent).toContain("Saving…");
   },
 );
+
+async function selectPreviousDeck() {
+  mocks.pages.mockReturnValue({
+    results: [
+      {
+        registrationId: "old",
+        tournamentName: "Winter Cup",
+        format: "modern",
+        startDate: 1,
+        timeZone: "UTC",
+      },
+    ],
+    status: "Exhausted",
+  });
+  await tap("Use a previous decklist");
+  const choice = Array.from(
+    document.querySelectorAll<HTMLElement>("[role=button]"),
+  ).find((el) => el.textContent.includes("Winter Cup"))!;
+  await tap(choice.textContent);
+}
+
+test("a corrected previous list becomes an editable private draft, isolated across accounts", async () => {
+  const companion = "Keruga, the Macrosage";
+  const source = {
+    deckName: "Travel deck",
+    corrected: true,
+    maindeck: [{ name: "Island", quantity: 60 }],
+    companion,
+    sideboard: [
+      { name: "Badgermole Cub", quantity: 1 },
+      { name: companion, quantity: 2 },
+    ],
+  };
+  mocks.previous.mockReturnValue(source);
+  await tap("Deck");
+  await selectPreviousDeck();
+  expect(mocks.previous).toHaveBeenCalledWith(
+    expect.objectContaining({ destinationId: "reg", sourceId: "old" }),
+  );
+  expect(document.body.textContent).toContain("Includes staff corrections");
+  await tap("Copy to draft");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(input("Deck name").value).toBe("Travel deck");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  expect(document.body.textContent).toContain("is banned in this format");
+  expect(document.body.textContent).toContain("mana value 3");
+  expect(input("Sideboard card 2 quantity").value).toBe("2");
+  mocks.submit.mockRejectedValueOnce(
+    new ConvexError({
+      code: "DECKLIST_REFUSED",
+      status: "illegal",
+      rules: ["banned"],
+    }),
+  );
+  await tap("Submit decklist");
+  expect(document.body.textContent).toContain("Submission blocked");
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+    companion,
+    sideboard: source.sideboard,
+  });
+  expect(mocks.submit.mock.calls[0][0].rawText).toBeUndefined();
+  expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+  // Removing the preceding row must keep the declaration on the same card.
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Remove Sideboard card 1"]')!
+      .click(),
+  );
+  expect(input("Sideboard card 1 name").value).toBe(companion);
+  type("Sideboard card 1 quantity", "3");
+  expect(source.sideboard[1].quantity).toBe(2);
+  expect(source.sideboard[0].name).toBe("Badgermole Cub");
+  mocks.submit.mockRejectedValueOnce(new ConvexError("Closed"));
+  await tap("Submit decklist");
+  expect(mocks.submit.mock.calls[1][0]).toEqual({
+    expectedRegistrationId: "reg",
+    tournamentId: "event",
+    expectedRevision: 0,
+    deckName: "Travel deck",
+    maindeck: source.maindeck,
+    companion,
+    sideboard: [{ name: companion, quantity: 3 }],
+  });
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Remove Sideboard card 1"]')!
+      .click(),
+  );
+  expect(document.body.textContent).not.toContain("Declared Companion");
+  await tap("Submit decklist");
+  expect(mocks.submit.mock.calls[2][0].companion).toBeUndefined();
+  expect(mocks.submit.mock.calls[2][0].sideboard).toEqual([]);
+  mocks.auth.mockReturnValue({ userId: "b" });
+  render();
+  await tap("Deck");
+  expect(document.body.textContent).toContain("No decklist submitted yet.");
+  expect(document.querySelector("input[value=Island]")).toBeNull();
+});
+
+test("a clean native copy leaves the current submission on file until resubmission", async () => {
+  mocks.saved.mockReturnValue({
+    ...saved,
+    revision: 4,
+    decklist: { maindeck: [{ name: "Forest", quantity: 60 }], sideboard: [] },
+  });
+  mocks.previous.mockReturnValue({
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [],
+  });
+  await tap("Deck");
+  await selectPreviousDeck();
+  expect(document.body.textContent).toContain(
+    "Submitting it will replace your list on file.",
+  );
+  await tap("Copy to draft");
+  expect(input("Maindeck card 1 name").value).toBe("Island");
+  await tap("Review saved version");
+  expect(document.body.textContent).toContain("60 × Forest");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  await tap("Return to draft");
+  await tap("Resubmit decklist");
+  expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedRevision: 4,
+      maindeck: [{ name: "Island", quantity: 60 }],
+    }),
+  );
+});
+
+test("native requires discard before reuse and blocks a revoked source or a closed destination", async () => {
+  await build();
+  await tap("Review saved version");
+  await tap("Discard draft");
+  await tap("Keep editing");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  await tap("Review saved version");
+  await tap("Discard draft");
+  await tap("Confirm discard");
+  mocks.previous.mockReturnValue({
+    maindeck: [{ name: "Island", quantity: 60 }],
+    sideboard: [],
+  });
+  await selectPreviousDeck();
+  expect(document.body.textContent).toContain("Copy to draft");
+  mocks.previous.mockReturnValue(null);
+  render();
+  expect(document.body.textContent).toContain("This decklist is unavailable.");
+  expect(document.body.textContent).not.toContain("Copy to draft");
+  mocks.saved.mockReturnValue({ ...saved, submissionOpen: false });
+  render();
+  expect(document.body.textContent).not.toContain("Winter Cup");
+  expect(document.body.textContent).not.toContain("Use a previous decklist");
+  expect(mocks.submit).not.toHaveBeenCalled();
+});
 
 test("refused submissions retain both boards, and staff edits require reviewing that specific revision", async () => {
   await build();
@@ -1122,6 +1299,101 @@ test("registration shows the venue and local time from a direct tournament link"
   expect(document.body.textContent).toContain(
     "10:30 AM EDT (America/New_York)",
   );
+});
+
+test("registration-only links stay on the roster after sign-up and close, including a stale deck link", async () => {
+  mocks.params.mockReturnValue({ code: "ABC123", decklist: "stale" });
+  const event = {
+    ...access.event,
+    joinAccess: { invited: false, canClaim: false },
+    registeredCount: 1,
+    publication: { pairings: false, standings: false },
+    badgeGate: null,
+    tournament: {
+      ...access.event.tournament,
+      decklistRequired: false,
+      name: "Roster",
+      playerCapacity: 8,
+      format: "registration only",
+    },
+  };
+  mocks.current.mockClear();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event,
+    registration: null,
+  });
+  render();
+  await tap("Register for this event");
+  expect(mocks.register).toHaveBeenCalledWith(
+    expect.objectContaining({ tournamentId: "event" }),
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      joinAccess: { invited: true, canClaim: true },
+      tournament: {
+        ...event.tournament,
+        lifecycle: "completed",
+        registrationFields: { publisher: "required", eligibility: "required" },
+      },
+    },
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).not.toMatch(
+    /Publisher ID|eligibility|decklist/i,
+  );
+  await tap("Claim your seat");
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: "event", claimOnly: true }),
+  );
+  expect(mocks.register.mock.calls.at(-1)![0]).not.toHaveProperty("answers");
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      tournament: { ...event.tournament, automaticWaitlist: true },
+    },
+    registration: {
+      _id: "waiting",
+      entryStatus: "waitlisted",
+      waitlistTicket: 2,
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Ticket 2");
+  expect(document.body.textContent).not.toMatch(
+    /match history|standings|decklist/i,
+  );
+  const seat = {
+    state: "ready",
+    event,
+    registration: {
+      _id: "seat",
+      entryStatus: "confirmed",
+      participationStatus: "active",
+    },
+  };
+  mocks.access.mockReturnValue(seat);
+  render();
+  expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain("Cancel registration");
+  mocks.access.mockReturnValue({
+    ...seat,
+    event: {
+      ...event,
+      tournament: { ...event.tournament, lifecycle: "completed" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).not.toMatch(
+    /Cancel registration|Match|Standings|Decklist/i,
+  );
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+  expect(mocks.current).not.toHaveBeenCalled();
 });
 
 test("the opponent reader follows corrections and closes on replacement or loss of access without changing score entry", async () => {

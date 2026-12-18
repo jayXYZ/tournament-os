@@ -1,6 +1,6 @@
 import { DEFAULT_BEST_OF, isBestOf, type BestOf } from "./match-structure";
 
-export const tournamentFormats = [
+export const competitiveFormats = [
   "standard",
   "modern",
   "pioneer",
@@ -9,6 +9,12 @@ export const tournamentFormats = [
   "premodern",
   "sealed",
   "draft",
+] as const;
+
+export type CompetitiveFormat = (typeof competitiveFormats)[number];
+export const tournamentFormats = [
+  ...competitiveFormats,
+  "registration only",
 ] as const;
 
 export type TournamentFormat = (typeof tournamentFormats)[number];

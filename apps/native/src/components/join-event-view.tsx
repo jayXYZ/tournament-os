@@ -1,3 +1,5 @@
+import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
+import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
@@ -17,6 +19,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -69,6 +72,7 @@ export function JoinEventView({
     convention,
     badgeGate,
   } = event;
+  const registrationOnly = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
@@ -89,12 +93,24 @@ export function JoinEventView({
   const action = deriveJoinAction({
     tournament,
     signedIn,
+    joinAccess: event.joinAccess,
     registration,
     order,
     badgeGate,
     badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft,
   });
+
+  const [answers, setAnswers] =
+    useState<Doc<"registrationAnswers">["answers"]>();
+  const fields = tournament.registrationFields;
+  const entering =
+    fields &&
+    (action.kind === "register" ||
+      action.kind === "requestToRegister" ||
+      action.kind === "joinQueue") &&
+    (!registration || registration.entryStatus === "cancelled");
+  if (!entering && answers) setAnswers(undefined);
 
   // Runs one mutation at a time and reports how it went; resolves false on
   // failure, after the toast has said why. `success` is null where the
@@ -127,19 +143,30 @@ export function JoinEventView({
     // ladder to the match view, and this view's toast goes with it. The
     // match page itself is the confirmation.
     const ok = await run(
-      () => registerSelf({ tournamentId: tournament._id, inviteCode }),
+      () =>
+        registerSelf({
+          tournamentId: tournament._id,
+          inviteCode,
+          expectedRevision: registration?.admissionRevision,
+          ...(entering ? { answers } : {}),
+          ...(action.kind === "claim" ? { claimOnly: true } : {}),
+        }),
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
     );
     // An application stays here and turns into its live pending state.
-    if (ok && !application) {
+    if (ok && !application && action.kind !== "joinQueue") {
       onOpenEvent?.();
     }
   };
 
   const withdraw = () =>
     void run(
-      () => cancelRegistration({ tournamentId: tournament._id }),
+      () =>
+        cancelRegistration({
+          tournamentId: tournament._id,
+          expectedRevision: registration?.admissionRevision,
+        }),
       "Your registration has been withdrawn.",
       "Could not withdraw your registration.",
     );
@@ -218,14 +245,25 @@ export function JoinEventView({
               )}
             </Text>
           )}
-          {tournament.registrationRequiresApproval ? (
+          {registrationOnly && (
+            <Text style={styles.muted}>
+              {tournament.lifecycle === "completed"
+                ? "Registration is closed. The confirmed roster is final."
+                : tournament.lifecycle === "cancelled"
+                  ? "This event was cancelled."
+                  : "Organizers can download confirmed display names."}
+            </Text>
+          )}
+          {tournament.registrationRequiresApproval &&
+          (!registrationOnly || tournament.lifecycle === "registration") ? (
             <Text style={styles.muted}>
               The organizer approves each registration.
             </Text>
           ) : null}
         </View>
 
-        {registration !== undefined &&
+        {!registrationOnly &&
+          registration !== undefined &&
           (event.publication.decklists?.canView || decklist) && (
             <PublicDecklists
               canView={!!event.publication.decklists?.canView}
@@ -239,6 +277,55 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {registrationOnly &&
+          action.kind === "registered" &&
+          tournament.lifecycle === "registration" && (
+            <Button
+              label="Cancel registration"
+              variant="outline"
+              busy={busy}
+              onPress={() =>
+                Alert.alert(
+                  "Cancel registration?",
+                  "This releases your place on the roster.",
+                  [
+                    { text: "Keep place", style: "cancel" },
+                    {
+                      text: "Cancel registration",
+                      style: "destructive",
+                      onPress: withdraw,
+                    },
+                  ],
+                )
+              }
+            />
+          )}
+        {action.kind === "waitlisted" && registration?.waitlistTicket ? (
+          <Text style={styles.muted}>
+            Ticket {registration.waitlistTicket}. Check here for promotion. No
+            email is sent.
+          </Text>
+        ) : null}
+        {action.kind === "completePayment" && order?.offerExpiresAt ? (
+          <Text style={styles.muted}>
+            Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your seat
+            is confirmed only after payment.
+          </Text>
+        ) : null}
+        {entering && (
+          <RegistrationInputs
+            fields={fields}
+            answers={answers}
+            change={setAnswers}
+            busy={busy}
+          />
+        )}
+        {fields && signedIn && registration && (
+          <RegistrationPrivacy
+            key={registration._id}
+            registrationId={registration._id}
+          />
+        )}
         <ActionSection
           action={action}
           busy={busy}
@@ -332,6 +419,48 @@ function ActionSection({
           <SignInButton label="Sign in to register" />
           <Text style={styles.muted}>{spots}</Text>
         </View>
+      );
+    case "personalInvitationRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite only. Open your personal invitation email and sign in on the
+          web with the verified address it was sent to.
+        </Text>
+      );
+    case "joinQueue":
+      return (
+        <View style={styles.section}>
+          <Button
+            label={
+              action.waiting
+                ? "Join waitlist"
+                : action.payable
+                  ? "Request payment offer"
+                  : "Register for this event"
+            }
+            busy={busy}
+            onPress={onRegister}
+          />
+          <Text style={styles.muted}>
+            When full, eligible entries wait in order. Check back here for
+            promotion. No email is sent.
+            {action.payable
+              ? ` Pay ${total ?? "the entry fee"} within 24 hours of an offer.`
+              : action.comped
+                ? " Included with your badge."
+                : ""}
+          </Text>
+        </View>
+      );
+    case "inviteRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite required to register for this private event.
+        </Text>
+      );
+    case "claim":
+      return (
+        <Button label="Claim your seat" busy={busy} onPress={onRegister} />
       );
     case "register":
       return (

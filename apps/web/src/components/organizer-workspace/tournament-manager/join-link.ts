@@ -42,9 +42,11 @@ export function formatInviteCode(code: string) {
 export function joinQrCaption(
   tournament: Pick<
     Doc<'tournaments'>,
-    'registrationRequiresApproval' | 'entryFeeCents'
+    'registrationRequiresApproval' | 'entryFeeCents' | 'inviteOnly'
   >,
 ) {
+  if (tournament.inviteOnly)
+    return 'Scan to view · Personal invitation required to register'
   if (tournament.registrationRequiresApproval) {
     return 'Scan to request a spot'
   }
