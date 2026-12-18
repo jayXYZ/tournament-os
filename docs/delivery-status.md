@@ -273,14 +273,16 @@ The full check passed 2,409 tests. Focused tests passed with one worker
 (177 backend and 44 web). ESLint passed on both specs and their shared
 browser helpers.
 
-A second run on the same application sources with verification revision
-`e7d03d32ed2fb0ddbef316c0261343433210e233` matched the ledger and final
-rows again. In `TB7QYT`, both rewind records identified the discarded and
+A repeat on the same application sources with verification revision
+`b4d85dfce57c0dc3e89187bedc08571a020b72fa` matched all 47 filtered log
+lines from preparation. In `C0ZG83`, a second signed-out reader saw the
+new round while the disconnected page still showed the old one.
+Both rewind records identified the discarded and
 reopened rounds. The double loss named both absent players and dropped
 neither. The private DQ linked to the journal decision and the automatic
 loss revision. Only the generic reason appeared in the journal. The hold
-(`FNC53R`), review (`YH6VZB`), forfeit and no-show (`FRQ1TE`), DQ
-(`YX838X`) and reconstruction (`4GWX4H`) checks passed again.
+(`KHSSCK`), review (`57KZF2`), forfeit and no-show (`VK3NJX`), DQ
+(`3ZVAFE`) and reconstruction (`E2VZTG`) checks passed again.
 
 The release, hosted identity, live catalog, equipment and restore checks
 listed below remain open. In particular, repeat both #94 adjudication
