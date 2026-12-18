@@ -3690,3 +3690,44 @@ Both native switches remain off by default. The app tests used DOM fixtures
 and mocked browser events. No deployment, real provider, external delivery,
 wallet or physical device was used. The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
 remain open.
+
+## Native checkout with updated convention scheduling, 2026-12-18
+
+Local merge `d834848c3e2a6083a24c62d38c1eabb20956b952` on
+`feat/pilot-native-checkout-return` combines checkout at `f267905d`
+with the scheduling pin `1131ddc9163cab72419a9b0fd788efc985899b89`.
+The merge retained the checkout request and reconnect tests alongside
+the separate private intake, Claim and consent checks. The standings
+fixture includes unranked entrants, alternating favorite ranks and the
+standings print sheet for both ordinary and review routes.
+
+- The focused runs passed 1,139 tests with two workers. They covered
+  all 162 native tests, 450 core, 209 web and 318 backend tests. Cases
+  included payment returns, reconnect after an empty standings release,
+  retired offers, invitation revisions and private registration answers.
+- Chromium 151 passed 120 page scans and 92 popup checks. Across 96 tab
+  captures the lowest text contrast was 11.87:1 and the lowest tab focus
+  contrast was 6.07:1. The [popup and tab audit](design/web-popup-tab-audit.md)
+  reported no axe violations. Incomplete observations included 144 closed
+  popup references, 72 tab contrast checks, 56 hidden focus checks and
+  56 sidebar contrast checks behind dialogs. The audit separately exercised
+  focus containment, popup return and rendered contrast.
+- Chromium and WebKit passed layout checks for 42 states at 11 sizes in
+  both themes.
+  Both engines passed focus and motion checks in three sizes with
+  standard and reduced motion. All eight Chromium standings keyboard
+  cases passed for 17 and 2,048 players.
+- Expo SDK 56 exported iOS and Android offline with one Metro worker,
+  a fresh cache per mode and no dotenv file. The iOS and Android Hermes
+  bundle SHA-256 prefixes were `18ed704c4b7f` and `c537562b1748` by
+  default, `3bb266d7931f` and `87b6185d1951` with the sandbox switch.
+  The compiled checkout switch returned false in both default bundles
+  and true in both sandbox bundles.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,647 tests with existing timeouts.
+
+These local checks used in-memory browser routes, synthetic data and
+mocked payments. Native checkout remains off by default. No deployment,
+external delivery, real provider, wallet or physical device was used.
+The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
+remain open.
