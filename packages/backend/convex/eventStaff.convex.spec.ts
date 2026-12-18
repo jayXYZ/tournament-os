@@ -119,6 +119,13 @@ test("private tournament: published live tables only, separate permissions and a
         { registrationId: registrationIds[0], now: Date.now() },
       ),
     ).rejects.toThrow("Unauthorized");
+    await expect(
+      helper.client.query(api.tournaments.decklists.listDecklistsForReview, {
+        ...event,
+        now: Date.now(),
+        paginationOpts,
+      }),
+    ).rejects.toThrow("Unauthorized");
     expect(
       await helper.client.query(api.tournaments.conduct.session, {
         ...event,
