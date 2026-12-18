@@ -16,6 +16,7 @@ import TournamentScreen, {
 const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   cancel: vi.fn(),
+  dimensions: { width: 390, fontScale: 1 },
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("react-native", async (original) => ({
   ...(await original<typeof import("react-native")>()),
+  useWindowDimensions: () => mocks.dimensions,
   Platform: {
     ...(await original<typeof import("react-native")>()).Platform,
     OS: "ios",
@@ -240,6 +242,7 @@ function type(name: string, value: string) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.dimensions.fontScale = 1;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.connection.mockReturnValue({
@@ -500,6 +503,20 @@ async function build() {
   await tap("Add sideboard card");
   type("Sideboard card 1 name", "Island");
 }
+
+test("an iOS text size change keeps the unsaved deck and card entries", async () => {
+  await build();
+  type("Deck name", "Travel deck");
+  const field = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(field);
+  expect(input("Deck name").value).toBe("Travel deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(input("Maindeck card 1 quantity").value).toBe("60");
+  expect(input("Sideboard card 1 name").value).toBe("Island");
+  expect(mocks.submit).not.toHaveBeenCalled();
+});
 
 test.each(["failure", "age", "policy"])(
   "legality refusals clear without edits after a %s change",
@@ -1469,6 +1486,9 @@ test("the opponent reader follows corrections and closes on replacement or loss 
   );
   expect(document.body.textContent).toContain("Sideboard · 2");
   expect(document.body.textContent).not.toContain("All players");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).toContain("60 × Island");
   mocks.shared.mockReturnValue(deck("Forest"));
   render();
   expect(document.body.textContent).toContain("60 × Forest");

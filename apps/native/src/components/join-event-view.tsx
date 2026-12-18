@@ -431,7 +431,9 @@ function ActionSection({
       return (
         <View style={styles.loadingRow}>
           <ActivityIndicator color={palette.mutedForeground} />
-          <Text style={styles.muted}>Checking your registration</Text>
+          <Text style={[styles.muted, { flexShrink: 1 }]}>
+            Checking your registration
+          </Text>
         </View>
       );
     case "signIn":

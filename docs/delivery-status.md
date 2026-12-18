@@ -19,6 +19,23 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 on pilot readiness through #140, 2026-12-18
+
+Merge `e706b0b46bfb71f0122be3475b5b76a4eba834c7` combined reviewed
+F19 at `785d252e` with `dev/pilot-readiness` at `af390f69`. The only
+conflict was this record. Both histories were retained. Applying the
+approved `16c3cd44..785d252e` changes independently to the new base and
+inserting the original F19 records produced the same Git tree as the
+merge, including native join, large-draw rewind cleanup and F23.
+
+Focused checks passed 759 tests (200 backend, 366 core, 6 native and
+187 web). `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting,
+type and lint checks and all 2,543 tests (174 shared, 1,216 backend, 506
+core, 111 native and 536 web). Timeouts were unchanged. The checks used
+local synthetic data, capture and mocked gateways. They did not exercise
+a deployment, external delivery, real payments, an authenticated browser
+or a physical device.
+
 ## F19 optional invitation and reinstatement retries, 2026-12-18
 
 At `b4afc8c5`, three isolated cases reproduced stale submissions. A free
@@ -160,6 +177,27 @@ fields and registration-only branches were outside this run.
   unpaid order fixtures. No shared deployment, live payment, external mail,
   authenticated browser or physical device was used. Deployed Clerk claims,
   inbox delivery and payment-provider behavior remain unverified.
+
+## F23 with native layout and combined rehearsal changes, 2026-12-18
+
+**Local branch only.** From reviewed F23 head `16c3cd44`, merge
+`36be8535` added #138 at `b46b8a045d403080c64a9b7d67f915c1b2bc9b06`.
+Merge `d7f17c52d0fea4b26fb964def99a649b2de8fa2f` added #136 at
+`34a3bc50d75e50021d0afd9ab213ed7bf150081e`. Both include #137.
+The earlier delivery records matched byte-for-byte. Reapplying the
+reviewed F23 diff (`8fe51f7a` to `16c3cd44`) to the combined dependency
+tree `73ecdb1f` in a temporary index produced the exact tested tree
+`5b79a38c841c216e6e7b0fb806b57f83b585409b`.
+
+At `d7f17c52`, focused runs passed 58 native, 199 web and 154 backend
+tests with two Vitest workers. Coverage included native join, player views
+and score entry, qualifier access and retention, mocked checkout retries,
+entrant import, held standings and released CSV privacy.
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+and lint checks and all 2,502 tests (174 shared, 1,186 backend, 505 core,
+110 native and 527 web).
+These checks used synthetic local fixtures. No device, browser, combined
+live rehearsal, shared deployment or external provider was used.
 
 ## F23 with F26 review and F2 standings CSV, 2026-12-18
 
@@ -467,6 +505,132 @@ files, spreadsheet application or physical printout was tested. Repeat
 the full check and browser rehearsal after F26 lands on the integration
 branch, before merging F2.
 
+## Native layout, 2026-12-18
+
+### Review follow-up
+
+At `4eb3be54c0b42b1644cff661544c732d531802c4`, all 107 native tests
+passed separately. `VITEST_MAX_WORKERS=2 pnpm check` passed 2,412 tests.
+A component test keeps the same draw dialog open
+through a text size change, dismisses it and checks that no report was
+sent. This covers React component identity only. Native modal presentation,
+focus restoration, the final permission-button tap handling and announcement
+of the score labels still need device checks. Maestro flows 18–21 were
+not run, including the iOS Home back tap in the typed-code flow.
+
+### Compact scanner follow-up
+
+Tested the layout changes through `8da31a767152211124c457ff477a3466f31cc82e`
+in the same isolated clients. At the largest text setting, constrained the
+scanner content to 320 × 455 layout units before the keyboard opened.
+This simulated limited space on the two existing devices. On each, typed
+a synthetic code, scrolled the manual panel with the keyboard open and
+tapped Continue to reach Join. An initial iOS debug bundle listed only the
+scanner route and returned “Unmatched Route”. Rebuilding the fixture with
+a fresh Metro cache restored the full route list. Repeated from Home.
+
+With the normal viewport at that text size, both platforms showed the
+field, Continue and Scan instead together above the keyboard. The camera
+instructions can require scrolling. At compact widths, long words can
+break across lines and a swipe starting inside the Android field can
+move the cursor instead of the panel. Dragged from the panel's padding.
+Restored both devices to Large.
+
+The Android Close, Scan and tab symbols were cropped at maximum text.
+Checked the complete symbols after compensating for the text scaling
+inside Expo's icon box. Home limits its heading to 1.35× and two lines
+so “tournaments” fits. The native suite passed 106 tests, including a
+check that an open opponent decklist stays open when text size changes.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,411 tests.
+
+### Pilot branch
+
+Rechecked the native changes through `79315d72f98fa6dadae80ae1816a41901e3a927e`
+on `dev/pilot-readiness` base `bbf78aaf`. Used the isolated debug installs
+and synthetic values described below. The device checks sampled the edits
+during development. The final base update changed only web files and docs.
+
+- On both platforms checked Home, the camera permission prompt, manual
+  entry with the keyboard open, Join, Match with long names and a 0–1
+  score, History and Deck. The typed code and Continue stayed visible.
+  The registration lookup wrapped on iOS. Android started at Accessibility
+  Large with two rows of tabs. Both keyboards left the Deck name visible.
+- A long title crowded the iOS back label. The chevron now stands alone
+  and the accessibility snapshot still identified Home. Switching from
+  Accessibility Large to Large and back on Deck previously left gaps and
+  clipped controls. After refreshing the scroll view on text size changes,
+  the entered name survived and both board headings and Add buttons fit.
+  This refresh can reset scroll position, dismiss the keyboard or close
+  a picker. The draft lives above the refreshed view.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed 2,411 tests. The native suite
+  also passed separately, with 106 tests including draft and score retention
+  during text size changes. The earlier reconnect, appearance, Standings,
+  Life Tracker and Settings observations below belong to the earlier build.
+  The same hardware, screen-reader and live-service limits apply.
+
+### Earlier recovery branch
+
+Historical local §8 pass before rebasing `fix/pilot-native-layout`, from `805f63e5` through
+`d4c75dec91e5d92acceee4448c6ed4905605c504`. Compared the starting screens
+with edits during development. That checkout included pending recovery and
+checkout work. The PR based on `dev/pilot-readiness` omits those dependencies,
+including the offline draft and camera retry action. Both installs used `com.layoutc4bf.audit`
+and local Metro. The iPhone 17 Pro simulator (iOS 26.5) used a reidentified
+copy of an existing simulator debug client (debug dylib SHA-256 prefix
+`3c7bf787ed23`, original source revision unknown). PaperPairings_API_36
+(Android 16, arm64) used a fresh debug APK (`8f993530d881`).
+
+The temporary fixture kept the app's native navigation, presentation and
+editors. Local values replaced identity, subscriptions, connectivity, camera
+results and writes. The notification bridge was absent. The events, scores
+and names were synthetic. These were separate screen states, including an
+offline state with a last-seen table. Disconnect and resume transitions
+were covered by component tests.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed on the implementation revision
+(174 shared, 1,209 backend, 522 core, 167 native and 548 web tests).
+The native suite also passed separately. The score regression test changes
+the font scale with a long opponent name and a pending second activation.
+It checks that the draft survives and the hold disarms without submitting.
+
+- On both platforms, checked the OLED background with system appearance
+  toggled, and used Large and Accessibility Large text. Restored both
+  settings. The following checks sampled those combinations across screens.
+- Home showed the full long tournament name. On iOS the heading now fits
+  two lines without splitting “tournaments”. Android's last card scrolled
+  clear of the floating bar. The scanner showed a camera failure and manual
+  entry. Both soft keyboards left the field and Continue visible. Join
+  showed the long event summary and registration lookup. The iOS lookup
+  previously ran off the right edge and now wraps beside the spinner.
+  Checked Back to tournaments from an unknown code on iOS and a missing
+  event on Android.
+- Match showed the full opponent above the shortened column label. The
+  native event title can truncate. Increasing iOS text size during a 0–1
+  entry previously cropped the controls. The repeat preserved the score,
+  reflowed the labels and centered the dash. Checked the game-win tap,
+  draw controls and scrolling to the hold button without reporting.
+  The offline fixture showed the reconnect message and last table without
+  the opponent. Both platforms showed the standings and history cards.
+  Checked Find my row and the last History action on iOS and the final
+  standings row on Android.
+- The Android keyboard previously covered the focused Deck name. Both
+  platforms showed the typed name above the keyboard, dismissed it on a
+  panel switch and retained the draft. Checked both Life Tracker halves,
+  the lower player's menu, returning through the tabs and Settings with
+  a long account name. The iOS version line scrolled above the tabs.
+- Android initially split “Standings” mid-word. The revised tabs fit on
+  one row in the live resize check. One increase immediately after a score
+  tap still clipped draw and footer text. Changing back and increasing
+  again with the score settled rendered both correctly. Shrinking text on
+  the open iOS Deck also left extra space between some rows. Recheck live
+  changes on hardware, including with the keyboard up.
+
+No physical device, full screen-reader pass, live QR, authentication,
+service, notification, registration, payment or result submission was
+exercised. The camera message can require scrolling with the keyboard up.
+The Expo debug overlay was visible on Android. Release builds and
+deployments remain unverified by this run.
+
 ## Guest Claim and private join checks, 2026-12-17
 
 On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
@@ -682,6 +846,211 @@ someone to replace stale sheets. This run did not exercise a human rules
 call, provider delivery or restore. Continue manual Swiss pairing review
 until the separate rematch gate passes. Keep conduct data synthetic pending
 the access and retention decision.
+
+## Combined local rehearsal, 2026-12-18
+
+### Integrated rerun through #133
+
+On merged dev `bbf78aaf0a377d9fe27057bbd54a838b675c4984`, the
+[local procedure](rehearsals.md#combined-local-rehearsal) passed at
+`7b406708205d7ceac3787a0ba22eb7d979be8118`. Application sources matched
+dev. The environment, roles and synthetic data were the same as in
+[preparation](#preparation-through-131) below.
+
+- In `47WNWQ` the Standard deck checks and correction, attendance,
+  held swap, late admission, live Player View, extension, warning and
+  membership loss all passed. Publication acknowledgment, live match
+  and visible title took 59.7, 90.9 and 106.3 ms from the same starting
+  point. This single local observation cannot resolve #124.
+- Both rewinds, the final correction window, withdrawal, reinstatement,
+  double loss, cut and formal penalty reproduced the [ledger](#draw-review-and-recovery)
+  below. All draw reviews, scores and final rows matched preparation.
+  The independent calculation agreed on 128 post-DQ rows. All seven PDFs
+  matched, including the by-name sheet after #133 and both final paper
+  sizes. Reconstruction in `CFX93Q` matched all 47 retained matches and
+  eight standings tables. Both temporary databases were removed.
+- An earlier attempt through #132 showed that Chromium's offline setting
+  alone could leave the spectator socket open. The preparation run only
+  established what the page displayed. This rerun closed that socket and
+  confirmed the client was disconnected before and after publication.
+  The same page reconnected and showed 17's bye.
+- The [four-player scenarios](#separate-four-player-events) also matched.
+  Interrupted holds (`HSC6TM`) and keyboard reviews (`NF86D1`) each sent
+  zero stale commands, three fresh Staff commands and produced seven
+  progress entries across two actors. Cancellation and replacement focus
+  passed. The forfeit and corrected no-show (`QM5FFK`) and cancelled then
+  reconfirmed DQ (`6THAPR`) agreed with the journal, roster and standings.
+
+The full check passed 2,409 tests. Focused tests passed with one worker
+(177 backend and 44 web). ESLint passed on both specs and their shared
+browser helpers.
+
+A repeat on the same application sources with verification revision
+`b4d85dfce57c0dc3e89187bedc08571a020b72fa` matched all 47 filtered log
+lines from preparation. In `C0ZG83`, a second signed-out reader saw the
+new round while the disconnected page still showed the old one.
+Both rewind records identified the discarded and
+reopened rounds. The double loss named both absent players and dropped
+neither. The private DQ linked to the journal decision and the automatic
+loss revision. Only the generic reason appeared in the journal. The hold
+(`KHSSCK`), review (`57KZF2`), forfeit and no-show (`VK3NJX`), DQ
+(`3ZVAFE`) and reconstruction (`E2VZTG`) checks passed again.
+
+The release, hosted identity, live catalog, equipment and restore checks
+listed below remain open. In particular, repeat both #94 adjudication
+cases with real authentication on the identified release candidate.
+
+### Preparation through #131
+
+**Preparation on merged dev through #131.** Web, shared rules and backend
+sources were `37a8175d16031b2a9ba0ea4caeb1f58794040f16`. The
+[repeat procedure](rehearsals.md#combined-local-rehearsal) uses verification
+files from this branch. Repeat after integration on a newly identified
+build. The tested sources predate #132. This run does not clear the release or equipment
+checks.
+
+- macOS 27.2.1 arm64, America/New_York, Node 26.13.1, pnpm 11.9.0,
+  Vite 8.0.16, Playwright 1.62.1, headless Chromium 151.0.7922.34,
+  Poppler 26.11.0 and Python 3.15.2. No mobile build or device.
+- Local Convex `precompiled-2026-12-17-eff3605`, JS 1.42.0, loopback
+  49721 and site 49722. Browser origin 49723 was intercepted in memory.
+  Fresh RS256 identities, audience `convex`, separate browser contexts,
+  normal access checks and live subscriptions. No shared deployment,
+  hosted Clerk, external delivery, payments or monitoring.
+- API clients handled setup, attendance, deck writes, admission, table swap,
+  scoring and progression for the main event. The browser exercised Player
+  View, the spectator page, printing, extensions, warnings, history and DQ
+  review. Only the temporary project gained internal helpers for deterministic
+  seeds, the card fixture, conduct counts and active membership removal.
+
+### Standard with a Top 8
+
+In `FK0E6V`, Owner, Admin and both Staff accounts checked in arrivals.
+Start failed with 15 of 16 checked in. Admin included 16 by override.
+Entries 1 and 2 were separate players, 3 was Staff B, 4–16 were guests.
+The local `test-1` catalog exercised Standard enforcement. A 59-card list
+and 60 Islands with a sideboard Black Lotus failed. Both players'
+60 Islands and Staff A's correction adding a sideboard Forest had legal
+stored verdicts. Player View showed the correction. Entry 3 used paper.
+
+The same open Player View stayed pending before and after Admin swapped
+tables 2 and 1. Both matches kept their players. Player history, the public
+link and the refused staff board exposed no seats. Late guest 17 took a
+0–2 miss with no table. Owner's two held table PDFs matched the draw on
+both sides of admission. From just before Owner requested publication,
+acknowledgment, the page's live match and the visible two-line title were
+observed at 27.6, 45.4 and 57.3 ms respectively. The original match, opponent
+10 and table 1 agreed. These browser clock readings include automation
+overhead. They do not explain the historical #124 timeout.
+
+The ordinary rules question was simulated without app input. Staff A
+granted five minutes in Pairings. Overview showed the base deadline plus
+five minutes and Player View showed 54 minutes remaining and +5 on a
+50-minute clock. All scores were open, with no conduct entry or read.
+A warning left scores open. Staff B opened the private history in
+Registrations and a DQ confirmation in Pairings. Removing only the active
+event organization membership cleared both windows live. Both Staff B
+and the sibling-only Staff account lost or lacked direct manager and
+history access. Stale combined and standalone DQ submissions failed
+authorization. Scores, roster, one warning and one read were unchanged.
+Staff B retained the sibling role and the same match in Player View.
+Admin could still read the warning.
+
+Admin flagged table 1 empty. Completion waited for its recovered 0–2.
+Correcting the table 2 no-show from 2–0 to 1–2 kept 16 dropped.
+The next draw blocked a direct round-one correction. Its published empty
+flag still allowed rewind. All round-one seats and scores survived.
+Admin reversed table 1 to 2–0. Dropping 15 produced an odd replacement
+draw. The signed-out page stayed on round one while offline and caught
+up to 17's bye on reconnect. A second rewind and reinstatement let 17
+play at table 7. Replacement IDs were fresh and flags absent. The first
+played result then blocked both rewind and editing round one. Both double
+loss players stayed active. Entry 15 dropped again after round two.
+
+### Draw review and recovery
+
+The local runner reviewed each hold before release. Seed 1 used descending
+tiebreak order 7, 2–6, 1, 8–17. Each eligible player appeared once.
+Every Swiss draw had zero repeats, the minimum, and each bye went to the
+lowest eligible player without a prior bye. Owner released each reviewed
+draw. Table order below starts at 1. Each pair lists the lower entry
+first. Retained scores are 2–1 unless marked. A star means 2–0. The runner
+discarded superseded copies. Assign a person to replace physical sheets at the venue.
+
+| Round                         | Tables                                                         | Bye |
+| ----------------------------- | -------------------------------------------------------------- | --- |
+| 1 before the swap             | 12–16, 1–10, 6–9, 3–14, 8–13, 4–11, 7–15, 2–5                  | —   |
+| 1 retained                    | 1–10★, 12–16 (1–2), 6–9 (0–0–3), 3–14, 8–13, 4–11, 7–15, 2–5   | —   |
+| 2 discarded before correction | 7–8, 2–3, 4–10, 6–14, 5–9, 1–13, 15–17, 11–12                  | —   |
+| 2 discarded after drop        | 7–8, 2–3, 1–4, 6–12, 9–14, 10–13, 5–11                         | 17  |
+| 2 retained                    | 7–8, 2–3 (double loss), 1–4, 6–14★, 5–9, 10–13★, 15–17, 11–12★ | —   |
+| 3                             | 1–7, 6–10★, 8–11, 3–5★, 2–4, 9–13★, 12–14                      | 17  |
+| 4                             | 1–6, 2–8★, 3–7, 4–9★, 12–17, 5–11★, 10–14                      | 13  |
+| 5                             | 1–2, 3–6★, 4–7, 5–10★, 8–12, 9–11★, 13–17                      | 14  |
+| Quarterfinals                 | 1–9★ (DQ), 4–5, 3–6, 2–8                                       | —   |
+| Semifinals                    | 1–4, 2–3                                                       | —   |
+| Final                         | 1–2                                                            | —   |
+
+While the cut was held, the public page stayed on round five and the
+qualifier saw pending pairings. Owner printed by table, Admin by name
+and Staff A printed slips. All three PDFs matched all four released tables.
+Admin's formal penalty disqualified 9, automatically advancing 1.
+The journal retained both empty flags, both rewinds, both previous scores,
+the double loss and the DQ loss without the private ruling. Conduct history
+retained the warning and linked penalty. Rewind and final edits failed
+after completion.
+
+An independent exact-fraction calculation matched the eight seeds, bracket
+advancement and all 128 historical rows after DQ exclusion. It removed
+misses and byes from opponent inputs, floored at 33% and froze Swiss
+order outside the bracket. Final order was 1, 2, 3, 4, 5, 8, 6, 7, 10, 12,
+13, 11, 14, 17, 16, 15. Entry 1 finished 8–0–0 on 24 points. Expanded
+public rows and both Letter and A4 PDFs matched all ranks, records, points
+and 48 percentages. A fresh database (`60TR0Z`) reproduced all 47
+retained matches including three byes, and all eight standings tables.
+This replay recreated the field and decisions. It did not restore accounts,
+private history or a database backup.
+
+### Separate four-player events
+
+Both two-round A1/A6 runs used Owner and Staff A. In `BM7F32`, the Owner
+advanced halfway through Staff's pointer or Enter holds. In `GG3EH8`,
+click, Enter and Space opened targeted reviews. Cancel had initial focus
+and restored trigger focus. Remote advances closed stale reviews and
+focused the replacement action. At publication, second-round generation
+and last-round completion, interruptions sent zero tournament commands.
+After independent Owner reloads, fresh Staff confirmation sent exactly
+one timer start, one second publication and one tournament completion
+per event, in that order. Each progress log had two actors and exactly seven
+progress entries, including two publications, two round completions and
+one second-round start. Both completed rounds had four standings rows.
+
+An earlier local hold run stopped on stale test copy. The shared exact
+description now includes “Starting table 1”, as required by the merged
+progress bar. No product code or timeouts changed.
+
+Both [adjudication cases](../apps/web/e2e/adjudication.ts) ran from
+published round one in separate four-guest events. In `NPV99Y` the
+journal showed the explicit forfeit and no-show, then 1–2 over the prior
+2–0. The roster kept the forfeiting player active and the absent player
+dropped. The 2–0 winner placed first, followed by the dropped 2–1 winner,
+the 1–2 loser and the forfeiting player. In `RG2ZC0` the Owner cancelled
+DQ confirmation, reopened it and confirmed. The roster showed the DQ
+and active opponent. The journal showed the reason and automatic loss.
+The opponent ranked first ahead of the other winner and loser. The DQ
+took no place.
+
+With the verification changes, `VITEST_MAX_WORKERS=2 pnpm check` passed
+all 2,408 tests across five workspaces run serially. Focused tests passed
+with one worker (177 backend and 44 web). ESLint passed on both specs
+and both shared browser helpers.
+
+**Still open.** Repeat using the integrated release candidate, deployed
+backend, real authentication flow, current live Standard catalog and
+identified mobile builds. Recheck both authenticated adjudication scenarios.
+Verify physical devices, venue connectivity, scan and print output, paper
+replacement, voice control, screen readers, a human rules call and backup
+restore separately. This local check cannot establish any of these.
 
 ## First pairing release on loopback, 2026-12-18
 
@@ -3563,6 +3932,169 @@ tests respectively with the additional consecutive rewind regression
 at `960f2791`. The local runs used the same limits and exclusions as
 above. They covered mass drop repair with a retained snapshot, but no
 simultaneous DQ and admission or later multi-phase recovery.
+
+#### Full bracket concessions and manual Swiss byes, 2026-12-18
+
+**Reachability and failures.** At `82f09881` (runner only on #131,
+`63342315`), both 17-player controls passed. Both 2,048-player events
+failed at the local 4,096-query limit. Each failure left the same current
+round, pairings, results and all 2,048 staff and public round-two ranks.
+
+- Two Swiss rounds with no cut sent everyone to single elimination.
+  One reviewed self-drop at each of 1,024 tables produced only automatic
+  concessions. The [rewind rule](../CONTEXT.md) permits removal of those
+  awards. Rewinding the held second bracket round took 3,143 queries
+  (506 ms), reopening the first with 1,536 retained rows. Removing that
+  opener failed during synchronous cleanup (347 ms). One self-drop had
+  needed serial recovery after a write conflict (29 ms).
+- With 2,047 starters, staff broke 1,023 tables in held round three
+  of four and awarded 2,046 manual byes alongside the generated bye
+  (40,017 ms). [Manual pairing](../packages/backend/convex/model/manualPairing.ts)
+  lets staff award both freed players a bye. The lowest-ranked rule
+  governs automatic selection. A guest admitted afterward took the last
+  seat and missed all three rounds. Admission used 2,135 queries (513 ms).
+  Rewind failed deleting matches (494 ms) and left all three misses intact.
+
+Use the [loopback setup](rehearsals.md#milestone-4-local-field-sizes)
+with `precompiled-2026-12-17-eff3605`, Node 26.13.1, pnpm 11.9.0 and
+`FIELD_PORT=47631`. Reproduce the failures at `82f09881` in sequence.
+
+```sh
+pnpm exec node scripts/field-size/run.mjs 2048 --bracket-drops --metrics --paced --delay-cleanup
+pnpm exec node scripts/field-size/run.mjs 2048 --manual-byes --metrics --paced --delay-cleanup
+```
+
+**Automatic standings on the pilot branch.** The
+[recovery commands](rehearsals.md#bracket-concessions-and-manual-swiss-byes)
+at `359290d3` included `dev/pilot-readiness` at `e835dbf7`. Both
+17-player controls passed. The bracket rewinds used 113 and 154
+queries and the Swiss rewind used 171. The full fields registered
+serially on the same binary and port. Times are client milliseconds
+excluding pacing. Queries include access, audit and scheduling but
+exclude the separate cleanup transactions.
+
+| Operation                  |    ms | Queries | Unused of 4,096 | Documents read / written |  Bytes read / written |
+| -------------------------- | ----: | ------: | --------------: | -----------------------: | --------------------: |
+| Bracket, rewind R4         |   974 |   2,119 |           1,977 |            8,215 / 2,055 |   4,294,115 / 411,966 |
+| Bracket, rewind R3         |   558 |   2,119 |           1,977 |           10,775 / 2,056 |   5,782,793 / 730,753 |
+| Bracket, complete R2 again |   953 |   2,117 |           1,979 |           11,282 / 4,101 | 6,476,596 / 1,526,342 |
+| Bracket, redraw R3         |   455 |      65 |           4,031 |            4,107 / 1,541 |   2,287,947 / 471,051 |
+| Swiss, admit guest         | 2,501 |   2,135 |           1,961 |           11,277 / 4,106 | 6,441,064 / 1,527,734 |
+| Swiss, rewind R3           | 2,082 |   2,120 |           1,976 |           19,474 / 4,104 | 9,216,576 / 1,457,215 |
+| Swiss, complete R2 again   | 1,434 |   2,117 |           1,979 |           11,280 / 4,100 | 6,442,840 / 1,524,817 |
+| Swiss, redraw R3           | 1,594 |      66 |           4,030 |           10,251 / 3,076 |   5,330,599 / 918,812 |
+
+Twelve of the 1,024 self-drops in waves of eight exhausted conflict
+retries. All recovered serially in 845 ms. The run exited nonzero.
+Both rewinds, recompletion, redraw and cleanup passed. The drops
+survived. A continuing and a dropped player saw only their Swiss
+history. A rename reached the promoted standings and replacement
+bracket while the historical pairings kept the original name. The
+new bracket seated 1,024 active players while 3,072 seats, 1,024
+automatic revisions and 1,536 old standings rows awaited six jobs.
+All drained to zero without changing the redraw or rankings.
+
+Adding `--serial-drops` at `ab04738e` stopped during registration
+when SQLite removed its journal while the disk guard sampled it.
+At `c2e552c7`, with the F26 guard's single retry for that race, the
+same full bracket control passed without registration, scoring or
+drop retries. The 1,024 serial self-drops took 92,855 ms. Each rewind
+again used 2,119 queries (1,136 and 746 ms). Pending counts and the
+drain matched the concurrent run. The storage limit stayed at 1 GiB.
+
+The Swiss run passed without retries. The 3,069 serial edits took
+104,515 ms. The guest kept two missed rounds and appeared in the
+redraw. The old match ID and pairing release target were rejected.
+All 2,048 ranks and the renamed entrant's historical and current names
+matched. The redraw stayed unchanged while four jobs removed 2,047
+bye matches, 2,047 seats and 2,047 revisions.
+
+**With standings review.** At `7805e429`, including F26 at `38b01a71`
+through #133, both 17-player controls and both 2,048-player runs
+passed without retries. Use the same port and binary and the
+[review commands](rehearsals.md#bracket-concessions-and-manual-swiss-byes),
+adding `--serial-drops` to the full bracket. The largest sampled
+instance used 200,172 KiB. All disposable instances were removed.
+
+| Operation                  |    ms | Queries | Unused of 4,096 | Documents read / written |   Bytes read / written |
+| -------------------------- | ----: | ------: | --------------: | -----------------------: | ---------------------: |
+| Bracket, approve R3        |   314 |   2,110 |           1,986 |            4,105 / 2,050 |  3,246,864 / 2,162,299 |
+| Bracket, rewind R4         |   593 |   2,119 |           1,977 |            8,215 / 2,055 |    4,570,829 / 412,040 |
+| Bracket, rewind R3         |   455 |   2,119 |           1,977 |           10,775 / 2,056 |    6,989,253 / 999,091 |
+| Bracket, complete R2 again |   879 |   2,117 |           1,979 |           11,282 / 4,101 |  7,013,354 / 1,526,342 |
+| Bracket, redraw R3         |   649 |      65 |           4,031 |            4,107 / 1,541 |    2,288,081 / 471,051 |
+| Swiss, admit guest         | 1,161 |   2,135 |           1,961 |           11,277 / 4,106 |  8,050,216 / 2,064,109 |
+| Swiss, rewind R3           | 1,275 |   2,120 |           1,976 |           19,474 / 4,104 | 10,825,860 / 1,993,667 |
+| Swiss, complete R2 again   | 1,261 |   2,117 |           1,979 |           11,280 / 4,100 |  8,051,964 / 1,524,817 |
+| Swiss, approve new R2      |   654 |   2,111 |           1,985 |            4,106 / 2,050 |  3,050,354 / 2,060,803 |
+| Swiss, redraw R3           |   921 |      66 |           4,030 |           10,251 / 3,076 |    6,403,933 / 918,812 |
+
+In the bracket event, staff approved rounds one and three but held
+round two. Both rewinds restored the first approval with its original
+statuses and current names. Staff saw all 1,024 drops. The old round-two
+preview failed after recompletion. In Swiss, readers kept 2,047 approved
+places through admission and returned to the first approval on rewind.
+Staff saw 2,048 places. Replaying the old approval failed. Fresh approval
+included the guest. Both redraws preceded cleanup, with the same pending
+counts and drain as in automatic publication.
+
+At `7805e429` the focused run passed 84 tests across the seven suites
+below. The field-size regressions ran separately as part of the workspace
+check at `d1a41d73` (evidence update only), which passed all 2,443 tests,
+including 1,147 backend tests.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 manualPairing.convex.spec.ts drops.convex.spec.ts lateEntry.convex.spec.ts standingsNames.convex.spec.ts standingsReview.convex.spec.ts publicResults.convex.spec.ts swiss.convex.spec.ts
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
+At `ef6d3d0b` both publication modes passed the mixed Swiss regression.
+A contested match disappeared immediately while 1,025 retired byes
+awaited cleanup. The 17- and 128-player bracket controls also passed
+the added checks for advancing players ahead of drops and replacement
+pairings seeded from the recompleted Swiss ranks. These extra assertions
+postdate the runs at `7805e429`. Use the same loopback port and binary.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'late admission and more'
+pnpm exec node scripts/field-size/run.mjs 17 128 --bracket-drops --review-standings --serial-drops --serial-registration --metrics
+```
+
+**After #135.** At `44bb9051`, based on `d38fbf57`, the 84 focused
+tests above and the three field-size cases below passed. The workspace
+check passed all 2,444 tests, including 1,147 backend tests. Both
+17-player review controls passed without retries and removed their
+instances. The bracket rewinds used 113 and 154 queries and the Swiss
+rewind used 171.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test --maxWorkers=1 fieldSize.convex.spec.ts -t 'rewinding a reopened bracket|late admission and more'
+VITEST_MAX_WORKERS=2 pnpm check
+pnpm exec node scripts/field-size/run.mjs 17 --bracket-drops --review-standings --metrics --serial-registration --serial-drops
+pnpm exec node scripts/field-size/run.mjs 17 --manual-byes --review-standings --metrics --serial-registration
+```
+
+At `9cfdc517` both 2,048-player review runs passed again with the same
+commands as at `7805e429`, including `--serial-drops` for the bracket.
+Both runs now rejected cleanup scans above 8,192 rows per table. The
+bracket passed the added ordering and seeding checks. Its rewinds took
+431 and 433 ms at 2,119 queries each (1,977 spare). The Swiss rewind
+took 701 ms at 2,120 queries (1,976 spare). Both redraws preceded
+cleanup. The pending counts and drain matched the earlier runs. No
+registrations, scores or drops needed a retry. Both instances were
+removed, with a sampled peak of 205,748 KiB.
+
+**Limits.** The full bracket runs with F26 used serial self-drops.
+The concurrent drop conflicts observed at `359290d3` remain unresolved
+and were not retested at full scale with F26. Both probes used free,
+open registration and impersonated loopback identities. Only the
+disposable scheduler delayed cleanup by
+30 seconds. Each job takes up to 512 IDs per collection, at most 2,048
+deletes and 512 revision lookups. These are bounds from the code.
+The probes checked the drain without measuring individual jobs. Timings
+include variable local load. No hosted capacity, real authentication,
+payments, external delivery, browser rendering, failed cleanup or normal
+scheduling at scale was tested.
 
 ## Scheduled Scryfall refresh, 2026-12-17
 
