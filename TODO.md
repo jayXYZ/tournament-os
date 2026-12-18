@@ -14,7 +14,7 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `4ec1dfa7`. Keep
+The dev branch includes the following work through `489c36aa`. Keep
 implementation boxes open until merge to `main` and release checks open
 until they pass on the intended build and equipment.
 
@@ -35,6 +35,12 @@ until they pass on the intended build and equipment.
 - [Payout audit references](docs/audit-policy.md) and native CI guidance
   (#98). Verify a native compile when the patched Clerk Swift dependency
   changes.
+- [F20a fixed tables](docs/delivery-status.md#f20a-fixed-tables-isolated-branch-checks-2026-12-17)
+  (#99). Check live clients, accessible seating at the venue and physical
+  printouts before relying on the assignment at an event.
+- [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
+  (#100). Chromium covered approval, waitlisting, promotion and rejection
+  on the development deployment using the Settings publish dialog.
 
 ## Next priorities
 
@@ -295,7 +301,8 @@ The open work separates missing coverage from deployment verification.
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
 - [x] Cover paid entry and approval before payment in the opt-in
       [Stripe sandbox suite](apps/web/e2e/README.md#stripe-sandbox) (#92).
-- [ ] Extend browser coverage for free approval, waitlisting and rejection.
+- [ ] Merge the free approval, waitlisting and rejection browser tests
+      from #100 into `main`.
 - [ ] Repeat web and native join checks against the release candidate,
       including guest claims, payment handoff and scanning on physical devices (§8).
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
