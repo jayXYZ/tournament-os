@@ -19,6 +19,99 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Swiss rematch avoidance, 2026-12-17
+
+Local A2 verification on `test/pilot-swiss-verification` used the pairing
+and progression code at `c380ff41` (including #89), with tests and benchmark
+in `f827851a`. No shared deployment or pilot build was tested. The host was
+an Apple M4 Pro running macOS 27.2.1, Node 26.13.1, pnpm 11.9.0 and Vitest
+4.1.8.
+
+### Regression and minimum repeats
+
+From the repository root, the focused command passed 123 tests across six
+suites. Run the benchmark separately on an idle host.
+
+```sh
+pnpm --filter @paper-pairings/backend test convex/pairing.convex.spec.ts swissRematches swiss.convex.spec.ts generative.convex.spec.ts manualPairing.convex.spec.ts tournaments.convex.spec.ts
+pnpm --filter @paper-pairings/backend exec vitest bench --run convex/pairing.bench.ts
+```
+
+- The [independent oracle](../packages/backend/convex/pairing.convex.spec.ts)
+  tries every partner recursively until it proves a minimum. Of all 32,768
+  six-player histories, 24,823 admitted zero repeats, 7,753 required one,
+  191 required two and one required three. The matcher agreed on every graph.
+  For 1,000 seeded histories of 8–11 players, the oracle removed the
+  prescribed bye first. Both shuffled and power pairings attained the
+  minimum (zero through five), covered the field exactly once and gave
+  identical ordered tables on reversed input.
+- The [mutation tests](../packages/backend/convex/swissRematches.convex.spec.ts)
+  used transaction limits in `convex-test`. In phase one, held edits arranged
+  seven or nine rounds of wins against future drops and round-robin draws
+  among the trailing players. After the drops, the reviewed board command
+  generated round 8 for 16 players and round 10 for 20. Every table crossed
+  groups. Both rounds stayed held until explicit publication. With
+  three and seven players, rewinding across the phase boundary and
+  regenerating round three preserved the bye, seats and table numbers.
+  Three players exhausted all byes and opponent pairs before the forced
+  repeat in round four.
+- As a negative control, in a disposable copy replace only
+  `packages/backend/convex/model/pairing.ts` with its version at `80f162cb`
+  and run the focused command with `-t 'floats the entire|phase two opens'`.
+  All four tests failed with that matcher. The pure fixtures reproduced
+  one and three unnecessary repeats respectively.
+
+### Local timing and limits
+
+The [benchmark](../packages/backend/convex/pairing.bench.ts) checks the
+partition and expected repeat count before timing `buildSwissPairings`,
+including ordering and repairs. These are synthetic round-128 inputs.
+They exclude history reads, fixture construction and persistence.
+
+| Players and history                                | Minimum repeats | Samples | Mean (ms) | p99 (ms) |
+| -------------------------------------------------- | --------------: | ------: | --------: | -------: |
+| 2,048 with the last 128 already mutually paired    |               0 |   1,764 |     0.283 |    0.353 |
+| 254 with fresh edges only within two groups of 127 |               1 |   1,037 |     0.482 |    0.599 |
+| 128 with all opponents exhausted                   |              64 |     139 |     3.617 |    3.886 |
+
+A separate run used a disposable loopback Convex backend
+`precompiled-2026-12-17-eff3605` with SQLite and a synthetic organizer.
+The times below are single client wall-clock measurements in milliseconds
+for `tournaments/rounds:advance`, including local HTTP, database work and
+any retries. They do not measure server CPU or establish a deployment limit.
+
+| Players | Generate round 2 | Generate round 3 | Unique pairs through round 3 | Distinct byes |
+| ------: | ---------------: | ---------------: | ---------------------------: | ------------: |
+|      17 |             11.0 |             10.3 |                           24 |             3 |
+|     128 |             25.8 |             25.5 |                          192 |             0 |
+|     512 |            299.5 |            421.3 |                          768 |             0 |
+|   2,048 |            281.2 |            304.2 |                        3,072 |             0 |
+
+To repeat on an isolated local backend with delivery disabled, use
+`organizations:createOrganizerOrganization`, then
+`tournaments/testing:createTestTournament` with that organization,
+`dummyPlayerCount` as above, `autoStart: true`, `roundsToGenerate: 3`
+and `seed: 99`. For rounds one and two, generate test results, call
+`rounds.completeRound`, read `rounds.getPairingsBoard` and pass its
+`advanceTarget` as `expectedTarget` to `rounds.advance`. For all three
+rounds, check `rounds.listRoundPairings` for complete player coverage,
+duplicate unordered registration pairs and repeated byes. Round three
+was generated only.
+
+At 2,048, `testing.generateTestRoundResults` hit the 4,096-read limit before
+pairing. An immediate scoring attempt on a fresh event also hit the local
+4 MiB/s write limit. The successful run used individual
+`rounds.recordMatchResult` calls (first listed player wins 2–0), waiting
+3.5 s after generation before scoring and 2 s after completion before
+reading the board. The bulk simulator remains limited at that size.
+The 512-player run logged write retries. These runs do not certify
+throughput under load or the full 128-round lifecycle.
+
+**Pilot follow-up.** Repeat the [held Swiss review](rehearsals.md#swiss-pairing-review)
+on the identified release candidate. Record the scorekeeper's checks and
+publication outcomes for the 17-player rehearsal, including changed or
+regenerated tables. Local verification alone cannot retire that review.
+
 ## Two-staff confirmations, 2026-12-17
 
 The [A1/A6 browser check](../apps/web/e2e/README.md#two-staff-advancing-play)
