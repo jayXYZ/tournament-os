@@ -65,6 +65,132 @@ files, spreadsheet application or physical printout was tested. Repeat
 the full check and browser rehearsal after F26 lands on the integration
 branch, before merging F2.
 
+## Native layout, 2026-12-18
+
+### Review follow-up
+
+At `4eb3be54c0b42b1644cff661544c732d531802c4`, all 107 native tests
+passed separately. `VITEST_MAX_WORKERS=2 pnpm check` passed 2,412 tests.
+A component test keeps the same draw dialog open
+through a text size change, dismisses it and checks that no report was
+sent. This covers React component identity only. Native modal presentation,
+focus restoration, the final permission-button tap handling and announcement
+of the score labels still need device checks. Maestro flows 18–21 were
+not run, including the iOS Home back tap in the typed-code flow.
+
+### Compact scanner follow-up
+
+Tested the layout changes through `8da31a767152211124c457ff477a3466f31cc82e`
+in the same isolated clients. At the largest text setting, constrained the
+scanner content to 320 × 455 layout units before the keyboard opened.
+This simulated limited space on the two existing devices. On each, typed
+a synthetic code, scrolled the manual panel with the keyboard open and
+tapped Continue to reach Join. An initial iOS debug bundle listed only the
+scanner route and returned “Unmatched Route”. Rebuilding the fixture with
+a fresh Metro cache restored the full route list. Repeated from Home.
+
+With the normal viewport at that text size, both platforms showed the
+field, Continue and Scan instead together above the keyboard. The camera
+instructions can require scrolling. At compact widths, long words can
+break across lines and a swipe starting inside the Android field can
+move the cursor instead of the panel. Dragged from the panel's padding.
+Restored both devices to Large.
+
+The Android Close, Scan and tab symbols were cropped at maximum text.
+Checked the complete symbols after compensating for the text scaling
+inside Expo's icon box. Home limits its heading to 1.35× and two lines
+so “tournaments” fits. The native suite passed 106 tests, including a
+check that an open opponent decklist stays open when text size changes.
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,411 tests.
+
+### Pilot branch
+
+Rechecked the native changes through `79315d72f98fa6dadae80ae1816a41901e3a927e`
+on `dev/pilot-readiness` base `bbf78aaf`. Used the isolated debug installs
+and synthetic values described below. The device checks sampled the edits
+during development. The final base update changed only web files and docs.
+
+- On both platforms checked Home, the camera permission prompt, manual
+  entry with the keyboard open, Join, Match with long names and a 0–1
+  score, History and Deck. The typed code and Continue stayed visible.
+  The registration lookup wrapped on iOS. Android started at Accessibility
+  Large with two rows of tabs. Both keyboards left the Deck name visible.
+- A long title crowded the iOS back label. The chevron now stands alone
+  and the accessibility snapshot still identified Home. Switching from
+  Accessibility Large to Large and back on Deck previously left gaps and
+  clipped controls. After refreshing the scroll view on text size changes,
+  the entered name survived and both board headings and Add buttons fit.
+  This refresh can reset scroll position, dismiss the keyboard or close
+  a picker. The draft lives above the refreshed view.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed 2,411 tests. The native suite
+  also passed separately, with 106 tests including draft and score retention
+  during text size changes. The earlier reconnect, appearance, Standings,
+  Life Tracker and Settings observations below belong to the earlier build.
+  The same hardware, screen-reader and live-service limits apply.
+
+### Earlier recovery branch
+
+Historical local §8 pass before rebasing `fix/pilot-native-layout`, from `805f63e5` through
+`d4c75dec91e5d92acceee4448c6ed4905605c504`. Compared the starting screens
+with edits during development. That checkout included pending recovery and
+checkout work. The PR based on `dev/pilot-readiness` omits those dependencies,
+including the offline draft and camera retry action. Both installs used `com.layoutc4bf.audit`
+and local Metro. The iPhone 17 Pro simulator (iOS 26.5) used a reidentified
+copy of an existing simulator debug client (debug dylib SHA-256 prefix
+`3c7bf787ed23`, original source revision unknown). PaperPairings_API_36
+(Android 16, arm64) used a fresh debug APK (`8f993530d881`).
+
+The temporary fixture kept the app's native navigation, presentation and
+editors. Local values replaced identity, subscriptions, connectivity, camera
+results and writes. The notification bridge was absent. The events, scores
+and names were synthetic. These were separate screen states, including an
+offline state with a last-seen table. Disconnect and resume transitions
+were covered by component tests.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed on the implementation revision
+(174 shared, 1,209 backend, 522 core, 167 native and 548 web tests).
+The native suite also passed separately. The score regression test changes
+the font scale with a long opponent name and a pending second activation.
+It checks that the draft survives and the hold disarms without submitting.
+
+- On both platforms, checked the OLED background with system appearance
+  toggled, and used Large and Accessibility Large text. Restored both
+  settings. The following checks sampled those combinations across screens.
+- Home showed the full long tournament name. On iOS the heading now fits
+  two lines without splitting “tournaments”. Android's last card scrolled
+  clear of the floating bar. The scanner showed a camera failure and manual
+  entry. Both soft keyboards left the field and Continue visible. Join
+  showed the long event summary and registration lookup. The iOS lookup
+  previously ran off the right edge and now wraps beside the spinner.
+  Checked Back to tournaments from an unknown code on iOS and a missing
+  event on Android.
+- Match showed the full opponent above the shortened column label. The
+  native event title can truncate. Increasing iOS text size during a 0–1
+  entry previously cropped the controls. The repeat preserved the score,
+  reflowed the labels and centered the dash. Checked the game-win tap,
+  draw controls and scrolling to the hold button without reporting.
+  The offline fixture showed the reconnect message and last table without
+  the opponent. Both platforms showed the standings and history cards.
+  Checked Find my row and the last History action on iOS and the final
+  standings row on Android.
+- The Android keyboard previously covered the focused Deck name. Both
+  platforms showed the typed name above the keyboard, dismissed it on a
+  panel switch and retained the draft. Checked both Life Tracker halves,
+  the lower player's menu, returning through the tabs and Settings with
+  a long account name. The iOS version line scrolled above the tabs.
+- Android initially split “Standings” mid-word. The revised tabs fit on
+  one row in the live resize check. One increase immediately after a score
+  tap still clipped draw and footer text. Changing back and increasing
+  again with the score settled rendered both correctly. Shrinking text on
+  the open iOS Deck also left extra space between some rows. Recheck live
+  changes on hardware, including with the keyboard up.
+
+No physical device, full screen-reader pass, live QR, authentication,
+service, notification, registration, payment or result submission was
+exercised. The camera message can require scrolling with the keyboard up.
+The Expo debug overlay was visible on Android. Release builds and
+deployments remain unverified by this run.
+
 ## Guest Claim and private join checks, 2026-12-17
 
 On `fix/pilot-claim-and-join` at `edcee4a2ce39929b1d2eef2cde40639a1af7306a`,
