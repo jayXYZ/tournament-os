@@ -34,6 +34,17 @@ Repeat them on the release revision for [roadmap §10](../../TODO.md#10-design-s
   viewport runs passed all 1,672 combinations each (38 states, 11 sizes,
   two themes and two engines). `VITEST_MAX_WORKERS=2 pnpm check` passed
   2,180 tests and `pnpm build:web` passed.
+  The same checks passed again at `a95ea69fdfc8ee676788740484843b9280ac9740`.
+  These earlier revisions covered the 31 pages available then.
+- On 2026-12-18 revision `95b16303f65fc17a3762c3b5b56425066a72e5ce`
+  included pilot base `55fb219a0b79721684bb2d0f01784ccdab6dbba6`.
+  It added two states for the new visiting staff route and exercised the
+  ready action with a 15-round timeline. Before the fix, a 1024px viewport
+  produced a 72–112px tall button depending on the insets. The timeline
+  now scrolls independently and the button stays on one line. Each
+  viewport run passed 1,760 cases (40 states, 11 sizes, two themes and
+  two engines). `VITEST_MAX_WORKERS=2 pnpm check` passed 2,254 tests
+  and `pnpm build:web` passed.
 
 ## Repeat locally
 
@@ -58,7 +69,7 @@ sets the CSS inset variables to exercise cutout geometry on desktop engines.
 
 ## Coverage
 
-Chromium 151.0.7922.34 and WebKit 26.5 each exercised 38 states in light and
+Chromium 151.0.7922.34 and WebKit 26.5 each exercised 40 states in light and
 dark at every size below.
 The suite found no page-level horizontal overflow in those cases. The
 interaction checks below passed in both engines. Insets are CSS pixels in
@@ -78,7 +89,7 @@ top, right, bottom, left order.
 | 1024 × 768 | 0, 0, 0, 0     |
 | 1280 × 800 | 0, 0, 0, 0     |
 
-The 31 pages below include the development gallery. The root wraps them all.
+The 32 pages below include the development gallery. The root wraps them all.
 The admin, convention manager and tournament manager layouts run through their
 child pages. The runner checks the route files against its cases and waits
 for page-specific content.
@@ -86,6 +97,7 @@ for page-specific content.
 | Route or family                                                                                                              | States exercised                                                                                                                   |
 | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `/`, `/settings`, `/users/$publicCode`                                                                                       | Signed-in and guest schedule, privacy settings, player profile                                                                     |
+| `/staff/$link`                                                                                                               | Signed-out assignment gate and scorekeeper board with a pending table                                                              |
 | `/join/$code`, `/invitation`, `/sign-in/$`, `/sign-up/$`                                                                     | Invalid join code, missing invitation reference, auth frames with a tall synthetic panel                                           |
 | `/conventions/$conventionId` and `/payment` beneath it                                                                       | Convention details, missing badge order                                                                                            |
 | `/tournaments/$tournamentId` and `/payment`, `/play`, `/decklist` beneath it                                                 | Guest and registered event, public matches, missing entry order, signed-out controller, active match, editable and closed decklist |
@@ -115,6 +127,18 @@ At 1024px, forcing the four-column layout gave the rounds controls 218px
 for 262px of content. The desktop player strip reserves its inset even
 before it sticks. These checks measure the hydrated application. They do
 not cover initial footer clearance before JavaScript measures the bars.
+
+## Follow-up observations
+
+- In an additional 1024px check on `a95ea69f`, a long round timer reading
+  `1:20:00` crossed the status cell divider by 4px in both engines. The
+  regular fixture uses a shorter timer. Check hour-length values on the
+  release build.
+- The mobile navigation sheet reserves both side insets even on the left
+  edge. Check usable width with large text in landscape. Narrow card actions
+  also retain an extra grid gap. If the advance action ever renders nothing,
+  check the timer placement because the compact layout positions the last
+  child on its own row.
 
 ## Release and physical checks still open
 
