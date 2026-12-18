@@ -71,7 +71,7 @@ type RankedPlayerStats = {
   playerStats: PlayerStats;
   playoffStatus: PlayoffStandingStatus;
   eliminatedInRoundNumber?: number;
-  cutRank?: number;
+  outsideBracketRank?: number;
 };
 
 function compareRatio(left: Ratio, right: Ratio) {
@@ -531,17 +531,29 @@ async function rankedStatsForRound(
         eliminatedInRoundNumber: round.roundNumber,
       };
     }
-    if (previous?.playoffStatus === "eliminated") {
+    if (previous?.eliminatedInRoundNumber !== undefined) {
       return {
         playerStats,
         playoffStatus: "eliminated",
         eliminatedInRoundNumber: previous.eliminatedInRoundNumber,
       };
     }
+    // A cut has already stamped its non-qualifiers before the opener.
+    // A player dropped before seeding without a cut gets their first stamp
+    // only after these standings are written. Carry the distinction forward
+    // from then on: neither player has a bracket round to their name.
+    const missedCut =
+      previous?.playoffStatus === "cut" ||
+      (previous?.playoffStatus === "not_started" &&
+        playerStats.registration.eliminatedByRoundId !== undefined);
     // Players outside the bracket keep their relative Swiss order behind
     // the qualifiers. Carry it forward even as their opponents' playoff
     // games change the cumulative percentages displayed beside them.
-    return { playerStats, playoffStatus: "cut", cutRank: previous?.rank };
+    return {
+      playerStats,
+      playoffStatus: missedCut ? "cut" : "eliminated",
+      outsideBracketRank: previous?.rank,
+    };
   });
 
   return ranked.sort((left, right) => {
@@ -550,7 +562,7 @@ async function rankedStatsForRound(
       playoffAdvancement(left, round.roundNumber);
     return (
       advancementDifference ||
-      (left.cutRank ?? 0) - (right.cutRank ?? 0) ||
+      (left.outsideBracketRank ?? 0) - (right.outsideBracketRank ?? 0) ||
       comparePlayers(left.playerStats, right.playerStats)
     );
   });
@@ -563,10 +575,7 @@ function playoffAdvancement(
   if (standing.playoffStatus === "active") {
     return currentRoundNumber + 1;
   }
-  if (standing.playoffStatus === "eliminated") {
-    return standing.eliminatedInRoundNumber ?? 0;
-  }
-  return -1;
+  return standing.eliminatedInRoundNumber ?? -1;
 }
 
 // Folds the previous round's cumulative standings forward with only the

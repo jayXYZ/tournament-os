@@ -1,3 +1,4 @@
+import type { Catalog } from "./decklist-coverage";
 import { MAX_CARD_NAME_LENGTH } from "./decklist-limits";
 import exceptions from "./decklist-parser-exceptions.json";
 
@@ -17,7 +18,12 @@ export const MAX_BOARD_ENTRIES = 500;
 export const MAX_BOARD_CARDS = 5000;
 export const MAX_RAW_TEXT_LENGTH = 64 * 1024;
 export type CardEntry = { name: string; quantity: number };
-export type Boards = { maindeck: CardEntry[]; sideboard: CardEntry[] };
+export type Boards = {
+  maindeck: CardEntry[];
+  sideboard: CardEntry[];
+  // Names one copy already included in a sideboard row.
+  companion?: string;
+};
 
 export function boardCardCount(entries: CardEntry[]) {
   return entries.reduce((sum, entry) => sum + entry.quantity, 0);
@@ -63,7 +69,7 @@ export function normalizeBoard(label: string, entries: CardEntry[]) {
 
 export function parseDecklist(
   text: string,
-  catalog?: Pick<ReadonlyMap<string, unknown>, "has">,
+  catalog?: Catalog["cards"],
 ): Boards & { errors: { line: number; message: string }[] } {
   const errors: { line: number; message: string }[] = [];
   if (text.length > MAX_RAW_TEXT_LENGTH) {
@@ -80,10 +86,23 @@ export function parseDecklist(
   }
   const main = boardBuilder("Maindeck");
   const side = boardBuilder("Sideboard");
+  const declaration = boardBuilder("Companion");
+  let header: number | undefined;
+  let declaredLine = 0;
   let board = main;
   for (const [index, raw] of text.split(/\r\n?|\n/).entries()) {
     const line = raw.trim();
     if (!line) continue;
+    if (/^companion:?$/i.test(line)) {
+      if (header)
+        errors.push({
+          line: index + 1,
+          message: "Use only one Companion section.",
+        });
+      else header = index + 1;
+      board = declaration;
+      continue;
+    }
     if (/^(deck|mainboard|maindeck|sideboard):?$/i.test(line)) {
       board = /^sideboard/i.test(line) ? side : main;
       continue;
@@ -115,20 +134,55 @@ export function parseDecklist(
       fail("Check the card name and use (SET) 123 for printing details.");
       continue;
     }
+    if (board === declaration) {
+      if (declaredLine || Number(row[1]) !== 1) {
+        fail("Declare exactly one Companion copy.");
+        continue;
+      }
+      declaredLine = index + 1;
+    }
     const error = board.add({ quantity: Number(row[1]), name });
     if (error) fail(error);
   }
-  return { maindeck: main.entries(), sideboard: side.entries(), errors };
+  if (header && !declaredLine)
+    errors.push({ line: header, message: "Add one card under Companion." });
+  const declared = declaration.entries()[0];
+  let companion: string | undefined;
+  if (declared) {
+    // Exports can repeat the declared copy in the full sideboard. Treat
+    // the sideboard quantity as inclusive, even under a catalog alias.
+    const identity = (name: string) => {
+      const key = cardNameKey(name);
+      return cardNameKey(catalog?.get(key)?.[3] ?? key);
+    };
+    const id = identity(declared.name);
+    const match = side.entries().find((entry) => identity(entry.name) === id);
+    if (match) companion = match.name;
+    else {
+      const error = side.add(declared);
+      if (error) errors.push({ line: declaredLine, message: error });
+      companion = declared.name;
+    }
+  }
+  return {
+    maindeck: main.entries(),
+    sideboard: side.entries(),
+    companion,
+    errors,
+  };
 }
 
 export function boardsEqual(a: Boards, b: Boards) {
-  return (["maindeck", "sideboard"] as const).every(
-    (board) =>
-      a[board].length === b[board].length &&
-      a[board].every(
-        (entry, i) =>
-          entry.name === b[board][i].name &&
-          entry.quantity === b[board][i].quantity,
-      ),
+  return (
+    a.companion === b.companion &&
+    (["maindeck", "sideboard"] as const).every(
+      (board) =>
+        a[board].length === b[board].length &&
+        a[board].every(
+          (entry, i) =>
+            entry.name === b[board][i].name &&
+            entry.quantity === b[board][i].quantity,
+        ),
+    )
   );
 }
