@@ -47,11 +47,11 @@ export type PaidEventPayoutCopy = {
 // What a status check established, in the organizer's terms. A check that
 // found nothing leaves the refund (and the payout) exactly as it was; the
 // reference is what the platform operator needs to take it further.
-function describeRefundCheck(
+export function describeRefundCheck(
   check: RefundStatusCheck,
   refundId: RefundNeedingAttention['refundId'],
 ) {
-  const contactOperator = `The payout remains paused. Contact the platform operator with reference ${refundId}.`
+  const contactOperator = `Contact the platform operator with reference ${refundId}.`
   switch (check.result) {
     case 'settled':
       return check.status === 'succeeded'
@@ -62,18 +62,17 @@ function describeRefundCheck(
         : {
             kind: 'info' as const,
             message:
-              'Stripe reports this refund failed, so no money was returned. The payout no longer waits on it.',
+              'Stripe reports this refund failed. No money was returned. Contact the platform operator about any outstanding balance.',
           }
     case 'processing':
       return {
         kind: 'info' as const,
-        message:
-          'Stripe is still processing this refund. The payout stays paused until it settles.',
+        message: 'Stripe is still processing this refund. Check again later.',
       }
     case 'unresolved':
       return {
         kind: 'warning' as const,
-        message: `Stripe has no record of this refund. ${contactOperator}`,
+        message: `No matching refund was found. This does not prove the refund failed. ${contactOperator}`,
       }
     case 'mismatch':
       return {

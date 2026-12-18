@@ -449,6 +449,7 @@ export default defineSchema({
     paidAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
     .index("by_conventionId_and_status", ["conventionId", "status"])
@@ -466,6 +467,7 @@ export default defineSchema({
   // tournamentId/conventionId is set, copied from the refunded order by
   // queueRefund (payments/refunds.ts), the single insertion point.
   paymentRefunds: defineTable({
+    organizationId: v.id("organizations"),
     orderId: v.id("paymentOrders"),
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
@@ -501,6 +503,11 @@ export default defineSchema({
     initiatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_stripeRefundId", [
+      "organizationId",
+      "status",
+      "stripeRefundId",
+    ])
     .index("by_orderId", ["orderId"])
     .index("by_outstandingSeatRefundFor", ["outstandingSeatRefundFor"])
     .index("by_tournamentId_and_participantId", [
@@ -566,6 +573,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_tournamentId", ["tournamentId"])
     .index("by_conventionId", ["conventionId"]),
 
@@ -574,9 +582,10 @@ export default defineSchema({
   // payment. amountCents is the entry fee minus this row's share of the
   // absorbed-fee deduction.
   payoutTransfers: defineTable({
+    organizationId: v.id("organizations"),
     payoutId: v.id("eventPayouts"),
-    // Provenance copy of the payout's owner pair (exactly one set); never
-    // queried by owner — reads go through by_payoutId_and_status/by_orderId.
+    // The queue rechecks the payout's owner pair (exactly one set)
+    // against the organization, order and payout before showing a transfer.
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
     orderId: v.id("paymentOrders"),
@@ -601,6 +610,11 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_outcomeUnknown", [
+      "organizationId",
+      "status",
+      "outcomeUnknown",
+    ])
     .index("by_payoutId_and_status", ["payoutId", "status"])
     .index("by_payoutId_and_status_and_attemptCount", [
       "payoutId",

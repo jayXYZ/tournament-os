@@ -27,6 +27,10 @@ const workspace = vi.hoisted(() => ({
   mutate: vi.fn(),
   refresh: vi.fn(),
   read: vi.fn(),
+  exceptions: new Map<string, Array<unknown>>(),
+  more: vi.fn(),
+  next: '',
+  action: vi.fn(),
   blocker: null as 'convention' | 'tournament' | null,
 }))
 
@@ -95,8 +99,27 @@ vi.mock('./organization-context', () => ({
 }))
 
 vi.mock('convex/react', () => ({
-  useAction: () => workspace.refresh,
-  usePaginatedQuery: (query: FunctionReference<'query'>) => {
+  useAction: (query: FunctionReference<'action'>) => {
+    const name = getFunctionName(query)
+    return name === 'payments/refunds:checkRefundStatus' ||
+      name === 'payments/payouts:retryPayout'
+      ? (args: unknown) => workspace.action(name, args)
+      : workspace.refresh
+  },
+  usePaginatedQuery: (
+    query: FunctionReference<'query'>,
+    args: { organizationId: string; section: string },
+  ) => {
+    if (getFunctionName(query) === 'payments/queries:listPaymentExceptions') {
+      workspace.read(getFunctionName(query), args)
+      return {
+        status: workspace.next === args.section ? 'CanLoadMore' : 'Exhausted',
+        results:
+          workspace.exceptions.get(args.organizationId + ':' + args.section) ??
+          [],
+        loadMore: workspace.more,
+      }
+    }
     workspace.read(getFunctionName(query))
     if (getFunctionName(query) === 'organizations:listMembers')
       return { status: 'Exhausted', results: [] }
@@ -432,6 +455,143 @@ test('a payment link opened in a fresh tab selects only the authorized event wor
     workspace.removed = false
     workspace.role = 'owner'
     await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+test('the payment queue keeps checks, whole-payout retries and operator cases separate across role and workspace changes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = () => act(() => root.render(<OrganizationProfileView />))
+  const buttons = (label: string) =>
+    Array.from(container.querySelectorAll('button')).filter(
+      (button) => button.textContent === label,
+    )
+  const cup = {
+    name: 'Spring Cup',
+    publicCode: 'ABCDEF',
+    event: { tournamentId: 'cup' },
+    updatedAt: 42,
+  }
+  const con = {
+    name: 'Expo',
+    publicCode: '123456',
+    event: { conventionId: 'expo' },
+    updatedAt: 84,
+  }
+  const refund = {
+    kind: 'refund',
+    refundId: 'parked',
+    orderId: 'entry',
+    amountCents: 2000,
+    canCheck: true,
+  }
+  const payout = {
+    kind: 'payout',
+    payoutId: 'blocked',
+    waitingForRefunds: true,
+  }
+  workspace.organizationId = 'organization-a'
+  workspace.role = 'admin'
+  workspace.exceptions.set('organization-a:parkedRefund', [
+    { ...cup, details: refund },
+  ])
+  workspace.exceptions.set('organization-a:failedRefund', [
+    { ...con, details: { ...refund, refundId: 'debt', canCheck: false } },
+  ])
+  workspace.exceptions.set('organization-a:blockedPayout', [
+    { ...cup, details: payout },
+  ])
+  workspace.exceptions.set('organization-a:failedPayout', [
+    {
+      ...con,
+      details: { ...payout, payoutId: 'failed', waitingForRefunds: false },
+    },
+  ])
+  workspace.exceptions.set('organization-a:disputed', [
+    {
+      ...con,
+      details: {
+        kind: 'dispute',
+        orderId: 'badge',
+        amountCents: 1000,
+        transferStatus: 'sent',
+      },
+    },
+  ])
+  workspace.exceptions.set('organization-a:parkedTransfer', [
+    {
+      ...con,
+      details: {
+        kind: 'transfer',
+        orderId: 'badge',
+        transferId: 'unconfirmed',
+        amountCents: 900,
+        outcomeUnknown: true,
+        payoutStatus: 'blocked',
+      },
+    },
+  ])
+  workspace.next = 'processingRefund'
+  try {
+    await render()
+    expect(
+      container.querySelector('a[href="/admin/tournaments/ABCDEF/settings"]')
+        ?.textContent,
+    ).toContain('Spring Cup')
+    expect(
+      container.querySelector('a[href="/admin/conventions/123456/settings"]')
+        ?.textContent,
+    ).toContain('Expo')
+    expect(container.textContent).toContain('Never send a replacement')
+    expect(container.textContent).toContain('The transfer went through')
+    expect(container.textContent).toContain('No money returned')
+    expect(container.textContent).toContain('Wait for refunds')
+    expect(buttons('Check refund status')).toHaveLength(1)
+    expect(buttons('Retry payout')).toHaveLength(1)
+    await act(() => buttons('Load more processing refunds')[0].click())
+    expect(workspace.more).toHaveBeenCalledWith(8)
+    let finish!: () => void
+    workspace.action.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ result: 'unresolved' })
+      }),
+    )
+    await act(() => buttons('Check refund status')[0].click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/refunds:checkRefundStatus',
+      { refundId: 'parked' },
+    )
+    expect(buttons('Retry payout')[0].disabled).toBe(true)
+    expect(buttons('Check refund status')[0].disabled).toBe(true)
+    await act(() => finish())
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'operator with reference parked',
+    )
+    await act(() => buttons('Retry payout')[0].click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/payouts:retryPayout',
+      { conventionId: 'expo' },
+    )
+    expect(workspace.action).toHaveBeenCalledTimes(2)
+    workspace.next = ''
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(container.textContent).toContain('No payment exceptions')
+    expect(container.textContent).not.toContain('Payout retry started')
+    expect(container.textContent).not.toContain('Spring Cup')
+    workspace.organizationId = 'organization-a'
+    workspace.role = 'staff'
+    workspace.read.mockClear()
+    await render()
+    expect(workspace.read).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('Payment exceptions')
+  } finally {
+    await act(() => root.unmount())
+    workspace.role = 'owner'
+    workspace.next = ''
+    workspace.exceptions.clear()
     vi.unstubAllGlobals()
   }
 })
