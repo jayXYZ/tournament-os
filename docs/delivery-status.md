@@ -261,12 +261,18 @@ suffix follows `Player` in both the query and the visible card.
 looked for an element in **Current match** whose trimmed `textContent`
 equalled the table label alone. All 12 checks missed. We repeated that
 search for a full 4.5 seconds on two open cards only. Neither `6PW3YS`
-(`Table 1`) nor `TMV716` (`Table 2`) matched. In `6PW3YS` the visible title had two lines,
+(`Table 1`) nor `TMV716` (`Table 2`) matched. In `6PW3YS` the visible
+title had two lines,
 `Table 1` and `vs Player1E`. The [card](../apps/web/src/components/player-controller/current-match-card.tsx)
 nests the opponent in a span, so the title's `textContent` was
-`Table 1vs Player1E`. The earlier revision had the same markup. The #124
-delivery record lacks the original locator and live response. This
-possible false negative cannot establish what happened in `GY4RMC`.
+`Table 1vs Player1E`. The delivery record merged in #124 lacks the original
+locator and live response. This possible false negative cannot establish
+what happened in `GY4RMC`.
+
+Between `768d0194` and `f2105e5f` the current-match query, player view
+model, presenter and title markup were unchanged. The card gained dialog
+focus handling. The new run used a different browser and fresh draws.
+It did not retest the earlier build or exercise the staff browser controls.
 
 To [repeat the release](rehearsals.md#repeating-the-first-pairing-release),
 use a new organization, accounts and event for each row (capacity 16).
@@ -282,14 +288,19 @@ A temporary Vite 8.0.16 entry at `http://localhost:48362` mounted
 `getRouter()`, both stylesheets and the real Convex client with local
 Start and Clerk adapters. T3's incognito Chromium preview (Chrome 152
 user agent, America/New_York) ran the player route. All times use browser
-`performance.now()` from the request to the local Owner client. Ack is
-its response. Live is the page's `watchQuery` update (`observation: 1`,
+`performance.now()` from the publish request to a local Node relay.
+Ack includes the round trip to the relay, which awaited the Owner
+client's mutation. Live is the page's `watchQuery` update (`observation: 1`,
 reading `localQueryResult()` before forwarding the callback). Card is the
 first `MutationObserver` callback with the title and subtitle visible.
 We compared `[data-slot="card-title"]` via `innerText`. The temporary
 entry, adapters and timing harness stayed out of git. We did not
-measure paint or exercise staff browser controls or production SSR.
+measure paint or exercise production SSR.
 Hosted latency, mobile devices and the full pilot rehearsal remain open.
+
+At `ed608f98` (documentation only over `f2105e5f`),
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,383 tests. Focused runs
+on the tested sources passed 75 backend, 30 core and 36 web tests.
 
 ## Milestone 2 on the merged pilot branch, 2026-12-18
 
@@ -449,6 +460,8 @@ percentages.
   table and opponent. A round 2 swap updated the open screen on release.
   Repeat the first release without reloading and compare the live match
   response with the rendered assignment if it stalls.
+  The [2026-12-18 follow-up on #125](#first-pairing-release-on-loopback-2026-12-18)
+  compared both on fresh events and did not reproduce the timeout.
   A remote list correction replaced the board, dismissed the extension
   draft and invalidated the stale grant request.
   Only the two opponents received the fresh seven minutes. Player queries
