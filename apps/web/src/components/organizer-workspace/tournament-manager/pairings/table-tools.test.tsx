@@ -13,6 +13,7 @@ import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
 import type { RoundTimerState } from '@paper-pairings/shared/timer-utils'
 import type { PairingRow } from './pairing-row'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const db = vi.hoisted(() => ({
   rows: [] as Array<PairingRow>,
@@ -54,7 +55,7 @@ beforeEach(() => {
   root = createRoot(container)
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.useRealTimers()
   container.remove()
   vi.unstubAllGlobals()
