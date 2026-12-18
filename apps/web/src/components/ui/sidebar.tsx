@@ -7,6 +7,7 @@ import { Slot } from 'radix-ui'
 import { PanelLeftIcon } from 'lucide-react'
 import type { VariantProps } from 'class-variance-authority'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { restoreDialogFocus } from '@/lib/restore-dialog-focus'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -60,6 +61,7 @@ type SidebarContextProps = {
   state: 'expanded' | 'collapsed'
   open: boolean
   setOpen: (open: boolean) => void
+  wrapperRef: React.RefObject<HTMLDivElement | null>
   openMobile: boolean
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
@@ -91,6 +93,7 @@ function SidebarProvider({
   onOpenChange?: (open: boolean) => void
 }) {
   const isMobile = useIsMobile()
+  const wrapperRef = React.useRef<HTMLDivElement>(null)
   const [openMobile, setOpenMobile] = React.useState(false)
 
   // This is the internal state of the sidebar.
@@ -145,6 +148,7 @@ function SidebarProvider({
       open,
       setOpen,
       isMobile,
+      wrapperRef,
       openMobile,
       setOpenMobile,
       toggleSidebar,
@@ -155,6 +159,7 @@ function SidebarProvider({
   return (
     <SidebarContext.Provider value={contextValue}>
       <div
+        ref={wrapperRef}
         data-slot="sidebar-wrapper"
         style={
           {
@@ -188,7 +193,8 @@ function Sidebar({
   variant?: 'sidebar' | 'floating' | 'inset'
   collapsible?: 'offcanvas' | 'icon' | 'none'
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const { isMobile, state, openMobile, setOpenMobile, wrapperRef } =
+    useSidebar()
 
   if (collapsible === 'none') {
     return (
@@ -213,6 +219,16 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
+          onCloseAutoFocus={(event) => {
+            // The portal's own toggle disappears. The wrapper contains the
+            // header toggle on mobile or the rail toggle after a resize.
+            restoreDialogFocus(
+              event,
+              wrapperRef.current?.querySelector<HTMLButtonElement>(
+                '[data-sidebar="trigger"]',
+              ),
+            )
+          }}
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
           style={
             {

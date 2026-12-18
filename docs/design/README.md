@@ -59,6 +59,19 @@ for the route inventory, viewport matrix and physical device follow-up.
 Run `pnpm --filter @paper-pairings/web test:accessibility` for the isolated
 [web accessibility checks and manual follow-up](web-accessibility.md).
 
+Run `pnpm --filter @paper-pairings/web test:layout --focus` to exercise
+the organizer sidebar and player result dialog with the isolated layout
+fixtures. Use Tab and Shift+Tab for traversal. The macOS WebKit harness
+uses Option+Tab and Option+Shift+Tab because plain Tab skips buttons.
+Open with Enter, dismiss with Escape and reopen with Space. Check that
+the opener regains a visible focus outline. If reporting becomes unavailable,
+focus should land on Current match. If the entire page changes, preserve
+focus on the destination or start at its main landmark.
+
+Repeat with physical keyboards, touchscreens and screen readers on the
+pilot hardware. Browser emulation cannot verify system keyboard settings,
+soft keyboard behavior or spoken announcements.
+
 Before closing a workflow's audit, record the revision and tested routes,
 themes, and viewports in [delivery status](../delivery-status.md). Check:
 
