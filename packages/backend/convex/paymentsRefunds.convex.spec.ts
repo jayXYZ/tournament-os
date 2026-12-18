@@ -12,6 +12,7 @@ import {
 import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
+  paymentReturnForPlayer,
   playerIdentity,
   seedOrganizer,
 } from "./specHelpers";
@@ -364,6 +365,16 @@ test("first player cancel refunds in full with the organizer absorbing the fee; 
     absorbedFeeCents: 0,
   });
   await runQueuedRefund(t, secondOrderId);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: {
+      orderId: secondOrderId,
+      status: "partially_refunded",
+      cancelOutcome: null,
+    },
+  });
   expect((await latestOrder(t, tournamentId)).status).toBe(
     "partially_refunded",
   );
@@ -576,6 +587,12 @@ test("a cancel past the refund deadline refunds nothing and the order stays paid
 
   await cancelRegistrationAsPlayer(asPlayer, tournamentId);
   expect(await refundsFor(t, orderId)).toHaveLength(0);
+  expect(
+    await paymentReturnForPlayer(asPlayer, { tournamentId }),
+  ).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId, status: "paid", cancelOutcome: null },
+  });
   expect((await latestOrder(t, tournamentId)).status).toBe("paid");
 });
 
