@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { LivePlayerWrite } from "./player-writes";
 import { useMutation, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -52,6 +53,7 @@ export const ACCOUNT_SETUP_FAILED_MESSAGE =
 export function useEnsureUserRow(
   write?: LivePlayerWrite,
   live = true,
+  connectionCount?: number,
 ): {
   failure: string | null;
   retry: () => void;
@@ -62,7 +64,10 @@ export function useEnsureUserRow(
     api.users.hasUnclaimedGuest,
     readiness === "ready" ? {} : "skip",
   );
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    failedConnection?: number;
+  } | null>(null);
   // The signal's answer at the last sign-in this session ran, null before
   // the first: a sign-in is due on the first answer, and again when the
   // answer turns true from false.
@@ -72,11 +77,18 @@ export function useEnsureUserRow(
     setFailure(null);
     (write ? write(api.users.upsertMe, {}) : upsertMe()).catch(
       (error: unknown) =>
-        setFailure(mutationErrorMessage(error, ACCOUNT_SETUP_FAILED_MESSAGE)),
+        setFailure({
+          message: mutationErrorMessage(error, ACCOUNT_SETUP_FAILED_MESSAGE),
+          failedConnection:
+            error instanceof ConvexError ? undefined : connectionCount,
+        }),
     );
-  }, [upsertMe, write]);
+  }, [upsertMe, write, connectionCount]);
 
   useEffect(() => {
+    // Native mounts this hook per verified session. A token refresh failure
+    // during a gap must not reset a server refusal or trigger a replay.
+    if (!live) return;
     if (readiness !== "ready") {
       // Signed out, or not yet verified: nothing to run, and a failure from
       // an earlier session does not carry into the next.
@@ -84,17 +96,21 @@ export function useEnsureUserRow(
       signedInWith.current = null;
       return;
     }
-    if (!live || unclaimedGuest === undefined) {
+    if (unclaimedGuest === undefined) {
       return;
     }
+    // A transport failure permits fresh automatic sign-in only after a
+    // different socket verifies this session and the Guest signal resolves.
     const due =
+      (failure?.failedConnection !== undefined &&
+        failure.failedConnection !== connectionCount) ||
       signedInWith.current === null ||
       (unclaimedGuest && !signedInWith.current);
     signedInWith.current = unclaimedGuest;
     if (due) {
       retry();
     }
-  }, [readiness, unclaimedGuest, retry, live]);
+  }, [readiness, unclaimedGuest, retry, live, failure, connectionCount]);
 
-  return { failure, retry };
+  return { failure: failure?.message ?? null, retry };
 }

@@ -1,3 +1,4 @@
+import { MountedRead } from "@/lib/mounted-read";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -86,16 +87,7 @@ export function Deck(props: Seat & { collects: boolean }) {
   );
 }
 
-function DeckContent({
-  tournamentId,
-  registrationId,
-  collects,
-  sharing,
-  save,
-  submit,
-  editor,
-  update,
-}: Seat & {
+type DeckContentProps = Seat & {
   collects: boolean;
   editor: Editor | null;
   update: Update;
@@ -104,10 +96,35 @@ function DeckContent({
     actions: ReturnType<typeof nativeDecklistActions>,
   ) => void;
   submit: ReturnType<typeof useSubmitMyDecklist>;
-}) {
+};
+
+function DeckContent(props: DeckContentProps) {
   const { live } = usePlayerConnection();
   const now = useClientClock();
-  const saved = useMyDecklist(tournamentId, now);
+  const saved = useMyDecklist(props.tournamentId, now);
+  return (
+    <MountedRead
+      value={saved}
+      pending={!live && !!props.editor && saved === undefined}
+    >
+      {(read) => <DeckBody {...props} now={now} saved={read} />}
+    </MountedRead>
+  );
+}
+
+function DeckBody({
+  now,
+  saved,
+  tournamentId,
+  registrationId,
+  collects,
+  sharing,
+  save,
+  submit,
+  editor,
+  update,
+}: DeckContentProps & { now: number; saved: PlayerDeck | null | undefined }) {
+  const { live } = usePlayerConnection();
   if (!live && !saved) return null;
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;

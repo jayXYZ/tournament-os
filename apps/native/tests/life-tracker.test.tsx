@@ -406,7 +406,7 @@ test("Settings opens account notifications even with a tournament open", () => {
   mocks.access.mockReturnValue({ state: "loading" });
   mocks.setParams.mockClear();
   act(() => root.render(<NotificationsScreen />));
-  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {}, undefined);
   expect(mocks.setParams).not.toHaveBeenCalled();
 });
 
@@ -416,7 +416,7 @@ test("Notifications opens the selected tournament on an event link", () => {
   mocks.params.mockReturnValue({ code: "ABC123" });
   mocks.access.mockReturnValue({ state: "loading" });
   act(() => root.render(<NotificationsScreen />));
-  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {}, undefined);
 });
 
 test("Settings and Notifications stay available to a signed-out player", () => {

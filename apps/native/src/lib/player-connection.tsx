@@ -1,3 +1,4 @@
+import { WaitingForRead } from "./mounted-read";
 import { useAuth } from "@clerk/expo";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { useRestartConvexAuth, useViewerAuthGate } from "@paper-pairings/core";
@@ -10,6 +11,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
@@ -33,8 +35,11 @@ const PlayerConnection = createContext<Connection | null>(null);
 
 export function usePlayerConnection() {
   const connection = useContext(PlayerConnection);
+  const waiting = useContext(WaitingForRead);
   if (!connection) throw new Error("Missing PlayerConnectionProvider");
-  return connection;
+  return waiting && connection.live
+    ? { ...connection, live: false, status: "checking" as const }
+    : connection;
 }
 
 export function PlayerConnectionProvider({
@@ -43,13 +48,18 @@ export function PlayerConnectionProvider({
   children: ReactNode;
 }) {
   const { userId, sessionId, isSignedIn } = useAuth();
-  const gate = useViewerAuthGate(useAppAuth());
+  const appAuth = useAppAuth();
+  const gate = useViewerAuthGate(appAuth);
   const restart = useRestartConvexAuth();
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const subject = isSignedIn && userId ? userId : null;
-  const identity =
-    gate === "ready" && subject && sessionId
+  const session =
+    subject && sessionId && appAuth.user && !appAuth.loading
       ? JSON.stringify([subject, sessionId])
+      : null;
+  const identity =
+    gate === "ready" && session
+      ? session
       : gate === "signedOut" && !subject
         ? "public"
         : null;
@@ -85,26 +95,57 @@ export function PlayerConnectionProvider({
     query: api.users.viewerSubject,
     args: identity && isWebSocketConnected ? { observation } : "skip",
   });
-  const mismatch = result.status === "success" && result.data !== subject;
-  const status = !isWebSocketConnected
-    ? connectionCount
-      ? "offline"
-      : "connecting"
-    : gate === "unverified" || mismatch
-      ? "unverified"
-      : result.status === "error"
-        ? "failed"
-        : !identity || result.status !== "success"
-          ? "checking"
-          : "live";
+  const [verified, setVerified] = useState<{
+    scope: string;
+    connection: number;
+  } | null>(null);
+  // A scheduled token refresh can fail while the socket is offline. Keep
+  // only this mounted Clerk session and restart auth once on the next socket.
+  const sameSession = session !== null && session === verified?.scope;
+  const recovering =
+    sameSession &&
+    isWebSocketConnected &&
+    connectionCount !== verified?.connection &&
+    gate !== "ready";
+  const attempted = useRef<number | null>(null);
+  const [expired, setExpired] = useState<number>();
+  useEffect(() => {
+    if (!recovering) return;
+    if (attempted.current !== connectionCount) {
+      attempted.current = connectionCount;
+      restart();
+    }
+    const timer = setTimeout(() => setExpired(connectionCount), 8000);
+    return () => clearTimeout(timer);
+  }, [recovering, connectionCount, restart]);
+  const mismatch =
+    !!identity && result.status === "success" && result.data !== subject;
+  let status: Connection["status"];
+  if (!isWebSocketConnected)
+    status = connectionCount ? "offline" : "connecting";
+  else if (recovering)
+    status = expired === connectionCount ? "unverified" : "checking";
+  else if (gate === "unverified" || (subject && mismatch))
+    status = "unverified";
+  else if (result.status === "error") status = "failed";
+  // clearAuth may still be propagating the first time we observe sign-out.
+  else if (!identity || mismatch || result.status !== "success")
+    status = "checking";
+  else status = "live";
+
   const live = status === "live";
-  const [verified, setVerified] = useState<string | null>(null);
-  const scope = live
-    ? identity
-    : (status === "checking" || status === "offline") && identity === verified
-      ? verified
-      : null;
-  if (scope !== verified) setVerified(scope);
+  const retain =
+    (status === "checking" || status === "offline") &&
+    (identity === verified?.scope ||
+      (sameSession && (!isWebSocketConnected || recovering)));
+  const scope = live ? identity : retain ? (verified?.scope ?? null) : null;
+  if (
+    live &&
+    scope &&
+    (verified?.scope !== scope || verified.connection !== connectionCount)
+  )
+    setVerified({ scope, connection: connectionCount });
+  else if (!scope && verified) setVerified(null);
   function retry() {
     setWake((n) => n + 1);
     if (!identity || mismatch) restart();

@@ -55,7 +55,16 @@ foreground while signed in and when rechecking the session. It waits for
 the authenticated subject to match Clerk, or for an anonymous answer when
 signed out. The counter changes the subscription key and grants no access.
 Each query still enforces its own permissions.
-Ship the query with the backend before using this native build.
+Ship the query with the backend before using this native build. Recheck
+socket ordering, query retention and token refresh on Convex upgrades.
+
+A token refresh can fail during a longer outage. As long as Clerk still
+reports the same signed-in user and session, the app can retain the last
+mounted event and drafts while authenticated queries are skipped. On the
+next socket it restarts authentication once if needed and allows eight
+seconds for recovery. It discards the retained session on failure, timeout
+or identity change. A pending event read still blocks live controls after
+identity recovers. A resolved denial takes effect immediately.
 
 The Player View rules in [CONTEXT.md](../CONTEXT.md) still apply. A fresh
 match observation establishes the pairing alert baseline silently.
@@ -74,8 +83,10 @@ The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
 External checkout and OS permission prompts have their own lifetimes.
 During an access check, the app suppresses foreground notification banners.
-If account setup fails, use **Try again** after reconnecting. Setup can claim
-a seat, so an interrupted attempt requires an explicit retry.
+Automatic sign-in can claim a guest entry. If transport interrupted setup,
+a new verified socket and a current guest lookup permit a fresh setup
+attempt. A server refusal leaves **Try again** available. This recovery
+never resends an explicit Claim, registration, consent or competitive action.
 
 These signals describe the app's connection to Convex. A radio outage can
 precede socket failure detection. The app cannot guarantee immediate

@@ -1,3 +1,4 @@
+import { MountedRead } from "@/lib/mounted-read";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -225,4 +226,95 @@ test("a viewer change offline clears the previous session before the new socket 
   expect(state).toMatchObject({ live: true, subject: "b" });
   expect(state.scope).toBeTruthy();
   expect(state.scope).not.toBe(first);
+});
+
+test("a failed token refresh offline keeps the same Clerk scope and restarts auth once when the socket returns", () => {
+  render();
+  const scope = state.scope;
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  render();
+  act(() => vi.advanceTimersByTime(90000));
+  expect(state).toMatchObject({ scope, live: false, status: "offline" });
+  expect(mocks.restart).not.toHaveBeenCalled();
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  expect(state).toMatchObject({ scope, live: false, status: "checking" });
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: true });
+  render();
+  mocks.readiness.mockReturnValue({ isAuthenticated: true, isLoading: false });
+  render();
+  expect(state).toMatchObject({ scope, live: false, status: "checking" });
+  mocks.observation.mockReturnValue({ status: "success", data: "a" });
+  render();
+  expect(state).toMatchObject({ scope, live: true });
+  expect(mocks.restart).toHaveBeenCalledOnce();
+});
+
+test("auth recovery ends on a refused token and never transfers a retained scope to a new session", () => {
+  render();
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  mocks.observation.mockReturnValue({ status: "pending" });
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  render();
+  act(() => vi.advanceTimersByTime(6000));
+  mocks.socket.mockReturnValue({
+    connectionCount: 2,
+    isWebSocketConnected: true,
+  });
+  render();
+  act(() => vi.advanceTimersByTime(8000));
+  expect(state).toMatchObject({
+    scope: null,
+    live: false,
+    status: "unverified",
+  });
+  expect(mocks.restart).toHaveBeenCalledOnce();
+  viewer("a", "another-session");
+  render();
+  expect(state.scope).toBeNull();
+  expect(mocks.restart).toHaveBeenCalledOnce();
+});
+
+test("a public observation still carrying the signed-out subject waits for clearAuth", () => {
+  render();
+  mocks.auth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
+  render();
+  expect(state).toMatchObject({ scope: null, live: false, status: "checking" });
+  mocks.observation.mockReturnValue({ status: "success", data: null });
+  render();
+  expect(state).toMatchObject({ scope: "public", live: true, subject: null });
+});
+
+test("a recovered root cannot make a skipped seat read live before the server answers", () => {
+  function show(pending: boolean, seat: string | null) {
+    act(() =>
+      root.render(
+        <PlayerConnectionProvider>
+          <MountedRead value={seat} pending={pending}>
+            {(value) => (value ? <Probe /> : <span>Access ended</span>)}
+          </MountedRead>
+        </PlayerConnectionProvider>,
+      ),
+    );
+  }
+  show(false, "seat");
+  expect(state.live).toBe(true);
+  show(true, null);
+  expect(state).toMatchObject({ live: false, status: "checking" });
+  expect(document.body.textContent).not.toContain("Access ended");
+  show(false, null);
+  expect(document.body.textContent).toContain("Access ended");
 });

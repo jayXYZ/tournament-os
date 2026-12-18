@@ -1,3 +1,5 @@
+import { MountedRead } from "@/lib/mounted-read";
+import type { FunctionReturnType } from "convex/server";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useAuth } from "@clerk/expo";
@@ -22,8 +24,8 @@ export default function Notice() {
   const { scope, live } = usePlayerConnection();
   const gate = useViewerAuthGate(useAppAuth());
   usePublishTabTournament(undefined, gate !== "ready");
-  if (!scope || (!live && gate !== "ready")) return <ConnectionStatus />;
-  if (gate === "unverified") return <UnverifiedViewerShell />;
+  if (!scope || (!live && !userId)) return <ConnectionStatus />;
+  if (live && gate === "unverified") return <UnverifiedViewerShell />;
   if (gate === "signedOut")
     return (
       <View style={ui.content}>
@@ -31,7 +33,7 @@ export default function Notice() {
         <SignInButton />
       </View>
     );
-  if (gate !== "ready") return <Text style={ui.muted}>Loading…</Text>;
+  if (live && gate !== "ready") return <Text style={ui.muted}>Loading…</Text>;
   return (
     <RetryBoundary key={scope + userId + ":" + reference}>
       <Destination reference={reference ?? ""} />
@@ -41,7 +43,20 @@ export default function Notice() {
 
 function Destination(args: { reference: string }) {
   const { live } = usePlayerConnection();
-  const target = useQuery(api.push.resolve, args);
+  const target = useQuery(api.push.resolve, live ? args : "skip");
+  return (
+    <MountedRead value={target} pending={target === undefined}>
+      {(read) => <NoticeBody target={read} />}
+    </MountedRead>
+  );
+}
+
+function NoticeBody({
+  target,
+}: {
+  target: FunctionReturnType<typeof api.push.resolve> | undefined;
+}) {
+  const { live } = usePlayerConnection();
   usePublishTabTournament(undefined, !target);
   if (!target && !live) return <ConnectionStatus />;
   if (target === undefined)

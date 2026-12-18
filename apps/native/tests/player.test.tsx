@@ -1799,3 +1799,40 @@ test("previous deck selection closes offline and cannot transfer across viewers 
   expect(mocks.previous).not.toHaveBeenCalled();
   expect(mocks.submit).not.toHaveBeenCalled();
 });
+
+test("skipped private subscriptions during token loss keep only the last table and mounted drafts", async () => {
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, tableNumber: 16 },
+    opponent: { name: "Private opponent" },
+  });
+  render();
+  await enterWin();
+  await build();
+  type("Deck name", "Unsaved");
+  disconnect();
+  mocks.access.mockReturnValue({ state: "unverified", event: null });
+  mocks.current.mockReturnValue(undefined);
+  mocks.saved.mockReturnValue(undefined);
+  render();
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(document.body.textContent).not.toMatch(
+    /Submit decklist|Review saved version/,
+  );
+  await tap("Match");
+  expect(document.body.textContent).toContain("Last seen · Round 1 · Table 16");
+  expect(document.body.textContent).not.toMatch(
+    /Private opponent|Hold to submit/,
+  );
+  mocks.access.mockReturnValue({ state: "loading", event: null });
+  render();
+  mocks.current.mockReturnValue(match);
+  mocks.access.mockReturnValue(access);
+  mocks.saved.mockReturnValue(saved);
+  reconnect();
+  expect(document.body.textContent).toContain("1–0–0");
+  await tap("Deck");
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(mocks.report).not.toHaveBeenCalled();
+});

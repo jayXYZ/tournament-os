@@ -10,6 +10,7 @@ import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
   notificationCode: vi.fn(),
+  joinCode: vi.fn(),
   syncDevice: vi.fn(),
   viewer: vi.fn(),
   write: vi.fn(),
@@ -73,11 +74,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useViewerAuthGate: () => "ready",
   usePlayerTournamentAccess: mocks.access,
-  useJoinCode: () => ({
-    state: "resolved",
-    publicCode: "ABC123",
-    inviteCode: "ABCDEFGHJK",
-  }),
+  useJoinCode: mocks.joinCode,
   useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
@@ -121,6 +118,11 @@ function network(
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.notificationCode.mockReturnValue("ABC123");
+  mocks.joinCode.mockReturnValue({
+    state: "resolved",
+    publicCode: "ABC123",
+    inviteCode: "ABCDEFGHJK",
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   network(true);
@@ -204,6 +206,7 @@ test("event notification edits survive a gap and refusal but end at loss of acce
   act(() => toggle().click());
   expect(toggle().checked).toBe(false);
   network(false);
+  mocks.access.mockReturnValueOnce({ state: "unverified", event: null });
   show();
   expect(document.body.textContent).not.toMatch(/Fixture|Save notifications/);
   expect(mocks.write).not.toHaveBeenCalled();
@@ -261,6 +264,8 @@ test("a private join draft survives only the same verified viewer and submits wi
   });
   act(() => check()!.click());
   network(false);
+  mocks.joinCode.mockReturnValueOnce({ state: "unverified" });
+  mocks.access.mockReturnValueOnce({ state: "unverified", event: null });
   showJoin();
   expect(publisher()).toBeNull();
   expect(check()).toBeNull();

@@ -1,3 +1,4 @@
+import { EventAccess } from "@/components/event-access";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useAuth } from "@clerk/expo";
@@ -17,7 +18,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   useNotificationSettings,
   useLivePlayerWrite,
-  usePlayerTournamentAccess,
+  type PlayerTournamentAccess,
   useViewerAuthGate,
   type NotificationOwner,
 } from "@paper-pairings/core";
@@ -50,15 +51,17 @@ export default function NotificationsScreen() {
                 <Text style={ui.text}>Sign in to manage notifications.</Text>
                 <SignInButton />
               </>
-            ) : gate === "unverified" ? (
+            ) : live && gate === "unverified" ? (
               <>
                 <Text style={ui.text}>We couldn’t verify your account.</Text>
                 <UnverifiedViewerActions />
               </>
-            ) : gate === "pending" || !userId ? (
+            ) : (live && gate === "pending") || !userId ? (
               <Text style={ui.text}>Loading…</Text>
             ) : code ? (
-              <EventSettings code={code} />
+              <EventAccess code={code}>
+                {(access) => <EventSettings access={access} connected={live} />}
+              </EventAccess>
             ) : (
               <>
                 <Devices subject={userId} />
@@ -71,10 +74,16 @@ export default function NotificationsScreen() {
     </SafeAreaView>
   );
 }
-function EventSettings({ code }: { code: string }) {
+function EventSettings({
+  access,
+  connected,
+}: {
+  access: PlayerTournamentAccess;
+  connected: boolean;
+}) {
   const { live } = usePlayerConnection();
-  const access = usePlayerTournamentAccess(code, useAppAuth());
-  if (!live && access.state !== "ready") return null;
+  if (!live && access.state !== "ready")
+    return connected ? <ConnectionStatus /> : null;
   if (access.state !== "ready")
     return (
       <Text style={ui.text}>
@@ -83,6 +92,7 @@ function EventSettings({ code }: { code: string }) {
     );
   return (
     <>
+      {connected && !live && <ConnectionStatus />}
       {live && <Text style={ui.title}>{access.event.tournament.name}</Text>}
       <Editor
         key={access.registration._id}
