@@ -224,6 +224,7 @@ test.each([
       else {
         expect(rows[0].registrationStatus).toBeNull();
         for (const key of [
+          "standingsPending",
           "finalRank",
           "matchPoints",
           "matchWins",

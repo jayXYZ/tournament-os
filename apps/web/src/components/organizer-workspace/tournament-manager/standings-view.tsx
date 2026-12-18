@@ -15,15 +15,26 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef, Row } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundSelection } from '@/components/tournaments'
+import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { useTournamentRoundNavigation } from '@/components/tournaments'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table'
 import {
   DataTableToolbar,
@@ -52,15 +63,30 @@ export function StandingsView({
     'completed',
     roundSelection,
   )
+  // Pairings can leave the timeline on a phase with no completed round.
+  // Keep the previous phase's sheet available without moving the timeline.
+  const exportRound =
+    navigation.selectedRound ??
+    phases
+      .flatMap(({ rounds }) => rounds)
+      .filter((round) => round.roundStatus === 'completed')
+      .at(-1)
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2 empty:hidden">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
         {board && tournament?.reviewStandings && navigation.selectedRound && (
           <StandingsReview
             key={navigation.selectedRound._id}
             board={board}
             roundId={navigation.selectedRound._id}
+          />
+        )}
+        {board && tournament && (
+          <StandingsExport
+            key={tournamentId}
+            board={board}
+            roundId={exportRound?._id}
           />
         )}
         <RoundPrintDialog
@@ -198,6 +224,24 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
   ),
 ]
 
+// TanStack's filtered model keeps the original rank order before sorting
+// and paging. Read it live, independently of the pinned release preview.
+function FavoriteRanks({ rows }: { rows: Array<Row<StandingRow>> }) {
+  return (
+    <StandingsRows
+      emptyMessage="No favorites match this view. Close Browse ranks to change your filters."
+      rows={rows.map(
+        ({ original: { standing, playerName, registrationStatus } }) => ({
+          ...standing,
+          name: playerName ?? null,
+          registrationStatus,
+          eliminatedInRoundNumber: standing.eliminatedInRoundNumber ?? null,
+        }),
+      )}
+    />
+  )
+}
+
 function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   const standings = useQuery(api.tournaments.rounds.listRoundStandings, {
     roundId,
@@ -223,6 +267,7 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
     <RoundFavoritesProvider value={favorites.seats}>
       <DataTable
         columns={standingColumns}
+        getRowId={(row) => row.standing.playerId}
         data={
           favorites.only
             ? standings.filter((row) =>
@@ -253,6 +298,37 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
                 favorites.setOnly(next)
               }}
             />
+            {favorites.only && (
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={favorites.loading}
+                    data-sentry-block
+                    data-sentry-element="Control"
+                  >
+                    Browse ranks
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  data-sentry-block
+                  data-sentry-element="Control"
+                  className="max-h-[90dvh] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl print:hidden"
+                >
+                  <DialogHeader>
+                    <DialogTitle>My favorites by rank</DialogTitle>
+                    <DialogDescription>
+                      Staff standings for matching favorites across all pages.
+                      Ranks are from the full field and may be unpublished.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="overflow-y-auto">
+                    <FavoriteRanks rows={table.getFilteredRowModel().rows} />
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
           </DataTableToolbar>
         )}
       />

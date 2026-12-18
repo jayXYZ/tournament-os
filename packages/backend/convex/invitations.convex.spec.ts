@@ -178,6 +178,15 @@ test("a link is address-bound, independent of shared rotation, and confers no se
   ).toEqual({ kind: "entry", publicCode });
   await expect(
     player.mutation(registrations.registerSelf, current.entry),
+  ).rejects.toThrow("Registration changed");
+  const held = await player.query(registrations.getMyRegistration, {
+    tournamentId,
+  });
+  await expect(
+    player.mutation(registrations.registerSelf, {
+      ...current.entry,
+      expectedRevision: held!.admissionRevision,
+    }),
   ).rejects.toThrow(/already registered/i);
   await owner.mutation(invites.revoke, current.revision);
   expect(
@@ -252,7 +261,14 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
   const { t, owner, player, tournamentId, organizationId, send } =
     await fixture(2);
   const { entry } = await send();
-  const register = () => player.mutation(registrations.registerSelf, entry);
+  const revision = async () =>
+    (await player.query(registrations.getMyRegistration, { tournamentId }))
+      ?.admissionRevision;
+  const register = async () =>
+    player.mutation(registrations.registerSelf, {
+      ...entry,
+      expectedRevision: await revision(),
+    });
   await owner.mutation(lifecycle.updateTournamentSetup, {
     tournamentId,
     playerCapacity: 2,
@@ -277,7 +293,10 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
     ctx.db.patch(tournamentId, { conventionId: undefined }),
   );
   const registrationId = await register();
-  await owner.mutation(registrations.rejectRegistration, { registrationId });
+  await owner.mutation(registrations.rejectRegistration, {
+    registrationId,
+    expectedRevision: await revision(),
+  });
   await expect(register()).rejects.toThrow(/declined/i);
 });
 
@@ -381,10 +400,14 @@ test.each([true, false])(
       registrations.registerSelf,
       entry,
     );
-    await owner.mutation(registrations.waitlistRegistration, {
+    const reviewed = async () => ({
       registrationId,
+      expectedRevision: (await player.query(registrations.getMyRegistration, {
+        tournamentId,
+      }))!.admissionRevision,
     });
-    await owner.mutation(registrations.approveRegistration, { registrationId });
+    await owner.mutation(registrations.waitlistRegistration, await reviewed());
+    await owner.mutation(registrations.approveRegistration, await reviewed());
     if (push)
       await t.mutation(jobs.configureCapture, {
         registrationId,

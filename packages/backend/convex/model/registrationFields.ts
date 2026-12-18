@@ -71,7 +71,7 @@ export function validateAnswers(
       /^\d{1,4}-\d{1,2}-\d{1,4}$/.test(publisherId))
   )
     throw userError(
-      "Use a publisher ID of 3–32 letters, digits or hyphens, starting with a letter or digit.",
+      "Use a publisher ID of 3–32 letters, digits or hyphens, starting with a letter or digit. Do not enter a date.",
     );
   if (eligible === false || (fields?.eligibility === "required" && !eligible))
     throw userError("Confirm eligibility under this event’s published rules.");
@@ -100,7 +100,10 @@ export async function fileAnswers(
 ) {
   const answers = validateAnswers(tournament, input);
   if (!tournament.registrationFields) return;
-  await ctx.db.patch(registrationId, { intakeChecked: true });
+  await ctx.db.patch(registrationId, {
+    intakeChecked: true,
+    staffFilingToken: source === "staff" ? crypto.randomUUID() : undefined,
+  });
   if (!answers.publisherId && !answers.eligible) return;
   const answerId = await ctx.db.insert("registrationAnswers", {
     tournamentId: tournament._id,
@@ -131,7 +134,7 @@ export async function eraseAnswers(
   if (record) await ctx.db.delete(record._id);
 }
 
-async function access(
+async function accessibleEntry(
   ctx: QueryCtx,
   registrationId: Registration["_id"],
   audience: "player" | "owner",
@@ -171,8 +174,18 @@ async function access(
     )
       return null;
   }
+  return entry;
+}
+
+async function access(
+  ctx: QueryCtx,
+  registrationId: Registration["_id"],
+  audience: "player" | "owner",
+) {
+  const entry = await accessibleEntry(ctx, registrationId, audience);
+  if (!entry) return null;
   const record = await answerFor(ctx, registrationId);
-  if (!record || record.tournamentId !== event._id) return null;
+  if (!record || record.tournamentId !== entry.tournamentId) return null;
   return record;
 }
 
@@ -207,7 +220,9 @@ export async function decideSharing(
   if (
     !record ||
     record._id !== args.answerId ||
-    record.revision !== args.revision
+    record.revision !== args.revision ||
+    (args.decision !== "delete" &&
+      record.shared === (args.decision === "share"))
   )
     throw userError(
       "Registration details changed. Refresh before trying again.",
@@ -227,17 +242,20 @@ export async function staffFiling(
   ctx: QueryCtx,
   registrationId: Registration["_id"],
 ) {
-  const record = await access(ctx, registrationId, "owner");
-  return record?.staffFiled ? record._id : null;
+  // Even the presence of a row reveals an optional eligibility answer.
+  // Issue the same control for blank, completed and player-erased filings.
+  const entry = await accessibleEntry(ctx, registrationId, "owner");
+  return entry?.staffFilingToken ?? null;
 }
 
 export async function eraseStaffFiling(
   ctx: MutationCtx,
   registrationId: Registration["_id"],
-  answerId: Id<"registrationAnswers">,
+  token: string,
 ) {
-  if ((await staffFiling(ctx, registrationId)) !== answerId)
+  if ((await staffFiling(ctx, registrationId)) !== token)
     throw userError("These answers are no longer available to remove.");
-  await ctx.db.delete(answerId);
+  await eraseAnswers(ctx, registrationId);
+  await ctx.db.patch(registrationId, { staffFilingToken: undefined });
   return null;
 }

@@ -1,6 +1,6 @@
+import { EventAccess } from "@/components/event-access";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { useAuth } from "@clerk/expo";
 import { useEffect, useState } from "react";
 import { useQuery } from "convex/react";
 import {
@@ -17,24 +17,19 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   useNotificationSettings,
   useLivePlayerWrite,
-  usePlayerTournamentAccess,
-  useViewerAuthGate,
+  type PlayerTournamentAccess,
   type NotificationOwner,
 } from "@paper-pairings/core";
 import { useTabScrollInset } from "@/lib/tab-spacing";
-import { useAppAuth } from "@/lib/use-app-auth";
 import { useNotificationTournament } from "@/lib/tab-tournament";
 import { binding, permission, syncDevice } from "@/lib/notification-device";
 import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
-import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 
 export default function NotificationsScreen() {
   const tabInset = useTabScrollInset();
   const code = useNotificationTournament();
-  const { live, scope } = usePlayerConnection();
-  const { userId } = useAuth();
-  const gate = useViewerAuthGate(useAppAuth());
+  const { live, scope, subject } = usePlayerConnection();
   return (
     <SafeAreaView style={ui.fill} edges={["left", "right"]}>
       <ScrollView
@@ -43,32 +38,29 @@ export default function NotificationsScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {!live && <ConnectionStatus />}
-        {scope && (
+        {live && !subject && (
+          <>
+            <Text style={ui.text}>Sign in to manage notifications.</Text>
+            <SignInButton />
+          </>
+        )}
+        {scope && subject && (
           <RetryBoundary
             message="Couldn’t load notification preferences."
-            key={`${scope}:${userId}:${code ?? "account"}`}
+            key={`${scope}:${code ?? "account"}`}
           >
-            {gate === "signedOut" ? (
-              <>
-                <Text style={ui.text}>Sign in to manage notifications.</Text>
-                <SignInButton />
-              </>
-            ) : gate === "unverified" ? (
-              <>
-                <Text style={ui.text}>We couldn’t verify your account.</Text>
-                <UnverifiedViewerActions />
-              </>
-            ) : gate === "pending" || !userId ? (
-              <Text style={ui.text}>Loading…</Text>
-            ) : code ? (
-              <EventSettings code={code} />
+            {code ? (
+              <EventAccess code={code}>
+                {(access) => <EventSettings access={access} connected={live} />}
+              </EventAccess>
             ) : (
               <>
-                {live && (
-                  <RetryBoundary message="Couldn’t load your devices.">
-                    <Devices subject={userId} />
-                  </RetryBoundary>
-                )}
+                <RetryBoundary
+                  hideFallback={!live}
+                  message="Couldn’t load your devices."
+                >
+                  <Devices subject={subject} />
+                </RetryBoundary>
                 <Editor />
               </>
             )}
@@ -78,10 +70,16 @@ export default function NotificationsScreen() {
     </SafeAreaView>
   );
 }
-function EventSettings({ code }: { code: string }) {
+function EventSettings({
+  access,
+  connected,
+}: {
+  access: PlayerTournamentAccess;
+  connected: boolean;
+}) {
   const { live } = usePlayerConnection();
-  const access = usePlayerTournamentAccess(code, useAppAuth());
-  if (!live && access.state !== "ready") return null;
+  if (!live && access.state !== "ready")
+    return connected ? <ConnectionStatus /> : null;
   if (access.state !== "ready")
     return (
       <Text style={ui.text}>
@@ -90,6 +88,7 @@ function EventSettings({ code }: { code: string }) {
     );
   return (
     <>
+      {connected && !live && <ConnectionStatus />}
       {live && <Text style={ui.title}>{access.event.tournament.name}</Text>}
       <Editor
         key={access.registration._id}
@@ -104,20 +103,22 @@ function Devices({ subject }: { subject: string }) {
   const [status, setStatus] = useState<string>("Checking…");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const devices = useQuery(api.push.devices, { installation });
+  const { live } = usePlayerConnection();
+  const devices = useQuery(api.push.devices, live ? { installation } : "skip");
   const write = useLivePlayerWrite(subject);
   async function refresh() {
     setStatus(await permission());
     setInstallation((await binding())?.installation);
   }
   useEffect(() => {
+    if (!live) return;
     const update = () => void refresh().catch(() => setStatus("unavailable"));
     update();
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") update();
     });
     return () => sub.remove();
-  }, []);
+  }, [live]);
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
     setError("");
@@ -132,6 +133,8 @@ function Devices({ subject }: { subject: string }) {
       setBusy(false);
     }
   }
+  // Keep the outcome of a permission prompt, never the device rows.
+  if (!live) return null;
   return (
     <View style={ui.card}>
       <Text style={ui.title} accessibilityRole="header">

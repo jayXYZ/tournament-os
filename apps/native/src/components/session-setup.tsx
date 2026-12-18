@@ -1,3 +1,4 @@
+import { useConvexConnectionState } from "convex/react";
 import { useEnsureUserRow, useLivePlayerWrite } from "@paper-pairings/core";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
@@ -36,9 +37,11 @@ export function SessionSetup() {
 }
 
 function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
+  const { connectionCount } = useConvexConnectionState();
   const { failure, retry } = useEnsureUserRow(
     useLivePlayerWrite(subject),
     live,
+    connectionCount,
   );
   return failure && live ? (
     <SetupFailure message={failure} retry={retry} />

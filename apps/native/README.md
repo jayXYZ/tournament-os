@@ -130,6 +130,19 @@ Tournament opens the home list until the player selects an event. Switching
 tabs and returning to Tournament keeps the event and its selected page open.
 Tapping Tournament again stays in the event. Use Back to return to the list.
 
+The app keeps its black background under both system appearances. Wider
+labels such as Standings get more room in the event tabs. At larger text
+sizes the tabs can wrap into two rows. Match shows the opponent's
+full name above the score, even when the column label is shortened. Tap the
+upper or lower half of a score to change it. The oversized counters keep their
+display size while the result preview scales with system text. After changing
+text size, check the preview again before submitting.
+
+When checking a build, try changing text size with an unsent score and with
+a Deck draft. Check that you can still read the focused field above the
+keyboard, switch to History and return to the same draft. Scroll to the last
+control on each page and check that it clears the tab bar.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
@@ -320,7 +333,12 @@ Use **Retry** to reload a failed panel. After an interrupted submission,
 check the current registration, result or saved deck before submitting again.
 **Retry account setup** runs the sign-in check and can claim an enrollment.
 If you dismiss that warning, switch away from the app and return to see
-the retry option again. **Back to tournaments** leaves the event and any scanner
+the retry option again. A failed enrollment lookup or a server refusal
+needs an explicit retry. If a connection failure interrupted automatic
+sign-in, the app can try setup again after a new socket verifies the same
+session and the enrollment lookup finishes.
+
+**Back to tournaments** leaves the event and any scanner
 under it. Leaving an editor can discard local changes.
 
 **Check saved answers** reloads private registration details with sharing

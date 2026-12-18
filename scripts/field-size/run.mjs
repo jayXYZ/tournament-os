@@ -176,15 +176,24 @@ async function publishAndScore({ live, page, roundId, rows, matches, staff }) {
   }
 }
 
-const probes = ["--dq", "--late", "--automatic", "--automatic-third"].filter(
-  (flag) => process.argv.includes(flag),
-);
+const probes = [
+  "--dq",
+  "--late",
+  "--manual-byes",
+  "--bracket-drops",
+  "--automatic",
+  "--automatic-third",
+].filter((flag) => process.argv.includes(flag));
 assert(
   probes.length <= 1 &&
     (!probes.length ||
       !process.argv.some((a) => ["--browser", "--bracket-first"].includes(a))),
 );
 const probe = probes[0];
+if (process.argv.includes("--serial-drops"))
+  assert(
+    ["--automatic", "--automatic-third", "--bracket-drops"].includes(probe),
+  );
 if (process.argv.includes("--delay-cleanup")) assert(probe);
 
 async function rehearse(
@@ -196,7 +205,8 @@ async function rehearse(
   const staff = Array.from({ length: width }, () => client("Staff"));
   const owner = staff[0],
     spectator = client();
-  const opening = probe === "--late" ? size - 1 : size;
+  const opening =
+    probe === "--late" || probe === "--manual-byes" ? size - 1 : size;
   const entrants = Array.from({ length: opening }, (_, i) =>
     client("Player" + String(i + 1).padStart(4, "0")),
   );
@@ -224,8 +234,11 @@ async function rehearse(
             {
               phaseOrder: 1,
               phaseRoundMode: "fixed",
-              phaseTotalRounds: probe ? 4 : 3,
-              phaseCutoff: { kind: "top_X_players", playerCount: 8 },
+              phaseTotalRounds: probe === "--bracket-drops" ? 2 : probe ? 4 : 3,
+              phaseCutoff:
+                probe === "--bracket-drops"
+                  ? null
+                  : { kind: "top_X_players", playerCount: 8 },
             },
             {
               phaseOrder: 2,
@@ -285,6 +298,10 @@ async function rehearse(
   // In review mode the public and player feeds must agree with the last
   // approved preview, even if staff have since changed the live standings.
   const approvals = new Map();
+  // These fixtures use unique account names. A rename updates the name
+  // on every approval without changing any approved standings values.
+  const renames = new Map();
+  const currentName = (name) => renames.get(name) ?? name;
   async function assertVisibleStandings(number) {
     const posted = (
       await spectator.query(publicResults.getPublicStandings, page)
@@ -301,21 +318,37 @@ async function rehearse(
     const approved = approvals.get(number);
     assert.equal(posted.roundNumber, number);
     assert.equal(posted.final, approved.final);
-    assert.deepEqual(posted.rows, approved.rows);
+    const expected = approved.rows.map((row) => ({
+      ...row,
+      name: currentName(row.name),
+    }));
+    assert.deepEqual(posted.rows, expected);
     assert.equal(mine.roundNumber, number);
-    assert.equal(mine.rows.filter((r) => r.isMe).length, 1);
+    // A disqualified viewer no longer holds a place after a new approval.
+    assert.deepEqual(
+      mine.rows.filter((r) => r.isMe).map((r) => r.name),
+      expected
+        .filter((r) => r.name === currentName("Player0001"))
+        .map((r) => r.name),
+    );
     assert.deepEqual(
       mine.rows.map(({ isMe, ...row }) => row),
-      approved.rows,
+      expected,
     );
   }
-  async function approve(roundId, number, active, final = false) {
+  async function approve(
+    roundId,
+    number,
+    active,
+    final = false,
+    ranked = size,
+  ) {
     const preview = await measure("preview standings " + number, () =>
       owner.query(rounds.previewStandings, { roundId }),
     );
     assert.equal(preview.roundNumber, number);
     assert.equal(preview.final, final);
-    assert.equal(preview.rows.length, size);
+    assert.equal(preview.rows.length, ranked);
     if (active !== null)
       assert(
         preview.rows.every(
@@ -346,6 +379,13 @@ async function rehearse(
   if (probe)
     return recovery({
       probe,
+      reviewStandings: review
+        ? {
+            approve,
+            assertVisibleStandings,
+            rename: (from, to) => renames.set(from, to),
+          }
+        : null,
       pendingData,
       client,
       roster,
@@ -398,6 +438,8 @@ async function rehearse(
     roundId = first;
     const rows = await seats(first);
     checkSeats(rows, ids, ids[0]);
+    // Every pairing advances one player, including each opening bye.
+    const advancing = rows.length;
     const matches = rows.filter((r) => r.players.length === 2);
     await publishAndScore({ live, page, roundId: first, rows, matches, staff });
     async function complete(label) {
@@ -420,7 +462,7 @@ async function rehearse(
     const original = await complete("bracket completion");
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, Math.ceil(size / 2));
+      await approve(first, 1, advancing);
     }
     const second = await advance("bracket advance");
     assert(second);
@@ -440,7 +482,7 @@ async function rehearse(
     assert.deepEqual(await complete("bracket recompletion"), original);
     if (review) {
       await assertVisibleStandings(0);
-      await approve(first, 1, Math.ceil(size / 2));
+      await approve(first, 1, advancing);
     }
     const regenerated = await advance("bracket regeneration");
     assert(regenerated && regenerated !== second);
@@ -684,6 +726,7 @@ const selected = process.argv
   .filter(
     (arg) =>
       arg !== "--serial-registration" &&
+      arg !== "--serial-drops" &&
       arg !== "--review-standings" &&
       arg !== probe &&
       arg !== "--delay-cleanup" &&

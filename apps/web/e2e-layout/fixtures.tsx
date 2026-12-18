@@ -214,7 +214,17 @@ const answers: Record<string, unknown> = {
     roundNumber: 1,
     final: false,
     rows,
+    unranked: [
+      {
+        name: 'Unranked entrant',
+        matchWins: 0,
+        matchLosses: 1,
+        matchDraws: 0,
+        matchPoints: 0,
+      },
+    ],
   },
+
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
     canManage: true,
@@ -371,7 +381,9 @@ const answers: Record<string, unknown> = {
     ],
   },
 
-  'tournaments/registrations:roundFavorites': ['reg0'],
+  'tournaments/registrations:roundFavorites': tournament.reviewStandings
+    ? rows.filter((row) => row.rank % 2 === 0).map((row) => row.playerId)
+    : ['reg0'],
   'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
     standing,
     playerName: standing.name,
@@ -387,6 +399,22 @@ const answers: Record<string, unknown> = {
       ]
     : [],
 }
+// The CSV rehearsal supplies synthetic results from the Convex specs.
+const replay = (
+  window as Window & {
+    standingsReplay?: {
+      board: unknown
+      rows: unknown
+      query: (args: unknown) => Promise<unknown>
+    }
+  }
+).standingsReplay
+if (replay) {
+  answers['tournaments/rounds:getPairingsBoard'] = replay.board
+  answers['tournaments/rounds:listRoundStandings'] = replay.rows
+  answers['tournaments/rounds:previewStandings'] = null
+}
+
 export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   if (args === 'skip') return undefined
   const key = getFunctionName(ref)
@@ -483,4 +511,9 @@ function advance() {
 export const useMutation = (ref: FunctionReference<'mutation'>) =>
   getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
 export const useAction = () => write
-export const useConvex = () => ({ query: write })
+export const useConvex = () => ({
+  query: (ref: FunctionReference<'query'>, args: unknown) =>
+    replay && getFunctionName(ref) === 'tournaments/rounds:getStandingsCsv'
+      ? replay.query(args)
+      : write(),
+})

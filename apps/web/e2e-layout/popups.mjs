@@ -72,6 +72,7 @@ export async function checkPopup(
     .getByLabel(first, { exact: true })
     .and(page.locator('button, input'))
     .or(dialog.getByRole('button', { name: first, exact: true }))
+    .or(dialog.getByRole('combobox', { name: first, exact: true }))
     .or(dialog.getByRole('region', { name: first, exact: true }))
   const entry = await focus(page, await initial.elementHandle())
   const { failures, review } = await dialog.evaluate(scan)

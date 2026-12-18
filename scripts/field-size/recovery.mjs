@@ -58,6 +58,7 @@ function oracle(roster, history) {
 
 export async function recovery({
   probe,
+  reviewStandings,
   pendingData,
   client,
   roster,
@@ -87,15 +88,44 @@ export async function recovery({
     (await spectator.query(publicResults.getPublicStandings, page)).standings;
   const standings = (roundId) =>
     owner.query(rounds.listRoundStandings, { roundId });
-  async function verify(n) {
+  // In the bracket probe leave Swiss round two under review. Reopening
+  // the approved opener must skip it and fall back to round one.
+  const bracket = probe === "--bracket-drops";
+  const visibleRound = (n) => (bracket && n === 2 ? 1 : n);
+  let heldPreview;
+  async function release(n) {
+    if (!reviewStandings) return;
+    await reviewStandings.assertVisibleStandings(visibleRound(n - 1));
+    if (bracket && n === 2) {
+      heldPreview = await owner.query(rounds.previewStandings, {
+        roundId: roundIds[1],
+      });
+      assert(heldPreview);
+      return;
+    }
+    await reviewStandings.approve(
+      roundIds[n - 1],
+      n,
+      null,
+      false,
+      field.length - Number(!!dq),
+    );
+  }
+  async function verify(n, held = false) {
     const expected = oracle(field, history.slice(0, n)).filter(
       (s) => s.id !== dq,
     );
     const staff = await standings(roundIds[n - 1]);
-    const visible = await posted();
-    assert.equal(visible.roundNumber, n);
+    // A roster change can restack the staff table before approval. Compare
+    // both reader feeds with the original approval throughout that interval.
+    const frozen = held && reviewStandings;
+    if (frozen) await reviewStandings.assertVisibleStandings(visibleRound(n));
+    const visible = frozen ? null : await posted();
+    if (!frozen) {
+      assert.equal(visible.roundNumber, n);
+      assert.equal(visible.rows.length, expected.length);
+    }
     assert.equal(staff.length, expected.length);
-    assert.equal(visible.rows.length, expected.length);
     for (const [i, s] of expected.entries()) {
       const row = staff[i].standing;
       assert.equal(row.playerId, s.id);
@@ -103,7 +133,7 @@ export async function recovery({
       assert.equal(row.byeCount, s.byes);
       assert.equal(row.gameWins, s.wins * 2);
       assert.equal(row.gameLosses, (n - s.wins) * 2);
-      for (const r of [row, visible.rows[i]]) {
+      for (const r of visible ? [row, visible.rows[i]] : [row]) {
         assert.equal(r.rank, i + 1);
         assert.equal(r.matchPoints, s.wins * 3);
         assert.equal(r.matchLosses, n - s.wins);
@@ -112,8 +142,8 @@ export async function recovery({
         assert.equal(r.gameWinPct, s.gwp / scale);
       }
       assert.equal(staff[i].playerName, s.name);
-      assert.equal(visible.rows[i].name, s.name);
-      for (const r of [staff[i], visible.rows[i]])
+      if (visible) assert.equal(visible.rows[i].name, s.name);
+      for (const r of visible ? [staff[i], visible.rows[i]] : [staff[i]])
         assert.equal(
           r.registrationStatus,
           dropped.has(s.id) ? "dropped" : "active",
@@ -137,8 +167,8 @@ export async function recovery({
   }
   const removed = [];
   let drainAt;
-  // In this isolated event at most four full draws can coexist, counting
-  // the regenerated one. Inspect only the discarded IDs.
+  // At most 8,192 seats, including two full Swiss draws, the full
+  // bracket, its half-size successor and the half-size redraw.
   async function checkCleanup() {
     if (!pendingData || field.length <= 512) return;
     const stale = new Set(
@@ -151,21 +181,22 @@ export async function recovery({
         "tournamentMatchPlayers",
         "matchResultRevisions",
         "roundStandings",
-      ].map(
-        (table) =>
-          pendingData(table, 8192).filter((row) =>
-            table === "roundStandings"
-              ? retiredRounds.has(row.tournamentRoundId)
-              : stale.has(row.tournamentMatchId ?? row._id),
-          ).length,
-      );
+      ].map((table) => {
+        const rows = pendingData(table, 8193);
+        assert(rows.length <= 8192, `${table} exceeds the cleanup probe bound`);
+        return rows.filter((row) =>
+          table === "roundStandings"
+            ? retiredRounds.has(row.tournamentRoundId)
+            : stale.has(row.tournamentMatchId ?? row._id),
+        ).length;
+      });
     }
     const before = counts();
     assert.deepEqual(before, [
-      0,
+      probe === "--manual-byes" && ids.length > 1024 ? ids.length : 0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
-      automatic && field.length > 1024 ? field.length : 0,
+      automatic && field.length > 1024 ? field.length - (bracket ? 512 : 0) : 0,
     ]);
     console.log("pending matches, seats, revisions, standings", before);
     await sleep(Math.max(0, drainAt - Date.now()));
@@ -185,7 +216,8 @@ export async function recovery({
           roster().find((r) => r._id === late).lateEntry.roundIds,
           roundIds,
         );
-      if (n > 1) await verify(n - 1);
+      if (bracket && n === 4) await verifyBracket();
+      else if (n > 1) await verify(n - 1, true);
       else assert.equal(await posted(), null);
       console.log("rollback verified");
       return false;
@@ -199,18 +231,47 @@ export async function recovery({
       state.field.active,
       field.length - dropped.size - Number(!!dq),
     );
-    assert(!state.phases[0].rounds.some((r) => r._id === roundIds[n - 1]));
+    assert(
+      !state.phases.some((p) =>
+        p.rounds.some((r) => r._id === roundIds[n - 1]),
+      ),
+    );
     if (n > 1) {
       assert.equal((await current())._id, result);
       assert.equal((await current()).roundStatus, "in_progress");
       assert.deepEqual(await standings(result), []);
     } else assert.equal(state.tournament.lifecycle, "registration");
-    if (n > 2) await verify(n - 2);
+    if (n > 2) await verify(n - 2, true);
+    else if (reviewStandings) await reviewStandings.assertVisibleStandings(0);
     else assert.equal(await posted(), null);
     return true;
   }
-  const automatic = probe === "--automatic" || probe === "--automatic-third";
-  const count = probe === "--automatic-third" ? 3 : automatic ? 1 : 2;
+  const automatic =
+    bracket || probe === "--automatic" || probe === "--automatic-third";
+  const count =
+    bracket || probe === "--automatic-third" ? 3 : automatic ? 1 : 2;
+  async function verifyBracket() {
+    const staff = await standings(roundIds[2]);
+    const visible = await posted();
+    assert.equal(visible.roundNumber, 3);
+    assert.equal(staff.length, field.length);
+    assert.equal(visible.rows.length, field.length);
+    assert.deepEqual(
+      new Set(staff.map((r) => r.standing.playerId)),
+      new Set(ids),
+    );
+    for (const [i, row] of staff.entries()) {
+      const status = dropped.has(row.standing.playerId) ? "dropped" : "active";
+      assert.equal(
+        status,
+        i < field.length - dropped.size ? "active" : "dropped",
+      );
+      assert.equal(row.registrationStatus, status);
+      assert.equal(visible.rows[i].registrationStatus, status);
+      assert.equal(visible.rows[i].name, row.playerName);
+      assert.equal(visible.rows[i].rank, i + 1);
+    }
+  }
   let ranking;
   for (let i = 0; i < count; i++) {
     const id =
@@ -224,15 +285,20 @@ export async function recovery({
       await owner.mutation(rounds.publishPairings, { roundId: id });
       const clients = new Map(ids.map((id, i) => [id, entrants[i]]));
       const losers = rows.flatMap((r) => r.players.slice(1));
-      await burst("concessions", losers, async ({ playerId }) => {
-        const client = clients.get(playerId);
-        const review = await client.query(player.getMyCurrentMatch, event);
-        await client.mutation(player.dropSelf, {
-          ...event,
-          expectedDropToken: review.dropToken,
-        });
-        dropped.add(playerId);
-      });
+      await burst(
+        "concessions",
+        losers,
+        async ({ playerId }) => {
+          const client = clients.get(playerId);
+          const review = await client.query(player.getMyCurrentMatch, event);
+          await client.mutation(player.dropSelf, {
+            ...event,
+            expectedDropToken: review.dropToken,
+          });
+          dropped.add(playerId);
+        },
+        process.argv.includes("--serial-drops") ? 1 : undefined,
+      );
     } else await publishAndScore(id, rows);
     history.push(await seats(id));
     roundIds.push(id);
@@ -246,7 +312,9 @@ export async function recovery({
     await measure("complete", () =>
       owner.mutation(rounds.completeRound, { roundId: id }),
     );
-    ranking = await verify(i + 1);
+    await release(i + 1);
+    if (bracket && concessions) await verifyBracket();
+    else ranking = await verify(i + 1, bracket && i === 1);
   }
   const held = await advance("held");
   roundIds.push(held);
@@ -277,15 +345,87 @@ export async function recovery({
           api.users.upsertMe,
           {},
         );
+        reviewStandings?.rename(active.playerName, "Pending rename");
         active.playerName = "Pending rename";
-        await verify(1);
+        await verify(1, true);
+      }
+      if (bracket) {
+        const roundId = roundIds[1];
+        await settle();
+        await measure("recomplete", () =>
+          owner.mutation(rounds.completeRound, { roundId }),
+        );
+        if (heldPreview) {
+          await assert.rejects(
+            owner.mutation(rounds.releaseStandings, {
+              roundId,
+              expectedToken: heldPreview.token,
+            }),
+            /Standings changed/,
+          );
+        }
+        const survivors = (await verify(2, true)).filter(
+          (r) => !dropped.has(r.id),
+        );
+        const fresh = await advance("regenerate bracket");
+        assert.notEqual(fresh, roundIds[2]);
+        const replacement = await seats(fresh);
+        checkSeats(
+          replacement,
+          survivors.map((r) => r.id),
+          ids[0],
+        );
+        // One winner per original bracket match leaves a power of two.
+        // Every high seed must face its complementary low seed.
+        const seeds = new Map(survivors.map((r, i) => [r.id, i + 1]));
+        for (const {
+          players: [a, b],
+        } of replacement) {
+          assert(b);
+          assert.equal(
+            seeds.get(a.playerId) + seeds.get(b.playerId),
+            survivors.length + 1,
+          );
+        }
+        assert.equal(
+          replacement
+            .flatMap((r) => r.players)
+            .filter((p) => p.playerName === "Pending rename").length,
+          1,
+        );
+        assert.deepEqual(await seats(roundId), history[1]);
+        await checkCleanup();
+        await verify(2, true);
+        assert.deepEqual(await seats(fresh), replacement);
+        return;
       }
       await checkCleanup();
-      if (count === 3) await verify(1);
+      if (count === 3) await verify(1, true);
+      else await reviewStandings?.assertVisibleStandings(0);
     }
     return;
   }
   await settle();
+  if (probe === "--manual-byes") {
+    const draw = await seats(held);
+    checkSeats(draw, ids, ids[0]);
+    // Each edit bumps the same pairing revision. Keep them serial.
+    await measure("manual bye edits", async () => {
+      for (const { match, players } of draw) {
+        if (players.length === 1) continue;
+        await owner.mutation(rounds.breakPairing, { matchId: match._id });
+        for (const { playerId } of players)
+          await owner.mutation(rounds.assignBye, {
+            roundId: held,
+            registrationId: playerId,
+          });
+      }
+    });
+    const byes = await seats(held);
+    assert.equal(byes.length, ids.length);
+    assert(byes.every((r) => r.match.currentResultKind === "bye"));
+    await settle();
+  }
   if (probe === "--dq") {
     dq = ranking[0].id;
     const target = { registrationId: dq };
@@ -348,6 +488,7 @@ export async function recovery({
   const original = renamed.playerName;
   renamed.playerName = "Renamed";
   await client(original, renamed.playerName).mutation(api.users.upsertMe, {});
+  reviewStandings?.rename(original, renamed.playerName);
   assert.equal((await board()).advanceTarget, releaseTarget);
   assert.equal(
     (await standings(roundIds[0])).find(
@@ -357,8 +498,13 @@ export async function recovery({
   );
   history.push(await seats(held));
   checkSeats(history[2], ids, ids[0]);
-  await verify(2);
+  await verify(2, true);
   if (!(await rewind(3))) return;
+  if (probe === "--manual-byes")
+    await assert.rejects(
+      owner.mutation(rounds.breakPairing, { matchId: history[2][0].match._id }),
+      /Match not found/,
+    );
   const promoted = await entrants[index].query(
     player.getLatestStandings,
     event,
@@ -375,6 +521,7 @@ export async function recovery({
   await measure("recomplete", () =>
     owner.mutation(rounds.completeRound, { roundId: roundIds[1] }),
   );
+  await release(2);
   ranking = await verify(2);
   const regenerated = await advance("regenerate");
   assert.notEqual(regenerated, held);
@@ -437,6 +584,7 @@ export async function recovery({
   );
   console.log("verified renamed standings and historical pairings");
   await checkCleanup();
+  await reviewStandings?.assertVisibleStandings(2);
   assert.deepEqual(await seats(regenerated), rows);
   console.log("regeneration verified", probe, ranking.length);
 }

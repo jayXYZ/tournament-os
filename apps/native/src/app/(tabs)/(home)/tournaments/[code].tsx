@@ -3,6 +3,7 @@ import {
   EventMessage,
   BackToTournaments,
 } from "@/components/event-recovery";
+import { EventAccess } from "@/components/event-access";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { RegistrationPrivacy } from "@/components/registration-fields";
@@ -22,9 +23,9 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   usePairingAlert,
-  usePlayerTournamentAccess,
 } from "@paper-pairings/core";
 import type {
+  PlayerTournamentAccess,
   CurrentMatchDescription,
   OpponentDecklistLink,
   PlayerTournamentEvent,
@@ -98,16 +99,23 @@ type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
 type EventLinks = { decklist?: string; inviteCode?: string };
 export function EventScreen({
   code,
+  ...props
+}: Focus & EventLinks & { code: string }) {
+  return (
+    <EventAccess code={code ?? ""} inviteCode={props.inviteCode}>
+      {(access) => <EventBody {...props} access={access} />}
+    </EventAccess>
+  );
+}
+
+function EventBody({
+  access,
   inviteCode,
   decklist,
   ...focus
-}: Focus & EventLinks & { code: string }) {
-  // The shared access ladder needs the app's own auth signal; Convex
-  // readiness alone cannot distinguish "signed out" from "token still
-  // propagating" (see @paper-pairings/core player-access.ts).
+}: Focus & EventLinks & { access: PlayerTournamentAccess }) {
   const { live } = usePlayerConnection();
   const appAuth = useAppAuth();
-  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
     access.state === "ready" &&
@@ -277,8 +285,11 @@ function TournamentContent({
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
+  // Remeasure native labels after a live type change. Let wider labels
+  // claim more room before wrapping, keeping the active panel mounted.
   const tabBar = (
     <View
+      key={fontScale}
       accessibilityRole="tablist"
       style={{
         flexDirection: "row",
@@ -302,7 +313,7 @@ function TournamentContent({
             {
               paddingHorizontal: 3,
               flexGrow: 1,
-              flexBasis: width / fontScale < 375 ? "45%" : 0,
+              flexBasis: width / fontScale < 375 ? "45%" : "auto",
             },
             tab === name && ui.selected,
           ]}
@@ -465,6 +476,7 @@ function Play({
     view,
     registrationId,
     connectionCount,
+    !live,
   );
   const [score, setScore] = entry;
   const [review, setReview] = dropReview;

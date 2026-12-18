@@ -13,7 +13,7 @@ import type {
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   useCallback,
   useEffect,
@@ -175,11 +175,15 @@ export default function ScanScreen() {
   };
 
   return (
-    <View
+    // Use the screen frame for keyboard avoidance. A growing code panel
+    // would otherwise change the frame used to calculate its own padding.
+    <KeyboardAvoidingView
       style={[
         styles.screen,
         { paddingLeft: insets.left, paddingRight: insets.right },
       ]}
+      behavior="padding"
+      keyboardVerticalOffset={-insets.bottom}
     >
       {cameraLive ? (
         <RetryBoundary hideFallback onFailure={() => setPermission("failed")}>
@@ -197,55 +201,48 @@ export default function ScanScreen() {
         </RetryBoundary>
       ) : null}
 
-      {/* Edge-to-edge Android also needs keyboard avoidance. Use the
-          screen height to measure overlap. The preview gives up space first,
-          then manual entry can scroll even at large font sizes. */}
-      <KeyboardAvoidingView
-        behavior="padding"
+      <ScrollView
         style={{ flex: 1, marginTop: insets.top + 64 }}
+        contentContainerStyle={styles.body}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
       >
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body}>
-          {permission === "failed" ? (
-            <View style={styles.prompt}>
-              <Text accessibilityRole="alert" style={styles.promptTitle}>
-                The camera couldn’t start. Type the code instead.
-              </Text>
-              <Button label="Retry camera" onPress={() => retryCamera(false)} />
-            </View>
-          ) : permission === null ? (
-            <ActivityIndicator
-              accessibilityLabel="Checking camera access"
-              color={palette.mutedForeground}
-            />
-          ) : permission.granted ? (
-            <Viewfinder />
-          ) : (
-            <PermissionPrompt
-              permission={permission}
-              onRequest={() => retryCamera(true)}
-              onSettings={() =>
-                void Linking.openSettings().catch(() =>
-                  show(
-                    "Couldn’t open Settings. Type the code instead.",
-                    "destructive",
-                  ),
-                )
-              }
-            />
-          )}
-        </ScrollView>
-
-        <ScrollView
-          style={{ flexGrow: 0, flexShrink: 1 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <TypedCode
-            bottomInset={insets.bottom}
-            onSubmit={(text) => intake({ source: "typed", text })}
+        {permission === "failed" ? (
+          <View style={styles.prompt}>
+            <Text accessibilityRole="alert" style={styles.promptTitle}>
+              The camera couldn’t start. Type the code instead.
+            </Text>
+            <Button label="Retry camera" onPress={() => retryCamera(false)} />
+          </View>
+        ) : permission === null ? (
+          <ActivityIndicator
+            accessibilityLabel="Checking camera access"
+            color={palette.mutedForeground}
           />
-        </ScrollView>
-      </KeyboardAvoidingView>
-
+        ) : permission.granted ? (
+          <Viewfinder />
+        ) : (
+          <PermissionPrompt
+            permission={permission}
+            onRequest={() => retryCamera(true)}
+            onSettings={() =>
+              void Linking.openSettings().catch(() =>
+                show(
+                  "Couldn’t open Settings. Type the code instead.",
+                  "destructive",
+                ),
+              )
+            }
+          />
+        )}
+      </ScrollView>
+      <ScrollView
+        style={{ flexGrow: 0, marginBottom: insets.bottom }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.panel}
+      >
+        <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
+      </ScrollView>
       <View
         style={[
           styles.topBar,
@@ -281,7 +278,7 @@ export default function ScanScreen() {
       >
         <Toast toast={toast} onDismiss={dismiss} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -335,13 +332,7 @@ function PermissionPrompt({
 // "Type a code instead": the code off a poster, a dashed invite code, or a
 // pasted join link. The text goes through the same intake as a scan, and
 // the server's normalizer has the last word on the code.
-function TypedCode({
-  bottomInset,
-  onSubmit,
-}: {
-  bottomInset: number;
-  onSubmit: (text: string) => boolean;
-}) {
+function TypedCode({ onSubmit }: { onSubmit: (text: string) => boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
 
@@ -358,17 +349,15 @@ function TypedCode({
 
   if (!open) {
     return (
-      <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
-        <Button
-          label="Type a code instead"
-          variant="outline"
-          onPress={() => setOpen(true)}
-        />
-      </View>
+      <Button
+        label="Type a code instead"
+        variant="outline"
+        onPress={() => setOpen(true)}
+      />
     );
   }
   return (
-    <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
+    <>
       <TextInput
         testID="scan-code-input"
         accessibilityLabel="Event code"
@@ -396,7 +385,7 @@ function TypedCode({
       >
         <Text style={styles.textButtonLabel}>Scan instead</Text>
       </Pressable>
-    </View>
+    </>
   );
 }
 
@@ -428,7 +417,7 @@ function IconButton({
         pressed && styles.pressed,
       ]}
     >
-      <SymbolView
+      <ControlSymbol
         name={{ ios, android }}
         size={20}
         tintColor={selected ? palette.primaryForeground : palette.foreground}
@@ -460,9 +449,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0, 0, 0, 0.55)",
@@ -520,7 +509,7 @@ const styles = StyleSheet.create({
   promptButton: { marginTop: 8 },
   panel: {
     gap: 12,
-    paddingTop: 16,
+    paddingVertical: 16,
     paddingHorizontal: 20,
     backgroundColor: "rgba(0, 0, 0, 0.55)",
   },
@@ -535,7 +524,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
-  textButton: { alignSelf: "center", paddingVertical: 6 },
-  textButtonLabel: { color: palette.mutedForeground, fontSize: 15 },
+  textButton: {
+    alignSelf: "center",
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  textButtonLabel: {
+    color: palette.mutedForeground,
+    fontSize: 15,
+    textAlign: "center",
+  },
   toastArea: { position: "absolute", left: 0, right: 0, bottom: 0 },
 });

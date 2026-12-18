@@ -57,14 +57,12 @@ function Ranking({ row }: { row: StandingRow }) {
 export function Standings({ tournamentId }: EventProps) {
   const data = useLatestStandings(tournamentId);
   const [mine, setMine] = useState(false);
-  if (!data || !data.rows.length)
+  if (!data)
     return (
       <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
         {data === undefined
           ? "Loading standings…"
-          : data === null
-            ? "No standings yet. Check back when results are released."
-            : `No standings after round ${data.roundNumber}.`}
+          : "No standings yet. Check back when results are released."}
       </Text>
     );
   const me = data.rows.find((row) => row.isMe);
@@ -77,7 +75,11 @@ export function Standings({ tournamentId }: EventProps) {
           <Text accessibilityRole="header" style={ui.title}>
             After round {data.roundNumber}
           </Text>
-          <Text style={ui.muted}>Wins – losses – draws</Text>
+          <Text style={ui.muted}>
+            {data.rows.length
+              ? "Wins – losses – draws"
+              : "No players hold a placement."}
+          </Text>
           {me && (
             <Action
               label={filtered ? "Show all players" : "Find my row"}
