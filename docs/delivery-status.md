@@ -19,6 +19,29 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Tournament invitations and automatic waitlist, 2026-12-18
+
+**Local preparation only.** Tested `fa5c1c4681bd2646ec36171502dcc8b3531e6df5`
+on `feat/pilot-invitations-waitlist` with `dev/pilot-readiness` through
+`67c47fb3`, including CSV enrollment. The separate Claim, registration
+fields and registration-only branches were outside this run.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,339 tests and the dependency,
+  formatting, type and lint checks.
+- With `VITEST_MAX_WORKERS=2`, targeted backend tests passed 83 cases,
+  web tests passed 151 and the shared web/native join decision passed 364.
+  These subsets overlap the workspace check.
+- [Isolated Convex scenarios](../packages/backend/convex/waitlist.convex.spec.ts)
+  exercised named drafts, verified acceptance and privacy, double submission,
+  competing last-seat requests, cancellation and re-entry, CSV and Guest Claim,
+  review order, badge changes, capacity growth, payment offer and session
+  expiry, duplicate jobs and closure followed by rewind. Concurrent requests
+  ran against convex-test. This does not measure deployed contention.
+- Used synthetic identities, local mail capture, mocked network access and
+  unpaid order fixtures. No shared deployment, live payment, external mail,
+  authenticated browser or physical device was used. Deployed Clerk claims,
+  inbox delivery and payment-provider behavior remain unverified.
+
 ## Organizer adjudication and Standard rehearsal, 2026-12-17
 
 **Authenticated web checks passed. Pilot rehearsal incomplete.** Both runs
