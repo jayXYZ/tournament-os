@@ -335,9 +335,11 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       className="border-t border-border pt-4"
     >
       <Detail label="Starts">
-        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}{' '}
-        {tournament.venue && formatVenue(tournament.venue)}
+        {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}
       </Detail>
+      {tournament.venue && (
+        <Detail label="Venue">{formatVenue(tournament.venue)}</Detail>
+      )}
       <Detail label="Registered">
         {tournament.confirmedRegistrationCount} of {tournament.playerCapacity}
       </Detail>

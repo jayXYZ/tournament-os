@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ConventionEventsView } from '../convention-events-view'
 import { ConventionSettingsCard } from './convention-settings-card'
 import { RefundPolicyCard } from './refund-policy-card'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -10,13 +11,24 @@ import {
   formatSaleWindow,
 } from '@/components/conventions/convention-display'
 
-const { mutate, error } = vi.hoisted(() => ({
+const { mutate, error, pages } = vi.hoisted(() => ({
   mutate: vi.fn(),
+  pages: vi.fn(),
   error: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
-  usePaginatedQuery: () => ({ results: [] }),
+  useQuery: () => undefined,
+  usePaginatedQuery: pages,
+}))
+vi.mock('../convention-manager-context', () => ({
+  useManagedConvention: () => ({ conventionId: 'con', publicCode: 'ABC123' }),
+}))
+vi.mock('@/components/organizer-workspace/create-tournament-dialog', () => ({
+  CreateTournamentDialog: () => null,
+}))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error } }))
 vi.mock('./convention-visibility-select', () => ({
@@ -39,6 +51,7 @@ let root: ReturnType<typeof createRoot>
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.clearAllMocks()
+  pages.mockReturnValue({ results: [], status: 'Exhausted' })
   container = document.createElement('div')
   root = createRoot(container)
 })
@@ -139,5 +152,37 @@ test('admission labels only restrict the bounds explicitly set on the ticket', (
   )
   expect(formatAdmissionWindow(startDate, endDate, timeZone)).toMatch(
     /EST.*EDT/,
+  )
+})
+
+test('the child row shows its venue and the confirmation names only the event', () => {
+  pages.mockReturnValue({
+    status: 'Exhausted',
+    results: [
+      {
+        _id: 'child',
+        name: 'Modern Cup',
+        lifecycle: 'registration',
+        timeZone: convention.timeZone,
+        startDate: convention.startDate,
+        venue: {
+          name: 'Library',
+          street: '1 Elm St',
+          city: 'Rye',
+          region: 'NY',
+          postalCode: '',
+          country: 'US',
+        },
+      },
+    ],
+  })
+  act(() => root.render(<ConventionEventsView />))
+  expect(container.textContent).toContain('Library, 1 Elm St, Rye, NY, US')
+  const detach = [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Detach',
+  )!
+  act(() => detach.click())
+  expect(document.querySelector('[role="alertdialog"] h2')?.textContent).toBe(
+    'Detach Modern Cup?',
   )
 })

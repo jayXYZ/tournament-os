@@ -165,7 +165,7 @@ function ConventionDetails({
               />
             )}
             <DetailLine
-              label="Full-refund deadline"
+              label="Full-refund deadline for paid badges"
               icon={CalendarDays}
               value={formatTournamentDateLong(
                 convention.refundDeadline ?? convention.startDate,

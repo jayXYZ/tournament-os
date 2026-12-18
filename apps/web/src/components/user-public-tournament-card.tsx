@@ -54,8 +54,10 @@ export function UserPublicTournamentCard({
               {result.tournamentName}
             </Link>
             <p className="mt-1 text-sm text-muted-foreground">
-              {formatTournamentDateShort(result.startDate, result.timeZone)}{' '}
-              {result.venue && formatVenue(result.venue)}
+              {formatTournamentDateShort(result.startDate, result.timeZone)}
+              {result.venue && (
+                <span className="block">{formatVenue(result.venue)}</span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
