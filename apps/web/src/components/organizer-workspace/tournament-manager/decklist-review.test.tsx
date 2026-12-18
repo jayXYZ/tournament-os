@@ -333,7 +333,11 @@ test('choosing a saved venue locks the zone and saves its local start', async ()
     ],
   })
   act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
-  const venue = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  expect(container.querySelectorAll('#settings-venue')).toHaveLength(1)
+  const venue = container.querySelector<HTMLSelectElement>(
+    'select#settings-venue',
+  )!
+  expect(venue.disabled).toBe(false)
   act(() => {
     venue.value = 'hall'
     venue.dispatchEvent(new Event('change', { bubbles: true }))

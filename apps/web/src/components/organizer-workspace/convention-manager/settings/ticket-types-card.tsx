@@ -95,7 +95,7 @@ export function TicketTypesCard({
         <CardDescription>
           {locked
             ? 'Ticket settings are locked once the convention is over.'
-            : 'The passes this convention sells. A ticket can cover the whole convention or single days, carry its own price and capacity, and include free entry to specific events. Sales end automatically when the ticket’s last admitted day does.'}
+            : 'Set the price, capacity, admission times and included events for each pass. Sales close at the admission end time or, if unset, the convention end time. You can set an earlier sales cutoff.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -346,9 +346,10 @@ function TicketTypeDialog({
             {ticketType ? `Edit ${ticketType.name}` : 'Add ticket type'}
           </DialogTitle>
           <DialogDescription>
-            Leave the admission window empty for a pass that covers the whole
-            convention; a day pass is a one-day window. Sales end by the last
-            admitted day unless an earlier sale end is set.
+            A pass covers events that start within its admission window. Leave
+            both bounds blank for all event dates. Unless you set an earlier
+            cutoff, sales close at the admission end time or, if unset, the
+            convention end time.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
@@ -447,7 +448,7 @@ function TicketTypeDialog({
                   onChange={(event) => setSaleStart(event.target.value)}
                 />
                 <FieldDescription>
-                  Empty: on sale from publication.
+                  Leave blank to start sales at publication.
                 </FieldDescription>
               </Field>
               <Field>
@@ -461,7 +462,9 @@ function TicketTypeDialog({
                   onChange={(event) => setSaleEnd(event.target.value)}
                 />
                 <FieldDescription>
-                  Empty: when its last admitted day ends.
+                  Leave blank to close sales at the exact admission end time. If
+                  admission has no end time, sales close when the convention
+                  ends.
                 </FieldDescription>
               </Field>
             </div>

@@ -319,28 +319,16 @@ function SettingsForm({
               <FieldDescription>
                 These settings are not available yet.
               </FieldDescription>
-              <FieldGroup>
-                <div className="grid gap-4 md:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="settings-registration-deadline">
-                      Registration deadline
-                    </FieldLabel>
-                    <Input
-                      id="settings-registration-deadline"
-                      type="datetime-local"
-                      disabled
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="settings-venue">Venue</FieldLabel>
-                    <Input
-                      id="settings-venue"
-                      placeholder="Add a location"
-                      disabled
-                    />
-                  </Field>
-                </div>
-              </FieldGroup>
+              <Field className="max-w-sm">
+                <FieldLabel htmlFor="settings-registration-deadline">
+                  Registration deadline
+                </FieldLabel>
+                <Input
+                  id="settings-registration-deadline"
+                  type="datetime-local"
+                  disabled
+                />
+              </Field>
             </FieldSet>
 
             <div className="flex justify-end">
