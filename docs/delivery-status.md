@@ -1391,6 +1391,46 @@ Legacy 32,427, Vintage 32,445 and Premodern 5,375.
 
 Verification was read-only. No manual refresh, deployment or reset ran.
 
+## Web standings keyboard navigation, isolated checks (2026-12-18)
+
+On `fix/pilot-standings-keyboard` at `928a49fb`, based on
+`dev/pilot-readiness` at `ecb3137f`, `pnpm check` passed all 2,158
+tests across five workspaces. The targeted command
+`pnpm --filter @paper-pairings/web test standings-rows.test.tsx tournament-public-results.test.tsx player-controller.test.tsx`
+passed all 17 tests. These include publication gates, focus during updates
+and browser shortcuts.
+
+`pnpm exec node scripts/standings-keyboard/run.mjs` passed eight cases in
+headless Chromium 151.0.7922.34 at 360 × 740. The [runner](../scripts/standings-keyboard/run.mjs)
+mounted the public results and player standings components with app styles,
+synthetic query answers, 17 and 2,048 players, and light and dark themes.
+
+1. On public results, Tab through Matches and its panel to Find a player.
+   Type `Brook` and check that only one match remains. Shift+Tab twice,
+   press Right to open Standings and Tab through its panel.
+2. Tab into the first row. Press Space to expand it, End to focus the last
+   row and Enter to expand that row. At 2,048 players the jump took one
+   End press in place of 2,047 Tabs. The long last name and tiebreakers
+   fit horizontally with at least 80 px clear below the focused button.
+3. Chromium's accessibility tree contained one list item and button per
+   rank. Check the first and last expanded states, last-row focus, rank,
+   name, tiebreakers, the player-only “(you)” marker and a collapsed
+   dropped row. Only one row had a zero tab index.
+4. Down stayed on the last row. Up, Tab and Shift+Tab returned to the
+   penultimate row. Down and Space collapsed the last row. Home and Up
+   kept focus on the expanded first row. Chromium text search
+   (`window.find`) found the last player. Shrinking to three rows moved
+   focus to the last remaining row. Focus stayed on the following link
+   when shrinking to one row and when repopulating an empty list. Clicking
+   a row then pressing Down moved from the clicked rank.
+
+These checks used no app shell, signed-in session, backend or deployment.
+They did not exercise F26 approval, the separate field-size rehearsal, real
+screen readers, browser Find controls or physical devices. Repeat with the
+full routes and fixed bars on the pilot build. All rows remain mounted.
+This exercise measures keyboard travel and does not establish a render or
+backend capacity limit.
+
 ## F20a fixed tables, isolated branch checks (2026-12-17)
 
 On `feat/pilot-accessible-seating` at `fc68fb93`, `pnpm check` passed
