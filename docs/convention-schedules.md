@@ -109,3 +109,49 @@ database and test issuer. Backend scenarios used isolated Convex tests,
 captured invitations and a mock payment gateway. Web and native checks
 used DOM rendering. No shared deployment, device run, live checkout or
 external delivery was involved.
+
+## Combined verification on December 18, 2026
+
+This integration started at `b7ccf9adcf648538c70c8dd3e6e0b37115e15af2`.
+It already contained `dev/pilot-readiness` at
+`67c47fb3025d67c3c857b62e0b312193c93a6046`. Both dependency histories are
+preserved in this order.
+
+| Dependency                                          | Pinned revision                            | Merge                                      |
+| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| Native reconnect, Claim, registration and waitlists | `6c6546e2cf19125942be93ac56d02de3cb432668` | `bfcad44c408577b83807798f08ad30cec889ab99` |
+| Organizer favorites and web accessibility           | `6a9476ba4d5ebe33febd3fcdb0e921d99c7b44f1` | `f5b488638897ace26fa35fa7346ef8243cc1253f` |
+
+Revision `571eae2350936972f5129a501aab335faec838f7` added separate
+organizer form tests to the combined code. On that revision,
+`VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+lint checks and all 2,538 tests in 170 files. The 859 focused tests below
+used the same worker limit.
+
+| Surface            | Tests | Focus                                                                                                                                                                              |
+| ------------------ | ----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend            |   200 | Schedule visibility, registration-only exclusion, stale indexes, closed queue tickets, invitation revocation, favorites, return contracts, mock checkout with and without approval |
+| Web                |   214 | Venue and start overrides, standalone rosters, copy, reconnect and account changes, registration actions, favorites, score entry, standings and deck editor                        |
+| Native             |    71 | Live Join and Match, disconnection, Claim, answer drafts, private access and web payment handoff                                                                                   |
+| Shared player code |   374 | HTTP writes and join actions                                                                                                                                                       |
+
+With `TZ=Asia/Kathmandu` and one worker, all 13 web cases matching
+`create-tournament-dialog venue-time` passed. Both checkout cases retained
+the same total, opened exactly one simulated session and kept both entries
+after payment with no refund.
+
+On the favorites merge, `pnpm --filter @paper-pairings/web test:accessibility`
+passed 84 Chromium 151 scans. Eight exercised a simultaneous live conflict on
+the event and Match pages at 390 and 1,440 CSS pixels in both themes.
+Each exposed one warning status. Axe reported no violations. Some ARIA
+references and tab contrast still require manual review.
+
+On `571eae2350936972f5129a501aab335faec838f7`,
+`pnpm --filter @paper-pairings/web test:layout --focus` passed in Chromium
+151 and WebKit 26.5 at 390, 667 and 1,440 CSS pixels in both themes with
+standard and reduced motion.
+
+These combined checks used synthetic data, captured invitations, mocked
+payments, DOM tests and in-memory web routes. They did not exercise live
+authentication, a physical phone, assistive technology, real payments,
+external delivery or any deployment.
