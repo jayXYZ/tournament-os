@@ -2308,6 +2308,105 @@ rewind after a cut ran only in the test harness. Local identities bypassed
 JWT verification. The four-size timings and Chromium checks above remain
 specific to their original builds.
 
+## Standings names and match-player reads, local checks (2026-12-18)
+
+**Scope.** Synthetic accounts and guests only. The starting tree
+`a8922a6d` combined pilot `143c4409` with scale candidate `89137283`.
+With that backend the new audience tests passed, but both rename tests
+failed. After two completed Swiss rounds, changing two names and rewinding
+a held or released third round restored the old first-round names. One
+old name became visible on the event page even though the current name
+was email-shaped.
+
+**Audience checks.** The [standing name tests](../packages/backend/convex/standingsNames.convex.spec.ts)
+compare both audience settings before and after pairing release. Each row
+assumes only the stated access at a public event.
+
+| Viewer                    | Management and Player View                                                                                                  | Event-page results                                                      |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Owner                     | Stored standings names and held pairings in management. No entrant view.                                                    | Same release and redaction rules as a spectator.                        |
+| Active organization Staff | Same management reads as Owner. No entrant view.                                                                            | Same as Owner.                                                          |
+| Visiting judge            | No managed standings, held tables or entrant view. Visiting board shows released tables with address-shaped names withheld. | No additional rights.                                                   |
+| Confirmed entrant         | Stored display names, including email-shaped text, and a self marker. No management access.                                 | Can read registered-only results. Names still redacted, no self marker. |
+| Signed-out spectator      | Neither management nor entrant access.                                                                                      | Event audience only. Held round IDs fall back to the prior release.     |
+
+The [visiting staff tests](../packages/backend/convex/eventStaff.convex.spec.ts)
+also cover Scorekeeper and Coverage. The contact fallback removed in #39
+and the public name filter in #52 address different cases. No contact
+field supplies a missing name. An address entered **as a display name**
+can still be seen by other entrants, including when it matches an enrollment
+address. #52's last review and #59's Player View rule preserve the stored
+text there. Public results withhold text with characters on both sides of
+`@`, including spaces and single-label domains. A leading handle passes.
+No access or redaction rule changed.
+
+**Repair.** Rewind carries the confirmed registration names and corrected
+participation states into the newly current standings together. It patches
+only changed rows and keeps roster reads out of standings subscriptions.
+Older selected standings keep their stamps until promoted. Standings
+print previews withhold email-shaped text. Event-page matches keep their
+pairing names. Tests cover changes in both directions across the filter,
+recompletion, later sign-in after completion or cancellation and a rename
+on each side of a playoff rewind at 17 and 2,048.
+
+**Local capacity probe.** At `220f1608`, Convex local backend
+`precompiled-2026-12-17-eff3605` ran on 127.0.0.1 ports 45161 and 45162
+with disposable SQLite storage. The [read probe](rehearsals.md#standings-names-and-match-player-reads)
+used 2,048 separate self-registrations, 1,024 two-player tables per Swiss
+round and individual 2–0 results in rounds one and two. It changed one
+account name while round three was held. Pairings in the first two rounds
+were explicitly released. Round three had no scores.
+
+The disposable copy measured `ctx.meta.getTransactionMetrics()` after each
+handler and on either side of the match-player index read. The first two
+rows are **included** in the relevant totals. Counts are per execution.
+The public request for held round two returned scored round one.
+
+| Operation                                 | Database queries | Documents read | Bytes read |
+| ----------------------------------------- | ---------------: | -------------: | ---------: |
+| Unscored seats alone                      |                1 |          2,048 |    629,674 |
+| Scored seats alone                        |                1 |          2,048 |    801,706 |
+| Owner pairings, held first round          |               65 |          3,077 |    913,708 |
+| Public matches, first round held          |               61 |              3 |      1,129 |
+| Public matches, first round just released |               63 |          3,075 |    913,456 |
+| Public matches, second round held         |               63 |          3,076 |  1,172,812 |
+| Public standings, third round held        |               62 |          2,053 |  1,520,263 |
+| Entrant standings, third round held       |               77 |          2,056 |  1,520,985 |
+| Rewind third round                        |            3,145 |         12,309 |  4,779,543 |
+| Public standings after rewind             |               62 |          2,052 |  1,450,410 |
+| Entrant standings after rewind            |               77 |          2,055 |  1,451,132 |
+| Owner standings after rewind              |               67 |          2,053 |  1,450,357 |
+| Public matches, reopened second round     |               63 |          3,076 |  1,172,904 |
+| Entrant history, two rounds               |               88 |             19 |      6,320 |
+
+Rewind reported `documentsWritten` of 3,080, including 3,072 deleted
+matches and seats, and `bytesWritten` of 3,015. It left 951 of 4,096
+database queries. All three
+standings views carried the new name in round one. The reopened second
+round showed the original pairing name. Sampled peak disk usage was
+113,196 KiB. The runner removed its instance.
+
+**Limits.** This run preceded CSV integration and the configurable port
+option. Short generated names, serial writes, one rename and a single
+viewer per read do not measure mass renames, a high-ranked DQ, the
+late-entry rebuild, repeated rewinds, long histories, subscriber fan-out
+or hosted capacity. Each additional changed row can cost a patch. The
+existing sign-in walk is capped at 1,024 tournament registrations per
+account. Local identity simulation bypassed token verification. No devices,
+external delivery, hosted backend or independent standings review mode
+were exercised.
+
+**Integration checks.** `3218fa9f` includes pilot `67c47fb3` through #116.
+The full workspace check passed all 2,335 tests, including 1,089 backend
+tests. All 119 tests in the 11 focused suites passed. The 16-player loopback
+smoke check passed with the configurable port and removed its data.
+
+```sh
+VITEST_MAX_WORKERS=2 pnpm --filter @paper-pairings/backend test standingsNames.convex.spec.ts fieldSize.convex.spec.ts publicResults.convex.spec.ts publication.convex.spec.ts tournaments-player-identity.convex.spec.ts eventStaff.convex.spec.ts roundPrint.convex.spec.ts returnContracts.convex.spec.ts drops.convex.spec.ts disqualification.convex.spec.ts lateEntry.convex.spec.ts
+FIELD_PORT=45161 pnpm exec node scripts/field-size/reads.mjs 16 --metrics
+VITEST_MAX_WORKERS=2 pnpm check
+```
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`

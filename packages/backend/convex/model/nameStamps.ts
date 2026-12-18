@@ -17,7 +17,8 @@ import { presentText } from "../validators";
 //   organizer typed for the entry, and nothing else. It is the copy carried
 //   onward onto standings rows, match players, and meeting seats, which
 //   other players read (the player standings, a seatmate's name), so the
-//   stamp itself must be safe to show anyone. Only an entry enrolled by
+//   stamp never falls back to a contact address. Public projections also
+//   filter email-shaped text entered as a name. Only an entry enrolled by
 //   email that nobody has named yet stamps nothing here: an account always
 //   has a name (schema users.name).
 // - organizerLabel is the ORGANIZER label: the same name, or the enrollment

@@ -23,7 +23,7 @@ const issuer = "https://field.invalid";
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.
-export async function isolated(run) {
+export async function isolated(run, { instrument } = {}) {
   const binary =
     process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
   if (!binary)
@@ -147,6 +147,7 @@ export async function isolated(run) {
       if (count !== 4) throw Error("Unexpected round adapters");
       writeFileSync(path, instrumented);
     }
+    instrument?.(cwd + "/convex");
     symlinkSync(
       resolve("packages/backend/node_modules"),
       cwd + "/node_modules",
@@ -166,9 +167,11 @@ export async function isolated(run) {
     }
     cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
     cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
-    const client = (subject) => {
+    const client = (subject, name = subject) => {
       const http = new ConvexHttpClient(url, {
-        logger: subject === "Staff" && process.argv.includes("--metrics"),
+        logger:
+          !!instrument ||
+          (subject === "Staff" && process.argv.includes("--metrics")),
         fetch: (input, init) => {
           if (killed || backend.exitCode !== null || backend.signalCode)
             throw Error("Local backend stopped");
@@ -183,7 +186,7 @@ export async function isolated(run) {
         http.setAdminAuth(key, {
           issuer,
           subject,
-          name: subject,
+          name,
           email: subject + "@field.invalid",
           emailVerified: true,
         });
