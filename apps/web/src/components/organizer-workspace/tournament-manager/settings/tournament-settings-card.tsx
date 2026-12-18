@@ -115,6 +115,16 @@ function SettingsForm({
     useState<boolean>()
   const { busy, run } = useBusyAction()
 
+  type Fields = NonNullable<Doc<'tournaments'>['registrationFields']>
+  const [change, setChange] = useState<{
+    expected: Fields | null
+    next: Fields
+  }>()
+  const editable =
+    tournament.lifecycle === 'setup' &&
+    tournament.confirmedRegistrationCount === 0
+  const fields = (editable ? change?.next : undefined) ??
+    tournament.registrationFields ?? { publisher: 'off', eligibility: 'off' }
   const disabled = locked || busy
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -144,6 +154,7 @@ function SettingsForm({
         decklistRequired: collect,
         pairingsAudience: publication.pairingsAudience,
         standingsAudience: publication.standingsAudience,
+        reviewStandings: publication.reviewStandings,
         decklistPublication: decklistRequired
           ? publication.decklistPublication
           : undefined,
@@ -160,8 +171,10 @@ function SettingsForm({
         registrationRequiresApproval,
         inviteOnly,
         automaticWaitlist,
+        registrationFields: editable ? change : undefined,
       })
       setDraft({})
+      setChange(undefined)
       setRegistrationRequiresApproval(undefined)
       setInviteOnly(undefined)
       setAutomaticWaitlist(undefined)
@@ -348,6 +361,51 @@ function SettingsForm({
                 onCheckedChange={setAutomaticWaitlist}
               />
             </Field>
+            <FieldSet>
+              <FieldLegend>Registration fields</FieldLegend>
+              <FieldDescription>
+                Set these before publishing or adding players. List eligibility
+                rules in event details. Sharing with organization owners is the
+                player’s choice. Answers expire at event close or within a year,
+                with earlier cleanup for overdue events.
+              </FieldDescription>
+              {(['publisher', 'eligibility'] as const).map((key) => (
+                <Field key={key} className="max-w-sm">
+                  <FieldLabel htmlFor={'registration-' + key}>
+                    {key === 'publisher'
+                      ? 'Publisher ID'
+                      : 'Eligibility confirmation'}
+                  </FieldLabel>
+                  <Select
+                    disabled={!editable || busy}
+                    value={fields[key]}
+                    onValueChange={(value) => {
+                      if (
+                        value === 'off' ||
+                        value === 'optional' ||
+                        value === 'required'
+                      )
+                        setChange({
+                          expected: change
+                            ? change.expected
+                            : (tournament.registrationFields ?? null),
+                          next: { ...fields, [key]: value },
+                        })
+                    }}
+                  >
+                    <SelectTrigger id={'registration-' + key}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="off">Off</SelectItem>
+                      <SelectItem value="optional">Optional</SelectItem>
+                      <SelectItem value="required">Required</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ))}
+            </FieldSet>
+
             <PublicationFields
               settings={{ ...tournament, ...publication }}
               collects={decklistRequired}

@@ -3,9 +3,10 @@
 Organization owners, admins and staff can import entrants. A visiting judge,
 scorekeeper or coverage assignment grants no import access.
 
-In **Registrations → Import CSV**, download the [blank template](../apps/web/public/entrants.csv).
+In **Registrations → Import CSV**, download the template for this event.
+Events without qualifier fields use the [two-column template](../apps/web/public/entrants.csv).
 Use a comma-separated UTF-8 file up to 64 KiB with at most 100 entrants.
-Keep both columns in this order. This synthetic example shows all three
+Keep `name,email` first, in that order. This synthetic example shows all three
 pre-start options.
 
 ```csv
@@ -31,6 +32,37 @@ the address you supply.
 3. **Confirm import** admits only the ready rows and skips duplicates. If
    the file or admission decisions change, preview again. Check the roster
    after confirmation. Settle any fees outside the app.
+
+## Qualifier fields
+
+For events with [registration fields](registration-fields.md), the template
+adds only the enabled columns. Use synthetic data during the pilot.
+
+```csv
+name,email,publisher_id,eligibility
+River Lee,river@example.test,SYN-0042,yes
+Jordan Hill,,SYN-0081,yes
+```
+
+- Append `publisher_id` and `eligibility` in either order. Headers ignore
+  case. Omit an optional column or leave its cells blank. Keep the commas
+  for empty cells. Unknown, repeated and disabled columns are rejected.
+- Use only answers supplied by the player for this event. Keep IDs as text,
+  including leading zeros. Enter `yes` only for a positive confirmation.
+  Never include sharing choices, documents, birthdates or explanations.
+- Review the column numbers and required fields. Preview hides private
+  values. Missing required answers, invalid values and malformed rows
+  block confirmation, even on a duplicate. Correct them in the source
+  file and preview again. These checks apply before and during play.
+- A repeated name or email skips the duplicate without replacing stored
+  answers. An exact publisher ID repeated across otherwise ready rows
+  blocks the batch for review. Import never looks up stored private IDs
+  to identify entrants or flag duplicates. Confirmation rechecks the
+  reviewed file, including values hidden from preview.
+- Each new filing starts private. Only the player holding the registration
+  can choose to share. Keep answers out of names and late-entry reasons.
+  Remove local source files when finished. Deleting answers in the app
+  cannot erase those files.
 
 ## How seats are handled
 

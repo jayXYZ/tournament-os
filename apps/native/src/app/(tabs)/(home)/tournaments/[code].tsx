@@ -1,3 +1,4 @@
+import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
@@ -470,6 +471,9 @@ function Play({
                   </Text>
                 )}
               </View>
+            )}
+            {event.tournament.registrationFields && (
+              <RegistrationPrivacy registrationId={registrationId} />
             )}
             <RoundTimerPill
               timer={current === undefined ? null : event.tournament.roundTimer}

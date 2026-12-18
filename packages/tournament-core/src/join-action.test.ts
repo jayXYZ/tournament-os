@@ -13,21 +13,25 @@ type Setup = "free" | "approval" | "paid" | "paidApproval";
 
 const tournaments: Record<Setup, JoinActionInput["tournament"]> = {
   free: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: false,
   },
   approval: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: true,
   },
   paid: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
     registrationRequiresApproval: false,
   },
   paidApproval: {
+    visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
     registrationRequiresApproval: true,
@@ -51,11 +55,63 @@ function derive(setup: Setup, scenario: Scenario = {}): JoinAction {
     registration: null,
     order: null,
     badgeGate: null,
+    joinAccess: { invited: false, canClaim: false },
     badgeCompsThisEvent: false,
     spotsLeft: 10,
     ...rest,
   });
 }
+
+describe("viewer-specific admission", () => {
+  const base = {
+    tournament: { ...tournaments.paid, visibility: "private" as const },
+    joinAccess: { invited: false, canClaim: false },
+    registration: null,
+    order: null,
+    badgeGate: null,
+    badgeCompsThisEvent: false,
+    spotsLeft: 1,
+  };
+  function both(
+    input: Omit<JoinActionInput, "signedIn">,
+    kind: JoinAction["kind"],
+  ) {
+    expect(deriveJoinAction({ ...input, signedIn: true }).kind).toBe(kind);
+    expect(
+      deriveRegistrationAction({ ...input, viewer: "ready", refundFlag: null })
+        .kind,
+    ).toBe(kind);
+  }
+  it("requires a grant only for first admission", () => {
+    both(base, "inviteRequired");
+    both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
+    both({ ...base, registration: row("cancelled") }, "pay");
+  });
+  it("claims before new-entry gates, only after resolving the viewer's row", () => {
+    const claim = { ...base, joinAccess: { invited: false, canClaim: true } };
+    both(claim, "claim");
+    both({ ...claim, spotsLeft: 0 }, "claim");
+    both({ ...claim, badgeGate: "missing" }, "claim");
+    both(
+      {
+        ...claim,
+        tournament: { ...base.tournament, lifecycle: "in_progress" },
+      },
+      "claim",
+    );
+    both({ ...claim, registration: undefined }, "loading");
+    both({ ...claim, registration: row("cancelled") }, "pay");
+    both({ ...claim, registration: row("rejected") }, "rejected");
+    expect(deriveJoinAction({ ...claim, signedIn: false }).kind).toBe("signIn");
+    expect(
+      deriveRegistrationAction({
+        ...claim,
+        viewer: "unverified",
+        refundFlag: null,
+      }).kind,
+    ).toBe("unverified");
+  });
+});
 
 const row = (
   entryStatus: NonNullable<JoinActionInput["registration"]>["entryStatus"],
@@ -462,6 +518,7 @@ describe("deriveRegistrationAction", () => {
       order: null,
       refundFlag: { repeatDropFeesKept: false },
       badgeGate: null,
+      joinAccess: { invited: false, canClaim: false },
       badgeCompsThisEvent: false,
       spotsLeft: 10,
       ...rest,
@@ -1037,6 +1094,7 @@ describe("deriveRegistrationAction", () => {
 it("web and native agree on shared-link restrictions, review, badge gates and automatic queues", () => {
   const input: JoinActionInput = {
     tournament: { ...tournaments.paid, automaticWaitlist: true },
+    joinAccess: { invited: false, canClaim: false },
     signedIn: true,
     registration: null,
     order: null,
@@ -1044,8 +1102,33 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
     badgeCompsThisEvent: false,
     spotsLeft: 0,
   };
+  const privateEvent = {
+    ...input,
+    tournament: {
+      ...input.tournament,
+      visibility: "private" as const,
+      inviteOnly: true,
+    },
+    joinAccess: { invited: true, canClaim: false },
+  };
+  for (const [overrides, kind] of [
+    [{ signedIn: false }, "signIn"],
+    [{}, "personalInvitationRequired"],
+    [{ personalInvitation: "reference" }, "joinQueue"],
+    [{ joinAccess: { invited: false, canClaim: true } }, "claim"],
+  ] as const) {
+    const args = { ...privateEvent, ...overrides };
+    expect(deriveJoinAction(args).kind).toBe(kind);
+    expect(
+      deriveRegistrationAction({
+        ...args,
+        viewer: args.signedIn ? "ready" : "signedOut",
+        refundFlag: null,
+      }).kind,
+    ).toBe(kind);
+  }
   for (const [changes, kind] of [
-    [{ inviteOnly: true }, "invitationRequired"],
+    [{ inviteOnly: true }, "personalInvitationRequired"],
     [{ registrationRequiresApproval: true }, "requestToRegister"],
     [{}, "joinQueue"],
     [{ automaticWaitlist: false }, "full"],

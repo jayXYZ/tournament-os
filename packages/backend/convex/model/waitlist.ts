@@ -1,3 +1,4 @@
+import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -137,6 +138,7 @@ export async function advanceWaitlist(
     const user = participant?.userId && (await ctx.db.get(participant.userId));
     if (
       !user ||
+      !intakeComplete(t, row) ||
       (await eventConventionDetails(ctx, t, user)).badgeGate !== null
     ) {
       await expireWaiting(ctx, row);
@@ -190,7 +192,7 @@ export async function offerPayment(
   const order = await createEntryOrder(ctx, {
     owner: { kind: "tournament", event: t },
     registration: row,
-    purpose: "registration",
+    purpose: t.registrationRequiresApproval ? "post_approval" : "registration",
   });
   await logAuditEvent(ctx, {
     tournamentId: t._id,

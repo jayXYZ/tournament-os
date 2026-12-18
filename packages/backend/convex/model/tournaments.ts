@@ -10,7 +10,6 @@ import {
   requireActiveMembership,
   requireCurrentUser,
 } from "./access";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
@@ -310,15 +309,27 @@ export async function roundMatchesWithPlayers(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
+  // One range for the whole round. Keep the same player-id order within
+  // each table as matchPlayers. Never silently truncate a malformed field.
   const matches = await roundMatches(ctx, roundId);
-  return await mapAsyncInBatches(
-    matches,
-    DATABASE_IO_BATCH_SIZE,
-    async (match) => ({
-      match,
-      players: await matchPlayers(ctx, match._id),
-    }),
-  );
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_tournamentRoundId_and_tournamentMatchId_and_playerId", (q) =>
+      q.eq("tournamentRoundId", roundId),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS + 1);
+  if (rows.length > MAX_TOURNAMENT_PLAYERS)
+    throw new Error("Too many players in round");
+  const byMatch = new Map<Id<"tournamentMatches">, typeof rows>();
+  for (const row of rows) {
+    const group = byMatch.get(row.tournamentMatchId);
+    if (group) group.push(row);
+    else byMatch.set(row.tournamentMatchId, [row]);
+  }
+  return matches.map((match) => ({
+    match,
+    players: byMatch.get(match._id) ?? [],
+  }));
 }
 
 export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
@@ -544,17 +555,18 @@ export async function tournamentViewAccess(
   allowed: boolean;
   viewer: Doc<"users"> | null;
   confirmed?: boolean;
+  invited?: boolean;
 }> {
   // Private events normally admit invite holders and registered players.
   // A deletion hides the event even while those rows await their batch.
   if (tournament.pendingCleanup === "delete") {
     return { allowed: false, viewer: null };
   }
-  if (
-    isPubliclyViewable(tournament) ||
-    (await inviteCodeGrantsAccess(ctx, tournament, inviteCode))
-  ) {
+  if (isPubliclyViewable(tournament)) {
     return { allowed: true, viewer: null };
+  }
+  if (await inviteCodeGrantsAccess(ctx, tournament, inviteCode)) {
+    return { allowed: true, viewer: null, invited: true };
   }
   const viewer = await currentUserOrNull(ctx);
   if (!viewer) {

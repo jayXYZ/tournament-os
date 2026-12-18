@@ -1,3 +1,5 @@
+import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
+import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
@@ -89,12 +91,24 @@ export function JoinEventView({
   const action = deriveJoinAction({
     tournament,
     signedIn,
+    joinAccess: event.joinAccess,
     registration,
     order,
     badgeGate,
     badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
     spotsLeft,
   });
+
+  const [answers, setAnswers] =
+    useState<Doc<"registrationAnswers">["answers"]>();
+  const fields = tournament.registrationFields;
+  const entering =
+    fields &&
+    (action.kind === "register" ||
+      action.kind === "requestToRegister" ||
+      action.kind === "joinQueue") &&
+    (!registration || registration.entryStatus === "cancelled");
+  if (!entering && answers) setAnswers(undefined);
 
   // Runs one mutation at a time and reports how it went; resolves false on
   // failure, after the toast has said why. `success` is null where the
@@ -132,6 +146,8 @@ export function JoinEventView({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
+          ...(entering ? { answers } : {}),
+          ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
       "Could not register.",
@@ -260,6 +276,20 @@ export function JoinEventView({
             is confirmed only after payment.
           </Text>
         ) : null}
+        {entering && (
+          <RegistrationInputs
+            fields={fields}
+            answers={answers}
+            change={setAnswers}
+            busy={busy}
+          />
+        )}
+        {fields && signedIn && registration && (
+          <RegistrationPrivacy
+            key={registration._id}
+            registrationId={registration._id}
+          />
+        )}
         <ActionSection
           action={action}
           busy={busy}
@@ -354,7 +384,7 @@ function ActionSection({
           <Text style={styles.muted}>{spots}</Text>
         </View>
       );
-    case "invitationRequired":
+    case "personalInvitationRequired":
       return (
         <Text style={styles.muted}>
           Invite only. Open your personal invitation email and sign in on the
@@ -385,6 +415,16 @@ function ActionSection({
                 : ""}
           </Text>
         </View>
+      );
+    case "inviteRequired":
+      return (
+        <Text style={styles.muted}>
+          Invite required to register for this private event.
+        </Text>
+      );
+    case "claim":
+      return (
+        <Button label="Claim your seat" busy={busy} onPress={onRegister} />
       );
     case "register":
       return (

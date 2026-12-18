@@ -1,3 +1,5 @@
+import type { RegistrationAnswers } from "../registrationValues";
+import { fileAnswers, requireIntake } from "./registrationFields";
 import { recordFact, renewCaptureEligibility } from "./outbox";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -36,6 +38,7 @@ import {
   createGuestParticipant,
   ensureParticipantForUser,
   guestHoldsLiveEntryInTournament,
+  guestEntryInTournament,
   guestParticipantForEmail,
   isGuestParticipant,
   participantForUser,
@@ -70,7 +73,7 @@ import {
   restampRegistrationRow,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
-import { usersHoldingEmail } from "./users";
+import { claimEmail, userByTokenIdentifier, usersHoldingEmail } from "./users";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -104,6 +107,7 @@ import { normalizeEmail, presentText } from "../validators";
 // never diverge.
 
 export type RosterTransitionArgs = {
+  answers?: RegistrationAnswers;
   tournament: Doc<"tournaments">;
   registration: Doc<"tournamentRegistrations">;
   actor: Doc<"users">;
@@ -417,7 +421,7 @@ async function entrySettlesFeeOutsideApp(
 // window) reseats directly.
 export async function restoreEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
 ) {
   if (
     registrationReinstateEffect(tournament.lifecycle, registration) !==
@@ -426,6 +430,7 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
+  await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
   if (await queueBusy(ctx, tournament))
     throw userError("Wait for automatic promotion before restoring an entry.");
@@ -511,7 +516,7 @@ export async function restoreEntry(
 // restoreEntry.
 export async function approveEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole }: RosterTransitionArgs,
+  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
 ) {
   if (actorRole !== "organizer") {
     throw new Error("Only an organizer can approve a registration");
@@ -532,6 +537,13 @@ export async function approveEntry(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireCapacityAvailable(tournament);
+  if (approveEffect === "rejected")
+    await fileAnswers(ctx, tournament, registration._id, "staff", answers);
+  else {
+    if (answers)
+      throw userError("Entry changed. Review the current application.");
+    requireIntake(tournament, registration);
+  }
   const now = Date.now();
   // On a paid event, approval requests payment instead of seating: the entry
   // (re)enters "pending" — no seat, no participation status — alongside a
@@ -762,42 +774,43 @@ function existingEntryBlocksRegistration(
   }
 }
 
+// Only for an event the viewer can already open. Use the token's current
+// address (including the Claim's missing-flag policy), never a cached email.
+// Any account row, even a cancellation, precludes a targeted hand-over.
+export async function canClaimGuestSeat(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  viewer: Doc<"users"> | null,
+) {
+  if (tournament.pendingCleanup) return false;
+  const identity = await ctx.auth.getUserIdentity();
+  const email = claimEmail(identity);
+  if (!identity || !email) return false;
+  const match = await guestEntryInTournament(ctx, email, tournament._id);
+  if (match?.registration.entryStatus !== "confirmed") return false;
+  const account =
+    viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
+  if (!account) return !!presentText(identity.name);
+  return (await registrationForUser(ctx, tournament._id, account._id)) === null;
+}
+
 // The entry a player's own admission into an event starts from, shared by
 // the self-registration (registerEntry) and the entry checkout
 // (payments/checkout.ts beginEntryCheckout): the row the account holds,
 // else the one a Guest carrying the account's email holds in the event,
 // taken over now (claimGuestEntryInTournament).
 //
-// An entry the organizer enrolled for this player (CONTEXT.md "Enrollment")
-// is the player's own entry in the event, and the Claim is how they come to
-// hold it. Two Claims can reach it from here: the sign-in's, which ran just
-// before (claimedBySignIn is what it moved), and the targeted one for a
-// guest the sign-in's could not merge whole — a history too long for one
-// transaction, or a collision in another event. Without the latter, the
-// verb would file a second entry for the same person beside the guest's,
-// and the seat it filed would be the collision that then keeps the guest
-// unclaimed for good. `claimedHere` tells an entry either Claim handed the
-// player in this very call from one they held already: a confirmed entry
-// claimed here is the player's registration, with nothing left to file or
-// pay, and the verb answers with it — refusing it as "already registered"
-// would roll the Claim back with the refusal, leaving the player unlinked
-// from a seat they hold (and, for a guest a collision elsewhere keeps from
-// the sign-in's Claim, unlinked for good). A confirmed entry held already is
-// that ordinary refusal, and any other entry the Claim hands over is the
-// row the verb acts on, exactly as a row the account held already —
-// re-entering a cancelled one, refusing the rest.
+// A whole-Guest Claim can leave this entry behind because of a collision
+// elsewhere or a long history. Both forms mark the confirmed seat on the
+// row itself so a separate sign-in winning the race makes no difference.
 export async function heldOrClaimedEntry(
   ctx: MutationCtx,
   args: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
-    claimedBySignIn: Id<"tournamentRegistrations">[];
     now: number;
   },
-): Promise<{
-  entry: Doc<"tournamentRegistrations"> | null;
-  claimedHere: boolean;
-}> {
+): Promise<Doc<"tournamentRegistrations"> | null> {
   // Registration and checkout can both return a claimed seat before the
   // normal lifecycle check. Never confirm a seat being removed by cleanup.
   if (args.tournament.pendingCleanup) {
@@ -823,17 +836,13 @@ export async function heldOrClaimedEntry(
         "The organizer has already entered you in this event under your email — ask them to sort out your entry",
       );
     }
-    return {
-      entry: held,
-      claimedHere: args.claimedBySignIn.includes(held._id),
-    };
+    return held;
   }
-  const claimed = await claimGuestEntryInTournament(ctx, {
+  return await claimGuestEntryInTournament(ctx, {
     user: args.user,
     tournamentId,
     now: args.now,
   });
-  return { entry: claimed, claimedHere: claimed !== null };
 }
 
 // A signed-in player's own entry into the event (the registerSelf endpoint):
@@ -842,7 +851,7 @@ export async function heldOrClaimedEntry(
 // grants, the badge gate, the paid-event checkout redirect, capacity), the
 // registration write, the seat counter, and the audit event. Starts from
 // the row the player holds or the Claim hands them here (heldOrClaimedEntry):
-// a confirmed entry claimed in this call is returned as their registration.
+// a claimed seat is returned as their registration, even on a retry.
 export async function registerEntry(
   ctx: MutationCtx,
   {
@@ -850,15 +859,17 @@ export async function registerEntry(
     user,
     inviteCode,
     personalInvitation,
-    claimedBySignIn,
     expectedRevision,
+    answers,
+    claimOnly,
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
-    claimedBySignIn: Id<"tournamentRegistrations">[];
+    answers?: RegistrationAnswers;
+    claimOnly?: boolean;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
@@ -866,15 +877,16 @@ export async function registerEntry(
     personalInvitation !== undefined
       ? await requirePersonal(ctx, tournament, personalInvitation)
       : undefined;
-  const { entry: existing, claimedHere } = await heldOrClaimedEntry(ctx, {
+  const existing = await heldOrClaimedEntry(ctx, {
     tournament,
     user,
-    claimedBySignIn,
     now,
   });
-  if (claimedHere && existing?.entryStatus === "confirmed") {
+  if (existing?.claimedGuestSeat && existing.entryStatus === "confirmed") {
     return existing._id;
   }
+  // A stale Claim button must never file a new entry or revive a cancellation.
+  if (claimOnly) throw userError("This seat is no longer available to claim.");
   requireRevision(existing, expectedRevision);
   if (
     tournament.inviteOnly &&
@@ -923,6 +935,7 @@ export async function registerEntry(
     childAdmission.compedByBadge &&
     (await openOrderForRegistration(ctx, existing._id)) !== null
   ) {
+    requireIntake(tournament, existing);
     return await seatCompedEntryOwingPayment(ctx, {
       tournament,
       user,
@@ -930,7 +943,7 @@ export async function registerEntry(
       now,
     });
   }
-  // Direct registration on a paid event goes through the Checkout action
+  // Without the automatic waitlist, direct paid entry uses the Checkout action
   // (payments/checkout.ts), which files the pending row itself; the seat
   // is only ever taken by the payment webhook. Approval-mode paid events
   // still file their free application here — payment is requested at
@@ -1011,6 +1024,7 @@ export async function registerEntry(
       updatedAt: now,
     });
   }
+  await fileAnswers(ctx, tournament, registrationId, "player", answers);
   if (!existing && (waiting || !payable))
     await recordFact(ctx, tournament._id, {
       kind: waiting ? "waitlisted" : requiresApproval ? "applied" : "confirmed",
@@ -1227,6 +1241,7 @@ export async function seatEnrolledEntry(
     // registerEntry keys it, or the guest's participant id — so the
     // tiebreaker is reproducible across reseeds (model/random.ts).
     tiebreakKey: string;
+    answers?: RegistrationAnswers;
     by: "email" | "name";
     late?: {
       reason: string;
@@ -1272,6 +1287,7 @@ export async function seatEnrolledEntry(
       kind: "confirmed",
       registrationId,
     });
+  await fileAnswers(ctx, tournament, registrationId, "staff", args.answers);
   if (args.late) {
     await ctx.db.patch(registrationId, { lateEntry: args.late.missed });
     await recordFact(ctx, tournament._id, {
@@ -1337,10 +1353,12 @@ export async function enrollPlayerByEmail(
   {
     tournament,
     actor,
+    answers,
     email: rawEmail,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
+    answers?: RegistrationAnswers;
     email: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
@@ -1356,6 +1374,7 @@ export async function enrollPlayerByEmail(
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor,
+    answers,
     participant,
     existing: target.existing,
     nameStamp: registrationNameStamp({ email }),
@@ -1409,10 +1428,12 @@ export async function addGuest(
   {
     tournament,
     actor,
+    answers,
     displayName: rawDisplayName,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
+    answers?: RegistrationAnswers;
     displayName: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
@@ -1425,6 +1446,7 @@ export async function addGuest(
   return await seatEnrolledEntry(ctx, {
     tournament,
     actor,
+    answers,
     participant,
     existing: null,
     nameStamp: registrationNameStamp({ name: displayName }),

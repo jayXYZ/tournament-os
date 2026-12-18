@@ -38,6 +38,13 @@ A fresh issue after revocation or expiry replaces the previous invitation
 and its displayed acceptance. Revocation leaves existing entries and orders
 intact. Re-entry into an invite-only event needs a live personal link.
 
+A [qualifier](registration-fields.md) requires a complete submission before
+the invitation can be accepted. Claim links an existing seat without a new
+filing, invitation acceptance or fee. A player who deletes their answers
+while waiting keeps their place. Promotion checks that the filing was
+completed without reading the answers. A cancelled ticket or expired
+payment offer ends that filing. A new attempt collects fresh answers.
+
 ## Automatic waitlist
 
 - Each direct submission competes in database transaction order. At the

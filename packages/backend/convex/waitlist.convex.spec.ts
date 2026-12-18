@@ -5,7 +5,7 @@ import {
   organizerIdentity,
   playerIdentity,
   rawSeed,
-  seedTournamentWithPlayers,
+  seedOrganizer,
 } from "./specHelpers";
 
 const invites = api.personalInvitations;
@@ -32,21 +32,37 @@ async function fixture(
     inviteOnly?: boolean;
     registrationRequiresApproval?: boolean;
     automaticWaitlist?: boolean;
+    qualifier?: boolean;
   } = {},
 ) {
   const t = createConvexTest();
-  const { tournamentId } = await seedTournamentWithPlayers(t, {
-    name: "Invitational",
-    playerCount: 0,
-  });
+  const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(
+    lifecycle.createTournamentWithPhases,
+    {
+      organizationId,
+      name: "Invitational",
+      playerCapacity: 2,
+      startDate: Date.now() + 14 * 86400000,
+      format: "standard",
+      phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 }],
+    },
+  );
   const event = { tournamentId };
+  const { qualifier, ...settings } = options;
   await owner.mutation(lifecycle.updateTournamentSetup, {
     ...event,
-    playerCapacity: 2,
     automaticWaitlist: true,
-    ...options,
+    ...settings,
+    registrationFields: qualifier
+      ? {
+          expected: null,
+          next: { publisher: "required", eligibility: "required" },
+        }
+      : undefined,
   });
+  await owner.mutation(lifecycle.publishTournament, event);
   const player = (n: number) =>
     t.withIdentity({ ...playerIdentity(n), emailVerified: true });
   const entry = (n: number) =>
@@ -54,10 +70,15 @@ async function fixture(
   const revision = async (n: number) => ({
     expectedRevision: (await entry(n))?.admissionRevision,
   });
-  const register = async (n: number, personalInvitation?: string) =>
+  const register = async (
+    n: number,
+    personalInvitation?: string,
+    answers?: { publisherId: string; eligible: boolean },
+  ) =>
     player(n).mutation(registrations.registerSelf, {
       ...event,
       personalInvitation,
+      answers,
       ...(await revision(n)),
     });
   const cancel = async (n: number) =>
@@ -390,7 +411,15 @@ test("an enrolled Guest claims an existing seat without accepting or paying", as
   const csv = "name,email\n," + link.email;
   const { token } = await owner.query(entrantImport.preview, { ...event, csv });
   await owner.mutation(entrantImport.confirm, { ...event, csv, token });
-  await player(1).mutation(registrations.registerSelf, event);
+  const page = await player(1).mutation(lifecycle.openPersonalInvitation, {
+    reference: link.reference,
+  });
+  expect(page?.event.joinAccess.canClaim).toBe(true);
+  await player(1).mutation(registrations.registerSelf, {
+    ...event,
+    personalInvitation: link.reference,
+    claimOnly: true,
+  });
   expect(await entry(1)).toMatchObject({
     entryStatus: "confirmed",
     entryFeeExempt: true,
@@ -537,4 +566,250 @@ test("approval-mode payment offers lapse too, and a stale waitlist decision cann
       automaticWaitlist: false,
     }),
   ).rejects.toThrow("first registration");
+});
+
+const privacy = api.tournaments.registrationFields;
+const filing = { publisherId: "SYN-042", eligible: true };
+test.each(["private", "public"] as const)(
+  "a %s invitational requires a live verified link and a complete filing",
+  async (visibility) => {
+    const {
+      t,
+      owner,
+      event,
+      player,
+      entry,
+      register,
+      send,
+      tournament,
+      cancel,
+      advance,
+    } = await fixture({ inviteOnly: true, qualifier: true });
+    await owner.mutation(lifecycle.updateTournamentVisibility, {
+      ...event,
+      visibility,
+    });
+    const publicCode = (await tournament())!.publicCode;
+    const page = await t.query(lifecycle.getPublicTournament, { publicCode });
+    if (visibility === "private") expect(page).toBeNull();
+    else expect(page?.tournament.inviteOnly).toBe(true);
+    const link = await send(1);
+    const target = { reference: link.reference };
+    for (const reader of [
+      t,
+      player(2),
+      t.withIdentity({ ...playerIdentity(1), emailVerified: false }),
+    ]) {
+      expect(
+        await reader.mutation(lifecycle.openPersonalInvitation, target),
+      ).toBeNull();
+    }
+    const preview = await player(1).mutation(
+      lifecycle.openPersonalInvitation,
+      target,
+    );
+    expect(preview?.event.joinAccess).toEqual({
+      invited: true,
+      canClaim: false,
+    });
+    expect(preview?.event.registeredCount).toBe(0);
+    await expect(register(1, undefined, filing)).rejects.toThrow(
+      "personal invitation",
+    );
+    await expect(register(1, link.reference)).rejects.toThrow("publisher ID");
+    await expect(
+      player(1).mutation(registrations.registerSelf, {
+        ...event,
+        claimOnly: true,
+        personalInvitation: link.reference,
+        answers: filing,
+      }),
+    ).rejects.toThrow("claim");
+    expect(
+      (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+    ).toBeUndefined();
+    expect(await entry(1)).toBeNull();
+    await owner.mutation(invites.revoke, {
+      id: link._id,
+      version: link.version,
+    });
+    await expect(register(1, link.reference, filing)).rejects.toThrow(
+      "unavailable",
+    );
+    const stale = await send(2);
+    for (const n of [3, 4, 5])
+      await register(n, (await send(n)).reference, filing);
+    const queued = (await entry(5))!;
+    expect(queued.entryStatus).toBe("waitlisted");
+    const id = { registrationId: queued._id };
+    const mine = (await player(5).query(privacy.mine, id))!;
+    expect(mine).toMatchObject({ answers: filing, shared: false });
+    expect(await owner.query(privacy.shared, id)).toBeNull();
+    expect(
+      JSON.stringify([
+        queued,
+        await owner.query(invites.list, { ...event, paginationOpts }),
+        await t.query(lifecycle.getPublicTournament, { publicCode }),
+      ]),
+    ).not.toContain(filing.publisherId);
+    await player(5).mutation(privacy.decide, {
+      ...id,
+      answerId: mine.answerId,
+      revision: mine.revision,
+      decision: "delete",
+    });
+    vi.setSystemTime(stale.expiresAt);
+    await expect(register(2, stale.reference, filing)).rejects.toThrow(
+      "unavailable",
+    );
+    await cancel(3);
+    await advance();
+    expect((await entry(5))?.entryStatus).toBe("confirmed");
+    expect(await player(5).query(privacy.mine, id)).toBeNull();
+    expect((await tournament())?.confirmedRegistrationCount).toBe(2);
+  },
+);
+
+test("approval offer expiry retires one private filing and promotes only the first eligible invitation", async () => {
+  const {
+    t,
+    owner,
+    event,
+    player,
+    entry,
+    register,
+    send,
+    tournament,
+    fee,
+    order,
+    revision,
+    advance,
+  } = await fixture({
+    inviteOnly: true,
+    qualifier: true,
+    registrationRequiresApproval: true,
+  });
+  await fee();
+  const review = async (n: number) => ({
+    registrationId: (await entry(n))!._id,
+    ...(await revision(n)),
+  });
+  const links = [];
+  for (const n of [1, 2, 3, 4]) {
+    const link = await send(n);
+    links.push(link);
+    await register(n, link.reference, filing);
+    expect((await entry(n))?.awaitingReview).toBe(true);
+    await owner.mutation(
+      n <= 2
+        ? registrations.approveRegistration
+        : registrations.waitlistRegistration,
+      await review(n),
+    );
+    vi.setSystemTime(Date.now() + 1000);
+  }
+  const expired = (await order(1))!;
+  const old = await revision(3);
+  await owner.mutation(invites.revoke, {
+    id: links[2]._id,
+    version: links[2].version,
+  });
+  vi.setSystemTime(expired.offerExpiresAt!);
+  await Promise.all(
+    [1, 2].map(() =>
+      t.mutation(workers.expireOffer, { orderId: expired.orderId }),
+    ),
+  );
+  await Promise.all([advance(), advance()]);
+  expect(
+    await player(1).query(privacy.mine, {
+      registrationId: (await entry(1))!._id,
+    }),
+  ).toBeNull();
+  expect(await order(3)).toMatchObject({
+    purpose: "post_approval",
+    status: "requires_payment",
+  });
+  expect(await order(4)).toBeNull();
+  const begin = checkout.beginEntryCheckout;
+  await expect(player(3).mutation(begin, { ...event, ...old })).rejects.toThrow(
+    "changed",
+  );
+  await expect(
+    player(3).mutation(begin, {
+      ...event,
+      ...(await revision(3)),
+      answers: filing,
+    }),
+  ).rejects.toThrow("already filed");
+  const attempt = await player(3).mutation(begin, {
+    ...event,
+    ...(await revision(3)),
+  });
+  expect(attempt.kind).toBe("checkout");
+  expect(JSON.stringify(attempt)).not.toContain(filing.publisherId);
+  expect(await tournament()).toMatchObject({
+    openOffers: 2,
+    confirmedRegistrationCount: 0,
+  });
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").take(5)),
+  ).toHaveLength(3);
+  await expect(register(1, links[0].reference)).rejects.toThrow("publisher ID");
+  await register(1, links[0].reference, { ...filing, publisherId: "SYN-043" });
+  expect(
+    await player(1).query(privacy.mine, {
+      registrationId: (await entry(1))!._id,
+    }),
+  ).toMatchObject({ answers: { publisherId: "SYN-043" }, shared: false });
+  expect((await entry(1))?.awaitingReview).toBe(true);
+  expect(await t.run((ctx) => ctx.db.query("deliveries").take(5))).toHaveLength(
+    4,
+  );
+});
+
+test("a copy preserves admission and qualifier policies without invitations, filings or tickets", async () => {
+  const { t, owner, event, send, register } = await fixture({
+    inviteOnly: true,
+    qualifier: true,
+  });
+  for (const n of [1, 2, 3])
+    await register(n, (await send(n)).reference, filing);
+  const { revision } = await owner.query(
+    lifecycle.previewTournamentCopy,
+    event,
+  );
+  const copy = await owner.mutation(lifecycle.cloneTournament, {
+    ...event,
+    revision,
+    date: "2027-03-08",
+    decklistDeadline: null,
+    refundDeadline: null,
+  });
+  const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+  expect(draft).toMatchObject({
+    inviteOnly: true,
+    automaticWaitlist: true,
+    registrationFields: { publisher: "required", eligibility: "required" },
+    confirmedRegistrationCount: 0,
+  });
+  expect(draft?.lastTicket).toBeUndefined();
+  expect(
+    (
+      await owner.query(invites.list, {
+        tournamentId: copy.tournamentId,
+        paginationOpts,
+      })
+    ).page,
+  ).toEqual([]);
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query("registrationAnswers")
+        .withIndex("by_tournamentId", (q) =>
+          q.eq("tournamentId", copy.tournamentId),
+        )
+        .first(),
+    ),
+  ).toBeNull();
 });

@@ -1,3 +1,5 @@
+import { registrationFields } from "../registrationValues";
+import { eraseAnswers } from "../model/registrationFields";
 import {
   configureAdmission,
   queueBusy,
@@ -31,6 +33,7 @@ import {
   organizationTournaments,
 } from "../model/discovery";
 import { eventConventionDetails } from "../model/conventions";
+import { canClaimGuestSeat } from "../model/roster";
 import { resolvePersonal } from "../model/personalInvitations";
 import {
   eventPublication,
@@ -61,6 +64,7 @@ import {
   createTournament as createTournamentModel,
   requireOrganizerAccess,
   requirePreStartEditable,
+  requireSetupEditable,
   requireTournamentDeletable,
   tournamentByPublicCode,
   validCapacity,
@@ -121,6 +125,7 @@ const tournamentPageView = v.object({
   publication: publicationView,
   ...eventSummaryFields,
   convention: parentConvention,
+  joinAccess: v.object({ invited: v.boolean(), canClaim: v.boolean() }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
 });
 
@@ -144,6 +149,7 @@ export const openPersonalInvitation = mutation({
     if (!match) return null;
     const access = await publicationForViewer(ctx, match.tournament, {
       viewer: null,
+      invited: true,
     });
     return {
       event: await tournamentDetails(ctx, access),
@@ -170,6 +176,10 @@ async function tournamentDetails(
     publication,
     organizationName: organization?.name ?? null,
     registeredCount: tournament.confirmedRegistrationCount,
+    joinAccess: {
+      invited: access.invited,
+      canClaim: await canClaimGuestSeat(ctx, tournament, access.viewer),
+    },
     ...(await eventConventionDetails(ctx, tournament, access.viewer)),
   };
 }
@@ -311,6 +321,12 @@ export const updateTournamentSetup = mutation({
     enforceDecklistLegality: v.optional(v.boolean()),
     ...publicationSettings.fields,
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
+    registrationFields: v.optional(
+      v.object({
+        expected: v.union(v.null(), registrationFields),
+        next: registrationFields,
+      }),
+    ),
     registrationRequiresApproval: v.optional(v.boolean()),
     inviteOnly: v.optional(v.boolean()),
     automaticWaitlist: v.optional(v.boolean()),
@@ -389,6 +405,8 @@ export const updateTournamentSetup = mutation({
     );
     if (args.pairingsAudience !== undefined)
       patch.pairingsAudience = args.pairingsAudience;
+    if (args.reviewStandings !== undefined)
+      patch.reviewStandings = args.reviewStandings;
     if (args.standingsAudience !== undefined)
       patch.standingsAudience = args.standingsAudience;
     if (
@@ -404,6 +422,28 @@ export const updateTournamentSetup = mutation({
         patch.decklistAudience = args.decklistAudience;
       if (args.decklistPublication !== undefined)
         patch.decklistPublication = args.decklistPublication;
+    }
+    if (args.registrationFields) {
+      requireSetupEditable(tournament);
+      const { expected, next } = args.registrationFields;
+      if (
+        expected?.publisher !== tournament.registrationFields?.publisher ||
+        expected?.eligibility !== tournament.registrationFields?.eligibility
+      )
+        throw userError("Registration fields changed. Reload the settings.");
+      if (
+        await ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
+            q.eq("tournamentId", tournament._id),
+          )
+          .first()
+      )
+        throw userError("Configure registration fields before adding players.");
+      patch.registrationFields =
+        next.publisher === "off" && next.eligibility === "off"
+          ? undefined
+          : next;
     }
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
@@ -736,7 +776,11 @@ export const archiveEntries = internalMutation({
       )
       .take(batchSize);
     for (const entry of entries) {
-      await ctx.db.patch(entry._id, { tournamentEnded: true });
+      if (entry.intakeChecked) await eraseAnswers(ctx, entry._id);
+      await ctx.db.patch(entry._id, {
+        tournamentEnded: true,
+        intakeChecked: undefined,
+      });
     }
     if (entries.length === batchSize) {
       await ctx.scheduler.runAfter(

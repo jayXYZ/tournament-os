@@ -150,6 +150,12 @@ export async function deleteTournamentOperationalDataBatch(
   tournamentId: Id<"tournaments">,
 ): Promise<boolean> {
   const pass = newDeletionPass();
+  const answers = await ctx.db
+    .query("registrationAnswers")
+    .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+    .take(256);
+  if (!(await drainPage(ctx, pass, answers, 256)) || answers.length === 256)
+    return false;
   pass.budget -= await expireStaff(ctx, tournamentId);
   const purged = await purgeConductBatch(ctx, tournamentId);
   if (!purged.done) return false;

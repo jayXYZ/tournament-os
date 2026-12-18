@@ -10,6 +10,7 @@ import {
   publicIdentityForRegistration,
 } from "./participants";
 import { MAX_MATCHES_PER_PLAYER, latestCompletedRound } from "./phases";
+import { releasedRound } from "./publicResults";
 import { parseUserPublicCode } from "./publicCodes";
 import { resultsAudience } from "./publication";
 import { registrationForParticipant } from "./registrations";
@@ -395,21 +396,17 @@ export async function qualifyingCompletedTournament(
   return audience && { tournament, audience };
 }
 
-// Final placement for one player: the latest completed round's standings row.
-// completeTournament requires the current round to be completed first, and
-// standings carry a row for every confirmed registration — dropped, cut, and
-// disqualified players keep one with their frozen record — so a completed
-// tournament has one for every participant; a missing row is pathological
-// data and renders as an unranked entry rather than dropping the tournament.
-// A disqualified player's row holds no place (CONTEXT.md "Disqualification
-// (DQ)"): their record is reported with a null rank, so the tournament stays
-// on their profile without a placement.
-export async function finalStandingForRegistration(
+// Profiles share the release boundary but read only the subject's row.
+// A DQ keeps its record without a place. A held final can leave an
+// earlier round visible, which must not be labelled as final.
+export async function profileStanding(
   ctx: QueryCtx,
-  tournamentId: Id<"tournaments">,
+  tournament: Doc<"tournaments">,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const latestCompleted = await latestCompletedRound(ctx, tournamentId);
+  const latestCompleted = tournament.reviewStandings
+    ? (await releasedRound(ctx, tournament))?.round
+    : await latestCompletedRound(ctx, tournament._id);
   if (!latestCompleted) {
     return null;
   }
@@ -421,6 +418,21 @@ export async function finalStandingForRegistration(
         .eq("playerId", registrationId),
     )
     .unique();
+  if (tournament.reviewStandings) {
+    const row = standing?.released;
+    if (!row) return null;
+    return {
+      provisionalRound: latestCompleted.standingsRelease?.final
+        ? undefined
+        : latestCompleted.roundNumber,
+      registrationStatus: row.registrationStatus,
+      rank: row.registrationStatus === "disqualified" ? null : row.rank,
+      matchPoints: row.matchPoints,
+      matchWins: row.matchWins,
+      matchLosses: row.matchLosses,
+      matchDraws: row.matchDraws,
+    };
+  }
   if (!standing) {
     return null;
   }

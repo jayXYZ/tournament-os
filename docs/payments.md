@@ -31,8 +31,8 @@ preserves the record and defines the evidence needed for the next pass.
 
 Current-release sandbox verification and live-mode readiness remain open in
 roadmap section 9. The setup instructions below describe required
-configuration. Native players can join free events and apply for approval
-in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
+configuration. Native players can join free events, apply for approval and
+request a place on an automatic waitlist in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
 opens the web event page for payment. Returning directly to the app after
 Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
 

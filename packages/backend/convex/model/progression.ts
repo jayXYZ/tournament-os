@@ -50,6 +50,7 @@ import {
 } from "./phases";
 import {
   eliminateNonQualifiers,
+  eliminatePlayers,
   restoreEliminationsForRewind,
 } from "./participation";
 import {
@@ -62,7 +63,6 @@ import {
 } from "./registrations";
 import {
   allSeatWinnersDeparted,
-  eliminateSingleEliminationLosers,
   planSingleEliminationPairings,
   singleEliminationRoundName,
   singleEliminationSeatWinners,
@@ -70,6 +70,7 @@ import {
 } from "./singleElimination";
 import {
   type RoundMatchWithPlayers,
+  deleteStandingsForRound,
   replaceStandingsForRound,
 } from "./standings";
 import {
@@ -1052,7 +1053,7 @@ async function executeCompleteRound(
   ) {
     throw userError(TABLE_CONFLICT);
   }
-  const participants = await replaceStandingsForRound(
+  const departures = await replaceStandingsForRound(
     ctx,
     tournament,
     phase,
@@ -1060,14 +1061,7 @@ async function executeCompleteRound(
     matchesWithPlayers,
   );
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
-    // The rewrite above just made this the latest completed round, which is
-    // where the elimination batch lands its standings-status repair.
-    await eliminateSingleEliminationLosers(
-      ctx,
-      round,
-      matchesWithPlayers,
-      participants,
-    );
+    await eliminatePlayers(ctx, { ...departures, byRoundId: round._id });
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {
@@ -1529,13 +1523,12 @@ export async function rewindLatestRound(
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
   const previousRound = facts.previousRound;
   const now = Date.now();
+  // Reuse the confirmed field for late misses, elimination repair and names.
+  const field = await participantRegistrations(ctx, tournament._id);
   // A miss belongs to one generated round. The reopened round keeps its
   // loss, but the replacement pairs the entrant with the rest of the field.
   if (phase.phaseOrder === 1 && phase.phaseType === SWISS_FORMAT) {
-    for (const registration of await participantRegistrations(
-      ctx,
-      tournament._id,
-    )) {
+    for (const registration of field) {
       const late = registration.lateEntry;
       if (late?.roundIds.at(-1) !== round._id) continue;
       await ctx.db.patch(registration._id, {
@@ -1547,10 +1540,10 @@ export async function rewindLatestRound(
     }
   }
   // One operation owns the whole participation unwind — restoring the
-  // eliminations these rounds recorded, deleting the reopened round's
+  // eliminations these rounds recorded, invalidating the reopened round's
   // standings, and repairing the round that promotes to latest completed —
   // so no ordering constraint between those steps leaks out here.
-  await restoreEliminationsForRewind(ctx, tournament, {
+  await restoreEliminationsForRewind(ctx, tournament, field, {
     removedRound: round,
     reopenedRound: previousRound,
   });
@@ -1559,7 +1552,10 @@ export async function rewindLatestRound(
     for (const player of players) {
       await ctx.db.delete(player._id);
     }
-    await deleteResultRevisionsForMatch(ctx, match._id);
+    // Entered results block rewind. No revision exists at an untouched table.
+    if (match.currentResultRevisionId) {
+      await deleteResultRevisionsForMatch(ctx, match._id);
+    }
     await ctx.db.delete(match._id);
   }
   await recordTimerClear(ctx, tournament);
@@ -1568,6 +1564,7 @@ export async function rewindLatestRound(
     roundId: round._id,
     reopenedRoundId: previousRound?._id,
   });
+  if (round.retainedStandings) await deleteStandingsForRound(ctx, round._id);
   await ctx.db.delete(round._id);
 
   if (previousRound) {
@@ -1577,6 +1574,8 @@ export async function rewindLatestRound(
     );
     await ctx.db.patch(previousRound._id, {
       roundStatus: "in_progress",
+      standingsRelease: undefined,
+      cutEliminations: undefined,
       updatedAt: now,
     });
     await reopenPhaseAtRound(ctx, previousPhase._id, previousRound._id);
