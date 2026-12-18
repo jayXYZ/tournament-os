@@ -87,6 +87,35 @@ increase text size and use VoiceOver or TalkBack.
 - [ ] Scan an unrelated QR code. Confirm the app refuses it and stays ready
       to scan a valid code.
 
+## Native tournament Checkout
+
+This rehearsal needs separate authorization. Follow the
+[sandbox setup](payments.md#native-tournament-checkout) on both a physical
+iPhone and Android phone. Use synthetic players and an unlisted paid
+sandbox fixture. Events marked as test events cannot charge. Record the
+sandbox name, deployed revisions, browser versions, wallet availability,
+build identifiers and outcomes. Omit secrets and checkout URLs.
+
+- [ ] Start with both switches off. Verify web handoff and default web
+      entry and badge returns. Enable only in isolation. Check direct,
+      private and post-approval entry. Verify a claimed seat needs no payment.
+- [ ] Complete hosted card Checkout and check Apple Pay on iOS and Google
+      Pay on Android with eligible sandbox wallets. Record availability
+      and actual outcomes independently. Missing or untested wallet paths
+      remain open.
+- [ ] Check **Return to the app** after payment and Stripe cancellation
+      while signed out on the web. Verify both URLs omit invite, account,
+      order and Stripe identifiers. Repeat after terminating the app.
+- [ ] Close Safari manually. Use Android Back from a Custom Tab. Race the
+      return against foregrounding in both orders. Repeat taps, replay an
+      old return during a retry and after Back, and switch accounts and
+      events. Check one screen, one active attempt and no unexpected reopen.
+- [ ] Delay the webhook and disconnect. Confirm no premature success,
+      retry while a payment is processing and check only one charge.
+      Restore delivery and check the live seat update. Repeat with a
+      genuinely abandoned order and verify explicit retry works. Verify
+      failed seating and cancellation past the deadline separately.
+
 ## Physical printing
 
 - [ ] Use the system print dialog on Letter and A4. Print pairings by

@@ -6,6 +6,7 @@ import {
   useCancelMyRegistration,
   useFeePreview,
   useMyEntryOrder,
+  useMyRefundFlag,
   useRegisterSelf,
 } from "@paper-pairings/core";
 import type {
@@ -24,6 +25,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
+import { useEntryCheckout } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
@@ -80,6 +83,10 @@ export function JoinEventView({
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
+  const checkout = useEntryCheckout(tournament.publicCode);
+  const refundFlag = useMyRefundFlag(
+    nativeCheckoutEnabled() && wantsOrder ? tournament._id : null,
+  );
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
   const registerSelf = useRegisterSelf();
   const cancelRegistration = useCancelMyRegistration();
@@ -154,11 +161,13 @@ export function JoinEventView({
     }
   };
 
-  const total = feePreview ? formatCents(feePreview.totalCents) : null;
+  const purchase =
+    action.kind === "completePayment" ? order?.amountBreakdown : feePreview;
+  const total = purchase ? formatCents(purchase.totalCents) : null;
   const entry = isPaid
-    ? feePreview
-      ? `${total} (${formatCents(feePreview.entryFeeCents)} entry + ${formatCents(
-          feePreview.platformFeeCents + feePreview.processingFeeCents,
+    ? purchase
+      ? `${total} (${formatCents(purchase.entryFeeCents)} entry + ${formatCents(
+          purchase.platformFeeCents + purchase.processingFeeCents,
         )} fees)`
       : formatCents(tournament.entryFeeCents!)
     : "Free";
@@ -241,7 +250,39 @@ export function JoinEventView({
           )}
         <ActionSection
           action={action}
-          busy={busy}
+          busy={busy || checkout.busy}
+          appCheckout={
+            nativeCheckoutEnabled() && (
+              <>
+                {refundFlag?.repeatDropFeesKept && (
+                  <Text style={styles.muted}>
+                    You received a refund before. If you cancel again by the
+                    deadline, only the entry cost is refundable.
+                  </Text>
+                )}
+                <Button
+                  label={total ? `Pay ${total} with Stripe` : "Pay with Stripe"}
+                  busy={checkout.busy}
+                  disabled={
+                    busy || checkout.disabled || !refundFlag || !purchase
+                  }
+                  onPress={() =>
+                    void checkout.pay({
+                      tournamentId: tournament._id,
+                      inviteCode,
+                      expectedOrderId:
+                        action.kind === "completePayment"
+                          ? order?.orderId
+                          : undefined,
+                    })
+                  }
+                />
+                {checkout.error && (
+                  <Text style={styles.muted}>{checkout.error}</Text>
+                )}
+              </>
+            )
+          }
           spotsLeft={spotsLeft}
           isPaid={isPaid}
           total={total}
@@ -263,6 +304,7 @@ export function JoinEventView({
 
 function ActionSection({
   action,
+  appCheckout,
   busy,
   spotsLeft,
   isPaid,
@@ -276,6 +318,7 @@ function ActionSection({
   onOpenWeb,
 }: {
   action: JoinAction;
+  appCheckout: React.ReactNode;
   busy: boolean;
   spotsLeft: number;
   isPaid: boolean;
@@ -302,17 +345,21 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
-  // Until in-app Checkout lands, payment happens on the web. The in-app
-  // browser carries no session from the app, so the player signs in there.
+  // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
-        <Button label={label} onPress={() => onOpenWeb(eventUrl)} />
+        <Button
+          label={label}
+          disabled={busy}
+          variant={appCheckout ? "outline" : "primary"}
+          onPress={() => onOpenWeb(eventUrl)}
+        />
         <Text style={styles.muted}>
           You’ll sign in again on the web to pay.
         </Text>
       </>
-    ) : (
+    ) : appCheckout ? null : (
       <Text style={styles.muted}>
         Paying isn’t available in the app yet. Finish on the web.
       </Text>
@@ -370,6 +417,7 @@ function ActionSection({
     case "pay":
       return (
         <View style={styles.section}>
+          {appCheckout}
           {payOnWeb(total ? `Pay ${total} on the web` : "Pay on the web")}
           <Text style={styles.muted}>{spots}</Text>
         </View>
@@ -382,7 +430,14 @@ function ActionSection({
               ? "Application approved — payment required"
               : "Payment required to finish registering"}
           </Badge>
-          {payOnWeb(total ? `Complete payment — ${total}` : "Complete payment")}
+          {appCheckout}
+          {payOnWeb(
+            appCheckout
+              ? "Pay on the web"
+              : total
+                ? `Complete payment — ${total}`
+                : "Complete payment",
+          )}
           {withdrawButton}
         </View>
       );

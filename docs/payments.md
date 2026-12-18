@@ -33,8 +33,8 @@ Current-release sandbox verification and live-mode readiness remain open in
 roadmap section 9. The setup instructions below describe required
 configuration. Native players can join free events and apply for approval
 in the app. When `EXPO_PUBLIC_WEB_ORIGIN` is set, the [join screen](../apps/native/src/components/join-event-view.tsx)
-opens the web event page for payment. Returning directly to the app after
-Checkout or cancellation is [planned](plans/qr-join.md#native-payment-return).
+opens the web event page for payment. [App returns](#native-tournament-checkout)
+are disabled by default.
 
 ## Organization permissions
 
@@ -292,6 +292,44 @@ All Stripe I/O funnels through `convex/stripe/client.ts` (fetch HTTP client +
 SubtleCrypto webhook verification — no Node runtime), which is also the mock
 seam for the specs. Guests cannot pay (self-serve only); test events cannot
 charge.
+
+## Native tournament Checkout
+
+Keep the web handoff available. Leave both switches unset for normal use.
+For a separately authorized rehearsal, use a signed development build and
+an isolated deployment with a named Stripe sandbox. Set
+`EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in the build and
+`NATIVE_ENTRY_CHECKOUT=sandbox` on that backend only. The server refuses
+app returns with non-test keys. Configure the same HTTPS site for
+`WEB_APP_ORIGIN` and `EXPO_PUBLIC_WEB_ORIGIN` and verify signed webhook
+delivery before testing. Remove the server switch to stop new app attempts.
+An already issued session can still complete and needs its webhook.
+
+The app offers **Pay with Stripe** alongside web payment for direct entry
+and approved applications. A claimed seat needs no Checkout. The app
+requests `returnTo: "app"` and opens the returned Stripe page in
+[Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
+Both provider redirects use the public tournament payment page. Tap
+**Return to the app** there, even when the browser is signed out.
+The link includes only the Public Code, a random attempt ID and an optional
+cancellation hint. The ID matches an open browser in memory. It cannot
+identify a player, fetch an order or authorize a payment. Web entry and
+badge Checkout retain their existing success and cancel URLs.
+
+The app opens one status screen. Android opening a Custom Tab does not
+finish Checkout. Foregrounding after leaving the app, closing Safari or a
+matching return resumes the order lookup. Cold links check the current
+account. App returns never sign anyone in, create an order or award a seat.
+If you just paid, wait for confirmation. **Retry payment** explicitly
+reuses the open order and the usual checks on the previous Stripe session.
+**Back to event** leaves the order alone. A paid order without a confirmed
+seat does not by itself establish a refund. A partial refund does not
+identify the portion returned.
+
+The [device checks](pilot-device-checks.md#native-tournament-checkout)
+and current-release sandbox evidence are required before enabling this for
+players. Live use requires a separate change to the server guard and the
+existing payment release review. No switch here authorizes live payments.
 
 ## Deployment setup
 

@@ -21,10 +21,13 @@ import type { AnyEntryRegistration, PaidEventRef } from "../model/payments";
 import {
   cancellationOutcome,
   hasPriorPlayerCancelFullRefund,
-  latestOrderForRegistration,
-  seatOrder,
+  playerEntryOrder,
   paidEntryCancelOutcome,
 } from "../model/payments";
+import {
+  tournamentByPublicCode,
+  tournamentViewAccess,
+} from "../model/tournaments";
 import { registrationForUser } from "../model/registrations";
 import { feeConfigFromEnv } from "../stripe/config";
 import { project } from "../model/views";
@@ -85,10 +88,7 @@ async function entryOrderView(
   registration: AnyEntryRegistration,
   now: number,
 ) {
-  const order =
-    registration.entryStatus === "confirmed"
-      ? await seatOrder(ctx, registration)
-      : await latestOrderForRegistration(ctx, registration._id);
+  const order = await playerEntryOrder(ctx, registration);
   if (!order) {
     return null;
   }
@@ -140,6 +140,59 @@ export const getMyEntryOrder = query({
       registration,
       args.now,
     );
+  },
+});
+
+// One snapshot for the native return screen. Include the expected viewer in
+// the subscription key so a cached result cannot cross account changes.
+// The supplied subject never selects a user or grants access.
+export const getMyEntryPayment = query({
+  args: {
+    publicCode: v.string(),
+    expectedSubject: v.string(),
+    // Force a fresh subscription after a reconnect or browser return.
+    observation: v.optional(v.string()),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({
+      tournamentId: v.id("tournaments"),
+      name: v.string(),
+      confirmed: v.boolean(),
+      order: v.union(
+        v.null(),
+        v.object({
+          orderId: v.id("paymentOrders"),
+          status: paymentOrderStatusValidator,
+          totalCents: v.number(),
+        }),
+      ),
+    }),
+  ),
+  handler: async (ctx, { publicCode, expectedSubject }) => {
+    if ((await ctx.auth.getUserIdentity())?.subject !== expectedSubject)
+      return null;
+    const tournament = await tournamentByPublicCode(ctx, publicCode);
+    if (!tournament) return null;
+    const access = await tournamentViewAccess(ctx, tournament, undefined);
+    if (!access.allowed) return null;
+    const user = access.viewer ?? (await currentUserOrNull(ctx));
+    const registration =
+      user && (await registrationForUser(ctx, tournament._id, user._id));
+    const confirmed = registration?.entryStatus === "confirmed";
+    const order = registration && (await playerEntryOrder(ctx, registration));
+    return {
+      tournamentId: tournament._id,
+      name: tournament.name,
+      confirmed,
+      order: order
+        ? {
+            orderId: order._id,
+            status: order.status,
+            totalCents: order.amountBreakdown.totalCents,
+          }
+        : null,
+    };
   },
 });
 

@@ -399,6 +399,17 @@ export async function seatOrder(
   return order;
 }
 
+// A confirmed seat belongs to its recorded purchase. Otherwise the latest
+// order is the player's checkout history, including a withdrawn admission.
+export function playerEntryOrder(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+) {
+  return registration.entryStatus === "confirmed"
+    ? seatOrder(ctx, registration)
+    : latestOrderForRegistration(ctx, registration._id);
+}
+
 // The query's clock is advisory. Re-evaluate against the transaction clock
 // used for settlement, before changing the seat, counts or audit trail.
 // Omitting a quote asserts that there is no paid order (including when

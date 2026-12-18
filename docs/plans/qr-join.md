@@ -34,9 +34,10 @@ browser open to register without the app.
 
 ## Native payment return
 
-Stage PR 4 would let a player complete or cancel Checkout and return to the
-app. Keep the [current web handoff](../payments.md) available until this
-flow works on both platforms.
+Stage PR 4 has an isolated, disabled-by-default implementation. See
+[configuration and behavior](../payments.md#native-tournament-checkout)
+and [physical verification](../pilot-device-checks.md#native-tournament-checkout).
+Keep the current web handoff available. The release criteria remain open.
 
 - Verify browser behavior and wallet availability in test mode. Let
   `createEntryCheckout` accept an optional `returnTo: 'app'` and build both
