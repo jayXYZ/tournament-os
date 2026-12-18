@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { releasedStandings } from "./model/publicResults";
 import { adjudicate, auditEvents } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -15,11 +16,17 @@ const { lifecycle, rounds, player, publicResults, registrations } =
   api.tournaments;
 type Round = Id<"tournamentRounds">;
 
-async function field({ review = true, cut = false, restricted = false } = {}) {
+async function field({
+  review = true,
+  cut = false,
+  restricted = false,
+  totalRounds = 3,
+  withAlias = false,
+} = {}) {
   const t = createConvexTest(true);
   const { tournamentId, registrationIds } = await seedTournamentWithPlayers(t, {
     name: "Review Cup",
-    playerCount: 4,
+    playerCount: withAlias ? 3 : 4,
     autoPublishPairings: false,
     phases: cut
       ? [
@@ -35,11 +42,29 @@ async function field({ review = true, cut = false, restricted = false } = {}) {
             phaseType: "single_elimination",
           },
         ]
-      : undefined,
+      : [
+          {
+            phaseOrder: 1,
+            phaseRoundMode: "fixed",
+            phaseTotalRounds: totalRounds,
+          },
+        ],
   });
   const staff = t.withIdentity(organizerIdentity);
   const entrant = t.withIdentity(playerIdentity(1));
   const args = { tournamentId };
+  if (withAlias) {
+    const identity = { ...playerIdentity(4), emailVerified: true };
+    const registrationId = await staff.mutation(registrations.enrollPlayer, {
+      ...args,
+      email: identity.email,
+    });
+    await staff.mutation(registrations.continueAsGuest, {
+      registrationId,
+      displayName: "Desk alias",
+    });
+    await t.withIdentity(identity).mutation(api.users.upsertMe, {});
+  }
   if (review)
     await staff.mutation(lifecycle.updateTournamentSetup, {
       ...args,
@@ -299,6 +324,33 @@ test("a replacement after late admission is held, and cancellation freezes the p
   expect((await f.mine())?.roundNumber).toBe(1);
 });
 
+test("an all-disqualified field releases no places and staff review the unranked records", async () => {
+  const f = await field();
+  await f.finish();
+  for (const registrationId of f.registrationIds) {
+    await adjudicate(f.staff, {
+      kind: "dq",
+      registrationId,
+      reason: "Private ruling",
+    });
+  }
+  const review = (await f.preview(f.first))!;
+  expect(review.rows).toEqual([]);
+  expect(review.unranked).toHaveLength(4);
+  expect(review.unranked[0]).not.toHaveProperty("rank");
+  expect(JSON.stringify(review)).not.toContain("Private ruling");
+  await f.release(f.first, review.token);
+  expect(await f.mine()).toEqual({ roundNumber: 1, rows: [] });
+  expect(await f.standings()).toMatchObject({ roundNumber: 1, rows: [] });
+  expect(await f.standings()).not.toHaveProperty("unranked");
+  await f.staff.mutation(lifecycle.completeTournament, f.args);
+  await f.release(f.first);
+  expect(await f.profile()).toMatchObject({
+    registrationStatus: "disqualified",
+    finalRank: null,
+  });
+});
+
 test("the approved field survives a DQ and re-ranking until a fresh review", async () => {
   const f = await field();
   await f.finish();
@@ -336,6 +388,97 @@ test("the approved field survives a DQ and re-ranking until a fresh review", asy
   ).toHaveLength(2);
 });
 
+test("reviewed standings read name stamps without subscribing to the whole roster", async () => {
+  const f = await field();
+  await f.finish();
+  await f.release(f.first);
+  const ranges = () =>
+    f.t.run(async (ctx) => {
+      const tournament = (await ctx.db.get(f.args.tournamentId))!;
+      const query = vi.spyOn(ctx.db, "query");
+      try {
+        const standings = await releasedStandings(ctx, tournament);
+        return {
+          round: standings?.round.roundNumber,
+          tables: query.mock.calls.map(([table]) => table),
+        };
+      } finally {
+        query.mockRestore();
+      }
+    });
+  const current = await ranges();
+  expect(current.round).toBe(1);
+  expect(current.tables).not.toContain("tournamentRegistrations");
+  expect(
+    current.tables.filter((table) => table === "roundStandings"),
+  ).toHaveLength(1);
+  await f.next();
+  await f.finish();
+  const lagging = await ranges();
+  expect(lagging.round).toBe(1);
+  expect(lagging.tables).not.toContain("tournamentRegistrations");
+  expect(
+    lagging.tables.filter((table) => table === "roundStandings"),
+  ).toHaveLength(2);
+});
+
+test("rewind skips held rounds and preserves approved values with current names and event aliases", async () => {
+  const f = await field({ totalRounds: 4, withAlias: true });
+  await f.finish();
+  await f.release(f.first);
+  const approved = (await f.mine())!;
+  const renamed = approved.rows.map((row) =>
+    row.isMe ? { ...row, name: "New name" } : row,
+  );
+  expect(renamed.some((row) => row.name === "Desk alias")).toBe(true);
+  const second = await f.next();
+  await f.finish();
+  const stale = (await f.preview(second))!;
+  for (const [id, name] of [
+    [1, "New name"],
+    [4, "New account name"],
+  ] as const) {
+    await f.t
+      .withIdentity({ ...playerIdentity(id), emailVerified: true, name })
+      .mutation(api.users.upsertMe, {});
+  }
+  await expect(f.release(second, stale.token)).rejects.toThrow(/changed/);
+  await organizerDrop(f.staff, f.registrationIds[2]);
+  const checkFirst = async () => {
+    expect(await f.mine()).toEqual({ ...approved, rows: renamed });
+    expect(await f.standings()).toMatchObject({
+      roundNumber: 1,
+      rows: renamed.map(({ isMe: _isMe, ...row }) => row),
+    });
+  };
+  await checkFirst();
+  const third = await f.next();
+  await f.finish();
+  await f.release(third);
+  expect(
+    (await f.mine())?.rows.find((row) => row.name === "Player 3")
+      ?.registrationStatus,
+  ).toBe("dropped");
+  await f.next();
+  expect(await f.rewind()).toBe(third);
+  expect(
+    (await f.t.run((ctx) => ctx.db.get(third)))?.standingsRelease,
+  ).toBeUndefined();
+  await checkFirst();
+  const promoted = (await f.preview(second))!;
+  expect(promoted.rows.map((row) => row.name).sort()).toEqual([
+    "Desk alias",
+    "New name",
+    "Player 2",
+    "Player 3",
+  ]);
+  expect(
+    promoted.rows.find((row) => row.name === "Player 3")?.registrationStatus,
+  ).toBe("dropped");
+  await f.release(second, promoted.token);
+  expect((await f.standings())?.rows).toEqual(promoted.rows);
+});
+
 test("rewind keeps names current on the prior release and the next approval", async () => {
   const f = await field();
   await f.finish();
@@ -346,6 +489,9 @@ test("rewind keeps names current on the prior release and the next approval", as
   await f.t
     .withIdentity({ ...playerIdentity(1), name: "changed@example.test" })
     .mutation(api.users.upsertMe, {});
+  expect((await f.mine())?.rows.find((row) => row.isMe)?.name).toBe(
+    "changed@example.test",
+  );
   await f.rewind();
   const snapshot = await f.mine();
   expect(snapshot?.roundNumber).toBe(1);
@@ -371,6 +517,46 @@ test("even an approved last round needs a separate final release", async () => {
   await f.release(final);
   expect((await f.standings())?.rows[0].playoffStatus).toBe("champion");
   expect(await f.preview(final)).toBeNull();
+});
+
+test("rewind refreshes the promoted field without publishing a late admission", async () => {
+  const f = await field({ totalRounds: 4 });
+  await f.finish();
+  await f.release(f.first);
+  const approved = await f.standings();
+  const original = await f.mine();
+  await f.next();
+  await f.finish();
+  await f.next();
+  const args = { ...f.args, player: { displayName: "Late guest" } };
+  await f.staff.mutation(registrations.admitLatePlayer, {
+    ...args,
+    expected: await f.staff.query(registrations.previewLateEntry, args),
+    reason: "Delayed train",
+  });
+  await f.rewind();
+  expect(await f.standings()).toEqual(approved);
+  expect(await f.mine()).toEqual(original);
+  const review = (await f.preview(f.first))!;
+  expect(review.rows).toHaveLength(5);
+  expect(review.rows).toContainEqual(
+    expect.objectContaining({ name: "Late guest", matchLosses: 1 }),
+  );
+  await f.release(f.first, review.token);
+  expect((await f.standings())?.rows).toEqual(review.rows);
+});
+
+test("timer actions on the next round keep an unchanged standings review valid", async () => {
+  const f = await field();
+  await f.finish();
+  const roundId = await f.next();
+  await f.staff.mutation(rounds.publishPairings, { roundId });
+  const review = (await f.preview(f.first))!;
+  await f.staff.mutation(api.tournaments.timer.startTimer, f.args);
+  await f.staff.mutation(api.tournaments.timer.pauseTimer, f.args);
+  expect(await f.preview(f.first)).toEqual(review);
+  await f.release(f.first, review.token);
+  expect((await f.standings())?.rows).toEqual(review.rows);
 });
 
 test("a preview from before a later completion cannot be replayed after rewind", async () => {
