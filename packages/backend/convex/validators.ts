@@ -377,6 +377,8 @@ export const decklistCheck = decklistVerdict.extend({
       rule: v.union(
         v.literal("minimum"),
         v.literal("sideboard"),
+        v.literal("companion"),
+        v.literal("notCompanion"),
         v.literal("copies"),
         v.literal("banned"),
         v.literal("ineligible"),
@@ -387,6 +389,7 @@ export const decklistCheck = decklistVerdict.extend({
         v.literal("unavailable"),
       ),
       card: v.optional(v.string()),
+      restriction: v.optional(v.string()),
       limit: v.optional(v.number()),
       main: v.number(),
       side: v.number(),
