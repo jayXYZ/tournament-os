@@ -13,6 +13,7 @@ import { createConvexTest } from "./specHelpers.runtime";
 
 const {
   lifecycle,
+  entrantImport: imports,
   registrationFields: privacy,
   registrations: roster,
   eventStaff,
@@ -25,7 +26,7 @@ async function setup(
   approval = false,
   isTestEvent = false,
 ) {
-  const t = createConvexTest();
+  const t = createConvexTest(true);
   const { organizationId } = await seedOrganizer(t);
   const owner = t.withIdentity(organizerIdentity);
   const player = t.withIdentity(playerIdentity(1));
@@ -489,4 +490,243 @@ test("test player generation cannot bypass required fields, and hard deletion re
   expect(await records()).toHaveLength(1);
   await owner.mutation(lifecycle.deleteTournament, event);
   expect(await records()).toEqual([]);
+});
+
+const csvHeader = "name,email,eligibility,publisher_id\r\n";
+test.each([false, true])(
+  "CSV maps private answers and enforces atomic review and replay, late=%s",
+  async (late) => {
+    const { t, owner, player, event, records } = await setup();
+    const preview = (csv: string) =>
+      owner.query(imports.preview, { ...event, csv });
+    const confirm = (csv: string, token: string) =>
+      owner.mutation(imports.confirm, {
+        ...event,
+        csv,
+        token,
+        reason: late ? "Delay" : undefined,
+      });
+    if (late) {
+      for (let i = 0; i < 4; i++)
+        await owner.mutation(roster.addGuest, {
+          ...event,
+          displayName: "Original " + i,
+          answers: { ...answers, publisherId: "SYN-OLD" + i },
+        });
+      await owner.mutation(rounds.startTournament, event);
+      await playOutCurrentRound(t, event.tournamentId);
+    }
+    const baseline = await records();
+    const invalid =
+      csvHeader +
+      [
+        "Good,,yes,SYN-ONE",
+        "No ID,,yes,",
+        "Missing,,,SYN-TWO",
+        "Invalid,,not-confirmed,SYN-THREE",
+        "Wrong,,yes,SYN@FOUR",
+        "Repeat,,yes,SYN-ONE",
+        "Shifted,SYN-FIVE,yes",
+        "Extra,,yes,SYN-SIX,consent",
+        "Hidden,SYN-SEVEN,yes,",
+      ].join("\r\n");
+    const blocked = await preview(invalid);
+    expect(blocked.columns).toEqual(["eligibility", "publisher_id"]);
+    expect(blocked.rows.map((r) => r.status)).toEqual([
+      "ready",
+      ...Array(8).fill("error"),
+    ]);
+    expect(blocked.rows[1].detail).toContain("publisher ID");
+    expect(blocked.rows[2].detail).toContain("eligibility");
+    expect(blocked.rows[5].detail).toContain("line 2");
+    expect(JSON.stringify(blocked)).not.toMatch(
+      /SYN[-@]|not-confirmed|consent/,
+    );
+    await expect(confirm(invalid, blocked.token)).rejects.toThrow("Fix errors");
+    const omitted = "name,email\nNo answers,";
+    const missing = await preview(omitted);
+    expect(missing.rows[0].status).toBe("error");
+    await expect(confirm(omitted, missing.token)).rejects.toThrow("Fix errors");
+    expect(await records()).toEqual(baseline);
+
+    const csv =
+      csvHeader +
+      '"Guest, River",player1@example.test,YES,SYN-007\nAnother,,yes,SYN-008\nRepeated,PLAYER1@example.test,yes,SYN-009';
+    const review = await preview(csv);
+    expect(review.rows.map((r) => r.status)).toEqual([
+      "ready",
+      "ready",
+      "duplicate",
+    ]);
+    expect(JSON.stringify(review)).not.toMatch(/SYN-|YES|shared/);
+    expect(Boolean(review.late)).toBe(late);
+    expect(await records()).toEqual(baseline);
+    await expect(
+      confirm(csv.replace("SYN-007", "SYN-999"), review.token),
+    ).rejects.toThrow("changed");
+    expect(await confirm(csv, review.token)).toBe(2);
+    await expect(confirm(csv, review.token)).rejects.toThrow("changed");
+    const imported = (await records()).slice(baseline.length);
+    expect(imported.map((r) => r.answers.publisherId)).toEqual([
+      "SYN-007",
+      "SYN-008",
+    ]);
+    expect(
+      imported.every((r) => r.answers.eligible && !r.shared && r.staffFiled),
+    ).toBe(true);
+    const registrationId = imported[0].registrationId;
+    const target = { registrationId };
+    const seat = await t.run((ctx) => ctx.db.get(registrationId));
+    expect(seat?.entryFeeExempt).toBe(true);
+    expect(seat?.lateEntry?.roundIds.length).toBe(late ? 1 : undefined);
+    expect(await owner.query(privacy.shared, target)).toBeNull();
+    // No cross-file ID lookup, even for the organization owner. A duplicate
+    // identity must still pass required-field checks before being skipped.
+    const probe = await preview(
+      csvHeader + "Unrelated,,yes,SYN-007\nAnother,,yes,",
+    );
+    expect(probe.rows.map((r) => r.status)).toEqual(["ready", "error"]);
+    expect(probe.rows[1].detail).toContain("publisher ID");
+    await player.mutation(api.users.upsertMe, {});
+    const mine = await player.query(privacy.mine, target);
+    expect(mine).toMatchObject({
+      shared: false,
+      answers: { publisherId: "SYN-007", eligible: true },
+    });
+    await player.mutation(privacy.decide, {
+      ...target,
+      answerId: mine!.answerId,
+      revision: 0,
+      decision: "share",
+    });
+    const replay = csv.replace("SYN-007", "SYN-888");
+    const again = await preview(replay);
+    expect(again.rows.every((r) => r.status === "duplicate")).toBe(true);
+    await expect(confirm(replay, again.token)).rejects.toThrow("Fix errors");
+    expect(await owner.query(privacy.shared, target)).toEqual(mine!.answers);
+    const paginationOpts = { numItems: 30, cursor: null };
+    const surfaces = [
+      await owner.query(roster.listRegistrationPage, {
+        ...event,
+        paginationOpts,
+      }),
+      await owner.query(api.tournaments.auditLog.listAuditEvents, {
+        ...event,
+        paginationOpts,
+      }),
+      await t.run((ctx) => ctx.db.query("domainEvents").take(30)),
+      await t.run((ctx) => ctx.db.query("roundStandings").take(30)),
+      await owner.query(lifecycle.previewTournamentCopy, event),
+    ];
+    expect(JSON.stringify(surfaces)).not.toMatch(
+      /SYN-|publisherId|staffFiled|answerId/,
+    );
+    const { revision, registrationFields } = await owner.query(
+      lifecycle.previewTournamentCopy,
+      event,
+    );
+    expect(registrationFields).toEqual(required);
+    const copy = await owner.mutation(lifecycle.cloneTournament, {
+      ...event,
+      revision,
+      date: "2027-03-08",
+      decklistDeadline: null,
+      refundDeadline: null,
+    });
+    const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+    expect(draft).toMatchObject({
+      registrationFields: required,
+      confirmedRegistrationCount: 0,
+    });
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query("registrationAnswers")
+          .withIndex("by_tournamentId", (q) =>
+            q.eq("tournamentId", copy.tournamentId),
+          )
+          .first(),
+      ),
+    ).toBeNull();
+  },
+);
+
+test("CSV rejects sharing, disabled and repeated headers, permits optional omission and resets consent on reuse", async () => {
+  const { owner, event, records, player } = await setup({
+    publisher: "optional",
+    eligibility: "off",
+  });
+  const preview = (csv: string) =>
+    owner.query(imports.preview, { ...event, csv });
+  for (const extra of [
+    "sharing",
+    "consent",
+    "eligibility",
+    "publisher_id,publisher_id",
+    "birthdate",
+    "document",
+  ]) {
+    await expect(
+      preview("name,email," + extra + "\nWrong,,yes"),
+    ).rejects.toThrow();
+  }
+  const legacy = "name,email\nName only,";
+  expect(
+    await owner.mutation(imports.confirm, {
+      ...event,
+      csv: legacy,
+      token: (await preview(legacy)).token,
+    }),
+  ).toBe(1);
+  expect(await records()).toEqual([]);
+  const registrationId = await player.mutation(roster.registerSelf, {
+    ...event,
+    answers: { publisherId: "SYN-BEFORE" },
+  });
+  const mine = await player.query(privacy.mine, { registrationId });
+  await player.mutation(privacy.decide, {
+    registrationId,
+    answerId: mine!.answerId,
+    revision: 0,
+    decision: "share",
+  });
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  const csv =
+    "name,email,Publisher_ID\n,player1@example.test,SYN-AFTER\nGuest,,";
+  const reviewed = await preview(csv);
+  expect(reviewed.rows[0].detail).toContain("Reuse cancelled");
+  expect(
+    await owner.mutation(imports.confirm, {
+      ...event,
+      csv,
+      token: reviewed.token,
+    }),
+  ).toBe(2);
+  expect(await player.query(privacy.mine, { registrationId })).toMatchObject({
+    shared: false,
+    answers: { publisherId: "SYN-AFTER" },
+  });
+  expect(await owner.query(privacy.shared, { registrationId })).toBeNull();
+  expect(await records()).toHaveLength(1);
+});
+
+test("100 configured CSV admissions stay within transaction limits", async () => {
+  const { t, owner, event } = await setup();
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    playerCapacity: 100,
+  });
+  const csv =
+    csvHeader +
+    Array.from(
+      { length: 100 },
+      (_, i) => `Entrant ${i},player${i}@example.test,yes,SYN-${i}`,
+    ).join("\n");
+  const { token } = await owner.query(imports.preview, { ...event, csv });
+  expect(await owner.mutation(imports.confirm, { ...event, csv, token })).toBe(
+    100,
+  );
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").take(101)),
+  ).toHaveLength(100);
 });

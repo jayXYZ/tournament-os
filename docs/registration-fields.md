@@ -25,7 +25,9 @@ publisher membership, adjudicate eligibility or submit a report.
    use only answers the player supplied for this event. Verify the entry
    and any email carefully. Anyone who later claims the seat legitimately
    gains control of these answers. Naming a guest does not change them.
-   For configured test events, add synthetic entrants individually.
+   For [CSV import](entrant-import.md#qualifier-fields), use the event
+   template. Check the column mapping before confirming. A file cannot
+   grant access to answers.
 5. Players enter details when registering or applying. Direct paid entry
    collects them on the web before Checkout. The native payment handoff
    carries no answers. Standard fee, capacity, approval, badge, invitation,
@@ -83,5 +85,7 @@ Confirm the request outside the app without collecting new identifiers.
   Erasure covers application records. It cannot recall information already
   viewed, remove local source files or guarantee infrastructure backup
   deletion. Input validation cannot detect every misuse of an ID field.
-- CSV mapping and combined preview, duplicate and confirmation tests depend
-  on F18 landing on the pilot base. Until then, use individual intake.
+- CSV preview shows the mapping and errors without returning private cells.
+  Confirmation checks the whole file again. Skipped duplicates leave the
+  existing filing and its sharing decision untouched. A reused cancelled
+  registration gets a new private filing if answers are supplied.

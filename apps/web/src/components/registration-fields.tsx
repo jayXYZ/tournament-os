@@ -29,7 +29,11 @@ export function useRegistrationInputs(
   const [answers, setAnswers] = useState<Answers>()
   const clear = () => setAnswers(undefined)
   const inputs = fields ? (
-    <fieldset disabled={busy} className="grid w-full gap-3 text-sm">
+    <fieldset
+      disabled={busy}
+      data-sentry-block
+      className="grid w-full gap-3 text-sm print:hidden"
+    >
       <legend className="mb-1 font-medium">Event registration details</legend>
       <p className="text-muted-foreground">
         {staff
@@ -106,7 +110,11 @@ export function MyRegistrationDetails({
   const { answerId, revision, shared, answers } = record
   const version = { registrationId, answerId, revision }
   return (
-    <details key={answerId} className="w-full text-sm">
+    <details
+      key={answerId}
+      data-sentry-block
+      className="w-full text-sm print:hidden"
+    >
       <summary className="cursor-pointer font-medium">
         My registration details ·{' '}
         {shared ? 'Shared with organization owners' : 'Private'}
@@ -172,7 +180,7 @@ export function SharedRegistrationDetails({
   const remove = useMutation(privacy.removeStaffAnswers)
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent>
+      <DialogContent data-sentry-block className="print:hidden">
         <DialogTitle>Registration details for {name}</DialogTitle>
         <DialogDescription>
           Organization owners can review details shared for this event only.

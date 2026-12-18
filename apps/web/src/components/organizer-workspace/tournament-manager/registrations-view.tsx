@@ -435,6 +435,7 @@ export function RegistrationsView({
                 setup?.tournament.lifecycle === 'in_progress') && (
                 <EntrantImportDialog
                   key={`csv-${tournamentId}`}
+                  fields={setup.tournament.registrationFields}
                   tournamentId={tournamentId}
                   inProgress={setup.tournament.lifecycle === 'in_progress'}
                 />
