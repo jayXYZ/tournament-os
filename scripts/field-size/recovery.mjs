@@ -137,8 +137,8 @@ export async function recovery({
   }
   const removed = [];
   let drainAt;
-  // In this isolated event at most four full draws can coexist, counting
-  // the regenerated one. Inspect only the discarded IDs.
+  // At most 8,192 seats, including two full Swiss draws, the full
+  // bracket, its half-size successor and the half-size redraw.
   async function checkCleanup() {
     if (!pendingData || field.length <= 512) return;
     const stale = new Set(
@@ -153,7 +153,7 @@ export async function recovery({
         "roundStandings",
       ].map(
         (table) =>
-          pendingData(table, 8192).filter((row) =>
+          pendingData(table, 8193).filter((row) =>
             table === "roundStandings"
               ? retiredRounds.has(row.tournamentRoundId)
               : stale.has(row.tournamentMatchId ?? row._id),
@@ -162,7 +162,7 @@ export async function recovery({
     }
     const before = counts();
     assert.deepEqual(before, [
-      0,
+      probe === "--manual-byes" && ids.length > 1024 ? ids.length : 0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
       automatic && field.length > 1024 ? field.length - (bracket ? 512 : 0) : 0,
@@ -307,6 +307,33 @@ export async function recovery({
         active.playerName = "Pending rename";
         await verify(1);
       }
+      if (bracket) {
+        const roundId = roundIds[1];
+        await settle();
+        await measure("recomplete", () =>
+          owner.mutation(rounds.completeRound, { roundId }),
+        );
+        await verify(2);
+        const fresh = await advance("regenerate bracket");
+        assert.notEqual(fresh, roundIds[2]);
+        const replacement = await seats(fresh);
+        checkSeats(
+          replacement,
+          ids.filter((id) => !dropped.has(id)),
+          ids[0],
+        );
+        assert.equal(
+          replacement
+            .flatMap((r) => r.players)
+            .filter((p) => p.playerName === "Pending rename").length,
+          1,
+        );
+        assert.deepEqual(await seats(roundId), history[1]);
+        await checkCleanup();
+        await verify(2);
+        assert.deepEqual(await seats(fresh), replacement);
+        return;
+      }
       await checkCleanup();
       if (count === 3) await verify(1);
     }
@@ -406,6 +433,11 @@ export async function recovery({
   checkSeats(history[2], ids, ids[0]);
   await verify(2);
   if (!(await rewind(3))) return;
+  if (probe === "--manual-byes")
+    await assert.rejects(
+      owner.mutation(rounds.breakPairing, { matchId: history[2][0].match._id }),
+      /Match not found/,
+    );
   const promoted = await entrants[index].query(
     player.getLatestStandings,
     event,

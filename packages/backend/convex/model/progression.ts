@@ -1498,12 +1498,14 @@ export async function cleanupRewoundRows(
   args: {
     seats: Id<"tournamentMatchPlayers">[];
     automatic: Id<"tournamentMatches">[];
+    byes: Id<"tournamentMatches">[];
     standings: Id<"roundStandings">[];
   },
 ) {
   for (const id of args.standings) await ctx.db.delete(id);
   for (const id of args.seats) await ctx.db.delete(id);
   for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
+  for (const id of args.byes) await ctx.db.delete(id);
 }
 
 export async function rewindLatestRound(
@@ -1559,6 +1561,16 @@ export async function rewindLatestRound(
   // Even 1,024 players can exhaust the budget with concessions.
   const deferred =
     tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+  // Only manual Swiss byes can push a draw past 1,024 matches. Keep
+  // synchronous match deletes within that bound even when a late entry
+  // forces a full standings rebuild. Removing the round retires these
+  // byes immediately (see liveMatch). All two-player matches go now.
+  const deferByes = matchesWithPlayers.length > MAX_TOURNAMENT_PLAYERS / 2;
+  const byes: Id<"tournamentMatches">[] = [];
+  for (const { match } of matchesWithPlayers) {
+    if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
+    else await ctx.db.delete(match._id);
+  }
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),
   );
@@ -1569,7 +1581,7 @@ export async function rewindLatestRound(
     ? (await standingsInRankOrder(ctx, round._id)).map((row) => row._id)
     : [];
   if (deferred) {
-    // At most 512 each of seats, standings and automatic revisions.
+    // At most 512 each of seats, standings, byes and automatic revisions.
     // Each revision also takes one unique read. Only immutable IDs
     // cross the scheduling boundary, never reusable round numbers.
     const batch = 512;
@@ -1584,12 +1596,12 @@ export async function rewindLatestRound(
         {
           seats: seats.slice(i, i + batch),
           automatic: automatic.slice(i, i + batch),
+          byes: byes.slice(i, i + batch),
           standings: standings.slice(i, i + batch),
         },
       );
     }
-  } else await cleanupRewoundRows(ctx, { seats, automatic, standings });
-  for (const { match } of matchesWithPlayers) await ctx.db.delete(match._id);
+  } else await cleanupRewoundRows(ctx, { seats, automatic, byes, standings });
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",

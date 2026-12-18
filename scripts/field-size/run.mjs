@@ -25,14 +25,14 @@ async function measure(label, work) {
 
 // Independent HTTP clients avoid the SDK's per-client mutation queue.
 // Report the first pass separately. Only retry explicit backend refusals.
-async function burst(label, items, work) {
+async function burst(label, items, work, concurrency = width) {
   const durations = [],
     failures = [],
     results = [];
   const start = now();
-  for (let i = 0; i < items.length; i += width) {
+  for (let i = 0; i < items.length; i += concurrency) {
     await Promise.all(
-      items.slice(i, i + width).map(async (item, j) => {
+      items.slice(i, i + concurrency).map(async (item, j) => {
         const sent = now();
         try {
           results[i + j] = await work(item, j);
@@ -48,6 +48,7 @@ async function burst(label, items, work) {
   durations.sort((a, b) => a - b);
   console.log(label, {
     calls: items.length,
+    concurrency,
     total: ms(start),
     p95: durations[Math.ceil(items.length * 0.95) - 1],
     failed: failures.length,
@@ -244,8 +245,11 @@ async function rehearse(
   );
   const event = { tournamentId };
   await owner.mutation(lifecycle.publishTournament, event);
-  const ids = await burst("registerSelf", entrants, (c) =>
-    c.mutation(registrations.registerSelf, event),
+  const ids = await burst(
+    "registerSelf",
+    entrants,
+    (c) => c.mutation(registrations.registerSelf, event),
+    process.argv.includes("--serial-registration") ? 1 : width,
   );
   assert.equal(new Set(ids).size, opening);
   const board = () => owner.query(rounds.getPairingsBoard, event);
@@ -582,6 +586,7 @@ const selected = process.argv
   .slice(2)
   .filter(
     (arg) =>
+      arg !== "--serial-registration" &&
       arg !== probe &&
       arg !== "--delay-cleanup" &&
       arg !== "--bracket-first" &&

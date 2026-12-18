@@ -195,11 +195,23 @@ export async function setTableEmpty(
   return match._id;
 }
 
+// Large manual draws can leave bye matches awaiting cleanup. Resolve
+// those against their round before accepting a match ID or a seat.
+async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
+  const match = await ctx.db.get(matchId);
+  if (
+    match?.currentResultKind === "bye" &&
+    !(await ctx.db.get(match.tournamentRoundId))
+  )
+    return null;
+  return match;
+}
+
 export async function requireMatch(
   ctx: QueryCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const match = await ctx.db.get(matchId);
+  const match = await liveMatch(ctx, matchId);
   if (!match) {
     throw new Error("Match not found");
   }
@@ -296,7 +308,7 @@ export async function playerMatchInRound(
 ) {
   const myRow = await seatInRound(ctx, registrationId, roundId);
   if (!myRow) return null;
-  const match = await ctx.db.get(myRow.tournamentMatchId);
+  const match = await liveMatch(ctx, myRow.tournamentMatchId);
   return match?.tournamentRoundId === roundId ? { match, myRow } : null;
 }
 
@@ -313,8 +325,8 @@ function seatInRound(
     .unique();
 }
 
-// Rewind deletes matches immediately, but seats waiting for cleanup can
-// fill the history range. On overflow seek only surviving rounds.
+// Seats waiting for cleanup can fill the history range. On overflow
+// seek only surviving rounds.
 async function candidateSeats(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
@@ -351,7 +363,7 @@ export async function playerSeatHistory(
   const seats = await candidateSeats(ctx, tournamentId, playerId);
   const rows = await Promise.all(
     seats.map(async (playerRow) => {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
+      const match = await liveMatch(ctx, playerRow.tournamentMatchId);
       if (
         match?.tournamentId !== tournamentId ||
         match.tournamentRoundId !== playerRow.tournamentRoundId
