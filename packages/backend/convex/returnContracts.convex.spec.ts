@@ -43,6 +43,8 @@ const privateFields = new Set([
   "cityKey",
   "attendance",
   "attendanceRevision",
+  "fixedTable",
+  "canSetFixedTable",
   "attendanceAtStart",
   "awaitingCheckIn",
   "checkInEnabled",

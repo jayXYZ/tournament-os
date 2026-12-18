@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
@@ -100,9 +101,7 @@ test("the board carries live round result progress and field counts", async () =
   });
 
   // A drop moves one player out of the active count.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[4],
-  });
+  await organizerDrop(organizer, registrationIds[4]);
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   });
@@ -146,9 +145,7 @@ test("the field counts follow drops, reinstates, a cut, and its rewind", async (
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[4],
-  });
+  await organizerDrop(organizer, registrationIds[4]);
   expect(await field()).toMatchObject({ confirmed: 5, active: 4, dropped: 1 });
 
   // A reinstate before any elimination returns the player to active play.

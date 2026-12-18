@@ -11,7 +11,7 @@ import {
   MAX_GAME_DRAWS,
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
-import type { Ref } from "react";
+import type { Ref, ReactNode } from "react";
 import { useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -59,6 +59,7 @@ export function ReportResultScoreboard({
   label,
   title,
   subtitle,
+  opponentAction,
   body,
   onReported,
 }: {
@@ -73,6 +74,7 @@ export function ReportResultScoreboard({
   title: string;
   /** The presenter's card subtitle, e.g. "vs Alice". */
   subtitle: string | null;
+  opponentAction?: ReactNode;
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
   onReported: () => void;
@@ -174,6 +176,7 @@ export function ReportResultScoreboard({
         <Text style={styles.label}>{label}</Text>
         <Text style={styles.title}>{title}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        {opponentAction}
         {body ? <Text style={styles.body}>{body}</Text> : null}
       </View>
 

@@ -26,6 +26,13 @@ increase text size and use VoiceOver or TalkBack.
       opponent, table and clock. Enter a partial result, switch tabs and
       return. Open and cancel a draw confirmation. Check the announcement
       and where focus returns.
+- [ ] In an event sharing lists from start, pair two players with eligible
+      submissions. During a hold, check that only the directory offers
+      lists. Release the round, enter a partial score and open **View
+      opponent’s decklist** on Match. Compare both boards with web after
+      a staff correction. Check that the reason stays private and the
+      score survives closing the reader. Reopen it and rewind the unscored
+      round. Confirm it closes and stays closed after new pairings.
 - [ ] With the next pairings held, open the drop confirmation in History.
       Check that the warning explains the concession without naming an
       opponent. Cancel and verify the player remains active.
@@ -39,6 +46,13 @@ increase text size and use VoiceOver or TalkBack.
       Check the action, event and round, then cancel and check focus returns.
       Repeat with voice control and a screen reader. Change the target from a
       second session and confirm that the old dialog closes without acting.
+- [ ] In Registrations, open **Drop player**. From a second test session,
+      start play, replace a held pairing or make the player ineligible.
+      Check each change closes the original dialog without submitting it.
+      Restore eligibility and verify the dialog stays closed. Reopen it
+      and check the player, cancellation or refund, and concession warning
+      before confirming. Repeat with a private ruling draft open and check
+      that the draft and fixed table request survive the pairing change.
 - [ ] Finish a hold and release outside the button. Once the next action
       is ready, activate it once with a screen reader. Check that the first
       activation opens its confirmation without executing the action.

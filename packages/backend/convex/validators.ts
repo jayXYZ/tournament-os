@@ -399,6 +399,8 @@ export const decklistCheck = decklistVerdict.extend({
       rule: v.union(
         v.literal("minimum"),
         v.literal("sideboard"),
+        v.literal("companion"),
+        v.literal("notCompanion"),
         v.literal("copies"),
         v.literal("banned"),
         v.literal("ineligible"),
@@ -409,6 +411,7 @@ export const decklistCheck = decklistVerdict.extend({
         v.literal("unavailable"),
       ),
       card: v.optional(v.string()),
+      restriction: v.optional(v.string()),
       limit: v.optional(v.number()),
       main: v.number(),
       side: v.number(),
@@ -648,7 +651,26 @@ const awardAuditFields = {
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
 // joining back to rows that may since have changed.
+export const eventStaffRole = v.union(
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+  v.literal("coverage"),
+);
+export const tournamentActorRole = v.union(
+  auditActorRoleValidator,
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+);
+
 export const tournamentAuditEventValidator = v.union(
+  v.object({
+    type: v.literal("event_staff_changed"),
+    action: v.union(v.literal("assigned"), v.literal("revoked")),
+    role: eventStaffRole,
+    staffId: v.id("users"),
+    staffName: v.string(),
+    assignmentId: v.id("eventStaff"),
+  }),
   v.object({
     type: v.literal("conduct_updated"),
     entryId: v.id("conductEntries"),

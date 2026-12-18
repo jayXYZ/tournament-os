@@ -419,7 +419,7 @@ export async function publicRoundMatches(
   };
 }
 
-function decklistPlayer(row: Doc<"tournamentRegistrations">) {
+export function decklistPlayer(row: Doc<"tournamentRegistrations">) {
   if (
     row.entryStatus !== "confirmed" ||
     row.participationStatus === "disqualified" ||
@@ -470,12 +470,31 @@ export async function publicDecklist(
   code: string,
 ) {
   const row = await registrationByDecklistCode(ctx, tournamentId, code);
-  const player = row && decklistPlayer(row);
-  if (!player || !row?.decklistId) return null;
+  return row && publishedDecklist(ctx, row);
+}
+
+const publicCard = v.object({ name: v.string(), quantity: v.number() });
+export const publishedDecklistValidator = v.union(
+  v.null(),
+  v.object({
+    name: v.string(),
+    maindeck: v.array(publicCard),
+    sideboard: v.array(publicCard),
+    companion: v.optional(v.string()),
+  }),
+);
+
+// Both readers authorize independently, then project the same saved revision.
+export async function publishedDecklist(
+  ctx: QueryCtx,
+  row: Doc<"tournamentRegistrations">,
+) {
+  const player = decklistPlayer(row);
+  if (!player || !row.decklistId) return null;
   const list = await ctx.db.get(row.decklistId);
   if (
     !list ||
-    list.tournamentId !== tournamentId ||
+    list.tournamentId !== row.tournamentId ||
     list.registrationId !== row._id ||
     list.verdict.revision !== row.decklistRevision ||
     list.verdict.status === "illegal"
@@ -484,5 +503,9 @@ export async function publicDecklist(
   const maindeck = publicBoard(list.maindeck);
   const sideboard = publicBoard(list.sideboard);
   if (!maindeck || !sideboard) return null;
-  return { name: player.name, maindeck, sideboard };
+  const companion = list.sideboard.find(
+    (card) => card.name === list.companion,
+  )?.catalogName;
+  if (list.companion && !companion) return null;
+  return { name: player.name, maindeck, sideboard, companion };
 }
