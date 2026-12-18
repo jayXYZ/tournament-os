@@ -278,6 +278,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     await tabTo(page, search, filter)
     await filter.press('Space')
     assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+    await checkOutline(filter)
     await audit(
       page,
       id + ' favorites',
@@ -319,6 +320,9 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
   }
   if (roster || path.endsWith('/registrations')) {
+    const star = button('Favorite Casey Player')
+    await star.focus()
+    await checkOutline(star)
     const trigger = button('Filter by status')
     await tabTo(page, button('My favorites'), trigger)
     await page.keyboard.press('Enter')
