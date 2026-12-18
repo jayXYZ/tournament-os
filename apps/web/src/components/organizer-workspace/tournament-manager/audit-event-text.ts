@@ -27,6 +27,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       ? ` · ${event.voidedAttendance === 'override' ? 'Override' : 'Check-in'} cleared`
       : ''
   switch (event.type) {
+    case 'event_staff_changed':
+      return event.action === 'assigned'
+        ? `Assigned ${event.staffName} as ${event.role}`
+        : `Revoked ${event.role} access for ${event.staffName}`
     case 'conduct_updated':
       return 'Updated a private conduct record'
     case 'match_result_recorded':

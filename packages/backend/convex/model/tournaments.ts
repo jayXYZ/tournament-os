@@ -244,6 +244,20 @@ export async function matchPlayers(
     .take(3);
 }
 
+export function isTwoPlayerTable(
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+) {
+  return (
+    players.length === 2 &&
+    players[0].playerId !== players[1].playerId &&
+    match.tableNumber !== undefined &&
+    players.every(
+      (p, i) => !p.isBye && p.opponentPlayerId === players[1 - i].playerId,
+    )
+  );
+}
+
 // Shared by result awards and empty-table observations. Late-entry losses
 // never occupy a table, even if a stale or malformed seat points at one.
 export async function tableRegistrations(
@@ -251,14 +265,7 @@ export async function tableRegistrations(
   match: Doc<"tournamentMatches">,
   players: Doc<"tournamentMatchPlayers">[],
 ) {
-  if (
-    players.length !== 2 ||
-    players[0].playerId === players[1].playerId ||
-    match.tableNumber === undefined ||
-    players.some(
-      (p, i) => p.isBye || p.opponentPlayerId !== players[1 - i].playerId,
-    )
-  ) {
+  if (!isTwoPlayerTable(match, players)) {
     throw userError("Select a table with two distinct players.");
   }
   return Promise.all(

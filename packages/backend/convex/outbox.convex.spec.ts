@@ -4,6 +4,7 @@ import { capture } from "./outbox";
 import { deliverySlots, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -640,9 +641,7 @@ test.each([true, false])(
     const registrationId = rows.find((row) => row.players.length === 1)!
       .players[0].playerId;
     await configure(registrationIds.indexOf(registrationId));
-    await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-      registrationId,
-    });
+    await organizerDrop(organizer, registrationId);
     await organizer.mutation(rounds.publishPairings, { roundId });
     if (!beforeFanOut)
       await t.mutation(jobs.fanOut, { id: (await pages())[0]._id });

@@ -1,3 +1,4 @@
+import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
@@ -1314,6 +1315,7 @@ async function executeCompleteTournament(
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1378,6 +1380,7 @@ export async function cancelTournament(
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,

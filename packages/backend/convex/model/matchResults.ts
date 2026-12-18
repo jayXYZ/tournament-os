@@ -52,6 +52,7 @@ export async function deleteResultRevisionsForMatch(
 // off this one choice: the match-status precondition, who the result is
 // attributed to, and how (or whether) the audit log records it.
 export type MatchResultPolicy =
+  | { kind: "scorekeeper"; actor: Doc<"users"> }
   | {
       // Organizer entry: may overwrite an existing result — this is also the
       // resolution path when players disagree — and supersedes any player
@@ -110,7 +111,9 @@ export async function applyMatchResult(
   const { match, phase, players, policy } = args;
 
   if (
-    (policy.kind === "player" || policy.kind === "concession") &&
+    (policy.kind === "player" ||
+      policy.kind === "concession" ||
+      policy.kind === "scorekeeper") &&
     match.matchStatus !== "upcoming"
   ) {
     throw userError("Match already has a result");
@@ -240,7 +243,7 @@ export async function applyMatchResult(
             ...eventBase,
             player: auditPlayerRef(policy.concededBy),
           }
-        : policy.kind === "organizer"
+        : policy.kind === "organizer" || policy.kind === "scorekeeper"
           ? { type: "match_result_recorded", ...eventBase, previousResult }
           : { type: "match_result_reported", ...eventBase },
   });
@@ -384,7 +387,10 @@ async function recordCurrentResult(
     seats: Array<{ rowId: Id<"tournamentMatchPlayers">; line: ResultLine }>;
     // Absent for system-written revisions: byes at pairing time and seeded
     // test simulation.
-    actor?: { actorUserId: Id<"users">; actorRole: AuditActorRole };
+    actor?: {
+      actorUserId: Id<"users">;
+      actorRole: AuditActorRole | "scorekeeper";
+    };
     note?: string;
     reportedByRegistrationId?: Id<"tournamentRegistrations">;
     now: number;
@@ -510,7 +516,6 @@ export async function storedOutcomeForPlayer(
   );
 }
 
-// A drop's match consequence (see CONTEXT.md "Drop" and "Concession"): a
 // Whether a drop by one of the match's players concedes it. The one
 // statement of the Concession precondition: the drop mutations apply it and
 // the Player View and organizer roster warn from it, so the warnings can
@@ -532,7 +537,33 @@ export function dropConcedesMatch(
   );
 }
 
-// player dropping during their own unfinished match concedes it, so the
+// Resolve the target once, so review validation and the awarded result
+// always use the very same pairing.
+export async function unfinishedMatchForDrop(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+) {
+  const phase = await currentPhaseOrNull(ctx, tournament._id);
+  if (!phase?.phaseCurrentRound) {
+    return null;
+  }
+  const round = await ctx.db.get(phase.phaseCurrentRound);
+  if (!round) {
+    return null;
+  }
+  const found = await playerMatchInRound(ctx, registration._id, round._id);
+  if (!found) {
+    return null;
+  }
+  const players = await matchPlayers(ctx, found.match._id);
+  if (!dropConcedesMatch(round, found.match, players.length)) {
+    return null;
+  }
+  return { match: found.match, phase, round, players };
+}
+
+// A player dropping during their own unfinished match concedes it, so the
 // opponent immediately wins an Awarded Result — the structure's required
 // game wins to zero, with no per-tournament configuration. A match that
 // already has a result is left alone: a finished match is reported before
@@ -541,32 +572,17 @@ export function dropConcedesMatch(
 export async function concedeUnfinishedMatchOnDrop(
   ctx: MutationCtx,
   args: {
-    tournament: Doc<"tournaments">;
+    concession: NonNullable<Awaited<ReturnType<typeof unfinishedMatchForDrop>>>;
     registration: Doc<"tournamentRegistrations">;
     actor: Doc<"users">;
     actorRole: AuditActorRole;
   },
 ) {
-  const phase = await currentPhaseOrNull(ctx, args.tournament._id);
-  if (!phase?.phaseCurrentRound) {
-    return;
-  }
-  const round = await ctx.db.get(phase.phaseCurrentRound);
-  if (!round) {
-    return;
-  }
-  const found = await playerMatchInRound(ctx, args.registration._id, round._id);
-  if (!found) {
-    return;
-  }
-  const players = await matchPlayers(ctx, found.match._id);
-  if (!dropConcedesMatch(round, found.match, players.length)) {
-    return;
-  }
+  const { match, phase, round, players } = args.concession;
   const required = requiredGameWins(phase.bestOf);
   const concedesFirst = players[0].playerId === args.registration._id;
   await applyMatchResult(ctx, {
-    match: found.match,
+    match,
     phase,
     round,
     players,
@@ -588,8 +604,11 @@ export async function concedeUnfinishedMatchOnDrop(
 export async function registrationsConcededByDrop(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
-): Promise<Set<Id<"tournamentRegistrations">>> {
-  const concedeable = new Set<Id<"tournamentRegistrations">>();
+): Promise<Map<Id<"tournamentRegistrations">, Id<"tournamentMatches">>> {
+  const concedeable = new Map<
+    Id<"tournamentRegistrations">,
+    Id<"tournamentMatches">
+  >();
   if (tournament.lifecycle !== "in_progress") {
     return concedeable;
   }
@@ -607,7 +626,7 @@ export async function registrationsConcededByDrop(
   )) {
     if (dropConcedesMatch(round, match, players.length)) {
       for (const player of players) {
-        concedeable.add(player.playerId);
+        concedeable.set(player.playerId, match._id);
       }
     }
   }

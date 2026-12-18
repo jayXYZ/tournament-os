@@ -14,6 +14,7 @@ import type { Id } from "./_generated/dataModel";
 import { publicPlayerName } from "./model/publicResults";
 import schema from "./schema";
 import {
+  organizerDrop,
   currentRound,
   organizerIdentity,
   playOutCurrentRound,
@@ -958,9 +959,7 @@ test("holding a second cut keeps the first cut visible in both standings", async
     { roundId: finalId },
   );
   const finalist = final.players[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: finalist.playerId,
-  });
+  await organizerDrop(organizer, finalist.playerId);
   const dropped = await read();
   for (const standings of [dropped.public?.standings, dropped.registered]) {
     expect(
@@ -1033,7 +1032,7 @@ test("a prior Swiss cut and a drop before no-cut seeding keep distinct statuses 
   expect(outside).toHaveLength(3);
   const registrationId = drop.standing.playerId;
   const before = await read();
-  await staff.mutation(registrations.dropRegistration, { registrationId });
+  await organizerDrop(staff, registrationId);
   await staff.mutation(rounds.generateNextRound, { tournamentId });
   await staff.mutation(registrations.reinstateRegistration, { registrationId });
   expect(await read()).toEqual(before);

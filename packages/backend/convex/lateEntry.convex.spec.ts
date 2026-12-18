@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { createEntryOrder } from "./model/payments";
 import { standingsInRankOrder } from "./model/standings";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -525,9 +526,7 @@ test("entry window, reason, duplicate identity, dropped player and closed regist
   await expect(
     preview({ ...arrival, email: playerIdentity(1).email }),
   ).rejects.toThrow("already registered");
-  await owner.mutation(roster.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(owner, registrationIds[0]);
   await expect(
     admit({ ...arrival, email: playerIdentity(1).email }),
   ).rejects.toThrow("Reinstate");
@@ -779,7 +778,7 @@ test("reinstating a dropped late entrant preserves the seat, loss and manual pai
   const { owner, args, start, admit, complete, standings } = await field();
   const roundId = await start();
   const registrationId = await admit();
-  await owner.mutation(roster.dropRegistration, { registrationId });
+  await organizerDrop(owner, registrationId);
   const rows = await owner.query(roster.searchRegistrations, {
     ...args,
     search: arrival.displayName,

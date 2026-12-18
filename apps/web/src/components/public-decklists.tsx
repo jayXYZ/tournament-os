@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { CatchBoundary, Link } from '@tanstack/react-router'
-import { usePublicDecklists } from '@paper-pairings/core'
+import { useOpponentDecklist, usePublicDecklists } from '@paper-pairings/core'
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react'
-import type { DecklistReaderProps } from '@paper-pairings/core'
+import type {
+  DecklistReaderProps,
+  OpponentDecklistLink,
+} from '@paper-pairings/core'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -128,24 +131,7 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
             />
           </button>
         ))}
-        {boards.map(({ title, cards, total, companion }) => (
-          <section key={title}>
-            <h3 className="flex justify-between border-b pb-2 font-semibold">
-              {title} <span className="tabular-nums">{total}</span>
-            </h3>
-            <ul className="mt-2 space-y-1">
-              {cards.map(({ name, quantity }) => (
-                <li key={name} className="flex gap-3 wrap-anywhere">
-                  <span className="min-w-8 text-right text-muted-foreground tabular-nums">
-                    {quantity}
-                  </span>
-                  {name}
-                  {companion === name ? ' · 1 declared Companion' : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        <Boards boards={boards} />
         {code && boards.length > 0 && (
           <Link
             to="/tournaments/$tournamentId"
@@ -158,6 +144,78 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
             Open decklist in a new tab
           </Link>
         )}
+      </div>
+    </>
+  )
+}
+
+function Boards({
+  boards,
+}: Pick<ReturnType<typeof usePublicDecklists>, 'boards'>) {
+  return (
+    <>
+      {boards.map(({ title, cards, total, companion }) => (
+        <section key={title}>
+          <h3 className="flex justify-between border-b pb-2 font-semibold">
+            {title} <span className="tabular-nums">{total}</span>
+          </h3>
+          <ul className="mt-2 space-y-1">
+            {cards.map(({ name, quantity }) => (
+              <li key={name} className="flex gap-3 wrap-anywhere">
+                <span className="min-w-8 text-right text-muted-foreground tabular-nums">
+                  {quantity}
+                </span>
+                {name}
+                {companion === name ? ' · 1 declared Companion' : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
+
+export function OpponentDecklist({ link }: { link: OpponentDecklistLink }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" className="w-fit">
+          <ScrollText aria-hidden="true" /> View opponent’s decklist
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)]">
+        <CatchBoundary
+          getResetKey={() => link.token}
+          errorComponent={({ reset }) => (
+            <DialogHeader>
+              <DialogTitle>Opponent’s decklist</DialogTitle>
+              <DialogDescription role="alert">
+                Could not load decklist.
+              </DialogDescription>
+              <Button onClick={reset}>Retry</Button>
+            </DialogHeader>
+          )}
+        >
+          <OpponentReader link={link} />
+        </CatchBoundary>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function OpponentReader({ link }: { link: OpponentDecklistLink }) {
+  const { status, boards } = useOpponentDecklist(link)
+  return (
+    <>
+      <DialogHeader className="min-w-0 pr-8">
+        <DialogTitle>Opponent’s decklist</DialogTitle>
+        <DialogDescription role="status" className="wrap-anywhere">
+          {status}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="min-w-0 space-y-4 overflow-y-auto overscroll-contain">
+        <Boards boards={boards} />
       </div>
     </>
   )
