@@ -5,7 +5,8 @@ declare global {
   interface Window {
     Clerk?: {
       loaded: boolean
-      user: unknown
+      publishableKey: string
+      user: { id: string } | null
       client?: {
         signIn: {
           create: (params: {

@@ -17,11 +17,18 @@ deployment matches the working tree.
 
 Requirements:
 
-- `apps/web/.env.local` with `VITE_CONVEX_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
-  and `CLERK_SECRET_KEY`
+- `apps/web/.env.local` with `VITE_CONVEX_URL` and Clerk development keys
+  `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`
+- `packages/backend/.env.local` with `CONVEX_DEPLOYMENT=dev:…` matching
+  the web URL
+- Convex CLI access to that dev deployment for the two-staff spec
 - Chromium installed for Playwright (`pnpm exec playwright install chromium`)
 
 ## How auth works
+
+Before requesting a ticket or creating an account, the signed-out browser
+must connect to the configured Convex dev deployment and load the expected
+Clerk development instance. This also checks a reused Vite server.
 
 Sign-in is Google OAuth only, which can't be automated headlessly. The
 `auth.setup.ts` project instead uses the Clerk Backend API to find or create
@@ -29,8 +36,33 @@ the `e2e-organizer@example.com` user, mints a sign-in ticket, activates the
 session through `window.Clerk`, and saves the browser storage state to
 `e2e/.auth/organizer.json` (gitignored) for the test projects.
 
+## Two staff advancing play
+
+Run `pnpm test:e2e organizer-two-staff` from the root. If Vite is already
+on port 3000, check its revision first. Organizer setup and this spec
+disable tracing to avoid recording sign-in tickets.
+
+The organizer must be an active Owner of **E2E Test Organization**.
+On first use the test uses the Convex CLI to check that
+`INVITATION_MAIL_MODE` is unset before creating an in-app Staff invitation
+for `e2e-scorekeeper@example.com`. It signs that account in with its own
+Clerk ticket in an empty browser context. Each run checks active Staff membership.
+If mail is configured, use an existing membership or a separate dev deployment
+with mail disabled.
+
+Each case creates a free four-player test event with two fixed Swiss rounds.
+The owner advances while the scorekeeper holds the button or reviews the
+same action. The spec checks publish → timer in round one, generate → publish
+between rounds and complete round → finish at the end. It observes outgoing
+Convex mutations and reloads the owner's board before and after each retry.
+A read-only Convex query checks the order of the saved actions, who performed
+each one and the standings count per round. Both finished events remain
+available for inspection.
+
 ## Coverage
 
+- `organizer-two-staff.spec.ts` — [concurrent holds and reviews](#two-staff-advancing-play)
+  with separate Owner and Staff sessions.
 - `organizer-happy-path.spec.ts` — create → publish → register → pair →
   report → complete, with real result entry each round.
 - `organizer-corrections.spec.ts` — active-round result correction (and its

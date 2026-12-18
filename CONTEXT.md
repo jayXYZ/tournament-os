@@ -136,10 +136,11 @@ rounds stand, cut fields are never recomputed after the fact, and a completed
 tournament is final.
 
 **Advancing play**:
-Staff hold the progress button for the displayed action. A change of event,
-phase, round or action cancels the hold. This includes switching automatic
+Staff can hold the progress button or activate it once to review the action
+and target, then confirm or cancel. A change of event, phase, round or action
+cancels a hold or closes an open review. This includes switching automatic
 publication on or off during generation. If another organizer advances play
-before the command arrives, review the new step and hold again. Rewinding a
+before the command arrives, review the new step and confirm again. Rewinding a
 round or resetting its timer invalidates the earlier confirmation even when
 the same action becomes available again.
 
