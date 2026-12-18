@@ -31,7 +31,7 @@ export function resultsAudience(tournament: Tournament, confirmed: boolean) {
   };
 }
 
-async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
+export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
   if (
     !tournament.decklistRequired ||
     tournament.decklistPublication === "private"

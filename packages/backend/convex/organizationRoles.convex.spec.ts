@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -144,7 +145,7 @@ test.each(["owner", "admin", "staff"] as const)(
 
     // Resolve an absence and restore the seat before play.
     const seat = { registrationId: registrationIds[1] };
-    await member.mutation(registrations.dropRegistration, seat);
+    await organizerDrop(member, seat.registrationId);
     await member.mutation(registrations.reinstateRegistration, seat);
     await member.mutation(lifecycle.updateTournamentSetup, {
       tournamentId,
@@ -380,6 +381,7 @@ test("inactive, pending and unrelated users cannot reuse organizer links or open
     ).rejects.toThrow("Unauthorized");
     await expect(
       player.mutation(registrations.dropRegistration, {
+        expectedDropToken: "invalid",
         registrationId: registrationIds[1],
       }),
     ).rejects.toThrow("Unauthorized");

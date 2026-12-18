@@ -12,6 +12,7 @@ import { eliminateNonQualifiers } from "./model/participation";
 import { compareStandingRows } from "./model/standings";
 import schema from "./schema";
 import {
+  organizerDrop,
   currentRound,
   matchForPlayer,
   opponentNumber,
@@ -639,9 +640,7 @@ test("unpublished rounds do not promise pairings to excluded players", async () 
     false,
   );
   const organizer = t.withIdentity(organizerIdentity);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[3],
-  });
+  await organizerDrop(organizer, registrationIds[3]);
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
@@ -955,9 +954,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
 
   // Between rounds: round one's standings are already written and are what
   // every player is looking at when the drop lands.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   let standings = await viewer.query(
     api.tournaments.player.getLatestStandings,
     { tournamentId },
@@ -989,9 +986,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[2],
-  });
+  await organizerDrop(organizer, registrationIds[2]);
   standings = await viewer.query(api.tournaments.player.getLatestStandings, {
     tournamentId,
   });
@@ -1227,9 +1222,7 @@ test("a rewind past a drop does not resurrect the dropped player", async () => {
 
   // The drop lands while round two's standings are the ones on screen, so only
   // they record it — round one's were frozen before it happened.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   expect(await storedStandingStatus(t, roundOne._id, droppedId)).toBe("active");
 
   // Rewinding round three reopens round two and deletes its standings, handing
@@ -1267,9 +1260,7 @@ test("getLatestStandings reports the status stored on the row, not the registrat
 
   await playOutCurrentRound(t, tournamentId);
   const roundOne = await currentRound(t, tournamentId);
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedId,
-  });
+  await organizerDrop(organizer, droppedId);
   expect(await storedStandingStatus(t, roundOne._id, droppedId)).toBe(
     "dropped",
   );

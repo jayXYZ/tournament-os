@@ -6,6 +6,7 @@ import {
 } from 'convex/react'
 import { LogIn, RotateCcw } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { EventAssignments } from './event-assignments'
 import { Notifications } from '@/components/settings/notifications'
 
 import { ProfilePrivacyCard } from '@/components/settings/profile-privacy-card'
@@ -61,6 +62,7 @@ function SettingsContent() {
   return (
     <div className="grid gap-8">
       <ProfilePrivacyCard me={me} />
+      <EventAssignments key={me._id} />
       <Notifications key={me._id} />
     </div>
   )

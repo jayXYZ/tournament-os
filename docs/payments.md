@@ -48,6 +48,57 @@ All three roles can remove entrants and cancel events. The same automatic
 refund policy applies to every role. Only the Owner can archive the
 organization, after all events close and payments settle.
 
+## Payment exceptions
+
+Select the organization in the web workspace and open **Organization profile**
+→ **Payment exceptions**. Owners and Admins can review tournaments and
+conventions together, including private and closed events. Select an event
+name for its settings. Use **Load more** within a section to continue, even
+if the previous page emptied as cases settled. Rows can move between sections.
+An order, its transfer and the event payout can appear together. Never add
+their amounts to estimate a balance.
+
+- **Disputed charges** require the platform operator. Send the order reference
+  and event name. The displayed amount is the original order total. If the
+  transfer went through, escalate possible recovery of funds. An excluded
+  transfer, a successful refund or an external decision cannot clear the
+  in-app dispute. Evidence submission, reversals and automated dispute
+  closure remain open.
+- **Transfers awaiting reconciliation** and **unknown outcomes** require
+  investigation even when requeued. Give the operator both the transfer and
+  order references. Wait for any active sender to finish. Follow **Payout
+  sending and recovery** below to check the group and stamp. Never create
+  a replacement or infer absence from a failed lookup. A later refusal
+  cannot resolve an earlier uncertain attempt.
+- **Failed transfers** may still be retrying automatically. Review the
+  event payout and account status. For a definitive refusal, correct the
+  cause before retrying. For an uncertain result, follow the reconciliation
+  procedure above.
+- **Refunds** awaiting confirmation or processing can be checked against
+  Stripe. Follow [refund recovery](refund-recovery.md) for ambiguous results
+  or failed refunds with a remaining obligation. An unsent pending refund
+  belongs to the executor and guard.
+- **Blocked or failed payouts** can appear before any transfer exists.
+  Let refunds settle and resolve account restrictions in **Payments**.
+  Review any uncertain transfers with the operator first. **Retry payout**
+  applies to the whole event and can send eligible transfers. It uses the
+  same authorization, replay window and lookup rules as event settings.
+  A retry starting does not establish settlement. Confirm completion in
+  event settings.
+
+The queue reads current records by organization and state. Each section
+has an independent cursor. The failed-refund section checks obligations
+after paging, so a page of historical failures can have no visible rows.
+An empty queue does not certify settlement or authorize deletion. The
+[archive checks](organization-archive.md) still apply. After archiving,
+management access closes until qualifying late payment work restores the
+workspace.
+
+Reset and reseed pre-production databases containing older refund or
+transfer records before loading this schema. Both tables now require the
+organization ID copied from the order or payout. The queue rechecks the
+owning event and related records before returning references.
+
 ## Architecture
 
 - **Connected accounts** — each organization onboards a Stripe **Accounts v2**
