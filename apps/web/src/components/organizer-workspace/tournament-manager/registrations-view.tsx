@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner'
 import { ConductDialog, ConductItems } from './conduct/conduct-dialog'
 import { FixedTableDialog } from './fixed-table-dialog'
+import { EntrantImportDialog } from './entrant-import-dialog'
 import { LateEntryDialog } from './late-entry-dialog'
 import { AdjudicationDialog } from './adjudication-dialog'
 import { AttendanceControl, AttendanceSummary } from './attendance'
@@ -417,6 +418,14 @@ export function RegistrationsView({
           showPaymentColumn={(setup?.tournament.entryFeeCents ?? 0) > 0}
           actions={
             <>
+              {(setup?.tournament.lifecycle === 'registration' ||
+                setup?.tournament.lifecycle === 'in_progress') && (
+                <EntrantImportDialog
+                  key={`csv-${tournamentId}`}
+                  tournamentId={tournamentId}
+                  inProgress={setup.tournament.lifecycle === 'in_progress'}
+                />
+              )}
               {setup?.tournament.lifecycle === 'in_progress' ? (
                 <LateEntryDialog
                   key={tournamentId}

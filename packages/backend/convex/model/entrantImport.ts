@@ -13,6 +13,7 @@ import {
   reviewLateEntry,
   seatLatePlayer,
 } from "./lateEntry";
+import { recipient } from "./invitationMail";
 import { publicPlayerName } from "./publicResults";
 import { requireRegistration } from "./registrations";
 import {
@@ -21,10 +22,11 @@ import {
   enrollPlayerByEmail,
   EnrollmentConflict,
   requireEnrollmentName,
-  requireEnrollmentEmail,
   resolveEnrollmentEmail,
 } from "./roster";
 import type { TournamentAccess } from "./tournaments";
+
+const MAX_IMPORT_HISTORY = 4096;
 
 const row = v.object({
   line: v.number(),
@@ -75,13 +77,16 @@ function validate(record: CsvRecord, late: boolean) {
         "Use a single-line player name without an email address.",
       );
   }
+  // Apply the same single-mailbox syntax used for organizer invitations.
+  // No mail is sent and enrollment still owns identity resolution.
+  const address = email ? recipient(email) : "";
   if (
-    email &&
-    (!/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/u.test(email) ||
-      /\p{Cc}/u.test(email))
+    address.startsWith(".") ||
+    address.includes("..") ||
+    address.includes(".@")
   )
     throw userError("Enter a valid email address.");
-  return { name, email: email ? requireEnrollmentEmail(email) : "" };
+  return { name, email: address };
 }
 
 export async function reviewImport(
@@ -105,8 +110,8 @@ export async function reviewImport(
     .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
       q.eq("tournamentId", tournament._id),
     )
-    .take(4097);
-  if (history.length > 4096)
+    .take(MAX_IMPORT_HISTORY + 1);
+  if (history.length > MAX_IMPORT_HISTORY)
     throw userError(
       "This event has too much registration history for CSV import. Enroll players individually.",
     );

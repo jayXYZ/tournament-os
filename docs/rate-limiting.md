@@ -29,11 +29,15 @@ treated as a scarcity gate because any account can mint its own organization.
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
-| `enrollPlayer`                        | `enrollPlayer`, `addGuest` and `admitLatePlayer`                         |
+| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`   |
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
+
+CSV confirmation rechecks the preview first to determine the exact number of
+admissions. It debits the enrollment bucket once per ready row in a single
+call before taking any seats. Preview and skipped duplicates cost no tokens.
 
 The `invitationRecipient` bucket also limits enabled staff and player sends
 and resends across organizers within one organization. It uses a digest
