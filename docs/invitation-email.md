@@ -21,8 +21,8 @@ During registration open **Registrations → Invite by email**. Enter an
 address, optional player name and a list name such as “Finalists”. Choose
 **Save to list without sending** to prepare a draft, then **Send invitation**
 on a specific row. You can also send immediately. Filter by the exact
-case-sensitive list name or clear the filter to see all rows. Remove a draft
-or revoke a link to replace it. An address can appear only once per event.
+case-sensitive list name or clear the filter to see all rows. Removing an unsent draft deletes the row.
+Revoke a sent link to replace it. An address can appear only once per event.
 Keep these organizer-only names and addresses out of exports and logs.
 
 Only explicit sends and resends use the existing mail channel. Do not
@@ -36,7 +36,9 @@ link preview alone takes no seat. Neither accepting nor receiving an
 invitation waives a fee. Resending rotates the link and preserves acceptance.
 A fresh issue after revocation or expiry replaces the previous invitation
 and its displayed acceptance. Revocation leaves existing entries and orders
-intact. Re-entry into an invite-only event needs a live personal link.
+intact. After cancellation, opening a current personal link keeps the
+acceptance action available even when invitations are optional. Re-entry
+into an invite-only event needs a live personal link.
 
 A [qualifier](registration-fields.md) requires a complete submission before
 the invitation can be accepted. Claim links an existing seat without a new
@@ -62,7 +64,8 @@ payment offer ends that filing. A new attempt collects fresh answers.
 - A cancellation, removal, larger capacity or closed payment offer triggers
   a fresh check. The next eligible player confirms or receives a payable
   order. A missing account or newly failed badge gate cancels the ticket.
-  A badge that now covers the entry waives payment under the usual rules.
+  If a badge now covers the entry, confirming it closes the outstanding
+  payment offer. An expired offer cannot be claimed with a new badge.
   Organizers can still enroll guests and import CSVs directly while there
   are seats and no waiting tickets. An unpaid offer does not reserve a seat
   against an organizer enrollment.

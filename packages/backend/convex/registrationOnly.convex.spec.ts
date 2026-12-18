@@ -360,7 +360,8 @@ test("private invite, capacity, application decisions and withdrawals survive th
       event,
     ))!.admissionRevision,
   });
-  await owner.mutation(registrations.waitlistRegistration, await current());
+  const firstApplication = await current();
+  await owner.mutation(registrations.waitlistRegistration, firstApplication);
   await expect(close()).rejects.toThrow("waitlisted");
   expect(await csv()).toBe("Row,Display name\r\n");
   const waiting = await current();
@@ -377,6 +378,11 @@ test("private invite, capacity, application decisions and withdrawals survive th
     ...event,
     expectedRevision: (await current()).expectedRevision,
   });
+  await expect(
+    owner.mutation(registrations.approveRegistration, firstApplication),
+  ).rejects.toThrow("changed");
+  await expect(close()).rejects.toThrow("pending");
+  expect(await csv()).toBe("Row,Display name\r\n");
   await owner.mutation(registrations.rejectRegistration, await current());
   await expect(
     player.mutation(registrations.registerSelf, {
@@ -1301,6 +1307,19 @@ test("personal invitations and automatic tickets admit in order and copy only th
       version: revoked.version,
     });
     await expect(register(5, revoked.reference)).rejects.toThrow("unavailable");
+    const expired = await send(7);
+    vi.setSystemTime(expired.expiresAt);
+    // The expiry job hasn't run yet. Neither preview nor filing may rely on it.
+    expect(
+      await account(7).mutation(lifecycle.openPersonalInvitation, {
+        reference: expired.reference,
+      }),
+    ).toBeNull();
+    await expect(register(7, expired.reference)).rejects.toThrow("unavailable");
+    expect(await entry(7)).toBeNull();
+    expect(
+      (await t.run((ctx) => ctx.db.get(expired._id)))?.acceptedAt,
+    ).toBeUndefined();
     for (const n of [1, 2, 3, 4]) await register(n, (await send(n)).reference);
     const ticket = await entry(3);
     expect(ticket).toMatchObject({
@@ -1327,6 +1346,13 @@ test("personal invitations and automatic tickets admit in order and copy only th
         expectedRevision: (await entry(n))?.admissionRevision,
       });
     await withdraw(1);
+    const last = await entry(4);
+    await expect(
+      owner.mutation(registrations.approveRegistration, {
+        registrationId: last!._id,
+        expectedRevision: last!.admissionRevision,
+      }),
+    ).rejects.toThrow("Automatic waitlist priority");
     await t.mutation(internal.tournaments.registrations.advanceWaitlist, event);
     const promoted = await entry(3);
     expect(promoted?.entryStatus).toBe("confirmed");

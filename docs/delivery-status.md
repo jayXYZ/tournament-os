@@ -19,6 +19,44 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## F19 admission fixes after first review, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, the full check passed 2,494 tests
+at `36ab18da2c915f941cb01442045492bd065d8e8c`. Regression cases cover
+a badge replacing a live offer, a late payment queued for refund, expiry
+before the scheduled job, rejection during promotion, removing a draft,
+optional invitation re-entry and preserving form focus during a refresh.
+
+At `faf96accb84fb90bf9f4b2a8d124bec96937e104`, the subscription uses
+stored invitation status. A delayed expiry test verifies that preview
+and admission still refuse an expired link. Focused runs passed 117
+backend and 169 web tests. The full check passed 2,495 tests (174
+shared, 1,186 backend, 506 core, 108 native and 521 web).
+
+Both full runs used `VITEST_MAX_WORKERS=2 pnpm check` with unchanged
+timeouts. Dependency, formatting, type and lint checks passed. These
+local checks used synthetic data, capture and mocked gateways. They did
+not exercise external mail, a deployed backend, live payments, real
+sessions or physical devices.
+
+## F19 integration before council, 2026-12-18
+
+On `feat/pilot-invitations-waitlist`, merge
+`8840feb5baec59290f6a8d37be8ec40138a38894` combined pilot dev through
+`a9163025` with pinned F23 at `05e7024a`, including F26. All 885 focused
+tests passed, including delayed Swiss cleanup, Claim retries, filing
+privacy, ordered promotion and payment expiry. The full check passed
+2,482 tests. Fee reconciliation records observations without a payment
+status transition. The fee tests used a mocked gateway.
+
+After merging dev through `e835dbf7` (#132), the full check on
+`842f8f2dc5d1c98a183943765e4a65e1e320bd06` passed all 2,485 tests
+(174 shared, 1,180 backend, 506 core, 108 native and 517 web).
+Both runs used `VITEST_MAX_WORKERS=2 pnpm check`, including dependency,
+formatting, type and lint checks. Synthetic fixtures and local tests
+only. No shared deployment, authenticated browser, device, external
+delivery or live payment. Neither run measures deployment contention.
+
 ## F19 with pinned Claim, qualifier fields and standings changes, 2026-12-18
 
 **Local integration only.** Tested merge

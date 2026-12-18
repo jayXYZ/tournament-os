@@ -22,6 +22,7 @@ import {
 } from "./conventions";
 import { UserError, userError } from "./errors";
 import {
+  currentOffer,
   offerPayment,
   nextWaiting,
   queueBusy,
@@ -573,12 +574,12 @@ export async function approveEntry(
   // decision cannot create another approval or duplicate an open order.
   const awaitingPayment =
     registration.entryStatus === "pending" && !registration.awaitingReview;
-  if (
-    awaitingPayment &&
-    payable &&
-    (await openOrderForRegistration(ctx, registration._id))
-  )
-    return;
+  if (awaitingPayment) {
+    const order = await openOrderForRegistration(ctx, registration._id);
+    if (tournament.automaticWaitlist && !currentOffer(tournament, order, now))
+      throw userError("This payment offer expired.");
+    if (payable && order) return;
+  }
   if (!awaitingPayment)
     await recordFact(ctx, tournament._id, {
       kind: "approved",
@@ -626,6 +627,10 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
+  // A newly comped approval supersedes the pending checkout. Retire its
+  // offer in this transaction so the seat and offer never count twice.
+  if (awaitingPayment)
+    await closeOpenOrdersForRegistration(ctx, registration._id);
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -929,15 +934,16 @@ export async function registerEntry(
     tournament,
     user._id,
   );
-  if (existing?.entryStatus === "pending" && tournament.automaticWaitlist) {
-    const order = await openOrderForRegistration(ctx, existing._id);
-    if (
-      order?.offerExpiresAt &&
-      (order.offerExpiresAt <= now ||
-        order.offerGeneration !== (tournament.offerGeneration ?? 0))
-    )
-      throw userError("This payment offer expired.");
-  }
+  const currentOrder =
+    existing?.entryStatus === "pending" && isPaidEvent(tournament)
+      ? await openOrderForRegistration(ctx, existing._id)
+      : null;
+  if (
+    currentOrder &&
+    tournament.automaticWaitlist &&
+    !currentOffer(tournament, currentOrder, now)
+  )
+    throw userError("This payment offer expired.");
   // A pass can start comping the event after the entry came to owe payment
   // (ADR 0004): the organizer adds the event to the player's ticket type
   // between an approval, or the player's own unfinished checkout, and the
@@ -948,7 +954,7 @@ export async function registerEntry(
     existing?.entryStatus === "pending" &&
     isPaidEvent(tournament) &&
     childAdmission.compedByBadge &&
-    (await openOrderForRegistration(ctx, existing._id)) !== null
+    currentOrder
   ) {
     requireIntake(tournament, existing);
     return await seatCompedEntryOwingPayment(ctx, {

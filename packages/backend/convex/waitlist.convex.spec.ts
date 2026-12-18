@@ -813,3 +813,190 @@ test("a copy preserves admission and qualifier policies without invitations, fil
     ),
   ).toBeNull();
 });
+
+test.each([true, false])(
+  "organizer badge comp retires a live offer and cannot revive an expired one, expired %s",
+  async (expired) => {
+    const {
+      t,
+      owner,
+      player,
+      event,
+      entry,
+      fee,
+      register,
+      order,
+      revision,
+      tournament,
+    } = await fixture();
+    const conventionId = await owner.mutation(
+      api.conventions.lifecycle.createConvention,
+      {
+        organizationId: (await tournament())!.organizationId,
+        name: "Comp",
+        startDate: Date.now(),
+        endDate: Date.now() + 16 * 86400000,
+        playerCapacity: 20,
+      },
+    );
+    await owner.mutation(api.conventions.lifecycle.publishConvention, {
+      conventionId,
+    });
+    const [pass] = await owner.query(
+      api.conventions.ticketTypes.listTicketTypesForOrganizer,
+      { conventionId, now: Date.now() },
+    );
+    await player(1).mutation(
+      api.conventions.registrations.registerSelfForConvention,
+      { conventionId, ticketTypeId: pass._id },
+    );
+    await rawSeed(
+      t,
+      "Link the paid fixture to the convention before issuing a local offer",
+      (ctx) => ctx.db.patch(event.tournamentId, { conventionId }),
+    );
+    await fee();
+    await register(1);
+    const sessionId = "offline-comp";
+    const begin = await player(1).mutation(checkout.beginEntryCheckout, {
+      ...event,
+      ...(await revision(1)),
+    });
+    if (begin.kind !== "checkout") throw new Error("Missing checkout");
+    await t.mutation(checkout.attachCheckoutSession, {
+      orderId: begin.orderId,
+      checkoutAttempt: begin.checkoutAttempt,
+      stripeCheckoutSessionId: sessionId,
+    });
+    await owner.mutation(api.conventions.ticketTypes.updateTicketType, {
+      ticketTypeId: pass._id,
+      name: "Admission",
+      priceCents: 0,
+      includedTournamentIds: [event.tournamentId],
+    });
+    if (expired) {
+      vi.setSystemTime((await order(1))!.offerExpiresAt!);
+      await expect(
+        owner.mutation(registrations.approveRegistration, {
+          registrationId: (await entry(1))!._id,
+          ...(await revision(1)),
+        }),
+      ).rejects.toThrow("offer expired");
+      await expect(register(1)).rejects.toThrow("offer expired");
+      await t.mutation(workers.expireOffer, { orderId: begin.orderId });
+      expect(await tournament()).toMatchObject({
+        confirmedRegistrationCount: 0,
+        openOffers: 0,
+      });
+      return;
+    }
+    await owner.mutation(registrations.approveRegistration, {
+      registrationId: (await entry(1))!._id,
+      ...(await revision(1)),
+    });
+    expect(await tournament()).toMatchObject({
+      confirmedRegistrationCount: 1,
+      openOffers: 0,
+    });
+    expect((await t.run((ctx) => ctx.db.get(begin.orderId)))?.status).toBe(
+      "canceled",
+    );
+    expect(await order(1)).toBeNull();
+    await register(2);
+    expect((await order(2))?.status).toBe("requires_payment");
+    await t.mutation(internal.payments.webhooks.handleCheckoutCompleted, {
+      orderId: begin.orderId,
+      sessionId,
+      stripeEventId: "evt_comp",
+      stripePaymentIntentId: "pi_comp",
+      stripeChargeId: "ch_comp",
+    });
+    expect(await tournament()).toMatchObject({
+      confirmedRegistrationCount: 1,
+      openOffers: 1,
+    });
+    expect((await entry(1))?.entryStatus).toBe("confirmed");
+    expect(
+      await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
+    ).toMatchObject({ orderId: begin.orderId, reason: "seat_unavailable" });
+  },
+);
+
+test.each([false, true])(
+  "an optional invitation still tracks re-entry after cancellation, paid %s",
+  async (paid) => {
+    const { t, player, event, fee, register, cancel, send, entry } =
+      await fixture({ automaticWaitlist: false });
+    if (paid) await fee();
+    const enter = async (personalInvitation?: string) =>
+      paid
+        ? player(1).mutation(checkout.beginEntryCheckout, {
+            ...event,
+            personalInvitation,
+          })
+        : register(1, personalInvitation);
+    await enter();
+    await cancel(1);
+    const link = await send(1);
+    expect(
+      await player(1).query(invites.resolve, { reference: link.reference }),
+    ).toMatchObject({ kind: "check" });
+    expect(
+      (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+    ).toBeUndefined();
+    await enter(link.reference);
+    expect((await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt).toBe(
+      Date.now(),
+    );
+    expect((await entry(1))?.entryStatus).toBe(paid ? "pending" : "confirmed");
+  },
+);
+
+test("removing a draft clears the unsent address and list membership", async () => {
+  const { owner, event } = await fixture();
+  const list = { ...event, listName: "Remove", paginationOpts };
+  await owner.mutation(invites.send, {
+    ...event,
+    email: playerIdentity(1).email,
+    listName: list.listName,
+    draft: true,
+  });
+  const [draft] = (await owner.query(invites.list, list)).page;
+  await owner.mutation(invites.revoke, {
+    id: draft._id,
+    version: draft.version,
+  });
+  expect((await owner.query(invites.list, list)).page).toEqual([]);
+});
+
+test("a cancelled entrant cannot use a stale optional link before the expiry job runs", async () => {
+  const { t, event, player, register, cancel, send, entry } = await fixture();
+  await register(1);
+  await cancel(1);
+  const link = await send(1);
+  const target = { reference: link.reference };
+  vi.setSystemTime(link.expiresAt);
+  expect(await player(1).query(invites.resolve, target)).toMatchObject({
+    kind: "check",
+  });
+  expect(
+    await player(1).mutation(lifecycle.openPersonalInvitation, target),
+  ).toBeNull();
+  await expect(register(1, link.reference)).rejects.toThrow("unavailable");
+  expect((await entry(1))?.entryStatus).toBe("cancelled");
+  expect(
+    (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+  ).toBeUndefined();
+  await t.mutation(internal.personalInvitations.expire, {
+    id: link._id,
+    version: link.version,
+  });
+  expect(await player(1).query(invites.resolve, target)).toMatchObject({
+    kind: "entry",
+  });
+  await player(1).mutation(registrations.registerSelf, {
+    ...event,
+    expectedRevision: (await entry(1))!.admissionRevision,
+  });
+  expect((await entry(1))?.entryStatus).toBe("confirmed");
+});

@@ -983,23 +983,29 @@ function ManagePlayerMenu({
   const dqTrigger = useRef<HTMLButtonElement>(null)
   const [disqualifying, setDisqualifying] = useState(false)
   const [reviewedDrop, setReviewedDrop] = useState<string | null>(null)
-  const [reviewedReject, setReviewedReject] = useState<string | null>(null)
-  const rejectToken =
-    disabled || !row.rejectEffect
-      ? null
-      : JSON.stringify([
-          row.registration._id,
-          row.registration.admissionRevision,
-          row.rejectEffect,
-          row.playerName,
-          row.paymentStatus,
-        ])
-  if (reviewedReject && reviewedReject !== rejectToken) setReviewedReject(null)
+  // A live promotion can turn a decline into removal and a refund. Pin
+  // the reviewed admission even when the new state also says "decline".
+  const admissionChanged = (reviewed: RegistrationRow) =>
+    disabled ||
+    reviewed.registration._id !== row.registration._id ||
+    reviewed.registration.admissionRevision !==
+      row.registration.admissionRevision ||
+    reviewed.paymentStatus !== row.paymentStatus ||
+    reviewed.playerName !== row.playerName
+  const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
+  if (
+    reviewedReject &&
+    (admissionChanged(reviewedReject) ||
+      reviewedReject.rejectEffect !== row.rejectEffect)
+  )
+    setReviewedReject(undefined)
   const [seating, setSeating] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
-  const [reversing, setReversing] = useState(false)
+  const [reversing, setReversing] = useState<RegistrationRow>()
   const canReverse = !!fields && row.approveEffect === 'rejected' && !disabled
-  if (reversing && !canReverse) setReversing(false)
+  // Fresh answers belong only to the rejection the organizer reviewed.
+  if (reversing && (!canReverse || admissionChanged(reversing)))
+    setReversing(undefined)
   const { inputs, answers } = useRegistrationInputs(
     reversing ? fields : undefined,
     busy,
@@ -1124,7 +1130,7 @@ function ManagePlayerMenu({
                 disabled={disabled || busy}
                 onSelect={() =>
                   canReverse
-                    ? setReversing(true)
+                    ? setReversing(row)
                     : runReview(
                         () =>
                           approveRegistration({
@@ -1191,7 +1197,7 @@ function ManagePlayerMenu({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={disabled || busy}
-                onSelect={() => setReviewedReject(rejectToken)}
+                onSelect={() => setReviewedReject(row)}
               >
                 <UserX />
                 Reject registration
@@ -1212,7 +1218,7 @@ function ManagePlayerMenu({
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!busy) setReversing(open)
+            if (!open && !busy) setReversing(undefined)
           }}
         >
           <DialogContent>
@@ -1228,11 +1234,12 @@ function ManagePlayerMenu({
                 runReview(
                   async () => {
                     await approveRegistration({
-                      expectedRevision: row.registration.admissionRevision,
-                      registrationId: row.registration._id,
+                      expectedRevision:
+                        reversing.registration.admissionRevision,
+                      registrationId: reversing.registration._id,
                       answers: answers ?? {},
                     })
-                    setReversing(false)
+                    setReversing(undefined)
                   },
                   approvedMessage,
                   'Could not approve registration.',
@@ -1329,11 +1336,11 @@ function ManagePlayerMenu({
         />
       ) : null}
 
-      {row.rejectEffect !== null ? (
+      {reviewedReject && row.rejectEffect !== null ? (
         <ConfirmActionDialog
-          open={!!reviewedReject && reviewedReject === rejectToken}
+          open
           onOpenChange={(open) => {
-            if (!open) setReviewedReject(null)
+            if (!open) setReviewedReject(undefined)
           }}
           icon={<UserX />}
           destructive
@@ -1347,8 +1354,8 @@ function ManagePlayerMenu({
           failureMessage="Could not reject registration."
           onConfirm={async () => {
             await rejectRegistration({
-              expectedRevision: row.registration.admissionRevision,
-              registrationId: row.registration._id,
+              expectedRevision: reviewedReject.registration.admissionRevision,
+              registrationId: reviewedReject.registration._id,
             })
             toast.success(`${name}'s registration has been rejected.`)
           }}
