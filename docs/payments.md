@@ -73,7 +73,8 @@ a payment provider, a deployment, a browser session or a native device.
 ## Organization permissions
 
 Owners and Admins can connect and manage Stripe, open the dashboard,
-review payouts and refunds, check refund status and retry settlement.
+review payouts and refunds, check processing fees and refund status, and
+retry settlement.
 These permissions follow the organization that owns each event, even
 when a different workspace is selected in the sidebar.
 
@@ -81,6 +82,89 @@ Staff can see whether fees are available and set entry and ticket prices.
 All three roles can remove entrants and cancel events. The same automatic
 refund policy applies to every role. Only the Owner can archive the
 organization, after all events close and payments settle.
+
+## Processing fee checks
+
+In **Organization profile → Payments → Review processing fees**, Owners and
+Admins can review tournament entries and convention badges, newest payments
+first. Use **Load more charges** to continue. Opening the list reads local
+records only. Match the order reference and event, then select **Check fee**
+on one order. Give the order reference to the platform operator for help.
+Never share keys, Checkout links, payer details or raw Stripe responses.
+
+The view shows the original estimate and, once verified, the actual fee
+and check time. The platform absorbs any excess and retains any savings
+relative to the estimate. The check cannot
+change the player's price, seat, refund, dispute, organizer deduction,
+transfer or payout. It does not establish settlement or clear exceptions.
+
+- **Pending** means Stripe hasn't returned the expanded transaction. Wait
+  and check again. [Asynchronous capture](https://docs.stripe.com/expand/use-cases)
+  can leave it null even after payment. The transaction's own pending funds
+  status does not prevent reading an itemized fee.
+- **Unavailable** can mean a lookup failure, missing configuration or an
+  unsupported breakdown. Retry later. If it persists, have the operator
+  check the platform key, pricing plan and fee report. IC+ pricing needs
+  Stripe's Payment fees report. Empty or mixed fee details stay unresolved.
+- **Invalid or mismatched** records require operator investigation. Verify
+  the account, mode, original charge, PaymentIntent, transfer group, currency,
+  amount and transaction source in Stripe. Never issue a replacement payment
+  or adjust a payout from this view. If an order changed during a check,
+  review its new state before trying again.
+- Only a verified result is stored. A failed check leaves the actual fee
+  unknown. Reloading shows the saved result. Concurrent checks can
+  read Stripe twice, but the first verified result is final for the order.
+  Escalate conflicting evidence to the platform operator.
+
+The check makes at most one [platform charge GET](https://docs.stripe.com/api/charges/retrieve)
+with `balance_transaction` expanded, using the existing platform key,
+without a connected-account header or automatic retry. It covers the
+recorded charge on paid, refunded, partially refunded and disputed orders.
+Stray payments on superseded sessions remain separate refund cases.
+The [original charge](https://docs.stripe.com/api/charges/object) excludes
+later refund and dispute activity. We require full USD capture, a matching
+[balance transaction](https://docs.stripe.com/api/balance_transactions/object)
+and USD `stripe_fee` lines accounting for the entire fee. The server stores
+the verified cents and references in `paymentOrders.chargeFee`. The estimate
+in `amountBreakdown` remains the only processing fee used in settlement.
+No new webhook subscription, scheduled sweep or data reset is needed.
+
+### Local verification on 2026-12-18
+
+Revision `ec37651f6ca73a9228ad01d183bf147240644a3e` passed
+`VITEST_MAX_WORKERS=2 pnpm check` (2,338 tests). The focused runs passed
+190 tests across nine backend payment suites and eight organization profile
+tests. The fee suite used synthetic Convex orders and a Stripe SDK double
+with only charge retrieval. It covered both event kinds, original fee
+deductions after cancellation, permission and order changes during lookup,
+duplicate references, mismatches, delayed results and repeat calls.
+No Stripe API, sandbox or deployed environment participated.
+
+### Provider rehearsal still required
+
+On a named isolated sandbox and deployed SHA, verify all of the following
+before relying on the view. The installed Stripe SDK is 23.0.0 with API
+`2026-09-30.endive`. Keep that pin when comparing with newer docs.
+
+1. Verify the platform restricted key can retrieve the charge and expand
+   its transaction. Stripe [lists](https://docs.stripe.com/keys/permissions-reference)
+   `charge_read` for charge retrieval and `balance_read` for direct transaction
+   retrieval. Confirm the actual expansion permissions and a refused read
+   without granting connected-account access or adding write privileges.
+2. Check a direct entry, an approval entry and a badge. Compare the captured
+   total, group, original transaction reference, fee lines, net and signed
+   difference with the platform Dashboard. Include an international card
+   where supported and record any simulated pricing limitations. Check
+   dynamic payment methods separately.
+3. Check immediately after payment and after transaction availability.
+   Record whether a delay was observed. Repeat the check and race two
+   authorized viewers. Confirm one saved observation, no provider writes
+   and no new request on a saved result.
+4. Repeat around refunds, dispute delivery and payout completion. Verify
+   the original fee stays separate, existing refund and transfer arithmetic
+   holds, and the player and Staff views reveal no fee observations.
+   Record revision, environment, sanitized references and outcomes. Live
+   configuration and actual live pricing remain separate verification gates.
 
 ## Payment exceptions
 
@@ -173,8 +257,8 @@ owning event and related records before returning references.
   tested invariant) that the estimated fee on the total never eats into
   entry + platform fee. Each order snapshots its breakdown at creation;
   config changes never reprice open orders. Variance between the estimate
-  and Stripe's actual per-card fee lands on the platform. Actual-fee
-  reconciliation remains open in roadmap section 9.
+  and Stripe's actual per-charge fee lands on the platform. See
+  [processing fee checks](#processing-fee-checks).
 - **State model** — payment state lives on order records, never on
   registration status. "Awaiting payment" is a `pending` entry plus a live
   `paymentOrders` row. Seats are taken exclusively by the webhook, which
