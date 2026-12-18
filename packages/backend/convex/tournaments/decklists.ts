@@ -217,5 +217,5 @@ export const getTableDeckCheck = query({
   // still has boards cached from before a disconnect.
   args: deckCheckPairing.extend({ observation: v.optional(v.string()) }).fields,
   returns: v.union(deckCheckView, v.null()),
-  handler: getDeckCheck,
+  handler: async (ctx, args) => await getDeckCheck(ctx, args),
 });
