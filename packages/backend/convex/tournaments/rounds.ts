@@ -366,6 +366,7 @@ export const cleanupRewoundRows = internalMutation({
   args: {
     seats: v.array(v.id("tournamentMatchPlayers")),
     automatic: v.array(v.id("tournamentMatches")),
+    byes: v.array(v.id("tournamentMatches")),
     standings: v.array(v.id("roundStandings")),
   },
   returns: v.null(),
