@@ -2012,6 +2012,75 @@ full routes and fixed bars on the pilot build. All rows remain mounted.
 This exercise measures keyboard travel and does not establish a render or
 backend capacity limit.
 
+## Standings keyboard checks with the scale candidate, 2026-12-18
+
+On `fix/pilot-standings-keyboard`, merge `525f8772` brought in
+`dev/pilot-readiness` at `143c4409` (through #115). Merge `3cf61cb5`
+added the frozen `test/pilot-event-scale` candidate `89137283`. These
+checks used `VITEST_MAX_WORKERS=2` and isolated local fixtures. The
+earlier field-size measurements, including the 2,047 Tabs, describe their
+original builds.
+
+### Component updates and player navigation
+
+At `dfed9911`, all 17 focused tests passed with
+`pnpm --filter @paper-pairings/web test standings-rows.test.tsx tournament-public-results.test.tsx player-controller.test.tsx`.
+The [keyboard runner](../scripts/standings-keyboard/run.mjs) passed all
+eight combinations of public and player views, 17 and 2,048 entrants, and
+light and dark themes in Chromium 151.0.7922.34 at 360 × 740. Run
+`pnpm exec node scripts/standings-keyboard/run.mjs` to repeat.
+
+- With synthetic 24/20 px top/bottom insets and 72/80 px header/footer
+  heights, Home and End kept the focused rank clear of both boundaries.
+  Space and Enter expanded the first and last rows. Chromium exposed all
+  ranks, names, expansion and focus in the accessibility tree.
+- Switching the fixture to round two changed the displayed game win
+  percentage from 50% to 62.5% without losing focus or either expansion.
+  Up, Tab, a simulated rewind and Shift+Tab returned to the penultimate
+  rank. Removing the focused rank moved focus to the new last rank.
+  Changing the list while focus was on the following link left it there.
+
+The updated [layout suite](../apps/web/e2e-layout/run.mjs) in `dfed9911`
+passed with `pnpm --filter @paper-pairings/web test:layout` and again
+with `--original-viewport`. Each run checked 40 states × 11 sizes × two
+themes in Chromium and WebKit (1,760 cases per run). The additional
+24-player route interactions used [synthetic insets](design/web-safe-areas.md#coverage)
+at 390 × 844 and 667 × 375 in light mode and 844 × 390 and 1024 × 768
+in dark mode. Down and Up cleared the measured footer and sticky status.
+End and Enter exposed the last row within the side and bottom insets.
+On phones Tab reached Match, then Standings and More. Opening More and
+returning through Standings with the keyboard restored the expanded last
+rank on reverse Tab. WebKit used Option+Tab for button navigation.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed at `dfed9911` with 2,315 tests
+across five workspaces.
+
+### Public results on local Convex
+
+At `86ad025c`, with the [local binary](rehearsals.md#milestone-4-local-field-sizes)
+`precompiled-2026-12-17-eff3605` selected in `FIELD_BACKEND`, the command
+was `pnpm exec node scripts/field-size/run.mjs 17 2048 --browser --paced`.
+Both fields used new SQLite instances, synthetic accounts and one observer.
+Other local tests ran concurrently. The 17 registrations passed on the
+first attempt. At 2,048 the initial burst took 154,362 ms and six writes
+exhausted conflict retries. All six recovered serially in 401 ms.
+
+The command exited 1 for those six conflicts. The four browser checks all
+passed in Chromium 151.0.7922.34 at 360 × 740, in light and dark for both
+fields. On the previous round, searching for the last entrant matched one
+pairing. Switch to Standings, Tab through the panel, press Space on rank
+one, then End and Enter. The last rank took one End press at both sizes.
+The accessibility tree showed focus and expansion on that rank. Up, Tab,
+Shift+Tab and Home checked exit, return and the first row's expansion.
+The page fit horizontally. Both events completed through verified final
+places and removed their local data. The sampled peaks were 20,388 and
+211,588 KiB.
+
+The field-size browser used the real public results component against
+loopback. The layout and controlled player checks used simulated data.
+Screen-reader speech, physical cutouts, live authentication, staff approval,
+hosted load and release deployment remain unverified.
+
 ## F20a fixed tables, isolated branch checks (2026-12-17)
 
 On `feat/pilot-accessible-seating` at `fc68fb93`, `pnpm check` passed
