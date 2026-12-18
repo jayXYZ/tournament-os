@@ -344,3 +344,30 @@ same worker limit.
 These checks used local synthetic fixtures, captured invitations, payment
 mocks and DOM rendering. They did not exercise a live browser, native
 device, shared deployment, external delivery or payment gateway.
+
+## Invitation and roster integration through #133, 2026-12-18
+
+Revision `0f4773797c7285354479716fb653e645faad0aa1` includes pilot readiness
+`bbf78aaf0a377d9fe27057bbd54a838b675c4984` and the local F19 pin
+`85349fb30fc18fc1c6dbf74f0374efae24d88baa`. All commands used
+`VITEST_MAX_WORKERS=2` and the original timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly invitations waitlist registrationFields drops`
+  passed 106 tests. A stale approval left a replacement application pending.
+  Expired invitations failed before scheduled cleanup. Staff could not skip
+  the first ticket after a withdrawal. Pending applications, outstanding
+  tickets and a changed confirmed count each blocked closure.
+- `pnpm --filter @paper-pairings/web test organizer-drop registration-controls invitation-route tournament-public-page`
+  passed 170 tests. A regression test first reproduced an approval dialog
+  retaining private answers after a new rejection on the same row. The
+  corrected dialog preserves the draft on an unchanged refresh and clears
+  it when the reviewed admission changes. A promotion also dismisses a
+  pending rejection, including a promotion to a payment offer.
+- `pnpm check` passed dependency, formatting, type and lint checks and
+  all 2,532 tests (174 shared, 1,203 backend, 506 tournament core, 109 native
+  and 540 web).
+
+These checks used synthetic data, captured invitations, payment mocks and
+component rendering. They did not exercise a live browser, device, delivery
+provider, payment gateway or deployment. Later F19 and F23 changes require
+separate verification.
