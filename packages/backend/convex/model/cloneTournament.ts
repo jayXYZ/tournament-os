@@ -111,7 +111,10 @@ function resolveWallTime(value: string, zone: string, label: string) {
     .filter((instant) => wallTime(instant, zone) === value);
   if (candidates.length !== 1)
     throw userError(
-      `The ${label} is skipped or repeated in ${zone}. Choose another date or time.`,
+      `The ${label} is skipped or repeated in ${zone}. ` +
+        (label === "start time"
+          ? "Choose another date."
+          : "Choose another date or time."),
     );
   return candidates[0];
 }

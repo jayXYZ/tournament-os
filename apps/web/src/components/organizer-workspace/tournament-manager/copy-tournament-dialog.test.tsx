@@ -145,3 +145,59 @@ test('warns about a past date in the event zone without blocking a draft', async
   change('date', '2099-01-01')
   expect(document.body.textContent).not.toContain('in the past')
 })
+
+test('out-of-range saved or shifted deadlines need an explicit replacement or clear', async () => {
+  await act(() => root.render(null))
+  query.mockReturnValue({
+    ...preview,
+    timeZone: 'Asia/Tokyo',
+    decklistDeadline: '10000-01-01T08:00:00.000',
+    refundDeadline: '9999-12-31T08:00:00.000',
+  })
+  await render()
+  await act(() => container.querySelector('button')!.click())
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('9999')
+  await act(() => input('reviewed').click())
+  expect(submit().disabled).toBe(true)
+  change('decklist', '2027-03-14T09:00')
+  await act(() =>
+    document.querySelector<HTMLButtonElement>('[role=alert] button')!.click(),
+  )
+  expect(submit().disabled).toBe(true)
+  await act(() => input('reviewed').click())
+  await act(() => submit().click())
+  expect(clone).toHaveBeenCalledWith(
+    expect.objectContaining({
+      decklistDeadline: '2027-03-14T09:00:00.000',
+      refundDeadline: null,
+    }),
+  )
+})
+
+test('does not submit when the browser marks an incomplete input invalid', async () => {
+  await act(() => input('reviewed').click())
+  const form = submit().form!
+  const check = vi.spyOn(form, 'reportValidity').mockReturnValue(false)
+  await act(() => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(check).toHaveBeenCalledOnce()
+  expect(clone).not.toHaveBeenCalled()
+})
+
+test('warns once the start on the selected local day is in the past', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date('2027-03-15T14:15:00Z'))
+    change('date', '2027-03-15')
+    expect(document.body.textContent).not.toContain('in the past')
+    vi.setSystemTime(new Date('2027-03-15T14:45:00Z'))
+    change('date', '2027-03-16')
+    change('date', '2027-03-15')
+    expect(document.body.textContent).toContain(
+      'in the past in America/New_York',
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})

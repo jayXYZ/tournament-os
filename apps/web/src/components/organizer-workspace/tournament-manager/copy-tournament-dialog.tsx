@@ -65,7 +65,12 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
             original.
           </DialogDescription>
         </DialogHeader>
-        {preview ? (
+        {preview && !asWallTime(preview.start) ? (
+          <p role="alert">
+            The source start is outside the supported date range. Choose an
+            event with a start year from 0001 to 9999.
+          </p>
+        ) : preview ? (
           <CopyForm
             preview={preview}
             busy={busy}
@@ -95,9 +100,21 @@ export function CopyTournamentDialog({ tournamentId }: Props) {
 
 // Keep calendar arithmetic independent of the organizer's system zone. The
 // server resolves these local values against the saved event zone at submit.
-function isPastDate(date: string, zone: string) {
+function isPastStart(
+  date: string,
+  start: Temporal.PlainDateTime,
+  zone: string,
+) {
   try {
-    return date < Temporal.Now.plainDateISO(zone).toString()
+    const local = Temporal.PlainDate.from(date).toPlainDateTime(
+      start.toPlainTime(),
+    )
+    return (
+      Temporal.PlainDateTime.compare(
+        local,
+        Temporal.Now.plainDateTimeISO(zone),
+      ) < 0
+    )
   } catch {
     // A browser with older zone data may not recognize a new IANA zone.
     // The server still resolves the schedule using its own zone database.
@@ -105,18 +122,12 @@ function isPastDate(date: string, zone: string) {
   }
 }
 
-function shift(value: string | null, days: number) {
-  return value
-    ? Temporal.PlainDateTime.from(value).add({ days }).toString()
-    : ''
-}
-
 // An empty field explicitly clears a deadline. A date the input or
 // server cannot represent must never be mistaken for that choice.
-function asWallTime(value: string) {
+function asWallTime(value: string | null, days = 0) {
   if (!value) return null
   try {
-    const wall = Temporal.PlainDateTime.from(value)
+    const wall = Temporal.PlainDateTime.from(value).add({ days })
     if (wall.year < 1 || wall.year > 9999) return undefined
     return wall.toString({ smallestUnit: 'millisecond' })
   } catch {
@@ -145,16 +156,21 @@ function CopyForm({
   const [decklist, setDecklist] = useState<string>()
   const [refund, setRefund] = useState<string>()
   const [reviewed, setReviewed] = useState(false)
-  const deadlines = source.decklistRequired || !!source.entryFeeCents
+  const deadlines =
+    source.decklistRequired || source.entryFeeCents !== undefined
   const stale = source.revision !== preview.revision
   const validDate =
     /^\d{4}-\d{2}-\d{2}$/.test(date) && date !== original.toString()
-  const inPast = validDate && isPastDate(date, source.timeZone)
+  const inPast = validDate && isPastStart(date, start, source.timeZone)
   const days = validDate ? original.until(date).days : 0
-  const decklistValue = decklist ?? shift(source.decklistDeadline, days)
-  const refundValue = refund ?? shift(source.refundDeadline, days)
-  const decklistDeadline = asWallTime(decklistValue)
-  const refundDeadline = asWallTime(refundValue)
+  const decklistDeadline =
+    decklist === undefined
+      ? asWallTime(source.decklistDeadline, days)
+      : asWallTime(decklist)
+  const refundDeadline =
+    refund === undefined
+      ? asWallTime(source.refundDeadline, days)
+      : asWallTime(refund)
   const invalidDeadline =
     decklistDeadline === undefined || refundDeadline === undefined
   const disabled =
@@ -212,9 +228,13 @@ function CopyForm({
           in {source.timeZone}. All times use this zone.
         </FieldDescription>
         {inPast && (
-          <p role="status">This date is in the past in {source.timeZone}.</p>
+          <p role="status">
+            This start time is in the past in {source.timeZone}.
+          </p>
         )}
-        {!validDate && <p role="alert">Choose a different date.</p>}
+        {!validDate && (
+          <p role="alert">Enter a valid date different from the original.</p>
+        )}
       </Field>
       {deadlines && validDate && (
         <>
@@ -227,10 +247,11 @@ function CopyForm({
               <FieldLabel htmlFor="copy-decklist">Decklist deadline</FieldLabel>
               <Input
                 id="copy-decklist"
+                aria-invalid={decklistDeadline === undefined}
                 type="datetime-local"
                 max="9999-12-31T23:59:59.999"
                 disabled={busy}
-                value={decklistValue}
+                value={decklist ?? decklistDeadline ?? ''}
                 onChange={(event) => {
                   setDecklist(event.target.value)
                   setReviewed(false)
@@ -246,11 +267,12 @@ function CopyForm({
               <FieldLabel htmlFor="copy-refund">Refund deadline</FieldLabel>
               <Input
                 id="copy-refund"
+                aria-invalid={refundDeadline === undefined}
                 type="datetime-local"
                 max="9999-12-31T23:59:59.999"
                 step="any"
                 disabled={busy}
-                value={refundValue}
+                value={refund ?? refundDeadline ?? ''}
                 onChange={(event) => {
                   setRefund(event.target.value)
                   setReviewed(false)
@@ -262,10 +284,22 @@ function CopyForm({
             </Field>
           )}
           {invalidDeadline && (
-            <p role="alert">
+            <div role="alert" className="flex flex-col gap-2">
               Enter a valid deadline with a year from 0001 to 9999, or clear the
-              field.
-            </p>
+              invalid deadlines.
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (decklistDeadline === undefined) setDecklist('')
+                  if (refundDeadline === undefined) setRefund('')
+                  setReviewed(false)
+                }}
+              >
+                Clear invalid deadlines
+              </Button>
+            </div>
           )}
           <Field orientation="horizontal">
             <Checkbox

@@ -423,6 +423,16 @@ No authenticated browser, shared deployment, external invitation or
 payment provider was exercised. This verifies a single copy locally.
 Recurring series remain separate.
 
+## F21 deadline review checks, 2026-12-18
+
+On `feat/pilot-event-cloning` at `76a323c0` with dev through `140d5066`,
+`pnpm check` passed all 2,175 tests. The same two focused commands above
+passed 16 backend and 12 web tests with `TZ=Asia/Tokyo`. The web build
+passed with Sentry uploads disabled. Additional cases covered five-digit
+year input, correcting an invalid deadline, the past-date warning and
+phase overrides. These were local checks with the same limits as the
+December 17 run.
+
 ## Native join on the iOS simulator, 2026-11-04
 
 Scope: the PR 2a "Simulator deep links" matrix of the original QR plan,
