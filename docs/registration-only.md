@@ -72,3 +72,23 @@ return to event details. Native stays on the registration screen.
 - F18 import should use the existing admission gates, check capacity and
   prevent duplicates. This display-name CSV has no durable identity field
   and cannot serve as a round-trip import.
+
+## Local verification, 2026-12-18
+
+Tested revision `4d1fcb14d0a673f7737754ab39f2fc3f580a1227` with synthetic
+data and mocked clients. `pnpm check` passed dependency, formatting, type
+and lint checks and all 2,174 tests. The focused runs also passed.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly` passed 7
+  tests covering creation, admission, staff enrollment, permissions, CSV
+  safety, closure, cancellation and isolation from competition and payments.
+- `pnpm --filter @paper-pairings/web test enrollment-dialogs registration-controls tournament-public-page player-controller.test`
+  passed 138 tests, including organizer controls, participant status and
+  direct links.
+- `pnpm --filter @paper-pairings/native test player.test` passed 38 tests,
+  including the registration screen after confirmation and closure.
+
+Convex CLI 1.42.0 loaded the schema and functions on an isolated anonymous
+local instance with a dummy issuer. The UI tests used a DOM environment
+with mocks. This check did not exercise a live browser, a native device,
+external delivery, real payments or a shared deployment.
