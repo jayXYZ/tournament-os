@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { Tooltip as TooltipPrimitive } from 'radix-ui'
 
+import { useSafeAreaPadding } from '@/components/shared/safe-area'
 import { cn } from '@/lib/utils'
 
 function TooltipProvider({
@@ -40,6 +41,7 @@ function TooltipContent({
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
+        collisionPadding={useSafeAreaPadding()}
         sideOffset={sideOffset}
         className={cn(
           // Radix Themes Tooltip: gray-12 on gray-1, 4px/8px pad, radius 2,

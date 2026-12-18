@@ -28,6 +28,44 @@ A review flag never removes an accepted submission. Changes to format,
 policy or the active catalog recheck saved boards on read. The saved
 verdict still describes the list when it was accepted.
 
+## Check a table on the web
+
+An active Owner, Admin or Staff member can open **Pairings** in the event
+workspace. Find the table or a player's name in the live published round.
+Open the table menu and choose **Check decklists**. Only unfinished matches
+with two players have this action. Keep this screen facing staff.
+
+A [visiting judge](event-staff.md#permissions) needs active organization
+membership to inspect private lists. The event assignment alone allows
+the first time grant with a reason. Ask an organization member to handle
+the check and any later change to the extension.
+
+The check and time form use the names on the pairing, even after a profile
+rename. Match the short registration tag to the entry in **Registrations**
+when names are similar or have changed. Check the maindeck and sideboard
+counts against the physical cards. For a paper exception, retrieve the paper
+list and check any declaration there. A guest exception or missing submission
+supplies no digital list. If collection is off, the check distinguishes that
+from a missing submission and still shows retained lists.
+
+For each [declared Companion](#declared-companion), check the starting deck
+against the displayed restriction. One copy is already in the sideboard
+count. If the restriction is missing or card updates are delayed, verify the
+ability and current Oracle text manually. Use roster review for exceptions
+or corrections. The table shows the latest revision, including changes to
+the declaration alone. It omits the original and correction reason.
+
+Choose **Add time extension** or **Edit time extension** without closing
+the check. Enter the total extra minutes for the match. Staff can also
+remove an extension. The [match clock rules](../CONTEXT.md)
+and audit trail apply even when a list is missing. Players see the adjusted
+clock. Neither the check nor its time grant publishes any cards or notes.
+
+If a list, declaration or exception changes, review both entries before reopening
+the time form. A changed pairing or lost connection requires a fresh check
+from Pairings. Verify the two registrations again even if the table number
+is unchanged. Losing event access removes the staff view.
+
 ## Declared Companion
 
 On web, choose **Declared Companion** after adding a sideboard card. On

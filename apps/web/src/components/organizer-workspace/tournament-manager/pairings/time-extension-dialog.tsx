@@ -11,6 +11,7 @@ import {
   isValidMatchTimeExtensionMinutes,
 } from '@paper-pairings/shared/timer-utils'
 import { toScoreSlip } from './pairing-row'
+import type { FunctionArgs } from 'convex/server'
 import type { FormEvent } from 'react'
 import type { PairingRow } from './pairing-row'
 import { ScoreSlipPlayers } from '@/components/shared/score-slip'
@@ -41,12 +42,16 @@ import { useBusyAction } from '@/hooks/use-busy-action'
 // (model/timer.ts requireUnchangedExtension).
 export function TimeExtensionDialog({
   row,
+  expectedDeckCheck,
   finished: finishedNow,
   open,
   onOpenChange,
   onCloseAutoFocus,
 }: {
   row: PairingRow
+  expectedDeckCheck?: FunctionArgs<
+    typeof api.tournaments.timer.setMatchTimeExtension
+  >['expectedDeckCheck']
   finished: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -91,6 +96,7 @@ export function TimeExtensionDialog({
         matchId: row.match._id,
         minutes: minutesValue,
         expectedRevision,
+        expectedDeckCheck,
         ...(reason.trim() === '' ? {} : { reason: reason.trim() }),
       })
       onOpenChange(false)
@@ -102,7 +108,11 @@ export function TimeExtensionDialog({
 
   async function handleRemove() {
     await run(async () => {
-      await clearExtension({ matchId: row.match._id, expectedRevision })
+      await clearExtension({
+        matchId: row.match._id,
+        expectedRevision,
+        expectedDeckCheck,
+      })
       onOpenChange(false)
       toast.success('Time extension removed.')
     }, 'Could not remove the time extension.')

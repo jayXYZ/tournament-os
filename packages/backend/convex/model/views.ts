@@ -62,6 +62,7 @@ export const managedTournament = storedDoc("tournaments").pick(
   "isTestEvent",
   "progressionRevision",
   "autoPublishPairings",
+  "startingTable",
   "pairingsAudience",
   "standingsAudience",
   "reviewStandings",

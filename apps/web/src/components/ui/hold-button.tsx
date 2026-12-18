@@ -294,7 +294,7 @@ function HoldButton({
         <span
           aria-hidden="true"
           className={cn(
-            'absolute inset-0 flex items-center justify-center gap-[inherit] whitespace-nowrap',
+            'absolute inset-0 flex items-center justify-center gap-[inherit] [white-space:inherit] [padding-inline:inherit]',
             overlayStyles[variant],
           )}
           style={{

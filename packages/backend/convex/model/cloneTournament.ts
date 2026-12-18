@@ -21,6 +21,7 @@ import { project, storedDoc } from "./views";
 // lock and resolved dynamic round counts belong to this run alone.
 const policies = storedDoc("tournaments").pick(
   "autoPublishPairings",
+  "startingTable",
   "checkInEnabled",
   "registrationRequiresApproval",
   "pairingsAudience",
@@ -121,6 +122,7 @@ function resolveWallTime(value: string, zone: string, label: string) {
 }
 
 const preview = storedDoc("tournaments").pick(
+  "startingTable",
   "name",
   "timeZone",
   "venue",
