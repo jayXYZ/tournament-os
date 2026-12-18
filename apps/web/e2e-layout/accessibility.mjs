@@ -34,8 +34,16 @@ const cases = [
   ],
 ]
 
+// Keep the known manual checks visible. New types, surfaces or higher
+// totals need investigation before updating the recorded limits.
+const remaining = new Map([
+  ['aria-valid-attr-value', 44],
+  ['color-contrast', 64],
+])
+
 async function scan() {
   const { violations, incomplete, passes } = await window.axe.run({
+    elementRef: true,
     runOnly: {
       type: 'tag',
       values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
@@ -48,7 +56,16 @@ async function scan() {
       r.nodes.map((n) => r.id + ' ' + n.target + ' ' + n.failureSummary),
     ),
     review: incomplete.flatMap((r) =>
-      r.nodes.map((n) => r.id + ' ' + n.target),
+      r.nodes.map(({ element, target }) => ({
+        rule: r.id,
+        target: target.join(' '),
+        known:
+          (r.id === 'aria-valid-attr-value' &&
+            element.matches(
+              'button[aria-controls][aria-haspopup][aria-expanded="false"]',
+            )) ||
+          (r.id === 'color-contrast' && !!element.closest('[role="tab"]')),
+      })),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
     contrast: passes.find((r) => r.id === 'color-contrast')?.nodes.length,
@@ -69,6 +86,11 @@ async function audit(page, id) {
   console.log(id, { targets, contrast, review })
   assert.equal(failures.length, 0, failures.join('\n'))
   assert(targets && contrast, 'Missing target or contrast checks')
+  for (const { rule, target, known } of review) {
+    const left = remaining.get(rule)
+    assert(known && left > 0, `Unexpected incomplete check: ${rule} ${target}`)
+    remaining.set(rule, left - 1)
+  }
 }
 
 async function tree(session) {
@@ -91,24 +113,37 @@ function property(node, name) {
   return node.properties.find((p) => p.name === name)?.value.value
 }
 
+async function checkOutline(surface) {
+  assert(
+    await surface.evaluate(
+      (el) => parseFloat(getComputedStyle(el).outlineWidth) >= 2,
+    ),
+  )
+  const outline = await surface.evaluate(sample, 'outline')
+  assert(outline.ratio >= 3, JSON.stringify(outline))
+  console.log('Focus', outline.ratio.toFixed(2))
+}
+
 async function tabTo(page, from, to) {
   await from.focus()
+  // A grouped search input delegates its outline to the surrounding surface.
+  await checkOutline(
+    await from.evaluateHandle(
+      (el) => el.closest('[data-slot=input-group]') ?? el,
+    ),
+  )
   await page.keyboard.press('Tab')
   assert(
     await to.evaluate((el) => {
-      const style = getComputedStyle(el)
       const { x, y, width, height } = el.getBoundingClientRect()
       return (
         el.matches(':focus-visible') &&
-        parseFloat(style.outlineWidth) >= 2 &&
         el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       )
     }),
     'Expected visible, unobscured keyboard focus on ' + to,
   )
-  const outline = await to.evaluate(sample, 'outline')
-  assert(outline.ratio >= 3, JSON.stringify(outline))
-  console.log('Focus', outline.ratio.toFixed(2))
+  await checkOutline(to)
 }
 
 async function exercise(page, session, [path, , role, name], id) {
@@ -168,7 +203,10 @@ async function exercise(page, session, [path, , role, name], id) {
     ax('status', 'Awaiting result')
   }
   if (path.endsWith('/play')) {
-    assert.equal(property(ax('status'), 'live'), 'polite')
+    // The atomic pairing announcer is unnamed. Score slips have named statuses.
+    const announcer = page.getByRole('status', { name: '', exact: true })
+    assert.equal(await announcer.getAttribute('aria-atomic'), 'true')
+    assert.equal(property(ax('status', ''), 'live'), 'polite')
     if (page.viewportSize().width < 1024)
       await button('Standings').press('Enter')
   }
@@ -178,10 +216,9 @@ async function exercise(page, session, [path, , role, name], id) {
     const label = `Rank 1 Player 1${path === player ? '' : ' (you)'} 1–0–0 3`
     await button(label).press('Enter')
     await audit(page, id + ' expanded standings')
-    const expanded = (await tree(session))(
-      'button',
-      label + ' OMW 50.0% · GW 50.0% · OGW 50.0%',
-    )
+    const expandedLabel = label + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
+    await checkOutline(button(expandedLabel))
+    const expanded = (await tree(session))('button', expandedLabel)
     assert.equal(property(expanded, 'expanded'), true)
     assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
   }
