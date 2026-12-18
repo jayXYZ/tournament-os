@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { ConvexError } from "convex/values";
+import { useEnsureUserRow } from "./ensure-user-row";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -14,7 +16,16 @@ import {
 
 const connection = { isWebSocketConnected: true, connectionCount: 1 };
 const observe = vi.fn();
+const guest = vi.fn();
 vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({
+    isAuthenticated: connection.isWebSocketConnected,
+    isLoading: false,
+  }),
+  useQuery: () => (connection.isWebSocketConnected ? guest() : undefined),
+  useMutation: () => () => {
+    throw new Error("Unexpected realtime mutation");
+  },
   useConvex: () => ({
     url: "https://demo.convex.cloud",
     connectionState: () => connection,
@@ -46,6 +57,7 @@ const request = vi.fn();
 let root: Root;
 beforeEach(() => {
   observe.mockReset();
+  guest.mockReset().mockReturnValue(false);
   connection.connectionCount = 1;
   connection.isWebSocketConnected = true;
   request.mockReset();
@@ -327,3 +339,110 @@ test("HTTP keeps private intake separate from Claim and rejects a viewer swap af
     "SYN-PRIVATE",
   );
 });
+
+test("native automatic setup recovers once on a fresh verified socket and keeps a server refusal for manual retry", async () => {
+  const setup = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("transport"))
+    .mockRejectedValueOnce(new ConvexError("Name required"));
+  let result!: ReturnType<typeof useEnsureUserRow>;
+  function Account({ live }: { live: boolean }) {
+    result = useEnsureUserRow(setup, live, connection.connectionCount);
+    return null;
+  }
+  async function render(live: boolean) {
+    await act(async () => root.render(createElement(Account, { live })));
+  }
+  await render(true);
+  await render(false);
+  await render(true);
+  expect(setup).toHaveBeenCalledOnce();
+  connection.isWebSocketConnected = false;
+  await render(false);
+  connection.connectionCount++;
+  connection.isWebSocketConnected = true;
+  await render(false);
+  expect(setup).toHaveBeenCalledOnce();
+  await render(true);
+  expect(setup).toHaveBeenCalledTimes(2);
+  expect(result.failure).toContain("Name required");
+  connection.isWebSocketConnected = false;
+  await render(false);
+  connection.connectionCount++;
+  connection.isWebSocketConnected = true;
+  await render(true);
+  expect(setup).toHaveBeenCalledTimes(2);
+  expect(result.failure).toContain("Name required");
+});
+
+test.each([true, false])(
+  "automatic setup checks whether a new Guest is still present (%s) after its active request",
+  async (stillPresent) => {
+    let finish!: () => void;
+    const setup = vi
+      .fn()
+      .mockResolvedValue("user")
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+      );
+    function Account() {
+      useEnsureUserRow(setup, true, connection.connectionCount);
+      return null;
+    }
+    const render = () => act(async () => root.render(createElement(Account)));
+    await render();
+    guest.mockReturnValue(true);
+    await render();
+    expect(setup).toHaveBeenCalledOnce();
+    guest.mockReturnValue(stillPresent);
+    await render();
+    await act(async () => finish());
+    await render();
+    expect(setup).toHaveBeenCalledTimes(stillPresent ? 2 : 1);
+  },
+);
+
+test.each(["transport", "refusal"])(
+  "a Guest arriving during setup respects the retry policy after %s",
+  async (failure) => {
+    let fail!: (error: Error) => void;
+    const setup = vi
+      .fn()
+      .mockResolvedValue("user")
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          fail = reject;
+        }),
+      );
+    let result!: ReturnType<typeof useEnsureUserRow>;
+    function Account() {
+      result = useEnsureUserRow(setup, true, connection.connectionCount);
+      return null;
+    }
+    const render = () => act(async () => root.render(createElement(Account)));
+    await render();
+    guest.mockReturnValue(true);
+    await render();
+    await act(async () =>
+      fail(
+        failure === "transport"
+          ? new Error("transport")
+          : new ConvexError("Name required"),
+      ),
+    );
+    await render();
+    expect(setup).toHaveBeenCalledOnce();
+    expect(result.failure).not.toBeNull();
+    connection.connectionCount++;
+    await render();
+    if (failure === "refusal") {
+      expect(setup).toHaveBeenCalledOnce();
+      expect(result.failure).toContain("Name required");
+      await act(async () => result.retry());
+    }
+    expect(setup).toHaveBeenCalledTimes(2);
+    expect(result.failure).toBeNull();
+  },
+);

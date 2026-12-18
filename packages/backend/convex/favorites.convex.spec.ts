@@ -577,7 +577,10 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
   expect(JSON.stringify(await starred())).not.toMatch(
     /PRIVATE-9|csvEmailKey|publisherId|eligible"/,
   );
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   const registrationId = await t
     .withIdentity({ ...playerIdentity(9), emailVerified: true })
     .mutation(roster.registerSelf, { ...event, claimOnly: true });
@@ -612,6 +615,14 @@ test("private stars leave held standings, release approval and complete printed 
       kind: "standings",
       requestKey: "local",
     });
+  const csv = (expectedToken?: string) =>
+    owner.query(rounds.getStandingsCsv, {
+      ...event,
+      roundId,
+      scope: "round",
+      requestKey: crypto.randomUUID(),
+      expectedToken,
+    });
   const before = (await preview())!;
   const paper = await print();
   expect(paper).toMatchObject({
@@ -622,6 +633,7 @@ test("private stars leave held standings, release approval and complete printed 
   expect(await owner.query(roster.roundFavorites, { roundId })).toEqual([
     selected.registration._id,
   ]);
+  expect(await csv()).toBeNull();
   expect(await print()).toEqual(paper);
   expect(await preview()).toEqual(before);
   const entrant = t.withIdentity(playerIdentity(1));
@@ -638,11 +650,18 @@ test("private stars leave held standings, release approval and complete printed 
   });
   const released = await t.query(publicResults.getPublicStandings, code);
   expect(released?.standings?.rows).toEqual(before.rows);
-  expect(JSON.stringify([paper, before, released])).not.toMatch(
+  const snapshot = (await csv())!;
+  expect(snapshot.count).toBe(2);
+  const file = await csv(snapshot.token);
+  expect(file?.rows?.map((row) => row.rank)).toEqual([1, 2]);
+  await owner.mutation(roster.setPlayerFavorite, change(selected, false));
+  expect(await csv(snapshot.token)).toEqual(file);
+  expect(JSON.stringify([paper, before, released, file])).not.toMatch(
     /favorite|participantId/i,
   );
   await owner.mutation(rounds.generateNextRound, event);
   await owner.mutation(rounds.rewindLatestRound, event);
+  expect(await csv(snapshot.token)).toBeNull();
   expect(
     (await t.query(publicResults.getPublicStandings, code))?.standings,
   ).toBeNull();

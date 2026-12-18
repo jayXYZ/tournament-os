@@ -57,6 +57,20 @@ export async function configureAdmission(
   };
 }
 
+// An open order can outlive its deadline or registration period until
+// scheduled cleanup runs. Re-check before charging or comping that offer.
+export function currentOffer(
+  t: Tournament,
+  order: Doc<"paymentOrders"> | null,
+  now: number,
+) {
+  return (
+    order?.offerExpiresAt !== undefined &&
+    order.offerExpiresAt > now &&
+    order.offerGeneration === (t.offerGeneration ?? 0)
+  );
+}
+
 // Offers pace admission, never increment the seat count. Only the payment
 // webhook can convert a payable offer into a confirmed registration.
 export function roomForOffer(t: Tournament) {

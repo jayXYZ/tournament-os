@@ -1702,6 +1702,14 @@ test.each([true, false])(
         ctx.db.query("personalInvitations").take(1),
       );
       const args = { tournamentId, personalInvitation: invite.reference! };
+      const currentArgs = async () => ({
+        ...args,
+        expectedRevision: (
+          await player.query(api.tournaments.registrations.getMyRegistration, {
+            tournamentId,
+          })
+        )?.admissionRevision,
+      });
       const checkout = api.payments.checkout.createEntryCheckout;
       await expect(
         t
@@ -1716,15 +1724,18 @@ test.each([true, false])(
           api.tournaments.registrations.registerSelf,
           args,
         );
-        await expect(player.action(checkout, args)).rejects.toThrow(
-          "pending organizer approval",
-        );
+        await expect(
+          player.action(checkout, await currentArgs()),
+        ).rejects.toThrow("pending organizer approval");
         await owner.mutation(
           api.tournaments.registrations.approveRegistration,
-          { registrationId },
+          {
+            registrationId,
+            expectedRevision: (await currentArgs()).expectedRevision,
+          },
         );
       }
-      expect(await player.action(checkout, args)).toMatchObject({
+      expect(await player.action(checkout, await currentArgs())).toMatchObject({
         kind: "checkout",
       });
       expect(
@@ -1734,9 +1745,9 @@ test.each([true, false])(
         id: invite._id,
         version: invite.version,
       });
-      await expect(player.action(checkout, args)).rejects.toThrow(
-        "invitation is unavailable",
-      );
+      await expect(
+        player.action(checkout, await currentArgs()),
+      ).rejects.toThrow("invitation is unavailable");
       expect(
         await t.run((ctx) => ctx.db.query("paymentOrders").take(2)),
       ).toHaveLength(1);
@@ -1962,9 +1973,14 @@ test("the app can only pay an approved application and reuses the approved order
   });
 });
 
-test.each([true, false])(
-  "private details stay out of Checkout through retries, approval=%s",
-  async (requiresApproval) => {
+test.each([
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+])(
+  "private details stay out of Checkout through retries, approval=%s erase=%s",
+  async (requiresApproval, erase) => {
     const t = createConvexTest();
     const { organizationId } = await seedOrganizer(t);
     const tournamentId = await seedPaidTournament(t, organizationId, {
@@ -1994,14 +2010,34 @@ test.each([true, false])(
       checkout,
       requiresApproval ? event : { ...event, answers },
     );
-    await expect(
-      player.action(checkout, { ...event, answers }),
-    ).rejects.toThrow("already filed");
+    const privacy = api.tournaments.registrationFields;
+    const original = await latestOrderFor(t, tournamentId, 1);
+    const target = {
+      registrationId: original.registrationId as Id<"tournamentRegistrations">,
+    };
+    const mine = () => player.query(privacy.mine, target);
+    const first = (await mine())!;
+    expect(first).toMatchObject({ answers, shared: false });
+    for (const draft of [answers, { ...answers, publisherId: "SYN-CHANGED" }]) {
+      await player.action(checkout, { ...event, answers: draft });
+      expect(await mine()).toEqual(first);
+    }
+    if (erase) {
+      await player.mutation(privacy.decide, {
+        ...target,
+        answerId: first.answerId,
+        revision: first.revision,
+        decision: "delete",
+      });
+      await player.action(checkout, { ...event, answers });
+      expect(await mine()).toBeNull();
+    }
     await player.action(checkout, event);
     const order = await latestOrderFor(t, tournamentId, 1);
-    expect(gatewayState.sessions).toHaveLength(2);
+    expect(order._id).toBe(original._id);
+    expect(gatewayState.sessions).toHaveLength(erase ? 5 : 4);
     expect(JSON.stringify([gatewayState.sessions, order])).not.toMatch(
-      /SYN-PAY|publisherId|eligible"/,
+      /SYN-|publisherId|eligible"/,
     );
     await completePayment(t, order, "synthetic");
     const registration = await player.query(
@@ -2009,11 +2045,8 @@ test.each([true, false])(
       event,
     );
     expect(registration?.entryStatus).toBe("confirmed");
-    expect(
-      await player.query(api.tournaments.registrationFields.mine, {
-        registrationId: registration!._id,
-      }),
-    ).toMatchObject({ answers, shared: false });
+    expect(registration!._id).toBe(target.registrationId);
+    expect(await mine()).toEqual(erase ? null : first);
   },
 );
 

@@ -74,13 +74,14 @@ export function useNotificationTournament() {
 function useLinkedTournament(code?: string, pin = false) {
   const setCode = useContext(SetTournamentCode);
   const router = useRouter();
-  // On cold links the root navigator may still be mounting. Expo waits
-  // for it to load before running a focus effect that can set params.
+  const { scope } = usePlayerConnection();
+  // Navigation can become ready before the first verified scope. Consuming
+  // the link earlier would lose it when the provider resets its selection.
   useFocusEffect(
     useCallback(() => {
-      if (!code) return;
+      if (!scope || !code) return;
       setCode(code);
       router.setParams(pin ? { scope: "event" } : { code: undefined });
-    }, [code, setCode, router, pin]),
+    }, [scope, code, setCode, router, pin]),
   );
 }

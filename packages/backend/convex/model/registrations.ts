@@ -424,6 +424,19 @@ export function registrationWaitlistEffect(
     : null;
 }
 
+// Converting an existing offer to a badge-covered seat consumes no
+// additional place. Approval rechecks its order, deadline and generation.
+export function holdsPaymentOffer(
+  registration: Doc<"tournamentRegistrations">,
+) {
+  return (
+    registration.entryStatus === "pending" &&
+    !registration.awaitingReview &&
+    (registration.paymentStatus === "requires_payment" ||
+      registration.paymentStatus === "awaiting_payment")
+  );
+}
+
 // The entry-review actions available on a registration row right now, as the
 // organizer roster ships them to the client: the same projections the verbs
 // enforce, with the approve arm additionally composed with the capacity rule
@@ -444,7 +457,7 @@ export function entryReviewActions(
     approveEffect:
       approveEffect !== null &&
       hasCapacityAvailable(tournament) &&
-      !busy &&
+      (!busy || holdsPaymentOffer(registration)) &&
       !registration.waitlistTicket
         ? approveEffect
         : null,

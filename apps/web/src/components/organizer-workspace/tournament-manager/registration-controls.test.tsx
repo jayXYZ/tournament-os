@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CreateTournamentDialog } from '../create-tournament-dialog'
+import { DangerZoneCard } from './settings/danger-zone-card'
 import { TournamentSettingsView } from './settings/tournament-settings-view'
 import { RegistrationControls } from './registration-controls'
 import type * as Convex from 'convex/react'
@@ -127,10 +128,15 @@ test('download uses a fresh server response and close needs confirmation', async
   const save = vi
     .spyOn(HTMLAnchorElement.prototype, 'click')
     .mockImplementation(() => {})
-  function render(lifecycle: Doc<'tournaments'>['lifecycle']) {
+  function render(
+    lifecycle: Doc<'tournaments'>['lifecycle'],
+    confirmedRegistrationCount = 1,
+  ) {
     act(() =>
       root.render(
-        <RegistrationControls tournament={{ ...tournament, lifecycle }} />,
+        <RegistrationControls
+          tournament={{ ...tournament, lifecycle, confirmedRegistrationCount }}
+        />,
       ),
     )
   }
@@ -153,11 +159,25 @@ test('download uses a fresh server response and close needs confirmation', async
     expect.objectContaining({ size: csv.length }),
   )
   expect(save).toHaveBeenCalledOnce()
+  expect(save.mock.contexts[0]).toMatchObject({
+    download: expect.stringMatching(
+      /^confirmed-roster-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.csv$/,
+    ),
+  })
   await click('Close registration')
+  expect(mocks.close).not.toHaveBeenCalled()
+  expect(document.body.textContent).toContain('1 total')
+  render('registration', 2)
+  expect(document.body.textContent).not.toContain('permanently stops')
+  await click('Close registration')
+  expect(document.body.textContent).toContain('2 total')
   expect(mocks.close).not.toHaveBeenCalled()
   expect(document.body.textContent).toContain('permanently stops')
   await click('Close registration')
-  expect(mocks.close).toHaveBeenCalledWith({ tournamentId: 'event' })
+  expect(mocks.close).toHaveBeenCalledWith({
+    tournamentId: 'event',
+    expectedCount: 2,
+  })
   render('completed')
   expect(document.body.textContent).not.toContain('Close registration')
   await click('Download confirmed roster (CSV)')
@@ -200,6 +220,16 @@ test('standalone creation discards any competition settings selected before swit
     timeZone: expect.any(String),
   })
   expect(mocks.close).not.toHaveBeenCalled()
+})
+
+test('standalone drafts offer deletion without cancellation', async () => {
+  await act(() =>
+    root.render(
+      <DangerZoneCard tournament={{ ...tournament, lifecycle: 'setup' }} />,
+    ),
+  )
+  expect(document.body.textContent).toContain('Delete this event')
+  expect(document.body.textContent).not.toContain('Cancel this event')
 })
 
 test('standalone settings never load visiting staff, payment or competition controls', async () => {

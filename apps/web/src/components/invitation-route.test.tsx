@@ -50,7 +50,7 @@ vi.mock('@/components/tournament-public-page', () => ({
       <div data-grant={invitation.reference}>
         {publicCode}
         {invitation.event.convention?.scheduleWarning}
-        {inputs}
+        {inputs ?? <input aria-label="Qualifier" />}
       </div>
     )
   },
@@ -167,7 +167,7 @@ test('monitoring drops navigation breadcrumbs carrying an invitation in either d
   expect(omitInvitationLinks(ordinary)).toEqual(ordinary)
 })
 
-test('only warning refreshes keep private answers, and never extend the grant', async () => {
+test('warning refreshes keep private answers without extending the grant', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
   const reference = crypto.randomUUID()
@@ -256,5 +256,85 @@ test('only warning refreshes keep private answers, and never extend the grant', 
     history.replaceState(null, '', '/')
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  }
+})
+
+test('a capacity refresh preserves the draft and focus only for the same recipient and link', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const render = () => act(() => root.render(<Page />))
+  const input = () => host.querySelector('input')!
+  state.viewer = 'ready'
+  state.userId = 'first'
+  state.resolve.mockReturnValue({
+    kind: 'check',
+    revision: 'initial',
+    formRevision: 'same-form',
+  })
+  state.read.mockResolvedValue({
+    event: { tournament: { publicCode: 'CUP123' } },
+    remainingMs: 60000,
+  })
+  history.replaceState(null, '', '/invitation#' + crypto.randomUUID())
+  try {
+    await render()
+    input().focus()
+    input().value = 'SYN-0042'
+    state.resolve.mockReturnValue({
+      kind: 'check',
+      revision: 'capacity',
+      formRevision: 'same-form',
+    })
+    await render()
+    expect(input().value).toBe('SYN-0042')
+    expect(document.activeElement).toBe(input())
+    state.userId = 'second'
+    await render()
+    expect(input().value).toBe('')
+    input().value = 'SYN-NEW'
+    history.replaceState(null, '', '/invitation#' + crypto.randomUUID())
+    await act(() => {
+      window.dispatchEvent(new Event('hashchange'))
+    })
+    expect(input().value).toBe('')
+  } finally {
+    await act(() => root.unmount())
+    host.remove()
+    sessionStorage.clear()
+    history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a stalled capacity refresh cannot extend the current invitation deadline', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  state.viewer = 'ready'
+  state.resolve.mockReturnValue({ kind: 'check', revision: 'before' })
+  state.read.mockResolvedValueOnce({
+    event: { tournament: { publicCode: 'CUP123' } },
+    remainingMs: 1000,
+  })
+  history.replaceState(null, '', '/invitation#' + crypto.randomUUID())
+  try {
+    await act(() => root.render(<Page />))
+    expect(host.textContent).toBe('CUP123')
+    await act(() => vi.advanceTimersByTimeAsync(750))
+    state.read.mockImplementationOnce(() => new Promise(() => {}))
+    state.resolve.mockReturnValue({ kind: 'check', revision: 'after' })
+    await act(() => root.render(<Page />))
+    expect(host.textContent).toBe('CUP123')
+    await act(() => vi.advanceTimersByTimeAsync(250))
+    expect(host.textContent).toContain('unavailable')
+    expect(host.querySelector('input')).toBeNull()
+  } finally {
+    await act(() => root.unmount())
+    sessionStorage.clear()
+    history.replaceState(null, '', '/')
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   }
 })

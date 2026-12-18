@@ -450,6 +450,26 @@ test("a private personal invitation preview refreshes on a sibling registration"
     throw Error("Expected preview revisions");
   expect(refreshed.formRevision).toBe(revision.formRevision);
   expect(refreshed.revision).not.toBe(revision.revision);
+  // Seat counts and capacity both change updatedAt. Refresh the private
+  // snapshot without replacing the recipient's registration form.
+  await owner.mutation(registrations.addGuest, {
+    tournamentId: a,
+    displayName: "River",
+  });
+  const filled = await state();
+  if (filled?.kind !== "check") throw Error("Expected a private preview");
+  expect(filled.revision).not.toBe(refreshed.revision);
+  expect(filled.formRevision).toBe(refreshed.formRevision);
+  expect((await preview())?.event.registeredCount).toBe(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    tournamentId: a,
+    playerCapacity: 20,
+  });
+  const larger = await state();
+  if (larger?.kind !== "check") throw Error("Expected a private preview");
+  expect(larger.revision).not.toBe(filled.revision);
+  expect(larger.formRevision).toBe(filled.formRevision);
+  expect((await preview())?.event.tournament.playerCapacity).toBe(20);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     tournamentId: a,
     registrationRequiresApproval: true,

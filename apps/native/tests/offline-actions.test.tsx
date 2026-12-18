@@ -9,6 +9,9 @@ import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
 const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
+  notificationCode: vi.fn(),
+  joinCode: vi.fn(),
+  syncDevice: vi.fn(),
   viewer: vi.fn(),
   write: vi.fn(),
   show: vi.fn(),
@@ -23,10 +26,14 @@ vi.mock("@/lib/player-connection", () => ({
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("@clerk/expo", () => ({ useAuth: mocks.viewer }));
 vi.mock("@/lib/tab-tournament", () => ({
-  useNotificationTournament: () => "ABC123",
+  useNotificationTournament: mocks.notificationCode,
 }));
 vi.mock("@/lib/tab-spacing", () => ({ useTabScrollInset: () => 0 }));
-vi.mock("@/lib/notification-device", () => ({}));
+vi.mock("@/lib/notification-device", () => ({
+  permission: async () => "allowed",
+  binding: async () => null,
+  syncDevice: mocks.syncDevice,
+}));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
   useRouter: () => ({ replace: mocks.open }),
@@ -67,11 +74,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
   useViewerAuthGate: () => "ready",
   usePlayerTournamentAccess: mocks.access,
-  useJoinCode: () => ({
-    state: "resolved",
-    publicCode: "ABC123",
-    inviteCode: "ABCDEFGHJK",
-  }),
+  useJoinCode: mocks.joinCode,
   useLivePlayerWrite: () => mocks.write,
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
@@ -114,6 +117,12 @@ function network(
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.notificationCode.mockReturnValue("ABC123");
+  mocks.joinCode.mockReturnValue({
+    state: "resolved",
+    publicCode: "ABC123",
+    inviteCode: "ABCDEFGHJK",
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   network(true);
@@ -197,6 +206,7 @@ test("event notification edits survive a gap and refusal but end at loss of acce
   act(() => toggle().click());
   expect(toggle().checked).toBe(false);
   network(false);
+  mocks.access.mockReturnValueOnce({ state: "unverified", event: null });
   show();
   expect(document.body.textContent).not.toMatch(/Fixture|Save notifications/);
   expect(mocks.write).not.toHaveBeenCalled();
@@ -249,11 +259,13 @@ test("a private join draft survives only the same verified viewer and submits wi
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",
-    )!.set!.call(field, "A-PRIVATE");
+    )!.set!.call(field, " A-PRIVATE ");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   act(() => check()!.click());
   network(false);
+  mocks.joinCode.mockReturnValueOnce({ state: "unverified" });
+  mocks.access.mockReturnValueOnce({ state: "unverified", event: null });
   showJoin();
   expect(publisher()).toBeNull();
   expect(check()).toBeNull();
@@ -262,7 +274,7 @@ test("a private join draft survives only the same verified viewer and submits wi
   );
   network(true);
   showJoin();
-  expect(publisher()?.value).toBe("A-PRIVATE");
+  expect(publisher()?.value).toBe(" A-PRIVATE ");
   expect(check()?.textContent).toContain("☑");
   expect(mocks.write).not.toHaveBeenCalled();
   mocks.write.mockRejectedValueOnce(new Error("Check the latest entry"));
@@ -278,7 +290,7 @@ test("a private join draft survives only the same verified viewer and submits wi
     answers: { publisherId: "A-PRIVATE", eligible: true },
   });
   expect(mocks.open).not.toHaveBeenCalled();
-  expect(publisher()?.value).toBe("A-PRIVATE");
+  expect(publisher()?.value).toBe(" A-PRIVATE ");
   network(false);
   showJoin();
   network(false, null, "b");
@@ -406,4 +418,43 @@ test("a new admission revision and a revoked Claim cannot reuse a stale join dec
     /Claim your seat|Fixture|Register for this event/,
   );
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+test("a device permission failure survives a same-session refresh while the device list stays hidden", async () => {
+  mocks.notificationCode.mockReturnValue(undefined);
+  mocks.settings.mockImplementation((query, args) =>
+    getFunctionName(query) === "push:devices" && args !== "skip"
+      ? [{ id: "phone", current: true, environment: "private-fixture" }]
+      : undefined,
+  );
+  const show = () => act(async () => root.render(<NotificationsScreen />));
+  await show();
+  expect(document.body.textContent).toContain("private-fixture");
+  let fail!: () => void;
+  mocks.syncDevice.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = () => reject(new Error("fixture"));
+    }),
+  );
+  await act(async () => button("Enable on this phone").click());
+  mocks.connection.mockReturnValue({
+    scope: "session",
+    subject: "a",
+    live: false,
+    status: "checking",
+  });
+  await show();
+  await act(async () => fail());
+  expect(document.body.textContent).not.toMatch(
+    /private-fixture|Enable on this phone|Could not update/,
+  );
+  network(true);
+  await show();
+  expect(document.body.textContent).toContain("Could not update this device");
+  expect(mocks.syncDevice).toHaveBeenCalledOnce();
+  network(true, "other", "b");
+  await show();
+  expect(document.body.textContent).not.toContain(
+    "Could not update this device",
+  );
 });
