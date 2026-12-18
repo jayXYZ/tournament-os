@@ -25,7 +25,7 @@ import {
   advanceReviewedStep as advanceTransition,
   advanceTarget,
   analyzeProgression,
-  cleanupRewoundSeats as cleanupSeats,
+  cleanupRewoundRows as cleanupRows,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
   liveRoundSummary,
@@ -352,14 +352,15 @@ export const completeRound = mutation({
   },
 });
 
-export const cleanupRewoundSeats = internalMutation({
+export const cleanupRewoundRows = internalMutation({
   args: {
     seats: v.array(v.id("tournamentMatchPlayers")),
     automatic: v.array(v.id("tournamentMatches")),
+    standings: v.array(v.id("roundStandings")),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await cleanupSeats(ctx, args);
+    await cleanupRows(ctx, args);
     return null;
   },
 });

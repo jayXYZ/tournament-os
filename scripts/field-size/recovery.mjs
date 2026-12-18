@@ -140,19 +140,23 @@ export async function recovery({
   // In this isolated event at most four full draws can coexist, counting
   // the regenerated one. Inspect only the discarded IDs.
   async function checkCleanup() {
-    if (!pendingData || field.length <= 1024) return;
+    if (!pendingData || field.length <= 512) return;
     const stale = new Set(
       removed.flatMap((rows) => rows.map((r) => r.match._id)),
     );
+    const retiredRounds = new Set(roundIds.slice(-removed.length));
     function counts() {
       return [
         "tournamentMatches",
         "tournamentMatchPlayers",
         "matchResultRevisions",
+        "roundStandings",
       ].map(
         (table) =>
           pendingData(table, 8192).filter((row) =>
-            stale.has(row.tournamentMatchId ?? row._id),
+            table === "roundStandings"
+              ? retiredRounds.has(row.tournamentRoundId)
+              : stale.has(row.tournamentMatchId ?? row._id),
           ).length,
       );
     }
@@ -161,10 +165,11 @@ export async function recovery({
       0,
       removed.flat().reduce((n, row) => n + row.players.length, 0),
       removed.flat().filter((row) => row.match.currentResultRevisionId).length,
+      automatic && field.length > 1024 ? field.length : 0,
     ]);
-    console.log("pending matches, seats, revisions", before);
+    console.log("pending matches, seats, revisions, standings", before);
     await sleep(Math.max(0, drainAt - Date.now()));
-    assert.deepEqual(counts(), [0, 0, 0]);
+    assert.deepEqual(counts(), [0, 0, 0, 0]);
     console.log("cleanup verified");
   }
   async function rewind(n) {
@@ -266,7 +271,17 @@ export async function recovery({
           count === 1 ? "not_started" : "match",
         );
       }
+      if (count === 3) {
+        const active = field.find((r) => !dropped.has(r._id));
+        await client(active.playerName, "Pending rename").mutation(
+          api.users.upsertMe,
+          {},
+        );
+        active.playerName = "Pending rename";
+        await verify(1);
+      }
       await checkCleanup();
+      if (count === 3) await verify(1);
     }
     return;
   }
