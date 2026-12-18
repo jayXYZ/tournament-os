@@ -8,11 +8,11 @@ import type { Sandbox } from './sandbox'
 const fee = 1500
 const day = 86_400_000
 
-export async function createEvent(
+export async function createDraft(
   sandbox: Sandbox,
   kind: 'direct' | 'approval' | 'badge',
 ) {
-  const { organizationId, organize, query } = sandbox
+  const { organizationId, organize } = sandbox
   const startDate = Math.ceil((Date.now() + 14 * day) / 3600000) * 3600000
   const base = {
     organizationId,
@@ -27,6 +27,24 @@ export async function createEvent(
       ...base,
       endDate: startDate + day,
     })
+    return { kind, id: conventionId }
+  }
+  const tournamentId = await organize(tournament.createTournamentWithPhases, {
+    ...base,
+    format: 'modern',
+    phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
+  })
+  return { kind, id: tournamentId }
+}
+
+type Draft = Awaited<ReturnType<typeof createDraft>>
+
+export async function publishEvent({ organize, query }: Sandbox, draft: Draft) {
+  const tournament = api.tournaments.lifecycle
+  const convention = api.conventions.lifecycle
+  const { kind, id } = draft
+  if (kind === 'badge') {
+    const conventionId = id
     await organize(convention.updateConventionVisibility, {
       conventionId,
       visibility: 'unlisted',
@@ -46,11 +64,7 @@ export async function createEvent(
       path: `/conventions/${code}`,
     }
   }
-  const tournamentId = await organize(tournament.createTournamentWithPhases, {
-    ...base,
-    format: 'modern',
-    phases: [{ phaseOrder: 1, phaseRoundMode: 'fixed', phaseTotalRounds: 1 }],
-  })
+  const tournamentId = id
   await organize(tournament.updateTournamentVisibility, {
     tournamentId,
     visibility: 'unlisted',
@@ -70,12 +84,9 @@ export async function createEvent(
   } = await organize(tournament.getTournamentSetup, { tournamentId })
   return { kind, id: tournamentId, path: `/tournaments/${publicCode}` }
 }
-export type EventFixture = Awaited<ReturnType<typeof createEvent>>
+export type EventFixture = Awaited<ReturnType<typeof publishEvent>>
 
-export async function cancelEvent(
-  { organize, query }: Sandbox,
-  event: EventFixture,
-) {
+export async function cancelEvent({ organize, query }: Sandbox, event: Draft) {
   const lifecycle = await query<string>(
     `return (await ctx.db.get("${event.id}")).lifecycle`,
   )

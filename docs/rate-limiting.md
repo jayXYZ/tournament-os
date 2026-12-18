@@ -50,8 +50,11 @@ re-read of the row (reporting a webhook that settled it mid-lookup) is a
 plain query and costs nothing more.
 
 Per-identity keys use `tokenIdentifier`, so one abusive account cannot
-starve anyone else, and the key exists before the `users` row does. The
-checkout budget allows a burst of 10 attempts and restores one every two
+starve anyone else, and the key exists before the `users` row does.
+The limits curb scripted writes that grow audit logs, mint storage URLs
+or churn registrations. Tune the budgets in `convex/rateLimits.ts`.
+
+The checkout budget allows a burst of 10 attempts and restores one every two
 minutes. All tournaments and convention tickets share it for a given player.
 See [Testing](#testing) for repeat Stripe sandbox runs.
 

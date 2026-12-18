@@ -215,3 +215,22 @@ test("Stripe E2E refuses archived development organizations", async () => {
     t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
   ).rejects.toThrow(/active development organization/);
 });
+
+test("Stripe E2E refuses a creator who lost permission to manage payments", async () => {
+  vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", devIssuer);
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
+  const t = createConvexTest();
+  const { organizationId, userId } = await seedOrganizer(t);
+  await t.run(async (ctx) => {
+    const membership = await ctx.db
+      .query("organizationMemberships")
+      .withIndex("by_organizationId_and_userId", (q) =>
+        q.eq("organizationId", organizationId).eq("userId", userId),
+      )
+      .unique();
+    await ctx.db.patch(membership!._id, { role: "staff" });
+  });
+  await expect(
+    t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
+  ).rejects.toThrow(/must manage payments/);
+});

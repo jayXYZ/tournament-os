@@ -1,7 +1,13 @@
 import { test as base, expect } from '@playwright/test'
 import { api } from '@paper-pairings/backend/convex/_generated/api.js'
 import { signInWithTicket } from '../e2e/clerk-ticket'
-import { cancelEvent, createEvent, finishTournament, state } from './events'
+import {
+  cancelEvent,
+  createDraft,
+  finishTournament,
+  publishEvent,
+  state,
+} from './events'
 import { openSandbox } from './sandbox'
 import type { Page } from '@playwright/test'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -24,11 +30,11 @@ const test = base.extend<
   ],
   kind: ['direct', { option: true }],
   event: async ({ sandbox, kind }, use) => {
-    const event = await createEvent(sandbox, kind)
+    const draft = await createDraft(sandbox, kind)
     try {
-      await use(event)
+      await use(await publishEvent(sandbox, draft))
     } finally {
-      await cancelEvent(sandbox, event)
+      await cancelEvent(sandbox, draft)
     }
   },
 })
@@ -90,7 +96,7 @@ async function checkout(page: Page, sandbox: Sandbox, event: EventFixture) {
   return sessionId
 }
 
-async function submitCard(page: Page, decline = false) {
+async function submitCard(page: Page, email: string, decline = false) {
   const card = decline ? '4000000000000002' : '4242424242424242'
   if (process.env.STRIPE_E2E_MANUAL === '1') {
     console.log(
@@ -99,9 +105,7 @@ async function submitCard(page: Page, decline = false) {
     return
   }
   const form = await checkoutForm(page)
-  await form
-    .getByRole('textbox', { name: /email/i })
-    .fill('e2e-stripe-player@example.com')
+  await form.getByRole('textbox', { name: /email/i }).fill(email)
   const method = form.getByRole('button', { name: 'Card', exact: true })
   if (await method.isVisible()) await method.click()
   await form.getByRole('textbox', { name: /card number/i }).fill(card)
@@ -153,7 +157,7 @@ async function pay(page: Page, sandbox: Sandbox, event: EventFixture) {
       (url) => url.href === target,
       (route) => route.fulfill({ status: 302, headers: { location: local } }),
     )
-  await submitCard(page)
+  await submitCard(page, sandbox.playerEmail)
   await page.waitForURL(local, {
     timeout: process.env.STRIPE_E2E_MANUAL === '1' ? 150_000 : 35_000,
   })
@@ -204,7 +208,7 @@ test('a declined card leaves an unpaid order and no seat', async ({
   event,
 }) => {
   const id = await checkout(page, sandbox, event)
-  await submitCard(page, true)
+  await submitCard(page, sandbox.playerEmail, true)
   await expect(
     (await checkoutForm(page)).getByText(/your card was declined/i).first(),
   ).toBeVisible({
