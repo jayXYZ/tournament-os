@@ -375,50 +375,141 @@ test.each([8, 10])(
   },
 );
 
-// Exhaust every history graph on six players, then sample larger graphs
-// with a deterministic generator. The oracle enumerates all perfect pairings.
-test("Swiss matches the exhaustive minimum-repeat oracle", () => {
-  let seed = 123;
-  for (let sample = 0; sample < 32768 + 500; sample++) {
-    const n = sample < 32768 ? 6 : sample % 2 === 0 ? 8 : 10;
-    const opponents: string[][] = Array.from({ length: n }, () => []);
-    let bit = 0;
-    for (let i = 0; i < n; i++)
-      for (let j = i + 1; j < n; j++) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        if (n === 6 ? (sample & (1 << bit++)) !== 0 : seed % 10 < sample % 10) {
-          opponents[i].push(String(j));
-          opponents[j].push(String(i));
-        }
-      }
-    const field = opponents.map((history, i) =>
-      ranked(String(i), { position: i, opponents: history }),
+// Enumerate complete pairings independently of the production graph search.
+// The player IDs here are indices into an immutable history fixture.
+function minimumRepeats(opponents: string[][], ids: string[]): number {
+  if (!ids.length) return 0;
+  const [first, ...rest] = ids;
+  let best = Infinity;
+  for (const other of rest) {
+    best = Math.min(
+      best,
+      Number(opponents[Number(first)].includes(other)) +
+        minimumRepeats(
+          opponents,
+          rest.filter((id) => id !== other),
+        ),
     );
-    function minimum(ids: string[]): number {
-      if (!ids.length) return 0;
-      const [first, ...rest] = ids;
-      let best = Infinity;
-      for (const other of rest) {
-        best = Math.min(
-          best,
-          Number(opponents[Number(first)].includes(other)) +
-            minimum(rest.filter((id) => id !== other)),
-        );
-        if (best === 0) break;
+    if (best === 0) break;
+  }
+  return best;
+}
+
+function history(n: number, met: (edge: number) => boolean) {
+  const opponents: string[][] = Array.from({ length: n }, () => []);
+  let edge = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (met(edge++)) {
+        opponents[i].push(String(j));
+        opponents[j].push(String(i));
       }
-      return best;
     }
+  }
+  return opponents;
+}
+
+test("Swiss matches the exhaustive minimum on all six-player histories", () => {
+  const counts = [0, 0, 0, 0];
+  for (let mask = 0; mask < 1 << 15; mask++) {
+    const opponents = history(6, (edge) => (mask & (1 << edge)) !== 0);
+    const field = opponents.map((prior, i) =>
+      ranked(String(i), { position: i, opponents: prior }),
+    );
     const pairs = buildSwissPairings(field, POWER_PAIR_FINAL);
     const repeats = pairs.filter((p) =>
       opponents[Number(p.playerOne._id)].includes(p.playerTwo!._id),
     ).length;
     const ids = pairs.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]);
+    const minimum = minimumRepeats(opponents, ["0", "1", "2", "3", "4", "5"]);
     if (
-      new Set(ids).size !== n ||
-      repeats !== minimum(field.map((p) => p.registration._id))
+      pairs.length !== 3 ||
+      pairs.some((p) => p.isBye) ||
+      new Set(ids).size !== 6 ||
+      repeats !== minimum
     )
-      throw new Error("Nonoptimal matching on graph " + sample);
+      throw new Error(
+        `Graph ${mask}: expected ${minimum} repeats, got ${planKeys(pairs)}`,
+      );
+    counts[minimum]++;
   }
+  // Keep mixed unavoidable cases, including those with two forced repeats.
+  expect(counts).toEqual([24823, 7753, 191, 1]);
+});
+
+test("seeded and power pairings attain the minimum after the prescribed bye", () => {
+  let seed = 123;
+  const minima = new Set<number>();
+  for (let sample = 0; sample < 1000; sample++) {
+    const n = 8 + (sample % 4);
+    const density = (sample % 11) / 10;
+    const opponents = history(n, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32 < density;
+    });
+    // Rank by index, with tied score groups. Vary the suffix that already
+    // received byes, including fields where everyone has had one.
+    const eligible = Math.floor(sample / 4) % (n + 1);
+    const bye = n % 2 ? String((eligible || n) - 1) : undefined;
+    const field = opponents.map((prior, i) =>
+      ranked(String(i), {
+        position: i,
+        points: 12 - 3 * Math.floor(i / 3),
+        byeCount: Number(i >= eligible),
+        opponents: prior,
+      }),
+    );
+    const ids = opponents.map((_, i) => String(i)).filter((id) => id !== bye);
+    const minimum = minimumRepeats(opponents, ids);
+    minima.add(minimum);
+    for (const finalRound of [false, true]) {
+      const options = { ...POWER_PAIR_FINAL, seed, finalRound };
+      const pairs = buildSwissPairings(field, options);
+      const label = `sample ${sample}, finalRound=${finalRound}`;
+      expect(
+        planKeys(buildSwissPairings([...field].reverse(), options)),
+        label,
+      ).toEqual(planKeys(pairs));
+      expect(
+        pairs.filter((p) => p.isBye).map((p) => p.playerOne._id),
+        label,
+      ).toEqual(bye ? [bye] : []);
+      const tables = pairs.filter((p) => !p.isBye);
+      expect(
+        tables.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]).sort(),
+        label,
+      ).toEqual([...ids].sort());
+      expect(
+        tables.filter((p) =>
+          opponents[Number(p.playerOne._id)].includes(p.playerTwo!._id),
+        ),
+        label,
+      ).toHaveLength(minimum);
+    }
+  }
+  expect([...minima].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+test("two odd groups of 127 fresh opponents force exactly one repeat", () => {
+  // Everyone has played the entire other group. Each group can supply
+  // 63 fresh tables, leaving one player on each side for a rematch.
+  const ids = Array.from({ length: 254 }, (_, i) => String(i));
+  const field = ids.map((id, i) =>
+    ranked(id, {
+      position: i,
+      opponents: i < 127 ? ids.slice(127) : ids.slice(0, 127),
+    }),
+  );
+  const pairs = buildSwissPairings(field, {
+    ...POWER_PAIR_FINAL,
+    roundNumber: 128,
+  });
+  expect(
+    pairs.flatMap((p) => [p.playerOne._id, p.playerTwo!._id]).sort(),
+  ).toEqual(ids.sort());
+  const crossesGroups = (pair: Pairing) =>
+    Number(pair.playerOne._id) < 127 !== Number(pair.playerTwo!._id) < 127;
+  expect(pairs.filter(crossesGroups)).toHaveLength(1);
 });
 
 test("a 2048-player power pairing repairs a saturated tail deterministically", () => {

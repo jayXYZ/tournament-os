@@ -73,6 +73,7 @@ test("every public Convex export validates arguments and returns without v.any()
   const modules = import.meta.glob<Record<string, unknown>>([
     "./**/*.{ts,js}",
     "!./**/*.spec.ts",
+    "!./**/*.bench.ts",
     "!./_generated/**",
     "!./**/*.config.ts",
   ]);
