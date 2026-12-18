@@ -1554,14 +1554,10 @@ export async function rewindLatestRound(
     reopenedRound: previousRound,
   });
 
-  // A full Swiss draw alone costs 3,072 deletes. Promoting standings
-  // after a DQ or admission, or deleting a retained snapshot on another
-  // rewind, can add 2,048 more. Retire every match now so nothing can
-  // read or change it. Retired seats, automatic revisions and standings
-  // can drain later. Even 1,024 players can exhaust the budget with
-  // concessions plus a full standings invalidation and status repair.
+  // In either format a full draw costs 3,072 deletes before automatic
+  // revisions, retained standings or repairs to the promoted snapshot.
+  // Even 1,024 players can exhaust the budget with concessions.
   const deferred =
-    phase.phaseType === SWISS_FORMAT &&
     tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
   const seats = matchesWithPlayers.flatMap(({ players }) =>
     players.map((p) => p._id),

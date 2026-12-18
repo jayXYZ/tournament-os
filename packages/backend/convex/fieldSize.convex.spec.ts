@@ -460,3 +460,64 @@ test("consecutive rewinds promote a live standing ahead of two invalid snapshots
     vi.useRealTimers();
   }
 }, 120000);
+
+test("rewinding a reopened bracket retires retained standings with the automatic results", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  // The smallest field with retained standings fills 1,024 bracket matches
+  // with one contested table. The loser drops to finish it automatically.
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Bracket recovery",
+    playerCount: 1025,
+    phases: [
+      {
+        phaseOrder: 1,
+        phaseType: "single_elimination",
+        phaseRoundMode: "dynamic",
+      },
+    ],
+  });
+  const event = { tournamentId };
+  const first = await owner.mutation(rounds.startTournament, event);
+  const draw = await owner.query(rounds.listRoundPairings, { roundId: first });
+  const loser = draw.find((r) => r.players.length === 2)!.players[1].playerId;
+  await organizerDrop(owner, loser);
+  await owner.mutation(rounds.completeRound, { roundId: first });
+  await owner.mutation(rounds.generateNextRound, event);
+  const retained = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("roundStandings")
+        .withIndex("by_tournamentRoundId_and_rank", (q) =>
+          q.eq("tournamentRoundId", first),
+        )
+        .take(1026),
+    );
+  vi.useFakeTimers();
+  try {
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBe(first);
+    const rows = await retained();
+    expect(rows).toHaveLength(513);
+    expect(
+      await owner.query(rounds.listRoundStandings, { roundId: first }),
+    ).toEqual([]);
+    expect(await owner.mutation(rounds.rewindLatestRound, event)).toBeNull();
+    expect(await retained()).toEqual(rows);
+    expect(await t.run((ctx) => ctx.db.get(first))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(loser))).toMatchObject({
+      participationStatus: "dropped",
+    });
+    const fresh = await owner.mutation(rounds.startTournament, event);
+    const replacement = await owner.query(rounds.listRoundPairings, {
+      roundId: fresh,
+    });
+    expect(replacement).toHaveLength(512);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await retained()).toEqual([]);
+    expect(
+      await owner.query(rounds.listRoundPairings, { roundId: fresh }),
+    ).toEqual(replacement);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 120000);
