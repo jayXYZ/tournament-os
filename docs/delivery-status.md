@@ -815,6 +815,36 @@ Still not covered: anything needing a camera or a physical device, Android,
 the native payment return, and CI (the suite runs by hand). See the
 2026-11-04 scanner record and [the roadmap](../TODO.md) section 8.
 
+## F20b shared halls and table changes, isolated checks (2026-12-18)
+
+On `feat/pilot-manual-table-controls` at `f6774f1a510b160a4ef5ca3aa80f867a0371f852`,
+`pnpm check` passed with 2,172 tests across five workspaces. A copy of the
+backend loaded on anonymous local Convex at `http://127.0.0.1:33817` with
+a dummy issuer. Generated types matched the checkout. No shared deployment
+or external delivery was used. The optional numbering fields need no reset.
+
+- The focused backend run passed 66 tests across fixed tables, manual
+  pairing and push. Synthetic draws covered Swiss and bracket numbering,
+  independent meeting seats, fixed requests, swaps, awards, scores, stale
+  writes, cancellation, advancement and rewind. Held assignments stayed
+  out of player and public responses. Simulated detailed push showed the
+  moved table at release.
+- Five web suites passed 49 tests. Staff saved a starting number, reviewed
+  a draw and swapped held bracket matches across a table filter. A stale
+  score draft and old slip preview could not be submitted or printed.
+  Web and native player tests checked the release announcement and hidden
+  tables during a hold. The focused native run passed 37 tests. Client
+  checks used DOM fixtures and simulated subscriptions.
+- Live multi-client use, physical printing and device announcements remain
+  open. Follow [shared halls and table changes](pilot-device-checks.md#shared-halls-and-table-changes).
+  Check other events' ranges with their scorekeepers. Occupancy is per round.
+
+**Pending integration checks.** F21 should copy the event's starting
+number as a draft setting and leave requests, round counters and match
+moves behind. For F26, verify that a standings hold neither unlocks
+released tables nor changes pairing visibility, print revisions or alert
+timing. Neither branch was included in this run.
+
 ## Milestone 1 rehearsal, 2026-12-12
 
 **Development rehearsal with PDF output.** Free, unlisted Standard test
