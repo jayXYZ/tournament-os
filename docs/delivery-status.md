@@ -1579,6 +1579,91 @@ revisions with enforcement on. All 23 Android flows passed across runs.
 Local `pnpm check` passed all 1,719 tests. The intermittent startup crash
 remains open.
 
+## Android fresh installs and scanner relaunches, 2026-12-18
+
+The earlier `mqt_v_js` SIGSEGV did not recur in three fresh installs and
+six cold relaunches after denial. **The crash remains open.** Metro
+served a copy of the app source through a fixture entry point with
+Clerk stubbed as signed out and Convex pointed at an unused local port.
+The scanner opened by deep link. This left the normal app entry point,
+sign-in, live data updates and authenticated Maestro path untested.
+The run did not cover camera capture, release builds or physical devices.
+
+The temporary APK and logs were discarded. The
+[§8 roadmap](../TODO.md#8-event-day-outputs-and-client-parity) still
+calls for checking startup with a release build on a physical device
+and rebuilding the existing Android development clients for `expo-blur`.
+
+| Install | First launch PID | First relaunch PID | Second relaunch PID |
+| ------- | ---------------- | ------------------ | ------------------- |
+| 1       | 2654             | 3513               | 3966                |
+| 2       | 4313             | 4916               | 5224                |
+| 3       | 5586             | 6177               | 6462                |
+
+On every launch, `pidof com.paperpairings.app` returned the same PID at
+the development launcher and after home and the scanner rendered. The
+first refusal left Allow camera available. Accessibility snapshots showed
+“Camera access is off”, “Open Settings” and “Type a code instead” after
+the second refusal and on re-entering the scanner after each restart.
+`adb -s emulator-5636 logcat -b crash -d` was empty at the end.
+
+### Build identity
+
+Local debug build at `bd352735042112e6b0971167ad837715e0a376ca`,
+`com.paperpairings.app` 0.1.0 (1). In `apps/native`, Expo 56.0.23
+prebuild (`--platform android --no-install`) generated a fresh
+`android` project from the repository config. Gradle 9.3.1
+(`:app:assembleDebug --offline --max-workers=2 --no-daemon --build-cache`
+with `-PreactNativeArchitectures=arm64-v8a -PreactNativeDevServerPort=18936`)
+succeeded with JDK 17. Expo's bundled template identified itself as
+57.0.9 and suggested newer dependencies. The build kept the locked Expo
+and React Native 0.85.3 versions with `expo-dev-client` 56.0.27.
+
+- All three installs used the same APK with SHA-256
+  `529e5960b5bb43987013c4ef6334ab8d1ce564c20f92d2588defb60c52933ce4`.
+  I checked the installed `base.apk` hash on the first install only. It matched.
+  Gradle linked `expo-blur` 56.0.4 and the APK contained `ExpoBlurTargetView`.
+  The merged MainActivity manifest included `fontScale`. In the APK,
+  `aapt2 dump xmltree` showed `configChanges=0xc0000fb0`, including
+  `fontScale` (`0x40000000`) and `assetsPaths` (`0x80000000`).
+  This run did not test live text resizing.
+- Packaged arm64 `libreactnative.so` build ID
+  `156a9f475237d6c326fbf9b0893d3bf9646f8e00` matches the prefix in the
+  [earlier crash record](#android-font-changes-and-maestro).
+
+### Isolated setup and procedure
+
+1. Create a disposable Pixel 8 AVD with
+   `system-images;android-36;default;arm64-v8a` revision 2. This run used
+   emulator 37.3.10, Android 16 build `BE2A.250530.026.D1`, two cores,
+   3 GiB RAM and host graphics. ADB initially reported `emulator-5636`
+   offline. Boot took 69 s. Confirm the AVD name and `sys.boot_completed=1`
+   before installing. Scope installs and port forwarding to the new serial.
+2. In a temporary project under `apps/native/e2e/`, copy the native
+   `src`, assets, TypeScript and Metro configs. Use Expo Router with
+   `main` set to a local `index.js` importing `expo-router/entry`.
+   Resolve `@clerk/expo` and its subpaths to a local stub with a
+   pass-through provider, loaded signed-out hooks, no user or token
+   and empty auth views. Use dummy public settings and point Convex at
+   unused `http://127.0.0.1:18937`. Disable dotenv, telemetry and Sentry
+   uploads. Leave the Sentry DSN unset.
+3. Start Metro with `EXPO_OFFLINE=1 EXPO_NO_METRO_LAZY=1`, IPv4 first,
+   `--localhost --dev-client --scheme exp+paper-pairings-native --port 18936`
+   and reverse TCP 18936 on that emulator. Wait for Development Servers
+   before opening
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A18936`.
+   Dismiss the first-run menu and verify the signed-out home and tabs.
+4. Open `paperpairings://scan`. On each fresh install, tap Allow camera,
+   deny the Android prompt and repeat once. From the blocked scanner, relaunch
+   the package with agent-device `open --relaunch` twice per install,
+   repeating the launcher, home and scanner checks each time. Uninstall
+   before each reinstall to clear Expo permission history. Remove the
+   reverse mapping, Metro server, temporary project and AVD afterward.
+
+Before the first app launch, a Metro bundle request returned HTTP 404
+with the hoisted router entry as `main`. The local `index.js` entry
+returned HTTP 200. This was a fixture setup error.
+
 ## Swiss rematch avoidance, 2026-12-17
 
 Local A2 verification on `test/pilot-swiss-verification` used the pairing
