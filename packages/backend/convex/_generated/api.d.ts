@@ -86,6 +86,7 @@ import type * as model_users from "../model/users.js";
 import type * as model_venues from "../model/venues.js";
 import type * as model_views from "../model/views.js";
 import type * as organizations from "../organizations.js";
+import type * as model_waitlist from "../model/waitlist.js";
 import type * as outbox from "../outbox.js";
 import type * as outboxValues from "../outboxValues.js";
 import type * as payments_checkout from "../payments/checkout.js";
@@ -205,6 +206,7 @@ declare const fullApi: ApiFromModules<{
   "model/venues": typeof model_venues;
   "model/views": typeof model_views;
   organizations: typeof organizations;
+  "model/waitlist": typeof model_waitlist;
   outbox: typeof outbox;
   outboxValues: typeof outboxValues;
   "payments/checkout": typeof payments_checkout;

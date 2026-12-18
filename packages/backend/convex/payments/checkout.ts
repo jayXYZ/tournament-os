@@ -1,4 +1,5 @@
-import { requirePersonal } from "../model/personalInvitations";
+import { requireRevision } from "../model/waitlist";
+import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
 import { v, type Infer } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -96,13 +97,16 @@ export const beginEntryCheckout = internalMutation({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EntryCheckoutBegin> => {
     await enforceRateLimit(ctx, "createCheckout");
     const { user, claimedRegistrationIds } = await signInCurrentUser(ctx);
     const tournament = await requireTournament(ctx, args.tournamentId);
-    if (args.personalInvitation !== undefined)
-      await requirePersonal(ctx, tournament, args.personalInvitation);
+    const invitation =
+      args.personalInvitation !== undefined
+        ? await requirePersonal(ctx, tournament, args.personalInvitation)
+        : undefined;
     if (!isPaidEvent(tournament)) {
       throw userError("This event has no entry fee");
     }
@@ -162,6 +166,20 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
+    requireRevision(existing, args.expectedRevision);
+    if (
+      tournament.automaticWaitlist &&
+      (!order ||
+        !order.offerExpiresAt ||
+        order.offerExpiresAt <= Date.now() ||
+        order.offerGeneration !== (tournament.offerGeneration ?? 0))
+    )
+      throw userError("Register first or check your payment offer.");
+    if (!existing || existing.entryStatus === "cancelled") {
+      if (tournament.inviteOnly && !invitation)
+        throw userError("Use your personal invitation to register.");
+      await acceptPersonal(ctx, invitation, user._id);
+    }
     if (tournament.registrationRequiresApproval) {
       // Approval mode: the free application was filed by registerSelf and
       // approveEntry created the payable order. Without one, this player has
@@ -206,6 +224,9 @@ export const beginEntryCheckout = internalMutation({
         const registrationId = await ctx.db.insert("tournamentRegistrations", {
           tournamentId: args.tournamentId,
           participantId: participant._id,
+          admissionRevision: tournament.inviteOnly
+            ? crypto.randomUUID()
+            : undefined,
           tournamentStartDate: tournament.startDate,
           entryStatus: "pending",
           ...registrationNameStamp(user),
@@ -555,6 +576,7 @@ export const createEntryCheckout = action({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   returns: entryCheckoutOutcome,
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
@@ -568,6 +590,7 @@ export const createEntryCheckout = action({
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
+        expectedRevision: args.expectedRevision,
       },
     );
     if (begin.kind === "registered") {

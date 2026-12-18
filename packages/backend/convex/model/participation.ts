@@ -77,6 +77,7 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  waitlistTicket?: number;
   seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
   // Set by organizer enrollment, cleared (explicit undefined) by a player's
@@ -227,6 +228,14 @@ async function patchRegistrationRow(
     update.entryStatus === "confirmed" ? update.participationStatus : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
+    ...(existing.admissionRevision &&
+    (existing.entryStatus !== update.entryStatus ||
+      existing.awaitingReview !== (awaitingReview || undefined))
+      ? { admissionRevision: crypto.randomUUID() }
+      : {}),
+    ...(existing.waitlistTicket && update.entryStatus !== "waitlisted"
+      ? { waitlistTicket: undefined }
+      : {}),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed" ? { seatOrderId: undefined } : {}),

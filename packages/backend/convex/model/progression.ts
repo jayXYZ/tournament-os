@@ -1,3 +1,4 @@
+import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
@@ -902,6 +903,7 @@ export async function pairFirstRoundOfTournament(
           roundNumber: 1,
           registrations,
         });
+  await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {
     lifecycle: "in_progress",
     checkInLocked: true,
@@ -1381,6 +1383,7 @@ export async function cancelTournament(
   }
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
+  await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,

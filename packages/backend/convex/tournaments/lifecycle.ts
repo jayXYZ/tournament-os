@@ -1,4 +1,9 @@
 import {
+  configureAdmission,
+  queueBusy,
+  requestPromotion,
+} from "../model/waitlist";
+import {
   cloneArgs,
   clonePreview,
   cloneTournament as cloneTournamentModel,
@@ -155,7 +160,12 @@ async function tournamentDetails(
   const organization = await ctx.db.get(tournament.organizationId);
 
   return {
-    tournament: publicTournamentView(tournament, publication.pairings),
+    tournament: {
+      ...publicTournamentView(tournament, publication.pairings),
+      ...(tournament.automaticWaitlist
+        ? { queueBusy: await queueBusy(ctx, tournament) }
+        : {}),
+    },
     publication,
     organizationName: organization?.name ?? null,
     registeredCount: tournament.confirmedRegistrationCount,
@@ -301,6 +311,8 @@ export const updateTournamentSetup = mutation({
     ...publicationSettings.fields,
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
     registrationRequiresApproval: v.optional(v.boolean()),
+    inviteOnly: v.optional(v.boolean()),
+    automaticWaitlist: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
     // deadline pairs with the fee: null clears it, a timestamp sets it.
     entryFeeCents: v.optional(v.number()),
@@ -316,6 +328,7 @@ export const updateTournamentSetup = mutation({
 
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
+    Object.assign(patch, await configureAdmission(ctx, tournament, args));
     if (args.venue !== undefined || args.timeZone !== undefined)
       Object.assign(
         patch,
@@ -363,6 +376,8 @@ export const updateTournamentSetup = mutation({
         );
       }
       patch.playerCapacity = playerCapacity;
+      if (playerCapacity > tournament.playerCapacity)
+        await requestPromotion(ctx, tournament);
     }
     if (args.format !== undefined) {
       patch.format = args.format;

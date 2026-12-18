@@ -330,10 +330,15 @@ export default defineSchema({
     .index("by_userId_and_status", ["userId", "status"]),
 
   personalInvitations: defineTable({
+    listName: v.optional(v.string()),
+    inviteeName: v.optional(v.string()),
+    acceptedAt: v.optional(v.number()),
+    acceptedBy: v.optional(v.id("users")),
     ownerId: v.id("tournaments"),
     email: v.string(),
     reference: v.string(),
     status: v.union(
+      v.literal("draft"),
       v.literal("pending"),
       v.literal("expired"),
       v.literal("revoked"),
@@ -345,6 +350,7 @@ export default defineSchema({
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_ownerId_and_email", ["ownerId", "email"])
+    .index("by_ownerId_and_listName", ["ownerId", "listName"])
     .index("by_reference", ["reference"]),
 
   invitationSuppressions: defineTable({ email: v.string() }).index("by_email", [
@@ -415,6 +421,8 @@ export default defineSchema({
   // decodes the pair through model/paidEventOwner.ts, the one validated
   // parser.
   paymentOrders: defineTable({
+    offerExpiresAt: v.optional(v.number()),
+    offerGeneration: v.optional(v.number()),
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
     organizationId: v.id("organizations"),
@@ -911,6 +919,12 @@ export default defineSchema({
     // registrations directly but leaves already-filed applications awaiting
     // review.
     registrationRequiresApproval: v.boolean(),
+    inviteOnly: v.optional(v.boolean()),
+    automaticWaitlist: v.optional(v.boolean()),
+    lastTicket: v.optional(v.number()),
+    closedThrough: v.optional(v.number()),
+    openOffers: v.optional(v.number()),
+    offerGeneration: v.optional(v.number()),
     // Entry fee in integer USD cents; absent means the event is free and the
     // whole paid-registration flow keys off its presence. Setting it requires
     // the organization's Stripe account to be payouts-ready, and it freezes
@@ -1048,6 +1062,8 @@ export default defineSchema({
     .index("by_code", ["code"]),
 
   tournamentRegistrations: defineTable({
+    waitlistTicket: v.optional(v.number()),
+    admissionRevision: v.optional(v.string()),
     // Staff-only request. Player and paper views use the actual match table.
     fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
@@ -1164,6 +1180,10 @@ export default defineSchema({
     // startDate column exists so a reschedule's sync batches can range-read
     // only rows whose denormalized copy is stale (see
     // syncRegistrationStartDatesBatch).
+    .index("by_tournamentId_and_waitlistTicket", [
+      "tournamentId",
+      "waitlistTicket",
+    ])
     .index("by_tournamentId_and_tournamentStartDate", [
       "tournamentId",
       "tournamentStartDate",

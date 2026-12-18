@@ -70,6 +70,8 @@ export const managedTournament = storedDoc("tournaments").pick(
   "enforceDecklistLegality",
   "decklistDeadline",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
@@ -110,11 +112,14 @@ const tournamentDetails = managedTournament.pick(
   "decklistRequired",
   "decklistDeadline",
   "registrationRequiresApproval",
+  "inviteOnly",
+  "automaticWaitlist",
   "entryFeeCents",
   "refundDeadline",
   "detailsMarkdown",
 );
 export const publicTournament = tournamentDetails.extend({
+  queueBusy: v.optional(v.boolean()),
   roundTimer: v.optional(v.union(runningTimer, pausedTimer)),
 });
 export function publicTournamentView(
@@ -178,6 +183,8 @@ export const eventSummaryFields = {
 };
 
 export const myRegistration = storedDoc("tournamentRegistrations").pick(
+  "waitlistTicket",
+  "admissionRevision",
   "_id",
   "tournamentStartDate",
   "entryStatus",

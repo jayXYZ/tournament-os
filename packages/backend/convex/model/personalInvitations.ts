@@ -69,10 +69,16 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
   if (!match) return null;
   const { invitation, tournament } = match;
   const viewer = await currentUserOrNull(ctx);
+  const entry =
+    viewer && tournament.lifecycle !== "setup"
+      ? await registrationForUser(ctx, tournament._id, viewer._id)
+      : null;
   if (
-    viewer &&
-    tournament.lifecycle !== "setup" &&
-    (await registrationForUser(ctx, tournament._id, viewer._id))
+    entry &&
+    !(
+      entry.entryStatus === "cancelled" &&
+      (await isCurrent(ctx, invitation, tournament))
+    )
   )
     return { kind: "entry" as const, publicCode: tournament.publicCode };
   if (!(await isCurrent(ctx, invitation, tournament))) return null;
@@ -82,6 +88,11 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
       viewer?._id,
       tournament.updatedAt,
       tournament.confirmedRegistrationCount,
+      tournament.openOffers,
+      tournament.lastTicket,
+      tournament.automaticWaitlist,
+      tournament.inviteOnly,
+      entry?.admissionRevision,
       await eventConventionDetails(ctx, tournament, viewer),
     ]),
   );
@@ -110,12 +121,29 @@ export async function requirePersonal(
   tournament: Tournament,
   reference: string,
 ) {
-  if (
-    (await resolvePersonal(ctx, reference))?.tournament._id !== tournament._id
-  )
+  const match = await resolvePersonal(ctx, reference);
+  if (match?.tournament._id !== tournament._id)
     throw userError(
       "This invitation is unavailable. Check your account or ask for a new link.",
     );
+  return match.invitation;
+}
+
+// Called only on successful submission, in the entry transaction. A link
+// stays useful for re-entry but cannot be accepted by a second account.
+export async function acceptPersonal(
+  ctx: MutationCtx,
+  invitation: Invitation | undefined,
+  userId: Id<"users">,
+) {
+  if (!invitation) return;
+  if (invitation.acceptedBy && invitation.acceptedBy !== userId)
+    throw userError("This invitation was already accepted.");
+  if (!invitation.acceptedAt)
+    await ctx.db.patch(invitation._id, {
+      acceptedAt: Date.now(),
+      acceptedBy: userId,
+    });
 }
 
 async function issue(
@@ -124,6 +152,7 @@ async function issue(
   email: string,
   prior: Invitation | null,
   operation: "issue" | "resend" | "replace",
+  names?: { listName?: string; inviteeName?: string },
 ) {
   if (tournament.lifecycle !== "registration")
     throw userError("Registration is closed.");
@@ -135,6 +164,9 @@ async function issue(
   const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
   const version = (prior?.version ?? 0) + 1;
   const fields = {
+    ...(operation === "resend"
+      ? {}
+      : { ...names, acceptedAt: undefined, acceptedBy: undefined }),
     ownerId,
     email,
     version,
@@ -163,6 +195,7 @@ export async function invitePlayer(
   ctx: MutationCtx,
   tournamentId: Tournament["_id"],
   address: string,
+  options: { listName?: string; inviteeName?: string; draft?: boolean } = {},
 ) {
   const { tournament } = await requireOrganizerAccess(ctx, tournamentId);
   const email = recipient(address);
@@ -178,18 +211,61 @@ export async function invitePlayer(
     (await isCurrent(ctx, prior, tournament))
   )
     throw userError("Invitation pending. Choose Resend to replace the link.");
-  await issue(ctx, tournament, email, prior, prior ? "replace" : "issue");
+
+  const listName = options.listName?.trim() || undefined;
+  const inviteeName = options.inviteeName?.trim() || undefined;
+  if ((listName?.length ?? 0) > 80 || (inviteeName?.length ?? 0) > 80)
+    throw userError("Use up to 80 characters per name.");
+  if (prior?.status === "draft")
+    throw userError(
+      "Already on the invitation list. Send or remove the saved invitation.",
+    );
+  if (options.draft) {
+    if (!listName || tournament.lifecycle !== "registration")
+      throw userError("Enter a list name during registration.");
+    const row = {
+      ownerId: tournamentId,
+      email,
+      inviteeName,
+      listName,
+      version: (prior?.version ?? 0) + 1,
+      reference: crypto.randomUUID(),
+      status: "draft" as const,
+      expiresAt: 0,
+    };
+    if (prior) await ctx.db.replace(prior._id, row);
+    else await ctx.db.insert("personalInvitations", row);
+    return;
+  }
+  await issue(ctx, tournament, email, prior, prior ? "replace" : "issue", {
+    listName,
+    inviteeName,
+  });
 }
 
 export async function changeInvitation(
   ctx: MutationCtx,
   id: Invitation["_id"],
   version: number,
-  action: "resend" | "revoke",
+  action: "send" | "resend" | "revoke",
 ) {
   const invitation = await ctx.db.get(id);
   if (!invitation) throw userError("Invitation unavailable.");
   const { tournament } = await requireOrganizerAccess(ctx, invitation.ownerId);
+  if (
+    invitation.status === "draft" &&
+    invitation.version === version &&
+    action !== "resend"
+  ) {
+    if (action === "revoke") await ctx.db.patch(id, { status: "revoked" });
+    else
+      await issue(ctx, tournament, invitation.email, invitation, "issue", {
+        listName: invitation.listName,
+        inviteeName: invitation.inviteeName,
+      });
+    return;
+  }
+  if (action === "send") throw userError("This invitation has changed.");
   if (
     invitation.version !== version ||
     invitation.expiresAt <= Date.now() ||

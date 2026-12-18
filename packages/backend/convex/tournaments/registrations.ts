@@ -1,4 +1,10 @@
 import {
+  advanceWaitlist as advance,
+  expireOffer as expire,
+  queueBusy,
+  requireRevision,
+} from "../model/waitlist";
+import {
   canSetFixedTable,
   setFixedTable as reserveTable,
 } from "../model/fixedTables";
@@ -11,6 +17,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   mutation,
+  internalMutation,
   query,
   type MutationCtx,
   type QueryCtx,
@@ -91,6 +98,8 @@ const registrationRow = v.object({
   registration: storedDoc("tournamentRegistrations").pick(
     "_id",
     "_creationTime",
+    "waitlistTicket",
+    "admissionRevision",
     "tournamentId",
     "participantId",
     "tournamentStartDate",
@@ -146,6 +155,7 @@ async function registrationRows(
   tournament: Doc<"tournaments">,
   registrations: Array<Doc<"tournamentRegistrations">>,
 ) {
+  const busy = await queueBusy(ctx, tournament);
   // One open-round scan serves every row's concession fact below.
   const concededByDrop = await registrationsConcededByDrop(ctx, tournament);
   const dropTokens = await Promise.all(
@@ -196,7 +206,7 @@ async function registrationRows(
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
     // always match what confirming them will do.
-    ...entryReviewActions(tournament, registration),
+    ...entryReviewActions(tournament, registration, busy),
     // The row's payment state on paid events: the newest order's status,
     // read from the mirror every order write maintains (schema.ts
     // tournamentRegistrations.paymentStatus) rather than a per-row order
@@ -215,6 +225,7 @@ export const registerSelf = mutation({
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
+    expectedRevision: v.optional(v.string()),
   },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args): Promise<Id<"tournamentRegistrations">> => {
@@ -226,6 +237,7 @@ export const registerSelf = mutation({
       user,
       inviteCode: args.inviteCode,
       personalInvitation: args.personalInvitation,
+      expectedRevision: args.expectedRevision,
       claimedBySignIn: claimedRegistrationIds,
     });
   },
@@ -350,7 +362,11 @@ export const continueAsGuest = mutation({
 });
 
 export const cancelMyRegistration = mutation({
-  args: { tournamentId: v.id("tournaments"), expectedCancellation },
+  args: {
+    tournamentId: v.id("tournaments"),
+    expectedCancellation,
+    expectedRevision: v.optional(v.string()),
+  },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "cancelRegistration");
@@ -364,6 +380,7 @@ export const cancelMyRegistration = mutation({
     if (!registration) {
       throw userError("Active registration not found");
     }
+    requireRevision(registration, args.expectedRevision);
     await requireCancellationQuote(
       ctx,
       { kind: "tournament", event: tournament },
@@ -541,7 +558,10 @@ const entryReviewMutation = (
   verb: (ctx: MutationCtx, args: RosterTransitionArgs) => Promise<void>,
 ) =>
   mutation({
-    args: { registrationId: v.id("tournamentRegistrations") },
+    args: {
+      registrationId: v.id("tournamentRegistrations"),
+      expectedRevision: v.optional(v.string()),
+    },
     returns: v.id("tournamentRegistrations"),
     handler: async (ctx, args) => {
       const registration = await requireRegistration(ctx, args.registrationId);
@@ -549,6 +569,7 @@ const entryReviewMutation = (
         ctx,
         registration.tournamentId,
       );
+      requireRevision(registration, args.expectedRevision);
       await verb(ctx, {
         tournament,
         registration,
@@ -676,4 +697,15 @@ export const setFixedTable = mutation({
     );
     return await reserveTable(ctx, tournament, registration, args);
   },
+});
+
+export const advanceWaitlist = internalMutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.null(),
+  handler: (ctx, args) => advance(ctx, args.tournamentId),
+});
+export const expireOffer = internalMutation({
+  args: { orderId: v.id("paymentOrders") },
+  returns: v.null(),
+  handler: (ctx, args) => expire(ctx, args.orderId),
 });

@@ -433,6 +433,7 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  busy = false,
 ) {
   const approveEffect = registrationApproveEffect(
     tournament.lifecycle,
@@ -440,14 +441,17 @@ export function entryReviewActions(
   );
   return {
     approveEffect:
-      approveEffect !== null && hasCapacityAvailable(tournament)
+      approveEffect !== null &&
+      hasCapacityAvailable(tournament) &&
+      !busy &&
+      !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
-    waitlistEffect: registrationWaitlistEffect(
-      tournament.lifecycle,
-      registration,
-    ),
+    waitlistEffect:
+      tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
+        ? null
+        : registrationWaitlistEffect(tournament.lifecycle, registration),
   };
 }
 
