@@ -23,6 +23,8 @@ Expect exit zero, nine groups of six PDFs, `final at 140, request cleared`
 and one cleanup message. Each group logs the table or award followed by
 entry numbers. The [runner](../scripts/pilot/hall.mjs) captures the browser's
 PDFs in memory and checks the extracted text. It retains no files.
+Allow a few minutes. If interrupted for 30 minutes, start over with
+fresh synthetic tokens.
 
 The combined fixture supplies 16 entrants, five Swiss rounds, a Top 8 and
 manual publication. A temporary Convex project runs without crons on
@@ -37,7 +39,7 @@ refusal checks.
 
 ## Results on 2026-12-19
 
-Tested `e272cc3b2abfe57afb88a527959eb738d68e1c73` on top of
+Tested `62cf294a7a4694397e9b6fcb6fa6d6a3266058a2` on top of
 `dev/pilot-readiness` at `d351bf02`. The run used macOS 27.2.1 arm64,
 Node 24.24.0, pnpm 11.9.0, Chromium 151.0.7922.34, Poppler 26.11.0
 and the backend above.
@@ -54,17 +56,20 @@ and the backend above.
 - **Repairs and replacements.** Breaking and remaking two Swiss matches
   returned Alpha to 140 and assigned the ordinary match from 105 to 108.
   Moving 101 to 125 invalidated another staff screen's print preview.
-  Swapping 102 and 103 closed its release review. Opponents stayed together.
-  A move failed after release and again when rewind reopened that round.
+  A third screen warned that the match had moved and disabled saving
+  a 2–1 draft. Swapping 102 and 103 closed the open release review.
+  Opponents stayed together. A move failed after release and again
+  when rewind reopened that round.
 - **Visibility.** During holds the player cards and current-match responses
   withheld tables and opponents. The public view stayed on the previous
   release. On release, public rows and the two players' assignments agreed
   with the draw. Alpha's live region reported round two at 140 once,
   including a disconnect and reconnect after dismissal.
 - **Redraw and cut.** Changing the start to 201 left the untouched third
-  draw alone. After rewind the replacement started at 201. Bravo moved to 225. Swapping quarterfinals 201 and 203 preserved seats. Their winners
-  advanced in seat order. A departed winner gave Bravo a semifinal
-  walkover. Alpha stayed at 140 through the final against Bravo.
+  draw alone. After rewind the replacement started at 201.
+  Staff moved Bravo to 225. Swapping quarterfinals 201 and 203 preserved
+  seats. Their winners advanced in seat order. A departed winner gave
+  Bravo a semifinal walkover. Alpha stayed at 140 through the final against Bravo.
   Clearing the request after completion preserved the final table.
 - **Paper.** All 54 Letter and A4 PDFs matched the expected rows in both
   list orders and on result slips. These covered the original held round
