@@ -63,15 +63,20 @@ In approval mode, moving an application to the waitlist authorizes automatic
 promotion. When a place opens, the next eligible ticket confirms for free.
 Players should check the event page for updates. To close, wait for promotions
 and resolve remaining tickets by withdrawal or rejection. Closing never
-silently discards a ticket. Cancellation ends the queue.
+silently discards a ticket. Cancellation ends the queue. Participants
+immediately stop seeing approval and promotion prompts, even while
+ticket cleanup is pending.
 
 [Registration fields](registration-fields.md) apply to applications,
 waitlist requests, staff enrollment and CSV import. Collect required answers
 before admission. Put eligibility criteria in the event details so native
 players can read them before confirming. A matching account can **Claim**
 an existing seat without resubmitting answers, even after the invitation
-expires or the event closes. During registration the holder
-can see the original answers and optionally share them with current active
+expires or the event closes. On a closed event, choose **Sign in to check
+your registration** to check a place or Claim an existing seat.
+
+During registration the holder can see the original answers and optionally
+share them with current active
 organization Owners. Sharing starts off. Admin and Staff roles confer no
 access to saved answers. Closing or cancelling immediately ends reads and
 schedules deletion. A later Claim cannot restore answers.

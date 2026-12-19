@@ -23,6 +23,7 @@ export type RegistrationAction =
   // in for every lifecycle.
   | { kind: "unverified" }
   | { kind: "signIn" }
+  | { kind: "signInToCheck" }
   | { kind: "personalInvitationRequired" }
   | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   | { kind: "claim" }
@@ -116,6 +117,7 @@ export type JoinAction =
   // Something the decision depends on is still loading.
   | { kind: "loading" }
   | { kind: "signIn" }
+  | { kind: "signInToCheck" }
   | { kind: "personalInvitationRequired" }
   | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
   | { kind: "claim" }
@@ -173,6 +175,7 @@ export type BadgeGate = PlayerTournamentEvent["badgeGate"];
 export type RegistrationActionInput = {
   tournament: Pick<
     PlayerTournamentEvent["tournament"],
+    | "format"
     | "visibility"
     | "lifecycle"
     | "entryFeeCents"
@@ -295,9 +298,13 @@ function deriveForViewer(
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
   const open = tournament.lifecycle === "registration";
+  const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
   if (!signedIn) {
+    // A closed roster still allows a participant to check or Claim a seat.
+    if (standalone && tournament.lifecycle === "completed")
+      return { kind: "signInToCheck" };
     return open ? { kind: "signIn" } : { kind: "closed" };
   }
   if (registration === undefined) {
@@ -305,6 +312,14 @@ function deriveForViewer(
   }
 
   const entryStatus = registration?.entryStatus;
+  // Cancellation ends review immediately. A manual waitlist row can remain
+  // on file, and scheduled ticket retirement may not have run yet.
+  if (
+    standalone &&
+    tournament.lifecycle === "cancelled" &&
+    (entryStatus === "pending" || entryStatus === "waitlisted")
+  )
+    return { kind: "closed" };
   switch (entryStatus) {
     case "confirmed": {
       const participation = registration?.participationStatus ?? "active";

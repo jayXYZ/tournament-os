@@ -98,7 +98,9 @@ vi.mock("@/components/join-event-view", async (original) => {
   };
 });
 vi.mock("@/components/sign-in-button", () => ({
-  SignInButton: () => <button>Sign in</button>,
+  SignInButton: ({ label = "Sign in" }: { label?: string }) => (
+    <button>{label}</button>
+  ),
 }));
 vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => null,
@@ -1385,6 +1387,20 @@ test("registration-only links stay on the roster after sign-up and close, includ
     expect.objectContaining({ tournamentId: "event" }),
   );
   mocks.access.mockReturnValue({
+    state: "signedOut",
+    event: {
+      ...event,
+      tournament: { ...event.tournament, lifecycle: "completed" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain(
+    "Sign in to check your registration",
+  );
+  expect(document.body.textContent).not.toMatch(
+    /Sign in to register|spots? left|Claim your seat/,
+  );
+  mocks.access.mockReturnValue({
     state: "notRegistered",
     event: {
       ...event,
@@ -1422,6 +1438,27 @@ test("registration-only links stay on the roster after sign-up and close, includ
   expect(document.body.textContent).toContain("Ticket 2");
   expect(document.body.textContent).not.toMatch(
     /match history|standings|decklist/i,
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        lifecycle: "cancelled",
+        automaticWaitlist: true,
+      },
+    },
+    registration: {
+      _id: "waiting",
+      entryStatus: "waitlisted",
+      waitlistTicket: 2,
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("This event was cancelled.");
+  expect(document.body.textContent).not.toMatch(
+    /waitlist|promotion|Ticket 2|Withdraw registration/i,
   );
   const seat = {
     state: "ready",

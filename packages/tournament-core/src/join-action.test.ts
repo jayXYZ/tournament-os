@@ -13,24 +13,28 @@ type Setup = "free" | "approval" | "paid" | "paidApproval";
 
 const tournaments: Record<Setup, JoinActionInput["tournament"]> = {
   free: {
+    format: "standard",
     visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: false,
   },
   approval: {
+    format: "standard",
     visibility: "public",
     lifecycle: "registration",
     entryFeeCents: undefined,
     registrationRequiresApproval: true,
   },
   paid: {
+    format: "standard",
     visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
     registrationRequiresApproval: false,
   },
   paidApproval: {
+    format: "standard",
     visibility: "public",
     lifecycle: "registration",
     entryFeeCents: 1500,
@@ -86,6 +90,27 @@ describe("viewer-specific admission", () => {
     both(base, "inviteRequired");
     both({ ...base, joinAccess: { invited: true, canClaim: false } }, "pay");
     both({ ...base, registration: row("cancelled") }, "pay");
+  });
+  it("ends outstanding reviews on cancelled standalone rosters only", () => {
+    const tournament = {
+      ...tournaments.approval,
+      lifecycle: "cancelled",
+    } as const;
+    for (const status of ["pending", "waitlisted"] as const) {
+      const registration = row(status);
+      both(
+        { ...base, tournament, registration },
+        status === "pending" ? "pendingReview" : "waitlisted",
+      );
+      both(
+        {
+          ...base,
+          tournament: { ...tournament, format: "registration only" },
+          registration,
+        },
+        "closed",
+      );
+    }
   });
   it("claims before new-entry gates, only after resolving the viewer's row", () => {
     const claim = { ...base, joinAccess: { invited: false, canClaim: true } };

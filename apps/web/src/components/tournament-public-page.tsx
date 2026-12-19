@@ -708,6 +708,7 @@ function RegistrationPanel({
         </div>
       )
 
+    case 'signInToCheck':
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -716,9 +717,11 @@ function RegistrationPanel({
             onClick={() => void refreshAuth({ ensureSignedIn: true })}
           >
             <LogIn data-icon="inline-start" />
-            Sign in to register
+            {action.kind === 'signInToCheck'
+              ? 'Sign in to check your registration'
+              : 'Sign in to register'}
           </Button>
-          {spotsLeftNote}
+          {action.kind === 'signIn' ? spotsLeftNote : null}
         </div>
       )
 
