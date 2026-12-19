@@ -366,3 +366,33 @@ These were synthetic fixtures and in-memory browser runs. The standalone
 recovery rehearsal was not run. Live providers, physical devices, assistive
 technology, real payments, external delivery and deployment were outside
 these checks.
+
+## Integration through #144 on December 18, 2026
+
+Tested `f32b2bfcb939e169a40f1db4ceb72f82258bd70e` after merging pilot
+`3c1adb8da8051683e1bea6acbabafadd249438c3` into
+`243b58a3eba463c6f206450330566ad3b575f626`. The merge kept the earlier
+reconnect integration `b568fb04` in history and retained all guide links.
+The diff against pilot covered 34 files.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting,
+  type and lint checks and all 2,704 tests in 175 files.
+- Focused runs passed 318 backend, 294 web, 158 native and 400 shared
+  player tests. Another 15 web tests passed in `Asia/Kathmandu`. These
+  runs covered invitation drafts, expiry and revocation, venue-local
+  overrides, retired offers after rewind, simulated checkout, roster-only
+  eligibility and hiding warnings during reconnect and account changes.
+- Chromium 151 passed 120 accessibility scans including eight warning
+  cases, 100 popup focus cycles and 96 tab captures. Filtered and
+  unfiltered standings retained their rank labels and expanded details.
+  Axe reported no violations. Incomplete observations included 160 closed
+  popup references, 72 tab contrast checks, 56 hidden focus checks and
+  56 obscured sidebar contrast checks.
+- Mixed standings review and the eight keyboard cases with 17 and 2,048
+  players passed in Chromium. Chromium 151 and WebKit 26.5 passed round,
+  phase, final and filtered standings CSV checks, layout for 42 states at
+  11 sizes in both themes, and focus and motion checks at three sizes.
+
+All checks used synthetic data. Browser routes ran in memory. The standalone
+recovery rehearsal, physical devices, assistive technology, real providers,
+external delivery, real payments and deployment were outside this run.
