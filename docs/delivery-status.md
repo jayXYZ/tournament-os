@@ -4724,3 +4724,30 @@ timeouts. All checks used local fixtures and payment doubles. No provider,
 device, delivery or deployment was involved. Native checkout stays off by
 default. Signed device builds, wallet and bank app switching, and an
 isolated provider rehearsal remain [release gates](pilot-device-checks.md#native-tournament-checkout).
+
+## Native checkout after staff withdrawal, 2026-12-18
+
+At `3b08ff7a`, a delayed first filing could reopen a withdrawn staff
+seat with no order or admission revision. The test created an unwanted
+checkout session using the old answers. At
+`8c225e116d5be94ff1a0bdc5795210df6a4b2dcc`, the same test rejected
+the delayed filing after Claim and withdrawal. Re-enrolling the same
+row and withdrawing again invalidated the first cancellation. Only
+a fresh filing against the current cancellation opened checkout.
+
+- Native component tests covered stale handoffs for the same staff row,
+  a malformed link with an empty port and changes in capacity, lifecycle
+  and badge eligibility. The existing join decision already removed both
+  payment actions when admission was blocked.
+- All 1,269 focused tests passed with two workers (206 native, 456 core,
+  219 web and 388 backend). `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,794 tests in
+  178 files with the original timeouts.
+- Offline iOS and Android exports used the same native sources at
+  `49bff517` and `8c225e11`. The compiled switch returned false
+  by default (Hermes SHA-256 prefixes `8163a323c609` and `4593579854f6`)
+  and true in sandbox builds (`1cc0426826d0` and `ee4b5ca0473c`).
+
+These results used synthetic data, browser doubles and mocked payment
+sessions. Native checkout remains off by default. No deployment, device,
+wallet, external delivery or real provider was involved.
