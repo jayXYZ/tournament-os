@@ -352,89 +352,98 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
   ).toBe(1);
 });
 
-test("a payment landing after badges sell out refunds instead of overselling", async () => {
-  const t = createConvexTest();
-  const { organizationId } = await seedOrganizer(t);
-  const { conventionId, ticketTypeId } = await seedPaidConvention(
-    t,
-    organizationId,
-    { playerCapacity: 1 },
-  );
-  await insertPlayerUser(t, 1);
-  await insertPlayerUser(t, 2);
+test.each(["attached", "detached"])(
+  "a sold-out badge refunds payment on the %s session",
+  async (session) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const { conventionId, ticketTypeId } = await seedPaidConvention(
+      t,
+      organizationId,
+      { playerCapacity: 1 },
+    );
+    await insertPlayerUser(t, 1);
+    await insertPlayerUser(t, 2);
 
-  // Both begin checkout while a badge is still available.
-  await t
-    .withIdentity(playerIdentity(1))
-    .action(api.payments.checkout.createBadgeCheckout, {
-      conventionId,
-      ticketTypeId,
+    // Both begin checkout while a badge is still available.
+    await t
+      .withIdentity(playerIdentity(1))
+      .action(api.payments.checkout.createBadgeCheckout, {
+        conventionId,
+        ticketTypeId,
+      });
+    await t
+      .withIdentity(playerIdentity(2))
+      .action(api.payments.checkout.createBadgeCheckout, {
+        conventionId,
+        ticketTypeId,
+      });
+
+    const player = t.withIdentity(playerIdentity(2));
+    const losingOrder = await latestBadgeOrder(t, conventionId, 2);
+    if (session === "detached") {
+      gatewayState.completedSession = losingOrder.stripeCheckoutSessionId!;
+      await expect(
+        player.action(api.payments.checkout.createBadgeCheckout, {
+          conventionId,
+          ticketTypeId,
+        }),
+      ).rejects.toThrow("still being processed");
+    }
+    await completePayment(t, await latestBadgeOrder(t, conventionId, 1), "won");
+    await completePayment(t, losingOrder, "lost");
+    expect(
+      await paymentReturnForPlayer(player, { conventionId }),
+    ).toMatchObject({
+      entry: { entryStatus: "cancelled" },
+      order: { orderId: losingOrder._id, status: "paid", cancelOutcome: null },
     });
-  await t
-    .withIdentity(playerIdentity(2))
-    .action(api.payments.checkout.createBadgeCheckout, {
-      conventionId,
-      ticketTypeId,
+
+    expect(
+      (
+        await t
+          .withIdentity(playerIdentity(2))
+          .query(api.conventions.registrations.getMyBadge, { conventionId })
+      )?.entryStatus,
+    ).toBe("cancelled");
+    await drainScheduler(t);
+    expect(gatewayState.refunds).toHaveLength(1);
+    const loserOrder = await latestBadgeOrder(t, conventionId, 2);
+    expect(loserOrder.status).toBe("refunded");
+    expect(
+      await paymentReturnForPlayer(player, { conventionId }),
+    ).toMatchObject({
+      entry: { entryStatus: "cancelled" },
+      order: {
+        orderId: losingOrder._id,
+        status: "refunded",
+        cancelOutcome: null,
+      },
     });
-
-  const player = t.withIdentity(playerIdentity(2));
-  const losingOrder = await latestBadgeOrder(t, conventionId, 2);
-  gatewayState.completedSession = losingOrder.stripeCheckoutSessionId!;
-  await expect(
-    player.action(api.payments.checkout.createBadgeCheckout, {
+    const refund = await t.run(async (ctx) =>
+      ctx.db
+        .query("paymentRefunds")
+        .withIndex("by_orderId", (q) => q.eq("orderId", loserOrder._id))
+        .unique(),
+    );
+    expect(refund).toMatchObject({
+      reason: "seat_unavailable",
+      kind: "full",
+      status: "succeeded",
+      amountCents: loserOrder.amountBreakdown.totalCents,
       conventionId,
-      ticketTypeId,
-    }),
-  ).rejects.toThrow("still being processed");
-  await completePayment(t, await latestBadgeOrder(t, conventionId, 1), "won");
-  await completePayment(t, losingOrder, "lost");
-  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
-    entry: { entryStatus: "cancelled" },
-    order: { orderId: losingOrder._id, status: "paid", cancelOutcome: null },
-  });
-
-  expect(
-    (
-      await t
-        .withIdentity(playerIdentity(2))
-        .query(api.conventions.registrations.getMyBadge, { conventionId })
-    )?.entryStatus,
-  ).toBe("cancelled");
-  await drainScheduler(t);
-  expect(gatewayState.refunds).toHaveLength(1);
-  const loserOrder = await latestBadgeOrder(t, conventionId, 2);
-  expect(loserOrder.status).toBe("refunded");
-  expect(await paymentReturnForPlayer(player, { conventionId })).toMatchObject({
-    entry: { entryStatus: "cancelled" },
-    order: {
-      orderId: losingOrder._id,
-      status: "refunded",
-      cancelOutcome: null,
-    },
-  });
-  const refund = await t.run(async (ctx) =>
-    ctx.db
-      .query("paymentRefunds")
-      .withIndex("by_orderId", (q) => q.eq("orderId", loserOrder._id))
-      .unique(),
-  );
-  expect(refund).toMatchObject({
-    reason: "seat_unavailable",
-    kind: "full",
-    status: "succeeded",
-    amountCents: loserOrder.amountBreakdown.totalCents,
-    conventionId,
-  });
-  expect(
-    await player.query(api.payments.queries.getMyBadgeRefundFlag, {
-      conventionId,
-    }),
-  ).toEqual({ repeatDropFeesKept: false });
-  expect(
-    (await t.run(async (ctx) => ctx.db.get(conventionId)))
-      ?.confirmedRegistrationCount,
-  ).toBe(1);
-});
+    });
+    expect(
+      await player.query(api.payments.queries.getMyBadgeRefundFlag, {
+        conventionId,
+      }),
+    ).toEqual({ repeatDropFeesKept: false });
+    expect(
+      (await t.run(async (ctx) => ctx.db.get(conventionId)))
+        ?.confirmedRegistrationCount,
+    ).toBe(1);
+  },
+);
 
 test("the badge warning starts before the player refund settles and remains after settlement", async () => {
   const t = createConvexTest();
