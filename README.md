@@ -64,6 +64,7 @@ backend. Neither builds nor unit tests establish deployment readiness.
 
 ## Reference
 
+- [Private organizer favorites](docs/organizer-favorites.md)
 - [Import entrants from CSV](docs/entrant-import.md)
 - [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)

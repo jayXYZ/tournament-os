@@ -22,6 +22,7 @@ try {
     try {
       for (const scope of ['round', 'phase', 'final'])
         await check(browser, scope)
+      await check(browser, 'round', true)
     } finally {
       await browser.close()
     }
@@ -30,7 +31,7 @@ try {
   rmSync(dir, { recursive: true, force: true })
 }
 
-async function check(browser, scope) {
+async function check(browser, scope, favorites = false) {
   const fixture = join(dir, scope + '.json')
   const { board, file } = JSON.parse(readFileSync(fixture, 'utf8'))
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
@@ -48,8 +49,9 @@ async function check(browser, scope) {
     ({ board, rows }) => {
       window.standingsReplay = {
         board,
-        rows: rows.map((standing) => ({
-          standing,
+        rows: rows.map((standing, index) => ({
+          // Match the layout fixture's single favorite without adding IDs to the file.
+          standing: { ...standing, playerId: 'reg' + index },
           playerName: standing.player,
           registrationStatus: 'active',
         })),
@@ -61,7 +63,11 @@ async function check(browser, scope) {
   await page.goto('https://layout.test/admin/tournaments/LOCAL/standings')
   const button = (name) => page.getByRole('button', { name, exact: true })
   const search = page.getByPlaceholder('Search players')
-  if (scope === 'round') {
+  if (favorites) {
+    await button('My favorites').click()
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByRole('img', { name: 'My favorite' })).toHaveCount(1)
+  } else if (scope === 'round') {
     await button('Next').click()
     await expect(page.getByText('Page 2 of 2')).toBeVisible()
   } else {
@@ -105,13 +111,16 @@ async function check(browser, scope) {
   expect(request.tournamentId).toBe(board.tournament._id)
   expect(request.roundId).toBe(board.phases.flatMap((p) => p.rounds).at(-1)._id)
   expect(new Set(attempts.map((a) => a.requestKey)).size).toBe(attempts.length)
-  if (scope === 'round')
+  if (favorites) {
+    await expect(button('My favorites')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+  } else if (scope === 'round')
     await expect(page.getByText('Page 2 of 2')).toBeVisible()
   else await expect(search).toHaveValue('nobody-has-this-name')
   expect(errors).toEqual([])
   console.log(
     browser.browserType().name(),
-    scope,
+    favorites ? 'filtered round' : scope,
     file.count,
     'rows matched print and expected bytes',
   )

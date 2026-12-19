@@ -19,6 +19,39 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Organizer favorites through #142, 2026-12-18
+
+On pilot dev through `3bd4c98f`, `bb2d01202347d18dbc10b50221d4bc7cdf7153f2`
+passed `VITEST_MAX_WORKERS=2 pnpm check` with 2,617 tests. A follow-up at
+`c742d0ee` kept focus visible when all placements disappeared. See the
+[local verification record](organizer-favorites.md#local-integration-through-142-on-december-18-2026)
+for Claim counts, the unfiltered CSV comparison, keyboard and contrast
+checks. Synthetic data only. No deployment or external delivery.
+
+## Organizer favorites with registration-only through #141, 2026-12-18
+
+Local merge `c78d0ef2` preserves reviewed favorites `16f0c71c` and
+the F29 pin `42df61ad7b7c65d3e2858442e344ec4cd1109a38`. The earlier
+favorites revision passed 2,535 tests, including **Manage** masking.
+On integrated source `3a86eb0b29b78270efdc8e717889d8a76f31bf66`,
+178 focused backend and 100 web tests passed. The [verification record](organizer-favorites.md#local-integration-through-141-on-december-18-2026)
+covers keyboard navigation, voice-control labels, the two-browser layout
+and CSV rehearsals, and print and publication boundaries. Synthetic
+fixtures only. No deployment or provider activity.
+
+## Private organizer favorites, 2026-12-18
+
+**Local integration only.** On `feat/pilot-organizer-favorites`,
+`a99ad2ba0c30449e68d1ad92dae0f17851b293e5` includes pilot dev through
+#133 and the pinned registration-only revision `1f05a372`. Ten backend
+and twelve web tests passed with synthetic data, along with the Chromium
+accessibility audit in both themes. The [favorites guide](organizer-favorites.md)
+records the individual browser, privacy, search and field checks by revision,
+including an earlier workspace test timeout. At `666154ac`, the interaction
+serializer regression passed with 34 focused web tests. Chromium repeated
+the popup audit and both Chromium and WebKit passed the layout run. No
+shared deployment, real account, payment or external delivery was exercised.
+
 ## F19 on pilot readiness through #140, 2026-12-18
 
 Merge `e706b0b46bfb71f0122be3475b5b76a4eba834c7` combined reviewed
