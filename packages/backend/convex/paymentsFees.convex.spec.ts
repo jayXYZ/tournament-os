@@ -221,6 +221,21 @@ test("entry and badge fees use frozen estimates, remain private and never repric
       tournamentId,
       now: Date.now(),
     });
+  const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const appView = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: playerIdentity(1).subject,
+    });
+  const beforeApp = await appView();
+  expect(beforeApp).toMatchObject({
+    confirmed: true,
+    order: {
+      orderId: entry.order._id,
+      status: "paid",
+      totalCents: entry.order.amountBreakdown.totalCents,
+    },
+  });
   const before = await playerView();
   for (const [item, delta] of [
     [entry, 13],
@@ -259,6 +274,10 @@ test("entry and badge fees use frozen estimates, remain private and never repric
   }
   expect(retrieve).toHaveBeenCalledTimes(2);
   expect(await playerView()).toEqual(before);
+  expect(await appView()).toEqual(beforeApp);
+  expect(await t.run((ctx) => ctx.db.query("paymentRefunds").take(1))).toEqual(
+    [],
+  );
   const { page } = await owner.query(fees.listChargeFees, list);
   expect(page).toHaveLength(2);
   expect(page).toEqual(

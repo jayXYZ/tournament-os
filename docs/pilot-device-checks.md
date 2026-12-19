@@ -87,6 +87,51 @@ increase text size and use VoiceOver or TalkBack.
 - [ ] Scan an unrelated QR code. Confirm the app refuses it and stays ready
       to scan a valid code.
 
+## Native tournament Checkout
+
+This rehearsal needs separate authorization. Follow the
+[sandbox setup](payments.md#native-tournament-checkout) on both a physical
+iPhone and Android phone. Use synthetic players and an unlisted paid
+sandbox fixture. Events marked as test events cannot charge. Record the
+sandbox name, deployed revisions, browser versions, wallet availability,
+build identifiers and outcomes. Omit secrets and checkout URLs.
+
+- [ ] Start with both switches off. Verify web handoff and default web
+      entry and badge returns. Enable only in isolation. Check direct,
+      private and post-approval entry. Verify a claimed seat needs no payment.
+- [ ] File required answers once. Confirm they stay out of links and
+      retries. Check an active waitlist offer, its deadline and a stale
+      retry after withdrawal. Verify that any convention conflict warning
+      appears without naming the other event or blocking payment.
+- [ ] Go offline during the account check. Reconnect under another player
+      and verify no stale order, queued payment or browser launch. Return
+      under the original player and check the total and refund warning.
+- [ ] Complete hosted card Checkout and check Apple Pay on iOS and Google
+      Pay on Android with eligible sandbox wallets. Record availability
+      and actual outcomes independently. Missing or untested wallet paths
+      remain open.
+- [ ] Check **Return to the app** after payment and Stripe cancellation
+      while signed out on the web. Verify both URLs omit invite, account,
+      order and Stripe identifiers. Repeat after terminating the app.
+- [ ] Close Safari manually. Use Android Back from a Custom Tab. Race the
+      return against foregrounding in both orders. Repeat taps, replay an
+      old return during a retry and after Back, and switch accounts and
+      events. Check one screen, one active attempt and no unexpected reopen.
+      After a scanned or typed join, check that Back reaches the event
+      and then home without turning the camera on again.
+      In Android split-screen, close the Custom Tab without backgrounding
+      the app. Tap **Check payment status** and confirm no new checkout.
+- [ ] On Android, switch to a password manager or a sandbox bank app
+      during 3D Secure authentication. Check whether the Custom Tab
+      survives, whether authentication can finish and whether the app
+      recovers the current order without starting another payment.
+      Resolve any lost authentication flow before enabling checkout.
+- [ ] Delay the webhook and disconnect. Confirm no premature success,
+      retry while a payment is processing and check only one charge.
+      Restore delivery and check the live seat update. Repeat with a
+      genuinely abandoned order and verify explicit retry works. Verify
+      failed seating and cancellation past the deadline separately.
+
 ## Physical printing
 
 - [ ] Use the system print dialog on Letter and A4. Print pairings by

@@ -347,7 +347,23 @@ test("a tournament fee refund can settle before the entry cost", async () => {
     entry: { entryStatus: "cancelled" },
     order: { orderId, status: "partially_refunded" },
   });
+  const publicCode = await t.run(
+    async (ctx) => (await ctx.db.get(tournamentId))!.publicCode,
+  );
+  const nativeReturn = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: playerIdentity(1).subject,
+    });
+  expect(await nativeReturn()).toMatchObject({
+    confirmed: false,
+    order: { orderId, status: "partially_refunded" },
+  });
   await drainScheduler(t);
+  expect(await nativeReturn()).toMatchObject({
+    confirmed: false,
+    order: { orderId, status: "refunded" },
+  });
   expect((await orderById(t, orderId)).status).toBe("refunded");
 });
 

@@ -373,8 +373,10 @@ Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)
 merged in PR #51. The [iOS simulator](../../docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04)
 and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-maestro)
-exercised scanner flows. Physical camera checks remain open, as do the
-[native payment return flow and universal links](../../docs/plans/qr-join.md).
+exercised scanner flows. Physical camera checks and universal links remain
+open. [Native tournament Checkout](../../docs/payments.md#native-tournament-checkout)
+is disabled by default. Keep the web handoff configured. Native returns
+still need sandbox, wallet and physical device verification.
 
 Run `pnpm build:native` from the repository root to export the same iOS
 and Android bundles as CI. Verify device behavior and Sentry capture

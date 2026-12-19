@@ -8,6 +8,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
   action,
+  env,
   internalAction,
   internalMutation,
   type ActionCtx,
@@ -31,6 +32,7 @@ import {
   createEntryOrder,
   isOpenOrderStatus,
   isPaidEvent,
+  latestOrderForRegistration,
   openOrderForRegistration,
   orderTransferGroup,
   patchOrder,
@@ -43,6 +45,7 @@ import {
 } from "../model/ticketTypes";
 import { tiebreakRandom } from "../model/random";
 import {
+  cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
@@ -50,7 +53,11 @@ import { admissionContext, heldOrClaimedEntry } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
-import { requireStripeSecretKey, requireWebAppOrigin } from "../stripe/config";
+import {
+  isStripeConfigured,
+  requireStripeSecretKey,
+  requireWebAppOrigin,
+} from "../stripe/config";
 import { closeOpenOrdersForRegistration } from "./refunds";
 
 // Entry-fee Checkout, for both kinds of paid entry: a tournament's entry fee
@@ -94,6 +101,9 @@ type EntryCheckoutBegin =
 
 export const beginEntryCheckout = internalMutation({
   args: {
+    expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
+    expectedCancelledFiling: v.optional(v.string()),
+    previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
@@ -156,6 +166,30 @@ export const beginEntryCheckout = internalMutation({
         ? null
         : await openOrderForRegistration(ctx, existing._id);
 
+    // An app filing expects no open order (null). Never supersede a
+    // concurrent web checkout, or turn a stale retry into a new filing.
+    if (
+      args.expectedOrderId !== undefined &&
+      (order?._id ?? null) !== args.expectedOrderId
+    ) {
+      throw userError("Your order changed. Check the event before paying.");
+    }
+    // A web filing followed by a withdrawal also leaves no open order.
+    // Ordinary direct entries may have no admission revision, so bind
+    // every new app filing to the last order the player actually saw.
+    if (args.expectedOrderId === null) {
+      const previous = existing
+        ? await latestOrderForRegistration(ctx, existing._id)
+        : undefined;
+      if (previous?._id !== args.previousOrderId)
+        throw userError("Your order changed. Check the event before paying.");
+      // Omission means the app saw no cancelled filing. A staff seat
+      // can be enrolled, claimed and withdrawn without creating an order.
+      if ((await cancelledFiling(existing)) !== args.expectedCancelledFiling)
+        throw userError(
+          "Registration changed. Review your current entry and try again.",
+        );
+    }
     requireRevision(beforeClaim, args.expectedRevision);
     if (
       tournament.automaticWaitlist &&
@@ -505,6 +539,7 @@ async function mintAndAttachSession(
   gateway: StripeGateway,
   begin: CheckoutBegin,
   eventUrl: string,
+  appReturnId?: string,
 ): Promise<{ url: string }> {
   if (begin.existingSessionId) {
     // The old session must be provably dead before a replacement is
@@ -537,8 +572,12 @@ async function mintAndAttachSession(
     productName: begin.productName,
     totalCents: begin.totalCents,
     transferGroup: begin.transferGroup,
-    successUrl: `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
-    cancelUrl: eventUrl,
+    successUrl: appReturnId
+      ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}`
+      : `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: appReturnId
+      ? `${eventUrl}/payment?returnTo=app&attempt=${appReturnId}&cancelled=true`
+      : eventUrl,
     // Keyed by the persisted attempt token: SDK-level retries of this one
     // request replay as the same session, while distinct begins always
     // mint distinct sessions. Concurrent attempts are resolved by the
@@ -574,7 +613,12 @@ async function mintAndAttachSession(
 // client redirects to, or confirmation of an already claimed seat.
 // The live registration query shows the seat. This response needs no ID.
 const entryCheckoutOutcome = v.union(
-  v.object({ kind: v.literal("checkout"), url: v.string() }),
+  v.object({
+    kind: v.literal("checkout"),
+    url: v.string(),
+    appReturnId: v.optional(v.string()),
+    appOrderId: v.optional(v.id("paymentOrders")),
+  }),
   v.object({ kind: v.literal("registered") }),
 );
 export type EntryCheckoutOutcome = Infer<typeof entryCheckoutOutcome>;
@@ -582,6 +626,11 @@ export type EntryCheckoutOutcome = Infer<typeof entryCheckoutOutcome>;
 // Public entry point for both paid tournament flows.
 export const createEntryCheckout = action({
   args: {
+    returnTo: v.optional(v.literal("app")),
+    expectedSubject: v.optional(v.string()),
+    expectedOrderId: v.optional(v.id("paymentOrders")),
+    expectedCancelledFiling: v.optional(v.string()),
+    previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
@@ -592,11 +641,46 @@ export const createEntryCheckout = action({
   handler: async (ctx, args): Promise<EntryCheckoutOutcome> => {
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
+    if (
+      (args.returnTo === "app" || args.expectedSubject !== undefined) &&
+      (!args.expectedSubject ||
+        (await ctx.auth.getUserIdentity())?.subject !== args.expectedSubject)
+    ) {
+      throw userError("Your account changed. Reopen the event.");
+    }
+    if (args.returnTo === "app") {
+      if (
+        env.NATIVE_ENTRY_CHECKOUT !== "sandbox" ||
+        !isStripeConfigured() ||
+        !/^(sk|rk)_test_/.test(secretKey)
+      ) {
+        throw userError("App checkout is disabled. Pay on the web.");
+      }
+      const url = new URL(origin);
+      if (
+        url.origin !== origin ||
+        (url.protocol !== "https:" &&
+          !(
+            url.protocol === "http:" &&
+            ["localhost", "127.0.0.1"].includes(url.hostname)
+          ))
+      ) {
+        throw new Error(
+          "Invalid web origin for app checkout. Use a canonical HTTPS origin or local development origin.",
+        );
+      }
+    }
     const gateway = getStripeGateway(secretKey);
 
     const begin: EntryCheckoutBegin = await ctx.runMutation(
       internal.payments.checkout.beginEntryCheckout,
       {
+        expectedOrderId:
+          args.returnTo === "app"
+            ? (args.expectedOrderId ?? null)
+            : args.expectedOrderId,
+        previousOrderId: args.previousOrderId,
+        expectedCancelledFiling: args.expectedCancelledFiling,
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
@@ -609,7 +693,19 @@ export const createEntryCheckout = action({
     }
 
     const eventUrl = `${origin}/tournaments/${begin.tournamentPublicCode}`;
-    const { url } = await mintAndAttachSession(ctx, gateway, begin, eventUrl);
+    // Public correlation only. A late return must not dismiss a newer
+    // browser for this event. Never put a Stripe or player identifier here.
+    const appReturnId =
+      args.returnTo === "app" ? crypto.randomUUID() : undefined;
+    const { url } = await mintAndAttachSession(
+      ctx,
+      gateway,
+      begin,
+      eventUrl,
+      appReturnId,
+    );
+    if (appReturnId)
+      return { kind: "checkout", url, appReturnId, appOrderId: begin.orderId };
     return { kind: "checkout", url };
   },
 });

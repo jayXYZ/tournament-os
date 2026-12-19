@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { useViewerAuthGate } from '@paper-pairings/core'
+import { paymentReturnState, useViewerAuthGate } from '@paper-pairings/core'
 import {
   BadgeCheck,
   Clock,
@@ -299,10 +299,11 @@ export function PaymentReturnOutcome({
   copy: PaymentReturnCopy
   backLink: ReactNode
 }) {
-  if (order === undefined || entryConfirmed === undefined) {
+  const state = paymentReturnState(order, entryConfirmed)
+  if (state === 'loading') {
     return <PaymentPendingCard title="Checking your payment" />
   }
-  if (order === null) {
+  if (state === 'missing') {
     return (
       <PaymentOutcomeCard
         icon={<ReceiptText aria-hidden="true" />}
@@ -313,25 +314,24 @@ export function PaymentReturnOutcome({
     )
   }
 
-  switch (order.status) {
-    case 'awaiting_payment':
+  switch (state) {
+    case 'awaiting':
       return (
         <PaymentPendingCard title="Confirming your payment">
           This usually takes a few seconds — the page updates by itself once
           Stripe confirms the payment.
         </PaymentPendingCard>
       )
-    case 'paid':
-      if (entryConfirmed) {
-        return (
-          <PaymentOutcomeCard
-            icon={<BadgeCheck aria-hidden="true" />}
-            title="You're registered!"
-            description={copy.paidConfirmedDescription}
-            backLink={backLink}
-          />
-        )
-      }
+    case 'confirmed':
+      return (
+        <PaymentOutcomeCard
+          icon={<BadgeCheck aria-hidden="true" />}
+          title="You're registered!"
+          description={copy.paidConfirmedDescription}
+          backLink={backLink}
+        />
+      )
+    case 'unconfirmed':
       // A failed seat check with a queued refund and a late cancellation
       // without a refund can both leave a paid order and no confirmed entry.
       return (
@@ -360,10 +360,8 @@ export function PaymentReturnOutcome({
           backLink={backLink}
         />
       )
-    case 'requires_payment':
-    case 'expired':
-    case 'failed':
-    case 'canceled':
+    case 'required':
+    case 'incomplete':
       return (
         <PaymentOutcomeCard
           icon={<Clock aria-hidden="true" />}

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -25,6 +25,9 @@ import type schema from "./schema";
 // every state change under test is a Convex mutation.
 
 const gatewayState = vi.hoisted(() => ({
+  origin: "https://app.test",
+  key: "rk_test_fake",
+  configured: true,
   sessions: [] as Array<Record<string, unknown>>,
   expired: [] as Array<string>,
   refunds: [] as Array<{ chargeId: string; amountCents: number }>,
@@ -38,9 +41,9 @@ vi.mock("./stripe/config", async (importOriginal) => {
   const original = await importOriginal<typeof import("./stripe/config")>();
   return {
     ...original,
-    requireStripeSecretKey: () => "rk_test_fake",
-    requireWebAppOrigin: () => "https://app.test",
-    isStripeConfigured: () => true,
+    requireStripeSecretKey: () => gatewayState.key,
+    requireWebAppOrigin: () => gatewayState.origin,
+    isStripeConfigured: () => gatewayState.configured,
   };
 });
 
@@ -70,7 +73,12 @@ vi.mock("./stripe/client", () => ({
   }),
 }));
 
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
+  gatewayState.origin = "https://app.test";
+  gatewayState.key = "rk_test_fake";
+  gatewayState.configured = true;
   gatewayState.sessions = [];
   gatewayState.expired = [];
   gatewayState.refunds = [];
@@ -136,6 +144,7 @@ async function seedPaidTournament(
     playerCapacity?: number;
     requiresApproval?: boolean;
     collect?: boolean;
+    automaticWaitlist?: boolean;
   },
 ) {
   const asOwner = t.withIdentity(organizerIdentity);
@@ -173,6 +182,7 @@ async function seedPaidTournament(
   await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
     tournamentId,
     entryFeeCents: 2000,
+    automaticWaitlist: overrides?.automaticWaitlist,
     registrationRequiresApproval: overrides?.requiresApproval ?? false,
     registrationFields: overrides?.collect
       ? {
@@ -331,6 +341,11 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
 
   // Session created with the plan's separate-charges shape.
   const sessionArgs = gatewayState.sessions[0]!;
+  const eventUrl = `https://app.test/tournaments/${(await tournamentDoc(t, tournamentId)).publicCode}`;
+  expect(sessionArgs).toMatchObject({
+    successUrl: `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: eventUrl,
+  });
   expect(sessionArgs.totalCents).toBe(2194);
   expect(sessionArgs.transferGroup).toMatch(/^order:/);
   expect(sessionArgs.successUrl).toContain(
@@ -473,7 +488,15 @@ test("a checkout by an identity without a name is refused before any order is fi
 // interleaving: all three payments complete against a two-seat field, in the
 // arbitrary order the webhooks would land in. True wire-level concurrency
 // reduces to exactly this — each handler is one serializable transaction.
-test("capacity race: the losing payment is auto-refunded in full", async () => {
+test("capacity race: the losing payment is auto-refunded in full", async ({
+  onTestFinished,
+}) => {
+  // Observe the queued refund on both surfaces before explicitly running
+  // the worker below. An async viewer read can otherwise race the scheduler.
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId, {
@@ -506,6 +529,17 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
     order: { orderId: loserOrder._id, status: "paid", cancelOutcome: null },
   });
 
+  const nativeStatus = async () =>
+    t
+      .withIdentity(playerIdentity(3))
+      .query(api.payments.queries.getMyEntryPayment, {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: playerIdentity(3).subject,
+      });
+  expect(await nativeStatus()).toMatchObject({
+    confirmed: false,
+    order: { status: "paid" },
+  });
   const refund = await t.run(async (ctx) =>
     (
       await ctx.db
@@ -529,6 +563,10 @@ test("capacity race: the losing payment is auto-refunded in full", async () => {
   expect(gatewayState.refunds[0]).toMatchObject({
     chargeId: "ch_p3",
     amountCents: 2194,
+  });
+  expect(await nativeStatus()).toMatchObject({
+    confirmed: false,
+    order: { status: "refunded" },
   });
   const settledOrder = await latestOrderFor(t, tournamentId, 3);
   expect(settledOrder.status).toBe("refunded");
@@ -1421,7 +1459,7 @@ test.each([true, false])(
   },
 );
 
-test("a checkout for an event where a guest the Claim could not merge holds the player's seat takes that seat over: no second entry, no payment", async () => {
+async function setupClaimCollision() {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
   const tournamentId = await seedPaidTournament(t, organizationId);
@@ -1444,7 +1482,10 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
     async (ctx) => {
       const paid = (await ctx.db.get(tournamentId))!;
       const { _id, _creationTime, ...fields } = paid;
-      const other = await ctx.db.insert("tournaments", fields);
+      const other = await ctx.db.insert("tournaments", {
+        ...fields,
+        publicCode: fields.publicCode === "ABC123" ? "XYZ123" : "ABC123",
+      });
       const user = (await ctx.db
         .query("users")
         .withIndex("by_tokenIdentifier", (q) =>
@@ -1475,6 +1516,81 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
   const asPlayer = t.withIdentity(playerIdentity(1));
   await asPlayer.mutation(api.users.upsertMe, {});
   expect(await myRegistration(t, tournamentId, 1)).toBeNull();
+  return { t, tournamentId, asPlayer, enrolledSeat, guestId };
+}
+
+test("a cancelled Guest left by a Claim collision allows only a reviewed app re-entry", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const { t, tournamentId, asPlayer, enrolledSeat } =
+    await setupClaimCollision();
+  const owner = t.withIdentity(organizerIdentity);
+  const { registrations, lifecycle } = api.tournaments;
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  const preview = async (client: typeof asPlayer) =>
+    (await client.query(lifecycle.getPublicTournament, { publicCode }))!
+      .joinAccess;
+  const withdraw = async () =>
+    owner.mutation(
+      registrations.dropRegistration,
+      await reviewOrganizerDrop(owner, enrolledSeat),
+    );
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const args = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject: playerIdentity(1).subject,
+  };
+  await withdraw();
+  await expect(asPlayer.action(checkout, args)).rejects.toThrow(
+    "Registration changed",
+  );
+  const first = await preview(asPlayer);
+  expect(first.canClaim).toBe(false);
+  expect(first.cancelledGuestFiling).toBeTruthy();
+  expect(first.cancelledGuestFiling).not.toContain(enrolledSeat);
+  for (const other of [
+    t.withIdentity(playerIdentity(2)),
+    t.withIdentity({ ...playerIdentity(1), emailVerified: false }),
+  ])
+    expect(await preview(other)).not.toHaveProperty("cancelledGuestFiling");
+  expect(
+    (await t.query(lifecycle.getPublicTournament, { publicCode }))!.joinAccess,
+  ).not.toHaveProperty("cancelledGuestFiling");
+  expect(
+    await owner.mutation(registrations.enrollPlayer, {
+      tournamentId,
+      email: playerIdentity(1).email,
+    }),
+  ).toBe(enrolledSeat);
+  await withdraw();
+  await expect(
+    asPlayer.action(checkout, {
+      ...args,
+      expectedCancelledFiling: first.cancelledGuestFiling,
+    }),
+  ).rejects.toThrow("Registration changed");
+  expect(await orderCount(t)).toBe(0);
+  expect(await myRegistration(t, tournamentId, 1)).toBeNull();
+  const current = await preview(asPlayer);
+  expect(current.cancelledGuestFiling).not.toBe(first.cancelledGuestFiling);
+  await asPlayer.action(checkout, {
+    ...args,
+    expectedCancelledFiling: current.cancelledGuestFiling,
+  });
+  expect(await myRegistration(t, tournamentId, 1)).toMatchObject({
+    _id: enrolledSeat,
+    entryStatus: "pending",
+  });
+  expect(await orderCount(t)).toBe(1);
+  expect(gatewayState.sessions).toHaveLength(1);
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(
+    current.cancelledGuestFiling!,
+  );
+});
+
+test("a checkout for an event where a guest the Claim could not merge holds the player's seat takes that seat over: no second entry, no payment", async () => {
+  const { t, tournamentId, asPlayer, enrolledSeat, guestId } =
+    await setupClaimCollision();
 
   // Paying would seat the same person twice, so the checkout takes the
   // enrolled seat over (the targeted Claim) and answers with it: nothing
@@ -1620,6 +1736,17 @@ test("approval mode: a payment on a full event is refused before Checkout", asyn
     (await tournamentDoc(t, tournamentId)).confirmedRegistrationCount,
   ).toBe(2);
 
+  expect(
+    await t
+      .withIdentity(playerIdentity(3))
+      .query(api.payments.queries.getMyEntryPayment, {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: playerIdentity(3).subject,
+      }),
+  ).toMatchObject({
+    retryBlocked: "full",
+    order: { status: "requires_payment" },
+  });
   // The third approval stands, but its payment could only be refunded by
   // the webhook: Checkout refuses it at capacity, as it does a direct
   // checkout, and the approved entry stays payable for a seat that frees.
@@ -1719,6 +1846,372 @@ test.each([true, false])(
     }
   },
 );
+
+test("app checkout rejects arbitrary returns, unsafe origins, disabled and non-sandbox calls before filing", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerIdentity(1));
+  const start = (returnTo: "app" = "app") =>
+    player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+      returnTo,
+      expectedSubject: playerIdentity(1).subject,
+    });
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", undefined);
+  await expect(start()).rejects.toThrow("disabled");
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  await expect(
+    player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+      returnTo: "app",
+    }),
+  ).rejects.toThrow("account changed");
+  await expect(start("https://elsewhere.test" as "app")).rejects.toThrow();
+  gatewayState.configured = false;
+  await expect(start()).rejects.toThrow("disabled");
+  gatewayState.configured = true;
+  gatewayState.key = "non_test_fixture";
+  await expect(start()).rejects.toThrow("disabled");
+  gatewayState.key = "rk_test_fake";
+  for (const origin of [
+    "http://example.test",
+    "https://user@app.test",
+    "https://app.test/?invite=abc",
+  ]) {
+    gatewayState.origin = origin;
+    await expect(start()).rejects.toThrow("Invalid web origin");
+  }
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toHaveLength(0);
+});
+
+test("native private entry returns only to the public code and observes the current player's order through a late payment", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const owner = t.withIdentity(organizerIdentity);
+  await owner.mutation(api.tournaments.lifecycle.updateTournamentVisibility, {
+    tournamentId,
+    visibility: "private",
+  });
+  const inviteCode = await owner.mutation(
+    api.tournaments.invites.regenerateInviteLink,
+    { tournamentId },
+  );
+  const publicCode = (await tournamentDoc(t, tournamentId)).publicCode;
+  const player = t.withIdentity(playerIdentity(1));
+  const expectedSubject = playerIdentity(1).subject;
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const args = { tournamentId, returnTo: "app" as const, expectedSubject };
+  await expect(player.action(checkout, args)).rejects.toThrow("not open");
+  await expect(
+    player.action(checkout, { ...args, inviteCode, expectedSubject: "other" }),
+  ).rejects.toThrow("account changed");
+  await expect(
+    player.action(checkout, { ...args, inviteCode }),
+  ).rejects.toThrow("publisher ID");
+  expect(gatewayState.sessions).toHaveLength(0);
+  const result = await player.action(checkout, {
+    ...args,
+    inviteCode,
+    answers: { publisherId: "PLAYER-PRIVATE" },
+  });
+  expect(JSON.stringify(gatewayState.sessions)).not.toMatch(
+    /PLAYER-PRIVATE|publisherId/,
+  );
+  if (result.kind !== "checkout") throw new Error("Expected checkout");
+  expect(result.appReturnId).toMatch(/^[a-f0-9-]{36}$/);
+  const url = `https://app.test/tournaments/${publicCode}/payment?returnTo=app&attempt=${result.appReturnId}`;
+  expect(gatewayState.sessions[0]).toMatchObject({
+    successUrl: url,
+    cancelUrl: `${url}&cancelled=true`,
+  });
+  const query = api.payments.queries.getMyEntryPayment;
+  const view = { publicCode, expectedSubject };
+  expect(
+    await player.query(query, { ...view, publicCode: inviteCode }),
+  ).toBeNull();
+  expect(
+    await player.query(query, { ...view, expectedSubject: "other" }),
+  ).toBeNull();
+  expect(await t.query(query, view)).toBeNull();
+  expect(
+    await t
+      .withIdentity(playerIdentity(2))
+      .query(query, { publicCode, expectedSubject: playerIdentity(2).subject }),
+  ).toBeNull();
+  const order = await latestOrderFor(t, tournamentId, 1);
+  expect(result.appOrderId).toBe(order._id);
+  expect(await player.query(query, view)).toEqual({
+    tournamentId,
+    name: "Paid Cup",
+    confirmed: false,
+    repeatDropFeesKept: false,
+    order: { orderId: order._id, totalCents: 2194, status: "awaiting_payment" },
+  });
+  const retry = { ...args, expectedOrderId: order._id };
+  gatewayState.unexpirableStatus = "complete";
+  await expect(player.action(checkout, retry)).rejects.toThrow(
+    "still being processed",
+  );
+  expect(await player.query(query, view)).toMatchObject({
+    confirmed: false,
+    order: { status: "requires_payment" },
+  });
+  await completePayment(t, order, "late");
+  await completePayment(t, order, "late");
+  expect(await player.query(query, view)).toMatchObject({
+    confirmed: true,
+    order: { status: "paid" },
+  });
+  await expect(player.action(checkout, retry)).rejects.toThrow();
+  expect(gatewayState.sessions).toHaveLength(1);
+});
+
+test("a stale first app filing cannot supersede a concurrent web session", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerIdentity(1));
+  const start = api.payments.checkout.createEntryCheckout;
+  await player.action(start, { tournamentId });
+  const before = await latestOrderFor(t, tournamentId, 1);
+  await expect(
+    player.action(start, {
+      tournamentId,
+      returnTo: "app",
+      expectedSubject: playerIdentity(1).subject,
+    }),
+  ).rejects.toThrow("order changed");
+  expect(await latestOrderFor(t, tournamentId, 1)).toEqual(before);
+  expect(gatewayState.sessions).toHaveLength(1);
+  expect(gatewayState.expired).toEqual([]);
+});
+
+test("a delayed app filing cannot undo a web withdrawal, even without an admission revision", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const player = t.withIdentity(playerIdentity(1));
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const delayed = {
+    tournamentId,
+    expectedSubject: playerIdentity(1).subject,
+    returnTo: "app" as const,
+    answers: { publisherId: "STALE" },
+  };
+  await player.action(checkout, {
+    tournamentId,
+    answers: { publisherId: "WEB" },
+  });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const entry = () =>
+    player.query(api.tournaments.registrations.getMyRegistration, {
+      tournamentId,
+    });
+  const cancelled = (await entry())!;
+  expect(cancelled.entryStatus).toBe("cancelled");
+  expect(cancelled.admissionRevision).toBeUndefined();
+  const previous = await latestOrderFor(t, tournamentId, 1);
+  const mine = () =>
+    player.query(api.tournaments.registrationFields.mine, {
+      registrationId: cancelled._id,
+    });
+  const before = await mine();
+  await expect(player.action(checkout, delayed)).rejects.toThrow(
+    "order changed",
+  );
+  expect(await entry()).toEqual(cancelled);
+  expect(await mine()).toEqual(before);
+  expect(await orderCount(t)).toBe(1);
+  expect(gatewayState.sessions).toHaveLength(1);
+
+  const reviewed = {
+    ...delayed,
+    previousOrderId: previous._id,
+    expectedCancelledFiling: cancelled.cancelledFiling,
+    answers: { publisherId: "FRESH" },
+  };
+  await player.action(checkout, reviewed);
+  expect(await mine()).toMatchObject({ answers: reviewed.answers });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await expect(player.action(checkout, reviewed)).rejects.toThrow(
+    "order changed",
+  );
+  expect((await entry())?.entryStatus).toBe("cancelled");
+  expect(await orderCount(t)).toBe(2);
+  expect(gatewayState.sessions).toHaveLength(2);
+});
+
+test("stale app filings cannot reopen either withdrawal of a staff seat with no order", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(identity);
+  const owner = t.withIdentity(organizerIdentity);
+  const roster = api.tournaments.registrations;
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const observed = () =>
+    player.query(roster.getMyRegistration, { tournamentId });
+  const delayed = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject: identity.subject,
+    answers: { publisherId: "STALE" },
+  };
+  expect(await observed()).toBeNull();
+  const enroll = () =>
+    owner.mutation(roster.enrollPlayer, {
+      tournamentId,
+      email: identity.email,
+      answers: { publisherId: "STAFF" },
+    });
+  const registrationId = await enroll();
+  await player.mutation(roster.registerSelf, { tournamentId, claimOnly: true });
+  expect(await observed()).toMatchObject({
+    _id: registrationId,
+    entryStatus: "confirmed",
+    entryFeeExempt: true,
+  });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const first = (await observed())!;
+  expect(first.admissionRevision).toBeUndefined();
+  await expect(player.action(checkout, delayed)).rejects.toThrow(
+    "Registration changed",
+  );
+  expect(await observed()).toEqual(first);
+  expect(first.cancelledFiling).toBeTruthy();
+  expect(await enroll()).toBe(registrationId);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const second = (await observed())!;
+  expect(second.cancelledFiling).not.toBe(first.cancelledFiling);
+  await expect(
+    player.action(checkout, {
+      ...delayed,
+      expectedCancelledFiling: first.cancelledFiling,
+    }),
+  ).rejects.toThrow("Registration changed");
+  expect(await observed()).toEqual(second);
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toBeNull();
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toHaveLength(0);
+  await player.action(checkout, {
+    ...delayed,
+    expectedCancelledFiling: second.cancelledFiling,
+    answers: { publisherId: "FRESH" },
+  });
+  expect(await orderCount(t)).toBe(1);
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toMatchObject({ answers: { publisherId: "FRESH" } });
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(registrationId);
+});
+
+test("explicit app retry supersedes one unpaid session and cannot reopen a withdrawal", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerIdentity(1));
+  const start = api.payments.checkout.createEntryCheckout;
+  const expectedSubject = playerIdentity(1).subject;
+  const first = await player.action(start, {
+    tournamentId,
+    returnTo: "app",
+    expectedSubject,
+  });
+  const order = await latestOrderFor(t, tournamentId, 1);
+  const retry = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject,
+    expectedOrderId: order._id,
+  };
+  const second = await player.action(start, retry);
+  if (first.kind !== "checkout" || second.kind !== "checkout")
+    throw new Error("Expected checkout");
+  expect(second.appReturnId).not.toBe(first.appReturnId);
+  expect(gatewayState.expired).toEqual(["cs_test_1"]);
+  expect(await orderCount(t)).toBe(1);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await expect(player.action(start, retry)).rejects.toThrow("order changed");
+  expect(gatewayState.sessions).toHaveLength(2);
+});
+
+test("the app can only pay an approved application and reuses the approved order", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    requiresApproval: true,
+  });
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  const registrationId = await player.mutation(
+    api.tournaments.registrations.registerSelf,
+    { tournamentId },
+  );
+  const start = api.payments.checkout.createEntryCheckout;
+  const request = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject: playerIdentity(1).subject,
+  };
+  await expect(player.action(start, request)).rejects.toThrow(
+    "pending organizer approval",
+  );
+  expect(gatewayState.sessions).toHaveLength(0);
+  await t
+    .withIdentity(organizerIdentity)
+    .mutation(api.tournaments.registrations.approveRegistration, {
+      registrationId,
+    });
+  const order = await latestOrderFor(t, tournamentId, 1);
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  const status = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: playerIdentity(1).subject,
+    });
+  expect(await status()).toMatchObject({
+    confirmed: false,
+    order: { status: "requires_payment", orderId: order._id },
+  });
+  await player.action(start, { ...request, expectedOrderId: order._id });
+  expect(await status()).toMatchObject({
+    confirmed: false,
+    order: { status: "awaiting_payment", orderId: order._id },
+  });
+  expect(gatewayState.sessions).toHaveLength(1);
+  await completePayment(
+    t,
+    await latestOrderFor(t, tournamentId, 1),
+    "approved",
+  );
+  expect(await status()).toMatchObject({
+    confirmed: true,
+    order: { status: "paid", orderId: order._id },
+  });
+});
 
 test.each([
   [true, true],
@@ -1865,6 +2358,12 @@ test.each([false, true])(
     expect(await player.action(checkout, event)).toEqual({
       kind: "registered",
     });
+    expect(
+      await player.query(api.payments.queries.getMyEntryPayment, {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: identity.subject,
+      }),
+    ).toMatchObject({ confirmed: true, order: null });
     const mine = await player.query(privacy.mine, target);
     expect(mine).toMatchObject({ answers, shared: false, revision: 0 });
     expect(await owner.query(privacy.shared, target)).toBeNull();
@@ -2005,6 +2504,15 @@ test.each([false, true])(
     await player.action(api.payments.checkout.createEntryCheckout, {
       tournamentId,
     });
+    const snapshot = await player.query(
+      api.payments.queries.getMyEntryPayment,
+      {
+        publicCode: (await tournamentDoc(t, tournamentId)).publicCode,
+        expectedSubject: playerIdentity(1).subject,
+      },
+    );
+    expect(snapshot?.scheduleWarning).toBe("same_start");
+    expect(JSON.stringify(snapshot)).not.toMatch(/Side Event|Summer Con/);
     expect(await warning(free)).toBe("same_start");
     const order = await latestOrderFor(t, tournamentId, 1);
     expect(order.amountBreakdown.totalCents).toBe(2194);
@@ -2021,3 +2529,240 @@ test.each([false, true])(
     expect(gatewayState.refunds).toHaveLength(0);
   },
 );
+
+test("native waitlist retry binds the open offer, current admission and expiry without resubmitting answers", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    automaticWaitlist: true,
+    collect: true,
+  });
+  const player = t.withIdentity(playerIdentity(1));
+  const registrationId = await player.mutation(
+    api.tournaments.registrations.registerSelf,
+    {
+      tournamentId,
+      answers: { publisherId: "SYN-OFFER" },
+    },
+  );
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  const expectedSubject = playerIdentity(1).subject;
+  const read = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject,
+    });
+  const view = await read();
+  const order = await latestOrderFor(t, tournamentId, 1);
+  const registration = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
+  expect(registration?._id).toBe(registrationId);
+  expect(view?.admissionRevision).toBeTruthy();
+  expect(order.offerExpiresAt).toBeGreaterThan(Date.now());
+  expect(view).toMatchObject({
+    admissionRevision: registration?.admissionRevision,
+    order: {
+      orderId: order._id,
+      status: "requires_payment",
+      offerExpiresAt: order.offerExpiresAt,
+    },
+  });
+  const args = {
+    tournamentId,
+    expectedSubject,
+    returnTo: "app" as const,
+    expectedOrderId: order._id,
+    expectedRevision: view?.admissionRevision,
+  };
+  const start = api.payments.checkout.createEntryCheckout;
+  await expect(
+    player.action(start, { ...args, expectedRevision: "old" }),
+  ).rejects.toThrow("Registration changed");
+  expect(gatewayState.sessions).toHaveLength(0);
+  await player.action(start, args);
+  await player.action(start, args);
+  expect(gatewayState.sessions).toHaveLength(2);
+  expect((await read())?.order?.offerExpiresAt).toBe(order.offerExpiresAt);
+  for (const value of [view, gatewayState.sessions]) {
+    expect(JSON.stringify(value)).not.toContain("SYN-OFFER");
+  }
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(
+    view!.admissionRevision!,
+  );
+  expect(await orderCount(t)).toBe(1);
+  // The scheduled expiry may be late. Even an exact order and revision
+  // cannot authorize a new session at the deadline.
+  const beforeExpiry = await latestOrderFor(t, tournamentId, 1);
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(order.offerExpiresAt!);
+    await expect(player.action(start, args)).rejects.toThrow(
+      "check your payment offer",
+    );
+    expect(await latestOrderFor(t, tournamentId, 1)).toEqual(beforeExpiry);
+    expect(gatewayState.sessions).toHaveLength(2);
+    expect(gatewayState.expired).toEqual(["cs_test_1"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("native re-entry after an optional invitation expires needs the reviewed cancellation and preserves erased intake on retry", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("INVITATION_MAIL_MODE", "capture");
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  try {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId, {
+      collect: true,
+    });
+    const identity = { ...playerIdentity(1), emailVerified: true };
+    const player = t.withIdentity(identity);
+    const { registrations, registrationFields } = api.tournaments;
+    const checkout = api.payments.checkout.createEntryCheckout;
+    await t
+      .withIdentity(organizerIdentity)
+      .mutation(api.personalInvitations.send, {
+        tournamentId,
+        email: identity.email,
+      });
+    const [invite] = await t.run((ctx) =>
+      ctx.db.query("personalInvitations").take(1),
+    );
+    const personalInvitation = invite.reference!;
+    await player.action(checkout, {
+      tournamentId,
+      personalInvitation,
+      answers: { publisherId: "SYN-FIRST" },
+    });
+    const entry = async () =>
+      (await player.query(registrations.getMyRegistration, { tournamentId }))!;
+    const first = await entry();
+    expect(first.admissionRevision).toBeTruthy();
+    const original = await latestOrderFor(t, tournamentId, 1);
+    await player.mutation(registrations.cancelMyRegistration, {
+      tournamentId,
+      expectedRevision: first.admissionRevision,
+    });
+    const cancelled = await entry();
+    expect(cancelled.admissionRevision).not.toBe(first.admissionRevision);
+    const app = {
+      tournamentId,
+      expectedSubject: identity.subject,
+      returnTo: "app" as const,
+      expectedRevision: cancelled.admissionRevision,
+      previousOrderId: original._id,
+      expectedCancelledFiling: cancelled.cancelledFiling,
+    };
+    // No expiry job has run. The old link cannot authorize a new filing.
+    vi.setSystemTime(invite.expiresAt);
+    const answers = { publisherId: "SYN-SECOND" };
+    await expect(
+      player.action(checkout, { ...app, personalInvitation, answers }),
+    ).rejects.toThrow("invitation is unavailable");
+    await expect(
+      player.action(checkout, {
+        ...app,
+        expectedRevision: first.admissionRevision,
+        answers,
+      }),
+    ).rejects.toThrow("Registration changed");
+    await expect(
+      player.action(checkout, { ...app, expectedOrderId: original._id }),
+    ).rejects.toThrow("order changed");
+    await expect(player.action(checkout, app)).rejects.toThrow("publisher ID");
+    expect(await entry()).toEqual(cancelled);
+    expect(gatewayState.sessions).toHaveLength(1);
+
+    // The reviewed entry independently allows a fresh filing without the link.
+    const result = await player.action(checkout, { ...app, answers });
+    const pending = await entry();
+    expect(pending._id).toBe(first._id);
+    expect(pending.admissionRevision).not.toBe(cancelled.admissionRevision);
+    const order = await latestOrderFor(t, tournamentId, 1);
+    expect(order._id).not.toBe(original._id);
+    expect(result).toMatchObject({ kind: "checkout", appOrderId: order._id });
+    const target = { registrationId: pending._id };
+    const mine = () => player.query(registrationFields.mine, target);
+    const filed = (await mine())!;
+    expect(filed).toMatchObject({ answers, shared: false });
+    await player.mutation(registrationFields.decide, {
+      ...target,
+      answerId: filed.answerId,
+      revision: filed.revision,
+      decision: "delete",
+    });
+    const retry = {
+      ...app,
+      expectedOrderId: order._id,
+      expectedRevision: pending.admissionRevision,
+    };
+    await player.action(checkout, { ...retry, answers });
+    expect(await mine()).toBeNull();
+    expect((await latestOrderFor(t, tournamentId, 1))._id).toBe(order._id);
+    expect(gatewayState.sessions).toHaveLength(3);
+    const sessions = JSON.stringify(gatewayState.sessions);
+    expect(sessions).not.toMatch(/SYN-|publisherId/);
+    for (const value of [
+      personalInvitation,
+      cancelled.admissionRevision!,
+      pending.admissionRevision!,
+    ])
+      expect(sessions).not.toContain(value);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the app checkout action cannot claim or charge a registration-only staff enrollment", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { lifecycle, registrations } = api.tournaments;
+  const owner = t.withIdentity(organizerIdentity);
+  const tournamentId = await owner.mutation(lifecycle.createRegistrationEvent, {
+    organizationId,
+    name: "Roster",
+    startDate: START_DATE,
+    playerCapacity: 12,
+  });
+  await owner.mutation(lifecycle.publishTournament, { tournamentId });
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  const player = t.withIdentity(identity);
+  const registrationId = await owner.mutation(registrations.enrollPlayer, {
+    tournamentId,
+    email: identity.email,
+  });
+  const before = await registrationRows(t, tournamentId);
+  const start = () =>
+    player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+      expectedSubject: identity.subject,
+      returnTo: "app",
+    });
+  const { publicCode } = await tournamentDoc(t, tournamentId);
+  const view = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: identity.subject,
+    });
+  expect(await view()).toBeNull();
+  await expect(start()).rejects.toThrow("no entry fee");
+  expect(await registrationRows(t, tournamentId)).toEqual(before);
+  expect(
+    await player.mutation(registrations.registerSelf, {
+      tournamentId,
+      claimOnly: true,
+      personalInvitation: "expired",
+    }),
+  ).toBe(registrationId);
+  await expect(start()).rejects.toThrow("no entry fee");
+  expect(await view()).toBeNull();
+  expect(await registrationRows(t, tournamentId)).toHaveLength(1);
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toEqual([]);
+});

@@ -247,6 +247,14 @@ test("badge checkout files a pending badge and the webhook confirms it, owning t
     conventionId,
     ticketTypeId,
   });
+  const code = await t.run(
+    async (ctx) => (await ctx.db.get(conventionId))!.publicCode,
+  );
+  const eventUrl = `https://app.test/conventions/${code}`;
+  expect(gatewayState.sessions[0]).toMatchObject({
+    successUrl: `${eventUrl}/payment?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: eventUrl,
+  });
   let badge = await player.query(api.conventions.registrations.getMyBadge, {
     conventionId,
   });

@@ -320,6 +320,14 @@ export const venueAddress = v.object({
 });
 export const venueChoice = v.union(v.id("venues"), venueAddress, v.null());
 
+export const scheduleWarningValidator = v.optional(
+  v.union(
+    v.literal("same_start"),
+    v.literal("both_live"),
+    v.literal("incomplete"),
+  ),
+);
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)

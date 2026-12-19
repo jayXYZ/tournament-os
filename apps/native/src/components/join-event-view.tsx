@@ -12,6 +12,7 @@ import {
   useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
+  useMyRefundFlag,
 } from "@paper-pairings/core";
 import type {
   JoinAction,
@@ -29,13 +30,19 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
+import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
 import { Toast, useToast } from "@/components/toast";
 import { useClientClock } from "@/lib/client-clock";
-import { formatCents, formatEventDate } from "@/lib/format";
+import {
+  formatCents,
+  formatEventDate,
+  repeatCancellationWarning,
+} from "@/lib/format";
 import { palette } from "@/lib/palette";
 import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 
@@ -53,8 +60,8 @@ type JoinProps = {
   // From a private event's Invite Link: registerSelf needs it to admit a
   // first-time player, and the web hand-off carries it along.
   inviteCode?: string;
-  // Leaves for the event's own page. Called once a direct registration
-  // takes a seat, and offered on an existing one. Omitted where the caller
+  // Leaves for the event's own page. Called on registration and before
+  // opening payment status, and offered on an existing seat. Omitted where the caller
   // is the event page, which switches to the match view by itself.
   onOpenEvent?: () => void;
 };
@@ -77,6 +84,15 @@ export function JoinEventView(props: JoinProps) {
   );
 }
 
+function reviewedCancellation({
+  registration,
+  event,
+}: Pick<JoinProps, "registration" | "event">) {
+  return registration === null
+    ? event.joinAccess.cancelledGuestFiling
+    : registration?.cancelledFiling;
+}
+
 // Only the local form survives a connection gap. Close private reads,
 // confirmations and in-flight navigation with the live subtree.
 function JoinDraft(props: JoinProps) {
@@ -87,16 +103,102 @@ function JoinDraft(props: JoinProps) {
   const admission = JSON.stringify([
     props.registration?._id,
     props.registration?.admissionRevision,
+    reviewedCancellation(props),
   ]);
   const [previous, setPrevious] = useState(admission);
   if (previous !== admission) {
     setPrevious(admission);
     setAnswers(undefined);
   }
-  return live ? (
-    <LiveJoin {...props} answers={answers} setAnswers={setAnswers} />
-  ) : (
-    <ConnectionStatus />
+  if (!live) return <ConnectionStatus />;
+  return <ConnectedJoin {...props} answers={answers} setAnswers={setAnswers} />;
+}
+
+type DraftProps = JoinProps & {
+  answers?: Answers;
+  setAnswers: (value: Answers | undefined) => void;
+};
+
+type ActionProps = DraftProps & {
+  order: ReturnType<typeof useMyEntryOrder>;
+  action: JoinAction;
+};
+
+function ConnectedJoin(props: DraftProps) {
+  const { event, signedIn, registration } = props;
+  const { tournament, convention } = event;
+  const isPaid = (tournament.entryFeeCents ?? 0) > 0;
+  // Rounded up, as on the web: the order's cancel outcome reads as a
+  // promise, so its clock never runs behind the server's. The order is the
+  // clock's only reader here, so where it is skipped (a free event, a
+  // signed-out viewer) the clock stands still rather than re-rendering the
+  // whole view once a minute.
+  const wantsOrder = isPaid && signedIn;
+  const now = useClientClock({ round: "up", enabled: wantsOrder });
+  const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
+  const action = deriveJoinAction({
+    tournament,
+    signedIn,
+    joinAccess: event.joinAccess,
+    registration,
+    order,
+    badgeGate: event.badgeGate,
+    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
+    spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
+  });
+
+  if (nativeCheckoutEnabled() && wantsOrder)
+    return <SandboxJoin {...props} order={order} action={action} />;
+  return (
+    <LiveJoin
+      {...props}
+      order={order}
+      action={action}
+      offerExpired={order?.offerRetired}
+    />
+  );
+}
+
+// Keep the request alive as a new filing becomes a pending order.
+function SandboxJoin(props: ActionProps) {
+  const { tournament } = props.event;
+  const offerExpiresAt =
+    props.action.kind === "completePayment"
+      ? props.order?.offerExpiresAt
+      : undefined;
+  const offerExpired =
+    useOfferExpired(offerExpiresAt) || !!props.order?.offerRetired;
+  // Never treat a still-open checkout as the previous, closed order of a
+  // new filing while the registration and order reads are catching up.
+  const canFile =
+    props.action.kind === "pay" &&
+    props.order !== undefined &&
+    props.order?.status !== "requires_payment" &&
+    props.order?.status !== "awaiting_payment";
+  const checkout = useEntryCheckout(
+    tournament.publicCode,
+    canFile || (props.action.kind === "completePayment" && !offerExpired)
+      ? {
+          offerExpiresAt,
+          previousOrderId:
+            props.action.kind === "pay" ? props.order?.orderId : undefined,
+          cancelledFiling: reviewedCancellation(props),
+          orderId:
+            props.action.kind === "completePayment"
+              ? props.order?.orderId
+              : undefined,
+          admissionRevision: props.registration?.admissionRevision,
+        }
+      : null,
+  );
+  const refundFlag = useMyRefundFlag(tournament._id);
+  return (
+    <LiveJoin
+      {...props}
+      checkout={checkout}
+      offerExpired={offerExpired}
+      refundFlag={refundFlag}
+    />
   );
 }
 
@@ -109,9 +211,15 @@ function LiveJoin({
   decklist,
   answers,
   setAnswers,
-}: JoinProps & {
-  answers?: Answers;
-  setAnswers: (value: Answers | undefined) => void;
+  checkout,
+  offerExpired,
+  refundFlag,
+  order,
+  action,
+}: ActionProps & {
+  offerExpired?: boolean;
+  checkout?: ReturnType<typeof useEntryCheckout>;
+  refundFlag?: ReturnType<typeof useMyRefundFlag>;
 }) {
   // `convention` is null for a standalone event and for a parent the viewer
   // may not open; `badgeGate` holds either way (getPublicTournament).
@@ -120,7 +228,6 @@ function LiveJoin({
     organizationName,
     registeredCount,
     convention: summary,
-    badgeGate,
   } = event;
   const registrationOnly = tournament.format === "registration only";
   const convention = registrationOnly ? null : summary;
@@ -128,15 +235,7 @@ function LiveJoin({
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
-  // Rounded up, as on the web: the order's cancel outcome reads as a
-  // promise, so its clock never runs behind the server's. The order is the
-  // clock's only reader here, so where it is skipped (a free event, a
-  // signed-out viewer) the clock stands still rather than re-rendering the
-  // whole view once a minute.
   const { subject } = usePlayerConnection();
-  const wantsOrder = isPaid && signedIn;
-  const now = useClientClock({ round: "up", enabled: wantsOrder });
-  const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
   const write = useLivePlayerWrite(subject);
   const mounted = useRef(false);
@@ -149,23 +248,13 @@ function LiveJoin({
   const { toast, show, dismiss } = useToast();
   const [busy, setBusy] = useState(false);
 
-  const action = deriveJoinAction({
-    tournament,
-    signedIn,
-    joinAccess: event.joinAccess,
-    registration,
-    order,
-    badgeGate,
-    badgeCompsThisEvent: convention?.myBadgeCompsThisEvent ?? false,
-    spotsLeft,
-  });
-
   const fields = tournament.registrationFields;
   const entering =
     fields &&
     (action.kind === "register" ||
       action.kind === "requestToRegister" ||
-      action.kind === "joinQueue") &&
+      action.kind === "joinQueue" ||
+      (!!checkout && action.kind === "pay")) &&
     (!registration || registration.entryStatus === "cancelled");
   useEffect(() => {
     if (!entering && action.kind !== "loading") setAnswers(undefined);
@@ -194,6 +283,15 @@ function LiveJoin({
     }
   };
 
+  const filing =
+    entering && answers
+      ? {
+          answers: {
+            ...answers,
+            publisherId: answers.publisherId?.trim() || undefined,
+          },
+        }
+      : {};
   const register = async () => {
     // The action, not the event's approval setting, says whether this files
     // an application: an approved entry the viewer's badge now comps takes
@@ -209,14 +307,7 @@ function LiveJoin({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
-          ...(entering && answers
-            ? {
-                answers: {
-                  ...answers,
-                  publisherId: answers.publisherId?.trim() || undefined,
-                },
-              }
-            : {}),
+          ...filing,
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),
       application ? "Registration submitted for organizer approval." : null,
@@ -249,11 +340,13 @@ function LiveJoin({
     }
   };
 
-  const total = feePreview ? formatCents(feePreview.totalCents) : null;
+  const purchase =
+    action.kind === "completePayment" ? order?.amountBreakdown : feePreview;
+  const total = purchase ? formatCents(purchase.totalCents) : null;
   const entry = isPaid
-    ? feePreview
-      ? `${total} (${formatCents(feePreview.entryFeeCents)} entry + ${formatCents(
-          feePreview.platformFeeCents + feePreview.processingFeeCents,
+    ? purchase
+      ? `${total} (${formatCents(purchase.entryFeeCents)} entry + ${formatCents(
+          purchase.platformFeeCents + purchase.processingFeeCents,
         )} fees)`
       : formatCents(tournament.entryFeeCents!)
     : "Free";
@@ -363,7 +456,9 @@ function LiveJoin({
             email is sent.
           </Text>
         ) : null}
-        {action.kind === "completePayment" && order?.offerExpiresAt ? (
+        {!offerExpired &&
+        action.kind === "completePayment" &&
+        order?.offerExpiresAt ? (
           <Text style={styles.muted}>
             Pay by {new Date(order.offerExpiresAt).toLocaleString()}. Your seat
             is confirmed only after payment.
@@ -385,7 +480,7 @@ function LiveJoin({
             fields={fields}
             answers={answers}
             change={setAnswers}
-            busy={busy}
+            busy={busy || !!checkout?.busy}
           />
         )}
         {fields && signedIn && registration && (
@@ -399,10 +494,54 @@ function LiveJoin({
             {warning}
           </Text>
         )}
+        {refundFlag?.repeatDropFeesKept &&
+          (action.kind === "pay" ||
+            action.kind === "completePayment" ||
+            (action.kind === "joinQueue" && action.payable)) && (
+            <Text style={styles.muted}>{repeatCancellationWarning}</Text>
+          )}
         <ActionSection
           registrationOnly={registrationOnly}
           action={action}
-          busy={busy}
+          busy={busy || !!checkout?.busy}
+          offerExpired={offerExpired}
+          appCheckout={
+            checkout && (
+              <>
+                <Button
+                  label={total ? `Pay ${total} with Stripe` : "Pay with Stripe"}
+                  busy={checkout.busy}
+                  disabled={
+                    busy || checkout.disabled || !refundFlag || !purchase
+                  }
+                  onPress={() =>
+                    void checkout.pay(
+                      {
+                        tournamentId: tournament._id,
+                        inviteCode,
+                        expectedRevision: registration?.admissionRevision,
+                        ...filing,
+                        previousOrderId:
+                          action.kind === "pay" ? order?.orderId : undefined,
+                        expectedCancelledFiling: reviewedCancellation({
+                          registration,
+                          event,
+                        }),
+                        expectedOrderId:
+                          action.kind === "completePayment"
+                            ? order?.orderId
+                            : undefined,
+                      },
+                      onOpenEvent,
+                    )
+                  }
+                />
+                {checkout.error && (
+                  <Text style={styles.muted}>{checkout.error}</Text>
+                )}
+              </>
+            )
+          }
           spotsLeft={spotsLeft}
           isPaid={isPaid}
           total={total}
@@ -461,6 +600,8 @@ function CancelRegistration({
 function ActionSection({
   registrationOnly,
   action,
+  appCheckout,
+  offerExpired,
   busy,
   spotsLeft,
   isPaid,
@@ -475,6 +616,8 @@ function ActionSection({
 }: {
   registrationOnly: boolean;
   action: JoinAction;
+  offerExpired?: boolean;
+  appCheckout: React.ReactNode;
   busy: boolean;
   spotsLeft: number;
   isPaid: boolean;
@@ -501,17 +644,21 @@ function ActionSection({
       onPress={onWithdraw}
     />
   );
-  // Until in-app Checkout lands, payment happens on the web. The in-app
-  // browser carries no session from the app, so the player signs in there.
+  // Keep the web handoff available alongside the sandbox flow.
   const payOnWeb = (label: string) =>
     eventUrl ? (
       <>
-        <Button label={label} onPress={() => onOpenWeb(eventUrl)} />
+        <Button
+          label={label}
+          disabled={busy}
+          variant={appCheckout ? "outline" : "primary"}
+          onPress={() => onOpenWeb(eventUrl)}
+        />
         <Text style={styles.muted}>
           You’ll sign in again on the web to pay.
         </Text>
       </>
-    ) : (
+    ) : appCheckout ? null : (
       <Text style={styles.muted}>
         Paying isn’t available in the app yet. Finish on the web.
       </Text>
@@ -615,11 +762,19 @@ function ActionSection({
     case "pay":
       return (
         <View style={styles.section}>
+          {appCheckout}
           {payOnWeb(total ? `Pay ${total} on the web` : "Pay on the web")}
           <Text style={styles.muted}>{spots}</Text>
         </View>
       );
     case "completePayment":
+      if (offerExpired)
+        return (
+          <View style={styles.section}>
+            <Text style={styles.muted}>This payment offer has expired.</Text>
+            {withdrawButton}
+          </View>
+        );
       return (
         <View style={styles.section}>
           <Badge tone="outline">
@@ -627,7 +782,14 @@ function ActionSection({
               ? "Application approved — payment required"
               : "Payment required to finish registering"}
           </Badge>
-          {payOnWeb(total ? `Complete payment — ${total}` : "Complete payment")}
+          {appCheckout}
+          {payOnWeb(
+            appCheckout
+              ? "Pay on the web"
+              : total
+                ? `Complete payment — ${total}`
+                : "Complete payment",
+          )}
           {withdrawButton}
         </View>
       );

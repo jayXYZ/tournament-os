@@ -255,7 +255,7 @@ const answers: Record<string, unknown> = {
     revision: 'local',
     decklistRequired: true,
   },
-  'tournaments/rounds:getRoundPrint': tournament.reviewStandings
+  'tournaments/rounds:getRoundPrint': location.pathname.endsWith('/standings')
     ? {
         kind: 'standings',
         tournament: tournament.name,

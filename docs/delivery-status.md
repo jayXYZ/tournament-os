@@ -4359,6 +4359,64 @@ No shared deployment, bulk refresh, authenticated browser or device run
 was performed. Staff still verify the starting deck restriction manually.
 The separate F24 pairing view was outside this check.
 
+## Native tournament Checkout preparation, 2026-12-18
+
+Local checks on `feat/pilot-native-checkout-return` at `9e03cb6e`, based
+on `dev/pilot-readiness` at `67c47fb3`. `VITEST_MAX_WORKERS=2 pnpm check`
+passed all 2,358 tests. Expo SDK 56 exported the iOS and Android bundles
+offline with two workers and the build switch set to `sandbox`. Neither
+bundle was installed or connected to a deployment.
+
+- The targeted Convex checkout, refund and convention suites passed
+  106 tests with synthetic records and a mocked Stripe gateway. Checks
+  included unchanged default URLs, private entry, approval, a completed
+  session racing a retry, withdrawal, duplicate delivery and viewer
+  isolation. The native read returned paid without a confirmed seat both
+  after a late cancellation with no refund and before a failed seat's
+  full refund settled. Only the latter changed to refunded.
+- The ten core tests and 14 web return and auth tests passed. Both app
+  links rendered without a web sign-in. The 15 native DOM-backed tests
+  covered dismissal, foreground and link ordering, duplicate and late
+  returns, account and event changes, Back, retry and listener removal.
+- A read-only comparison included Claim at `6f87334a`, registration fields
+  at `68a70fa3`, invitations and waitlist at `13694d53`, native reconnect
+  at `f424bbe9` and web outcome copy at `418f82e2`. No combined build was
+  tested. Integration must preserve claim handling, intake answers, offer
+  and revision checks, reconnect gating, and the separate web copy fixes.
+  The web route fixtures will need search and shared status support.
+
+Both [switches](payments.md#native-tournament-checkout) remain off by
+default. No live provider, Stripe sandbox, wallet, signed delivery or
+hardware exercise took place. The [physical checks](pilot-device-checks.md#native-tournament-checkout)
+and current-release payment verification remain open.
+
+## Combined native and web payment returns, 2026-12-18
+
+On `feat/pilot-native-checkout-return`, merge `3d5a2e6daedbe95482580cb4631f700634f10ce4`
+combined the prepared native branch at `5723d119` with the pinned web
+payment copy at `418f82e2b11605de074e3bd4cf0d82f55cd854a0`. The fetched
+`dev/pilot-readiness` base was already present at `67c47fb3`.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,370 tests and the dependency,
+format, type and lint checks. The focused suites passed 163 tests with
+the same worker limit.
+The 24 web and 15 native component tests used the real shared payment
+state mapping with synthetic query results. Ten core tests covered the
+mapping and link validation. The four backend suites passed 114 tests
+using in-memory Convex and a mocked Stripe gateway. Both tournament
+return queries showed a partial refund when only fees had settled. The
+native read changed to a full refund once the entry cost settled too.
+Neither client promises a refund on a paid order without a confirmed seat
+or attributes a partial refund to a particular component of the price.
+
+This exercise covered only the payment copy dependency. Claim, registration
+fields, invitations and waitlist, convention work and native reconnect
+remain outside the combined revision. Native Checkout is still disabled
+by default and restricted to sandbox use. No deployment, external delivery,
+provider transaction, wallet, device run or new bundle export was part of
+this verification. The [device and release gates](payments.md#native-tournament-checkout)
+remain open.
+
 ## Organizer sidebar and player report focus, isolated web checks, 2026-12-18
 
 On the merged base `768d0194`, opening the mobile sidebar or Report result
@@ -4425,3 +4483,300 @@ focus cases and 1,760 layout combinations passed.
 `VITEST_MAX_WORKERS=2 pnpm check` passed 2,406 tests.
 This local run leaves pilot hardware, voice input, screen readers and
 deployment unverified.
+
+## Native tournament Checkout with admission and charge reconciliation, 2026-12-18
+
+Local revision `521683b4234340d58b27c3800b94c822324606d8` on
+`feat/pilot-native-checkout-return` started from `2d2ac890`, including
+the payment outcome fixes. Fetched dev `67c47fb3` was already present.
+Merge `16cecb8e` included convention scheduling and its dependencies at
+`8d3293aeff55522570ffcb6080f5e9de9f00a126`. Merge `a8c67ba2` then
+included charge reconciliation at `18ff3c923b049c038a03df1e7ea53267fd390d1a`.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed all 2,601 tests plus dependency,
+format, type and lint checks.
+The focused runs used the same worker limit and passed 905 tests.
+
+- The 40 native and 419 core tests covered cold and warm returns, app
+  foreground verification, HTTP viewer checks, lost responses, offer
+  revisions, private answers, Claim, Back, retries, late links and listener
+  disposal. The native tests used DOM fixtures and mocked browser events.
+- The 269 backend tests used isolated Convex data and payment doubles.
+  They covered admission, approval, invitations, offer expiry, convention
+  conflicts, badge and tournament payments, refunds and payouts. Fee
+  observations left both products' checkout data and quoted amounts
+  unchanged. They created no refund or change to the native status read.
+  A subsequent cancellation still used the original processing estimate.
+- The 177 web tests covered the explicit app link, both products' return
+  states, registration and the organizer payment view.
+- Expo SDK 56 exported iOS and Android offline with two Metro workers,
+  first with the build switch unset and then with `sandbox`. SHA-256
+  prefixes for the iOS and Android Hermes bundles were `ed5771fdabd4`
+  and `23431779d2da` by default, `4180484cf701` and `67cdc1e677a0`
+  with the opt-in switch.
+
+Native checkout remains disabled by default. No deployment, external
+delivery, real provider, wallet or device was used. The
+[isolated sandbox and physical checks](pilot-device-checks.md#native-tournament-checkout)
+and release review remain open.
+
+## Native checkout after pilot dev integration, 2026-12-18
+
+On `feat/pilot-native-checkout-return`, merge `9bed774447f2c4e3084ade377bbd9cf873171ce0`
+combined the earlier preparation at `f1414b07` with pilot dev at `bbf78aaf`
+through #133. It retains the convention scheduling dependencies at
+`8d3293ae` and the charge reconciliation history. This local verification
+does not establish that every dependency has landed on dev.
+
+- The merged accessibility fixtures initially selected the pairing print
+  response on the standings screen. With the correct sheet, its light
+  focus outline measured 2.46:1. The same focus style as the other print
+  controls brought the outline to 6.07:1 in light and 8.36:1 in dark.
+  The isolated Chromium 151.0.7922.34 accessibility run passed 104 page
+  and 88 popup scans. Axe marked 140 closed references and 72 contrast
+  samples incomplete. The [popup and tab checks](design/web-popup-tab-audit.md)
+  exercised named controls and sampled rendered colors. The extra screens
+  have separate limits from the baseline and timer cases.
+- At `d11cb165b4c9bbe01746bf615d7a511efe7f1640`, 918 focused tests
+  passed with two workers (50 native, 419 core, 271 backend and 178 web).
+  A delayed Checkout response could previously launch the browser after
+  withdrawal. Synthetic fixtures now cover withdrawal, a replacement order,
+  a changed admission, payment and an event filling during retry. Other
+  checks covered a confirmed seat without a purchase, a Custom Tab closed
+  without backgrounding the app, the default web return URL and unchanged
+  badge payments.
+- At `dc2d1eefa227be4b300dd6a4678efe24f12b0a78`, the focused suites
+  passed 922 tests with two workers (53 native, 419 core, 272 backend
+  and 178 web). A new order observed while checking the account stopped
+  the app action before send. If the web order reached the server first,
+  the attempted app filing left the existing session and order untouched.
+  A live update from the app's own filing after send still opened Checkout
+  once. Mid-minute offer expiry removed payment actions from both screens
+  and prevented a delayed handoff. The web route tests used TanStack
+  search matching to check malformed and ordinary returns.
+- At the same revision, `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,627 tests.
+  This included 1,217 backend tests with the existing scale timeouts.
+- Expo SDK 56 exported iOS and Android offline at `dc2d1eef` with one
+  Metro worker and no dotenv file. SHA-256 prefixes for the iOS and
+  Android Hermes bundles were `1302726a8098` and `d16ab8ef3b79` with the build
+  switch unset, `9dd2cb49ff3e` and `aaf434f9faec` with `sandbox`.
+  An earlier export that reused the default Metro cache still compiled
+  the sandbox switch as false on iOS. The recorded runs used separate
+  temporary directories. In the Hermes bytecode, `nativeCheckoutEnabled`
+  returned false in both default bundles and true in both sandbox bundles.
+
+Both native switches remain off by default. The app tests used DOM fixtures
+and mocked browser events. No deployment, real provider, external delivery,
+wallet or physical device was used. The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
+remain open.
+
+## Native checkout with updated convention scheduling, 2026-12-18
+
+Local merge `d834848c3e2a6083a24c62d38c1eabb20956b952` on
+`feat/pilot-native-checkout-return` combines checkout at `f267905d`
+with the scheduling pin `1131ddc9163cab72419a9b0fd788efc985899b89`.
+The merge retained the checkout request and reconnect tests alongside
+the separate private intake, Claim and consent checks. The standings
+fixture includes unranked entrants, alternating favorite ranks and the
+standings print sheet for both ordinary and review routes.
+
+- The focused runs passed 1,139 tests with two workers. They covered
+  all 162 native tests, 450 core, 209 web and 318 backend tests. Cases
+  included payment returns, reconnect after an empty standings release,
+  retired offers, invitation revisions and private registration answers.
+- Chromium 151 passed 120 page scans and 92 popup checks. Across 96 tab
+  captures the lowest text contrast was 11.87:1 and the lowest tab focus
+  contrast was 6.07:1. The [popup and tab audit](design/web-popup-tab-audit.md)
+  reported no axe violations. Incomplete observations included 144 closed
+  popup references, 72 tab contrast checks, 56 hidden focus checks and
+  56 sidebar contrast checks behind dialogs. The audit separately exercised
+  focus containment, popup return and rendered contrast.
+- Chromium and WebKit passed layout checks for 42 states at 11 sizes in
+  both themes.
+  Both engines passed focus and motion checks in three sizes with
+  standard and reduced motion. All eight Chromium standings keyboard
+  cases passed for 17 and 2,048 players.
+- Expo SDK 56 exported iOS and Android offline with one Metro worker,
+  a fresh cache per mode and no dotenv file. The iOS and Android Hermes
+  bundle SHA-256 prefixes were `18ed704c4b7f` and `c537562b1748` by
+  default, `3bb266d7931f` and `87b6185d1951` with the sandbox switch.
+  The compiled checkout switch returned false in both default bundles
+  and true in both sandbox bundles.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,647 tests with existing timeouts.
+
+These local checks used in-memory browser routes, synthetic data and
+mocked payments. Native checkout remains off by default. No deployment,
+external delivery, real provider, wallet or physical device was used.
+The [device and sandbox checks](pilot-device-checks.md#native-tournament-checkout)
+remain open.
+
+## Native checkout with scheduling through #141, 2026-12-18
+
+Local merge `44180aae37ab95a32c578842f541e5a4e35b6e44` on
+`feat/pilot-native-checkout-return` joined `3b291083` (including
+`f267905d`) with scheduling at `b568fb04ef9b2e31cf522302d402312f924b1da5`.
+Checkout checks the admission revision the account saw before Claim,
+the expected open order and the current offer. The merged tests cover replay
+after answer deletion for direct and approved filings.
+
+Tested revision `ff2cbb5a36a01fd3cd4340c0d8d1e77b4bcd2ff6` changed the
+same 39 paths relative to scheduling as the previous checkout preparation
+relative to `1131ddc9`.
+
+- New native tests reproduced untrimmed publisher IDs and a missed
+  browser handoff when re-entry changed the admission revision before
+  the HTTP response arrived. Registration and checkout now trim
+  the publisher ID the same way.
+  Only the first order observed after sending can match the response.
+  A different order or a subsequent revision change blocks the handoff.
+- With two workers, 1,214 focused tests passed (193 native, 455 core,
+  219 web and 347 backend). The app action refused expired offers and
+  expired invitation references before the scheduled cleanup ran.
+  A fresh filing required the current revision and new answers. Retrying
+  after erasure left those answers deleted. A registration-only staff
+  enrollment could be claimed without creating a payment order.
+- Chromium passed 120 page scans and 100 popup checks. The 96 tab
+  captures measured minimum text contrast of 11.87:1 and minimum tab
+  focus contrast of 6.07:1. The [accessibility audit](design/web-popup-tab-audit.md)
+  reported no axe violations. Its incomplete checks included 160 closed
+  popup references, 128 contrast observations and 56 hidden focus checks.
+- Expo SDK 56 exported offline with one Metro worker and a fresh cache
+  for each mode. The Hermes checkout function returned false in both
+  default bundles (iOS and Android SHA-256 prefixes `000409cb9baa` and
+  `405679747db7`) and true in both sandbox bundles (`f3934a532d27` and
+  `958da7b745ee`).
+- `VITEST_MAX_WORKERS=2 pnpm check` started at 17:35:17 Eastern and
+  passed dependency, format, type and lint checks and all 2,752 tests
+  in 178 files with the existing timeouts.
+
+Local synthetic fixtures, in-memory browser routes and payment doubles
+only. No device, real provider, external delivery or deployment was used.
+Native checkout remains disabled by default. Physical device checks,
+including an Android bank or password-manager app switch, wallet testing,
+isolated provider verification and release review remain open.
+
+## Native checkout with signed-out roster links, 2026-12-18
+
+Local merge `95c7702dfedebd76b5b50e7335638421ac128c55` on
+`feat/pilot-native-checkout-return` has parents
+`aed50404c4ef1245b67539831356611e34cc6df0` and
+`3a3789f3b8e21a2569c9d036c6cdeca8564cf340`. It preserves the
+[roster checks](registration-only.md#signed-out-links-2026-12-18)
+and the earlier checkout verification.
+
+- All 967 focused tests passed with two workers (197 web, 125 native,
+  393 core and 252 backend). The tournament route resolved the event
+  format before any payment prompt. A visible roster redirected for
+  ordinary web returns and both app outcomes with a verified, signed-out,
+  pending or unverified viewer. No seat or order query ran in those cases.
+- The signed-out private or missing event prompt stayed generic, including
+  when a valid app link was available. The browser offered the link for
+  success and cancellation without requiring a web login. Malformed returns
+  followed the web flow. The ordinary tournament and badge paths continued
+  to use the shared server-state dispatch.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,780 tests in 178 files with existing timeouts.
+
+These checks used rendered components, synthetic data, mocked authentication
+and payment doubles. The native switches remain off by default. No live
+browser, device, provider, external delivery or deployment was used. Device,
+wallet and isolated provider verification remain open.
+
+## Native checkout after scheduling #145, 2026-12-18
+
+Merge `4c2d2c45` joined checkout at `aa617f50` with pilot dev at
+`2b567f4f`, retaining `f267905d` and the roster and invitation revisions.
+At `35da5b47f728ef5e91aff374a8e0941976820a22`, 1,256 focused tests
+and all 2,781 tests in 178 files passed. Fresh offline Hermes bundles
+returned false for default iOS and Android builds (SHA-256 prefixes
+`e7a0991a80e8` and `2347f61bb37b`) and true for sandbox builds
+(`86e6ea981375` and `80727ed05130`).
+
+Chromium and WebKit passed the in-memory layout harness for 42 states
+at 11 sizes in both themes. The standings fixture deliberately uses the
+standings print sheet on both ordinary and review routes. In each engine,
+round, phase, final and filtered round downloads matched the print rows
+and expected CSV bytes. The 14 backend CSV tests passed.
+
+Regression tests reproduced two gaps at that revision. An app filing
+delivered after a web withdrawal reopened the entry, and joining from
+a scan left the camera route under the payment screen. At
+`9c17f27c7a49025742cf27bdd9a918888abaaf4f` the checks verified that
+a delayed request cannot undo either of two withdrawals or restore old
+answers. Scanned and typed joins placed the event above Home and below
+payment in the simulated navigation stack. Tests also covered missing
+account expectations, pending order reads and noncanonical links while
+a browser is open.
+
+- 1,263 focused tests passed with two workers (201 native, 456 core,
+  219 web and 387 backend).
+- Dependency, format, type and lint checks passed, along with all
+  2,788 tests in 178 files.
+- Offline Expo exports used one Metro worker and a fresh cache for each
+  mode. The compiled switch returned false on iOS and Android by default
+  (SHA-256 prefixes `cd3df4d50ccd` and `ab8eed6f9003`) and true in the sandbox
+  builds (`0b68990a2333` and `98fe40090382`).
+
+Both full runs used `VITEST_MAX_WORKERS=2 pnpm check` with the original
+timeouts. All checks used local fixtures and payment doubles. No provider,
+device, delivery or deployment was involved. Native checkout stays off by
+default. Signed device builds, wallet and bank app switching, and an
+isolated provider rehearsal remain [release gates](pilot-device-checks.md#native-tournament-checkout).
+
+## Native checkout after staff withdrawal, 2026-12-18
+
+At `3b08ff7a`, a delayed first filing could reopen a withdrawn staff
+seat with no order or admission revision. The test created an unwanted
+checkout session using the old answers. At
+`8c225e116d5be94ff1a0bdc5795210df6a4b2dcc`, the same test rejected
+the delayed filing after Claim and withdrawal. Re-enrolling the same
+row and withdrawing again invalidated the first cancellation. Only
+a fresh filing against the current cancellation opened checkout.
+
+- Native component tests covered stale handoffs for the same staff row,
+  a malformed link with an empty port and changes in capacity, lifecycle
+  and badge eligibility. The existing join decision already removed both
+  payment actions when admission was blocked.
+- All 1,269 focused tests passed with two workers (206 native, 456 core,
+  219 web and 388 backend). `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,794 tests in
+  178 files with the original timeouts.
+- Offline iOS and Android exports used the same native sources at
+  `49bff517` and `8c225e11`. The compiled switch returned false
+  by default (Hermes SHA-256 prefixes `8163a323c609` and `4593579854f6`)
+  and true in sandbox builds (`1cc0426826d0` and `ee4b5ca0473c`).
+
+These results used synthetic data, browser doubles and mocked payment
+sessions. Native checkout remains off by default. No deployment, device,
+wallet, external delivery or real provider was involved.
+
+## Native checkout after a Guest collision and rewind, 2026-12-18
+
+Local revision `81e9d30340512ef4a3f859301eb673fc310c6902` covered a
+cancelled Guest left behind when the account had a conflicting entry in
+another event. Only the matching viewer received the cancellation
+comparison. A second withdrawal invalidated the earlier value and a
+reviewed filing reused the Guest row. Neither the registration ID nor
+the comparison value appeared in the return links.
+
+- A rewind retired an offer before its future deadline and before the
+  scheduled sweep. Join removed payment actions in default and sandbox
+  builds. Cold returns to visible rosters went to the event before sign-in
+  or payment reads. Hidden and missing events shared a generic sign-in.
+- During the first focused run, the scheduled refund finished before the
+  capacity-race test observed its pending state. The test now controls
+  the scheduler and still checks both player views before and after the
+  explicit refund worker run.
+- The repeat focused run passed 1,276 tests (212 native, 456 core,
+  219 web and 389 backend). `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,801 tests in
+  178 files with unchanged timeouts.
+- Fresh offline iOS and Android exports compiled the switch to false
+  by default (Hermes SHA-256 prefixes `4a300c16ed1c` and `a65063f2e695`)
+  and true for sandbox builds (`16c8ba1941ec` and `9db667af6108`).
+
+These checks used local fixtures, simulated navigation and payment doubles.
+Native checkout remains off by default. Device, wallet, Android app switch
+and isolated provider checks remain open. No deployment or delivery occurred.

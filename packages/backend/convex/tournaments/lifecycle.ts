@@ -11,7 +11,7 @@ import {
   cloneTournament as cloneTournamentModel,
   previewClone,
 } from "../model/cloneTournament";
-import { venueChoice } from "../validators";
+import { scheduleWarningValidator, venueChoice } from "../validators";
 import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
@@ -33,7 +33,7 @@ import {
   organizationTournaments,
 } from "../model/discovery";
 import { eventConventionDetails } from "../model/conventions";
-import { canClaimGuestSeat } from "../model/roster";
+import { guestJoinAccess } from "../model/roster";
 import { resolvePersonal } from "../model/personalInvitations";
 import {
   eventPublication,
@@ -122,13 +122,7 @@ const parentConvention = v.union(
     name: v.string(),
     publicCode: v.string(),
     myBadgeCompsThisEvent: v.boolean(),
-    scheduleWarning: v.optional(
-      v.union(
-        v.literal("same_start"),
-        v.literal("both_live"),
-        v.literal("incomplete"),
-      ),
-    ),
+    scheduleWarning: scheduleWarningValidator,
   }),
 );
 
@@ -137,7 +131,11 @@ const tournamentPageView = v.object({
   publication: publicationView,
   ...eventSummaryFields,
   convention: parentConvention,
-  joinAccess: v.object({ invited: v.boolean(), canClaim: v.boolean() }),
+  joinAccess: v.object({
+    invited: v.boolean(),
+    canClaim: v.boolean(),
+    cancelledGuestFiling: v.optional(v.string()),
+  }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
 });
 
@@ -190,7 +188,7 @@ async function tournamentDetails(
     registeredCount: tournament.confirmedRegistrationCount,
     joinAccess: {
       invited: access.invited,
-      canClaim: await canClaimGuestSeat(ctx, tournament, access.viewer),
+      ...(await guestJoinAccess(ctx, tournament, access.viewer)),
     },
     ...(await eventConventionDetails(ctx, tournament, access.viewer, "viewer")),
   };

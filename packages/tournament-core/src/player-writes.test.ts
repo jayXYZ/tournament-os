@@ -8,6 +8,7 @@ import { beforeEach, afterEach, test, vi, expect } from "vitest";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
   useDropSelf,
+  useLiveEntryCheckout,
   useLivePlayerWrite,
   useReportResult,
   useSubmitMyDecklist,
@@ -38,11 +39,13 @@ vi.mock("./convex-clerk-auth", () => ({
 
 const tournamentId = "event" as Id<"tournaments">;
 const registrationId = "seat" as Id<"tournamentRegistrations">;
+let checkout: ReturnType<typeof useLiveEntryCheckout>;
 let write: ReturnType<typeof useLivePlayerWrite>;
 let drop: ReturnType<typeof useDropSelf>;
 let report: ReturnType<typeof useReportResult>;
 let save: ReturnType<typeof useSubmitMyDecklist>;
 function Probe() {
+  checkout = useLiveEntryCheckout("player");
   write = useLivePlayerWrite("player");
   drop = useDropSelf();
   report = useReportResult({ tournamentId, registrationId });
@@ -231,6 +234,49 @@ test("registration privacy cannot queue offline or send a previous viewer’s de
     "/api/query",
   ]);
   expect(observe).not.toHaveBeenCalled();
+});
+
+test("app checkout verifies the HTTP viewer and foreground before one non-replayed action", async () => {
+  const args = { tournamentId, expectedRevision: "offer" };
+  const start = () => checkout(args, () => true);
+  connection.isWebSocketConnected = false;
+  await expect(start()).rejects.toThrow(/Reconnect/);
+  expect(request).not.toHaveBeenCalled();
+  connection.isWebSocketConnected = true;
+  respond("other");
+  await expect(start()).rejects.toThrow(/session changed/);
+  respond("player");
+  await expect(checkout(args, () => false)).rejects.toThrow();
+  respond("player");
+  request.mockRejectedValueOnce(new Error("lost"));
+  await expect(start()).rejects.toThrow(/Could not confirm/);
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/query",
+    "/api/query",
+    "/api/query",
+    "/api/action",
+  ]);
+  expect(JSON.parse(request.mock.calls.at(-1)![1].body)).toMatchObject({
+    path: "payments/checkout:createEntryCheckout",
+    args: [{ ...args, returnTo: "app", expectedSubject: "player" }],
+  });
+});
+
+test("a connection change while checking the payment token cannot resume an old attempt", async () => {
+  let release!: (value: string) => void;
+  token.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      release = resolve;
+    }),
+  );
+  respond("player");
+  const pending = checkout({ tournamentId }, () => true);
+  connection.connectionCount++;
+  release("stale");
+  await expect(pending).rejects.toThrow(/disconnected/);
+  expect(request.mock.calls.some(([url]) => url.endsWith("/action"))).toBe(
+    false,
+  );
 });
 
 test("HTTP keeps private intake separate from Claim and rejects a viewer swap after consent reaches the server", async () => {
