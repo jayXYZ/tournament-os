@@ -101,3 +101,17 @@ These are synthetic local checks. The obsolete-pairing test starts at the
 event screen. The complete notification route and the device checks above
 remain open, including scanner keyboard movement, banner height and account
 sheet dismissal. No build or deployment was changed.
+
+## Local integration through #142 on 2026-12-18
+
+Merge `02bcdc1052eef6966692d77e17a855d912d7d4de` preserves recovery
+`83c3838a` and checkout `aa617f50cb067627f66b33336d54c0a30d3c8e68`.
+With two Vitest workers, 205 tests across ten focused native files and
+393 core tests in `join-action`, `payment-return` and `player-writes` passed.
+
+The private roster fixture checks the generic sign-in prompt, the closed
+registration after sign-in, a hidden title and details during a connection
+check, and loss of access without a registration or withdrawal request.
+Back to tournaments stays available during recovery. The public closed
+roster offers sign-in to check an existing registration. Native checkout
+remains opt-in. These fixtures do not exercise a device or live provider.
