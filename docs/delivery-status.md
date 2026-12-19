@@ -4683,3 +4683,44 @@ These checks used rendered components, synthetic data, mocked authentication
 and payment doubles. The native switches remain off by default. No live
 browser, device, provider, external delivery or deployment was used. Device,
 wallet and isolated provider verification remain open.
+
+## Native checkout after scheduling #145, 2026-12-18
+
+Merge `4c2d2c45` joined checkout at `aa617f50` with pilot dev at
+`2b567f4f`, retaining `f267905d` and the roster and invitation revisions.
+At `35da5b47f728ef5e91aff374a8e0941976820a22`, 1,256 focused tests
+and all 2,781 tests in 178 files passed. Fresh offline Hermes bundles
+returned false for default iOS and Android builds (SHA-256 prefixes
+`e7a0991a80e8` and `2347f61bb37b`) and true for sandbox builds
+(`86e6ea981375` and `80727ed05130`).
+
+Chromium and WebKit passed the in-memory layout harness for 42 states
+at 11 sizes in both themes. The standings fixture deliberately uses the
+standings print sheet on both ordinary and review routes. In each engine,
+round, phase, final and filtered round downloads matched the print rows
+and expected CSV bytes. The 14 backend CSV tests passed.
+
+Regression tests reproduced two gaps at that revision. An app filing
+delivered after a web withdrawal reopened the entry, and joining from
+a scan left the camera route under the payment screen. At
+`9c17f27c7a49025742cf27bdd9a918888abaaf4f` the checks verified that
+a delayed request cannot undo either of two withdrawals or restore old
+answers. Scanned and typed joins placed the event above Home and below
+payment in the simulated navigation stack. Tests also covered missing
+account expectations, pending order reads and noncanonical links while
+a browser is open.
+
+- 1,263 focused tests passed with two workers (201 native, 456 core,
+  219 web and 387 backend).
+- Dependency, format, type and lint checks passed, along with all
+  2,788 tests in 178 files.
+- Offline Expo exports used one Metro worker and a fresh cache for each
+  mode. The compiled switch returned false on iOS and Android by default
+  (SHA-256 prefixes `cd3df4d50ccd` and `ab8eed6f9003`) and true in the sandbox
+  builds (`0b68990a2333` and `98fe40090382`).
+
+Both full runs used `VITEST_MAX_WORKERS=2 pnpm check` with the original
+timeouts. All checks used local fixtures and payment doubles. No provider,
+device, delivery or deployment was involved. Native checkout stays off by
+default. Signed device builds, wallet and bank app switching, and an
+isolated provider rehearsal remain [release gates](pilot-device-checks.md#native-tournament-checkout).
