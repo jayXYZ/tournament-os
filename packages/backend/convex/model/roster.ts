@@ -1504,7 +1504,7 @@ export async function enrollPlayerByEmail(
       throw userError(
         target.existing && expectedRevision === undefined
           ? "This email has a cancelled entry. Open it and choose Re-enroll by email."
-          : "Registration changed. Review the cancelled entry and confirm the player's current email.",
+          : "The registration changed or this email does not match the reviewed entry. Check the current address or ask the player to register directly.",
       );
     // After Claim the Guest may be gone. An address change must not turn
     // the old form into a fresh enrollment for a different mailbox holder.

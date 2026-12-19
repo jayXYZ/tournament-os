@@ -1670,6 +1670,8 @@ test('registration-only event offers admission and withdrawal without results or
     registrationOnly: true,
     publication: { pairings: false, standings: false },
   }
+  render({ ...scenario, spotsLeft: 0 })
+  expect(panel()).toEqual(['button(disabled): Event is full'])
   render(scenario)
   await click('Register for this event')
   expect(state.registerSelf).toHaveBeenCalledWith(

@@ -628,7 +628,9 @@ function RegistrationPanel({
   )
   const fullButton = (
     <Button type="button" variant="outline" disabled className="w-fit">
-      Tournament is full
+      {tournament.format === 'registration only'
+        ? 'Event is full'
+        : 'Tournament is full'}
     </Button>
   )
   const spotsLeftText =

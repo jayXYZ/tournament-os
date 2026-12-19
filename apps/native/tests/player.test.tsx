@@ -1191,6 +1191,52 @@ test("shared lists show totals and disappear on rewind without replacing a priva
   expect(mocks.submit).not.toHaveBeenCalled();
 });
 
+test("an unresolved event link offers sign-in without disclosing a private closed roster", () => {
+  mocks.auth.mockReturnValue({ userId: null });
+  mocks.appAuth.mockReturnValue({ user: null, loading: false });
+  mocks.access.mockReturnValue({ state: "notFound" });
+  render();
+  expect(document.querySelector("button")?.textContent).toBe("Sign in");
+  expect(document.body.textContent).toContain("Sign in to view this event");
+  expect(document.body.textContent).not.toMatch(
+    /Roster|registered|decklist|not found/i,
+  );
+  mocks.auth.mockReturnValue({ userId: "player" });
+  mocks.appAuth.mockReturnValue({ user: {}, loading: false });
+  mocks.access.mockReturnValue({
+    state: "ready",
+    event: {
+      ...access.event,
+      joinAccess: { invited: false, canClaim: false },
+      registeredCount: 1,
+      publication: { pairings: false, standings: false },
+      badgeGate: null,
+      tournament: {
+        ...access.event.tournament,
+        name: "Private Roster",
+        playerCapacity: 8,
+        visibility: "private",
+        format: "registration only",
+        decklistRequired: false,
+        lifecycle: "completed",
+      },
+    },
+    registration: {
+      _id: "reg",
+      entryStatus: "confirmed",
+      participationStatus: "active",
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Private Roster");
+  expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).not.toMatch(
+    /Cancel registration|Standings|Decklist/i,
+  );
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+});
+
 test("a private decklist link survives sign-in and clears on dismissal", async () => {
   mocks.params.mockReturnValue({ code: "ABC123", decklist: "list-key" });
   mocks.auth.mockReturnValue({ userId: null });

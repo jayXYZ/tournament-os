@@ -159,7 +159,10 @@ profile placements, decklists, check-in or conduct lookup. There is no
 entry fee, checkout or payout. Closing writes `registration_closed` and
 schedules the normal removal from active lists. Staff competition links
 return to Overview. Participant play, payment and decklist links on the web
-return to event details. Native stays on the registration screen.
+return to event details. A public standalone payment link redirects even
+when signed out. When a link might be private or missing, both clients
+offer sign-in without disclosing the event. Native stays on the
+registration screen for standalone events.
 
 - Visiting judge, scorekeeper and coverage roles are unavailable in this
   mode. A staff link grants no access to the roster, tables or scores.

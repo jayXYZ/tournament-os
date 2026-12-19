@@ -256,7 +256,7 @@ test("staff re-enrollment reviews each withdrawal before reusing the seat and fi
       ...reviewed,
       email: "someone-else@example.test",
     }),
-  ).rejects.toThrow("changed");
+  ).rejects.toThrow("email does not match");
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();
