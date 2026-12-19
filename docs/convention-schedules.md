@@ -398,3 +398,17 @@ The diff against pilot covered 34 files.
 All checks used synthetic data. Browser routes ran in memory. The standalone
 recovery rehearsal, physical devices, assistive technology, real providers,
 external delivery, real payments and deployment were outside this run.
+
+## Invitation rename regression on December 18, 2026
+
+At `3eb36348`, a synthetic organizer renaming a visible convention changed
+the form revision and discarded the recipient's draft. The regression
+failed before the fix. At `9c34c99f490f526ac6bebe041ee27423c51c96ba`, the
+preview refreshed its name while the form revision stayed the same.
+Changing admission rules still reset the form and revocation closed access.
+
+The 53 backend and 155 web invitation and event-page checks passed.
+The broader focused runs again passed 1,170 tests plus 15 in
+`Asia/Kathmandu`. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages
+and 2,704 tests in 175 files. The browser evidence above remains tied
+to `f32b2bfc`. The application UI and browser fixtures were unchanged.
