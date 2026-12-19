@@ -75,7 +75,7 @@ if (process.env.PLAYER_PARITY === '1')
     const frames: Array<Frame> = JSON.parse(
       readFileSync('../native/e2e/adjudication/frames.json', 'utf8'),
     )
-    expect(frames).toHaveLength(17)
+    expect(frames).toHaveLength(18)
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const container = document.body.appendChild(document.createElement('div'))
     const root = createRoot(container)
@@ -97,6 +97,10 @@ if (process.env.PLAYER_PARITY === '1')
         )
         const rows = container.querySelectorAll<HTMLButtonElement>('li button')
         await act(() => rows.forEach((row) => row.click()))
+        for (const row of rows) {
+          expect(row.getAttribute('aria-expanded')).toBe('true')
+          expect(row.textContent).toMatch(/OMW .* · GW .* · OGW /)
+        }
         const text = container.textContent
         expect(text).not.toMatch(/Staff only|@/)
         expect(text.includes('No standings yet')).toBe(!frame.standings)

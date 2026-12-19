@@ -65,12 +65,14 @@ test("player history and standings follow publication, rewind and correction", a
       capture,
     };
   }
-  const absence = await event();
-  expect((await absence.capture("Held")).history).toEqual([]);
-  await absence.publish(absence.first);
-  expect((await absence.capture("Published")).history).toMatchObject([
+  const pending = await event();
+  expect((await pending.capture("Held")).history).toEqual([]);
+  await pending.publish(pending.first);
+  expect((await pending.capture("Published")).history).toMatchObject([
     { result: "pending" },
   ]);
+
+  const absence = await event();
   const [{ match }] = await currentPairings(
     absence.t,
     absence.args.tournamentId,
@@ -83,6 +85,11 @@ test("player history and standings follow publication, rewind and correction", a
       drop: false,
     })),
   });
+  const held = await absence.capture("Absent held");
+  expect(held.history).toEqual([]);
+  expect(held.standings).toBeNull();
+  expect(held.current.kind).toBe("pairings_pending");
+  await absence.publish(absence.first);
   await expect(absence.rewind()).rejects.toThrow("after a match result");
   expect((await absence.capture("Both absent")).history).toMatchObject([
     { result: "loss", myGameWins: 0, myGameLosses: 0 },
