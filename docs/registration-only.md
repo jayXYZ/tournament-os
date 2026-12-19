@@ -588,3 +588,32 @@ checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
 These checks used local synthetic accounts, captured invitations, mock
 payments and rendered components. No live device, browser, provider,
 deployment or external delivery was involved.
+
+## Signed-out links, 2026-12-18
+
+The new tests reproduced two issues on `b3c9fdd6`. A native event link
+could offer no sign-in when a private roster was hidden. A public web
+roster's payment URL could show a payment prompt before checking the
+format.
+
+On `7f3d14bbed3bf48e05ff1947607eb2130e60633a`, the following passed
+with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/native test player.test join-event`
+  passed 53 tests. The generic prompt revealed no event details and the
+  link showed the confirmed place after simulated sign-in.
+- `pnpm --filter @paper-pairings/web test payment-route payment-return tournament-public-page player-controller.test`
+  passed 171 tests. Public rosters redirected before payment prompts for
+  all four viewer states. Hidden or missing events used a generic prompt.
+  Tournament order and seat reads still required a verified viewer.
+  An initial assertion matched the CSS class `border` and was corrected
+  to check the rendered text.
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment paymentsCheckout`
+  passed 83 tests including stale enrollment, mismatched address guidance
+  and competitive checkout.
+- `pnpm check` passed all checks and 2,599 tests (174 shared, 1,241 backend,
+  507 tournament core, 113 native and 564 web).
+
+These checks used synthetic fixtures, rendered components and mocked
+authentication and payments. No live browser, device, external delivery,
+provider or deployment was used.
