@@ -4751,3 +4751,32 @@ a fresh filing against the current cancellation opened checkout.
 These results used synthetic data, browser doubles and mocked payment
 sessions. Native checkout remains off by default. No deployment, device,
 wallet, external delivery or real provider was involved.
+
+## Native checkout after a Guest collision and rewind, 2026-12-18
+
+Local revision `81e9d30340512ef4a3f859301eb673fc310c6902` covered a
+cancelled Guest left behind when the account had a conflicting entry in
+another event. Only the matching viewer received the cancellation
+comparison. A second withdrawal invalidated the earlier value and a
+reviewed filing reused the Guest row. Neither the registration ID nor
+the comparison value appeared in the return links.
+
+- A rewind retired an offer before its future deadline and before the
+  scheduled sweep. Join removed payment actions in default and sandbox
+  builds. Cold returns to visible rosters went to the event before sign-in
+  or payment reads. Hidden and missing events shared a generic sign-in.
+- During the first focused run, the scheduled refund finished before the
+  capacity-race test observed its pending state. The test now controls
+  the scheduler and still checks both player views before and after the
+  explicit refund worker run.
+- The repeat focused run passed 1,276 tests (212 native, 456 core,
+  219 web and 389 backend). `VITEST_MAX_WORKERS=2 pnpm check` passed
+  dependency, formatting, type and lint checks and all 2,801 tests in
+  178 files with unchanged timeouts.
+- Fresh offline iOS and Android exports compiled the switch to false
+  by default (Hermes SHA-256 prefixes `4a300c16ed1c` and `a65063f2e695`)
+  and true for sandbox builds (`16c8ba1941ec` and `9db667af6108`).
+
+These checks used local fixtures, simulated navigation and payment doubles.
+Native checkout remains off by default. Device, wallet, Android app switch
+and isolated provider checks remain open. No deployment or delivery occurred.
