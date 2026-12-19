@@ -14,6 +14,17 @@ const deckTabs = [
   ['Maindeck ·', '0'],
   ['Sideboard ·', '0'],
 ]
+const rosterActions = [
+  ['Import CSV', 'Import entrants', 'Entrant CSV'],
+  ['Invite by email', 'Invite by email', 'Prepare list'],
+  ['Enroll player', 'Enroll a player', 'Email'],
+  ['Add guest', 'Add a guest', 'Name'],
+]
+const browseRanks = [
+  'Browse ranks',
+  'My favorites by rank',
+  'Rank 2 Player 2 1–0–0 3',
+]
 const cases = [
   [organizer, 'QR code', 'button', 'Enter result for table 7', popups.overview],
   [
@@ -29,6 +40,24 @@ const cases = [
     'button',
     'Pair player',
     popups.unpaired,
+  ],
+  [
+    organizer + '/registrations?roster',
+    'Waitlist ticket 9',
+    'searchbox',
+    'Search name or #tag',
+    [popups.status, ...rosterActions],
+  ],
+  [
+    organizer + '/standings?review',
+    'Review standings',
+    'searchbox',
+    'Search players',
+    [
+      ['Review standings', 'Standings after round 1', 'Standings preview'],
+      ['Export CSV', 'Export standings', 'Snapshot'],
+      ['Print', 'Print preview', 'Sheet preview'],
+    ],
   ],
   [
     organizer + '/pairings?ready',
@@ -78,6 +107,13 @@ const remaining = new Map([
 
 // Two closed popup triggers in each of the eight additional timer scans.
 const timerRemaining = new Map([['aria-valid-attr-value', 16]])
+
+// Each extra favorites scan can only report its own named closed dialogs.
+// Existing pages and timer checks keep their original budgets.
+const extraScan = (controls) => ({
+  controls,
+  limits: new Map([['aria-valid-attr-value', controls.length]]),
+})
 
 async function scan(root) {
   const { violations, incomplete, passes } = await window.axe.run(
@@ -210,7 +246,7 @@ async function tabTo(page, from, to) {
   await checkOutline(to)
 }
 
-async function exercise(page, session, [path, , role, name], id) {
+async function exercise(page, session, [path, , role, name, controls], id) {
   const ax = await tree(session)
   ax(role, name)
   const key = page.getByRole(role, { name, exact: true })
@@ -222,7 +258,12 @@ async function exercise(page, session, [path, , role, name], id) {
     .all()) {
     ratios.push(await input.evaluate(sample, '::placeholder'))
   }
-  if (path.startsWith(organizer)) {
+  const roster = path.endsWith('/registrations?roster')
+  if (roster) {
+    ax('button', 'Download confirmed roster (CSV)')
+    ax('button', 'Favorite Casey Player #reg')
+    await tabTo(page, button('Enroll player'), button('Add guest'))
+  } else if (path.startsWith(organizer)) {
     ax('StaticText', 'Swiss, Round 3, Not started')
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
     const round = page.getByRole('link', {
@@ -230,9 +271,73 @@ async function exercise(page, session, [path, , role, name], id) {
     })
     ratios.push(await round.evaluate(sample))
   }
-  if (path.endsWith('/registrations')) {
+  if (
+    roster ||
+    path.endsWith('/registrations') ||
+    path.endsWith('/standings?review') ||
+    path.endsWith('/pairings?unpaired')
+  ) {
+    const filter = button('My favorites')
+    const search = page.getByRole('searchbox')
+    await tabTo(page, search, filter)
+    await filter.press('Space')
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true')
+    await checkOutline(filter)
+    await audit(
+      page,
+      id + ' favorites',
+      extraScan(
+        path.endsWith('?review') ? [...controls, browseRanks] : controls,
+      ),
+    )
+    if (path.endsWith('/standings?review')) {
+      const browse = button('Browse ranks')
+      await popups.checkPopup(page, browseRanks, scan)
+      await tabTo(page, filter, browse)
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('dialog', { name: 'My favorites by rank' })
+      await dialog.waitFor()
+
+      const first = button('Rank 2 Player 2 1–0–0 3')
+      const close = dialog.getByRole('button', { name: 'Close' })
+      await first.focus()
+      await page.keyboard.press('Shift+Tab')
+      assert(await close.evaluate((el) => el === document.activeElement))
+      await page.keyboard.press('Tab')
+      assert(await first.evaluate((el) => el === document.activeElement))
+      await first.press('Space')
+      const result = await dialog.evaluate(scan)
+      assert.deepEqual(result.failures, [])
+      assert.deepEqual(result.review, [])
+      assert(result.targets && result.contrast)
+      const expanded = (await tree(session))(
+        'button',
+        'Rank 2 Player 2 1–0–0 3 OMW 50.0% · GW 50.0% · OGW 50.0%',
+      )
+      assert.equal(property(expanded, 'expanded'), true)
+      assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert(await browse.evaluate((el) => el === document.activeElement))
+      await search.fill('No such player')
+      await browse.press('Enter')
+      const empty = dialog.getByRole('status')
+      await empty.focus()
+      await checkOutline(empty)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert(await browse.evaluate((el) => el === document.activeElement))
+      await search.fill('')
+    }
+    await filter.press('Enter')
+    assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+  }
+  if (roster || path.endsWith('/registrations')) {
+    const star = button('Favorite Casey Player #reg')
+    await star.focus()
+    await checkOutline(star)
     const trigger = button('Filter by status')
-    await tabTo(page, key, trigger)
+    await tabTo(page, button('My favorites'), trigger)
     await page.keyboard.press('Enter')
     const option = page.getByRole('checkbox', { name: 'Confirmed' })
     await option.click()
@@ -241,7 +346,13 @@ async function exercise(page, session, [path, , role, name], id) {
     const clear = button('Clear status filter')
     const { width, height } = await clear.boundingBox()
     assert(width >= 24 && height >= 24, 'Clear filter ' + width + '×' + height)
-    await audit(page, id + ' filtered', { controls: [popups.filtered] })
+    await audit(
+      page,
+      id + ' filtered',
+      roster
+        ? extraScan([popups.filtered, ...rosterActions])
+        : { controls: [popups.filtered] },
+    )
     assert(
       await button('Status: Confirmed').evaluate(
         (el) => el === document.activeElement,
@@ -389,7 +500,12 @@ try {
           await audit(page, id, {
             controls,
             tabs,
-            limits: path.includes('?timer=') ? timerRemaining : remaining,
+            limits:
+              path.endsWith('?roster') || path.endsWith('?review')
+                ? extraScan(controls).limits
+                : path.includes('?timer=')
+                  ? timerRemaining
+                  : remaining,
           })
           for (const control of controls)
             await popups.checkPopup(page, control, scan)

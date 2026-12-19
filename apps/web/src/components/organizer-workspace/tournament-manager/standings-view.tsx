@@ -8,16 +8,33 @@ import {
   formatRecord,
   standingStatusLabel,
 } from '@paper-pairings/core'
+import {
+  FavoriteMark,
+  FavoritesFilter,
+  NoFavorites,
+  RoundFavoritesProvider,
+  useRoundFavorites,
+} from './favorites'
 import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
-import type { ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef, Row } from '@tanstack/react-table'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RoundSelection } from '@/components/tournaments'
+import { StandingsRows } from '@/components/shared/standings-rows'
 import { TableEmptyState } from '@/components/shared/table-empty-state'
 import { TableLoadingSkeleton } from '@/components/shared/table-loading-skeleton'
 import { useTournamentRoundNavigation } from '@/components/tournaments'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { DataTable, DataTableColumnHeader } from '@/components/ui/data-table'
 import {
   DataTableToolbar,
@@ -134,6 +151,7 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
       })
       return (
         <p className="font-medium text-foreground">
+          <FavoriteMark seat={row.original.standing.playerId} />
           {displayPlayerName(row.original.playerName)}
           {statusLabel ? (
             <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -206,36 +224,123 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
   ),
 ]
 
+// TanStack's filtered model keeps the original rank order before sorting
+// and paging. Read it live, independently of the pinned release preview.
+function FavoriteRanks({
+  rows,
+  hasPlacements,
+}: {
+  rows: Array<Row<StandingRow>>
+  hasPlacements: boolean
+}) {
+  return (
+    <StandingsRows
+      emptyMessage={
+        hasPlacements
+          ? 'No favorites match this view. Close Browse ranks to change your filters.'
+          : undefined
+      }
+      rows={rows.map(
+        ({ original: { standing, playerName, registrationStatus } }) => ({
+          ...standing,
+          name: playerName ?? null,
+          registrationStatus,
+          eliminatedInRoundNumber: standing.eliminatedInRoundNumber ?? null,
+        }),
+      )}
+    />
+  )
+}
+
 function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
   const standings = useQuery(api.tournaments.rounds.listRoundStandings, {
     roundId,
   })
 
+  const favorites = useRoundFavorites(roundId)
+
   if (standings === undefined) {
     return <TableLoadingSkeleton />
   }
 
-  if (standings.length === 0) {
-    return (
-      <TableEmptyState
-        icon={Trophy}
-        title="No standings for this round"
-        description="Standings for this round will appear here once they are generated."
-      />
-    )
-  }
+  // Keep the toolbar and rank dialog mounted when a live update removes
+  // every placement. The shared list transfers focus to its empty message.
+  const hasPlacements = standings.length > 0
 
   return (
-    <DataTable
-      columns={standingColumns}
-      data={standings}
-      className="min-w-[640px]"
-      noResultsLabel="No players match your search."
-      toolbar={(table) => (
-        <DataTableToolbar
-          search={columnSearch(table.getColumn('player'), 'Search players')}
-        />
-      )}
-    />
+    <RoundFavoritesProvider value={favorites.seats}>
+      <DataTable
+        columns={standingColumns}
+        getRowId={(row) => row.standing.playerId}
+        data={
+          favorites.only
+            ? standings.filter((row) =>
+                favorites.seats.has(row.standing.playerId),
+              )
+            : standings
+        }
+        className="min-w-[640px]"
+        noResultsLabel={
+          !hasPlacements ? (
+            'No players hold a placement.'
+          ) : favorites.only ? (
+            favorites.loading ? (
+              'Loading favorites…'
+            ) : (
+              <NoFavorites />
+            )
+          ) : (
+            'No players match your search.'
+          )
+        }
+        toolbar={(table) => (
+          <DataTableToolbar
+            search={columnSearch(table.getColumn('player'), 'Search players')}
+          >
+            <FavoritesFilter
+              active={favorites.only}
+              onChange={(next) => {
+                table.setPageIndex(0)
+                favorites.setOnly(next)
+              }}
+            />
+            {favorites.only && (
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={favorites.loading}
+                    data-sentry-block
+                    data-sentry-element="Control"
+                  >
+                    Browse ranks
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  data-sentry-block
+                  data-sentry-element="Control"
+                  className="max-h-[90dvh] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:max-w-2xl print:hidden"
+                >
+                  <DialogHeader>
+                    <DialogTitle>My favorites by rank</DialogTitle>
+                    <DialogDescription>
+                      Staff standings for matching favorites across all pages.
+                      Ranks are from the full field and may be unpublished.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="overflow-y-auto">
+                    <FavoriteRanks
+                      hasPlacements={hasPlacements}
+                      rows={table.getFilteredRowModel().rows}
+                    />
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+          </DataTableToolbar>
+        )}
+      />
+    </RoundFavoritesProvider>
   )
 }

@@ -84,6 +84,7 @@ const convention = {
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
+const roster = location.search.includes('roster')
 const timerState = new URLSearchParams(location.search).get('timer')
 const clock = {
   roundId: 'r2',
@@ -91,12 +92,14 @@ const clock = {
   startedAt: Date.now() - 600000,
 }
 const tournament = {
+  reviewStandings: location.search.includes('review'),
+  automaticWaitlist: roster,
   ...convention,
   _id: 'cup',
   name: 'Friday Night Championship',
-  format: 'modern',
-  decklistRequired: true,
-  lifecycle: 'in_progress',
+  format: roster ? 'registration only' : 'modern',
+  decklistRequired: !roster,
+  lifecycle: roster ? 'registration' : 'in_progress',
   roundTimer:
     timerState === 'idle'
       ? undefined
@@ -141,6 +144,7 @@ const round = {
 }
 const rows = Array.from({ length: 24 }, (_, i) => ({
   rank: i + 1,
+  playerId: 'reg' + i,
   name: 'Player ' + (i + 1),
   matchPoints: 3,
   matchWins: 1,
@@ -161,6 +165,7 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   name,
   playerName: name,
   registrationId: 'reg' + i,
+  playerId: 'reg' + i,
   isBye: false,
   gameWins: null,
   gameLosses: null,
@@ -194,6 +199,22 @@ const answers: Record<string, unknown> = {
   'payments/queries:getMyEntryOrder': null,
   'organizations:getArchiveBlocker': null,
   'tournaments/registrations:getLateEntrySeats': null,
+  'personalInvitations:canSend': false,
+  'tournaments/rounds:previewStandings': {
+    token: 'local-review',
+    roundNumber: 1,
+    final: false,
+    rows,
+    unranked: [
+      {
+        name: 'Unranked entrant',
+        matchWins: 0,
+        matchLosses: 1,
+        matchDraws: 0,
+        matchPoints: 0,
+      },
+    ],
+  },
 
   'payments/connect:getOrganizationPaymentSettings': {
     stripeConfigured: false,
@@ -224,26 +245,38 @@ const answers: Record<string, unknown> = {
     revision: 'local',
     decklistRequired: true,
   },
-  'tournaments/rounds:getRoundPrint': manualPairing
-    ? null
-    : {
-        kind: 'pairings',
+  'tournaments/rounds:getRoundPrint': tournament.reviewStandings
+    ? {
+        kind: 'standings',
         tournament: tournament.name,
         revision: 1,
         phase: 'Swiss',
-        round: round.roundName,
-        held: false,
-        bestOf: phase.bestOf,
-        tables: [
-          {
-            table: match.tableNumber,
-            one: { name: players[0].name, number: 1 },
-            two: { name: players[1].name, number: 2 },
-          },
-        ],
-        byes: [],
-        byeLabel: 'Bye',
-      },
+        round: 'Round 1',
+        rows: rows.map((row) => ({
+          ...row,
+          player: { name: row.name, number: row.rank },
+        })),
+      }
+    : manualPairing
+      ? null
+      : {
+          kind: 'pairings',
+          tournament: tournament.name,
+          revision: 1,
+          phase: 'Swiss',
+          round: round.roundName,
+          held: false,
+          bestOf: phase.bestOf,
+          tables: [
+            {
+              table: match.tableNumber,
+              one: { name: players[0].name, number: 1 },
+              two: { name: players[1].name, number: 2 },
+            },
+          ],
+          byes: [],
+          byeLabel: 'Bye',
+        },
   'tournaments/lifecycle:getManagedTournament': { tournament },
   'tournaments/lifecycle:getPublicTournament': event,
   'tournaments/lifecycle:getTournamentSetup': {
@@ -338,6 +371,9 @@ const answers: Record<string, unknown> = {
     ],
   },
 
+  'tournaments/registrations:roundFavorites': tournament.reviewStandings
+    ? rows.filter((row) => row.rank % 2 === 0).map((row) => row.playerId)
+    : ['reg0'],
   'tournaments/rounds:listRoundStandings': rows.map((standing) => ({
     standing,
     playerName: standing.name,
@@ -396,19 +432,48 @@ const pages: Record<string, Array<unknown>> = {
     },
   ],
   'tournaments/registrations:listRegistrationPage': [
-    { registration, playerName: player.name },
+    {
+      registration,
+      playerName: player.name,
+      favorite: true,
+      favoriteMembershipId: 'member',
+    },
+    ...(roster
+      ? [
+          {
+            registration: {
+              _id: 'waiting',
+              entryStatus: 'waitlisted',
+              waitlistTicket: 9,
+            },
+            favorite: false,
+            favoriteMembershipId: 'member',
+            playerName: 'Waiting Player',
+          },
+        ]
+      : []),
   ],
 }
 export function usePaginatedQuery(
   ref: FunctionReference<'query'>,
-  args: { lifecycle?: string } | 'skip',
+  args: { lifecycle?: string; favorites?: object } | 'skip',
 ) {
   if (
     args === 'skip' ||
     (args.lifecycle && args.lifecycle !== tournament.lifecycle)
   )
     return empty
-  return { ...empty, results: pages[getFunctionName(ref)] ?? empty.results }
+  const key = getFunctionName(ref)
+  const results = pages[key] ?? empty.results
+  if (
+    key === 'tournaments/registrations:listRegistrationPage' &&
+    args.favorites
+  )
+    return {
+      ...empty,
+      results: results.filter((row) => (row as { favorite: boolean }).favorite),
+    }
+  return { ...empty, results }
 }
 const write = () => Promise.resolve(null)
 // Let the motion check inspect pending feedback before the local write resolves.

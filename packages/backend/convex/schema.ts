@@ -114,6 +114,15 @@ export default defineSchema({
     address: venueAddress,
     timeZone: v.string(),
   }).index("by_organizationId", ["organizationId"]),
+  organizerFavorites: defineTable({
+    organizationId: v.id("organizations"),
+    userId: v.id("users"),
+    participantId: v.id("participants"),
+  }).index("by_organizationId_and_userId_and_participantId", [
+    "organizationId",
+    "userId",
+    "participantId",
+  ]),
   notificationSettings: defineTable({
     userId: v.id("users"),
     preferences: push.preferences,
@@ -1308,6 +1317,7 @@ export default defineSchema({
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
       filterFields: [
+        "participantId",
         "tournamentId",
         "entryStatus",
         "participationStatus",
