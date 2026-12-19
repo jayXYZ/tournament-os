@@ -464,12 +464,12 @@ export const getMyRegistration = query({
       args.tournamentId,
       user._id,
     );
-    return (
-      registration && {
-        ...project(myRegistration, registration),
-        cancelledFiling: cancelledFiling(registration),
-      }
-    );
+    if (!registration) return null;
+    const filing = cancelledFiling(registration);
+    return {
+      ...project(myRegistration, registration),
+      ...(filing === undefined ? {} : { cancelledFiling: filing }),
+    };
   },
 });
 
