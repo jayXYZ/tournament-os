@@ -26,12 +26,17 @@ export const MAX_TOURNAMENT_PLAYERS = 2048;
 
 // Every withdrawal has a new fact version, even for a staff seat that
 // never held a payment order. This is a comparison value, not a grant.
-export function cancelledFiling(
+export async function cancelledFiling(
   registration: Doc<"tournamentRegistrations"> | null,
 ) {
-  return registration?.entryStatus === "cancelled"
-    ? JSON.stringify([registration._id, registration.factVersion ?? 0])
-    : undefined;
+  if (registration?.entryStatus !== "cancelled") return undefined;
+  // A matching Guest may still belong to an unmerged participant.
+  // Its registration ID must not be exposed by the Claim preview.
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([registration._id, registration.factVersion ?? 0]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 
 // Registration and badge rows one re-stamp rewrites when an account's name

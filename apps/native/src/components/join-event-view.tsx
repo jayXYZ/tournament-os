@@ -84,6 +84,15 @@ export function JoinEventView(props: JoinProps) {
   );
 }
 
+function reviewedCancellation({
+  registration,
+  event,
+}: Pick<JoinProps, "registration" | "event">) {
+  return registration === null
+    ? event.joinAccess.cancelledGuestFiling
+    : registration?.cancelledFiling;
+}
+
 // Only the local form survives a connection gap. Close private reads,
 // confirmations and in-flight navigation with the live subtree.
 function JoinDraft(props: JoinProps) {
@@ -94,7 +103,7 @@ function JoinDraft(props: JoinProps) {
   const admission = JSON.stringify([
     props.registration?._id,
     props.registration?.admissionRevision,
-    props.registration?.cancelledFiling,
+    reviewedCancellation(props),
   ]);
   const [previous, setPrevious] = useState(admission);
   if (previous !== admission) {
@@ -138,8 +147,16 @@ function ConnectedJoin(props: DraftProps) {
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
   });
 
-  const Join = nativeCheckoutEnabled() && wantsOrder ? SandboxJoin : LiveJoin;
-  return <Join {...props} order={order} action={action} />;
+  if (nativeCheckoutEnabled() && wantsOrder)
+    return <SandboxJoin {...props} order={order} action={action} />;
+  return (
+    <LiveJoin
+      {...props}
+      order={order}
+      action={action}
+      offerExpired={order?.offerRetired}
+    />
+  );
 }
 
 // Keep the request alive as a new filing becomes a pending order.
@@ -149,7 +166,8 @@ function SandboxJoin(props: ActionProps) {
     props.action.kind === "completePayment"
       ? props.order?.offerExpiresAt
       : undefined;
-  const offerExpired = useOfferExpired(offerExpiresAt);
+  const offerExpired =
+    useOfferExpired(offerExpiresAt) || !!props.order?.offerRetired;
   // Never treat a still-open checkout as the previous, closed order of a
   // new filing while the registration and order reads are catching up.
   const canFile =
@@ -164,7 +182,7 @@ function SandboxJoin(props: ActionProps) {
           offerExpiresAt,
           previousOrderId:
             props.action.kind === "pay" ? props.order?.orderId : undefined,
-          cancelledFiling: props.registration?.cancelledFiling,
+          cancelledFiling: reviewedCancellation(props),
           orderId:
             props.action.kind === "completePayment"
               ? props.order?.orderId
@@ -505,7 +523,10 @@ function LiveJoin({
                         ...filing,
                         previousOrderId:
                           action.kind === "pay" ? order?.orderId : undefined,
-                        expectedCancelledFiling: registration?.cancelledFiling,
+                        expectedCancelledFiling: reviewedCancellation({
+                          registration,
+                          event,
+                        }),
                         expectedOrderId:
                           action.kind === "completePayment"
                             ? order?.orderId

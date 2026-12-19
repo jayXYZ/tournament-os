@@ -494,8 +494,11 @@ test("a delayed start sweep closes only the old generation of offers", async () 
   for (const displayName of ["River", "Lake"])
     await owner.mutation(registrations.addGuest, { ...event, displayName });
   await register(1);
+  expect((await order(1))?.offerRetired).toBeUndefined();
   await owner.mutation(rounds.startTournament, event);
   await owner.mutation(rounds.rewindLatestRound, event);
+  expect((await order(1))?.offerExpiresAt).toBeGreaterThan(Date.now());
+  expect((await order(1))?.offerRetired).toBe(true);
   await expect(
     player(1).mutation(checkout.beginEntryCheckout, {
       ...event,

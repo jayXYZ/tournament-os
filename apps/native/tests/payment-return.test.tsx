@@ -2,6 +2,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConvexError } from "convex/values";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import PaymentScreen from "@/app/(tabs)/(home)/tournaments/[code]/payment";
 import JoinScreen from "@/app/(tabs)/(home)/join/[code]";
@@ -25,6 +26,7 @@ const mock = vi.hoisted(() => ({
   open: vi.fn(),
   dismiss: vi.fn(),
   query: vi.fn(),
+  event: vi.fn(),
   states: new Set<(state: string) => void>(),
 }));
 vi.mock("react-native", async (original) => {
@@ -64,6 +66,11 @@ vi.mock("@/components/unverified-viewer-actions", () => ({
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: mock.user }) }));
 vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("expo-router", () => ({
+  Redirect: ({
+    href,
+  }: {
+    href: { pathname: string; params: { code: string } };
+  }) => <div>{href.pathname + ":" + href.params.code}</div>,
   useNavigation: () => ({
     getState: () => ({ routes: mock.routes.map((name) => ({ name })) }),
     setOptions: vi.fn(),
@@ -86,7 +93,10 @@ vi.mock("expo-web-browser", () => ({
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
-  useQuery: mock.query,
+  useQuery: (ref: FunctionReference<"query">, args: unknown) =>
+    getFunctionName(ref) === "tournaments/lifecycle:getPublicTournament"
+      ? mock.event(args)
+      : mock.query(ref, args),
   useConvexConnectionState: () => ({
     isWebSocketConnected: mock.connected,
     connectionCount: 1,
@@ -129,7 +139,7 @@ vi.mock("@/lib/web-links", () => ({
 }));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: () => 0 }));
 vi.mock("@/components/sign-in-button", () => ({
-  SignInButton: () => <div>Sign in</div>,
+  SignInButton: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => <div>Unverified</div>,
@@ -215,6 +225,7 @@ beforeEach(() => {
     focused: true,
   });
   mock.start.mockResolvedValue(result);
+  mock.event.mockReturnValue(event);
   mock.order.mockReturnValue(null);
   mock.open.mockReturnValue(new Promise(() => {}));
   mock.dismiss.mockResolvedValue({ type: "dismiss" });
@@ -431,6 +442,31 @@ test("Android Back without a link and iOS Done both leave a payable order", asyn
   expect(text()).toContain("seat is confirmed");
   expect(text()).not.toContain("still being processed");
   expect(mock.open).toHaveBeenCalledTimes(2);
+});
+
+test.each(["ready", "signedOut"])(
+  "a cold visible roster link redirects before payment for %s",
+  (gate) => {
+    mock.gate = gate;
+    mock.event.mockReturnValue(undefined);
+    render();
+    expect(text()).not.toMatch(/Sign in|payment/i);
+    mock.event.mockReturnValue({ tournament: { format: "registration only" } });
+    render();
+    expect(text()).toContain("/tournaments/[code]:ABC123");
+    expect(text()).not.toMatch(/Sign in|payment/i);
+    expect(mock.query).not.toHaveBeenCalled();
+    expect(mock.start).not.toHaveBeenCalled();
+  },
+);
+
+test("an unresolved signed-out event offers generic sign-in without a payment read", () => {
+  mock.gate = "signedOut";
+  mock.event.mockReturnValue(null);
+  render();
+  expect(text()).toContain("Sign in to view the event");
+  expect(text()).not.toMatch(/payment/i);
+  expect(mock.query).not.toHaveBeenCalled();
 });
 
 test("cold returns, viewer changes, offline and stale actions never authorize payment", async () => {
@@ -860,8 +896,13 @@ test("expired offers have no retry button even before the expiry sweep runs", ()
   expect(text()).not.toContain("Retry payment");
 });
 
-function showPendingEntry(offerExpiresAt?: number, currentEvent = event) {
+function showPendingEntry(
+  offerExpiresAt?: number,
+  currentEvent = event,
+  offerRetired = false,
+) {
   mock.order.mockReturnValue({
+    offerRetired,
     purpose: "registration",
     orderId: "order",
     status: "awaiting_payment",
@@ -886,6 +927,58 @@ function showPendingEntry(offerExpiresAt?: number, currentEvent = event) {
     />,
   );
 }
+
+test.each([undefined, "sandbox"])(
+  "a rewind retires future-dated offers before the sweep (%s)",
+  async (mode) => {
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT", mode);
+    const deadline = Date.now() + 60000;
+    const response = Promise.withResolvers<typeof result>();
+    if (mode) {
+      showPendingEntry(deadline);
+      mock.start.mockReturnValueOnce(response.promise);
+      await act(async () => click("with Stripe"));
+    }
+    showPendingEntry(deadline, event, true);
+    expect(text()).toContain("offer has expired");
+    expect(text()).not.toMatch(
+      /Pay by|with Stripe|Pay on the web|Complete payment/,
+    );
+    expect(text()).toContain("Withdraw registration");
+    await act(async () => response.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
+test("a cancelled Guest comparison follows the current preview and never enters navigation", async () => {
+  const preview = (cancelledGuestFiling: string) => (
+    <JoinEventView
+      signedIn
+      registration={null}
+      event={{
+        ...event,
+        joinAccess: { ...event.joinAccess, cancelledGuestFiling },
+      }}
+    />
+  );
+  const response = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(response.promise);
+  render(preview("old"));
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[0]![0].expectedCancelledFiling).toBe("old");
+  render(preview("new"));
+  await act(async () => response.resolve(result));
+  expect(mock.open).not.toHaveBeenCalled();
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[1]![0].expectedCancelledFiling).toBe("new");
+  expect(mock.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/tournaments/[code]/payment",
+    params: { code: "ABC123" },
+  });
+  act(() => {
+    intent();
+  });
+});
 
 test.each(["full", "closed", "missing", "wrong_day"] as const)(
   "join blocks the app handoff if the open order becomes unavailable (%s)",

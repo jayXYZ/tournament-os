@@ -465,7 +465,7 @@ export const getMyRegistration = query({
       user._id,
     );
     if (!registration) return null;
-    const filing = cancelledFiling(registration);
+    const filing = await cancelledFiling(registration);
     return {
       ...project(myRegistration, registration),
       ...(filing === undefined ? {} : { cancelledFiling: filing }),

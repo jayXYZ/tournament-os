@@ -8,7 +8,12 @@ import {
   scheduleWarningText,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  Redirect,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
 import { useEffect, useId, useRef } from "react";
 import { Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -83,11 +88,9 @@ export default function PaymentScreen() {
           <Text style={styles.text}>App checkout isn’t available.</Text>
         ) : !live ? (
           <ConnectionStatus />
-        ) : !subject ? (
-          <SignInButton label="Sign in to check your payment" />
         ) : focused ? (
           <RetryBoundary key={JSON.stringify([code, scope])}>
-            <Order code={code} subject={subject} />
+            <ReturnGate code={code} subject={subject} />
           </RetryBoundary>
         ) : (
           <Text style={styles.text}>Checking your account…</Text>
@@ -106,6 +109,35 @@ export default function PaymentScreen() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+function ReturnGate({
+  code,
+  subject,
+}: {
+  code: string;
+  subject: string | null;
+}) {
+  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
+    publicCode: code,
+  });
+  if (event === undefined)
+    return <Text style={styles.text}>Checking the event…</Text>;
+  if (event?.tournament.format === "registration only")
+    return (
+      <Redirect href={{ pathname: "/tournaments/[code]", params: { code } }} />
+    );
+  if (!subject)
+    return (
+      <SignInButton
+        label={
+          event ? "Sign in to check your payment" : "Sign in to view the event"
+        }
+      />
+    );
+  if (!event)
+    return <Text style={styles.text}>Event unavailable for this account.</Text>;
+  return <Order code={code} subject={subject} />;
 }
 
 function Order({ code, subject }: { code: string; subject: string }) {

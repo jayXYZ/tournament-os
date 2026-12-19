@@ -185,7 +185,7 @@ export const beginEntryCheckout = internalMutation({
         throw userError("Your order changed. Check the event before paying.");
       // Omission means the app saw no cancelled filing. A staff seat
       // can be enrolled, claimed and withdrawn without creating an order.
-      if (cancelledFiling(existing) !== args.expectedCancelledFiling)
+      if ((await cancelledFiling(existing)) !== args.expectedCancelledFiling)
         throw userError(
           "Registration changed. Review your current entry and try again.",
         );
