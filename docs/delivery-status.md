@@ -21,7 +21,7 @@ and say what is unknown rather than treating it as a release check.
 
 ## Combined local rehearsal through #148, 2026-12-19
 
-**Passed on pilot dev.** Web, backend and the unchanged
+**Passed locally on pilot dev.** Web, backend and the unchanged
 [runner](../scripts/pilot/run.mjs) were all at
 `2aaedaa98852df6068d12f626705e0c30f2895cd`. The
 [local procedure](rehearsals.md#combined-local-rehearsal) used synthetic
@@ -29,6 +29,8 @@ accounts on macOS 27.2.1, Node 24.24.0, pnpm 11.9.0, Playwright 1.62.1
 and headless Chromium 151.0.7922.34 (America/New_York). Convex
 `precompiled-2026-12-17-eff3605` listened on loopback ports
 49721 and 49722. Playwright served the web bundle in memory on origin 49723.
+The run put pnpm's cached Node 24 first on PATH. Both `node -v` and
+`pnpm exec node -v` reported `v24.24.0` in that environment.
 API clients handled setup, scoring and progression for the main event.
 The browser used local sign-in adapters and live Convex subscriptions.
 Standings released automatically. This run did not exercise manual
@@ -50,13 +52,13 @@ standings approval or CSV exports.
 - A flagged empty table lacked a score. Completion waited for that
   result. Correcting the no-show to 1–2 kept 16 dropped. Generating
   round two blocked editing round one. Rewinding the flagged draw
-  allowed the table 1 correction from 0–2 to 2–0. With 15 withdrawn, a
-  disconnected spectator stayed on round one while a second reader saw
-  the published replacement. The same tab reconnected to 17's bye. After
-  another rewind and reinstatement, 17 played and no stale flags returned.
-  The first played result blocked rewind and the earlier edit. Both
-  double-loss players stayed active. Tournament completion blocked final
-  edits and rewind.
+  allowed the table 1 correction from 0–2 to 2–0. After entry 15 dropped,
+  a disconnected spectator stayed on round one while a second reader
+  saw the published replacement. The same tab reconnected to 17's bye.
+  After another rewind, Admin reinstated 15. Entry 17 played and no stale
+  flags returned. The first played result blocked rewind and the earlier
+  edit. Both double-loss players stayed active. Entry 15 dropped again
+  after round two. Tournament completion blocked final edits and rewind.
 - The runner reviewed each Swiss hold before Owner released it. All
   fields, edits, discarded draws, retained scores and the Top 8 matched
   the [draw ledger](#draw-review-and-recovery). Each eligible entry
@@ -82,15 +84,29 @@ DQ (`AC4ZKH`) matched the journal, roster and placements.
 
 After teardown, a fresh instance (`F99G68`) reproduced all 47 retained
 matches including three byes and all eight standings tables. The runner
-exited zero with both cleanup confirmations. Both ports were free and the
-temporary projects and scratch directories were gone.
+exited zero with both cleanup confirmations. Loopback ports 49721 and
+49722 were free and the temporary projects and scratch directories were gone.
 
-On the same revision, focused suites passed 347 backend and 76 web tests.
-`VITEST_MAX_WORKERS=2 pnpm check` passed with the original timeouts
-(2,843 workspace tests and six budget tests).
+On the same revision, `VITEST_MAX_WORKERS=2 pnpm check` passed with
+no timeout changes (2,843 workspace tests and six budget tests).
+Focused runs of the same suites passed a subset of those tests
+(347 backend and 76 web).
+
+```sh
+export VITEST_MAX_WORKERS=2
+pnpm --filter @paper-pairings/backend test adjudication adjudicationReview \
+  attendance conduct decklistLegality drops lateEntry manualPairing pairing \
+  publicResults publication roundPrint standingsPrecision standingsReview \
+  swissRematches tournaments-audit-log tournaments-player.convex \
+  tournaments-time-extensions tournaments.convex
+pnpm --filter @paper-pairings/web test tournament-progress-bar \
+  adjudication-dialog conduct-dialog standings-rows standings-view \
+  standings-review round-print-dialog table-tools time-extension-dialog deck-check-dialog
+```
 
 **Still open for the pilot.** Repeat on an identified release candidate
 with hosted authentication, deployed services and the live catalog.
+Include both #94 adjudication cases. The local runner skips SSR and crons.
 The replay reconstructed competition results only. Backup restore,
 monitoring, native builds, physical devices, assistive technology,
 venue connectivity, a human rules call and physical printing and sheet
