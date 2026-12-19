@@ -7,12 +7,12 @@ native controls in [the native tests](../apps/native/tests). Run them with
 
 | Workflow              | Cases checked locally                                                                                                                                                                                               | Test file                                |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Home and navigation   | Failed list keeps Scan available. Sparse and loading pages stay distinct from an exhausted list. Lost event access clears the tab selection.                                                                        | `life-tracker`, `player`                 |
+| Home and navigation   | Failed list keeps Scan available. Only an exhausted list shows the empty state. Recovered cards have a button role and open by public code. Lost event access clears the tab selection.                             | `life-tracker`, `player`                 |
 | Sign-in               | A mismatched identity needs fresh verification. A failed sign-in sheet can close or retry. A failed enrollment check leaves navigation mounted and offers retry again after dismissal and foreground return.        | `player-connection`                      |
 | Scanner               | Failed permission checks, requests, preview mounting and Settings handoff. Late grants lose to a newer denial. Manual entry can open Join or return to scanning.                                                    | `scanner`                                |
 | Join                  | Pending resolution, missing code, cancelled registration, failed access and a different code. Retrying a lookup never registers the player.                                                                         | `offline-actions`                        |
 | Registration privacy  | Lost access, a failed read or a session change closes private answers and deletion prompts. A late sharing refusal cannot update the next session.                                                                  | `offline-actions`, `registration-fields` |
-| Payment returns       | Interrupted return, failed status check, pending lookup, missing order, unavailable event and late checkout response. Checking status never launches checkout.                                                      | `payment-return`                         |
+| Payment returns       | After a failed cold lookup, Check event retries event access first. Interrupted returns, failed status checks, missing orders, revoked access and late responses never restart checkout.                            | `payment-return`                         |
 | Event and Match       | Private link sign-in, failed access, a changed seat and a replaced notification pairing with read-only history. A failed match read cancels drop confirmation. Pending submissions stay locked through panel retry. | `player`                                 |
 | Standings and History | Loading, failed reads, no released round, an empty round and an empty match log. Retry reloads the affected panel.                                                                                                  | `player`                                 |
 | Deck                  | Pending, no submission, unavailable seat, draft retention on failed reads, pending saves and shared list revocation. A failed previous list lookup leaves the current deck usable.                                  | `player`                                 |
@@ -130,3 +130,15 @@ checkout. A separate test withdraws event access while the payment retry
 is visible and checks that the retry disappears without another order read.
 The route tests simulate redirects. Native navigation, provider timing and
 device layout still require isolated device checks.
+
+## Integration after #146 on 2026-12-18
+
+At `8a73f472`, `7b587458` and `7e3b73cf`, all 662 focused tests above passed.
+`VITEST_MAX_WORKERS=2 pnpm check` passed at each revision with unchanged
+timeouts and 2,826 tests (174 shared, 1,279 backend, 529 core, 237 native
+and 607 web).
+
+The Home test failed without the tournament card button role and passed
+after `7b587458` restored it. Merge `7e3b73cf7d2381d2ea49ce5fbfd611fde62a050d`
+added dev at `ef22c561` without changing the file tree. The diff against
+dev matched the diff from `aa07be50` to `7b587458` byte for byte.

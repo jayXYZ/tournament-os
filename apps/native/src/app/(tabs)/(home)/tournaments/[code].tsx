@@ -801,7 +801,6 @@ const styles = StyleSheet.create({
   hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
   content: { padding: 20, gap: 12 },
-
   muted: { color: palette.mutedForeground, fontSize: 15 },
   card: {
     backgroundColor: palette.card,
