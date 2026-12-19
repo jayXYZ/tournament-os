@@ -163,7 +163,8 @@ function EventBody({
   }
 
   if (access.state === "notFound") {
-    // Missing and private links have the same answer until sign-in.
+    // Keep the link mounted through sign-in. Missing and private events
+    // share a prompt until the server verifies access.
     return (
       <EventMessage>
         {!appAuth.user ? (

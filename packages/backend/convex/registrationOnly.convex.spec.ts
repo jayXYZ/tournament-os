@@ -256,7 +256,7 @@ test("staff re-enrollment reviews each withdrawal before reusing the seat and fi
       ...reviewed,
       email: "someone-else@example.test",
     }),
-  ).rejects.toThrow("changed");
+  ).rejects.toThrow("email does not match");
   expect(
     await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
   ).toBeNull();
@@ -353,6 +353,17 @@ test("an old staff enrollment cannot recreate erased answers after Claim and an 
   const email = "current@example.test";
   const moved = t.withIdentity({ ...identity, email });
   await moved.mutation(api.users.upsertMe, {});
+  const changedAddress = await owner.query(
+    api.tournaments.entrantImport.preview,
+    {
+      ...event,
+      csv: `name,email,eligibility,publisher_id\n,${email},yes,SYN-NEW`,
+    },
+  );
+  expect(changedAddress.rows[0]).toMatchObject({
+    status: "error",
+    detail: expect.stringContaining("Review it individually"),
+  });
   await expect(
     owner.mutation(registrations.enrollPlayer, original),
   ).rejects.toThrow("previously");
@@ -413,6 +424,110 @@ test("an old staff enrollment cannot recreate erased answers after Claim and an 
   await expect(
     owner.mutation(registrations.enrollPlayer, original),
   ).rejects.toThrow("previously");
+
+  // A generic form for the second address also lacks a revision. A later
+  // change of address must not turn that form into a new Guest either.
+  await moved.mutation(registrations.cancelMyRegistration, {
+    ...event,
+    expectedRevision: (await moved.query(
+      registrations.getMyRegistration,
+      event,
+    ))!.admissionRevision,
+  });
+  await t
+    .withIdentity({ ...identity, email: "third@example.test" })
+    .mutation(api.users.upsertMe, {});
+  const reassigned = t.withIdentity({
+    ...playerIdentity(3),
+    email,
+    emailVerified: true,
+  });
+  await reassigned.mutation(api.users.upsertMe, {});
+  await expect(
+    owner.mutation(registrations.enrollPlayer, { ...event, email, answers }),
+  ).rejects.toThrow("previously");
+  await expect(
+    reassigned.mutation(registrations.registerSelf, claim),
+  ).rejects.toThrow("no longer available");
+  const repeat = await owner.query(api.tournaments.entrantImport.preview, {
+    ...event,
+    csv: `name,email,eligibility,publisher_id\n,${email},yes,SYN-FRESH`,
+  });
+  expect(repeat.rows[0].status).toBe("duplicate");
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  expect(await owner.mutation(registrations.exportRoster, event)).toBe(
+    "Row,Display name\r\n",
+  );
+  const markers = () =>
+    t.run((ctx) => ctx.db.query("rosterEnrollmentEmails").take(3));
+  expect(await markers()).toHaveLength(2);
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 0,
+  });
+  await t.mutation(internal.tournaments.lifecycle.archiveEntries, event);
+  expect(await markers()).toEqual([]);
+});
+
+test("an ambiguous cached email hides re-enrollment until the address is resolved", async () => {
+  const { t, owner, player, event } = await setup();
+  await owner.mutation(lifecycle.publishTournament, event);
+  await player.mutation(registrations.registerSelf, event);
+  await player.mutation(registrations.cancelMyRegistration, {
+    ...event,
+    expectedRevision: (await player.query(
+      registrations.getMyRegistration,
+      event,
+    ))!.admissionRevision,
+  });
+  const action = async () =>
+    (
+      await owner.query(registrations.listRegistrationPage, {
+        ...event,
+        paginationOpts,
+      })
+    ).page[0].canReenrollByEmail;
+  expect(await action()).toBe(true);
+  const other = await t
+    .withIdentity(playerIdentity(2))
+    .mutation(api.users.upsertMe, {});
+  await t.run((ctx) => ctx.db.patch(other, { email: playerIdentity(1).email }));
+  expect(await action()).toBeUndefined();
+  await t.run((ctx) => ctx.db.patch(other, { email: playerIdentity(2).email }));
+  expect(await action()).toBe(true);
+});
+
+test("roster download bursts are bounded without blocking closure or growing Activity on refusal", async () => {
+  vi.useFakeTimers();
+  try {
+    const { owner, event } = await setup();
+    await owner.mutation(lifecycle.publishTournament, event);
+    const download = () => owner.mutation(registrations.exportRoster, event);
+    for (let i = 0; i < 20; i++) await download();
+    await expect(download()).rejects.toMatchObject({
+      data: { kind: "RateLimited", name: "exportRoster" },
+    });
+    const { page } = await owner.query(
+      api.tournaments.auditLog.listAuditEvents,
+      {
+        ...event,
+        paginationOpts,
+      },
+    );
+    expect(
+      page.filter((row) => row.event.type === "roster_exported"),
+    ).toHaveLength(20);
+    await owner.mutation(lifecycle.closeRegistration, {
+      ...event,
+      expectedCount: 0,
+    });
+    vi.setSystemTime(Date.now() + 61_000);
+    expect(await download()).toBe("Row,Display name\r\n");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("an unseen guest rejection still bars self-registration", async () => {

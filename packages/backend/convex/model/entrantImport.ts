@@ -25,6 +25,7 @@ import {
   enrollPlayerByEmail,
   enrollmentEmailKey,
   EnrollmentConflict,
+  priorRosterEnrollment,
   requireEnrollmentName,
   resolveEnrollmentEmail,
 } from "./roster";
@@ -181,19 +182,40 @@ export async function reviewImport(
       const emailKey = email
         ? await enrollmentEmailKey(tournament._id, email)
         : undefined;
-      const prior = emailKey ? priorEmails.get(emailKey) : undefined;
-      if (prior && prior._id !== existing?._id)
-        throw new EnrollmentConflict(
-          tournament.format === "registration only"
-            ? "Previously enrolled email. Review the existing registration."
-            : "Previously imported email. Review the existing registration.",
+      if (emailKey && tournament.format === "registration only") {
+        const prior = await priorRosterEnrollment(
+          ctx,
+          tournament._id,
+          emailKey,
         );
-      if (existing?.csvEmailKey && existing.csvEmailKey !== emailKey)
-        throw userError(
-          tournament.format === "registration only"
-            ? "This registration used another email. Review it individually."
-            : "This registration was imported under another email. Review it individually.",
-        );
+        if (prior && prior.registrationId !== existing?._id)
+          throw new EnrollmentConflict(
+            "Previously enrolled email. Review the existing registration.",
+          );
+        if (
+          existing &&
+          !prior &&
+          (await ctx.db
+            .query("rosterEnrollmentEmails")
+            .withIndex("by_registrationId", (q) =>
+              q.eq("registrationId", existing._id),
+            )
+            .first())
+        )
+          throw userError(
+            "This registration used another email. Review it individually.",
+          );
+      } else {
+        const prior = emailKey ? priorEmails.get(emailKey) : undefined;
+        if (prior && prior._id !== existing?._id)
+          throw new EnrollmentConflict(
+            "Previously imported email. Review the existing registration.",
+          );
+        if (existing?.csvEmailKey && existing.csvEmailKey !== emailKey)
+          throw userError(
+            "This registration was imported under another email. Review it individually.",
+          );
+      }
       if (names.get(key)?.some((entry) => entry._id !== existing?._id))
         throw new EnrollmentConflict(
           "Name matches a registration. Check namesakes individually.",

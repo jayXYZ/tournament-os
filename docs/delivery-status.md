@@ -4637,3 +4637,30 @@ only. No device, real provider, external delivery or deployment was used.
 Native checkout remains disabled by default. Physical device checks,
 including an Android bank or password-manager app switch, wallet testing,
 isolated provider verification and release review remain open.
+
+## Native checkout with signed-out roster links, 2026-12-18
+
+Local merge `95c7702dfedebd76b5b50e7335638421ac128c55` on
+`feat/pilot-native-checkout-return` has parents
+`aed50404c4ef1245b67539831356611e34cc6df0` and
+`3a3789f3b8e21a2569c9d036c6cdeca8564cf340`. It preserves the
+[roster checks](registration-only.md#signed-out-links-2026-12-18)
+and the earlier checkout verification.
+
+- All 967 focused tests passed with two workers (197 web, 125 native,
+  393 core and 252 backend). The tournament route resolved the event
+  format before any payment prompt. A visible roster redirected for
+  ordinary web returns and both app outcomes with a verified, signed-out,
+  pending or unverified viewer. No seat or order query ran in those cases.
+- The signed-out private or missing event prompt stayed generic, including
+  when a valid app link was available. The browser offered the link for
+  success and cancellation without requiring a web login. Malformed returns
+  followed the web flow. The ordinary tournament and badge paths continued
+  to use the shared server-state dispatch.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting, type
+  and lint checks and all 2,780 tests in 178 files with existing timeouts.
+
+These checks used rendered components, synthetic data, mocked authentication
+and payment doubles. The native switches remain off by default. No live
+browser, device, provider, external delivery or deployment was used. Device,
+wallet and isolated provider verification remain open.

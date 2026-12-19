@@ -13,6 +13,9 @@ import {
   tournamentPaymentSearch,
 } from '@/routes/tournaments.$tournamentId.payment'
 
+vi.mock('convex/react', () => ({
+  useQuery: () => ({ tournament: { _id: 'event', format: 'standard' } }),
+}))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => children,
   SiteShellBackLink: () => null,
