@@ -39,7 +39,10 @@ import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
 import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
-import { CancelRegistrationButton } from '@/components/shared/payment-return'
+import {
+  CancelRegistrationButton,
+  RepeatCancellationNote,
+} from '@/components/shared/payment-return'
 import { RoundTimerIndicator } from '@/components/shared/round-timer-indicator'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { PublicDecklists } from '@/components/public-decklists'
@@ -840,6 +843,9 @@ function RegistrationPanel({
             badgeGateButton(action.blocked)
           )}
           {action.blocked === 'closed' ? closedNote : withdrawButton}
+          {action.blocked === null && refundFlag?.repeatDropFeesKept ? (
+            <RepeatCancellationNote cost="entry" />
+          ) : null}
         </div>
       )
 
@@ -953,10 +959,7 @@ function RegistrationPanel({
               : null}
           </p>
           {action.repeatDropFeesKept ? (
-            <p className="w-full text-sm text-muted-foreground">
-              You previously received a refund for this event — if you cancel
-              again after paying, only the entry cost is refunded.
-            </p>
+            <RepeatCancellationNote cost="entry" />
           ) : null}
         </div>
       )
@@ -1026,10 +1029,7 @@ function RegistrationPanel({
             </p>
           ) : null}
           {queue && action.payable && refundFlag?.repeatDropFeesKept ? (
-            <p>
-              You previously received a refund. If you cancel again after
-              paying, only the entry cost is refunded.
-            </p>
+            <RepeatCancellationNote cost="entry" />
           ) : null}
           {/* The viewer already holds the pending entry this seats (its
               badge now comps the payment it owed); releasing it is the

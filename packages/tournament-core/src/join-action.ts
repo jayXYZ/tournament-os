@@ -38,9 +38,8 @@ export type RegistrationAction =
   // registerSelf files an application for the Review Queue.
   | { kind: "requestToRegister"; comped: boolean }
   // createEntryCheckout: a paid event with no approval step.
-  // `repeatDropFeesKept`: the viewer already had a full refund for this
-  // event, so cancelling again after paying refunds the entry cost only
-  // (getMyRefundFlag). False while the flag loads.
+  // A repeat cancellation by the deadline refunds only the entry cost.
+  // getMyRefundFlag counts unsettled refunds too. False while loading.
   | { kind: "pay"; repeatDropFeesKept: boolean }
   // A pending entry with a payable order: an approved application
   // (`post_approval`) or the viewer's own unfinished checkout
@@ -246,8 +245,7 @@ export function deriveJoinAction({
   signedIn,
   ...input
 }: JoinActionInput): JoinAction {
-  // The join screen shows neither a confirmed seat's cancel note nor the
-  // repeat-drop warning, so the refund flag plays no part here.
+  // The native join screen reads the repeat cancellation flag separately.
   const action = deriveForViewer({ ...input, refundFlag: undefined }, signedIn);
   switch (action.kind) {
     case "registered":
