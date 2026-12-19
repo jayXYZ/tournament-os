@@ -30,11 +30,13 @@ const gatewayState = vi.hoisted(() => ({
   configured: true,
   sessions: [] as Array<Record<string, unknown>>,
   expired: [] as Array<string>,
+  expiryAttempts: [] as Array<string>,
   refunds: [] as Array<{ chargeId: string; amountCents: number }>,
   nextSessionNumber: 1,
+  failCreate: false,
   // When set, expireCheckoutSession throws and the status probe reports this
   // value — simulating a session Stripe refuses to expire.
-  unexpirableStatus: null as "open" | "complete" | null,
+  unexpirableStatus: null as "open" | "complete" | "expired" | null,
 }));
 
 vi.mock("./stripe/config", async (importOriginal) => {
@@ -50,11 +52,13 @@ vi.mock("./stripe/config", async (importOriginal) => {
 vi.mock("./stripe/client", () => ({
   getStripeGateway: () => ({
     createCheckoutSession: async (args: Record<string, unknown>) => {
+      if (gatewayState.failCreate) throw new Error("Session creation failed");
       gatewayState.sessions.push(args);
       const sessionId = `cs_test_${gatewayState.nextSessionNumber++}`;
       return { sessionId, url: `https://checkout.stripe.test/${sessionId}` };
     },
     expireCheckoutSession: async (args: { sessionId: string }) => {
+      gatewayState.expiryAttempts.push(args.sessionId);
       if (gatewayState.unexpirableStatus) {
         throw new Error("This Checkout Session cannot be expired");
       }
@@ -81,7 +85,9 @@ beforeEach(() => {
   gatewayState.configured = true;
   gatewayState.sessions = [];
   gatewayState.expired = [];
+  gatewayState.expiryAttempts = [];
   gatewayState.refunds = [];
+  gatewayState.failCreate = false;
   gatewayState.nextSessionNumber = 1;
   gatewayState.unexpirableStatus = null;
 });
@@ -762,8 +768,7 @@ test("a session Stripe cannot expire blocks the replacement checkout", async () 
   ).rejects.toThrow("still being processed");
   expect(gatewayState.sessions).toHaveLength(1);
   // The begin already detached the superseded session, so the order sits
-  // open with no session — the racing payment still fulfills, because the
-  // completed webhook matches an open order with no recorded session.
+  // open and a racing payment still matches the detached session.
   order = await latestOrderFor(t, tournamentId, 1);
   expect(order.status).toBe("requires_payment");
   expect(order.stripeCheckoutSessionId).toBeUndefined();
@@ -789,6 +794,162 @@ test("a session Stripe cannot expire blocks the replacement checkout", async () 
   expect(order.stripeCheckoutSessionId).toBe("cs_test_2");
   expect(order.supersededSessionId).toBeUndefined();
 });
+
+test("a failed mint after expiry still requires proof on the next retry", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  const start = () =>
+    player.action(api.payments.checkout.createEntryCheckout, { tournamentId });
+  await start();
+  gatewayState.failCreate = true;
+  await expect(start()).rejects.toThrow("Session creation failed");
+  expect(gatewayState.expired).toEqual(["cs_test_1"]);
+  const parked = await latestOrderFor(t, tournamentId, 1);
+  expect(parked.supersededSessionId).toBe("cs_test_1");
+  await t.mutation(internal.payments.webhooks.handleCheckoutExpired, {
+    stripeEventId: "evt_expiry",
+    orderId: parked._id,
+    sessionId: "cs_test_1",
+  });
+  expect(await latestOrderFor(t, tournamentId, 1)).toEqual(parked);
+  gatewayState.failCreate = false;
+  gatewayState.unexpirableStatus = "expired";
+  await start();
+  expect(gatewayState.expiryAttempts).toEqual(["cs_test_1", "cs_test_1"]);
+  expect(await latestOrderFor(t, tournamentId, 1)).toMatchObject({
+    _id: parked._id,
+    checkoutAttempt: 3,
+    stripeCheckoutSessionId: "cs_test_2",
+  });
+});
+
+test.each(["ordinary approval", "timed offer", "expired offer"])(
+  "async failure during a retry respects the %s",
+  async (scenario) => {
+    const automaticWaitlist = scenario !== "ordinary approval";
+    vi.useFakeTimers();
+    try {
+      const t = createConvexTest();
+      const { organizationId } = await seedOrganizer(t);
+      const tournamentId = await seedPaidTournament(t, organizationId, {
+        requiresApproval: true,
+        automaticWaitlist,
+        collect: true,
+      });
+      const player = t.withIdentity(playerIdentity(1));
+      const registrationId = await player.mutation(
+        api.tournaments.registrations.registerSelf,
+        {
+          tournamentId,
+          answers: { publisherId: "SYN-APPROVAL" },
+        },
+      );
+      const entry = () => t.run((ctx) => ctx.db.get(registrationId));
+      await t
+        .withIdentity(organizerIdentity)
+        .mutation(api.tournaments.registrations.approveRegistration, {
+          registrationId,
+          expectedRevision: (await entry())?.admissionRevision,
+        });
+      const approved = await entry();
+      const args = {
+        tournamentId,
+        expectedRevision: approved?.admissionRevision,
+      };
+      const start = () =>
+        player.action(api.payments.checkout.createEntryCheckout, args);
+      const read = () => latestOrderFor(t, tournamentId, 1);
+      await start();
+      const original = await read();
+      expect(original.purpose).toBe("post_approval");
+      gatewayState.unexpirableStatus = "complete";
+      await expect(start()).rejects.toThrow("still being processed");
+      const failure = {
+        stripeEventId: "evt_failure",
+        orderId: original._id,
+        sessionId: original.stripeCheckoutSessionId!,
+      };
+      const fail = internal.payments.webhooks.handleAsyncPaymentFailed;
+      if (scenario === "expired offer") {
+        vi.setSystemTime(original.offerExpiresAt!);
+        await t.mutation(internal.tournaments.registrations.expireOffer, {
+          orderId: original._id,
+        });
+        await t.mutation(fail, failure);
+        expect((await read()).status).toBe("expired");
+        await completePayment(t, original, "late");
+        expect((await entry())?.entryStatus).toBe("cancelled");
+        expect((await tournamentDoc(t, tournamentId)).openOffers).toBe(0);
+        expect(
+          await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
+        ).toMatchObject({ orderId: original._id, kind: "full" });
+        return;
+      }
+      await t.mutation(fail, failure);
+      await t.mutation(fail, failure);
+      const failures = await t.run(async (ctx) =>
+        (
+          await ctx.db
+            .query("tournamentAuditEvents")
+            .withIndex("by_tournamentId", (q) =>
+              q.eq("tournamentId", tournamentId),
+            )
+            .take(32)
+        ).filter((row) => row.event.type === "payment_failed"),
+      );
+      expect(failures).toHaveLength(1);
+      const settled = await read();
+      expect(settled.supersededSessionId).toBeUndefined();
+      if (automaticWaitlist) {
+        expect(settled.status).toBe("failed");
+        expect(settled.offerExpiresAt).toBe(original.offerExpiresAt);
+        expect((await entry())?.entryStatus).toBe("cancelled");
+        expect((await entry())?.intakeChecked).toBeUndefined();
+        expect((await tournamentDoc(t, tournamentId)).openOffers).toBe(0);
+        await expect(start()).rejects.toThrow("Registration changed");
+        expect(gatewayState.sessions).toHaveLength(1);
+        return;
+      }
+      expect(settled.status).toBe("requires_payment");
+      expect(settled.stripeCheckoutSessionId).toBeUndefined();
+      expect(await entry()).toMatchObject({
+        entryStatus: "pending",
+        intakeChecked: true,
+      });
+      gatewayState.failCreate = true;
+      await expect(start()).rejects.toThrow("Session creation failed");
+      const between = await read();
+      await completePayment(t, original, "stray");
+      expect(await read()).toEqual(between);
+      expect(
+        await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
+      ).toMatchObject({ stripeChargeId: "ch_stray" });
+      gatewayState.failCreate = false;
+      await start();
+      const replacement = await read();
+      expect(replacement).toMatchObject({
+        _id: original._id,
+        amountBreakdown: original.amountBreakdown,
+        stripeCheckoutSessionId: "cs_test_2",
+      });
+      await t.mutation(fail, { ...failure, stripeEventId: "evt_old" });
+      expect(await read()).toEqual(replacement);
+      await expect(start()).rejects.toThrow("still being processed");
+      const parked = await read();
+      await t.mutation(fail, { ...failure, stripeEventId: "evt_old_again" });
+      await completePayment(t, original, "stale");
+      expect(await read()).toEqual(parked);
+      await completePayment(t, replacement, "winner");
+      expect((await entry())?.entryStatus).toBe("confirmed");
+      expect(gatewayState.sessions).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 test("a superseded session's expiry event cannot cancel the replacement checkout", async () => {
   const t = createConvexTest();

@@ -105,6 +105,47 @@ rendered both pages in jsdom with mocked query results. Together with the
 payment return auth tests, 21 web tests passed. This exercise did not use
 a payment provider, a deployment, a browser session or a native device.
 
+## Delayed Checkout settlement
+
+Keep delayed methods disabled pending provider verification. A completed
+session can still be unpaid. A retry detaches it into `supersededSessionId`
+while Checkout tries to expire it. Neither `requires_payment` nor an unpaid
+return proves failure. If expiry cannot be confirmed, wait for settlement.
+A matching success still goes through the normal seat and refund checks.
+An expiry event during replacement does not cancel the filing.
+
+A matching `checkout.session.async_payment_failed` has the same effect
+before and after detachment. Direct orders and badges fail and their
+pending entries close. A fresh filing must pass admission again. Ordinary
+post-approval orders keep their approval and frozen price and can start a
+new session. Timed offers close and release capacity even after approval.
+
+### Reviewing older pre-production orders
+
+1. Confirm the environment and deployed revision. Look for a pending entry
+   or badge whose latest order is `requires_payment` with a
+   `supersededSessionId` and no `stripeCheckoutSessionId`. Record the order,
+   attempt and session IDs for review. A failed replacement after expiry
+   can look identical.
+2. In the corresponding Stripe test account, match the session ID and
+   `metadata.orderId` to the order. Check the PaymentIntent, charges,
+   refunds and event history. For a paid or processing payment, conflicting
+   evidence, an unknown result or a newer attempt, stop and reconcile.
+   Never clear the session or request another payment on that evidence.
+3. For a confirmed async failure, match the provider event ID to
+   `stripeWebhookEvents`. That table records delivery without the session
+   payload. If missing, an authorized operator can request redelivery of
+   the original signed event after the fix is deployed. An already recorded
+   ID will be ignored even after deployment. Do not delete receipts,
+   invent event IDs or edit the order by hand.
+4. For a previously consumed failure on disposable fixtures, start with
+   fresh test data. If the filing must be retained, escalate for a reviewed,
+   one-off internal repair. It must recheck the unchanged order, attempt,
+   session and pending filing in one transaction and apply the failure
+   rules above, including the payment audit and offer counts. No repair
+   command runs automatically. Verify the resulting order and entry,
+   remaining capacity and absence of any successful charge before retrying.
+
 ## Organization permissions
 
 Owners and Admins can connect and manage Stripe, open the dashboard,
