@@ -48,7 +48,9 @@ import {
   TournamentLifecycleBadge,
   formatTournamentDateLong,
 } from '@/components/tournaments'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { useBusyAction } from '@/hooks/use-busy-action'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 import { useAppAuth } from '@/lib/use-app-auth'
 import {
@@ -214,7 +216,7 @@ function TournamentDetails({
   tournament,
   organizationName,
   registeredCount,
-  convention,
+  convention: summary,
   badgeGate,
   joinAccess,
   inviteCode,
@@ -241,6 +243,10 @@ function TournamentDetails({
   // The viewer auth gate the notice waits on (below) and the panel reads.
   viewer: ViewerAuthGate
 }) {
+  const convention = useLiveConvention(
+    tournament.format === 'registration only' ? null : summary,
+    viewer,
+  )
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0)
 
   return (
@@ -410,12 +416,13 @@ function TournamentDetails({
             viewer={viewer}
           />
         )}
+        {viewer === 'ready' && <ScheduleWarning convention={convention} />}
         <RegistrationPanel
           tournament={tournament}
           spotsLeft={spotsLeft}
           inviteCode={inviteCode}
           personalInvitation={personalInvitation}
-          badgeCompsThisEvent={convention?.myBadgeCompsThisEvent ?? false}
+          badgeCompsThisEvent={summary?.myBadgeCompsThisEvent ?? false}
           badgeGate={badgeGate}
           joinAccess={joinAccess}
           viewer={viewer}

@@ -153,7 +153,8 @@ export async function advanceWaitlist(
     if (
       !user ||
       !intakeComplete(t, row) ||
-      (await eventConventionDetails(ctx, t, user)).badgeGate !== null
+      (await eventConventionDetails(ctx, t, user, "admission")).badgeGate !==
+        null
     ) {
       await expireWaiting(ctx, row);
     } else {

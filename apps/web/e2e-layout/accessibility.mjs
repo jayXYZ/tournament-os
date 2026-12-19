@@ -89,6 +89,8 @@ const cases = [
   ],
   [player, 'Avery Player', 'searchbox', 'Find a player'],
   [player + '/play', 'Report result', 'button', 'Report result'],
+  [player + '?conflict', 'Schedule conflict', 'searchbox', 'Find a player'],
+  [player + '/play?conflict', 'Schedule conflict', 'button', 'Report result'],
   [player + '/decklist', 'Submit decklist', 'textbox', 'Deck name'],
   [
     player + '/decklist?closed',
@@ -150,7 +152,21 @@ async function scan(root) {
           if (element === tab) control = label
           else if (element.matches('.tabular-nums')) control = label + ' count'
         }
-        return { rule: r.id, target: target.join(' '), control }
+        return {
+          rule: r.id,
+          target: target.join(' '),
+          control,
+          behindDialog:
+            !!document.querySelector('[role="dialog"]:focus-within') &&
+            ((r.id === 'aria-hidden-focus' &&
+              element.matches(
+                'span[data-radix-focus-guard][aria-hidden="true"], [data-slot="sidebar-inset"][aria-hidden="true"], [data-slot="sidebar"][aria-hidden="true"]',
+              )) ||
+              (r.id === 'color-contrast' &&
+                !!element.closest(
+                  '[data-slot="sidebar"][aria-hidden="true"]',
+                ))),
+        }
       }),
     ),
     targets: passes.find((r) => r.id === 'target-size')?.nodes.length,
@@ -161,7 +177,13 @@ async function scan(root) {
 async function audit(
   page,
   id,
-  { controls = [], tabs = [], selected = 0, limits = remaining } = {},
+  {
+    controls = [],
+    tabs = [],
+    selected = 0,
+    limits = remaining,
+    modal = false,
+  } = {},
 ) {
   // Sample the settled theme and controls, not mid-transition colors.
   await page.evaluate(() =>
@@ -182,10 +204,10 @@ async function audit(
     expected.add(label)
     if (count !== undefined) expected.add(label + ' count')
   }
-  for (const { rule, target, control } of review) {
+  for (const { rule, target, control, behindDialog } of review) {
     const left = limits.get(rule)
     assert(
-      expected.delete(control) && left > 0,
+      (modal ? behindDialog : expected.delete(control)) && left > 0,
       `Unexpected incomplete check: ${rule} ${target}`,
     )
     limits.set(rule, left - 1)
@@ -290,6 +312,54 @@ async function exercise(page, session, [path, , role, name, controls], id) {
         path.endsWith('?review') ? [...controls, browseRanks] : controls,
       ),
     )
+    async function auditRanks(dialog, count, label, activationKey) {
+      const list = dialog.getByRole('list', { name: 'Standings by rank' })
+      await list.waitFor()
+      assert.equal(await list.getByRole('button').count(), count)
+      const name = 'Rank 2 Player 2 1–0–0 3'
+      const row = list.getByRole('button', { name, exact: true })
+      assert.equal(await row.getAttribute('aria-expanded'), 'false')
+      // Axe cannot determine whether Radix blocks the two focus guards and
+      // the hidden page behind a modal. Check both directions in the browser.
+      async function checkDialog(suffix) {
+        await audit(page, id + ' ' + label + suffix, {
+          modal: true,
+          limits: new Map([
+            ['aria-hidden-focus', page.viewportSize().width < 768 ? 3 : 4],
+            ['color-contrast', page.viewportSize().width < 768 ? 0 : 7],
+          ]),
+        })
+        for (const key of ['Tab', 'Shift+Tab']) {
+          for (let n = 0; n < 5; n++) {
+            await page.keyboard.press(key)
+            assert(
+              await dialog.evaluate((el) =>
+                el.contains(document.activeElement),
+              ),
+              'Focus left ' + label,
+            )
+          }
+        }
+      }
+      await checkDialog('')
+      await row.press(activationKey)
+      const expandedName = name + ' OMW 50.0% · GW 50.0% · OGW 50.0%'
+      const expanded = list.getByRole('button', {
+        name: expandedName,
+        exact: true,
+      })
+      await checkOutline(expanded)
+      const result = await dialog.evaluate(scan)
+      assert.deepEqual(result.failures, [])
+      assert.deepEqual(result.review, [])
+      assert(result.targets && result.contrast)
+      const node = (await tree(session))('button', expandedName)
+      assert.equal(property(node, 'expanded'), true)
+      assert.match(node.description.value, /record 1–0–0, 3 match points/)
+      await checkDialog(' expanded')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
     if (path.endsWith('/standings?review')) {
       const browse = button('Browse ranks')
       await popups.checkPopup(page, browseRanks, scan)
@@ -305,19 +375,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
       assert(await close.evaluate((el) => el === document.activeElement))
       await page.keyboard.press('Tab')
       assert(await first.evaluate((el) => el === document.activeElement))
-      await first.press('Space')
-      const result = await dialog.evaluate(scan)
-      assert.deepEqual(result.failures, [])
-      assert.deepEqual(result.review, [])
-      assert(result.targets && result.contrast)
-      const expanded = (await tree(session))(
-        'button',
-        'Rank 2 Player 2 1–0–0 3 OMW 50.0% · GW 50.0% · OGW 50.0%',
-      )
-      assert.equal(property(expanded, 'expanded'), true)
-      assert.match(expanded.description.value, /record 1–0–0, 3 match points/)
-      await page.keyboard.press('Escape')
-      await dialog.waitFor({ state: 'hidden' })
+      await auditRanks(dialog, 12, 'browse ranks', 'Space')
       assert(await browse.evaluate((el) => el === document.activeElement))
       await search.fill('No such player')
       await browse.press('Enter')
@@ -331,6 +389,15 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     }
     await filter.press('Enter')
     assert.equal(await filter.getAttribute('aria-pressed'), 'false')
+    if (path.endsWith('/standings?review')) {
+      await button('Review standings').press('Enter')
+      await auditRanks(
+        page.getByRole('dialog', { name: 'Standings after round 1' }),
+        24,
+        'all ranks',
+        'Enter',
+      )
+    }
   }
   if (roster || path.endsWith('/registrations')) {
     const star = button('Favorite Casey Player #reg')
@@ -394,6 +461,16 @@ async function exercise(page, session, [path, , role, name, controls], id) {
       await popups.checkPopup(page, control, scan)
     await key.fill('1')
     assert.equal(await page.getByRole('alert').count(), 0)
+  }
+  if (path.endsWith('?conflict')) {
+    ax('StaticText', /^Schedule conflict.*two events underway/)
+    assert.equal(
+      await page
+        .getByRole('status')
+        .filter({ hasText: 'Schedule conflict' })
+        .count(),
+      1,
+    )
   }
   if (path === player) {
     ax('status', 'Awaiting result')
@@ -492,7 +569,7 @@ try {
           await resize(page, size)
           await page.addScriptTag({ path: axePath })
           const tabs =
-            path === player
+            path === player || path === player + '?conflict'
               ? publicTabs
               : path.endsWith('/decklist')
                 ? deckTabs
@@ -500,8 +577,9 @@ try {
           await audit(page, id, {
             controls,
             tabs,
-            limits:
-              path.endsWith('?roster') || path.endsWith('?review')
+            limits: path.endsWith('?conflict')
+              ? new Map([['color-contrast', tabs.length]])
+              : path.endsWith('?roster') || path.endsWith('?review')
                 ? extraScan(controls).limits
                 : path.includes('?timer=')
                   ? timerRemaining

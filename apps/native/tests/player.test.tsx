@@ -2001,3 +2001,27 @@ test("skipped private subscriptions during token loss keep only the last table a
   expect(mocks.submit).not.toHaveBeenCalled();
   expect(mocks.report).not.toHaveBeenCalled();
 });
+
+test("the confirmed player sees a live convention conflict until it clears", () => {
+  mocks.access.mockReturnValue({
+    ...access,
+    event: {
+      ...access.event,
+      tournament: { ...access.event.tournament, lifecycle: "in_progress" },
+      convention: { scheduleWarning: "both_live" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("two events underway");
+  disconnect();
+  expect(document.body.textContent).not.toContain("Schedule conflict");
+  mocks.current.mockReturnValue(undefined);
+  reconnect();
+  expect(document.body.textContent).not.toContain("Schedule conflict");
+  mocks.current.mockReturnValue(match);
+  render();
+  expect(document.body.textContent).toContain("two events underway");
+  mocks.access.mockReturnValue(access);
+  render();
+  expect(document.body.textContent).not.toContain("Schedule conflict");
+});

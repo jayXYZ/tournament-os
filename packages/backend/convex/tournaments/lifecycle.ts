@@ -122,6 +122,13 @@ const parentConvention = v.union(
     name: v.string(),
     publicCode: v.string(),
     myBadgeCompsThisEvent: v.boolean(),
+    scheduleWarning: v.optional(
+      v.union(
+        v.literal("same_start"),
+        v.literal("both_live"),
+        v.literal("incomplete"),
+      ),
+    ),
   }),
 );
 
@@ -185,7 +192,7 @@ async function tournamentDetails(
       invited: access.invited,
       canClaim: await canClaimGuestSeat(ctx, tournament, access.viewer),
     },
-    ...(await eventConventionDetails(ctx, tournament, access.viewer)),
+    ...(await eventConventionDetails(ctx, tournament, access.viewer, "viewer")),
   };
 }
 

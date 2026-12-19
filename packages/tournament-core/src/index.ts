@@ -59,6 +59,7 @@ export {
 export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
 export {
   decklistSharingLabel,
+  scheduleWarningText,
   displayPlayerName,
   formatGameScoreline,
   formatPercent,

@@ -48,6 +48,8 @@ const state = vi.hoisted(() => {
   }
   return {
     answers,
+    connection: vi.fn(),
+    subject: vi.fn(),
     resolveJoinCode: vi.fn(),
     registerSelf: vi.fn(),
     mine: vi.fn(),
@@ -61,6 +63,21 @@ const state = vi.hoisted(() => {
 })
 
 vi.mock('convex/react', () => ({
+  useConvexConnectionState: state.connection,
+  useQuery_experimental: ({
+    query,
+    args,
+  }: {
+    query: FunctionReference<'query'>
+    args: unknown
+  }) => {
+    expect(getFunctionName(query)).toBe('users:viewerSubject')
+    const data = args === 'skip' ? undefined : state.subject(args)
+    if (data instanceof Error) return { status: 'error', error: data }
+    return data === undefined
+      ? { status: 'pending' }
+      : { status: 'success', data }
+  },
   useQuery: (query: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined
     const name = getFunctionName(query)
@@ -109,6 +126,7 @@ vi.mock('@/hooks/use-my-order', () => ({
 
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({
+    userId: state.answers.viewer === 'signedOut' ? undefined : 'player',
     user:
       state.answers.viewer === 'signedOut' ? null : { email: 'p@example.com' },
     loading: state.answers.viewer === 'pending',
@@ -293,6 +311,13 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
+  state.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 1,
+  })
+  state.subject.mockImplementation(() =>
+    state.answers.viewer === 'signedOut' ? null : 'player',
+  )
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -1831,5 +1856,71 @@ describe('qualifier registration', () => {
     state.mine.mockReturnValue(null)
     render({ fields, registration })
     expect(container.textContent).not.toContain('SYN-123')
+  })
+})
+
+describe('personal convention warnings', () => {
+  const convention = { ...summerCon, scheduleWarning: 'same_start' } as const
+  test.each([
+    ['Register for this event', {}],
+    ['Request to register', { approval: true, paid: true }],
+    ['Register — $16.52', { paid: true }],
+    [
+      'Complete payment — $16.52',
+      {
+        paid: true,
+        approval: true,
+        registration: pending(),
+        order: order('requires_payment', 'post_approval'),
+      },
+    ],
+  ] as const)('keeps %s available', (label, scenario) => {
+    render({ ...scenario, convention })
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'starts at the same time',
+    )
+    expect(button(label).disabled).toBe(false)
+  })
+  test('hides cached parent details and warnings until the current socket and viewer agree', () => {
+    render({ convention })
+    expect(container.textContent).toContain('Summer Con')
+    state.connection.mockReturnValue({
+      isWebSocketConnected: false,
+      connectionCount: 1,
+    })
+    render({ convention })
+    expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+    state.connection.mockReturnValue({
+      isWebSocketConnected: true,
+      connectionCount: 2,
+    })
+    for (const subject of [
+      undefined,
+      'previous-account',
+      null,
+      new Error('offline'),
+    ]) {
+      state.subject.mockReturnValue(subject)
+      render({ convention })
+      expect(state.subject).toHaveBeenLastCalledWith({ observation: 2 })
+      expect(button('Register for this event').disabled).toBe(false)
+      expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+      expect(
+        container.querySelector('a[href="/conventions/SUMCON"]'),
+      ).toBeNull()
+    }
+    state.subject.mockReturnValue('player')
+    render({ convention: null })
+    expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+    render({ convention })
+    expect(container.textContent).toContain('Schedule conflict')
+  })
+  test('clears the warning across sign-out and schedule updates', () => {
+    render({ convention, registration: confirmed('active') })
+    expect(container.textContent).toContain('Schedule conflict')
+    render({ convention, viewer: 'signedOut' })
+    expect(container.textContent).not.toMatch(/Schedule conflict|Summer Con/)
+    render({ convention: summerCon })
+    expect(container.textContent).not.toContain('Schedule conflict')
   })
 })

@@ -485,6 +485,7 @@ test("keeps a test child under the same convention and refuses a closed parent",
   expect(await t.run((ctx) => ctx.db.get(copy.tournamentId))).toMatchObject({
     conventionId,
     isTestEvent: true,
+    startDate: Date.parse("2027-03-14T14:30:12.345Z"),
     venue,
     timeZone,
   });

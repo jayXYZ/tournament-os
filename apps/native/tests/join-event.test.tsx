@@ -128,6 +128,12 @@ test.each(["closed", "full", "badge"])(
 test("a guest seat replaces a qualifier form without carrying its draft into Claim or a later entry", async () => {
   const ready: PlayerTournamentEvent = {
     ...event,
+    convention: {
+      name: "Weekend",
+      publicCode: "SUMCON",
+      myBadgeCompsThisEvent: false,
+      scheduleWarning: "same_start",
+    },
     tournament: {
       ...event.tournament,
       detailsMarkdown: "Only invited finalists may enter.",
@@ -150,6 +156,7 @@ test("a guest seat replaces a qualifier form without carrying its draft into Cla
   expect(document.querySelector("input")).toBeNull();
   expect(checkbox()).toBeNull();
   expect(claim?.textContent).toBe("Claim your seat");
+  expect(document.body.textContent).toContain("Schedule conflict");
   await act(async () => claim!.click());
   expect(register.mock.calls).toEqual([
     [

@@ -15,6 +15,7 @@ export const useAuth = () => ({ isLoaded: true, isSignedIn: signedIn })
 export const useClerk = () => ({})
 export const useUser = () => ({
   user: {
+    id: 'fixture-player',
     firstName: 'Casey',
     primaryEmailAddress: { emailAddress: 'casey@example.test' },
   },
@@ -118,7 +119,15 @@ const event = {
   organizationName: organization.name,
   registeredCount: 24,
   publication: { standings: true, pairings: true },
-  convention: null,
+  convention:
+    signedIn && !roster && location.search.includes('conflict')
+      ? {
+          publicCode: convention.publicCode,
+          name: convention.name,
+          myBadgeCompsThisEvent: false,
+          scheduleWarning: 'both_live',
+        }
+      : null,
   badgeGate: null,
   joinAccess: { invited: false, canClaim: false },
 }
@@ -224,6 +233,7 @@ const answers: Record<string, unknown> = {
   'tournaments/decklists:listMissingDecklists': [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
+  'users:viewerSubject': signedIn ? 'fixture-player' : null,
   'users:getPublicPlayer': player,
   'organizations:listMine': [{ organization, membership: { role: 'owner' } }],
   'organizations:listMembers': [],
@@ -410,6 +420,18 @@ export function useQuery(ref: FunctionReference<'query'>, args: unknown) {
   const key = getFunctionName(ref)
   if (!(key in answers)) throw new Error('Missing layout fixture: ' + key)
   return answers[key] ?? null
+}
+export function useQuery_experimental({
+  query,
+  args,
+}: {
+  query: FunctionReference<'query'>
+  args: unknown
+}) {
+  const data = useQuery(query, args)
+  return data === undefined
+    ? { status: 'pending' }
+    : { status: 'success', data }
 }
 const empty = {
   status: 'Exhausted',

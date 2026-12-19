@@ -48,15 +48,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { venueTimestamp } from '@/lib/venue-time'
+import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
-
-const initialBasics: TournamentBasicsValue = {
-  name: '',
-  playerCapacity: '32',
-  startDateTime: '',
-  ...initialVenue(),
-}
 
 // With a `conventionId`, the dialog creates the tournament as a child of
 // that convention (api.conventions.events.createTournamentForConvention):
@@ -68,7 +61,14 @@ export function CreateTournamentDialog({
   convention?: Doc<'conventions'>
 }) {
   const conventionId = convention?._id
-  const defaults = { ...initialBasics, ...initialVenue(convention) }
+  const defaults: TournamentBasicsValue = {
+    name: '',
+    playerCapacity: '32',
+    ...initialVenue(convention),
+    startDateTime: convention
+      ? venueInput(convention.startDate, convention.timeZone)
+      : '',
+  }
   const { selectedOrganizationId } = useOrganization()
   const createTournament = useMutation(
     api.tournaments.lifecycle.createTournamentWithPhases,
@@ -82,7 +82,37 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [basics, setBasics] = useState<TournamentBasicsValue>(defaults)
+  const [draft, setDraft] = useState<
+    Partial<TournamentBasicsValue> & { address?: Doc<'venues'>['address'] }
+  >({})
+  const { address, ...edits } = draft
+  const basics = { ...defaults, ...edits }
+  const current =
+    basics.venue === convention?.venueId ? convention.venue : address
+
+  // A live convention reschedule should refresh an untouched start without
+  // closing the dialog or replacing an organizer's override.
+  function changeBasics(next: TournamentBasicsValue) {
+    const { startDateTime, venue, timeZone, ...fields } = next
+    // Record edits as they happen. A later parent update can happen to
+    // match the draft without making the child inherit again.
+    const changedStart = startDateTime !== basics.startDateTime
+    setDraft({
+      ...draft,
+      ...fields,
+      ...(changedStart && { startDateTime }),
+      ...((changedStart ||
+        venue !== basics.venue ||
+        timeZone !== basics.timeZone) && {
+        venue,
+        timeZone,
+        // Keep the fallback label for an inherited venue outside the
+        // loaded page only while the same venue is selected.
+        address: venue === basics.venue ? current : undefined,
+      }),
+    })
+  }
+
   const [format, setFormat] = useState<CompetitiveFormat>('standard')
   const [registrationOnly, setRegistrationOnly] = useState(false)
   const [enforce, setEnforce] = useState(true)
@@ -96,7 +126,7 @@ export function CreateTournamentDialog({
     (conventionId === undefined && !selectedOrganizationId) || busy
 
   function resetForm() {
-    setBasics(defaults)
+    setDraft({})
     setRegistrationOnly(false)
     setFormat('standard')
     setDecklistRequired(false)
@@ -117,7 +147,12 @@ export function CreateTournamentDialog({
     await run(async () => {
       const details = {
         name: basics.name,
-        startDate: venueTimestamp(basics.startDateTime, basics.timeZone),
+        startDate: editedTimestamp(
+          basics.startDateTime,
+          basics.timeZone,
+          draft.startDateTime === undefined ? convention?.startDate : undefined,
+          convention?.timeZone,
+        ),
         timeZone: basics.timeZone,
         venue: basics.venue,
         playerCapacity: Number.parseInt(basics.playerCapacity, 10),
@@ -177,9 +212,11 @@ export function CreateTournamentDialog({
                 : 'Create tournament'}
             </DialogTitle>
             <DialogDescription>
-              {registrationOnly
-                ? 'Collect a standalone roster. Publish when you’re ready to accept registrations.'
-                : 'Add the tournament details, Swiss rounds, and an optional single-elimination playoff.'}
+              {convention
+                ? 'The venue and start come from the convention. You can change either for this event.'
+                : registrationOnly
+                  ? 'Collect a standalone roster. Publish when you’re ready to accept registrations.'
+                  : 'Add the tournament details, Swiss rounds, and an optional single-elimination playoff.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -209,11 +246,11 @@ export function CreateTournamentDialog({
               organizationId={
                 convention?.organizationId ?? selectedOrganizationId
               }
-              current={convention?.venue}
+              current={current}
               disabled={disabled}
               idPrefix="tournament"
               value={basics}
-              onChange={setBasics}
+              onChange={changeBasics}
             />
 
             {!registrationOnly && (

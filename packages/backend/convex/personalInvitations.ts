@@ -140,7 +140,11 @@ export const resolve = query({
   returns: v.union(
     v.null(),
     v.object({ kind: v.literal("entry"), publicCode: v.string() }),
-    v.object({ kind: v.literal("check"), revision: v.string() }),
+    v.object({
+      kind: v.literal("check"),
+      revision: v.string(),
+      formRevision: v.string(),
+    }),
   ),
   handler: (ctx, { reference }) => invitationState(ctx, reference),
 });

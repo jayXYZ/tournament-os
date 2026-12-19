@@ -19,6 +19,16 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Convention scheduling through #144, 2026-12-18
+
+On pilot dev through `3c1adb8d`, the scheduling branch passed
+`VITEST_MAX_WORKERS=2 pnpm check` at `f32b2bfc`, at `9c34c99f` after
+preserving invitation drafts across convention renames, and at `01a0d857`
+after preserving them on first registration for the same account. Each
+run passed 2,704 tests. See the [scheduling guide](convention-schedules.md#integration-through-144-on-december-18-2026)
+for the focused checks, browser results and limits. Synthetic local data
+only. No deployment or external delivery.
+
 ## Organizer favorites through #142, 2026-12-18
 
 On pilot dev through `3bd4c98f`, `bb2d01202347d18dbc10b50221d4bc7cdf7153f2`

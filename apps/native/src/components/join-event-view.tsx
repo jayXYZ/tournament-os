@@ -6,6 +6,7 @@ import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   deriveJoinAction,
   mutationErrorMessage,
   useLivePlayerWrite,
@@ -118,10 +119,12 @@ function LiveJoin({
     tournament,
     organizationName,
     registeredCount,
-    convention,
+    convention: summary,
     badgeGate,
   } = event;
   const registrationOnly = tournament.format === "registration only";
+  const convention = registrationOnly ? null : summary;
+  const warning = signedIn && scheduleWarningText(convention);
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
@@ -390,6 +393,11 @@ function LiveJoin({
             key={registration._id}
             registrationId={registration._id}
           />
+        )}
+        {warning && (
+          <Text accessibilityLiveRegion="polite" style={styles.detailValue}>
+            {warning}
+          </Text>
         )}
         <ActionSection
           registrationOnly={registrationOnly}

@@ -2,6 +2,8 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
+import { useRegistrationInputs } from './registration-fields'
+import type { PlayerTournamentEvent } from '@paper-pairings/core'
 import {
   omitInvitationLinks,
   rememberInvitation,
@@ -9,7 +11,7 @@ import {
 
 const state = vi.hoisted(() => ({
   viewer: 'signedOut',
-  userId: 'first',
+  userId: 'player',
   resolve: vi.fn(),
   read: vi.fn(),
   signOut: vi.fn(),
@@ -38,13 +40,20 @@ vi.mock('@/components/tournament-public-page', () => ({
     invitation,
   }: {
     publicCode: string
-    invitation: { reference: string }
-  }) => (
-    <div data-grant={invitation.reference}>
-      {publicCode}
-      <input aria-label="Qualifier" />
-    </div>
-  ),
+    invitation: { reference: string; event: PlayerTournamentEvent }
+  }) => {
+    const { inputs } = useRegistrationInputs(
+      invitation.event.tournament.registrationFields,
+      false,
+    )
+    return (
+      <div data-grant={invitation.reference}>
+        {publicCode}
+        {invitation.event.convention?.scheduleWarning}
+        {inputs ?? <input aria-label="Qualifier" />}
+      </div>
+    )
+  },
 }))
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => options,
@@ -84,7 +93,11 @@ test('the reference stays in this tab across sign-in and account switch, outside
         event: { tournament: { publicCode: 'CUP123' } },
         remainingMs: 60000,
       })
-    state.resolve.mockReturnValue({ kind: 'check', revision: 'a' })
+    state.resolve.mockReturnValue({
+      kind: 'check',
+      revision: 'a',
+      formRevision: 'form',
+    })
     await act(() => root.render(<Page key="recipient" />))
     expect(container.textContent).toContain('Try again')
     expect(container.textContent).not.toContain('Switch accounts')
@@ -154,6 +167,98 @@ test('monitoring drops navigation breadcrumbs carrying an invitation in either d
   expect(omitInvitationLinks(ordinary)).toEqual(ordinary)
 })
 
+test('warning refreshes keep private answers without extending the grant', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const reference = crypto.randomUUID()
+  history.replaceState(null, '', '/invitation#' + reference)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const snapshot = (scheduleWarning?: string) => ({
+    event: {
+      tournament: {
+        publicCode: 'CUP123',
+        registrationFields: { publisher: 'required', eligibility: 'required' },
+      },
+      convention: { scheduleWarning },
+    },
+    remainingMs: 1000,
+  })
+  const render = async (revision: string, formRevision = 'form') => {
+    state.resolve.mockReturnValue({ kind: 'check', revision, formRevision })
+    await act(() => root.render(<Page />))
+  }
+  const publisher = () =>
+    container.querySelector<HTMLInputElement>('input:not([type=checkbox])')!
+  const eligibility = () =>
+    container.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  const answer = () =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(publisher(), 'ABC-123')
+      publisher().dispatchEvent(new Event('input', { bubbles: true }))
+      eligibility().click()
+    })
+  try {
+    state.viewer = 'ready'
+    state.read.mockResolvedValue(snapshot())
+    await render('initial')
+    answer()
+    const field = publisher()
+    await act(() => vi.advanceTimersByTimeAsync(400))
+    state.read
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockResolvedValue(snapshot('same_start'))
+    await render('warning')
+    expect(container.textContent).toContain('Try again')
+    expect(publisher()).toBe(field)
+    expect(publisher().value).toBe('ABC-123')
+    await act(() => container.querySelector('button')!.click())
+    expect(container.textContent).not.toContain('Try again')
+    expect(container.textContent).toContain('same_start')
+    expect(publisher()).toBe(field)
+    expect(publisher().value).toBe('ABC-123')
+    expect(eligibility().checked).toBe(true)
+    let complete!: (value: ReturnType<typeof snapshot>) => void
+    state.read.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve
+      }),
+    )
+    await render('clear')
+    expect(container.textContent).not.toContain('same_start')
+    expect(publisher().value).toBe('ABC-123')
+    await act(() => vi.advanceTimersByTimeAsync(600))
+    expect(publisher()).toBeNull()
+    await act(() => complete(snapshot()))
+    expect(publisher()).toBeNull()
+    await render('new', 'next')
+    answer()
+    await render('changed', 'changed-admission')
+    expect(publisher().value).toBe('')
+    expect(eligibility().checked).toBe(false)
+    answer()
+    state.userId = 'other'
+    await render('changed', 'changed-admission')
+    expect(publisher().value).toBe('')
+    expect(eligibility().checked).toBe(false)
+    state.resolve.mockReturnValue(null)
+    await act(() => root.render(<Page />))
+    expect(publisher()).toBeNull()
+    expect(container.textContent).not.toContain('CUP123')
+  } finally {
+    await act(() => root.unmount())
+    state.viewer = 'signedOut'
+    state.userId = 'player'
+    sessionStorage.clear()
+    history.replaceState(null, '', '/')
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 test('a capacity refresh preserves the draft and focus only for the same recipient and link', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const host = document.body.appendChild(document.createElement('div'))
@@ -162,7 +267,11 @@ test('a capacity refresh preserves the draft and focus only for the same recipie
   const input = () => host.querySelector('input')!
   state.viewer = 'ready'
   state.userId = 'first'
-  state.resolve.mockReturnValue({ kind: 'check', revision: 'initial' })
+  state.resolve.mockReturnValue({
+    kind: 'check',
+    revision: 'initial',
+    formRevision: 'same-form',
+  })
   state.read.mockResolvedValue({
     event: { tournament: { publicCode: 'CUP123' } },
     remainingMs: 60000,
@@ -172,7 +281,11 @@ test('a capacity refresh preserves the draft and focus only for the same recipie
     await render()
     input().focus()
     input().value = 'SYN-0042'
-    state.resolve.mockReturnValue({ kind: 'check', revision: 'capacity' })
+    state.resolve.mockReturnValue({
+      kind: 'check',
+      revision: 'capacity',
+      formRevision: 'same-form',
+    })
     await render()
     expect(input().value).toBe('SYN-0042')
     expect(document.activeElement).toBe(input())

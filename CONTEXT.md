@@ -402,8 +402,9 @@ Guest Claim and paying an existing order do not require a new invitation.
 **Venue**:
 An organization can save a name, street address, city, region, postal code,
 country and IANA time zone together. An event takes its own copy. A new
-child event defaults to its convention's venue and can override it. Attaching,
-detaching or moving the parent leaves existing events unchanged. Only active
+child event defaults to its convention's venue, zone and start. The organizer
+can override them. Attaching, detaching or moving the parent leaves existing
+events' venues and start times unchanged. Only active
 organization members can browse saved venues. Anyone allowed to view an
 event can see the address assigned to it.
 
@@ -761,4 +762,10 @@ complete tournament — its own registration, fees, phases, rounds, and
 standings — and belongs to at most one convention. Attach and detach only
 touch events still in setup or registration; an event that has started keeps
 its convention association as history.
+
+A signed-in player who can see the convention gets a personal
+[schedule warning](docs/convention-schedules.md) for simultaneous starts
+or active seats in two events already underway. Open applications and
+waitlists count for start conflicts. The warning never changes admission,
+payment or play. Tournaments have no guaranteed end time.
 _Avoid_: sub-event, satellite

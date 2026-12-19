@@ -211,7 +211,7 @@ test('browse ranks follows live favorites across pages, renames and approval', a
     const stops = ranks().filter((node) => node.tabIndex === 0)
     expect(stops).toHaveLength(1)
     expect(document.activeElement).toBe(stops[0])
-    expect(stops[0].textContent).toMatch(new RegExp('^Rank ' + rank + '\\D'))
+    expect(stops[0].textContent).toMatch(new RegExp('^Rank ' + rank + 'South '))
     expect(stops[0].hasAttribute('aria-label')).toBe(false)
   }
   const press = (key: string) =>

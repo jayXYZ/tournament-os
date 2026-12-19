@@ -31,6 +31,8 @@ the open editor follows the local draft rules above. A registration-only
 event stays on the roster screen. Hide seat status, ticket numbers, payment
 offers and saved answers until access is live again. Reopen registration
 details or start cancellation again to review the current record.
+[Convention schedule warnings](convention-schedules.md) and parent links
+stay hidden until the current viewer has live access again.
 
 Unsubmitted registration answers can survive a gap in the mounted form
 for the same session, event, invite, field configuration and admission

@@ -1,5 +1,20 @@
 import type { PlayerTournamentEvent } from "./player-access";
 
+export function scheduleWarningText(
+  convention: PlayerTournamentEvent["convention"],
+) {
+  switch (convention?.scheduleWarning) {
+    case "same_start":
+      return "Schedule conflict. Another event you entered or applied for at this convention starts at the same time. Check your schedule before committing to both.";
+    case "both_live":
+      return "Schedule conflict. You’re active in two events underway at this convention. Check with the organizers.";
+    case "incomplete":
+      return "We couldn’t check all your entries for conflicts. Review your schedule with the organizers.";
+    default:
+      return null;
+  }
+}
+
 export function decklistSharingLabel(
   policy: NonNullable<PlayerTournamentEvent["publication"]["decklists"]>,
   lifecycle: PlayerTournamentEvent["tournament"]["lifecycle"],

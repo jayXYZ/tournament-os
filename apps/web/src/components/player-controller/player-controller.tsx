@@ -27,6 +27,7 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
 import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
@@ -35,6 +36,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Button } from '@/components/ui/button'
@@ -124,6 +126,7 @@ function ControllerReady({
   registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
+  const convention = useLiveConvention(event.convention, 'ready')
   const typedTournamentId = event.tournament._id
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
   const view = useMyCurrentMatch(
@@ -352,6 +355,9 @@ function ControllerReady({
                       <p>{formatVenue(event.tournament.venue)}</p>
                     )}
                   </div>
+                )}
+                {view?.myRegistrationId === registrationId && (
+                  <ScheduleWarning convention={convention} />
                 )}
                 <CurrentMatchCard
                   fallbackFocusRef={matchPanel}
