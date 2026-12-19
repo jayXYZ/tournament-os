@@ -201,6 +201,7 @@ function MatchHistoryCard({
                     entry.myGameDraws ?? 0,
                     entry.result,
                   )}
+                  {entry.resultKind === 'dq' ? ' · DQ' : null}
                 </span>
               ) : null}
               <ResultBadge result={entry.result} />
