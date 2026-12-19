@@ -231,3 +231,18 @@ details disappeared offline and returned without reopening cancellation.
 A private form kept the original Publisher ID in memory and trimmed it
 only for submission. These local checks used synthetic data. They did
 not exercise device keyboards, real authentication or a hosted rehearsal.
+
+### Pilot integration through #142 on 2026-12-18
+
+After merging pilot `3bd4c98f654fde0cafa7edeb63ad627522486508`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed all checks and 2,651 tests on
+`f6f29828c2feac47a2e99c4e65e0d60bc4e0c79e` with unchanged timeouts.
+Focused runs passed 154 native, 517 core, 331 backend and nine web
+account-setup tests. Four replacement sockets shared the same final
+deadline both with and without an earlier attempt on the original socket.
+
+A separate local route check used the app’s connection provider with
+simulated identity, socket and access responses. A private closed roster
+offered sign-in without disclosing the event, hid the title and entry
+while access refreshed, then showed the denial without registering or
+withdrawing. The same synthetic fixture limits apply.
