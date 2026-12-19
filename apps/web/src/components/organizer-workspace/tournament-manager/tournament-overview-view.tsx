@@ -10,6 +10,7 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { RegistrationControls } from './registration-controls'
 import { CopyTournamentDialog } from './copy-tournament-dialog'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
@@ -54,9 +55,15 @@ export function TournamentOverviewView({
   publicCode: string
 }) {
   const { tournament } = useManagedTournament()
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const registrationOnly = tournament.format === 'registration only'
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    registrationOnly
+      ? 'skip'
+      : {
+          tournamentId,
+        },
+  )
 
   return (
     <section className="flex flex-col gap-6">
@@ -73,19 +80,21 @@ export function TournamentOverviewView({
             <TournamentVisibilityBadge visibility={tournament.visibility} />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           <CopyTournamentDialog
             key={tournamentId}
             tournamentId={tournamentId}
           />
-          <JoinQrDialog tournament={tournament}>
-            <JoinQrTrigger asChild>
-              <Button type="button" variant="outline">
-                <QrCodeIcon data-icon="inline-start" />
-                QR code
-              </Button>
-            </JoinQrTrigger>
-          </JoinQrDialog>
+          {(!registrationOnly || tournament.lifecycle === 'registration') && (
+            <JoinQrDialog tournament={tournament}>
+              <JoinQrTrigger asChild>
+                <Button type="button" variant="outline">
+                  <QrCodeIcon data-icon="inline-start" />
+                  QR code
+                </Button>
+              </JoinQrTrigger>
+            </JoinQrDialog>
+          )}
           <Button asChild type="button" variant="outline">
             <Link
               to="/tournaments/$tournamentId"
@@ -100,21 +109,32 @@ export function TournamentOverviewView({
         </div>
       </header>
 
-      <TournamentProgressBar
-        tournamentId={tournamentId}
-        publicCode={publicCode}
-        density="expanded"
-      />
-
-      {board ? (
-        <OverviewBody board={board} publicCode={publicCode} />
+      {registrationOnly ? (
+        <>
+          <RegistrationControls key={tournamentId} tournament={tournament} />
+          <RecentActivityCard
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+          />
+        </>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
-      )}
+        <>
+          <TournamentProgressBar
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+            density="expanded"
+          />
 
+          {board ? (
+            <OverviewBody board={board} publicCode={publicCode} />
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
+              <Skeleton className="h-64" />
+              <Skeleton className="h-64" />
+            </div>
+          )}
+        </>
+      )}
       <EventDetails board={board} />
     </section>
   )
@@ -366,9 +386,11 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       {firstPhase ? (
         <Detail label="Matches">Best of {firstPhase.bestOf}</Detail>
       ) : null}
-      <Detail label="Round length">
-        {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
-      </Detail>
+      {tournament.format !== 'registration only' && (
+        <Detail label="Round length">
+          {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
+        </Detail>
+      )}
       {tournament.isTestEvent ? <Detail label="Test event">Yes</Detail> : null}
     </DataList>
   )

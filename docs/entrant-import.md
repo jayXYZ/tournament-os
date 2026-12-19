@@ -1,7 +1,15 @@
-# Import tournament entrants
+# Import entrants
 
 Organization owners, admins and staff can import entrants. A visiting judge,
 scorekeeper or coverage assignment grants no import access.
+
+For a [registration-only event](registration-only.md), import is available
+only while registration is open. The pre-start rules below apply. A confirmed
+import immediately admits the ready entries, even when self-registration
+requires approval. Closing or cancelling the event invalidates pending
+previews. There are no fees, check-ins, table assignments or late losses.
+Use the blank template for each new file. The roster download has a different
+format and omits contact information.
 
 In **Registrations → Import CSV**, download the template for this event.
 Events without qualifier fields use the [two-column template](../apps/web/public/entrants.csv).
@@ -31,7 +39,7 @@ the address you supply.
    before retrying.
 3. **Confirm import** admits only the ready rows and skips duplicates. If
    the file or admission decisions change, preview again. Check the roster
-   after confirmation. Settle any fees outside the app.
+   after confirmation. For paid tournaments, settle any fees outside the app.
 
 ## Qualifier fields
 
@@ -80,10 +88,12 @@ Jordan Hill,,SYN-0081,yes
   using the single-player controls. Resolve pending, declined, dropped or
   waitlisted entries from their existing rows. Events with over 4,096
   historical registrations require individual enrollment.
-- A tournament-specific digest of an imported email stays with its registration
-  to detect repeats even after a claim and email change. Treat the digest as
-  pseudonymous data. It cannot establish ownership. The import does not save
-  a copy of the file.
+- Competitive registrations keep a tournament-specific digest of an imported
+  email to detect repeats even after a claim and email change. An open
+  [registration-only roster](registration-only.md#importing-a-roster) keeps
+  a digest for each staff-enrolled address until cleanup after closure or
+  cancellation. Treat digests as pseudonymous data. They cannot establish
+  ownership. The import does not save a copy of the file.
 - When check-in is enabled, review each new active seat before play. Resolve
   missing names through a claim or **Continue as guest**.
 - Once round one is paired, import is available only while another round

@@ -32,6 +32,7 @@ import {
   requireRegistration,
 } from "../model/registrations";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
@@ -92,6 +93,7 @@ export const submitMyDecklist = mutation({
     if (!registration) {
       throw userError("You are not registered for this tournament");
     }
+    requireCompetition(tournament);
     if (
       args.expectedRegistrationId &&
       args.expectedRegistrationId !== registration._id
@@ -116,7 +118,7 @@ export const getMyDecklist = query({
       return null;
     }
     const tournament = await ctx.db.get(args.tournamentId);
-    if (!tournament) {
+    if (!tournament || tournament.format === "registration only") {
       return null;
     }
     const registration = await registrationForUser(
@@ -168,6 +170,7 @@ async function staffAccess(
 ) {
   const registration = await requireRegistration(ctx, registrationId);
   const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+  requireCompetition(access.tournament);
   return { ...access, registration };
 }
 
@@ -199,6 +202,7 @@ export const listMissingDecklists = query({
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await missingDecklists(ctx, tournament);
   },
 });
@@ -248,6 +252,7 @@ export const listDecklistsForReview = query({
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await reviewDecklists(
       ctx,
       tournament,

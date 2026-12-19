@@ -67,9 +67,11 @@ import {
   searchRegistrationHistory,
 } from "../model/registrations";
 import {
+  exportRoster as exportRosterCsv,
   addGuest as addGuestEntry,
   admissionContext,
   approveEntry,
+  canReenrollByEmail,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
   dropReviewedRegistration,
@@ -84,6 +86,7 @@ import {
 } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
@@ -136,6 +139,7 @@ const registrationRow = v.object({
   dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
+  canReenrollByEmail: v.optional(v.boolean()),
   filingVersion: v.optional(v.number()),
   approveEffect: v.union(
     v.literal("pending"),
@@ -170,8 +174,16 @@ async function registrationRows(
       ),
     ),
   );
-  // Names come straight off the registration's stamps — no per-row read at
-  // all. Organizer-only surface: an entry without a usable name is labelled
+  const reenrollment =
+    tournament.format === "registration only"
+      ? await Promise.all(
+          registrations.map((row) =>
+            canReenrollByEmail(ctx, tournament, row, busy),
+          ),
+        )
+      : null;
+  // Names come straight off the registration's stamps.
+  // Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
   // entry awaiting player details, or a nameless account's.
   return registrations.map((registration, index) => ({
@@ -209,6 +221,7 @@ async function registrationRows(
       ? { filingVersion: registration.factVersion ?? 0 }
       : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
+    ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
     canReinstate:
       registrationReinstateEffect(tournament.lifecycle, registration) ===
       "reinstate",
@@ -227,9 +240,7 @@ async function registrationRows(
   }));
 }
 
-// A thin adapter: the rate limit and the caller's account, then the roster
-// verb (model/roster.ts registerEntry) owns the entry gates, the write, the
-// seat counter, and the audit event.
+// registerEntry captures the account's admission before sign-in can claim a guest.
 export const registerSelf = mutation({
   args: {
     answers: v.optional(registrationAnswers),
@@ -305,6 +316,7 @@ export const admitLatePlayer = mutation({
 // player details until the player signs in or the organizer names them.
 export const enrollPlayer = mutation({
   args: {
+    expectedRevision: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
     tournamentId: v.id("tournaments"),
     email: v.string(),
@@ -317,6 +329,7 @@ export const enrollPlayer = mutation({
       args.tournamentId,
     );
     return await enrollPlayerByEmail(ctx, {
+      expectedRevision: args.expectedRevision,
       answers: args.answers,
       tournament,
       actor: user,
@@ -624,6 +637,9 @@ export const reinstateRegistration = mutation({
       ctx,
       registration.tournamentId,
     );
+    // A withdrawn standalone seat needs a fresh admission. Never let an
+    // old restore request undo a later withdrawal on the same row.
+    requireCompetition(tournament);
     const reinstateEffect = registrationReinstateEffect(
       tournament.lifecycle,
       registration,
@@ -670,6 +686,7 @@ export const getAttendance = query({
   }),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const checkInEnabled = tournament.checkInEnabled ?? false;
     return {
       checkInEnabled,
@@ -730,6 +747,18 @@ export const setFixedTable = mutation({
       registration.tournamentId,
     );
     return await reserveTable(ctx, tournament, registration, args);
+  },
+});
+
+export const exportRoster = mutation({
+  args: { tournamentId: v.id("tournaments") },
+  returns: v.string(),
+  handler: async (ctx, { tournamentId }) => {
+    await enforceRateLimit(ctx, "exportRoster");
+    return exportRosterCsv(
+      ctx,
+      await requireOrganizerAccess(ctx, tournamentId),
+    );
   },
 });
 

@@ -148,7 +148,11 @@ async function reuseDestination(
   const entry = await ctx.db.get(id);
   if (entry?.participantId !== participant._id) return null;
   const event = await ctx.db.get(entry.tournamentId);
-  return event && submissionOpen(event, entry, now) ? entry : null;
+  return event &&
+    event.format !== "registration only" &&
+    submissionOpen(event, entry, now)
+    ? entry
+    : null;
 }
 
 function reusableSource(destination: Registration, source: Registration) {
@@ -185,7 +189,7 @@ export async function previousDecklists(
   for (const source of result.page) {
     if (!reusableSource(destination, source)) continue;
     const event = await ctx.db.get(source.tournamentId);
-    if (!event) continue;
+    if (!event || event.format === "registration only") continue;
     page.push({
       registrationId: source._id,
       deckName: source.deckName,
@@ -208,6 +212,8 @@ export async function previousDecklist(
   if (!destination) return null;
   const source = await ctx.db.get(sourceId);
   if (!source || !reusableSource(destination, source)) return null;
+  const event = await ctx.db.get(source.tournamentId);
+  if (!event || event.format === "registration only") return null;
   const list = await decklistForRegistration(ctx, sourceId);
   if (
     !list ||

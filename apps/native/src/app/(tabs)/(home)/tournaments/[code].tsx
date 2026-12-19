@@ -92,7 +92,10 @@ export function EventScreen({
   const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
-    access.state === "ready" ? access.event.tournament.publicCode : undefined,
+    access.state === "ready" &&
+      access.event.tournament.format !== "registration only"
+      ? access.event.tournament.publicCode
+      : undefined,
   );
 
   // Update the header title once the event resolves. Done via setOptions
@@ -122,12 +125,14 @@ export function EventScreen({
   if (access.state === "notFound") {
     // A private event and a missing event give the same answer until
     // sign-in. Keep the route mounted so the original link can resolve.
-    if (decklist && !appAuth.user) {
+    if (!appAuth.user) {
       return (
         <SafeAreaView style={styles.container} edges={["bottom"]}>
           <View style={styles.signedOut}>
             <Text style={styles.signedOutTitle}>
-              Sign in to check this decklist
+              {decklist
+                ? "Sign in to check this decklist"
+                : "Sign in to view this event"}
             </Text>
             <Text style={styles.muted}>This event may be private.</Text>
             <SignInButton style={styles.signInButton} />
@@ -146,7 +151,10 @@ export function EventScreen({
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
-    if (access.event.publication.decklists?.canView) {
+    if (
+      access.event.tournament.format === "registration only" ||
+      access.event.publication.decklists?.canView
+    ) {
       return (
         <JoinEventView
           event={access.event}
@@ -178,7 +186,10 @@ export function EventScreen({
 
   // The join panel keeps any invite from a direct event link. A confirmed
   // registration moves the access ladder to ready and opens Player View.
-  if (access.state === "notRegistered") {
+  if (
+    access.state === "notRegistered" ||
+    access.event.tournament.format === "registration only"
+  ) {
     return (
       <JoinEventView
         event={access.event}

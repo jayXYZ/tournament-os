@@ -15,6 +15,7 @@ const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 const loadMore = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
+  useConvex: () => ({}),
   usePaginatedQuery: () => ({ status: 'CanLoadMore', results: [], loadMore }),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(ref).endsWith('getAttendance')
@@ -165,7 +166,13 @@ test('an empty live page advances, and the count clears an unrelated search', as
   const setFilter = vi.fn()
   await mount(
     <RegistrationsView
-      tournamentId={tournamentId}
+      tournament={
+        {
+          _id: tournamentId,
+          format: 'standard',
+          lifecycle: 'registration',
+        } as Doc<'tournaments'>
+      }
       filter="awaiting_check_in"
       setFilter={setFilter}
     />,

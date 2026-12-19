@@ -151,6 +151,7 @@ number for held edits. New manual Swiss pairings start at that number plus
 the initial count of contested matches, skipping occupied tables and
 returning to the start only at the upper limit. Fixed requests take priority.
 
+Registration-only events have no table numbers, requests or moves.
 Only organization members can set the starting table or change assignments.
 In the current held round, they can move an unscored match to a free
 number or swap two unscored matches. A move affects only this draw.
@@ -277,9 +278,10 @@ after a Claim, until the player re-enters on their own. The name an
 organizer types labels that event's entry only; it never renames a reused
 Guest in other events.
 
-**CSV import** batches Enrollment for one tournament. Before play, a row
-with both a name and an email enrolls by email and names the entry for this
-event through Continue as guest if it needs a name. A batch never checks
+**CSV import** batches Enrollment for one tournament or open
+Registration-only Event. Before play, a row with both a name and an email enrolls by
+email and immediately names the entry for this event through Continue as
+guest if it needs a name. A batch never checks
 anyone in. During play, every imported row follows Late Entry, including
 its reviewed losses and reason. Import skips possible name collisions for
 individual review. A matching name alone never links identities. Optional
@@ -423,6 +425,13 @@ requests, rounds, table moves, counters, lists, payments, results and clocks
 stay with the original. Organization roles still apply. Copies do not create
 a recurring series.
 
+A Registration-only Event copy stays free and standalone. It keeps only
+the name, local time and zone, venue, capacity, visibility, approval,
+invitation and waitlist settings and registration field rules. The organizer
+chooses the new date and writes a fresh description. Private answers,
+sharing choices and tickets stay with the original.
+The draft has no entries, invitations, visiting staff, deadlines or phases.
+
 **Join QR**:
 The QR form of a tournament's join URL, `/join/<code>`, which an organizer
 shows, downloads, or prints (conventions have no join route or QR code). A
@@ -462,13 +471,15 @@ a paid event, or filed by a direct checkout — is not in the queue.
 _Avoid_: pending list (ambiguous between the queue and every pending row)
 
 **Automatic Waitlist**:
-An optional tournament rule. When seats or payment offers fill the field,
+An optional admission rule. When seats or payment offers fill the field,
 direct registrations join the queue. In Approval Mode applications still
 enter the Review Queue. Moving one to the automatic waitlist authorizes
 promotion. The next eligible ticket takes a free seat or receives a payment
 offer. Ticket numbers increase in transaction order, including on re-entry.
-They show priority, not the number still ahead. Registration closing ends
-all outstanding tickets and offers, even after rewind. See the
+They show priority, not the number still ahead. Starting play retires
+all outstanding tickets and offers, even after rewind. A Registration-only
+Event must resolve all tickets before closing. Cancellation retires the
+queue in either format. See the
 [operating rules](docs/invitation-email.md#automatic-waitlist).
 
 **Participation Status**:
@@ -658,10 +669,32 @@ Rewind invalidates open export previews.
 ### Containers
 
 **Event**:
-A tournament or a convention — the two things that sell entries. The
-paid-event rules (fee presence, capacity, refund window, the fee freeze)
+A tournament, a registration-only event or a convention. Tournaments and
+conventions can sell entries. The paid-event rules (fee presence, capacity, refund window, the fee freeze)
 apply to both; everything competitive belongs to tournaments alone.
 _Avoid_: event as a synonym for tournament specifically
+
+**Registration-only Event**:
+A free, standalone event for collecting a roster. It uses tournament
+registration and visibility rules. It has no convention, phases, play or
+competitive record. An unpublished draft can be deleted but cannot be
+cancelled. Publication opens registration. Admission decisions and withdrawals
+apply only to the entry version reviewed. A new application checks the
+account's entry before Claim. A cancelled Guest entry can be reused, but
+a rejection still bars self-registration. Staff re-enrollment by email
+requires a review of the current cancelled entry and fresh details.
+An earlier enrollment cannot create another Guest after Claim and an
+email change. This applies to each address staff used for the seat.
+Reinstatement is competitive-only. Staff resolve all pending
+and waitlisted entries before closing registration permanently. Staff must
+confirm again if the confirmed count changes. The event then
+appears under Completed. Confirmed entries stay on file, even those still
+Awaiting Player Details. A later Claim can update the name without changing
+admission. Cancellation also ends admission and disables downloads.
+CSV import uses ordinary staff Enrollment during registration. Closing
+or cancelling invalidates unconfirmed previews. Visiting tournament staff
+roles cannot be assigned to these events.
+See [roster access and closure](docs/registration-only.md).
 
 **Public Code**:
 An Event's stable identifier: 6 random characters, the code in every URL for

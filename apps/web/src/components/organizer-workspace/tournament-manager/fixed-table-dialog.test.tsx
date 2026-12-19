@@ -16,6 +16,7 @@ const query = vi.hoisted(() => vi.fn())
 const roster = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => save,
+  useConvex: () => ({}),
   useQuery: query,
   usePaginatedQuery: roster,
 }))
@@ -134,7 +135,13 @@ test('the roster shows the request and opens the tagged editor from Manage', asy
     await act(() =>
       root.render(
         <RegistrationsView
-          tournamentId={'event' as Doc<'tournaments'>['_id']}
+          tournament={
+            {
+              _id: 'event',
+              format: 'standard',
+              lifecycle: 'in_progress',
+            } as Doc<'tournaments'>
+          }
           filter={undefined}
           setFilter={vi.fn()}
         />,

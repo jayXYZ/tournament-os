@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values";
 import moment from "moment-timezone";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   attachTournamentToConvention,
@@ -125,6 +125,7 @@ function resolveWallTime(value: string, zone: string, label: string) {
 }
 
 const preview = storedDoc("tournaments").pick(
+  "format",
   "registrationFields",
   "startingTable",
   "name",
@@ -186,6 +187,35 @@ export async function cloneTournament(
     zone,
     "start time",
   );
+  // Copy only the scheduling and admission settings of a standalone event.
+  // Never apply competition, payment, convention or free-text data to this draft.
+  if (settings.format === "registration only") {
+    if (args.decklistDeadline !== null || args.refundDeadline !== null)
+      throw userError(
+        "Registration-only events cannot have deadlines for decks or refunds.",
+      );
+    const { tournamentId } = await createTournament(ctx, {
+      organizationId: settings.organizationId,
+      name: settings.name,
+      timeZone: zone,
+      venue: tournament.venueId,
+      playerCapacity: settings.playerCapacity,
+      visibility: settings.visibility,
+      startDate,
+      format: "registration only",
+      isTestEvent: false,
+      decklistRequired: false,
+      phases: [],
+    });
+    const draft = await checkVenue(ctx, tournamentId, tournament.venue);
+    await ctx.db.patch(tournamentId, {
+      registrationRequiresApproval: tournament.registrationRequiresApproval,
+      registrationFields: tournament.registrationFields,
+      inviteOnly: tournament.inviteOnly,
+      automaticWaitlist: tournament.automaticWaitlist,
+    });
+    return { tournamentId, publicCode: draft.publicCode };
+  }
   const decklistDeadline =
     args.decklistDeadline === null
       ? null
@@ -209,11 +239,7 @@ export async function cloneTournament(
     venue: tournament.venueId,
     phases,
   });
-  const draft = await requireTournament(ctx, tournamentId);
-  if (JSON.stringify(draft.venue) !== JSON.stringify(tournament.venue))
-    throw userError(
-      "The saved venue changed. Review the source venue before copying.",
-    );
+  const draft = await checkVenue(ctx, tournamentId, tournament.venue);
   await ctx.db.patch("tournaments", tournamentId, {
     ...options,
     refundDeadline,
@@ -249,4 +275,17 @@ export async function cloneTournament(
     });
   }
   return { tournamentId, publicCode: draft.publicCode };
+}
+
+async function checkVenue(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  venue: Doc<"tournaments">["venue"],
+) {
+  const draft = await requireTournament(ctx, tournamentId);
+  if (JSON.stringify(draft.venue) !== JSON.stringify(venue))
+    throw userError(
+      "The saved venue changed. Review the source venue before copying.",
+    );
+  return draft;
 }

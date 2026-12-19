@@ -41,7 +41,10 @@ import {
   publicationView,
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
-import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import {
+  deleteTournamentOperationalDataBatch,
+  eraseRosterEmails,
+} from "../model/deletion";
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
@@ -54,12 +57,14 @@ import {
 } from "../model/payments";
 import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
+  closeRegistration as closeRegistrationTransition,
   cancelTournament as cancelTournamentTransition,
   completeTournament as completeTournamentTransition,
   publishTournament as publishTournamentTransition,
 } from "../model/progression";
 import { enforceRateLimit } from "../rateLimits";
 import {
+  requireCompetition,
   cleanListingName,
   createTournament as createTournamentModel,
   requireOrganizerAccess,
@@ -74,7 +79,7 @@ import {
 import {
   publicationSettings,
   tournamentCreationArgs,
-  tournamentFormatValidator,
+  competitiveFormatValidator,
   tournamentLifecycleValidator,
   tournamentPhaseBestOfValidator,
   tournamentPhaseCutoffValidator,
@@ -232,6 +237,40 @@ export const getTournamentSetup = query({
   },
 });
 
+export const createRegistrationEvent = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    ...v
+      .object(tournamentCreationArgs)
+      .pick("name", "startDate", "timeZone", "venue", "playerCapacity").fields,
+  },
+  returns: v.id("tournaments"),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "createTournament");
+    const { tournamentId } = await createTournamentModel(ctx, {
+      ...args,
+      format: "registration only",
+      isTestEvent: false,
+      decklistRequired: false,
+      phases: [],
+    });
+    return tournamentId;
+  },
+});
+
+export const closeRegistration = mutation({
+  args: { tournamentId: v.id("tournaments"), expectedCount: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, expectedCount }) => {
+    await closeRegistrationTransition(
+      ctx,
+      await requireOrganizerAccess(ctx, tournamentId),
+      expectedCount,
+    );
+    return null;
+  },
+});
+
 export const previewTournamentCopy = query({
   args: { tournamentId: v.id("tournaments") },
   returns: clonePreview,
@@ -258,7 +297,7 @@ export const createTournament = mutation({
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.number(),
-    format: tournamentFormatValidator,
+    format: competitiveFormatValidator,
     decklistRequired: v.optional(v.boolean()),
     enforceDecklistLegality: v.optional(v.boolean()),
   },
@@ -316,7 +355,7 @@ export const updateTournamentSetup = mutation({
     timeZone: v.optional(v.string()),
     venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
-    format: v.optional(tournamentFormatValidator),
+    format: v.optional(competitiveFormatValidator),
     decklistRequired: v.optional(v.boolean()),
     enforceDecklistLegality: v.optional(v.boolean()),
     ...publicationSettings.fields,
@@ -342,6 +381,21 @@ export const updateTournamentSetup = mutation({
       args.tournamentId,
     );
     requirePreStartEditable(tournament);
+    if (
+      args.format !== undefined ||
+      args.decklistRequired !== undefined ||
+      args.enforceDecklistLegality !== undefined ||
+      args.decklistDeadline !== undefined ||
+      args.pairingsAudience !== undefined ||
+      args.standingsAudience !== undefined ||
+      args.reviewStandings !== undefined ||
+      args.decklistAudience !== undefined ||
+      args.decklistPublication !== undefined ||
+      args.entryFeeCents !== undefined ||
+      args.refundDeadline !== undefined
+    ) {
+      requireCompetition(tournament);
+    }
 
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
@@ -559,6 +613,7 @@ export const updatePairingsAutoPublish = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     if (
       tournament.lifecycle === "completed" ||
       tournament.lifecycle === "cancelled"
@@ -619,6 +674,7 @@ export const updateTournamentPhases = mutation({
     requirePreStartEditable(tournament);
 
     const now = Date.now();
+    requireCompetition(tournament);
     const orderedPhaseIds = await writePhases(
       ctx,
       args.tournamentId,
@@ -783,7 +839,11 @@ export const archiveEntries = internalMutation({
         staffFilingToken: undefined,
       });
     }
-    if (entries.length === batchSize) {
+    const erased =
+      tournament.format === "registration only"
+        ? await eraseRosterEmails(ctx, tournamentId, batchSize)
+        : 0;
+    if (entries.length === batchSize || erased === batchSize) {
       await ctx.scheduler.runAfter(
         0,
         internal.tournaments.lifecycle.archiveEntries,

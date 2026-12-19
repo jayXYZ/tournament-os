@@ -19,6 +19,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -71,6 +72,7 @@ export function JoinEventView({
     convention,
     badgeGate,
   } = event;
+  const registrationOnly = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
   const spotsLeft = Math.max(tournament.playerCapacity - registeredCount, 0);
 
@@ -250,14 +252,25 @@ export function JoinEventView({
               )}
             </Text>
           )}
-          {tournament.registrationRequiresApproval ? (
+          {registrationOnly && (
+            <Text style={styles.muted}>
+              {tournament.lifecycle === "completed"
+                ? "Registration is closed. The confirmed roster is final."
+                : tournament.lifecycle === "cancelled"
+                  ? "This event was cancelled."
+                  : "Organizers can download confirmed display names."}
+            </Text>
+          )}
+          {tournament.registrationRequiresApproval &&
+          (!registrationOnly || tournament.lifecycle === "registration") ? (
             <Text style={styles.muted}>
               The organizer approves each registration.
             </Text>
           ) : null}
         </View>
 
-        {registration !== undefined &&
+        {!registrationOnly &&
+          registration !== undefined &&
           (event.publication.decklists?.canView || decklist) && (
             <PublicDecklists
               canView={!!event.publication.decklists?.canView}
@@ -271,6 +284,29 @@ export function JoinEventView({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {registrationOnly &&
+          action.kind === "registered" &&
+          tournament.lifecycle === "registration" && (
+            <Button
+              label="Cancel registration"
+              variant="outline"
+              busy={busy}
+              onPress={() =>
+                Alert.alert(
+                  "Cancel registration?",
+                  "This releases your place on the roster.",
+                  [
+                    { text: "Keep place", style: "cancel" },
+                    {
+                      text: "Cancel registration",
+                      style: "destructive",
+                      onPress: withdraw,
+                    },
+                  ],
+                )
+              }
+            />
+          )}
         {action.kind === "waitlisted" && registration?.waitlistTicket ? (
           <Text style={styles.muted}>
             Ticket {registration.waitlistTicket}. Check here for promotion. No
@@ -283,11 +319,14 @@ export function JoinEventView({
             is confirmed only after payment.
           </Text>
         ) : null}
-        {entering && tournament.detailsMarkdown && (
+        {(((registrationOnly || entering) &&
+          tournament.detailsMarkdown?.trim()) ||
+          (entering && fields.eligibility !== "off")) && (
           <View style={styles.card}>
             <Text style={styles.eyebrow}>Event details</Text>
             <Text selectable style={styles.detailValue}>
-              {tournament.detailsMarkdown}
+              {tournament.detailsMarkdown?.trim() ||
+                "Ask the organizer for the eligibility rules before confirming."}
             </Text>
           </View>
         )}
@@ -306,6 +345,7 @@ export function JoinEventView({
           />
         )}
         <ActionSection
+          registrationOnly={registrationOnly}
           action={action}
           busy={busy}
           spotsLeft={spotsLeft}
@@ -328,6 +368,7 @@ export function JoinEventView({
 }
 
 function ActionSection({
+  registrationOnly,
   action,
   busy,
   spotsLeft,
@@ -341,6 +382,7 @@ function ActionSection({
   onOpenEvent,
   onOpenWeb,
 }: {
+  registrationOnly: boolean;
   action: JoinAction;
   busy: boolean;
   spotsLeft: number;
@@ -394,6 +436,8 @@ function ActionSection({
           </Text>
         </View>
       );
+    case "signInToCheck":
+      return <SignInButton label="Sign in to check your registration" />;
     case "signIn":
       return (
         <View style={styles.section}>
@@ -529,7 +573,7 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Button
-            label="Tournament is full"
+            label={registrationOnly ? "Event is full" : "Tournament is full"}
             variant="outline"
             disabled
             onPress={() => {}}

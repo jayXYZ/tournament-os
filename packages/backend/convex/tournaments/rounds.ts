@@ -51,6 +51,7 @@ import {
 } from "../model/registrations";
 import {
   matchPlayers,
+  requireCompetition,
   requireMatch,
   requireOrganizerAccess,
   requireRound,
@@ -235,6 +236,7 @@ async function requireAdjudicableMatch(
     ctx,
     match.tournamentId,
   );
+  requireCompetition(tournament);
   const round = await requireRound(ctx, match.tournamentRoundId);
   // The round check alone lets a cancelled event through: cancelling leaves
   // its current round in progress, and the record it reached is what the
@@ -390,6 +392,7 @@ export const getCurrentRound = query({
   returns: v.union(managedRound, v.null()),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const phase = await requireCurrentPhase(ctx, tournament._id);
     if (!phase.phaseCurrentRound) {
       return null;
@@ -645,7 +648,11 @@ export const getRoundPrint = query({
   returns: roundPrint,
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    if (args.requestKey.length > 64) return null;
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
     return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
   },
 });
@@ -720,7 +727,11 @@ export const getStandingsCsv = query({
   returns: v.union(v.null(), standingsCsv),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    if (args.requestKey.length > 64) return null;
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
     return readStandingsCsv(
       ctx,
       tournament,

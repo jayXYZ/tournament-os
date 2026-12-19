@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { ConvexError } from 'convex/values'
 import { unmountDialogRoot } from '../../../test/unmount-dialog-root'
 import { EntrantImportDialog } from './entrant-import-dialog'
+import { RegistrationsView } from './registrations-view'
 import type {
   Doc,
   Id,
@@ -15,7 +16,8 @@ const { query, confirmImport } = vi.hoisted(() => ({
   confirmImport: vi.fn(),
 }))
 vi.mock('convex/react', () => ({
-  useQuery: () => 3,
+  useQuery: (_ref: unknown, args: unknown) => (args === 'skip' ? undefined : 3),
+  usePaginatedQuery: () => ({ status: 'Exhausted', results: [] }),
   useConvex: () => ({ query }),
   useMutation: () => confirmImport,
 }))
@@ -62,7 +64,7 @@ async function open(
     root.render(
       <EntrantImportDialog
         tournamentId={tournamentId}
-        inProgress={inProgress}
+        mode={inProgress ? 'late' : 'registration'}
         fields={fields}
       />,
     ),
@@ -256,4 +258,77 @@ test('a late response cannot restore the preview after reopening the file picker
   expect(button('Preview CSV').disabled).toBe(true)
   expect(document.body.textContent).not.toContain('Confirm import')
   expect(confirmImport).not.toHaveBeenCalled()
+})
+
+test('a standalone roster imports without competition controls and discards an open review on closure', async () => {
+  const rosterCsv =
+    'name,email,eligibility,publisher_id\nAda,,yes,SYN-CSV\nAda,,yes,SYN-SKIP'
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  const show = (lifecycle: Doc<'tournaments'>['lifecycle']) =>
+    act(() =>
+      root.render(
+        <RegistrationsView
+          tournament={
+            {
+              _id: tournamentId,
+              format: 'registration only',
+              registrationFields: {
+                publisher: 'required',
+                eligibility: 'required',
+              },
+              lifecycle,
+            } as Doc<'tournaments'>
+          }
+          filter="awaiting_check_in"
+          setFilter={vi.fn()}
+        />,
+      ),
+    )
+  await show('setup')
+  expect(document.body.textContent).not.toMatch(
+    /Import CSV|Download confirmed roster/,
+  )
+  await show('registration')
+  await click('Import CSV')
+  expect(document.body.textContent).toContain('Roster downloads omit emails')
+  query.mockResolvedValue({
+    ...review,
+    columns: ['eligibility', 'publisher_id'],
+    checkIn: false,
+  })
+  await choose(rosterCsv)
+  await click('Preview CSV')
+  expect(document.body.textContent).toContain(
+    'Column 3 (eligibility) · required',
+  )
+  expect(document.body.textContent).toContain(
+    'Column 4 (publisher_id) · required',
+  )
+  expect(document.body.textContent).not.toContain('SYN-')
+  expect(document.body.textContent).not.toMatch(
+    /late entry|decklist|check-in|match loss|entry fee|starting table|pairings/i,
+  )
+  confirmImport.mockResolvedValueOnce(1)
+  await click('Confirm import (1)')
+  expect(confirmImport).toHaveBeenCalledExactlyOnceWith({
+    tournamentId,
+    csv: rosterCsv,
+    token: 'reviewed',
+  })
+  await click('Import CSV')
+  await choose(rosterCsv)
+  await click('Preview CSV')
+  expect(button('Confirm import (1)').disabled).toBe(false)
+  await show('completed')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(document.body.textContent).not.toMatch(
+    /Import CSV|Confirm import|Enroll player|Add guest|Invite by email/,
+  )
+  expect(document.body.textContent).toContain('Download confirmed roster')
+  await show('cancelled')
+  expect(document.body.textContent).not.toMatch(
+    /Import CSV|Download confirmed roster/,
+  )
+  expect(confirmImport).toHaveBeenCalledTimes(1)
 })

@@ -3,7 +3,7 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { tournamentFormats } from '@paper-pairings/shared/tournament-creation-utils'
+import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -11,7 +11,7 @@ import { PublishTournamentButton } from './publish-tournament-button'
 import { VisibilitySelect } from './visibility-select'
 import type { PublicationDraft } from './publication-fields'
 import type { FormEvent } from 'react'
-import type { TournamentFormat } from '@paper-pairings/shared/tournament-creation-utils'
+import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { TournamentBasicsValue } from '@/components/tournaments'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -96,7 +96,7 @@ function SettingsForm({
       }),
     })
   }
-  const [nextFormat, setFormat] = useState<TournamentFormat>()
+  const [nextFormat, setFormat] = useState<CompetitiveFormat>()
   const format = nextFormat ?? tournament.format
   const [enforce, setEnforce] = useState<boolean>()
   // Leave untouched collection settings out of unrelated saves, so another
@@ -115,6 +115,7 @@ function SettingsForm({
     useState<boolean>()
   const { busy, run } = useBusyAction()
 
+  const registrationOnly = tournament.format === 'registration only'
   type Fields = NonNullable<Doc<'tournaments'>['registrationFields']>
   const [change, setChange] = useState<{
     expected: Fields | null
@@ -129,6 +130,9 @@ function SettingsForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const failureMessage = registrationOnly
+      ? 'Could not save event settings.'
+      : 'Could not save tournament settings.'
     await run(async () => {
       await updateTournamentSetup({
         tournamentId: tournament._id,
@@ -183,18 +187,24 @@ function SettingsForm({
       setPublication({})
       setCollect(undefined)
       setDeadline(undefined)
-      toast.success('Tournament settings saved.')
-    }, 'Could not save tournament settings.')
+      toast.success(
+        registrationOnly
+          ? 'Event settings saved.'
+          : 'Tournament settings saved.',
+      )
+    }, failureMessage)
   }
 
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title="Tournament settings"
+        title={registrationOnly ? 'Event settings' : 'Tournament settings'}
         description={
-          locked
-            ? 'Core settings are locked after tournament play begins.'
-            : 'Update these details any time before tournament play begins.'
+          registrationOnly
+            ? 'Registration only. Core settings lock when registration closes.'
+            : locked
+              ? 'Core settings are locked after tournament play begins.'
+              : 'Update these details any time before tournament play begins.'
         }
         actions={
           <div className="flex items-center gap-2">
@@ -220,92 +230,97 @@ function SettingsForm({
               value={basics}
               onChange={editBasics}
             />
-            {basics.timeZone !== tournament.timeZone && (
-              <FieldDescription role="status">
-                The start stays at the time shown in the new zone. Saved
-                decklist and refund deadlines keep their original instants
-                unless you edit them.
-              </FieldDescription>
+            {!registrationOnly && (
+              <>
+                {basics.timeZone !== tournament.timeZone && (
+                  <FieldDescription role="status">
+                    The start stays at the time shown in the new zone. Saved
+                    decklist and refund deadlines keep their original instants
+                    unless you edit them.
+                  </FieldDescription>
+                )}
+
+                <Field>
+                  <FieldLabel htmlFor="settings-format">Format</FieldLabel>
+                  <Select
+                    value={format}
+                    onValueChange={(value) =>
+                      setFormat(value as CompetitiveFormat)
+                    }
+                    disabled={disabled}
+                  >
+                    <SelectTrigger
+                      id="settings-format"
+                      className="w-full capitalize"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {competitiveFormats.map((tournamentFormat) => (
+                          <SelectItem
+                            key={tournamentFormat}
+                            value={tournamentFormat}
+                            className="capitalize"
+                          >
+                            {tournamentFormat}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </Field>
+
+                <Field orientation="horizontal" data-disabled={disabled}>
+                  <FieldContent>
+                    <FieldLabel htmlFor="settings-decklist-required">
+                      Collect decklists
+                    </FieldLabel>
+                    <FieldDescription>
+                      Missing lists never block play. Turning collection off
+                      freezes existing lists and clears the deadline. Turning it
+                      back on restores the saved sharing settings.
+                    </FieldDescription>
+                  </FieldContent>
+                  <Switch
+                    id="settings-decklist-required"
+                    checked={decklistRequired}
+                    disabled={disabled}
+                    onCheckedChange={setCollect}
+                    aria-label="Collect decklists"
+                  />
+                </Field>
+
+                {decklistRequired ? (
+                  <DecklistPolicyField
+                    format={format}
+                    checked={enforce ?? tournament.enforceDecklistLegality}
+                    disabled={disabled}
+                    onChange={setEnforce}
+                  />
+                ) : null}
+                {decklistRequired ? (
+                  <Field>
+                    <FieldLabel htmlFor="settings-decklist-deadline">
+                      Decklist deadline ({basics.timeZone}, optional)
+                    </FieldLabel>
+                    <Input
+                      id="settings-decklist-deadline"
+                      type="datetime-local"
+                      disabled={disabled}
+                      value={deadline ?? savedDeadline}
+                      onChange={(event) => setDeadline(event.target.value)}
+                    />
+                    <FieldDescription>
+                      Use the venue time. Player submissions close at this time
+                      or when play starts, whichever comes first. Leave blank to
+                      close at the start of play. Rewinding round one reopens
+                      submissions unless the deadline has passed.
+                    </FieldDescription>
+                  </Field>
+                ) : null}
+              </>
             )}
-
-            <Field>
-              <FieldLabel htmlFor="settings-format">Format</FieldLabel>
-              <Select
-                value={format}
-                onValueChange={(value) => setFormat(value as TournamentFormat)}
-                disabled={disabled}
-              >
-                <SelectTrigger
-                  id="settings-format"
-                  className="w-full capitalize"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {tournamentFormats.map((tournamentFormat) => (
-                      <SelectItem
-                        key={tournamentFormat}
-                        value={tournamentFormat}
-                        className="capitalize"
-                      >
-                        {tournamentFormat}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <FieldContent>
-                <FieldLabel htmlFor="settings-decklist-required">
-                  Collect decklists
-                </FieldLabel>
-                <FieldDescription>
-                  Missing lists never block play. Turning collection off freezes
-                  existing lists and clears the deadline. Turning it back on
-                  restores the saved sharing settings.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id="settings-decklist-required"
-                checked={decklistRequired}
-                disabled={disabled}
-                onCheckedChange={setCollect}
-                aria-label="Collect decklists"
-              />
-            </Field>
-
-            {decklistRequired ? (
-              <DecklistPolicyField
-                format={format}
-                checked={enforce ?? tournament.enforceDecklistLegality}
-                disabled={disabled}
-                onChange={setEnforce}
-              />
-            ) : null}
-            {decklistRequired ? (
-              <Field>
-                <FieldLabel htmlFor="settings-decklist-deadline">
-                  Decklist deadline ({basics.timeZone}, optional)
-                </FieldLabel>
-                <Input
-                  id="settings-decklist-deadline"
-                  type="datetime-local"
-                  disabled={disabled}
-                  value={deadline ?? savedDeadline}
-                  onChange={(event) => setDeadline(event.target.value)}
-                />
-                <FieldDescription>
-                  Use the venue time. Player submissions close at this time or
-                  when play starts, whichever comes first. Leave blank to close
-                  at the start of play. Rewinding round one reopens submissions
-                  unless the deadline has passed.
-                </FieldDescription>
-              </Field>
-            ) : null}
-
             <Field orientation="horizontal" data-disabled={disabled}>
               <FieldContent>
                 <FieldLabel htmlFor="settings-registration-approval">
@@ -354,8 +369,9 @@ function SettingsForm({
                 <FieldDescription>
                   At capacity, queue direct entries in order. With approval on,
                   moving an application to the waitlist approves it for
-                  automatic promotion. Payment offers last 24 hours. No status
-                  emails. Set before the first entry.
+                  automatic promotion. No status emails. Set before the first
+                  entry.
+                  {!registrationOnly && ' Payment offers last 24 hours.'}
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -412,31 +428,35 @@ function SettingsForm({
               ))}
             </FieldSet>
 
-            <PublicationFields
-              settings={{ ...tournament, ...publication }}
-              collects={decklistRequired}
-              disabled={disabled}
-              change={(patch) =>
-                setPublication((current) => ({ ...current, ...patch }))
-              }
-            />
-
-            <FieldSet>
-              <FieldLegend>Coming soon</FieldLegend>
-              <FieldDescription>
-                These settings are not available yet.
-              </FieldDescription>
-              <Field className="max-w-sm">
-                <FieldLabel htmlFor="settings-registration-deadline">
-                  Registration deadline
-                </FieldLabel>
-                <Input
-                  id="settings-registration-deadline"
-                  type="datetime-local"
-                  disabled
+            {!registrationOnly && (
+              <>
+                <PublicationFields
+                  settings={{ ...tournament, ...publication }}
+                  collects={decklistRequired}
+                  disabled={disabled}
+                  change={(patch) =>
+                    setPublication((current) => ({ ...current, ...patch }))
+                  }
                 />
-              </Field>
-            </FieldSet>
+
+                <FieldSet>
+                  <FieldLegend>Coming soon</FieldLegend>
+                  <FieldDescription>
+                    These settings are not available yet.
+                  </FieldDescription>
+                  <Field className="max-w-sm">
+                    <FieldLabel htmlFor="settings-registration-deadline">
+                      Registration deadline
+                    </FieldLabel>
+                    <Input
+                      id="settings-registration-deadline"
+                      type="datetime-local"
+                      disabled
+                    />
+                  </Field>
+                </FieldSet>
+              </>
+            )}
 
             <div className="flex justify-end">
               <Button type="submit" disabled={disabled}>

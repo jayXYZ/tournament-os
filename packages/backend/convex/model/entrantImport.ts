@@ -23,7 +23,9 @@ import {
   addGuest,
   continueAsGuest,
   enrollPlayerByEmail,
+  enrollmentEmailKey,
   EnrollmentConflict,
+  priorRosterEnrollment,
   requireEnrollmentName,
   resolveEnrollmentEmail,
 } from "./roster";
@@ -178,17 +180,42 @@ export async function reviewImport(
           ? await resolveEnrollmentEmail(ctx, tournament, email)
           : { existing: null });
       const emailKey = email
-        ? await digest([tournament._id, email])
+        ? await enrollmentEmailKey(tournament._id, email)
         : undefined;
-      const prior = emailKey ? priorEmails.get(emailKey) : undefined;
-      if (prior && prior._id !== existing?._id)
-        throw new EnrollmentConflict(
-          "Previously imported email. Review the existing registration.",
+      if (emailKey && tournament.format === "registration only") {
+        const prior = await priorRosterEnrollment(
+          ctx,
+          tournament._id,
+          emailKey,
         );
-      if (existing?.csvEmailKey && existing.csvEmailKey !== emailKey)
-        throw userError(
-          "This registration was imported under another email. Review it individually.",
-        );
+        if (prior && prior.registrationId !== existing?._id)
+          throw new EnrollmentConflict(
+            "Previously enrolled email. Review the existing registration.",
+          );
+        if (
+          existing &&
+          !prior &&
+          (await ctx.db
+            .query("rosterEnrollmentEmails")
+            .withIndex("by_registrationId", (q) =>
+              q.eq("registrationId", existing._id),
+            )
+            .first())
+        )
+          throw userError(
+            "This registration used another email. Review it individually.",
+          );
+      } else {
+        const prior = emailKey ? priorEmails.get(emailKey) : undefined;
+        if (prior && prior._id !== existing?._id)
+          throw new EnrollmentConflict(
+            "Previously imported email. Review the existing registration.",
+          );
+        if (existing?.csvEmailKey && existing.csvEmailKey !== emailKey)
+          throw userError(
+            "This registration was imported under another email. Review it individually.",
+          );
+      }
       if (names.get(key)?.some((entry) => entry._id !== existing?._id))
         throw new EnrollmentConflict(
           "Name matches a registration. Check namesakes individually.",
@@ -256,7 +283,12 @@ export async function reviewImport(
     // even when check-in is off, invalidating the previous confirmation.
     admissions.map(({ existing }) =>
       existing
-        ? [existing._id, existing.attendanceRevision ?? 0, existing.updatedAt]
+        ? [
+            existing._id,
+            existing.attendanceRevision ?? 0,
+            existing.updatedAt,
+            existing.admissionRevision,
+          ]
         : null,
     ),
   ]);
@@ -281,18 +313,25 @@ export async function confirmImport(
   await enforceRateLimit(ctx, "enrollPlayer", admissions.length);
   const tournament = { ...access.tournament };
   const actor = access.user;
-  for (const { name, email, emailKey, late, answers } of admissions) {
+  for (const { name, email, emailKey, late, answers, existing } of admissions) {
     const registrationId = late
       ? await seatLatePlayer(ctx, { tournament, user: actor }, late, reason)
       : email
-        ? await enrollPlayerByEmail(ctx, { tournament, actor, email, answers })
+        ? await enrollPlayerByEmail(ctx, {
+            tournament,
+            actor,
+            email,
+            answers,
+            expectedRevision: existing?.admissionRevision,
+          })
         : await addGuest(ctx, {
             tournament,
             actor,
             displayName: name,
             answers,
           });
-    if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+    if (emailKey && tournament.format !== "registration only")
+      await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
     if (!late && name && email) {
       const registration = await requireRegistration(ctx, registrationId);
       if (!registration.playerName)

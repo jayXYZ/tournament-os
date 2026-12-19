@@ -79,6 +79,7 @@ import {
   PAIRINGS_REWIND_RECORDED_RESULT_REASON,
   isPairingsVisibleToPlayers,
   requireRound,
+  requireCompetition,
   requireSetupEditable,
   requireTournament,
   roundHasRecordedResult,
@@ -266,6 +267,7 @@ export async function analyzeProgression(
   tournament: Doc<"tournaments">,
   prefetched?: { phaseBoards?: PhaseBoard[] },
 ): Promise<ProgressionAnalysis> {
+  requireCompetition(tournament);
   const phaseBoards =
     prefetched?.phaseBoards ?? (await loadPhaseBoards(ctx, tournament._id));
   const phases = phaseBoards.map(({ phase }) => phase);
@@ -800,14 +802,61 @@ export async function advanceReviewedStep(
   }
 }
 
-// Publishing opens registration: the draft leaves setup with its phases in
-// place, and the audit trail starts.
+// Closing a standalone roster is terminal but never runs competitive completion or a payout sweep.
+export async function closeRegistration(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+  expectedCount: number,
+) {
+  if (
+    tournament.format !== "registration only" ||
+    tournament.lifecycle !== "registration"
+  ) {
+    throw userError("Only an open registration-only event can be closed.");
+  }
+  if (expectedCount !== tournament.confirmedRegistrationCount)
+    throw userError(
+      "The confirmed count changed. Review the roster before closing registration.",
+    );
+  for (const status of ["pending", "waitlisted"] as const) {
+    const unresolved = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_tournamentId_and_entryStatus_and_participationStatus",
+        (q) => q.eq("tournamentId", tournament._id).eq("entryStatus", status),
+      )
+      .first();
+    if (unresolved)
+      throw userError(
+        "Resolve all pending and waitlisted entries before closing registration.",
+      );
+  }
+  await closeWaiting(ctx, tournament);
+  await ctx.db.patch(tournament._id, {
+    lifecycle: "completed",
+    updatedAt: Date.now(),
+  });
+  await recordFact(ctx, tournament._id, { kind: "registration_closed" });
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.lifecycle.archiveEntries,
+    { tournamentId: tournament._id },
+  );
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: { type: "registration_closed" },
+  });
+}
+
 export async function publishTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
   requireSetupEditable(tournament);
-  await requireCurrentPhase(ctx, tournament._id);
+  if (tournament.format !== "registration only")
+    await requireCurrentPhase(ctx, tournament._id);
   await ctx.db.patch(tournament._id, {
     lifecycle: "registration",
     updatedAt: Date.now(),
@@ -1365,6 +1414,12 @@ export async function cancelTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  // A cancelled event is discoverable. A draft must stay unpublished.
+  if (
+    tournament.format === "registration only" &&
+    tournament.lifecycle === "setup"
+  )
+    throw userError("Delete the unpublished draft instead of cancelling it.");
   if (tournament.lifecycle === "completed") {
     throw userError("Completed tournaments cannot be cancelled");
   }

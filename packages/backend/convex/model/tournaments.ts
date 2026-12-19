@@ -230,6 +230,7 @@ export async function requireRegisteredPlayer(
   if (!registration || registration.entryStatus !== "confirmed") {
     throw userError("Not registered for this tournament");
   }
+  requireCompetition(tournament);
   return { tournament, user, registration };
 }
 
@@ -515,8 +516,15 @@ export async function createTournament(
       },
     });
   }
+  if (args.format === "registration only")
+    return { tournamentId, phaseIds: [] };
   const phaseIds = await writePhases(ctx, tournamentId, args.phases, now);
   return { tournamentId, phaseIds };
+}
+
+export function requireCompetition(tournament: Doc<"tournaments">) {
+  if (tournament.format === "registration only")
+    throw userError("This event is for registration only.");
 }
 
 export function requireSetupEditable(tournament: Doc<"tournaments">) {

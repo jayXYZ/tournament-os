@@ -28,13 +28,14 @@ type Preview = FunctionReturnType<typeof imports.preview>
 
 export function EntrantImportDialog({
   tournamentId,
-  inProgress,
+  mode,
   fields,
 }: {
   fields?: Doc<'tournaments'>['registrationFields']
   tournamentId: Id<'tournaments'>
-  inProgress: boolean
+  mode: 'roster' | 'registration' | 'late'
 }) {
+  const inProgress = mode === 'late'
   const seats = useQuery(
     api.tournaments.registrations.getLateEntrySeats,
     inProgress ? { tournamentId } : 'skip',
@@ -151,10 +152,11 @@ export function EntrantImportDialog({
         <DialogHeader>
           <DialogTitle>Import entrants</DialogTitle>
           <DialogDescription>
-            {inProgress
-              ? 'Late entrants need a name. Email is optional for a later claim.'
-              : 'Use a name, email or both. Email alone leaves the player awaiting details.'}{' '}
-            Settle any entry fees outside the app.
+            {mode === 'roster'
+              ? 'Use a name, email or both. Import confirms each ready entry immediately. Roster downloads omit emails and show Name withheld for entries without a display name.'
+              : inProgress
+                ? 'Late entrants need a name. Email is optional for a later claim. Settle any entry fees outside the app.'
+                : 'Use a name, email or both. Email alone leaves the player awaiting details. Settle any entry fees outside the app.'}
           </DialogDescription>
         </DialogHeader>
         <Field>
@@ -212,11 +214,11 @@ export function EntrantImportDialog({
                 <p className="font-medium">Registration field mapping</p>
                 {(['publisher_id', 'eligibility'] as const).map((column) => {
                   const index = preview.columns.indexOf(column)
-                  const mode =
+                  const fieldMode =
                     column === 'publisher_id'
                       ? fields.publisher
                       : fields.eligibility
-                  if (mode === 'off') return null
+                  if (fieldMode === 'off') return null
                   return (
                     <p key={column}>
                       {column === 'publisher_id'
@@ -226,7 +228,7 @@ export function EntrantImportDialog({
                       {index < 0
                         ? 'No column'
                         : `Column ${index + 3} (${column})`}{' '}
-                      · {mode}
+                      · {fieldMode}
                     </p>
                   )
                 })}

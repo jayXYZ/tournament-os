@@ -25,6 +25,8 @@ export const publicationView = v.object({
 // belong to management queries. A dropped or eliminated entrant still holds
 // a confirmed registration.
 export function resultsAudience(tournament: Tournament, confirmed: boolean) {
+  if (tournament.format === "registration only")
+    return { pairings: false, standings: false };
   return {
     pairings: confirmed || tournament.pairingsAudience !== "registered",
     standings: confirmed || tournament.standingsAudience !== "registered",
@@ -72,6 +74,16 @@ export async function publicationForViewer(
     "viewer" | "confirmed" | "invited"
   >,
 ) {
+  if (tournament.format === "registration only")
+    return {
+      tournament,
+      viewer: access.viewer,
+      invited: access.invited === true,
+      publication: {
+        ...resultsAudience(tournament, false),
+        decklists: undefined,
+      },
+    };
   const released = await listsReleased(ctx, tournament);
   const unrestricted = resultsAudience(tournament, false);
   const needsSeat =
