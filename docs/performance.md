@@ -341,6 +341,36 @@ routes and both offline exports. All byte and file counts matched the
 tests again exited 1. `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,843
 workspace tests and five budget tests. No app code changed in this recheck.
 
+## Seven-route check on 2026-12-19
+
+At `75f9a5dea190db0c9bddd52a78041788b04f8f81`, `pnpm check:performance`
+passed on macOS arm64 with Node 24.24.0 and pnpm 11.9.0. Organizer
+overview was the second largest measured route after settings. It now
+has a separate budget that includes both organizer layouts.
+
+| Path                      |       Raw / limit |    Gzip / limit | Files / limit | SSR HTML / limit |
+| ------------------------- | ----------------: | --------------: | ------------: | ---------------: |
+| `/admin/tournaments/demo` | 285,600 / 300,000 | 92,431 / 97,000 |       32 / 36 |  20,113 / 23,000 |
+
+The new ceilings allow about 5% growth in JS and CSS, four more files
+and 14% growth in the sign-in shell. All existing limits stayed fixed.
+The six earlier routes, entry, editor, client totals and native assets
+matched the `0d30d896` table. Both offline Hermes exports varied by one
+byte from that run. iOS measured 9,750,110 / 10,000,000 and Android
+9,937,532 / 10,200,000. These are export sizes only.
+
+All seven signed-out shells passed. Server import took 162.8 ms, the first
+request to `/` took 1,102.7 ms and warm medians ranged from 0.9 to 2.9 ms.
+Padding a temporary overview chunk by 15,000 bytes failed at 300,600
+bytes. Entry, player and iOS padding also failed as expected at 1,267,265,
+65,724 and 10,250,110 bytes. Each check exited 1.
+
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,843 workspace tests and
+six budget tests. The added manifest fixture checks that both organizer
+layouts count toward the route and that eager imports fail the lazy check.
+Browser results remain tied to `b9d1d816`. Only checks and documentation
+changed since then.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
@@ -350,7 +380,12 @@ workspace tests and five budget tests. No app code changed in this recheck.
 - At `0d30d896`, pairings had 850 raw bytes left, decklist 1,418 and the
   player controller 2,276. Total client gzip had 13,032 bytes left.
   Check the latest measurements before adding dependencies.
-- On failure, compare the base and candidate with the same toolchain. Inspect
+- Gzip totals can vary with Node's zlib build. Compare the base and
+  candidate with the same toolchain and verify the Linux CI jobs before
+  merging. Keep the entry asset check even if the font strategy changes.
+  If the last font reference disappears, confirm the manifest still
+  captures assets before changing the nonempty check.
+- On failure, inspect
   the manifest, static imports and platform assets. Check for unintended
   eager dependencies, duplicated code and stale build inputs. Preserve
   coverage when renaming a route, changing its copy or upgrading a bundler.
