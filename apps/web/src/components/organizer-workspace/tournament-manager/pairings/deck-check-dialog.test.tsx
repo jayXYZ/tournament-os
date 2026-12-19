@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ManageMatchMenu } from './manage-match-menu'
 import type { PairingRow } from './pairing-row'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const db = vi.hoisted(() => ({
   query: vi.fn(),
@@ -83,7 +84,7 @@ beforeEach(() => {
   db.save.mockReset().mockResolvedValue('match')
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
 })

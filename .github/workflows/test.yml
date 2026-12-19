@@ -52,12 +52,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm format:check
 
-  # Production build of the web app (vite build, then tsc). Nothing else in
-  # CI bundles it, so a module that only breaks the Vite/TanStack Start
-  # bundle would otherwise reach main unnoticed. The build needs no env: a
-  # missing VITE_CONVEX_URL or Clerk key only fails once the app runs (this
-  # artifact is never deployed), and Sentry source-map upload stays off
-  # without SENTRY_AUTH_TOKEN.
+  # Runs pnpm build:web (Vite + tsc) with offline placeholders, then
+  # checks the client graph and renders signed-out routes in process.
+  # Budget mode emits the client manifest and ignores dotenv files.
+  # Without a Convex URL Vite can eliminate most of the app.
   web-build:
     runs-on: ubuntu-latest
     steps:
@@ -70,7 +68,7 @@ jobs:
           node-version-file: ".nvmrc"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build:web
+      - run: pnpm perf:web
 
   # The test job runs the native Vitest suite through `pnpm test`. This job
   # checks that Expo can export the iOS and Android bundles. The separate
@@ -88,4 +86,5 @@ jobs:
           node-version-file: ".nvmrc"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @paper-pairings/native run build
+      # Runs pnpm build:native and checks both fresh Expo exports.
+      - run: pnpm perf:native

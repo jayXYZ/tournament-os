@@ -7,7 +7,7 @@ import {
 } from "./decklist";
 import { checkDecklist } from "./decklist-legality";
 import { fixtureCatalog as catalog } from "./decklist.fixture";
-import { reviewAfter } from "./decklist-coverage";
+import { isCatalogDelayed, reviewAfter } from "./decklist-coverage";
 const card = (name: string, quantity = 1) => ({ name, quantity });
 test.each(["\n", "\r", "\r\n"])(
   "paste uses the structured limits and normalization with %j",
@@ -167,6 +167,15 @@ test.each([
     { rule: "copies", main: 4, side: 1 },
   ]);
 });
+test("catalog freshness only needs the timestamp and feed status", () => {
+  const info = { updatedAt: at };
+  expect(isCatalogDelayed(info, at - 1)).toBe(true);
+  expect(isCatalogDelayed(info, at)).toBe(false);
+  expect(isCatalogDelayed(info, at + reviewAfter - 1)).toBe(false);
+  expect(isCatalogDelayed(info, at + reviewAfter)).toBe(true);
+  expect(isCatalogDelayed({ ...info, delayed: true }, at)).toBe(true);
+});
+
 test("weekly updates allow for publication lag before card violations go to review", () => {
   const day = 24 * 60 * 60 * 1000;
   const banned = [card("Badgermole Cub")];

@@ -2,7 +2,7 @@ import {
   constructedFormats,
   companionFlag,
   isConstructed,
-  reviewAfter,
+  isCatalogDelayed,
   type Catalog,
 } from "./decklist-coverage";
 import { boardCardCount, cardNameKey, type Boards } from "./decklist";
@@ -39,17 +39,6 @@ export type DecklistCheck = DecklistPolicy & {
   status: CheckStatus;
   issues: DecklistIssue[];
 };
-
-export function isCatalogDelayed(
-  catalog: Pick<Catalog, "updatedAt" | "delayed">,
-  now: number,
-) {
-  return (
-    !!catalog.delayed ||
-    now < catalog.updatedAt ||
-    now - catalog.updatedAt >= reviewAfter
-  );
-}
 
 // A refusal describes the conditions at submit time. A feed failure or
 // age boundary can change enforcement without changing the source version.
