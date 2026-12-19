@@ -292,6 +292,7 @@ test("noncanonical payment links cannot route or release a live browser", async 
     "paperpairings://tournaments/./ABC123/payment",
     "paperpairings://tournaments/x/../ABC123/payment",
     "paperpairings://x@tournaments/ABC123/payment",
+    "paperpairings://tournaments:/ABC123/payment",
     "paperpairings://tournaments//ABC123/payment",
     "paperpairings:////tournaments/ABC123/payment",
     "paperpairings://tournaments/ABC123/%70ayment",
@@ -859,7 +860,7 @@ test("expired offers have no retry button even before the expiry sweep runs", ()
   expect(text()).not.toContain("Retry payment");
 });
 
-function showPendingEntry(offerExpiresAt?: number) {
+function showPendingEntry(offerExpiresAt?: number, currentEvent = event) {
   mock.order.mockReturnValue({
     purpose: "registration",
     orderId: "order",
@@ -874,7 +875,7 @@ function showPendingEntry(offerExpiresAt?: number) {
   });
   render(
     <JoinEventView
-      event={event}
+      event={currentEvent}
       signedIn
       registration={
         { _id: "entry", entryStatus: "pending" } as NonNullable<
@@ -886,6 +887,29 @@ function showPendingEntry(offerExpiresAt?: number) {
   );
 }
 
+test.each(["full", "closed", "missing", "wrong_day"] as const)(
+  "join blocks the app handoff if the open order becomes unavailable (%s)",
+  async (block) => {
+    const response = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(response.promise);
+    showPendingEntry();
+    await act(async () => click("with Stripe"));
+    showPendingEntry(undefined, {
+      ...event,
+      registeredCount: block === "full" ? event.tournament.playerCapacity : 0,
+      badgeGate: block === "missing" || block === "wrong_day" ? block : null,
+      tournament: {
+        ...event.tournament,
+        lifecycle: block === "closed" ? "in_progress" : "registration",
+      },
+    });
+    expect(text()).not.toMatch(/with Stripe|Pay on the web/);
+    expect(mock.start).toHaveBeenCalledOnce();
+    await act(async () => response.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
 test.each([undefined, "awaiting_payment", "requires_payment"])(
   "a new filing waits for a settled previous order read (%s)",
   async (status) => {
@@ -896,6 +920,32 @@ test.each([undefined, "awaiting_payment", "requires_payment"])(
     expect(mock.open).not.toHaveBeenCalled();
   },
 );
+
+test("a new cancellation on the same staff row invalidates an orderless app filing", async () => {
+  const entry = (cancelledFiling: string) => (
+    <JoinEventView
+      event={event}
+      signedIn
+      registration={
+        {
+          _id: "entry",
+          entryStatus: "cancelled",
+          cancelledFiling,
+        } as NonNullable<Parameters<typeof JoinEventView>[0]["registration"]>
+      }
+    />
+  );
+  const response = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(response.promise);
+  render(entry("first"));
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[0]![0].expectedCancelledFiling).toBe("first");
+  render(entry("second"));
+  await act(async () => response.resolve(result));
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.push).not.toHaveBeenCalled();
+  expect(text()).toContain("Checkout wasn’t opened");
+});
 
 test("a web order seen during account verification stops the first app filing before send", async () => {
   const verification = Promise.withResolvers<void>();

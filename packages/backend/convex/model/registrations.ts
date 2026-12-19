@@ -24,6 +24,16 @@ import { participantForUser } from "./participants";
 // rather than reading through per row.
 export const MAX_TOURNAMENT_PLAYERS = 2048;
 
+// Every withdrawal has a new fact version, even for a staff seat that
+// never held a payment order. This is a comparison value, not a grant.
+export function cancelledFiling(
+  registration: Doc<"tournamentRegistrations"> | null,
+) {
+  return registration?.entryStatus === "cancelled"
+    ? JSON.stringify([registration._id, registration.factVersion ?? 0])
+    : undefined;
+}
+
 // Registration and badge rows one re-stamp rewrites when an account's name
 // changes (syncRegistrationNameStamps): one prefix range per table over the
 // participant's rows. Far above any real player's history; a history past

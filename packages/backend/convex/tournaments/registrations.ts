@@ -58,6 +58,7 @@ import {
 } from "../model/payments";
 import {
   activeRegistrations,
+  cancelledFiling,
   entryReviewActions,
   paginateRegistrationHistory,
   pendingReviewCount,
@@ -448,7 +449,10 @@ export const cancelMyRegistration = mutation({
 // play. Neither their random tiebreaker nor the cut's source round is public.
 export const getMyRegistration = query({
   args: { tournamentId: v.id("tournaments") },
-  returns: v.union(myRegistration, v.null()),
+  returns: v.union(
+    myRegistration.extend({ cancelledFiling: v.optional(v.string()) }),
+    v.null(),
+  ),
   handler: async (ctx, args) => {
     const user = await currentUserOrNull(ctx);
     if (!user) {
@@ -460,7 +464,12 @@ export const getMyRegistration = query({
       args.tournamentId,
       user._id,
     );
-    return registration && project(myRegistration, registration);
+    return (
+      registration && {
+        ...project(myRegistration, registration),
+        cancelledFiling: cancelledFiling(registration),
+      }
+    );
   },
 });
 

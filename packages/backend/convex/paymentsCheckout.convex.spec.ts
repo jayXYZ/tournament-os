@@ -1951,6 +1951,7 @@ test("a delayed app filing cannot undo a web withdrawal, even without an admissi
   const reviewed = {
     ...delayed,
     previousOrderId: previous._id,
+    expectedCancelledFiling: cancelled.cancelledFiling,
     answers: { publisherId: "FRESH" },
   };
   await player.action(checkout, reviewed);
@@ -1962,6 +1963,81 @@ test("a delayed app filing cannot undo a web withdrawal, even without an admissi
   expect((await entry())?.entryStatus).toBe("cancelled");
   expect(await orderCount(t)).toBe(2);
   expect(gatewayState.sessions).toHaveLength(2);
+});
+
+test("stale app filings cannot reopen either withdrawal of a staff seat with no order", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const identity = { ...playerIdentity(1), emailVerified: true };
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(identity);
+  const owner = t.withIdentity(organizerIdentity);
+  const roster = api.tournaments.registrations;
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const observed = () =>
+    player.query(roster.getMyRegistration, { tournamentId });
+  const delayed = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject: identity.subject,
+    answers: { publisherId: "STALE" },
+  };
+  expect(await observed()).toBeNull();
+  const enroll = () =>
+    owner.mutation(roster.enrollPlayer, {
+      tournamentId,
+      email: identity.email,
+      answers: { publisherId: "STAFF" },
+    });
+  const registrationId = await enroll();
+  await player.mutation(roster.registerSelf, { tournamentId, claimOnly: true });
+  expect(await observed()).toMatchObject({
+    _id: registrationId,
+    entryStatus: "confirmed",
+    entryFeeExempt: true,
+  });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const first = (await observed())!;
+  expect(first.admissionRevision).toBeUndefined();
+  await expect(player.action(checkout, delayed)).rejects.toThrow(
+    "Registration changed",
+  );
+  expect(await observed()).toEqual(first);
+  expect(first.cancelledFiling).toBeTruthy();
+  expect(await enroll()).toBe(registrationId);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const second = (await observed())!;
+  expect(second.cancelledFiling).not.toBe(first.cancelledFiling);
+  await expect(
+    player.action(checkout, {
+      ...delayed,
+      expectedCancelledFiling: first.cancelledFiling,
+    }),
+  ).rejects.toThrow("Registration changed");
+  expect(await observed()).toEqual(second);
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toBeNull();
+  expect(await orderCount(t)).toBe(0);
+  expect(gatewayState.sessions).toHaveLength(0);
+  await player.action(checkout, {
+    ...delayed,
+    expectedCancelledFiling: second.cancelledFiling,
+    answers: { publisherId: "FRESH" },
+  });
+  expect(await orderCount(t)).toBe(1);
+  expect(
+    await player.query(api.tournaments.registrationFields.mine, {
+      registrationId,
+    }),
+  ).toMatchObject({ answers: { publisherId: "FRESH" } });
+  expect(JSON.stringify(gatewayState.sessions)).not.toContain(registrationId);
 });
 
 test("explicit app retry supersedes one unpaid session and cannot reopen a withdrawal", async () => {
@@ -2494,6 +2570,7 @@ test("native re-entry after an optional invitation expires needs the reviewed ca
       returnTo: "app" as const,
       expectedRevision: cancelled.admissionRevision,
       previousOrderId: original._id,
+      expectedCancelledFiling: cancelled.cancelledFiling,
     };
     // No expiry job has run. The old link cannot authorize a new filing.
     vi.setSystemTime(invite.expiresAt);

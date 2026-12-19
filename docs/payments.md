@@ -499,8 +499,11 @@ reuses the open order and the usual checks on the previous Stripe session.
 A first app filing requires that there is still no open order. The server
 also compares the last order the app saw, including a closed order.
 If a web checkout starts and is withdrawn before the app request arrives,
-the delayed request cannot reopen that entry. Review the current order
-before retrying. Re-entry after cancellation requires fresh registration details.
+the delayed request cannot reopen that entry. Staff enrollment and withdrawal
+can happen without an order. The app also sends the cancelled registration's
+identity and filing version for comparison. These stay out of the return
+links. Review the current entry before retrying. Re-entry after cancellation
+requires fresh registration details.
 The new filing can change the admission revision before the app receives
 the checkout response. The app opens the browser only if the new order
 it observed matches that response. A later admission change, withdrawal

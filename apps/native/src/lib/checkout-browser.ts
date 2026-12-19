@@ -113,11 +113,12 @@ export function paymentIntent(path: string, initial: boolean) {
     // and escaped path components. Reserve the whole tournament payment
     // path family so none can push a second screen with arbitrary params.
     try {
-      const route = decodeURIComponent(path.split(/[?#]/, 1)[0]!)
+      const url = new URL(path, "https://local.invalid/");
+      const route = decodeURIComponent(url.hostname + url.pathname)
         .trim()
         .replace(/[\t\r\n]/g, "")
         .replaceAll("\\", "/");
-      if (!/(?:^|[:/@])tournaments\/.*\/payment(?:[/?#]|$)/i.test(route))
+      if (!/(?:^|\/)tournaments\/.*\/payment(?:[/?#]|$)/i.test(route))
         return path;
     } catch {
       // Invalid path escapes cannot be safely routed.

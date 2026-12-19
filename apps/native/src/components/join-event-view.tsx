@@ -94,6 +94,7 @@ function JoinDraft(props: JoinProps) {
   const admission = JSON.stringify([
     props.registration?._id,
     props.registration?.admissionRevision,
+    props.registration?.cancelledFiling,
   ]);
   const [previous, setPrevious] = useState(admission);
   if (previous !== admission) {
@@ -163,6 +164,7 @@ function SandboxJoin(props: ActionProps) {
           offerExpiresAt,
           previousOrderId:
             props.action.kind === "pay" ? props.order?.orderId : undefined,
+          cancelledFiling: props.registration?.cancelledFiling,
           orderId:
             props.action.kind === "completePayment"
               ? props.order?.orderId
@@ -503,6 +505,7 @@ function LiveJoin({
                         ...filing,
                         previousOrderId:
                           action.kind === "pay" ? order?.orderId : undefined,
+                        expectedCancelledFiling: registration?.cancelledFiling,
                         expectedOrderId:
                           action.kind === "completePayment"
                             ? order?.orderId

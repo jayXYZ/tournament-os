@@ -15,6 +15,7 @@ import {
 type Target = {
   orderId?: string;
   previousOrderId?: string;
+  cancelledFiling?: string;
   admissionRevision?: string;
   offerExpiresAt?: number;
 };
@@ -77,7 +78,8 @@ export function useEntryCheckout(
     if (
       !target ||
       (!request.orderId &&
-        request.previousOrderId !== target.previousOrderId) ||
+        (request.previousOrderId !== target.previousOrderId ||
+          request.cancelledFiling !== target.cancelledFiling)) ||
       request.admissionRevision !== target.admissionRevision ||
       request.orderId !== target.orderId
     ) {

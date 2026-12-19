@@ -45,6 +45,7 @@ import {
 } from "../model/ticketTypes";
 import { tiebreakRandom } from "../model/random";
 import {
+  cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
@@ -101,6 +102,7 @@ type EntryCheckoutBegin =
 export const beginEntryCheckout = internalMutation({
   args: {
     expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
+    expectedCancelledFiling: v.optional(v.string()),
     previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
@@ -181,6 +183,12 @@ export const beginEntryCheckout = internalMutation({
         : undefined;
       if (previous?._id !== args.previousOrderId)
         throw userError("Your order changed. Check the event before paying.");
+      // Omission means the app saw no cancelled filing. A staff seat
+      // can be enrolled, claimed and withdrawn without creating an order.
+      if (cancelledFiling(existing) !== args.expectedCancelledFiling)
+        throw userError(
+          "Registration changed. Review your current entry and try again.",
+        );
     }
     requireRevision(beforeClaim, args.expectedRevision);
     if (
@@ -621,6 +629,7 @@ export const createEntryCheckout = action({
     returnTo: v.optional(v.literal("app")),
     expectedSubject: v.optional(v.string()),
     expectedOrderId: v.optional(v.id("paymentOrders")),
+    expectedCancelledFiling: v.optional(v.string()),
     previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
@@ -671,6 +680,7 @@ export const createEntryCheckout = action({
             ? (args.expectedOrderId ?? null)
             : args.expectedOrderId,
         previousOrderId: args.previousOrderId,
+        expectedCancelledFiling: args.expectedCancelledFiling,
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
