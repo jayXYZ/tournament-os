@@ -83,9 +83,10 @@ retention and the limits on offline actions.
 
 The check excludes the event itself, other conventions, standalone events,
 setup, cleanup, completed and cancelled tournaments, rejected or cancelled
-entries, retired queue tickets and payment offers awaiting removal after
-rewind, and players who have left active play. Time-based offer expiry
-depends on the worker updating the registration. A cancelled player can see
+entries, retired automatic waitlist tickets and offers after rewind, and
+players who have left active play. Time-based offer expiry and cleanup of
+ordinary unpaid entries after rewind depend on the worker updating the
+registration. Until then, a warning may persist. A cancelled player can see
 a prospective warning when considering re-entry. Cancelling the convention
 leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
 
@@ -95,8 +96,8 @@ for that participant, including one overflow row. The scan starts at the
 target's scheduled time and uses the remaining budget for earlier rows,
 newest first. Up to 64 candidate tournaments supply the current parent,
 lifecycle and start. After an automatic queue has closed and registration
-reopens, a pending payment
-needs one indexed read of its newest order to distinguish a fresh offer
+reopens, a pending payment needs one indexed read of its newest order
+to distinguish a fresh offer
 from a retired one. That adds at most one read for the target and one per
 candidate. Review applications skip the order lookup. The indexed
 registration date may lag a reschedule and only affects lookup order.
