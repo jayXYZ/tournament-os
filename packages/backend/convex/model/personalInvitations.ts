@@ -2,7 +2,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeEmail } from "../validators";
-import { currentUserOrNull } from "./access";
+import { userByTokenIdentifier } from "./users";
 import { eventConventionDetails } from "./conventions";
 import { registrationForUser } from "./registrations";
 import { userError } from "./errors";
@@ -58,7 +58,7 @@ async function matchingInvitation(ctx: QueryCtx, reference: string) {
     return null;
   const tournament = await ctx.db.get(invitation.ownerId);
   if (!tournament || tournament.pendingCleanup) return null;
-  return { invitation, tournament };
+  return { invitation, tournament, tokenIdentifier: identity.tokenIdentifier };
 }
 
 // This subscription invalidates the web view, never authorizes it. Only
@@ -67,8 +67,8 @@ async function matchingInvitation(ctx: QueryCtx, reference: string) {
 export async function invitationState(ctx: QueryCtx, reference: string) {
   const match = await matchingInvitation(ctx, reference);
   if (!match) return null;
-  const { invitation, tournament } = match;
-  const viewer = await currentUserOrNull(ctx);
+  const { invitation, tournament, tokenIdentifier } = match;
+  const viewer = await userByTokenIdentifier(ctx, tokenIdentifier);
   const entry =
     viewer && tournament.lifecycle !== "setup"
       ? await registrationForUser(ctx, tournament._id, viewer._id)
@@ -93,7 +93,8 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     reference,
     invitation._id,
     invitation.version,
-    viewer?._id,
+    // A verified account can open the link before its user row exists.
+    tokenIdentifier,
     tournament._id,
     tournament.registrationRequiresApproval,
     tournament.registrationFields,
@@ -110,6 +111,7 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     digestRevision(scope),
     digestRevision([
       ...scope,
+      viewer?._id,
       tournament.updatedAt,
       tournament.playerCapacity,
       tournament.confirmedRegistrationCount,
@@ -138,7 +140,7 @@ export async function resolvePersonal(ctx: MutationCtx, reference: string) {
     !(await isCurrent(ctx, match.invitation, match.tournament))
   )
     return null;
-  return match;
+  return { invitation: match.invitation, tournament: match.tournament };
 }
 
 export async function requirePersonal(

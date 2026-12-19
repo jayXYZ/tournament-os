@@ -437,8 +437,28 @@ test("a private personal invitation preview refreshes on a sibling registration"
   const preview = () =>
     player.mutation(lifecycle.openPersonalInvitation, { reference });
   expect(await read()).toBeNull();
+  // This verified recipient can open the preview before their first
+  // registration creates a user row. Only their account owns the draft.
+  const initial = await state();
+  if (initial?.kind !== "check") throw Error("Expected a private preview");
+  expect((await preview())?.event.convention).toMatchObject({
+    name: "Weekend",
+  });
   await register(b);
   const revision = await state();
+  if (revision?.kind !== "check") throw Error("Expected a private preview");
+  expect(revision.formRevision).toBe(initial.formRevision);
+  expect(revision.revision).not.toBe(initial.revision);
+  const otherRecipient = t.withIdentity({
+    ...playerIdentity(2),
+    email: playerIdentity(1).email,
+    emailVerified: true,
+  });
+  const other = await otherRecipient.query(api.personalInvitations.resolve, {
+    reference,
+  });
+  if (other?.kind !== "check") throw Error("Expected a private preview");
+  expect(other.formRevision).not.toBe(initial.formRevision);
   expect((await preview())?.event.convention?.scheduleWarning).toBe(
     "same_start",
   );
@@ -447,8 +467,7 @@ test("a private personal invitation preview refreshes on a sibling registration"
   });
   const refreshed = await state();
   expect(refreshed).not.toEqual(revision);
-  if (revision?.kind !== "check" || refreshed?.kind !== "check")
-    throw Error("Expected preview revisions");
+  if (refreshed?.kind !== "check") throw Error("Expected a private preview");
   expect(refreshed.formRevision).toBe(revision.formRevision);
   expect(refreshed.revision).not.toBe(revision.revision);
   await owner.mutation(conventions.updateConventionSetup, {
