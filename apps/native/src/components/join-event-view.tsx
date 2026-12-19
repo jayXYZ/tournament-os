@@ -637,6 +637,8 @@ function ActionSection({
           </Text>
         </View>
       );
+    case "signInToCheck":
+      return <SignInButton label="Sign in to check your registration" />;
     case "signIn":
       return (
         <View style={styles.section}>

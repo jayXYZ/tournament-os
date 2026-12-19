@@ -465,6 +465,10 @@ returned Stripe page in
 [Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
 Both provider redirects use the public tournament payment page. Tap
 **Return to the app** there, even when the browser is signed out.
+The page checks the public event format first. A visible registration-only
+roster redirects to its event page before any payment prompt. If the event
+is private or missing, a signed-out browser offers generic event sign-in
+alongside a valid app link, without disclosing an order or a seat.
 The web page can display a well-formed app link even with both switches
 off. The switches govern starting Checkout and opening the native status
 screen. The link includes only the Public Code, a random attempt ID and an optional
