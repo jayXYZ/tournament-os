@@ -14,29 +14,52 @@ function name(n) {
   );
 }
 const label = (n) => name(n) + " #" + n;
-export function checkSheet(text, format, draw, number) {
-  const rows = lines(text);
+export function checkSheet(
+  text,
+  format,
+  draw,
+  number,
+  round = "Round 6 · Quarterfinals",
+  bye = "Bye",
+) {
+  const pages = text
+    .split("\f")
+    .map(lines)
+    .filter((page) => page.length);
+  const [rows, ...rest] = pages;
+  for (const page of rest) {
+    assert.deepEqual(page.slice(0, 3), rows.slice(0, 3));
+    rows.push(...page.slice(3));
+  }
   assert(rows[1].endsWith(" · " + format));
-  const pairs = draw.map(({ match, players }) => [
-    match.tableNumber,
-    ...players.map((p) => label(number(p))),
-  ]);
+  const byes = draw
+    .filter((r) => r.players.length === 1)
+    .map((r) => label(number(r.players[0])));
+  const pairs = draw
+    .filter((r) => r.players.length === 2)
+    .map(({ match, players }) => [
+      match.tableNumber,
+      ...players.map((p) => label(number(p))),
+    ]);
   if (format === "By table") {
     assert.deepEqual(
       rows.slice(4),
-      pairs.map((row) => row.join(" ")),
+      pairs
+        .map((row) => row.join(" "))
+        .concat(byes.map((name) => bye + " " + name)),
     );
   } else if (format === "By last name") {
     const names = pairs.flatMap(([table, a, b]) => [
       a + " " + b + " " + table,
       b + " " + a + " " + table,
     ]);
+    names.push(...byes.map((name) => name + " " + bye));
     assert.deepEqual(rows.slice(4), names.sort());
   } else {
     assert.deepEqual(
       rows.slice(3),
       pairs.flatMap(([table, a, b]) => [
-        "Table " + table + " Round 6 · Quarterfinals · Best of 3",
+        "Table " + table + " " + round + " · Best of 3",
         a + " Game wins",
         b + " Game wins",
         "Games drawn Judge needed",

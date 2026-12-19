@@ -34,7 +34,7 @@ export async function browse({ url, token }, run) {
   const browser = await chromium.launch();
   console.log(browser.version());
   const origin = "http://127.0.0.1:49723";
-  async function open(userId, path) {
+  async function open(userId, path, reconnect = !userId) {
     const page = await browser.newPage({
       baseURL: origin,
       timezoneId: "America/New_York",
@@ -47,8 +47,8 @@ export async function browse({ url, token }, run) {
       (session) => {
         window.session = session;
         // Chromium's offline emulation can leave an established socket alive.
-        // Retain only this spectator's local sync socket for a forced disconnect.
-        if (!session.userId) {
+        // Retain only this page's local sync socket for a forced disconnect.
+        if (session.reconnect) {
           window.WebSocket = class extends WebSocket {
             constructor(...args) {
               super(...args);
@@ -58,7 +58,7 @@ export async function browse({ url, token }, run) {
           };
         }
       },
-      { userId, token: token(userId) },
+      { userId, token: token(userId), reconnect },
     );
     await page.route("**/*", (route) => {
       const request = route.request();
@@ -100,13 +100,15 @@ export async function browse({ url, token }, run) {
     await browser.close();
   }
 }
-export async function print(page, format, size = "Letter") {
+export async function print(page, format, size = "Letter", held = true) {
   const button = (root, name) =>
     root.getByRole("button", { name, exact: true });
   await button(page, "Print").click();
   const modal = page.getByRole("dialog", { name: "Print preview" });
   if (format !== "Standings") {
-    await expect(modal.getByText(/Pairings are held/)).toBeVisible();
+    await expect(modal.getByText(/Pairings are held/)).toBeVisible({
+      visible: held,
+    });
     await modal.getByRole("radio", { name: format }).check();
   }
   await page.evaluate(() => (window.printReady = false));
