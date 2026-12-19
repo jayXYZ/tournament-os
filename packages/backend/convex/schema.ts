@@ -1098,6 +1098,16 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
+  // An open standalone roster can see several staff enrollment addresses
+  // for one seat. Keep each replay check until closure or cancellation.
+  rosterEnrollmentEmails: defineTable({
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    emailKey: v.string(),
+  })
+    .index("by_tournamentId_and_emailKey", ["tournamentId", "emailKey"])
+    .index("by_registrationId", ["registrationId"]),
+
   registrationAnswers: defineTable({
     registrationId: v.id("tournamentRegistrations"),
     tournamentId: v.id("tournaments"),
@@ -1225,8 +1235,8 @@ export default defineSchema({
     // can also exempt an already linked player, so fee treatment alone
     // cannot establish this. Cleared when the seat is released.
     claimedGuestSeat: v.optional(v.literal(true)),
-    // Event-scoped digest for CSV and standalone staff enrollment replay
-    // after Claim and an address change. Never used to establish ownership.
+    // Event-scoped digest for CSV replay after a claim and address change.
+    // Never used to associate a player with an account.
     csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
@@ -1241,7 +1251,6 @@ export default defineSchema({
     // startDate column exists so a reschedule's sync batches can range-read
     // only rows whose denormalized copy is stale (see
     // syncRegistrationStartDatesBatch).
-    .index("by_tournamentId_and_csvEmailKey", ["tournamentId", "csvEmailKey"])
     .index("by_tournamentId_and_waitlistTicket", [
       "tournamentId",
       "waitlistTicket",

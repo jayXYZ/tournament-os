@@ -19,6 +19,15 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Organizer favorites through #142, 2026-12-18
+
+On pilot dev through `3bd4c98f`, `bb2d01202347d18dbc10b50221d4bc7cdf7153f2`
+passed `VITEST_MAX_WORKERS=2 pnpm check` with 2,617 tests. A follow-up at
+`c742d0ee` kept focus visible when all placements disappeared. See the
+[local verification record](organizer-favorites.md#local-integration-through-142-on-december-18-2026)
+for Claim counts, the unfiltered CSV comparison, keyboard and contrast
+checks. Synthetic data only. No deployment or external delivery.
+
 ## Organizer favorites with registration-only through #141, 2026-12-18
 
 Local merge `c78d0ef2` preserves reviewed favorites `16f0c71c` and

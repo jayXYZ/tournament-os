@@ -307,3 +307,39 @@ The following checks used synthetic data on the implementation at
 The tests used local fixtures. They did not exercise a shared deployment,
 live sign-in, payments, external delivery, assistive technology, physical
 printing or a fresh standalone recovery rehearsal.
+
+## Local integration through #142 on December 18, 2026
+
+The full workspace check passed 2,605 tests at
+`4f113b28c8e43fc29d3453632b2fd8af61f91e9c`. Merge
+`9d4239882d4190d1187e022931f3d31f2b05d132` preserved that revision and
+pilot readiness at `3bd4c98f654fde0cafa7edeb63ad627522486508`.
+Comparing the feature against each base showed identical additions
+and removals across all 29 files.
+
+- At `49ed9539f8fd5948f4113486b2f479f5e02aaa68`, 192 focused backend
+  tests passed. A stale count of zero blocked closure of the one-seat
+  roster. Closing with one seat and claiming the starred Guest preserved
+  that count. The filtered list exposed no enrollment keys and the
+  account did not inherit the star. The roster tests also covered
+  re-enrollment after address changes and download rate limits.
+- On the merged app code, 258 web, 367 join-action and 47 native player
+  tests passed. Chromium ran 100 popup checks, mixed standings review
+  and eight public and player keyboard cases. The two-engine CSV run
+  reproduced all 31 printed ranks with the table narrowed to one player.
+  Chromium and WebKit each passed 42 layout states at 11 sizes in
+  both themes.
+
+These checks used synthetic data and local browser fixtures. They
+did not exercise live accounts, payment or delivery services, a shared
+deployment, physical printing or assistive technology.
+
+The workspace check at `bb2d01202347d18dbc10b50221d4bc7cdf7153f2`
+passed 2,617 tests with `VITEST_MAX_WORKERS=2 pnpm check`. A follow-up
+at `c742d0ee5b484029c717099ccadadcf59943d5ab` covered a live update
+that removed every placement while **Browse ranks** was open. The dialog
+now stays open. Focus moves to the status message and back to the first
+matching rank when placements return. Chromium measured the empty
+message's outline at 6.07:1 in light and 8.36:1 in dark, up from 2.46:1
+and 2.89:1. The 258 web tests, keyboard scenarios, popup checks and CSV
+comparisons passed again.

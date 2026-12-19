@@ -88,10 +88,12 @@ Jordan Hill,,SYN-0081,yes
   using the single-player controls. Resolve pending, declined, dropped or
   waitlisted entries from their existing rows. Events with over 4,096
   historical registrations require individual enrollment.
-- A tournament-specific digest of an imported email stays with its registration
-  to detect repeats even after a claim and email change. Treat the digest as
-  pseudonymous data. It cannot establish ownership. The import does not save
-  a copy of the file.
+- Competitive registrations keep a tournament-specific digest of an imported
+  email to detect repeats even after a claim and email change. An open
+  [registration-only roster](registration-only.md#importing-a-roster) keeps
+  a digest for each staff-enrolled address until cleanup after closure or
+  cancellation. Treat digests as pseudonymous data. They cannot establish
+  ownership. The import does not save a copy of the file.
 - When check-in is enabled, review each new active seat before play. Resolve
   missing names through a claim or **Continue as guest**.
 - Once round one is paired, import is available only while another round

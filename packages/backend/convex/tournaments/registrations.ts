@@ -807,8 +807,13 @@ export const setFixedTable = mutation({
 export const exportRoster = mutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.string(),
-  handler: async (ctx, { tournamentId }) =>
-    exportRosterCsv(ctx, await requireOrganizerAccess(ctx, tournamentId)),
+  handler: async (ctx, { tournamentId }) => {
+    await enforceRateLimit(ctx, "exportRoster");
+    return exportRosterCsv(
+      ctx,
+      await requireOrganizerAccess(ctx, tournamentId),
+    );
+  },
 });
 
 export const advanceWaitlist = internalMutation({

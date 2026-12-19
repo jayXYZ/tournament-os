@@ -466,39 +466,51 @@ test("an interrupted same-socket recovery gets a fresh deadline on the new socke
   expect(state).toMatchObject({ scope, live: true });
 });
 
-test("authentication-driven socket replacements cannot renew the final recovery deadline", () => {
-  render();
-  const scope = state.scope;
-  mocks.readiness.mockReturnValue({ isAuthenticated: false, isLoading: false });
-  mocks.observation.mockReturnValue({ status: "pending" });
-  for (const connectionCount of [2, 3, 4, 5]) {
-    mocks.socket.mockReturnValue({
-      connectionCount: connectionCount - 1,
-      isWebSocketConnected: false,
-    });
+test.each([false, true])(
+  "socket replacements share one final deadline (original attempt %s)",
+  (original) => {
     render();
+    const scope = state.scope;
+    mocks.readiness.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+    });
+    if (original) {
+      mocks.observation.mockReturnValue({ status: "success", data: null });
+      render();
+      expect(mocks.restart).toHaveBeenCalledOnce();
+      expect(state).toMatchObject({ scope, live: false, status: "checking" });
+    }
+    mocks.observation.mockReturnValue({ status: "pending" });
+    for (const connectionCount of [2, 3, 4, 5]) {
+      mocks.socket.mockReturnValue({
+        connectionCount: connectionCount - 1,
+        isWebSocketConnected: false,
+      });
+      render();
+      mocks.socket.mockReturnValue({
+        connectionCount,
+        isWebSocketConnected: true,
+      });
+      render();
+      expect(state).toMatchObject({ scope, live: false, status: "checking" });
+      act(() => vi.advanceTimersByTime(2000));
+    }
+    expect(mocks.restart).toHaveBeenCalledTimes(original ? 2 : 1);
+    expect(state).toMatchObject({
+      scope: null,
+      live: false,
+      status: "unverified",
+    });
     mocks.socket.mockReturnValue({
-      connectionCount,
+      connectionCount: 6,
       isWebSocketConnected: true,
     });
     render();
-    expect(state).toMatchObject({ scope, live: false, status: "checking" });
-    act(() => vi.advanceTimersByTime(2000));
-  }
-  expect(mocks.restart).toHaveBeenCalledOnce();
-  expect(state).toMatchObject({
-    scope: null,
-    live: false,
-    status: "unverified",
-  });
-  mocks.socket.mockReturnValue({
-    connectionCount: 6,
-    isWebSocketConnected: true,
-  });
-  render();
-  expect(mocks.restart).toHaveBeenCalledOnce();
-  expect(state.scope).toBeNull();
-});
+    expect(mocks.restart).toHaveBeenCalledTimes(original ? 2 : 1);
+    expect(state.scope).toBeNull();
+  },
+);
 
 test("a transient authenticated verdict cannot renew recovery before a matching subject", () => {
   render();
