@@ -75,8 +75,11 @@ connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
 changes. The convention name, seat counts, capacity and warnings can refresh
 without clearing answers while the same recipient can still use the same form.
-Changing accounts, links or admission rules resets the form. If a refresh
-fails, use **Try again** to recheck without losing answers. A refresh
+Changing accounts, links, parent access or admission rules resets the form.
+Editing the event description also resets it because organizers publish
+[eligibility rules](registration-fields.md) there. Review the updated
+details before confirming eligibility again. If a refresh fails, use
+**Try again** to recheck without losing answers. A refresh
 cannot extend the original preview expiry. See
 [Native player connectivity](native-reconnect.md) for draft
 retention and the limits on offline actions.
@@ -426,4 +429,6 @@ the same verified email still received a different form revision.
 The focused invitation and event-page runs passed 53 backend and 155 web
 tests. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages and 2,704 tests
 in 175 files. This change used synthetic identities and left the browser
-fixtures and UI unchanged.
+fixtures and UI unchanged. Automatic announcements of newly appearing
+warnings still need a screen reader check on the web and with VoiceOver
+on iOS.
