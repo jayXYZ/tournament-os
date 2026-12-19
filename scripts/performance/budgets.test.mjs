@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
-import { checkNative, checkWeb, graph, measure } from "./budgets.mjs";
+import {
+  checkNative,
+  checkShell,
+  checkWeb,
+  graph,
+  measure,
+} from "./budgets.mjs";
 
 function fixture(t) {
   t.mock.method(console, "log", () => {});
@@ -73,6 +79,28 @@ test("a tree-shaken build with no lazy routes fails even when tiny", (t) => {
     }),
   );
   assert.throws(() => checkWeb(dir), /Expected lazy chunk src\/routes\/index/);
+});
+
+test("SSR requires a successful shell, its module preload and a UTF-8 byte budget", () => {
+  const html = '<link rel="modulepreload" href="/play.js"><main>Play •</main>';
+  const htmlLimit = Buffer.byteLength(html);
+  const route = { path: "/play", marker: "Play", file: "play.js", htmlLimit };
+  assert.equal(checkShell(route, 200, html), htmlLimit);
+  assert.throws(() => checkShell(route, 500, html), /HTTP 500/);
+  assert.throws(
+    () => checkShell(route, 200, html.replace("Play", "")),
+    /missing "Play"/,
+  );
+  for (const invalid of [
+    html.replace("modulepreload", "prefetch"),
+    html.replace("play.js", "other.js") + '<a href="/play.js">Play</a>',
+  ]) {
+    assert.throws(
+      () => checkShell(route, 200, invalid),
+      /missing module preload/,
+    );
+  }
+  assert.throws(() => checkShell(route, 200, html + "x"), /HTML bytes/);
 });
 
 test("both platform exports must exist, with separate Hermes and shared asset limits", (t) => {

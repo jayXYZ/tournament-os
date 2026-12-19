@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkNative, checkWeb } from "./budgets.mjs";
+import { checkNative, checkShell, checkWeb } from "./budgets.mjs";
 
 const target = process.argv[2];
 if (!["web", "native"].includes(target))
@@ -64,7 +64,8 @@ async function smokeTest(routes) {
   console.log(
     `SSR module import ${(performance.now() - start).toFixed(1)} ms (timings informational)`,
   );
-  for (const { path, marker, file, htmlLimit } of routes) {
+  for (const route of routes) {
+    const { path, htmlLimit } = route;
     const times = [];
     let maxBytes = 0;
     for (let i = 0; i < 6; i++) {
@@ -75,19 +76,8 @@ async function smokeTest(routes) {
       const response = await server.fetch(request);
       const html = await response.text();
       times.push(performance.now() - before);
-      maxBytes = Math.max(maxBytes, Buffer.byteLength(html));
-      if (
-        response.status !== 200 ||
-        !html.includes(marker) ||
-        !html.includes(`href="/${file}"`)
-      ) {
-        throw new Error(
-          `Expected ${path} to render "${marker}" and preload ${file}, got HTTP ${response.status}`,
-        );
-      }
+      maxBytes = Math.max(maxBytes, checkShell(route, response.status, html));
     }
-    if (maxBytes > htmlLimit)
-      throw new Error(`SSR ${path} HTML bytes ${maxBytes} > ${htmlLimit}`);
     const first = times.shift();
     times.sort((a, b) => a - b);
     console.log(

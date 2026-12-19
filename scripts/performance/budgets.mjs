@@ -150,6 +150,23 @@ export function checkWeb(dir) {
   return probes;
 }
 
+export function checkShell({ path, marker, file, htmlLimit }, status, html) {
+  assert.equal(status, 200, `SSR ${path} returned HTTP ${status}`);
+  assert(html.includes(marker), `SSR ${path} missing "${marker}"`);
+  const links = html.match(/<link\b[^>]*>/g) ?? [];
+  assert(
+    links.some(
+      (link) =>
+        link.includes(' rel="modulepreload"') &&
+        link.includes(` href="/${file}"`),
+    ),
+    `SSR ${path} missing module preload for ${file}`,
+  );
+  const bytes = Buffer.byteLength(html);
+  assert(bytes <= htmlLimit, `SSR ${path} HTML bytes ${bytes} > ${htmlLimit}`);
+  return bytes;
+}
+
 export function checkNative(dir, expectedStrings) {
   const { fileMetadata } = JSON.parse(
     readFileSync(join(dir, "metadata.json"), "utf8"),

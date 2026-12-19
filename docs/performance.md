@@ -33,7 +33,7 @@ They do not establish a user-facing performance target.
 | Entry CSS                      |     182,545 / 195,000 |   29,302 / 32,000 |     1 / 3 |
 | Other entry references (fonts) |     153,676 / 170,000 |                 — |         — |
 | All client JS and CSS          | 2,539,552 / 2,700,000 | 779,958 / 830,000 | 147 / 165 |
-| Schedule                       |       28,738 / 35,000 |   11,491 / 15,000 |   14 / 18 |
+| Tournament finder (`/`)        |       28,738 / 35,000 |   11,491 / 15,000 |   14 / 18 |
 | Tournament details             |     200,587 / 220,000 |   63,936 / 71,000 |   25 / 30 |
 | Player controller              |       49,577 / 58,000 |   20,377 / 24,000 |   22 / 26 |
 | Decklist                       |       46,108 / 54,000 |   18,077 / 22,000 |   14 / 18 |
@@ -67,9 +67,9 @@ icons are outside this graph.
 
 The built server module took 273.2 ms to import. In one Node process the
 runner calls the handler in table order, with outbound fetch blocked. Only
-the schedule pays the first request cost for the whole app. The next five
+the tournament finder (`/`) pays the first request cost for the whole app. The next five
 requests per path supply the warm median. Durations include consuming the
-body. CI checks HTTP 200, expected shell text, the route chunk link and maximum
+body. CI checks HTTP 200, expected shell text, the route module preload and maximum
 UTF-8 HTML size. Timings vary with host load and are informational. For a
 timing investigation, repeat on the same idle host and compare several fresh
 runs of each revision. This covers loading states and the organizer sign-in
@@ -140,7 +140,7 @@ required a change.
 
 All six signed-out shells and preload checks passed. Each HTML maximum fell
 by 122 bytes except organizer settings, which fell by 6. The server import
-took 356.8 ms, the first schedule request 2,138.5 ms and warm medians
+took 356.8 ms, the first request to `/` 2,138.5 ms and warm medians
 2.4–8.4 ms. These timings were higher than the baseline. The run used
 reduced scheduling priority on a busy host, so it cannot isolate a latency
 regression. Compare repeated idle-host runs before drawing a timing conclusion.
@@ -300,7 +300,7 @@ to its raw limit, with 850 bytes left. Vite still warned about the
 | Android assets                     |  2,634,990 / 2,800,000 |                 — |             — |                — |
 
 All six signed-out shells and route links passed. Server import took
-229.1 ms, the first schedule request 1,065.3 ms and warm medians 0.9–3.1 ms.
+229.1 ms, the first request to `/` 1,065.3 ms and warm medians 0.9–3.1 ms.
 In separate temporary copies, the same padding checks as the original
 [regression proof](#regression-proof) each exited 1. The entry measured
 1,267,265 bytes, the player controller 65,724 and iOS Hermes 10,250,109.
@@ -329,12 +329,13 @@ device startup. No deployment or Sentry upload was involved.
 
 ## Maintaining the checks
 
-- Entry JS and total client code allow about 6% growth. Smaller routes have several kB
-  for routine changes. File ceilings catch extra requests even when bytes
-  stay flat. HTML allows roughly 12–19% for shell and preload changes.
-  Hermes allows about 3.5% (roughly 330 kB) per platform and assets about
-  6–7%. These allowances leave room for toolchain variation while flagging
-  a large new dependency or asset.
+- Relative to the December 17 baseline, the ceilings allowed about 6%
+  growth in entry JS and total client code, 12–19% in HTML, 3.5% in Hermes
+  per platform and 6–7% in native assets. File ceilings catch extra
+  requests even when bytes stay flat.
+- At `0d30d896`, pairings had 850 raw bytes left, decklist 1,418 and the
+  player controller 2,276. Total client gzip had 13,032 bytes left.
+  Check the latest measurements before adding dependencies.
 - On failure, compare the base and candidate with the same toolchain. Inspect
   the manifest, static imports and platform assets. Check for unintended
   eager dependencies, duplicated code and stale build inputs. Preserve

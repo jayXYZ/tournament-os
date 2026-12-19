@@ -54,6 +54,7 @@ jobs:
 
   # Runs pnpm build:web (Vite + tsc) with offline placeholders, then
   # checks the client graph and renders signed-out routes in process.
+  # Budget mode emits the client manifest and ignores dotenv files.
   # Without a Convex URL Vite can eliminate most of the app.
   web-build:
     runs-on: ubuntu-latest
