@@ -111,7 +111,7 @@ export function paymentIntent(path: string, initial: boolean) {
   if (!match) {
     // Keep extra parameters on a malformed return out of navigation too.
     if (
-      /^paperpairings:\/\/\/?tournaments\/[^/?#]+\/payment(?:[?#]|$)/i.test(
+      /^paperpairings:\/\/\/?tournaments\/[^/?#]+\/payment(?:[/?#]|$)/i.test(
         path,
       )
     ) {

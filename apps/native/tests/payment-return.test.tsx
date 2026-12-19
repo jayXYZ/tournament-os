@@ -208,6 +208,10 @@ afterEach(() => {
 
 test("default build keeps the web handoff and cannot launch payment from a link", async () => {
   vi.stubEnv("EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT", undefined);
+  for (const url of [path, path.replace("payment?", "payment/?")]) {
+    expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
+    expect(intent(url)).toBeNull();
+  }
   render(join);
   expect(text()).not.toContain("with Stripe");
   await act(async () => click("on the web"));
@@ -250,6 +254,7 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
     appState("background");
     appState("active");
     intent(path.replace("ABC123", "XYZ123"));
+    expect(intent(path.replace("payment?", "payment/?"))).toBeNull();
   });
   expect(mock.dismiss).not.toHaveBeenCalled();
   act(() => {

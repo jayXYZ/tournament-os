@@ -433,6 +433,8 @@ charge.
 ## Native tournament Checkout
 
 Keep the web handoff available. Leave both switches unset for normal use.
+Even with both switches off, the app shows the existing order's frozen
+total when completing payment and disables the web button during withdrawal.
 For a separately authorized rehearsal, use a signed development build and
 an isolated deployment with a named Stripe sandbox. Set
 `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in the build and
