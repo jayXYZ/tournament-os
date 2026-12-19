@@ -561,3 +561,27 @@ with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
 
 The tests used synthetic fixtures, rendered components and mocked sign-in.
 No live account, browser, device, external service or deployment was used.
+
+## Repeated mailbox changes and download limits, 2026-12-18
+
+At `4104a77e9e12e33499d5fba778857377e6e4449a`, a new regression test
+reproduced a generic enrollment form creating a second guest after the
+player changed addresses twice. The first address was protected but
+the second was available for replay.
+
+Revision `3e45e7e900d899d0664c11515b1510c8eafe3cc7` passed the following
+checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment entrantImport rateLimits registrationFields returnContracts waitlist tournaments-delete paymentsCheckout invitations`
+  passed 214 tests. Both prior addresses resisted replay and CSV import
+  recognized duplicates. A new mailbox holder could not Claim, no erased
+  answers returned and closure cleanup removed both digests. An ambiguous
+  cached address hid the re-enrollment action. A burst of 20 downloads
+  exhausted the export allowance. The next request produced no audit entry,
+  closure remained available and the allowance refilled.
+- `pnpm check` passed all checks and 2,593 tests (174 shared, 1,241 backend,
+  507 tournament core, 112 native and 559 web).
+
+These checks used local synthetic accounts, captured invitations, mock
+payments and rendered components. No live device, browser, provider,
+deployment or external delivery was involved.
