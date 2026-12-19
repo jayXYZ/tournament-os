@@ -14,10 +14,13 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `5a0687e0`. Local
-`pnpm check` passed all 2,409 tests at `5a0687e0` on 2026-12-18. Keep
-implementation boxes open until merge to `main` and release checks open
-until they pass on the intended build and equipment.
+The dev branch includes the following work through `cf7e3f50` (#148).
+On 2026-12-19, local `VITEST_MAX_WORKERS=2 pnpm check` passed 2,843
+workspace tests and six budget tests on that revision with Node 24.24.0.
+The first run stopped at native type checking. Refreshing Expo's local
+route types picked up the new payment screen without source changes.
+Keep implementation boxes open until merge to `main` and release checks
+open until they pass on the intended build and equipment.
 
 - [Authenticated adjudication and 17-player rehearsal](docs/delivery-status.md#organizer-adjudication-and-standard-rehearsal-2026-12-17)
   (#94). The journal, roster, standings and PDFs matched. The card catalog
@@ -160,6 +163,48 @@ until they pass on the intended build and equipment.
   `5a0687e0`, 68 automated scans and eight standings keyboard cases
   passed. The scanner left 60 popup references and 64 tab contrast
   checks unresolved. Repeat with assistive technology on pilot equipment.
+- [Popup references and tab contrast](docs/design/web-popup-tab-audit.md)
+  (#133). Chromium checks accounted for the 60 closed popup references
+  and 64 contrast samples from #132. Verify with voice input and screen readers.
+- [Standings review](docs/rehearsals.md#standings-review) (#135) and
+  [prize sheets](docs/rehearsals.md#standings-csv) (#138). Staff can hold
+  standings independently of pairings. The scorekeeper CSV uses a released
+  snapshot and includes all placements even when a filter hides rows.
+  Six synthetic downloads matched the expected bytes in Chromium and WebKit.
+- [Combined local rehearsal](docs/delivery-status.md#combined-local-rehearsal-2026-12-18)
+  (#136). The run through #133 matched all 128 independently calculated
+  rows after disqualification and all seven PDFs. Repeat on the release
+  build with pilot equipment and physical printouts.
+- [Native layout](docs/delivery-status.md#native-layout-2026-12-18) (#137)
+  and [screen recovery](docs/native-recovery.md) (#134). Check large text,
+  scanner permissions, focus, revoked access and interrupted payment returns
+  on both platforms. The recovery tests simulated navigation.
+- [Bracket and manual-bye rewinds](docs/rehearsals.md#bracket-concessions-and-manual-swiss-byes)
+  (#139). Both 2,048-player cases fit the local query limit. Concurrent
+  drops needed retries. On databases already using the #117 schema,
+  let earlier rewind jobs finish before deploying the new cleanup arguments.
+- [Qualifier fields](docs/registration-fields.md) (#140),
+  [invitations and waitlists](docs/invitation-email.md) (#141) and
+  [standalone rosters](docs/registration-only.md) (#142). Check expiry,
+  access revocation and scheduled deletion on the intended environment.
+  Close or cancel abandoned rosters to trigger address cleanup.
+- [Organizer favorites](docs/organizer-favorites.md) (#143) and
+  [convention scheduling](docs/convention-schedules.md) (#145). Favorites
+  are private to the organizer. Schedule warnings are advisory and the
+  search for conflicting entries is bounded.
+- [Native reconnect](docs/native-reconnect.md) (#144). Deploy
+  `users.viewerSubject` before the native build. Test interrupted reads,
+  draft retention and access checks with real connections on both platforms.
+- [Native tournament Checkout](docs/payments.md#native-tournament-checkout)
+  (#146) stays off by default. Verify app returns, wallets and Android
+  authentication switching in a sandbox.
+  [Repeat cancellation warnings](docs/payments.md#repeat-cancellation-warnings)
+  (#147) describe the next refund without claiming an earlier one arrived.
+- [Bundle budgets](docs/performance.md) (#148). The Linux build jobs passed
+  on `bf5bc2d8`. Local `pnpm check:performance` passed on `cf7e3f50` with
+  Node 24.24.0 on 2026-12-19 across seven routes and both offline native
+  exports. Pairings used 111,150 of 112,000 bytes, leaving 850 bytes.
+  Measure startup separately on pilot devices.
 
 ## Next priorities
 
@@ -1447,6 +1492,19 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       uncertain outcomes and verify that no transfer is sent twice (#89).
 - [ ] Give Owners and Admins a consolidated exception queue for unresolved transfers,
       disputes and refunds with a recovery path for each state.
+- [ ] Distinguish `requires_payment` from a failed Checkout on the tournament
+      and badge return pages. If a player just paid, explain that confirmation
+      may still arrive before suggesting another payment. Test a delayed
+      webhook followed by confirmation and a genuinely expired session.
+- [ ] Before enabling delayed payment methods, test recovery when a player
+      retries a completed Checkout before settlement. The retry moves the
+      session to `supersededSessionId` and the order to `requires_payment`.
+      A matching `checkout.session.async_payment_failed` event is recorded,
+      but `closeUnpaidSession` only handles `awaiting_payment`. Reproduce
+      the blocked retry for entries and badges. Verify a confirmed failure
+      permits a fresh attempt, a pending or successful payment prevents
+      a second charge, and duplicate or stale events leave newer sessions
+      intact. Review recovery for orders already in this state.
 - [ ] Verify the current release against a named Stripe sandbox and deployed
       SHA. Cover direct and approval-mode tournament entry, convention ticket
       purchase, both webhook endpoints, cancel/refund, parked-refund recovery,
@@ -1527,7 +1585,9 @@ in [the design guide](docs/design/README.md).
         audits across organizer and player workflows in both themes
   - [ ] Verify responsive layouts and record viewport/theme coverage against
         the release revision; web safe-area work remains in section 8
-- [ ] Add bundle budgets and performance regression checks
+- [ ] Merge [bundle budgets and performance regression checks](docs/performance.md)
+      from the pilot branch (#148) into `main`. Run `pnpm check:performance`
+      with Node 24 on the release candidate and record the remaining capacity.
 
 ## Completed foundations
 
