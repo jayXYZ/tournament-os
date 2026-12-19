@@ -115,3 +115,18 @@ check, and loss of access without a registration or withdrawal request.
 Back to tournaments stays available during recovery. The public closed
 roster offers sign-in to check an existing registration. Native checkout
 remains opt-in. These fixtures do not exercise a device or live provider.
+
+## Local integration through #145 on 2026-12-18
+
+Merge `3b1ce4c138b69bbb093c4d2f88957b87331fd213` preserves recovery
+`94b562e9` and checkout `aa07be503079928ce29f536e8cb9bf15011ee136`.
+With two Vitest workers, 226 focused native tests, 393 core tests in
+`join-action`, `payment-return` and `player-writes`, and 43 backend
+checkout tests passed.
+
+Synthetic cold returns cover a failed event lookup followed by either a
+visible standalone roster or a hidden event. Both avoid order reads and
+checkout. A separate test withdraws event access while the payment retry
+is visible and checks that the retry disappears without another order read.
+The route tests simulate redirects. Native navigation, provider timing and
+device layout still require isolated device checks.
