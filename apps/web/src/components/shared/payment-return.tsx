@@ -372,6 +372,14 @@ export function PaymentReturnOutcome({
         />
       )
     case 'required':
+      return (
+        <PaymentOutcomeCard
+          icon={<Clock aria-hidden="true" />}
+          title="Payment not yet confirmed"
+          description="If you just paid, don’t pay again. Confirmation may still arrive, and this page updates automatically. If you’re unsure, contact the organizer. If you haven’t paid, go back to review your payment options."
+          backLink={backLink}
+        />
+      )
     case 'incomplete':
       return (
         <PaymentOutcomeCard

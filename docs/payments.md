@@ -83,6 +83,11 @@ the purchase.
 - While either query loads, the page waits. An `awaiting_payment` order
   still needs confirmation. A `paid` order with a confirmed entry shows
   registration success.
+- An order can show `requires_payment` before payment or while a completed
+  Checkout awaits confirmation. Players who just paid should wait for the
+  page to update and contact the organizer if unsure. Players who haven't
+  paid can return to the event or convention page to review their options.
+  Only `expired`, `failed` and `canceled` orders show the retry message.
 - A lost capacity race queues a full refund. Cancelling after the refund
   deadline queues none. Both can show `paid` with a `cancelled` entry and
   `cancelOutcome: null`. These reads cannot tell the player whether a
@@ -98,7 +103,7 @@ the purchase.
 `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,338 tests. The four focused
 backend suites (`paymentsCheckout`, `paymentsRefunds`, `paymentsSweeps` and
 `conventionPayments`) passed 110 tests using in-memory Convex and a mocked
-Stripe gateway. Both event types reproduced the outcomes above through
+Stripe gateway. Both event types reproduced the refund outcomes above through
 the public event lookup and player queries, including fees settling first.
 The [route tests](../apps/web/src/components/payment-route.test.tsx)
 rendered both pages in jsdom with mocked query results. Together with the
