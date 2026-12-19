@@ -44,7 +44,7 @@ npm/npx/yarn/bun are denied in this repo; always use pnpm.
 
 Orchestrators must complete a review with the `council` skill before opening
 any PR, even when the user doesn't explicitly request a review. Unless the
-user specifies otherwise, use **Astra, Fable, and Opus**, each with **high**
+user specifies otherwise, use **Opus, Astra, and Neon**, each with **high**
 reasoning effort. This lineup overrides the skill's three-provider rule.
 
 If a reviewer is unavailable, report the blocker and keep the PR unopened.
