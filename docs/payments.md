@@ -83,6 +83,11 @@ the purchase.
 - While either query loads, the page waits. An `awaiting_payment` order
   still needs confirmation. A `paid` order with a confirmed entry shows
   registration success.
+- An order can show `requires_payment` before payment or while a completed
+  Checkout awaits confirmation. Players who just paid should wait for the
+  page to update and contact the organizer if unsure. Players who haven't
+  paid can return to the event or convention page to review their options.
+  Only `expired`, `failed` and `canceled` orders show the retry message.
 - A lost capacity race queues a full refund. Cancelling after the refund
   deadline queues none. Both can show `paid` with a `cancelled` entry and
   `cancelOutcome: null`. These reads cannot tell the player whether a
@@ -98,12 +103,53 @@ the purchase.
 `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,338 tests. The four focused
 backend suites (`paymentsCheckout`, `paymentsRefunds`, `paymentsSweeps` and
 `conventionPayments`) passed 110 tests using in-memory Convex and a mocked
-Stripe gateway. Both event types reproduced the outcomes above through
+Stripe gateway. Both event types reproduced the refund outcomes above through
 the public event lookup and player queries, including fees settling first.
 The [route tests](../apps/web/src/components/payment-route.test.tsx)
 rendered both pages in jsdom with mocked query results. Together with the
 payment return auth tests, 21 web tests passed. This exercise did not use
 a payment provider, a deployment, a browser session or a native device.
+
+## Delayed Checkout settlement
+
+Keep delayed methods disabled pending provider verification. A completed
+session can still be unpaid. A retry detaches it into `supersededSessionId`
+while Checkout tries to expire it. Neither `requires_payment` nor an unpaid
+return proves failure. If expiry cannot be confirmed, wait for settlement.
+A matching success still goes through the normal seat and refund checks.
+An expiry event during replacement does not cancel the filing.
+
+A matching `checkout.session.async_payment_failed` has the same effect
+before and after detachment. Direct orders and badges fail and their
+pending entries close. A fresh filing must pass admission again. Ordinary
+post-approval orders keep their approval and frozen price and can start a
+new session. Timed offers close and release capacity even after approval.
+
+### Reviewing older pre-production orders
+
+1. Confirm the environment and deployed revision. Look for a pending entry
+   or badge whose latest order is `requires_payment` with a
+   `supersededSessionId` and no `stripeCheckoutSessionId`. Record the order,
+   attempt and session IDs for review. A failed replacement after expiry
+   can look identical.
+2. In the corresponding Stripe test account, match the session ID and
+   `metadata.orderId` to the order. Check the PaymentIntent, charges,
+   refunds and event history. For a paid or processing payment, conflicting
+   evidence, an unknown result or a newer attempt, stop and reconcile.
+   Never clear the session or request another payment on that evidence.
+3. For a confirmed async failure, match the provider event ID to
+   `stripeWebhookEvents`. That table records delivery without the session
+   payload. If missing, an authorized operator can request redelivery of
+   the original signed event after the fix is deployed. An already recorded
+   ID will be ignored even after deployment. Do not delete receipts,
+   invent event IDs or edit the order by hand.
+4. For a previously consumed failure on disposable fixtures, start with
+   fresh test data. If the filing must be retained, escalate for a reviewed,
+   one-off internal repair. It must recheck the unchanged order, attempt,
+   session and pending filing in one transaction and apply the failure
+   rules above, including the payment audit and offer counts. No repair
+   command runs automatically. Verify the resulting order and entry,
+   remaining capacity and absence of any successful charge before retrying.
 
 ## Organization permissions
 
