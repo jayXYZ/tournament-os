@@ -10,6 +10,7 @@ import {
   playerIdentity,
   playOutCurrentRound,
   rawSeed,
+  reviewReinstatement,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -1273,7 +1274,7 @@ test("approved standings keep ranks private until release while CSV claims, name
   await organizerDrop(owner, lateId);
   await expect(
     owner.mutation(roster.reinstateRegistration, {
-      registrationId: lateId,
+      ...(await reviewReinstatement(owner, lateId)),
       answers,
     }),
   ).rejects.toThrow("does not collect");

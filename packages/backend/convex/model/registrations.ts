@@ -274,6 +274,7 @@ export async function organizerDropToken(
       registration._id,
       registration.participantId,
       registration.updatedAt,
+      registration.factVersion,
       registration.admissionRevision,
       registration.playerName,
       registration.organizerLabel,
@@ -333,6 +334,17 @@ export function registrationReinstateEffect(
     return "reinstate";
   }
   return null;
+}
+
+// Repeated drops keep the admission and can share a timestamp. The
+// registration stream advances on each competitive status transition.
+export function reinstatementReview(
+  lifecycle: Doc<"tournaments">["lifecycle"],
+  registration: Doc<"tournamentRegistrations">,
+) {
+  return registrationReinstateEffect(lifecycle, registration) === "reinstate"
+    ? { canReinstate: true, reinstateVersion: registration.factVersion ?? 0 }
+    : { canReinstate: false };
 }
 
 // What cancelling would do to a registration right now, or null when the

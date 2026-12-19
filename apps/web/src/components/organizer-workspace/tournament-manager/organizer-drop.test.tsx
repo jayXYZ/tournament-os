@@ -518,6 +518,7 @@ test('reinstatement submits the reviewed admission and closes if it changes', as
       participationStatus: 'dropped',
       admissionRevision,
     },
+    reinstateVersion: 2,
     dropEffect: null,
     dropToken: null,
     canReinstate: true,
@@ -538,5 +539,39 @@ test('reinstatement submits the reviewed admission and closes if it changes', as
     registrationId: seat._id,
     expectedEffect: 'reinstate',
     expectedRevision: 'replacement',
+    expectedReinstateVersion: 2,
+  })
+})
+
+test('a second drop on the same admission dismisses the first reinstatement', async () => {
+  const dropped = {
+    ...active,
+    registration: {
+      ...seat,
+      participationStatus: 'dropped',
+      admissionRevision: 'same',
+    },
+    canReinstate: true,
+    dropEffect: null,
+    dropToken: null,
+  }
+  await render({ ...dropped, reinstateVersion: 2 })
+  await selectAction('Reinstate player')
+  expect(dialog()?.textContent).toContain('Reinstate Bo?')
+  // A reconnect can skip the intermediate active row entirely.
+  await render({ ...dropped, reinstateVersion: 4 })
+  expect(dialog()).toBeNull()
+  expect(drop).not.toHaveBeenCalled()
+  await selectAction('Reinstate player')
+  await act(() =>
+    dialog()!
+      .querySelector<HTMLButtonElement>('[data-slot=alert-dialog-action]')!
+      .click(),
+  )
+  expect(drop).toHaveBeenCalledExactlyOnceWith({
+    registrationId: seat._id,
+    expectedEffect: 'reinstate',
+    expectedRevision: 'same',
+    expectedReinstateVersion: 4,
   })
 })
