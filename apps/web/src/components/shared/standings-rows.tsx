@@ -59,7 +59,7 @@ export function StandingsRows({
         ref={tabStop}
         tabIndex={-1}
         role="status"
-        className="focus-visible:focus-ring"
+        className="focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)]"
       >
         {emptyMessage}
       </p>

@@ -226,10 +226,20 @@ const standingColumns: Array<ColumnDef<StandingRow>> = [
 
 // TanStack's filtered model keeps the original rank order before sorting
 // and paging. Read it live, independently of the pinned release preview.
-function FavoriteRanks({ rows }: { rows: Array<Row<StandingRow>> }) {
+function FavoriteRanks({
+  rows,
+  hasPlacements,
+}: {
+  rows: Array<Row<StandingRow>>
+  hasPlacements: boolean
+}) {
   return (
     <StandingsRows
-      emptyMessage="No favorites match this view. Close Browse ranks to change your filters."
+      emptyMessage={
+        hasPlacements
+          ? 'No favorites match this view. Close Browse ranks to change your filters.'
+          : undefined
+      }
       rows={rows.map(
         ({ original: { standing, playerName, registrationStatus } }) => ({
           ...standing,
@@ -253,15 +263,9 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
     return <TableLoadingSkeleton />
   }
 
-  if (standings.length === 0) {
-    return (
-      <TableEmptyState
-        icon={Trophy}
-        title="No standings for this round"
-        description="Standings for this round will appear here once they are generated."
-      />
-    )
-  }
+  // Keep the toolbar and rank dialog mounted when a live update removes
+  // every placement. The shared list transfers focus to its empty message.
+  const hasPlacements = standings.length > 0
 
   return (
     <RoundFavoritesProvider value={favorites.seats}>
@@ -277,7 +281,9 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
         }
         className="min-w-[640px]"
         noResultsLabel={
-          favorites.only ? (
+          !hasPlacements ? (
+            'No players hold a placement.'
+          ) : favorites.only ? (
             favorites.loading ? (
               'Loading favorites…'
             ) : (
@@ -324,7 +330,10 @@ function StandingsTable({ roundId }: { roundId: Id<'tournamentRounds'> }) {
                     </DialogDescription>
                   </DialogHeader>
                   <div className="overflow-y-auto">
-                    <FavoriteRanks rows={table.getFilteredRowModel().rows} />
+                    <FavoriteRanks
+                      hasPlacements={hasPlacements}
+                      rows={table.getFilteredRowModel().rows}
+                    />
                   </div>
                 </DialogContent>
               </Dialog>

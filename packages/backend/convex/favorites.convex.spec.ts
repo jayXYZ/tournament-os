@@ -575,8 +575,11 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
       .page;
   expect(await starred()).toHaveLength(1);
   expect(JSON.stringify(await starred())).not.toMatch(
-    /PRIVATE-9|csvEmailKey|publisherId|eligible"/,
+    /PRIVATE-9|csvEmailKey|emailKey|publisherId|eligible"/,
   );
+  await expect(
+    owner.mutation(lifecycle.closeRegistration, { ...event, expectedCount: 0 }),
+  ).rejects.toThrow("confirmed count changed");
   await owner.mutation(lifecycle.closeRegistration, {
     ...event,
     expectedCount: 1,
@@ -585,6 +588,11 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
     .withIdentity({ ...playerIdentity(9), emailVerified: true })
     .mutation(roster.registerSelf, { ...event, claimOnly: true });
   expect(registrationId).toBe(guest.registrationId);
+  const { tournament: closed } = await owner.query(
+    lifecycle.getTournamentSetup,
+    event,
+  );
+  expect(closed.confirmedRegistrationCount).toBe(1);
   expect(await starred()).toEqual([]);
   await expect(owner.mutation(roster.setPlayerFavorite, guest)).rejects.toThrow(
     "roster or your access changed",

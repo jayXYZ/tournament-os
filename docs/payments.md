@@ -433,6 +433,8 @@ charge.
 ## Native tournament Checkout
 
 Keep the web handoff available. Leave both switches unset for normal use.
+Even with both switches off, the app shows the existing order's frozen
+total when completing payment and disables the web button during withdrawal.
 For a separately authorized rehearsal, use a signed development build and
 an isolated deployment with a named Stripe sandbox. Set
 `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in the build and
@@ -454,7 +456,8 @@ Checkout. File required answers with the first entry or application only.
 An automatic waitlist requires a payment offer first. The server checks
 the current admission and offer deadline again on every attempt. The
 sandbox app removes payment actions at the offer deadline, even before
-the server closes the offer.
+the server closes the offer. After a rewind, Join also hides payment
+for an offer from the previous generation while the sweep is pending.
 Convention schedule conflicts remain advisory.
 
 Each tap requires a live connection and a matching signed-in player.
@@ -476,8 +479,13 @@ cancellation hint. The ID matches an open browser in memory. It cannot
 identify a player, fetch an order or authorize a payment. Web entry and
 badge Checkout retain their existing success and cancel URLs.
 
-The app opens one status screen. Opening an Android Custom Tab does not
-finish Checkout. The app resumes the order lookup on Android foreground
+On a cold return, the app checks the event format before prompting
+for payment. Visible standalone rosters open their event details.
+Private and missing codes share the same signed-out sign-in prompt.
+The app opens one status screen. After a scanned or typed join, Back
+returns to the event and then home without reopening the scanner.
+Opening an Android Custom Tab does not finish Checkout.
+The app resumes the order lookup on Android foreground
 after leaving the app, on iOS when Safari closes, or on either platform
 after a matching return. If Android split-screen keeps the app active,
 close the Custom Tab and tap **Check payment status**. This refreshes the
@@ -492,9 +500,16 @@ cancellation policy without claiming the previous refund arrived.
 App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
-A first app filing requires that there is still no open order. If another
-checkout starts during account verification, review that order before
-retrying. Re-entry after a cancellation requires fresh registration details.
+A first app filing requires that there is still no open order. The server
+also compares the last order the app saw, including a closed order.
+If a web checkout starts and is withdrawn before the app request arrives,
+the delayed request cannot reopen that entry. Staff enrollment and withdrawal
+can happen without an order. The app compares an opaque value derived
+from the cancelled registration and its filing version. If Claim left a
+cancelled Guest in this event because of a collision elsewhere, only the
+matching viewer can receive that comparison in the event preview. It
+stays out of return links. Review the current entry before retrying.
+Re-entry after cancellation requires fresh registration details.
 The new filing can change the admission revision before the app receives
 the checkout response. The app opens the browser only if the new order
 it observed matches that response. A later admission change, withdrawal

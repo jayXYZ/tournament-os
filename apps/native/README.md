@@ -346,9 +346,11 @@ and deletion controls closed. If previous decklists fail to load, cancel the
 picker to keep working with the current list.
 
 On a [sandbox checkout return](../../docs/payments.md#native-tournament-checkout),
-**Check payment status** only reloads the order. Wait for confirmation if
-you just paid. **Retry payment** starts another checkout attempt for the
-current order.
+**Check event** retries the event lookup. A visible registration-only event
+opens its roster screen. A hidden or missing event gives signed-out players
+the same sign-in prompt. **Check payment status** refreshes the order
+without starting checkout. Wait for confirmation if you just paid.
+**Retry payment** starts another checkout attempt for the current order.
 
 See the [recovery checks and gaps](../../docs/native-recovery.md) and
 [offline behavior](../../docs/native-reconnect.md).

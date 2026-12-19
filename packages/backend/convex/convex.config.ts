@@ -16,11 +16,12 @@ const app = defineApp({
     INVITATION_MAIL_FROM: v.optional(v.string()),
     RESEND_API_KEY: v.optional(v.string()),
     RESEND_WEBHOOK_SECRET: v.optional(v.string()),
+    // Opt in only on a Stripe sandbox deployment.
+    NATIVE_ENTRY_CHECKOUT: v.optional(v.string()),
     // Stripe payments: the platform's restricted secret key and the webhook
     // endpoint's signing secret. Optional so deployments without payments
     // still deploy; payment functions refuse with an actionable error when
     // unset (see convex/stripe/config.ts).
-    NATIVE_ENTRY_CHECKOUT: v.optional(v.string()),
     STRIPE_SECRET_KEY: v.optional(v.string()),
     STRIPE_WEBHOOK_SECRET: v.optional(v.string()),
     // Signing secret of the v2 thin-event destination for connected-account

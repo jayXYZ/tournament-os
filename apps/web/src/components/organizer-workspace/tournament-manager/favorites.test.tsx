@@ -270,6 +270,18 @@ test('browse ranks follows live favorites across pages, renames and approval', a
   db.ids = ['south-4']
   await render()
   expectFocus(4)
+  // A live results update can remove the entire ranked field, leaving
+  // the organizer's favorites unchanged.
+  currentStandings = []
+  await render()
+  expect(dialog.isConnected).toBe(true)
+  expect(dialog.querySelector('[role=status]')?.textContent).toContain(
+    'No players hold a placement',
+  )
+  expect(document.activeElement).toBe(dialog.querySelector('[role=status]'))
+  currentStandings = standings
+  await render()
+  expectFocus(4)
   expect(db.save).not.toHaveBeenCalled()
 })
 

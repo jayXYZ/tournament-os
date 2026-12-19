@@ -58,6 +58,7 @@ import {
 } from "./payments";
 import {
   type RegistrationNameStamp,
+  cancelledFiling,
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
@@ -822,21 +823,38 @@ function existingEntryBlocksRegistration(
 // Only for an event the viewer can already open. Use the token's current
 // address (including the Claim's missing-flag policy), never a cached email.
 // Any account row, even a cancellation, precludes a targeted hand-over.
-export async function canClaimGuestSeat(
+export async function guestJoinAccess(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   viewer: Doc<"users"> | null,
-) {
-  if (tournament.pendingCleanup) return false;
+): Promise<{ canClaim: boolean; cancelledGuestFiling?: string }> {
+  const none = { canClaim: false };
+  if (tournament.pendingCleanup) return none;
   const identity = await ctx.auth.getUserIdentity();
   const email = claimEmail(identity);
-  if (!identity || !email) return false;
+  if (!identity || !email) return none;
   const match = await guestEntryInTournament(ctx, email, tournament._id);
-  if (match?.registration.entryStatus !== "confirmed") return false;
+  if (!match) return none;
+  const { registration } = match;
+  const cancelled =
+    registration.entryStatus === "cancelled" && isPaidEvent(tournament);
+  if (registration.entryStatus !== "confirmed" && !cancelled) return none;
   const account =
     viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
-  if (!account) return !!presentText(identity.name);
-  return (await registrationForUser(ctx, tournament._id, account._id)) === null;
+  if (
+    account
+      ? await registrationForUser(ctx, tournament._id, account._id)
+      : !presentText(identity.name)
+  )
+    return none;
+  // A cancelled Guest can move to the viewer only inside checkout. A
+  // collision in another event may prevent the sign-in Claim indefinitely.
+  if (cancelled)
+    return {
+      canClaim: false,
+      cancelledGuestFiling: await cancelledFiling(registration),
+    };
+  return { canClaim: true };
 }
 
 // Compare a submission with the entry the account could actually see.
