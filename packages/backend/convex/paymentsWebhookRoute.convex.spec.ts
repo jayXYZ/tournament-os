@@ -32,6 +32,7 @@ const gatewayState = vi.hoisted(() => ({
   webhookSecret: "whsec_test",
   validSignature: "t=1,v1=valid",
   nextSessionNumber: 1,
+  completedSession: "",
   // How many refund create calls reached the gateway.
   creates: 0,
   // When set, the executor cannot build its gateway: the execution dies
@@ -62,7 +63,12 @@ vi.mock("./stripe/client", () => ({
       const sessionId = `cs_test_${gatewayState.nextSessionNumber++}`;
       return { sessionId, url: `https://checkout.stripe.test/${sessionId}` };
     },
-    expireCheckoutSession: async () => {},
+    expireCheckoutSession: async ({ sessionId }: { sessionId: string }) => {
+      if (sessionId === gatewayState.completedSession)
+        throw new Error("Already complete");
+    },
+    retrieveCheckoutSessionStatus: async () => "complete",
+    retrievePaymentIntentCharge: async () => ({ chargeId: "ch_delayed" }),
     createRefund: async () => {
       gatewayState.creates += 1;
       return {
@@ -93,6 +99,7 @@ vi.mock("./stripe/client", () => ({
 
 beforeEach(() => {
   vi.useFakeTimers();
+  gatewayState.completedSession = "";
   gatewayState.nextSessionNumber = 1;
   gatewayState.creates = 0;
   gatewayState.secretKeyError = null;
@@ -362,6 +369,113 @@ async function deliver(
     body: JSON.stringify(event),
   });
 }
+
+test.each(["failure", "success", "withdrawal", "failure before retry"])(
+  "delayed entry settlement handles %s",
+  async (outcome) => {
+    const t = createConvexTest();
+    const { organizationId } = await seedOrganizer(t);
+    const tournamentId = await seedPaidTournament(t, organizationId);
+    const player = t.withIdentity(playerOne);
+    const start = () =>
+      player.action(api.payments.checkout.createEntryCheckout, {
+        tournamentId,
+      });
+    await start();
+    const original = await latestOrder(t, tournamentId);
+    gatewayState.completedSession = original.stripeCheckoutSessionId!;
+    const read = () => t.run((ctx) => ctx.db.get(original._id));
+    const send = async (
+      type: string,
+      id: string,
+      sessionId = gatewayState.completedSession,
+    ) => {
+      const result = await deliver(t, {
+        id,
+        type: "checkout.session." + type,
+        data: {
+          object: {
+            id: sessionId,
+            metadata: { orderId: original._id },
+            payment_status:
+              type === "async_payment_succeeded" ? "paid" : "unpaid",
+            payment_intent: "pi_delayed",
+          },
+        },
+      });
+      expect(result.status).toBe(200);
+    };
+    if (outcome !== "failure before retry") {
+      await send("completed", "evt_unpaid");
+      await expect(start()).rejects.toThrow("still being processed");
+      const parked = await read();
+      expect(parked).toMatchObject({
+        status: "requires_payment",
+        supersededSessionId: gatewayState.completedSession,
+      });
+      await send("expired", "evt_expired");
+      await send("async_payment_failed", "evt_foreign", "cs_other");
+      expect(await read()).toEqual(parked);
+      await expect(start()).rejects.toThrow("still being processed");
+      expect(gatewayState.nextSessionNumber).toBe(2);
+    }
+
+    if (outcome === "failure" || outcome === "failure before retry") {
+      await send("async_payment_failed", "evt_failed");
+      expect(await processedEventType(t, "evt_failed")).toBe(
+        "checkout.session.async_payment_failed",
+      );
+      await expect(
+        player.action(api.payments.checkout.createEntryCheckout, {
+          tournamentId,
+          expectedOrderId: original._id,
+        }),
+      ).rejects.toThrow("order changed");
+      await start();
+      const replacement = await latestOrder(t, tournamentId);
+      expect(replacement._id).not.toBe(original._id);
+      expect(replacement.stripeCheckoutSessionId).toBe("cs_test_2");
+      expect((await read())?.status).toBe("failed");
+      await send("async_payment_failed", "evt_failed");
+      await send("async_payment_failed", "evt_repeat");
+      await send("completed", "evt_unpaid_late");
+      expect(await latestOrder(t, tournamentId)).toEqual(replacement);
+      expect(
+        (await t.run((ctx) => ctx.db.get(original.registrationId)))
+          ?.entryStatus,
+      ).toBe("pending");
+      return;
+    }
+    if (outcome === "withdrawal") {
+      await cancelRegistrationAsPlayer(player, tournamentId);
+      await send("async_payment_failed", "evt_after_cancel");
+      expect((await read())?.status).toBe("canceled");
+    }
+    await send("async_payment_succeeded", "evt_paid");
+    await send("async_payment_failed", "evt_after_success");
+    await send("completed", "evt_unpaid_late");
+    const registration = await t.run((ctx) =>
+      ctx.db.get(original.registrationId),
+    );
+    if (outcome === "withdrawal") {
+      expect(registration?.entryStatus).toBe("cancelled");
+      expect(
+        await t.run((ctx) => ctx.db.query("paymentRefunds").unique()),
+      ).toMatchObject({
+        orderId: original._id,
+        amountCents: FULL_REFUND_CENTS,
+      });
+    } else {
+      expect(registration?.entryStatus).toBe("confirmed");
+      expect(await read()).toMatchObject({
+        status: "paid",
+        stripeChargeId: "ch_delayed",
+      });
+      await expect(start()).rejects.toThrow("Already registered");
+    }
+    expect(gatewayState.nextSessionNumber).toBe(2);
+  },
+);
 
 test("a delivery without a verified signature is refused before any handler runs", async () => {
   const t = createConvexTest();
