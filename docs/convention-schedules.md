@@ -44,7 +44,9 @@ uses the existing seat and sends no new registration answers. A paid
 handoff still opens Checkout on the web.
 
 - **Same start** means another entry at this convention has the same
-  scheduled instant, even if the venues show different local times. Open
+  scheduled instant, even if the venues show different local times. The
+  check compares milliseconds. Two starts in the same displayed minute
+  can differ if one was set through the API with extra seconds. Open
   applications, waitlists and pending payments count while registration
   is open. They do not guarantee seats.
 - **Both underway** means you have active confirmed seats in two live
@@ -71,26 +73,34 @@ During a connection gap, the parent link and personal warning disappear.
 They require a live event view and a matching account on the current
 connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
-changes. A warning-only refresh keeps a draft for the same authorized
-invitee and event. If a refresh fails, use **Try again** to recheck without
-losing answers. A refresh cannot extend the original preview expiry. See
+changes. The convention name, seat counts, capacity and warnings can refresh
+without clearing answers while the same recipient can still use the same form.
+Changing accounts, links, parent access or admission rules resets the form.
+Editing the event description also resets it because organizers publish
+[eligibility rules](registration-fields.md) there. Review the updated
+details before confirming eligibility again. If a refresh fails, use
+**Try again** to recheck without losing answers. A refresh
+cannot extend the original preview expiry. See
 [Native player connectivity](native-reconnect.md) for draft
 retention and the limits on offline actions.
 
 The check excludes the event itself, other conventions, standalone events,
 setup, cleanup, completed and cancelled tournaments, rejected or cancelled
-entries, retired queue tickets and payment offers awaiting removal after
-rewind, and players who have left active play. Time-based offer expiry
-depends on the worker updating the registration. A cancelled player can see
+entries, retired automatic waitlist tickets and offers after rewind, and
+players who have left active play. Time-based offer expiry and cleanup of
+ordinary unpaid entries after rewind depend on the worker updating the
+registration. Until then, a warning may persist. A cancelled player can see
 a prospective warning when considering re-entry. Cancelling the convention
 leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
 
-The query reads up to 65 unarchived registration rows for the participant,
-including one overflow row. It starts at the target's scheduled time, then
-uses the remaining budget for earlier rows, newest first. Up to 64 candidate
-tournaments supply the current parent, lifecycle and start. After an
-automatic queue has closed and registration reopens, a pending payment
-needs one indexed read of its newest order to distinguish a fresh offer
+The check first looks up the player's registration for the target event
+by event and participant. A separate scan reads up to 65 unarchived rows
+for that participant, including one overflow row. The scan starts at the
+target's scheduled time and uses the remaining budget for earlier rows,
+newest first. Up to 64 candidate tournaments supply the current parent,
+lifecycle and start. After an automatic queue has closed and registration
+reopens, a pending payment needs one indexed read of its newest order
+to distinguish a fresh offer
 from a retired one. That adds at most one read for the target and one per
 candidate. Review applications skip the order lookup. The indexed
 registration date may lag a reschedule and only affects lookup order.
@@ -313,3 +323,112 @@ roster eligibility, private favorite controls, standings focus and reconnect.
 These checks used synthetic data and in-memory browser routes. They did
 not exercise assistive technology, physical devices or printing, provider
 sessions, external delivery, real payments or a shared deployment.
+
+## Local integration through #141 on December 18, 2026
+
+The starting revision was `1131ddc9163cab72419a9b0fd788efc985899b89`.
+Both dependencies include the standalone roster at
+`42df61ad7b7c65d3e2858442e344ec4cd1109a38` and pilot through
+`2b6c1c5c84dda9062a0f5b79d78836f15be812f1`.
+
+| Source              | Pinned revision                            | Local merge                                |
+| ------------------- | ------------------------------------------ | ------------------------------------------ |
+| Organizer favorites | `4f113b28c8e43fc29d3453632b2fd8af61f91e9c` | `7c2c13c49b5b87d3733e1e6a613fc049786ee31c` |
+| Native reconnect    | `15e35741074c15015e192f042f746b76072aace3` | `b568fb04ef9b2e31cf522302d402312f924b1da5` |
+
+The second merge was the tested revision. Compared with the two pinned
+trees combined, it changed 34 files, including the README links and the
+filtered rank assertion. The field-size scripts, field-size tests and
+rehearsal instructions matched both pins byte for byte. All earlier
+delivery records were retained.
+
+`VITEST_MAX_WORKERS=2 pnpm check` started at 17:20:20 Eastern and passed
+dependency, format, type and lint checks and 2,691 tests in 175 files.
+The focused runs passed 316 backend, 275 web, 156 native and 399 shared
+player tests. Another 15 web cases passed with `TZ=Asia/Kathmandu` and
+one worker.
+
+- The invitation regression first reproduced a form reset when a guest
+  took a seat. After the fix, seat counts, capacity and schedule warnings
+  refreshed independently of the form. Authentication, admission changes,
+  revocation, expiry and retry retained their separate checks.
+- The tests covered retired offers before cleanup after rewind, with and
+  without approval, and closed queue tickets. Native cases covered larger
+  text, disabled score controls offline, loss of private subscriptions,
+  roster details, draft retention and warning removal during a gap.
+- Chromium 151 passed 120 accessibility scans, including eight convention
+  warning cases, and 100 popup focus cycles. Axe found no violations.
+  Incomplete observations included 160 closed popup references, 72 tab
+  contrast checks, 56 hidden focus checks and 56 obscured sidebar checks.
+  The browser measured 96 tab captures and exercised the mixed standings
+  review and all eight public and player keyboard cases.
+- Chromium 151 and WebKit 26.5 passed layout checks for 42 states at 11
+  sizes in both themes, plus focus and motion at three sizes. Both engines
+  passed round, phase, final and filtered standings CSV checks. With a
+  single favorite visible, the round file still matched all 31 ranked
+  players and the independently reconstructed bytes.
+
+These were synthetic fixtures and in-memory browser runs. The standalone
+recovery rehearsal was not run. Live providers, physical devices, assistive
+technology, real payments, external delivery and deployment were outside
+these checks.
+
+## Integration through #144 on December 18, 2026
+
+Tested `f32b2bfcb939e169a40f1db4ceb72f82258bd70e` after merging pilot
+`3c1adb8da8051683e1bea6acbabafadd249438c3` into
+`243b58a3eba463c6f206450330566ad3b575f626`. The merge kept the earlier
+reconnect integration `b568fb04` in history and retained all guide links.
+The diff against pilot covered 34 files.
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, formatting,
+  type and lint checks and all 2,704 tests in 175 files.
+- Focused runs passed 318 backend, 294 web, 158 native and 400 shared
+  player tests. Another 15 web tests passed in `Asia/Kathmandu`. These
+  runs covered invitation drafts, expiry and revocation, venue-local
+  overrides, retired offers after rewind, simulated checkout, roster-only
+  eligibility and hiding warnings during reconnect and account changes.
+- Chromium 151 passed 120 accessibility scans including eight warning
+  cases, 100 popup focus cycles and 96 tab captures. Filtered and
+  unfiltered standings retained their rank labels and expanded details.
+  Axe reported no violations. Incomplete observations included 160 closed
+  popup references, 72 tab contrast checks, 56 hidden focus checks and
+  56 obscured sidebar contrast checks.
+- Mixed standings review and the eight keyboard cases with 17 and 2,048
+  players passed in Chromium. Chromium 151 and WebKit 26.5 passed round,
+  phase, final and filtered standings CSV checks, layout for 42 states at
+  11 sizes in both themes, and focus and motion checks at three sizes.
+
+All checks used synthetic data. Browser routes ran in memory. The standalone
+recovery rehearsal, physical devices, assistive technology, real providers,
+external delivery, real payments and deployment were outside this run.
+
+## Invitation rename regression on December 18, 2026
+
+At `3eb36348`, a synthetic organizer renaming a visible convention changed
+the form revision and discarded the recipient's draft. The regression
+failed before the fix. At `9c34c99f490f526ac6bebe041ee27423c51c96ba`, the
+preview refreshed its name while the form revision stayed the same.
+Changing admission rules still reset the form and revocation closed access.
+
+The 53 backend and 155 web invitation and event-page checks passed.
+The broader focused runs again passed 1,170 tests plus 15 in
+`Asia/Kathmandu`. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages
+and 2,704 tests in 175 files. The browser evidence above remains tied
+to `f32b2bfc`. The application UI and browser fixtures were unchanged.
+
+## First registration regression on December 18, 2026
+
+At `6847a86d`, a verified invitee could open a preview before the app
+created their account record. Registering for a sibling event then reset
+the form. A regression test reproduced that change. At
+`01a0d8578272b8e9a4bd8b51efcf829cb4552459`, the first registration
+refreshed the warning without resetting the draft. A second account with
+the same verified email still received a different form revision.
+
+The focused invitation and event-page runs passed 53 backend and 155 web
+tests. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages and 2,704 tests
+in 175 files. This change used synthetic identities and left the browser
+fixtures and UI unchanged. Automatic announcements of newly appearing
+warnings still need a screen reader check on the web and with VoiceOver
+on iOS.
