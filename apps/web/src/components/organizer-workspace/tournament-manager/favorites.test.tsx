@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import { htmlTreeAsString } from '@sentry/browser-utils'
 import { createRoot } from 'react-dom/client'
 import { getFunctionName } from 'convex/server'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -10,6 +11,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { clientBreadcrumb } from '@/lib/client-breadcrumb'
 
 const db = vi.hoisted(() => ({
   page: vi.fn(),
@@ -32,17 +34,27 @@ vi.mock('convex/react', () => ({
         return { tournament: { lifecycle: 'in_progress' } }
       case 'getPairingsBoard':
         return {
+          tournament: { lifecycle: 'in_progress', reviewStandings: true },
           phases: [
             {
               phase: { phaseOrder: 1 },
-              rounds: [{ _id: 'round', roundStatus: 'completed' }],
+              rounds: [
+                {
+                  _id: 'round',
+                  roundStatus: 'completed',
+                  roundNumber: 1,
+                  standingsRelease: approved ? { final: false } : undefined,
+                },
+              ],
             },
           ],
         }
+      case 'previewStandings':
+        return approved ? null : { token: 'held' }
       case 'listRoundStandings':
-        return standings
+        return currentStandings
       case 'listRoundPairings':
-        return pairings
+        return currentPairings
     }
   },
 }))
@@ -116,8 +128,16 @@ const row = {
 }
 let host: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+let currentStandings = standings
+let currentPairings = pairings
+let approved = false
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  Element.prototype.scrollIntoView = vi.fn()
+  currentStandings = standings
+  currentPairings = pairings
+  approved = false
+  db.ids = ['south-27', 'bye']
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
   db.save.mockReset().mockResolvedValue(null)
@@ -126,6 +146,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(() => root.unmount())
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   host.remove()
   vi.unstubAllGlobals()
 })
@@ -169,27 +190,130 @@ test('a late-page favorite keeps its rank, status and search when the filter cle
   expect(body().textContent).toContain('South 20')
 })
 
-test('filter keeps byes, opponents and the full held table swap choices', async () => {
-  await act(() =>
-    root.render(
-      <PairingsTable
-        roundId={roundId}
-        bestOf={3}
-        allowDraws
-        canEditPairings
-        canEnterResults
-        isPublishedLiveRound={false}
-        heldRevision={7}
-      />,
-    ),
+test('browse ranks follows live favorites across pages, renames and approval', async () => {
+  const render = () =>
+    act(() =>
+      root.render(
+        <StandingsView tournamentId={tournamentId} roundSelection={{}} />,
+      ),
+    )
+  db.ids = standings.slice(1).map((entry) => entry.standing.playerId)
+  await render()
+  await toggle()
+  await search('South')
+  expect(body().rows).toHaveLength(25)
+  await act(() => button('Browse ranks').click())
+  const dialog = document.querySelector('[role=dialog]')!
+  const ranks = () => [
+    ...dialog.querySelectorAll<HTMLButtonElement>('ol li button'),
+  ]
+  const expectFocus = (rank: number) => {
+    const stops = ranks().filter((node) => node.tabIndex === 0)
+    expect(stops).toHaveLength(1)
+    expect(document.activeElement).toBe(stops[0])
+    expect(stops[0].textContent).toMatch(new RegExp('^Rank ' + rank + 'South '))
+    expect(stops[0].hasAttribute('aria-label')).toBe(false)
+  }
+  const press = (key: string) =>
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true }),
+      )
+    })
+  expect(ranks()).toHaveLength(29)
+  await act(() => ranks()[0].focus())
+  expectFocus(2)
+  await press('End')
+  expectFocus(30)
+  await press('PageUp')
+  expectFocus(20)
+  await act(() => ranks()[18].click())
+  currentStandings = standings.map((entry) =>
+    entry.standing.rank === 20
+      ? { ...entry, playerName: 'South renamed' }
+      : entry,
   )
+  approved = true
+  await render()
+  expect(host.textContent).toContain('Last release after round 1')
+  expectFocus(20)
+  expect(document.activeElement?.textContent).toContain('South renamed')
+  expect(document.activeElement?.getAttribute('aria-expanded')).toBe('true')
+  // Dropping an earlier favorite must not move focus off a surviving rank.
+  db.ids = ['south-4', 'south-20', 'south-27', 'south-30']
+  await render()
+  expectFocus(20)
+  db.ids = ['south-2', ...db.ids]
+  await render()
+  expectFocus(20)
+  await press('ArrowDown')
+  expectFocus(27)
+  db.ids = ['south-4', 'south-20', 'south-30']
+  await render()
+  expectFocus(30)
+  db.ids = ['south-4', 'south-20']
+  await render()
+  expectFocus(20)
+  currentStandings = standings.map((entry) =>
+    entry.standing.rank === 20
+      ? { ...entry, playerName: 'Outside search' }
+      : entry,
+  )
+  await render()
+  expectFocus(4)
+  db.ids = []
+  await render()
+  expect(ranks()).toHaveLength(0)
+  expect(dialog.textContent).toContain('No favorites match')
+  expect(dialog.contains(document.activeElement)).toBe(true)
+  expect(document.activeElement).toBe(dialog.querySelector('[role=status]'))
+  db.ids = ['south-4']
+  await render()
+  expectFocus(4)
+  // A live results update can remove the entire ranked field, leaving
+  // the organizer's favorites unchanged.
+  currentStandings = []
+  await render()
+  expect(dialog.isConnected).toBe(true)
+  expect(dialog.querySelector('[role=status]')?.textContent).toContain(
+    'No players hold a placement',
+  )
+  expect(document.activeElement).toBe(dialog.querySelector('[role=status]'))
+  currentStandings = standings
+  await render()
+  expectFocus(4)
+  expect(db.save).not.toHaveBeenCalled()
+})
+
+test('filter keeps byes, opponents and the full held table swap choices', async () => {
+  const render = (revision: number) =>
+    act(() =>
+      root.render(
+        <PairingsTable
+          roundId={roundId}
+          bestOf={3}
+          allowDraws
+          canEditPairings
+          canEnterResults
+          isPublishedLiveRound={false}
+          heldRevision={revision}
+        />,
+      ),
+    )
+  await render(7)
   await toggle()
   expect(body().rows).toHaveLength(2)
   expect(body().textContent).toContain('Solo')
   expect(body().textContent).toContain('Bye')
   expect(body().textContent).toContain('North 27')
   expect(body().textContent).toContain('South 27')
-  expect(body().querySelectorAll('[aria-label="My favorite"]')).toHaveLength(2)
+  const marks = body().querySelectorAll('[aria-label="My favorite"]')
+  expect(marks).toHaveLength(2)
+  for (const mark of marks) {
+    expect(htmlTreeAsString(mark, { maxStringLength: 1000 })).not.toMatch(
+      /favorite/i,
+    )
+  }
   await search('North 27')
   expect(body().rows).toHaveLength(1)
   await act(() => button('Change table').click())
@@ -209,6 +333,18 @@ test('filter keeps byes, opponents and the full held table swap choices', async 
   }
   expect(dialog.textContent).toContain('North 1 vs South 1')
   expect(dialog.textContent).toContain('North 27 vs South 27')
+  currentPairings = pairings.map((pairing) =>
+    pairing.match._id === 'm27'
+      ? { ...pairing, match: { ...pairing.match, tableNumber: 40 } }
+      : pairing,
+  )
+  await render(8)
+  expect(dialog.textContent).toContain('Pairings changed')
+  expect(from.disabled && to.disabled).toBe(true)
+  expect(body().rows[0].cells[0].textContent).toContain('40')
+  expect(body().textContent).toContain('North 27')
+  expect(body().textContent).toContain('South 27')
+  expect(db.save).not.toHaveBeenCalled()
 })
 
 function registrations() {
@@ -228,12 +364,79 @@ function registrations() {
     ),
   )
 }
+
+test('same-name favorite buttons use the registration reference for voice control', async () => {
+  db.page.mockReturnValue({
+    status: 'Exhausted',
+    results: [
+      row,
+      {
+        ...row,
+        registration: {
+          ...row.registration,
+          _id: 'differentSeat',
+          participantId: 'other',
+        },
+      },
+    ],
+  })
+  await registrations()
+  expect(host.querySelector('[aria-label="Favorite Alex #seat"]')).toBeTruthy()
+  expect(
+    host.querySelector('[aria-label="Favorite Alex #differen"]'),
+  ).toBeTruthy()
+})
+
+test('monitoring omits favorite interactions and keeps accessible player labels', async () => {
+  const name = 'private@example.test'
+  db.page.mockReturnValue({
+    status: 'Exhausted',
+    results: [{ ...row, playerName: name }],
+  })
+  await registrations()
+  const star = host.querySelector(
+    `button[aria-label="Favorite ${name} #seat"]`,
+  )!
+  const manage = host.querySelector(`button[aria-label="Manage ${name}"]`)!
+  // Performance traces serialize the interaction separately from breadcrumbs.
+  for (const control of [star, manage, button('My favorites')]) {
+    for (const target of [control, control.querySelector('svg')!]) {
+      const trace = htmlTreeAsString(target, { maxStringLength: 1000 })
+      expect(trace).not.toMatch(/favorite|private@example|#seat/i)
+      expect(trace).toContain('Control')
+    }
+  }
+  const crumb = {
+    category: 'ui.click',
+    message: `button[aria-label="Favorite ${name} #seat"][title="Remove from my favorites"]`,
+  }
+  const click = new MouseEvent('click', { bubbles: true })
+  await act(() => {
+    star.querySelector('svg')!.dispatchEvent(click)
+  })
+  expect(clientBreadcrumb(crumb, { event: click })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: star })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: manage })).toBeNull()
+  expect(clientBreadcrumb(crumb, { event: button('My favorites') })).toBeNull()
+  expect(clientBreadcrumb(crumb)).toBeNull()
+  const ordinary = { category: 'ui.click', message: 'button' }
+  expect(
+    clientBreadcrumb(ordinary, { event: document.createElement('button') }),
+  ).toBe(ordinary)
+  expect(
+    clientBreadcrumb({
+      category: 'navigation',
+      data: { to: '/invitation#private' },
+    }),
+  ).toBeNull()
+})
+
 test('the roster sends guarded writes and skips empty favorite windows without leaving search', async () => {
   const loadMore = vi.fn()
   db.page.mockReturnValue({ status: 'Exhausted', results: [row], loadMore })
   await registrations()
   const star = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Favorite Alex"]',
+    'button[aria-label="Favorite Alex #seat"]',
   )!
   expect(star.getAttribute('aria-pressed')).toBe('true')
   await act(() => star.click())
@@ -258,7 +461,7 @@ test('the roster sends guarded writes and skips empty favorite windows without l
   await registrations()
   expect(body().textContent).toContain('Fixed table 8')
   const remove = host.querySelector<HTMLButtonElement>(
-    'button[aria-label="Favorite Alex"]',
+    'button[aria-label="Favorite Alex #seat"]',
   )!
   remove.focus()
   await act(() => remove.click())
@@ -286,8 +489,9 @@ test('pending search results cannot change favorites and clearing does not reuse
   db.search.mockReturnValue(undefined)
   await search('Al')
   expect(
-    host.querySelector<HTMLButtonElement>('button[aria-label="Favorite Alex"]')!
-      .disabled,
+    host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Favorite Alex #seat"]',
+    )!.disabled,
   ).toBe(true)
   db.page.mockReturnValue({ status: 'Exhausted', results: [] })
   await toggle()
@@ -305,7 +509,8 @@ test('an account change hides cached search stars while the next query loads', a
   await search('A')
   db.search.mockReturnValue(undefined)
   await search('Al')
-  const star = () => host.querySelector('button[aria-label="Favorite Alex"]')
+  const star = () =>
+    host.querySelector('button[aria-label="Favorite Alex #seat"]')
   expect(star()?.getAttribute('aria-pressed')).toBe('true')
   const other = { ...row, favoriteMembershipId: 'other', favorite: false }
   for (const results of [[], [other]]) {

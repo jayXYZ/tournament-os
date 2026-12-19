@@ -8,9 +8,14 @@ import {
   scheduleWarningText,
 } from "@paper-pairings/core";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import {
+  Redirect,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from "expo-router";
 import { useEffect, useId, useRef } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
 import { SignInButton } from "@/components/sign-in-button";
@@ -21,7 +26,17 @@ import {
 } from "@/lib/checkout-browser";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
-import { useEntryCheckout } from "@/lib/use-entry-checkout";
+import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
+
+const blocked = {
+  full: "This tournament is full. Check the event for available places.",
+  closed: "Registration is closed.",
+  badge: "Check your convention badge before paying.",
+  included: "Your badge includes this event. Return to the event to register.",
+  review: "Review your registration at the event before paying.",
+  expired:
+    "This payment offer has expired. Check your registration at the event.",
+};
 
 const messages = {
   loading: "Checking your payment…",
@@ -73,22 +88,20 @@ export default function PaymentScreen() {
           <Text style={styles.text}>App checkout isn’t available.</Text>
         ) : !live ? (
           <ConnectionStatus />
-        ) : !subject ? (
-          <SignInButton label="Sign in to check your payment" />
         ) : focused ? (
           <RetryBoundary
             key={JSON.stringify([code, scope])}
             fallback={(retry) => (
               <>
                 <Text accessibilityRole="alert" style={styles.text}>
-                  Couldn’t check your payment. If you just paid, check the
-                  status before trying to pay again.
+                  Couldn’t check this event. Check your connection and try
+                  again.
                 </Text>
-                <Button label="Check payment status" onPress={retry} />
+                <Button label="Check event" onPress={retry} />
               </>
             )}
           >
-            <Order code={code} subject={subject} />
+            <ReturnGate code={code} subject={subject} />
           </RetryBoundary>
         ) : (
           <Text style={styles.text}>Checking your account…</Text>
@@ -109,10 +122,61 @@ export default function PaymentScreen() {
   );
 }
 
+function ReturnGate({
+  code,
+  subject,
+}: {
+  code: string;
+  subject: string | null;
+}) {
+  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
+    publicCode: code,
+  });
+  if (event === undefined)
+    return (
+      <Text accessibilityLiveRegion="polite" style={styles.text}>
+        Checking the event…
+      </Text>
+    );
+  if (event?.tournament.format === "registration only")
+    return (
+      <Redirect href={{ pathname: "/tournaments/[code]", params: { code } }} />
+    );
+  if (!subject)
+    return (
+      <SignInButton
+        label={
+          event ? "Sign in to check your payment" : "Sign in to view the event"
+        }
+      />
+    );
+  if (!event)
+    return (
+      <Text accessibilityRole="alert" style={styles.text}>
+        Event unavailable for this account.
+      </Text>
+    );
+  // Keep event access live while the order reader waits for a manual retry.
+  return (
+    <RetryBoundary
+      fallback={(retry) => (
+        <>
+          <Text accessibilityRole="alert" style={styles.text}>
+            Couldn’t check your payment. If you just paid, check the status
+            before trying to pay again.
+          </Text>
+          <Button label="Check payment status" onPress={retry} />
+        </>
+      )}
+    >
+      <Order code={code} subject={subject} />
+    </RetryBoundary>
+  );
+}
+
 function Order({ code, subject }: { code: string; subject: string }) {
   const { isWebSocketConnected, connectionCount } = useConvexConnectionState();
   const { browser, revision } = useCheckoutBrowser();
-  const checkout = useEntryCheckout(code, true);
   // Re-subscribe after the browser exits. An old snapshot must not enable
   // another attempt while the transport is catching up.
   const observation = useId();
@@ -126,26 +190,59 @@ function Order({ code, subject }: { code: string; subject: string }) {
         }
       : "skip",
   );
+  const order = event?.order;
+  const state = paymentReturnState(order, event?.confirmed);
+  const block = useOfferExpired(order?.offerExpiresAt)
+    ? "expired"
+    : event?.retryBlocked;
+  const pending = state === "awaiting" || state === "required";
+  const checkout = useEntryCheckout(
+    code,
+    pending && order && !block
+      ? {
+          orderId: order.orderId,
+          offerExpiresAt: order.offerExpiresAt,
+          admissionRevision: event?.admissionRevision,
+        }
+      : null,
+    true,
+  );
   if (!isWebSocketConnected)
     return <Text style={styles.text}>Reconnect to check your payment.</Text>;
   if (browser)
-    return <Text style={styles.text}>Checkout is open in your browser.</Text>;
+    return (
+      <>
+        <Text style={styles.text}>Checkout is open in your browser.</Text>
+        {Platform.OS === "android" &&
+          browser.code === code &&
+          browser.subject === subject && (
+            <>
+              <Text style={styles.text}>Already closed the browser?</Text>
+              <Button
+                label="Check payment status"
+                onPress={() => browser.close(false)}
+              />
+            </>
+          )}
+      </>
+    );
   if (event === null)
     return (
       <Text accessibilityRole="alert" style={styles.text}>
         Event unavailable for this account.
       </Text>
     );
-  const state = paymentReturnState(event?.order, event?.confirmed);
-  const order = event?.order;
   const warning = scheduleWarningText(event ?? null);
   return (
     <>
       {event && <Text style={styles.title}>{event.name}</Text>}
       <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {messages[state]}
+        {state === "missing" && event?.confirmed
+          ? "Your seat is confirmed. There’s no payment linked to this seat."
+          : messages[state]}
       </Text>
-      {event && order && (state === "awaiting" || state === "required") && (
+      {pending && block && <Text style={styles.text}>{blocked[block]}</Text>}
+      {event && order && pending && !block && (
         <>
           {warning && (
             <Text accessibilityLiveRegion="polite" style={styles.text}>

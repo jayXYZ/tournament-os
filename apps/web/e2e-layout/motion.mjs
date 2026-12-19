@@ -87,7 +87,7 @@ async function exercise(page, open, reduce, width) {
       [trigger ? await trigger.elementHandle() : null, baseline],
     )
   }
-  async function dismiss(trigger, selector, duration, flip = false) {
+  async function dismiss(trigger, selector, duration, flip) {
     const baseline = await page.evaluate(() => window.escapeHandlers.size)
     await trigger.press('Enter')
     const surface = page.locator(selector)
@@ -104,12 +104,12 @@ async function exercise(page, open, reduce, width) {
       baseline,
     )
     await page.keyboard.press('Escape')
-    if (flip) {
+    if (flip === 'during-exit') {
       await page.waitForFunction(() =>
         document.getAnimations().some((a) => a.animationName === 'exit'),
       )
-      await page.emulateMedia({ reducedMotion: 'reduce' })
     }
+    if (flip) await page.emulateMedia({ reducedMotion: 'reduce' })
     await surface.waitFor({ state: 'detached' })
     await closed(trigger, baseline)
     if (flip) await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -118,7 +118,14 @@ async function exercise(page, open, reduce, width) {
   await open('/admin')
   const create = button('Create new tournament')
   await timing(create, '0.1s', 'transitionDuration')
-  await dismiss(create, '[role=dialog]', '0.2s', !reduce)
+  // Exercise the ordinary exit and rapid preference changes on reopen.
+  await dismiss(create, '[role=dialog]', '0.2s')
+  if (!reduce) {
+    await dismiss(create, '[role=dialog]', '0.2s', 'immediate')
+    for (let i = 0; i < 3; i++) {
+      await dismiss(create, '[role=dialog]', '0.2s', 'during-exit')
+    }
+  }
   await dismiss(button('Open user menu'), '[role=menu]', '0.1s')
   if (width < 768) {
     const trigger = page.locator('header [data-sidebar=trigger]')
@@ -177,6 +184,16 @@ async function exercise(page, open, reduce, width) {
     ),
     reduce ? 'none' : 'advance-step-ring',
   )
+  // A transform can still move the button when its transition is instant.
+  await hold.hover()
+  assert.equal(
+    await hold.evaluate((el) => {
+      const transform = getComputedStyle(el).transform
+      return transform === 'none' ? 0 : new DOMMatrix(transform).m42
+    }),
+    reduce ? 0 : -1,
+  )
+  await page.mouse.move(0, 0)
   await dismiss(hold, '[role=alertdialog]', '0.2s')
   assert.equal(await page.evaluate(() => window.advances.length), 0)
   await hold.focus()

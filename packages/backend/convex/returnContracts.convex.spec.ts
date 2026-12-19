@@ -43,6 +43,7 @@ const managedReads = new Set([
 ]);
 const privateFields = new Set([
   "intakeChecked",
+  "staffFilingToken",
   "publisherId",
   "eligible",
   "venueId",

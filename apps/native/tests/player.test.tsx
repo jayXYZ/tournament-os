@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   network: vi.fn(),
   register: vi.fn(),
   cancel: vi.fn(),
+  dimensions: { width: 390, fontScale: 1 },
   access: vi.fn(),
   shared: vi.fn(),
   params: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("convex/react", async (original) => ({
 }));
 vi.mock("react-native", async (original) => ({
   ...(await original<typeof import("react-native")>()),
+  useWindowDimensions: () => mocks.dimensions,
   Platform: {
     ...(await original<typeof import("react-native")>()).Platform,
     OS: "ios",
@@ -102,7 +104,9 @@ vi.mock("@/components/join-event-view", async (original) => {
   };
 });
 vi.mock("@/components/sign-in-button", () => ({
-  SignInButton: () => <button>Sign in</button>,
+  SignInButton: ({ label = "Sign in" }: { label?: string }) => (
+    <button>{label}</button>
+  ),
 }));
 vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => null,
@@ -259,6 +263,7 @@ beforeEach(() => {
     subject: "a",
     status: "live",
   });
+  mocks.dimensions.fontScale = 1;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.connection.mockReturnValue({
@@ -281,6 +286,31 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+});
+
+test("a released round with no ranked players is distinct from a hold", async () => {
+  await tap("Standings");
+  expect(document.body.textContent).toContain("No standings yet");
+  mocks.standings.mockReturnValue({ roundNumber: 2, rows: [] });
+  render();
+  expect(document.body.textContent).toContain("After round 2");
+  expect(document.body.textContent).toContain("No players hold a placement.");
+  expect(document.body.textContent).not.toContain("No standings yet");
+  disconnect();
+  expect(document.body.textContent).toContain("Offline");
+  expect(document.body.textContent).not.toMatch(
+    /After round 2|No players hold a placement|No standings yet/,
+  );
+  mocks.standings.mockReturnValue(undefined);
+  reconnect();
+  expect(document.body.textContent).toContain("Loading standings");
+  expect(document.body.textContent).not.toMatch(
+    /After round 2|No players hold a placement|No standings yet/,
+  );
+  mocks.standings.mockReturnValue(null);
+  render();
+  expect(document.body.textContent).toContain("No standings yet");
+  expect(document.body.textContent).not.toContain("After round 2");
 });
 
 test("all player panels share the registered tournament with native tabs", async () => {
@@ -509,6 +539,20 @@ async function build() {
   await tap("Add sideboard card");
   type("Sideboard card 1 name", "Island");
 }
+
+test("an iOS text size change keeps the unsaved deck and card entries", async () => {
+  await build();
+  type("Deck name", "Travel deck");
+  const field = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(field);
+  expect(input("Deck name").value).toBe("Travel deck");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(input("Maindeck card 1 quantity").value).toBe("60");
+  expect(input("Sideboard card 1 name").value).toBe("Island");
+  expect(mocks.submit).not.toHaveBeenCalled();
+});
 
 test.each(["failure", "age", "policy"])(
   "legality refusals clear without edits after a %s change",
@@ -1181,6 +1225,83 @@ test("shared lists show totals and disappear on rewind without replacing a priva
   expect(mocks.submit).not.toHaveBeenCalled();
 });
 
+test("an unresolved event link offers sign-in without disclosing a private closed roster", () => {
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "public",
+    subject: null,
+    status: "live",
+  });
+  mocks.auth.mockReturnValue({ userId: null });
+  mocks.appAuth.mockReturnValue({ user: null, loading: false });
+  mocks.access.mockReturnValue({ state: "notFound" });
+  render();
+  expect(document.querySelector("button")?.textContent).toBe("Sign in");
+  expect(document.body.textContent).toContain("Sign in to view this event");
+  expect(document.body.textContent).not.toMatch(
+    /Roster|registered|decklist|not found/i,
+  );
+  expect(button("Back to tournaments")).toBeTruthy();
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
+  const session = { scope: "player-session", subject: "player" };
+  mocks.network.mockReturnValue({ ...session, live: true, status: "live" });
+  mocks.auth.mockReturnValue({ userId: "player" });
+  mocks.appAuth.mockReturnValue({ user: {}, loading: false });
+  mocks.access.mockReturnValue({
+    state: "ready",
+    event: {
+      ...access.event,
+      joinAccess: { invited: false, canClaim: false },
+      registeredCount: 1,
+      publication: { pairings: false, standings: false },
+      badgeGate: null,
+      tournament: {
+        ...access.event.tournament,
+        name: "Private Roster",
+        playerCapacity: 8,
+        visibility: "private",
+        format: "registration only",
+        decklistRequired: false,
+        lifecycle: "completed",
+      },
+    },
+    registration: {
+      _id: "reg",
+      entryStatus: "confirmed",
+      participationStatus: "active",
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("Private Roster");
+  expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).not.toMatch(
+    /Cancel registration|Standings|Decklist/i,
+  );
+  expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+  mocks.network.mockReturnValue({
+    ...session,
+    live: false,
+    status: "checking",
+  });
+  render();
+  expect(document.body.textContent).not.toMatch(
+    /Private Roster|You’re registered|Registration is closed/,
+  );
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
+  expect(button("Back to tournaments")).toBeTruthy();
+  mocks.network.mockReturnValue({ ...session, live: true, status: "live" });
+  mocks.access.mockReturnValue({ state: "notFound" });
+  render();
+  expect(document.body.textContent).toContain("Tournament not found");
+  expect(document.body.textContent).not.toMatch(
+    /Private Roster|You’re registered|Registration is closed/,
+  );
+  expect(button("Back to tournaments")).toBeTruthy();
+  expect(mocks.register).not.toHaveBeenCalled();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+});
+
 test("a private decklist link survives sign-in and clears on dismissal", async () => {
   mocks.params.mockReturnValue({ code: "ABC123", decklist: "list-key" });
   mocks.auth.mockReturnValue({ userId: null });
@@ -1307,6 +1428,12 @@ test("a notification opens only its resolved match, without inheriting a decklis
     "This pairing is no longer available",
   );
   expect(document.body.textContent).not.toContain(initialDraw);
+  await tap("History");
+  expect(document.body.textContent).toContain("Match history");
+  expect(document.body.textContent).not.toMatch(
+    /Drop from event|This pairing is no longer available/,
+  );
+  await tap("Match");
   await tap("Back to tournaments");
   expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");
   await tap("Standings");
@@ -1345,11 +1472,40 @@ test("registration-only links stay on the roster after sign-up and close, includ
       ...access.event.tournament,
       decklistRequired: false,
       name: "Roster",
+      detailsMarkdown: "Check in at the library entrance.",
       playerCapacity: 8,
       format: "registration only",
     },
   };
   mocks.current.mockClear();
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    registration: null,
+    event: {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        detailsMarkdown: "Only regional finalists may enter.",
+        registrationFields: { publisher: "off", eligibility: "required" },
+      },
+    },
+  });
+  render();
+  const copy = document.body.textContent!;
+  expect(copy).toContain("Only regional finalists may enter.");
+  expect(copy.indexOf("Only regional finalists")).toBeLessThan(
+    copy.indexOf("I meet this event"),
+  );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: { ...event, registeredCount: 8 },
+    registration: null,
+  });
+  render();
+  expect(document.body.textContent).toContain("Event is full");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   mocks.access.mockReturnValue({
     state: "notRegistered",
     event,
@@ -1359,6 +1515,20 @@ test("registration-only links stay on the roster after sign-up and close, includ
   await tap("Register for this event");
   expect(mocks.register).toHaveBeenCalledWith(
     expect.objectContaining({ tournamentId: "event" }),
+  );
+  mocks.access.mockReturnValue({
+    state: "signedOut",
+    event: {
+      ...event,
+      tournament: { ...event.tournament, lifecycle: "completed" },
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain(
+    "Sign in to check your registration",
+  );
+  expect(document.body.textContent).not.toMatch(
+    /Sign in to register|spots? left|Claim your seat/,
   );
   mocks.access.mockReturnValue({
     state: "notRegistered",
@@ -1399,6 +1569,27 @@ test("registration-only links stay on the roster after sign-up and close, includ
   expect(document.body.textContent).not.toMatch(
     /match history|standings|decklist/i,
   );
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...event,
+      tournament: {
+        ...event.tournament,
+        lifecycle: "cancelled",
+        automaticWaitlist: true,
+      },
+    },
+    registration: {
+      _id: "waiting",
+      entryStatus: "waitlisted",
+      waitlistTicket: 2,
+    },
+  });
+  render();
+  expect(document.body.textContent).toContain("This event was cancelled.");
+  expect(document.body.textContent).not.toMatch(
+    /waitlist|promotion|Ticket 2|Withdraw registration/i,
+  );
   const seat = {
     state: "ready",
     event,
@@ -1412,14 +1603,20 @@ test("registration-only links stay on the roster after sign-up and close, includ
   mocks.access.mockReturnValue(seat);
   render();
   expect(document.body.textContent).toContain("You’re registered");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).toContain("Cancel registration");
   await tap("Cancel registration");
   expect(button("Confirm cancellation")).toBeTruthy();
   disconnect();
   expect(document.body.textContent).not.toMatch(
-    /registered|Roster|Confirm cancellation/,
+    /registered|Roster|Confirm cancellation|Check in at the library entrance/,
   );
   reconnect();
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toContain("Confirm cancellation");
   expect(mocks.cancel).not.toHaveBeenCalled();
   await tap("Cancel registration");
@@ -1437,6 +1634,9 @@ test("registration-only links stay on the roster after sign-up and close, includ
   });
   render();
   expect(document.body.textContent).toContain("Registration is closed");
+  expect(document.body.textContent).toContain(
+    "Check in at the library entrance.",
+  );
   expect(document.body.textContent).not.toMatch(
     /Cancel registration|Match|Standings|Decklist/i,
   );
@@ -1472,6 +1672,9 @@ test("the opponent reader follows corrections and closes on replacement or loss 
   );
   expect(document.body.textContent).toContain("Sideboard · 2");
   expect(document.body.textContent).not.toContain("All players");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).toContain("60 × Island");
   mocks.shared.mockReturnValue(deck("Forest"));
   render();
   expect(document.body.textContent).toContain("60 × Forest");
@@ -1654,6 +1857,23 @@ test("offline only the last table survives, then a pending observation cannot re
   expect(document.body.textContent).not.toContain("Drop from event");
   await tap("Match");
   expect(document.body.textContent).toContain("Refreshing pairing");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(document.body.textContent).not.toMatch(/Private opponent|Table 37/);
+  for (const side of ["You", "Opponent"]) {
+    const stepper = document.querySelector(
+      `[aria-label="Game wins for ${side}"]`,
+    );
+    // React Native Web exposes disabled on the two Pressable hit areas.
+    const targets = Array.from(stepper?.children ?? []).slice(-2);
+    expect(
+      targets.map((target) => target.getAttribute("aria-disabled")),
+    ).toEqual(["true", "true"]);
+    for (const target of targets) {
+      await act(async () => (target as HTMLElement).click());
+    }
+    expect(document.body.textContent).toContain("1–0–0");
+  }
   await tap("Hold to submit result");
   expect(mocks.report).not.toHaveBeenCalled();
   mocks.current.mockReturnValue(match);
@@ -1690,6 +1910,13 @@ test("an open draft can change offline, but saved lists, submission and stale de
     /Submissions open|Submit decklist|Review saved version|Deadline/,
   );
   type("Deck name", "In memory");
+  const offlineField = input("Deck name");
+  mocks.dimensions.fontScale = 2;
+  render();
+  expect(input("Deck name")).not.toBe(offlineField);
+  expect(input("Deck name").value).toBe("In memory");
+  expect(input("Maindeck card 1 name").value).toBe("Forest");
+  expect(document.body.textContent).not.toContain("Submit decklist");
   mocks.network.mockReturnValue({
     live: false,
     scope: "test-session",
@@ -1838,7 +2065,11 @@ test("standings and history distinguish loading, failed reads and released empty
     );
     mocks.standings.mockReturnValue({ rows: [], roundNumber: 3 });
     await tap("Retry");
-    expect(document.body.textContent).toContain("No standings after round 3");
+    expect(document.body.textContent).toContain("After round 3");
+    expect(document.body.textContent).toContain("No players hold a placement.");
+    expect(document.body.textContent).not.toMatch(
+      /No standings yet|Loading standings|Couldn’t load standings/,
+    );
     mocks.history.mockReturnValue(undefined);
     await tap("History");
     expect(document.body.textContent).toContain("Loading history");
@@ -1904,6 +2135,43 @@ test("previous deck selection closes offline and cannot transfer across viewers 
   );
   expect(mocks.previous).not.toHaveBeenCalled();
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("skipped private subscriptions during token loss keep only the last table and mounted drafts", async () => {
+  mocks.current.mockReturnValue({
+    ...match,
+    match: { ...match.match, tableNumber: 16 },
+    opponent: { name: "Private opponent" },
+  });
+  render();
+  await enterWin();
+  await build();
+  type("Deck name", "Unsaved");
+  disconnect();
+  mocks.access.mockReturnValue({ state: "unverified", event: null });
+  mocks.current.mockReturnValue(undefined);
+  mocks.saved.mockReturnValue(undefined);
+  render();
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(document.body.textContent).not.toMatch(
+    /Submit decklist|Review saved version/,
+  );
+  await tap("Match");
+  expect(document.body.textContent).toContain("Last seen · Round 1 · Table 16");
+  expect(document.body.textContent).not.toMatch(
+    /Private opponent|Hold to submit/,
+  );
+  mocks.access.mockReturnValue({ state: "loading", event: null });
+  render();
+  mocks.current.mockReturnValue(match);
+  mocks.access.mockReturnValue(access);
+  mocks.saved.mockReturnValue(saved);
+  reconnect();
+  expect(document.body.textContent).toContain("1–0–0");
+  await tap("Deck");
+  expect(input("Deck name").value).toBe("Unsaved");
+  expect(mocks.submit).not.toHaveBeenCalled();
+  expect(mocks.report).not.toHaveBeenCalled();
 });
 
 test("the confirmed player sees a live convention conflict until it clears", () => {

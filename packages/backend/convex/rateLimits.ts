@@ -21,7 +21,7 @@ import { requireIdentity } from "./auth";
 // devSeed.prepareStripeE2E restores low balances before a test worker starts.
 //
 // Organizer event-day operations (pairing, timers, result entry, round
-// completion, roster management) intentionally carry no limits: they run in
+// completion, roster decisions) intentionally carry no limits: they run in
 // bursts on event day and their blast radius is confined to the organizer's
 // own events.
 //
@@ -54,6 +54,13 @@ const limits = {
   // both draw from their own bucket at the same rate.
   registerSelf: { kind: "token bucket", rate: 60, period: HOUR, capacity: 20 },
   cancelRegistration: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
+  // Only new sharing grants consume tokens. A player can always revoke or erase.
+  shareRegistration: {
     kind: "token bucket",
     rate: 60,
     period: HOUR,
@@ -139,6 +146,13 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Each download scans the confirmed roster and writes an audit event.
+  exportRoster: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
   // Organizer enrollment — enrollPlayer (by email) and addGuest (by name)
   // share this bucket — can mint a guest participant row per call (plus the
   // registration and its audit row), so unlike the rest of roster
@@ -180,7 +194,7 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
-  // One platform charge read including its balance transaction.
+  // One SDK lookup. A closed connection can trigger a second GET.
   checkChargeFee: {
     kind: "token bucket",
     rate: 120,

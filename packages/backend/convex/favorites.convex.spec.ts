@@ -1,4 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as matchResults from "./model/matchResults";
+import * as waitlist from "./model/waitlist";
 import type { FunctionReturnType } from "convex/server";
 import { api, internal } from "./_generated/api";
 import {
@@ -399,6 +401,33 @@ test("favorites search pages through empty windows, beyond ordinary search and r
   );
 });
 
+test("an empty favorites window skips queue state and live round scans", async () => {
+  const { owner, tournamentId, list, selected } = await setup();
+  await owner.mutation(roster.setPlayerFavorite, change(selected));
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  const queue = vi.spyOn(waitlist, "queueBusy");
+  const round = vi.spyOn(matchResults, "registrationsConcededByDrop");
+  try {
+    const empty = await owner.query(roster.listRegistrationPage, {
+      ...list,
+      favorites: { search: "Absent" },
+    });
+    expect(empty.page).toEqual([]);
+    expect(queue).not.toHaveBeenCalled();
+    expect(round).not.toHaveBeenCalled();
+    const hit = await owner.query(roster.listRegistrationPage, {
+      ...list,
+      favorites: {},
+    });
+    expect(hit.page).toHaveLength(1);
+    expect(queue).toHaveBeenCalledOnce();
+    expect(round).toHaveBeenCalledOnce();
+  } finally {
+    round.mockRestore();
+    queue.mockRestore();
+  }
+});
+
 test("the confirmed field lookup switches to bounded batches beyond 255 favorites", async () => {
   const { t, owner, tournamentId, selected } = await setup();
   const roundId = await owner.mutation(rounds.startTournament, {
@@ -546,13 +575,24 @@ test("closed roster Claim never transfers a guest star, CSV answers or sharing",
       .page;
   expect(await starred()).toHaveLength(1);
   expect(JSON.stringify(await starred())).not.toMatch(
-    /PRIVATE-9|csvEmailKey|publisherId|eligible"/,
+    /PRIVATE-9|csvEmailKey|emailKey|publisherId|eligible"/,
   );
-  await owner.mutation(lifecycle.closeRegistration, event);
+  await expect(
+    owner.mutation(lifecycle.closeRegistration, { ...event, expectedCount: 0 }),
+  ).rejects.toThrow("confirmed count changed");
+  await owner.mutation(lifecycle.closeRegistration, {
+    ...event,
+    expectedCount: 1,
+  });
   const registrationId = await t
     .withIdentity({ ...playerIdentity(9), emailVerified: true })
     .mutation(roster.registerSelf, { ...event, claimOnly: true });
   expect(registrationId).toBe(guest.registrationId);
+  const { tournament: closed } = await owner.query(
+    lifecycle.getTournamentSetup,
+    event,
+  );
+  expect(closed.confirmedRegistrationCount).toBe(1);
   expect(await starred()).toEqual([]);
   await expect(owner.mutation(roster.setPlayerFavorite, guest)).rejects.toThrow(
     "roster or your access changed",
@@ -583,6 +623,14 @@ test("private stars leave held standings, release approval and complete printed 
       kind: "standings",
       requestKey: "local",
     });
+  const csv = (expectedToken?: string) =>
+    owner.query(rounds.getStandingsCsv, {
+      ...event,
+      roundId,
+      scope: "round",
+      requestKey: crypto.randomUUID(),
+      expectedToken,
+    });
   const before = (await preview())!;
   const paper = await print();
   expect(paper).toMatchObject({
@@ -593,6 +641,7 @@ test("private stars leave held standings, release approval and complete printed 
   expect(await owner.query(roster.roundFavorites, { roundId })).toEqual([
     selected.registration._id,
   ]);
+  expect(await csv()).toBeNull();
   expect(await print()).toEqual(paper);
   expect(await preview()).toEqual(before);
   const entrant = t.withIdentity(playerIdentity(1));
@@ -609,11 +658,18 @@ test("private stars leave held standings, release approval and complete printed 
   });
   const released = await t.query(publicResults.getPublicStandings, code);
   expect(released?.standings?.rows).toEqual(before.rows);
-  expect(JSON.stringify([paper, before, released])).not.toMatch(
+  const snapshot = (await csv())!;
+  expect(snapshot.count).toBe(2);
+  const file = await csv(snapshot.token);
+  expect(file?.rows?.map((row) => row.rank)).toEqual([1, 2]);
+  await owner.mutation(roster.setPlayerFavorite, change(selected, false));
+  expect(await csv(snapshot.token)).toEqual(file);
+  expect(JSON.stringify([paper, before, released, file])).not.toMatch(
     /favorite|participantId/i,
   );
   await owner.mutation(rounds.generateNextRound, event);
   await owner.mutation(rounds.rewindLatestRound, event);
+  expect(await csv(snapshot.token)).toBeNull();
   expect(
     (await t.query(publicResults.getPublicStandings, code))?.standings,
   ).toBeNull();

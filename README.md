@@ -66,9 +66,11 @@ deployment readiness.
 
 ## Reference
 
+- [Native player connectivity and offline limits](docs/native-reconnect.md)
 - [Schedule convention events](docs/convention-schedules.md)
 - [Private organizer favorites](docs/organizer-favorites.md)
 - [Import entrants from CSV](docs/entrant-import.md)
+- [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),

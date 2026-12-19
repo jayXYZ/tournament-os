@@ -78,11 +78,7 @@ export function ConventionEventsView() {
               <AttachTournamentDialog conventionId={conventionId} />
               {managed && (
                 <CreateTournamentDialog
-                  key={JSON.stringify([
-                    conventionId,
-                    managed.convention.venueId,
-                    managed.convention.timeZone,
-                  ])}
+                  key={conventionId}
                   convention={managed.convention}
                 />
               )}

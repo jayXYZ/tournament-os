@@ -14,6 +14,8 @@ import {
   paymentReturnSearch,
 } from '@/components/shared/payment-return'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
+import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
+import { Button } from '@/components/ui/button'
 import { useMyEntryOrder } from '@/hooks/use-my-order'
 
 // Stripe Checkout return page for tournament entry fees. The status dispatch
@@ -24,15 +26,21 @@ export const Route = createFileRoute('/tournaments/$tournamentId/payment')({
   component: RouteComponent,
 })
 
-export function tournamentPaymentSearch(search: Record<string, unknown>) {
+export function tournamentPaymentSearch(search: Record<string, unknown>): {
+  session_id?: string
+  returnTo?: 'app'
+  attempt?: string
+  cancelled?: true
+} {
+  if (search.returnTo !== 'app' || typeof search.attempt !== 'string')
+    return paymentReturnSearch(search)
   return {
-    ...paymentReturnSearch(search),
-    returnTo: search.returnTo === 'app' ? 'app' : undefined,
-    attempt:
-      search.returnTo === 'app' && typeof search.attempt === 'string'
-        ? search.attempt
+    returnTo: 'app',
+    attempt: search.attempt,
+    cancelled:
+      search.cancelled === true || search.cancelled === 'true'
+        ? true
         : undefined,
-    cancelled: search.cancelled === true || search.cancelled === 'true',
   }
 }
 
@@ -53,12 +61,34 @@ const copy: PaymentReturnCopy = {
 
 function RouteComponent() {
   const { tournamentId: publicCode } = Route.useParams()
-  const { attempt, cancelled } = Route.useSearch()
-  const appLink = attempt && paymentAppLink(publicCode, attempt, cancelled)
+  const { returnTo, attempt, cancelled } = Route.useSearch()
+  // Resolve the public format before showing any payment-specific prompt.
+  // Keep private entry and order reads behind the return gate.
+  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
+    publicCode,
+  })
+  if (event?.tournament.format === 'registration only')
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
+  const appLink =
+    returnTo === 'app' &&
+    typeof attempt === 'string' &&
+    paymentAppLink(publicCode, attempt, cancelled === true)
+  const returnLink = appLink && <a href={appLink}>Return to the app</a>
+  const backLink = (
+    <Link to="/tournaments/$tournamentId" params={{ tournamentId: publicCode }}>
+      Back to the event page
+    </Link>
+  )
 
   return (
     <SiteShell
-      subtitle="Registration payment"
+      subtitle={event ? 'Registration payment' : 'Event'}
       readingColumn
       toaster
       actions={
@@ -70,55 +100,42 @@ function RouteComponent() {
         </SiteShellBackLink>
       }
     >
-      {appLink ? (
+      {/* Private and missing codes look alike. A return link needs only the
+          public code and attempt, never a web account or an order read. */}
+      {event === null && returnLink && <Button asChild>{returnLink}</Button>}
+      {event === undefined ? (
+        <PaymentPendingCard title="Loading the event" />
+      ) : event && returnLink ? (
         <PaymentOutcomeCard
           icon={<ReceiptText aria-hidden="true" />}
           title="Check your payment in the app"
           description="Return to Paper Pairings to see your current registration and payment status. You can also close this browser."
-          backLink={<a href={appLink}>Return to the app</a>}
+          backLink={returnLink}
         />
       ) : (
-        <PaymentReturnAuthGate>
-          <PaymentOutcome publicCode={publicCode} />
+        <PaymentReturnAuthGate
+          signedOut={
+            event === null ? (
+              <SignInToViewEvent className="min-h-80 border bg-card" />
+            ) : undefined
+          }
+        >
+          {event === null ? (
+            <PaymentOutcomeCard
+              icon={<SearchX aria-hidden="true" />}
+              title="Tournament not found"
+              description="This event does not exist or is not open to the public."
+              backLink={backLink}
+            />
+          ) : (
+            <OrderOutcome
+              tournamentId={event.tournament._id}
+              backLink={backLink}
+            />
+          )}
         </PaymentReturnAuthGate>
       )}
     </SiteShell>
-  )
-}
-
-function PaymentOutcome({ publicCode }: { publicCode: string }) {
-  const event = useQuery(api.tournaments.lifecycle.getPublicTournament, {
-    publicCode,
-  })
-  const backLink = (
-    <Link to="/tournaments/$tournamentId" params={{ tournamentId: publicCode }}>
-      Back to the event page
-    </Link>
-  )
-
-  if (event === undefined) {
-    return <PaymentPendingCard title="Loading the event" />
-  }
-  if (event === null) {
-    return (
-      <PaymentOutcomeCard
-        icon={<SearchX aria-hidden="true" />}
-        title="Tournament not found"
-        description="This event does not exist or is not open to the public."
-        backLink={backLink}
-      />
-    )
-  }
-  if (event.tournament.format === 'registration only')
-    return (
-      <Navigate
-        to="/tournaments/$tournamentId"
-        params={{ tournamentId: publicCode }}
-        replace
-      />
-    )
-  return (
-    <OrderOutcome tournamentId={event.tournament._id} backLink={backLink} />
   )
 }
 

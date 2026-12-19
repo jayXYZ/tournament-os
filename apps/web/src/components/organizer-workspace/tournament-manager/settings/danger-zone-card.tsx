@@ -19,7 +19,12 @@ export function DangerZoneCard({
   tournament: Doc<'tournaments'>
 }) {
   const ended = isTournamentEnded(tournament.lifecycle)
-  const cancellable = !ended
+  const cancellable =
+    !ended &&
+    !(
+      tournament.format === 'registration only' &&
+      tournament.lifecycle === 'setup'
+    )
   const deletable = isTournamentDeletable(tournament)
 
   return (

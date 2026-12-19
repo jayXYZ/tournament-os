@@ -260,11 +260,14 @@ function StateCard({
       title = `${describeCurrentRound(board)} complete`
       // A later phase with its own player meeting is seated before it is
       // paired, so the card names that step rather than the next round.
-      text = tournament.reviewStandings
-        ? 'Review and release standings separately. You can continue play while standings are held.'
-        : board.nextStep.kind === 'startPlayerMeeting'
-          ? 'Standings are posted. Start the player meeting to seat the next phase; the seats fix who made the cut, and its first round is paired from them.'
-          : 'Standings are posted. Generate the next round when the room is ready; drops made now are reflected in the new pairings.'
+      text = [
+        tournament.reviewStandings
+          ? 'Review and release standings separately. You can continue play while standings are held.'
+          : 'Standings are posted.',
+        board.nextStep.kind === 'startPlayerMeeting'
+          ? 'Start the player meeting to seat the next phase. The seats fix who made the cut and set the field for the first round.'
+          : 'Generate the next round when the room is ready. New pairings reflect any drops made now.',
+      ].join(' ')
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>

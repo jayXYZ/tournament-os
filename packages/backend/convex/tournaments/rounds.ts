@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
@@ -10,6 +10,11 @@ import {
   releaseStandings as release,
 } from "../model/publicResults";
 import { readRoundPrint, roundPrint } from "../model/roundPrint";
+import {
+  readStandingsCsv,
+  csvScope,
+  standingsCsv,
+} from "../model/standingsCsv";
 import {
   assignByeManually,
   changeTable as changeTableTransition,
@@ -29,6 +34,7 @@ import {
   advanceReviewedStep as advanceTransition,
   advanceTarget,
   analyzeProgression,
+  cleanupRewoundRows as cleanupRows,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
   liveRoundSummary,
@@ -358,6 +364,20 @@ export const completeRound = mutation({
   },
 });
 
+export const cleanupRewoundRows = internalMutation({
+  args: {
+    seats: v.array(v.id("tournamentMatchPlayers")),
+    automatic: v.array(v.id("tournamentMatches")),
+    byes: v.array(v.id("tournamentMatches")),
+    standings: v.array(v.id("roundStandings")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await cleanupRows(ctx, args);
+    return null;
+  },
+});
+
 export const rewindLatestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(v.id("tournamentRounds"), v.null()),
@@ -646,6 +666,15 @@ export const previewStandings = query({
       final: v.boolean(),
       roundNumber: v.number(),
       rows: v.array(publicStanding),
+      unranked: v.array(
+        publicStanding.pick(
+          "name",
+          "matchWins",
+          "matchLosses",
+          "matchDraws",
+          "matchPoints",
+        ),
+      ),
     }),
   ),
   handler: async (ctx, { roundId }) => {
@@ -660,6 +689,11 @@ export const previewStandings = query({
       token: review.token,
       final: review.final,
       roundNumber: round.roundNumber,
+      unranked: review.rows.flatMap(({ name, values }) => {
+        if (values.registrationStatus !== "disqualified") return [];
+        const { matchWins, matchLosses, matchDraws, matchPoints } = values;
+        return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
+      }),
       rows: review.rows.flatMap(({ name, values }) =>
         values.registrationStatus === "disqualified"
           ? []
@@ -677,5 +711,33 @@ export const releaseStandings = mutation({
     const access = await requireOrganizerAccess(ctx, round.tournamentId);
     await release(ctx, access, roundId, expectedToken);
     return null;
+  },
+});
+
+// Preview returns only the heading, count and token. Use a fresh request key
+// on download to force a server read even when a preview is still cached.
+export const getStandingsCsv = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    scope: csvScope,
+    requestKey: v.string(),
+    expectedToken: v.optional(v.string()),
+  },
+  returns: v.union(v.null(), standingsCsv),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
+    return readStandingsCsv(
+      ctx,
+      tournament,
+      args.roundId,
+      args.scope,
+      args.expectedToken,
+    );
   },
 });

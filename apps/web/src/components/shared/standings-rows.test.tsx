@@ -51,6 +51,11 @@ test('standings keep one tab stop and leave browser shortcuts alone', () => {
     expect(press('ArrowDown', { altKey: true })).toBe(false)
     expect(press('Tab')).toBe(false)
     expect(document.activeElement).toBe(first)
+    expect(press('PageDown', { shiftKey: true })).toBe(false)
+    expect(press('PageDown')).toBe(true)
+    expect(document.activeElement).toBe(last)
+    expect(press('PageUp')).toBe(true)
+    expect(document.activeElement).toBe(first)
     expect(press('End')).toBe(true)
     expect(document.activeElement).toBe(last)
     expect(tabStops()).toEqual([last])
@@ -64,6 +69,41 @@ test('standings keep one tab stop and leave browser shortcuts alone', () => {
     press('ArrowUp')
     expect(document.activeElement).toBe(first)
     expect(tabStops()).toEqual([first])
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('standings explain compact scores separately from their visible names', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const description = (button: HTMLButtonElement) =>
+    button
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => document.getElementById(id)!.textContent)
+  try {
+    act(() => root.render(<StandingsRows rows={[row(1), row(2)]} />))
+    const [first, second] = container.querySelectorAll('button')
+    const score = 'record 0–0–1, 1 match point'
+    const hint = expect.stringContaining('Page Up or Page Down')
+    expect(description(first)).toEqual([score, hint])
+    expect(description(second)).toEqual([score])
+    second.scrollIntoView = vi.fn()
+    act(() => second.click())
+    expect(second.hasAttribute('aria-label')).toBe(false)
+    expect(second.textContent).toContain('OMW 50.0% · GW 50.0% · OGW 50.0%')
+    expect(description(first)).toEqual([score])
+    expect(description(second)).toEqual([
+      score +
+        ', OMW, opponents’ match-win percentage 50.0%, GW, game-win percentage 50.0%, OGW, opponents’ game-win percentage 50.0%',
+      hint,
+    ])
+    act(() => second.click())
+    expect(description(second)).toEqual([score, hint])
   } finally {
     act(() => root.unmount())
     container.remove()

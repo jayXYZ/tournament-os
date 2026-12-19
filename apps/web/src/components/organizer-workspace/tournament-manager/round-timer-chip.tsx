@@ -65,8 +65,7 @@ export function RoundTimerChip({
       ) : (
         <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium tabular-nums text-muted-foreground transition-colors hover:bg-input/50">
           <Timer className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="font-normal">Not started</span>
-          {duration}
+          <span className="font-normal">Not started</span> {duration}
         </span>
       )}
     </Link>

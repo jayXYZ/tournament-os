@@ -237,7 +237,7 @@ function Preview({ args, live }: { args: Request; live: RoundPrint | null }) {
                       name="format"
                       checked={choice === format}
                       onChange={() => setFormat(choice)}
-                      className="accent-primary"
+                      className="accent-primary focus-visible:focus-ring-outset focus-visible:[--ring:var(--iris-11)]"
                     />
                     {choice}
                   </label>
@@ -264,7 +264,7 @@ function Preview({ args, live }: { args: Request; live: RoundPrint | null }) {
           role="region"
           aria-label="Sheet preview"
           tabIndex={0}
-          className="min-h-20 overflow-auto rounded-md border bg-white p-3 focus-visible:outline-2 focus-visible:outline-ring"
+          className="min-h-20 overflow-auto rounded-md border bg-white p-3 focus-visible:focus-ring-outset focus-visible:[--ring:var(--iris-11)]"
         >
           {sheet}
         </div>

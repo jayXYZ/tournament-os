@@ -80,6 +80,8 @@ type RegistrationStateUpdate =
     };
 
 type RegistrationStateArgs = RegistrationStateUpdate & {
+  // The first optional personal invitation can be accepted on re-entry.
+  admissionRevision?: string;
   waitlistTicket?: number;
   seatOrderId?: Id<"paymentOrders">;
   cancellationFact?: "removed" | "withdrawn" | "checkout_closed";
@@ -250,7 +252,9 @@ async function patchRegistrationRow(
       ? { waitlistTicket: undefined }
       : {}),
     ...(factVersion === undefined ? {} : { factVersion }),
-    ...(endFiling ? { intakeChecked: undefined } : {}),
+    ...(endFiling
+      ? { intakeChecked: undefined, staffFilingToken: undefined }
+      : {}),
     // Competitive status changes keep the same seat. Leaving it drops
     // its purchase, so a new admission cannot inherit an old payment.
     ...(update.entryStatus !== "confirmed"
@@ -324,12 +328,8 @@ async function syncStatusOntoStandingsRow(
   // A registration leaving the confirmed state clears its participation
   // status (see patchRegistrationRow), but a standings row has no way to say
   // "no longer entered": every reader renders an absent status as "Active" —
-  // the one thing a cancelled or rejected player is not — and the rewind
-  // repair in invalidateReopenedStandings would re-derive the same
-  // "active" for a row whose registration is in no confirmed index range. No
-  // stampable value is honest, and skipping the patch would freeze a stale
-  // status instead, so a standings row implies a confirmed registration and
-  // this refuses to break that invariant silently. Every non-confirmed
+  // the one thing a cancelled or rejected player is not. Rewind also
+  // rejects a standing without a confirmed registration. Every non-confirmed
   // transition today runs in lifecycle "registration", where no standings
   // rows exist and the row lookup already came back empty; a caller adding
   // one that can reach a row (approval/rejection of a mid-play entry, a
@@ -600,6 +600,8 @@ export async function restoreEliminationsForRewind(
     rounds.removedRound._id,
     ...(rounds.reopenedRound ? [rounds.reopenedRound._id] : []),
   ]);
+  // The caller may have shortened lateEntry since loading the field.
+  // Participation patches must leave that newer value intact.
   const affected = field.filter(
     (registration) =>
       registration.eliminatedByRoundId !== undefined &&

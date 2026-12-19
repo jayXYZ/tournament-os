@@ -146,3 +146,16 @@ test("a camera render failure releases the torch and a retry remounts only the c
     quiet.mockRestore();
   }
 });
+
+test("manual entry can return to scanning after a camera failure without submitting", async () => {
+  mocks.check
+    .mockRejectedValueOnce(new Error("camera"))
+    .mockResolvedValue({ granted: true });
+  await render();
+  await tap("Type a code instead");
+  await tap("Scan instead");
+  expect(document.querySelector('[aria-label="Event code"]')).toBeNull();
+  await tap("Retry camera");
+  expect(document.body.textContent).toContain("Fail camera");
+  expect(mocks.push).not.toHaveBeenCalled();
+});

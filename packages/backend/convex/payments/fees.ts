@@ -55,6 +55,23 @@ export const finishChargeFeeCheck = internalMutation({
   handler: recordChargeFee,
 });
 
+// Only fixed categories may reach logs. Provider messages, request IDs and
+// error codes may contain account, charge or configuration details.
+function lookupFailure(error: unknown) {
+  const type = error instanceof Error && "type" in error ? error.type : null;
+  switch (type) {
+    case "StripeAuthenticationError":
+    case "StripePermissionError":
+      return "access";
+    case "StripeConnectionError":
+      return "connection";
+    case "StripeRateLimitError":
+      return "rate limit";
+    default:
+      return "unknown";
+  }
+}
+
 export const checkChargeFee = action({
   args: feeOrder,
   returns: result,
@@ -65,18 +82,22 @@ export const checkChargeFee = action({
     );
     if (typeof expected === "string") return expected;
     let observation: Infer<typeof feeObservation>;
+    let configured = false;
     try {
       const { chargeId, paymentIntentId, totalCents, orderId } = expected;
-      observation = await getStripeGateway(
-        requireStripeSecretKey(),
-      ).retrieveChargeFee({
+      const gateway = getStripeGateway(requireStripeSecretKey());
+      configured = true;
+      observation = await gateway.retrieveChargeFee({
         chargeId,
         paymentIntentId,
         totalCents,
         transferGroup: orderTransferGroup(orderId),
       });
-    } catch {
-      // Never forward SDK errors, provider responses or key configuration.
+    } catch (error) {
+      console.warn(
+        "Charge fee lookup failed",
+        configured ? lookupFailure(error) : "configuration",
+      );
       observation = { result: "unavailable" };
     }
     return await ctx.runMutation(internal.payments.fees.finishChargeFeeCheck, {

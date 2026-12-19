@@ -3,16 +3,15 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
 import { UserProfileView } from "@clerk/expo/native";
-import { useViewerAuthGate } from "@paper-pairings/core";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -22,19 +21,21 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ui } from "@/components/player/controls";
+import { Action, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
-import { UnverifiedViewerActions } from "@/components/unverified-viewer-actions";
 import { palette } from "@/lib/palette";
 import { useTabTournament } from "@/lib/tab-tournament";
 import { useTabScrollInset } from "@/lib/tab-spacing";
-import { useAppAuth } from "@/lib/use-app-auth";
 
 export default function SettingsScreen() {
   const tabInset = useTabScrollInset();
   const router = useRouter();
   const code = useTabTournament();
-  const { live, scope } = usePlayerConnection();
+  const { live, scope, subject, status } = usePlayerConnection();
+  // A connected same-session refresh must not interrupt Clerk's email
+  // verification sheet when the player returns from their mail app.
+  const keepProfile =
+    Platform.OS === "ios" && scope && subject && status === "checking";
   const version = Constants.expoConfig?.version;
 
   return (
@@ -49,7 +50,9 @@ export default function SettingsScreen() {
         <Text accessibilityRole="header" style={styles.title}>
           Settings
         </Text>
-        {live ? <Account key={scope} /> : <ConnectionStatus />}
+        {!live && <ConnectionStatus />}
+        {(live || keepProfile) &&
+          (subject ? <AccountButton key={scope} /> : <SignInButton />)}
         <View style={styles.group}>
           {live && (
             <SettingsRow
@@ -104,23 +107,8 @@ export default function SettingsScreen() {
   );
 }
 
-function Account() {
-  const gate = useViewerAuthGate(useAppAuth());
-
-  if (gate === "signedOut") return <SignInButton />;
-  if (gate === "unverified")
-    return (
-      <View style={ui.card}>
-        <Text style={ui.text}>We couldn’t verify your account.</Text>
-        <UnverifiedViewerActions />
-      </View>
-    );
-  if (gate === "pending")
-    return <ActivityIndicator color={palette.mutedForeground} />;
-  return <AccountButton />;
-}
-
 function AccountButton() {
+  const { live } = usePlayerConnection();
   const { user } = useUser();
   const { signOut } = useClerk();
   const [open, setOpen] = useState(false);
@@ -129,51 +117,61 @@ function AccountButton() {
   const name = user.fullName || user.username || "Your account";
   const label =
     Platform.OS === "android" ? "Account details" : "Manage account";
-  const showAccount = () => {
-    // The pinned Android profile view can crash before ClerkApi is configured.
-    if (Platform.OS === "android") {
-      Alert.alert(name, user.primaryEmailAddress?.emailAddress, [
-        { text: "Close", style: "cancel" },
-        {
-          text: "Sign out",
-          onPress: () =>
-            void signOut().catch(() =>
-              Alert.alert(
-                "Couldn’t sign out",
-                "Check your connection and try again.",
-              ),
-            ),
-        },
-      ]);
-    } else {
-      setOpen(true);
-    }
-  };
+  const close = () => setOpen(false);
+  function signOutAccount() {
+    close();
+    void signOut().catch(() =>
+      Alert.alert("Couldn’t sign out", "Check your connection and try again."),
+    );
+  }
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${name}`}
-        onPress={showAccount}
-        style={({ pressed }) => [
-          styles.group,
-          styles.row,
-          styles.account,
-          pressed && styles.pressed,
-        ]}
-      >
-        <Image source={{ uri: user.imageUrl }} style={styles.avatar} />
-        <View style={ui.fill}>
-          <Text style={ui.title}>{name}</Text>
-          <Text style={ui.muted}>{label}</Text>
-        </View>
-        <Accessory />
-      </Pressable>
-      {open && (
-        <AccountSheet close={() => setOpen(false)}>
-          <UserProfileView style={ui.fill} onDismiss={() => setOpen(false)} />
-        </AccountSheet>
+      {live && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, ${name}`}
+          onPress={() => setOpen(true)}
+          style={({ pressed }) => [
+            styles.group,
+            styles.row,
+            styles.account,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Image source={{ uri: user.imageUrl }} style={styles.avatar} />
+          <View style={ui.fill}>
+            <Text style={ui.title}>{name}</Text>
+            <Text style={ui.muted}>{label}</Text>
+          </View>
+          <Accessory />
+        </Pressable>
+      )}
+      {/* The pinned Android profile can crash before ClerkApi is configured.
+          Keep details inside this verified account's React lifetime. */}
+      {Platform.OS === "android" ? (
+        <Modal visible={open} transparent onRequestClose={close}>
+          <ScrollView contentContainerStyle={styles.dialog}>
+            <View style={ui.card}>
+              <Text accessibilityRole="header" style={ui.title}>
+                {name}
+              </Text>
+              {user.primaryEmailAddress && (
+                <Text style={ui.text}>
+                  {user.primaryEmailAddress.emailAddress}
+                </Text>
+              )}
+              <Action label="Close" onPress={close} />
+              <Action label="Sign out" danger onPress={signOutAccount} />
+            </View>
+          </ScrollView>
+        </Modal>
+      ) : (
+        open && (
+          <AccountSheet close={close}>
+            <UserProfileView style={ui.fill} onDismiss={close} />
+          </AccountSheet>
+        )
       )}
     </>
   );
@@ -238,6 +236,12 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingHorizontal: 16,
     paddingVertical: 13,
+  },
+  dialog: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   account: { paddingVertical: 18 },
   avatar: {

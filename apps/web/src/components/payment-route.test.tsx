@@ -1,23 +1,40 @@
 // @vitest-environment jsdom
 
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Route as Tournament } from '@/routes/tournaments.$tournamentId.payment'
 import { Route as Convention } from '@/routes/conventions.$conventionId.payment'
 
 const queries = vi.hoisted(() => ({
+  viewer: vi.fn(),
+  search: vi.fn(),
+  event: vi.fn(),
   order: vi.fn(),
+  redirect: vi.fn(),
   entry: vi.fn(),
 }))
+
+beforeEach(() => {
+  queries.viewer.mockReturnValue('ready')
+  queries.search.mockReturnValue({})
+  queries.event.mockReturnValue({
+    tournament: { _id: 'tournament', format: 'standard' },
+  })
+  vi.clearAllMocks()
+})
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (options: unknown) => ({
     options,
-    useSearch: () => ({}),
-    useParams: () => ({ tournamentId: 'TOUR01', conventionId: 'CONV01' }),
+    useSearch: queries.search,
+    useParams: () => ({ tournamentId: 'ABC123', conventionId: 'CONV01' }),
   }),
+  Navigate: (props: unknown) => {
+    queries.redirect(props)
+    return null
+  },
   Link: ({
     to,
     params,
@@ -33,20 +50,27 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 vi.mock('@/components/shared/site-shell', () => ({
-  SiteShell: ({ children }: { children: ReactNode }) => children,
+  SiteShell: ({
+    children,
+    subtitle,
+  }: {
+    children: ReactNode
+    subtitle: string
+  }) => <section data-subtitle={subtitle}>{children}</section>,
   SiteShellBackLink: () => null,
 }))
 vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: () => ({}) }))
 vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
-  useViewerAuthGate: () => 'ready' as const,
+  useViewerAuthGate: queries.viewer,
+  useRestartConvexAuth: () => vi.fn(),
   useMyRegistration: queries.entry,
   useMyBadge: queries.entry,
 }))
 vi.mock('convex/react', () => ({
   useQuery: (_query: unknown, { publicCode }: { publicCode: string }) =>
-    publicCode === 'TOUR01'
-      ? { tournament: { _id: 'tournament' } }
+    publicCode === 'ABC123'
+      ? queries.event()
       : { convention: { _id: 'convention' } },
 }))
 vi.mock('@/hooks/use-my-order', () => ({
@@ -59,7 +83,7 @@ describe.each([
     page: 'tournament',
     route: Tournament,
     entry: 'seat',
-    href: '/tournaments/TOUR01',
+    href: '/tournaments/ABC123',
   },
   {
     page: 'convention',
@@ -123,3 +147,115 @@ describe.each([
     expect(pending.textContent).not.toMatch(/refund|registered/i)
   })
 })
+
+const attempt = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const appReturn = { returnTo: 'app', attempt }
+describe.each([
+  { flow: 'web', search: { session_id: 'cs_example' } },
+  { flow: 'app success', search: appReturn },
+  { flow: 'app cancel', search: { ...appReturn, cancelled: true } },
+])('$flow', ({ search }) => {
+  test.each(['ready', 'signedOut', 'pending', 'unverified'])(
+    'a standalone payment return redirects before payment authentication (%s)',
+    (viewer) => {
+      queries.search.mockReturnValue(search)
+      queries.viewer.mockReturnValue(viewer)
+      queries.event.mockReturnValueOnce({
+        tournament: { _id: 'tournament', format: 'registration only' },
+      })
+      const Page = Tournament.options.component!
+      expect(renderToStaticMarkup(<Page />)).toBe('')
+      expect(queries.redirect).toHaveBeenCalledExactlyOnceWith({
+        to: '/tournaments/$tournamentId',
+        params: { tournamentId: 'ABC123' },
+        replace: true,
+      })
+      expect(queries.viewer).not.toHaveBeenCalled()
+      expect(queries.order).not.toHaveBeenCalled()
+      expect(queries.entry).not.toHaveBeenCalled()
+    },
+  )
+})
+
+test('unresolved private and missing links make no payment claim before sign-in', () => {
+  queries.viewer.mockReturnValue('signedOut')
+  const Page = Tournament.options.component!
+  queries.event.mockReturnValueOnce(undefined)
+  expect(renderToStaticMarkup(<Page />)).toContain('Loading the event')
+  queries.event.mockReturnValueOnce(null)
+  const prompt = document.createElement('div')
+  prompt.innerHTML = renderToStaticMarkup(<Page />)
+  expect(prompt.textContent).toContain('Sign in to view this event')
+  expect(prompt.textContent).not.toMatch(/payment|order|not found/i)
+  expect(queries.order).not.toHaveBeenCalled()
+  expect(queries.entry).not.toHaveBeenCalled()
+})
+
+test('a signed-out tournament payment return still requires sign-in before private reads', () => {
+  queries.viewer.mockReturnValue('signedOut')
+  const Page = Tournament.options.component!
+  expect(renderToStaticMarkup(<Page />)).toContain(
+    'Sign in to view your payment',
+  )
+  expect(queries.redirect).not.toHaveBeenCalled()
+  expect(queries.order).not.toHaveBeenCalled()
+  expect(queries.entry).not.toHaveBeenCalled()
+})
+
+function renderTournament() {
+  const Page = Tournament.options.component!
+  const container = document.createElement('div')
+  container.innerHTML = renderToStaticMarkup(<Page />)
+  return container
+}
+
+test.each([false, true])(
+  'the signed-out private app link stays neutral and works without web sign-in, cancelled=%s',
+  (cancelled) => {
+    queries.viewer.mockReturnValue('signedOut')
+    queries.search.mockReturnValue({ ...appReturn, cancelled })
+    queries.event.mockReturnValueOnce(undefined)
+    const loading = renderTournament()
+    expect(loading.textContent).toContain('Loading the event')
+    expect(loading.querySelector('a')).toBeNull()
+    queries.event.mockReturnValueOnce(null)
+    const prompt = renderTournament()
+    expect(prompt.querySelector('section')?.dataset.subtitle).toBe('Event')
+    expect(prompt.textContent).toContain('Sign in to view this event')
+    expect(prompt.textContent).not.toMatch(/payment|order|not found/i)
+    const link = prompt.querySelector('a')
+    expect(link?.textContent).toBe('Return to the app')
+    expect(link?.getAttribute('href')).toBe(
+      `paperpairings://tournaments/ABC123/payment?attempt=${attempt}${cancelled ? '&cancelled=true' : ''}`,
+    )
+    expect(queries.redirect).not.toHaveBeenCalled()
+    expect(queries.order).not.toHaveBeenCalled()
+    expect(queries.entry).not.toHaveBeenCalled()
+  },
+)
+
+test.each(['ready', 'signedOut', 'pending', 'unverified'])(
+  'a public app return never queries a seat or an order in the browser (%s)',
+  (viewer) => {
+    queries.viewer.mockReturnValue(viewer)
+    queries.search.mockReturnValue(appReturn)
+    const card = renderTournament()
+    expect(card.querySelector('a')?.textContent).toBe('Return to the app')
+    expect(queries.viewer).not.toHaveBeenCalled()
+    expect(queries.order).not.toHaveBeenCalled()
+    expect(queries.entry).not.toHaveBeenCalled()
+  },
+)
+
+test.each(['pending', 'unverified'])(
+  'an ordinary tournament return waits for a verified viewer (%s)',
+  (viewer) => {
+    queries.viewer.mockReturnValue(viewer)
+    const card = renderTournament()
+    expect(card.textContent).toContain(
+      viewer === 'pending' ? 'Checking your account' : 'Try again',
+    )
+    expect(queries.order).not.toHaveBeenCalled()
+    expect(queries.entry).not.toHaveBeenCalled()
+  },
+)

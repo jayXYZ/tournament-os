@@ -82,19 +82,33 @@ export function CreateTournamentDialog({
 
   const [open, setOpen] = useState(false)
   const { busy, run } = useBusyAction()
-  const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
-  const basics = { ...defaults, ...draft }
+  const [draft, setDraft] = useState<
+    Partial<TournamentBasicsValue> & { address?: Doc<'venues'>['address'] }
+  >({})
+  const { address, ...edits } = draft
+  const basics = { ...defaults, ...edits }
+  const current =
+    basics.venue === convention?.venueId ? convention.venue : address
 
   // A live convention reschedule should refresh an untouched start without
   // closing the dialog or replacing an organizer's override.
   function changeBasics(next: TournamentBasicsValue) {
     const { startDateTime, venue, timeZone, ...fields } = next
+    // Record edits as they happen. A later parent update can happen to
+    // match the draft without making the child inherit again.
+    const changedStart = startDateTime !== basics.startDateTime
     setDraft({
+      ...draft,
       ...fields,
-      ...(startDateTime !== defaults.startDateTime && { startDateTime }),
-      ...((venue !== defaults.venue || timeZone !== defaults.timeZone) && {
+      ...(changedStart && { startDateTime }),
+      ...((changedStart ||
+        venue !== basics.venue ||
+        timeZone !== basics.timeZone) && {
         venue,
         timeZone,
+        // Keep the fallback label for an inherited venue outside the
+        // loaded page only while the same venue is selected.
+        address: venue === basics.venue ? current : undefined,
       }),
     })
   }
@@ -127,13 +141,16 @@ export function CreateTournamentDialog({
       return
     }
 
+    const failureMessage = registrationOnly
+      ? 'Could not create registration event.'
+      : 'Could not create tournament.'
     await run(async () => {
       const details = {
         name: basics.name,
         startDate: editedTimestamp(
           basics.startDateTime,
           basics.timeZone,
-          convention?.startDate,
+          draft.startDateTime === undefined ? convention?.startDate : undefined,
           convention?.timeZone,
         ),
         timeZone: basics.timeZone,
@@ -170,7 +187,7 @@ export function CreateTournamentDialog({
           ? 'Registration event created.'
           : 'Tournament created.',
       )
-    }, 'Could not create tournament.')
+    }, failureMessage)
   }
 
   return (
@@ -189,7 +206,11 @@ export function CreateTournamentDialog({
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-2xl">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>Create tournament</DialogTitle>
+            <DialogTitle>
+              {registrationOnly
+                ? 'Create registration event'
+                : 'Create tournament'}
+            </DialogTitle>
             <DialogDescription>
               {convention
                 ? 'The venue and start come from the convention. You can change either for this event.'
@@ -225,7 +246,7 @@ export function CreateTournamentDialog({
               organizationId={
                 convention?.organizationId ?? selectedOrganizationId
               }
-              current={convention?.venue}
+              current={current}
               disabled={disabled}
               idPrefix="tournament"
               value={basics}

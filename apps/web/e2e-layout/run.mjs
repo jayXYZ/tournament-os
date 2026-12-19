@@ -351,6 +351,13 @@ async function exercise(page, size, engine) {
     assert(await focusedOn(rows.first()), 'one reverse stop for standings')
   }
   await rows.last().waitFor()
+  await rows.nth(1).click()
+  await page.keyboard.press('ArrowDown')
+  assert(await focusedOn(rows.nth(2)), 'arrow from clicked standing')
+  await page.keyboard.press('PageDown')
+  assert(await focusedOn(rows.nth(12)), 'page down ten ranks')
+  await page.keyboard.press('PageUp')
+  assert(await focusedOn(rows.nth(2)), 'page up ten ranks')
   // Advance from a visible row to one immediately behind the footer.
   await rows.nth(11).evaluate((el) => {
     el.focus({ preventScroll: true })
@@ -554,8 +561,51 @@ async function run(engine) {
               )
             }
             if (path.endsWith('?review')) {
-              assert.equal(await page.locator('tbody tr').count(), 1)
+              assert.equal(await page.locator('tbody tr').count(), 12)
               const dialog = page.getByRole('dialog')
+              const browse = page.getByRole('button', { name: 'Browse ranks' })
+              await browse.press('Enter')
+              await dialog.waitFor()
+              const ranks = dialog.locator('ol li button')
+              assert.equal(await ranks.count(), 12)
+              assert.equal(
+                await dialog.getByText('Unranked entrant').count(),
+                0,
+              )
+              await ranks.first().focus()
+              for (const [key, rank] of [
+                ['PageDown', 22],
+                ['End', 24],
+                ['ArrowUp', 22],
+                ['Home', 2],
+                ['ArrowDown', 4],
+              ]) {
+                await page.keyboard.press(key)
+                assert(
+                  await dialog
+                    .getByRole('button', {
+                      name: `Rank ${rank} Player ${rank} 1–0–0 3`,
+                      exact: true,
+                    })
+                    .evaluate((el) => el === document.activeElement),
+                  'Focus on filtered rank ' + rank,
+                )
+              }
+              await page.keyboard.press('Space')
+              assert.equal(
+                await ranks.nth(1).getAttribute('aria-expanded'),
+                'true',
+              )
+              await page.keyboard.press('Escape')
+              await dialog.waitFor({ state: 'hidden' })
+              assert(
+                await browse.evaluate((el) => el === document.activeElement),
+              )
+              const search = page.getByRole('searchbox', {
+                name: 'Search players',
+              })
+              await search.fill('Player 24')
+              assert.equal(await page.locator('tbody tr').count(), 1)
               for (const name of ['Review standings', 'Print']) {
                 await page
                   .getByRole('button', { name, exact: true })
@@ -567,6 +617,10 @@ async function run(engine) {
                 )
                 assert.equal(await entries.count(), 24)
                 assert.doesNotMatch(await dialog.innerHTML(), /favorite/i)
+                assert.equal(
+                  await dialog.getByText('Unranked entrant').count(),
+                  review ? 1 : 0,
+                )
                 if (review) {
                   await entries.first().press('End')
                   assert(
@@ -583,6 +637,7 @@ async function run(engine) {
                 await page.keyboard.press('Escape')
                 await dialog.waitFor({ state: 'hidden' })
               }
+              await search.fill('')
             }
             if (path.endsWith('standings'))
               assert.equal(await page.locator('tbody tr').count(), 1)

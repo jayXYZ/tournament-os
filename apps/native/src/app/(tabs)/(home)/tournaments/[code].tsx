@@ -3,6 +3,7 @@ import {
   EventMessage,
   BackToTournaments,
 } from "@/components/event-recovery";
+import { EventAccess } from "@/components/event-access";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { RegistrationPrivacy } from "@/components/registration-fields";
@@ -22,9 +23,9 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   usePairingAlert,
-  usePlayerTournamentAccess,
 } from "@paper-pairings/core";
 import type {
+  PlayerTournamentAccess,
   CurrentMatchDescription,
   OpponentDecklistLink,
   PlayerTournamentEvent,
@@ -98,16 +99,23 @@ type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
 type EventLinks = { decklist?: string; inviteCode?: string };
 export function EventScreen({
   code,
+  ...props
+}: Focus & EventLinks & { code: string }) {
+  return (
+    <EventAccess code={code ?? ""} inviteCode={props.inviteCode}>
+      {(access) => <EventBody {...props} access={access} />}
+    </EventAccess>
+  );
+}
+
+function EventBody({
+  access,
   inviteCode,
   decklist,
   ...focus
-}: Focus & EventLinks & { code: string }) {
-  // The shared access ladder needs the app's own auth signal; Convex
-  // readiness alone cannot distinguish "signed out" from "token still
-  // propagating" (see @paper-pairings/core player-access.ts).
+}: Focus & EventLinks & { access: PlayerTournamentAccess }) {
   const { live } = usePlayerConnection();
   const appAuth = useAppAuth();
-  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
     access.state === "ready" &&
@@ -155,7 +163,8 @@ export function EventScreen({
   }
 
   if (access.state === "notFound") {
-    // Missing and private links have the same answer until sign-in.
+    // Keep the link mounted through sign-in. Missing and private events
+    // share a prompt until the server verifies access.
     return (
       <EventMessage>
         {!appAuth.user ? (
@@ -277,8 +286,11 @@ function TournamentContent({
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
+  // Remeasure native labels after a live type change. Let wider labels
+  // claim more room before wrapping, keeping the active panel mounted.
   const tabBar = (
     <View
+      key={fontScale}
       accessibilityRole="tablist"
       style={{
         flexDirection: "row",
@@ -302,7 +314,7 @@ function TournamentContent({
             {
               paddingHorizontal: 3,
               flexGrow: 1,
-              flexBasis: width / fontScale < 375 ? "45%" : 0,
+              flexBasis: width / fontScale < 375 ? "45%" : "auto",
             },
             tab === name && ui.selected,
           ]}
@@ -318,6 +330,7 @@ function TournamentContent({
   const panels = (
     <View style={ui.fill}>
       <RetryBoundary
+        scrollable
         onFailure={() =>
           dropReview[1]((review) =>
             review?.status === "confirming" ? null : review,
@@ -341,7 +354,7 @@ function TournamentContent({
         />
       </RetryBoundary>
       {live && tab === "Standings" && (
-        <RetryBoundary message="Couldn’t load standings.">
+        <RetryBoundary scrollable message="Couldn’t load standings.">
           <Standings tournamentId={tournamentId} />
         </RetryBoundary>
       )}
@@ -464,6 +477,7 @@ function Play({
     view,
     registrationId,
     connectionCount,
+    !live,
   );
   const [score, setScore] = entry;
   const [review, setReview] = dropReview;
@@ -530,6 +544,18 @@ function Play({
   }
   if (changedSeat || changedPairing || (expectedMatch && !view)) {
     if (tab !== "Match" && tab !== "History") return null;
+    // An obsolete notification doesn't revoke access to the match log.
+    // Keep drop actions unavailable until the player reopens the event.
+    if (tab === "History" && !changedSeat && view)
+      return (
+        <History
+          round={round}
+          reporting={!!score?.busy}
+          dropReview={dropReview}
+          tournamentId={tournamentId}
+          current={undefined}
+        />
+      );
     if (!view)
       return (
         <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
@@ -775,7 +801,6 @@ const styles = StyleSheet.create({
   hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
   content: { padding: 20, gap: 12 },
-
   muted: { color: palette.mutedForeground, fontSize: 15 },
   card: {
     backgroundColor: palette.card,

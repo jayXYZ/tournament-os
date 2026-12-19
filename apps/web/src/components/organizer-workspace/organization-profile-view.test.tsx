@@ -680,6 +680,9 @@ test('processing fees load on request, identify the order, and stay within the s
     expect(container.textContent).toContain(
       'Actual $0.90 · $0.05 below estimate',
     )
+    expect(button('Check fee')?.getAttribute('aria-label')).toBe(
+      'Check fee for Cup, order entry',
+    )
     workspace.action.mockResolvedValueOnce('pending')
     await act(() => button('Check fee')!.click())
     expect(workspace.action).toHaveBeenCalledWith(
@@ -691,18 +694,30 @@ test('processing fees load on request, identify the order, and stay within the s
     expect(workspace.more).toHaveBeenCalledWith(8)
     workspace.action.mockResolvedValueOnce('recorded')
     await act(() => button('Check fee')!.click())
-    workspace.fees = [
-      {
-        ...entry,
-        verified: { actualCents: 97, varianceCents: 12, checkedAt: 42 },
-      },
-    ]
+    const recorded = {
+      ...entry,
+      verified: { actualCents: 97, varianceCents: 12, checkedAt: 42 },
+    }
+    workspace.fees = [recorded]
     await render()
     expect(button('Check fee')).toBeUndefined()
     expect(container.textContent).toContain('$0.12 above estimate')
+    expect(container.textContent).toContain('Fee recorded')
+    workspace.fees = [{ ...entry, estimatedCents: null }]
+    await render()
+    expect(container.textContent).toContain('Unable to verify the order')
+    expect(container.textContent).not.toContain('Fee recorded')
+    workspace.fees = [entry]
+    await render()
+    workspace.action.mockResolvedValueOnce('mismatch')
+    await act(() => button('Check fee')!.click())
+    workspace.fees = [recorded]
+    await render()
+    expect(container.textContent).toContain('Stripe records disagree')
     workspace.organizationId = 'organization-b'
     await render()
     expect(container.textContent).not.toContain('above estimate')
+    expect(container.textContent).not.toContain('Stripe records disagree')
     expect(container.textContent).not.toContain('Fee recorded')
     workspace.role = 'staff'
     await render()

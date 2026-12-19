@@ -74,3 +74,49 @@ test.each([
     expect(spans).toContain(label)
   },
 )
+
+test('an open quarterfinal selected in Pairings still offers the completed Swiss export', () => {
+  query.mockReturnValueOnce({
+    tournament: {
+      _id: 'event',
+      lifecycle: 'in_progress',
+      reviewStandings: true,
+    },
+    phases: [
+      {
+        phase: {
+          phaseOrder: 1,
+          phaseStatus: 'completed',
+          phaseCurrentRound: 'swiss',
+        },
+        rounds: [
+          {
+            _id: 'swiss',
+            roundNumber: 1,
+            roundStatus: 'completed',
+            pairingsPublishedAt: 1,
+            standingsRelease: { revision: 1, final: false },
+          },
+        ],
+      },
+      {
+        phase: {
+          phaseOrder: 2,
+          phaseStatus: 'in_progress',
+          phaseCurrentRound: 'quarter',
+        },
+        rounds: [
+          { _id: 'quarter', roundNumber: 2, roundStatus: 'in_progress' },
+        ],
+      },
+    ],
+  })
+  const markup = renderToStaticMarkup(
+    <StandingsView
+      tournamentId={'event' as Id<'tournaments'>}
+      roundSelection={{ phase: 2, round: 2 }}
+    />,
+  )
+  expect(markup).toContain('Export CSV')
+  expect(markup).toContain('No standings yet')
+})

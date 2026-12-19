@@ -117,6 +117,15 @@ build identifiers and outcomes. Omit secrets and checkout URLs.
       return against foregrounding in both orders. Repeat taps, replay an
       old return during a retry and after Back, and switch accounts and
       events. Check one screen, one active attempt and no unexpected reopen.
+      After a scanned or typed join, check that Back reaches the event
+      and then home without turning the camera on again.
+      In Android split-screen, close the Custom Tab without backgrounding
+      the app. Tap **Check payment status** and confirm no new checkout.
+- [ ] On Android, switch to a password manager or a sandbox bank app
+      during 3D Secure authentication. Check whether the Custom Tab
+      survives, whether authentication can finish and whether the app
+      recovers the current order without starting another payment.
+      Resolve any lost authentication flow before enabling checkout.
 - [ ] Delay the webhook and disconnect. Confirm no premature success,
       retry while a payment is processing and check only one charge.
       Restore delivery and check the live seat update. Repeat with a

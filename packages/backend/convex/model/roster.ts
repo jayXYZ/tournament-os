@@ -22,6 +22,7 @@ import {
 } from "./conventions";
 import { UserError, userError } from "./errors";
 import {
+  currentOffer,
   offerPayment,
   nextWaiting,
   queueBusy,
@@ -57,9 +58,11 @@ import {
 } from "./payments";
 import {
   type RegistrationNameStamp,
+  cancelledFiling,
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
+  holdsPaymentOffer,
   registrationCancelEffect,
   registrationDropEffect,
   organizerDropToken,
@@ -72,11 +75,19 @@ import {
   registrationForUser,
   registrationNameStamp,
   registrationWaitlistEffect,
+  hasCapacityAvailable,
   requireCapacityAvailable,
   restampRegistrationRow,
 } from "./registrations";
 import { tiebreakRandom } from "./random";
-import { claimEmail, userByTokenIdentifier, usersHoldingEmail } from "./users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  userByTokenIdentifier,
+  usersHoldingEmail,
+} from "./users";
+import { currentUserOrNull } from "./access";
+import { requireTournament } from "./tournaments";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -110,6 +121,7 @@ import { normalizeEmail, presentText } from "../validators";
 // never diverge.
 
 export type RosterTransitionArgs = {
+  filingVersion?: number;
   answers?: RegistrationAnswers;
   tournament: Doc<"tournaments">;
   registration: Doc<"tournamentRegistrations">;
@@ -424,7 +436,14 @@ async function entrySettlesFeeOutsideApp(
 // window) reseats directly.
 export async function restoreEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (
     registrationReinstateEffect(tournament.lifecycle, registration) !==
@@ -433,6 +452,11 @@ export async function restoreEntry(
     throw userError("Registration cannot be reinstated in its current state");
   }
   requireCapacityAvailable(tournament);
+  if (
+    tournament.registrationFields &&
+    filingVersion !== (registration.factVersion ?? 0)
+  )
+    throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
   if (await queueBusy(ctx, tournament))
@@ -519,7 +543,14 @@ export async function restoreEntry(
 // restoreEntry.
 export async function approveEntry(
   ctx: MutationCtx,
-  { tournament, registration, actor, actorRole, answers }: RosterTransitionArgs,
+  {
+    tournament,
+    registration,
+    actor,
+    actorRole,
+    answers,
+    filingVersion,
+  }: RosterTransitionArgs,
 ) {
   if (actorRole !== "organizer") {
     throw new Error("Only an organizer can approve a registration");
@@ -534,16 +565,24 @@ export async function approveEntry(
   if (
     tournament.automaticWaitlist &&
     (registration.entryStatus === "waitlisted" ||
-      (await queueBusy(ctx, tournament)))
+      (!holdsPaymentOffer(registration) && (await queueBusy(ctx, tournament))))
   )
     throw userError(
       "Automatic waitlist priority applies. Use the waitlist for reviewed applications.",
     );
   requireCapacityAvailable(tournament);
-  if (approveEffect === "rejected")
+  if (approveEffect === "rejected") {
+    // A pending approval never sends an intake object. Reversing rejection
+    // must be deliberate even when both fields can be left blank.
+    if (
+      tournament.registrationFields &&
+      (answers === undefined ||
+        filingVersion !== (registration.factVersion ?? 0))
+    )
+      throw userError("Entry changed. Review the rejection before approving.");
     await fileAnswers(ctx, tournament, registration._id, "staff", answers);
-  else {
-    if (answers)
+  } else {
+    if (answers || filingVersion !== undefined)
       throw userError("Entry changed. Review the current application.");
     requireIntake(tournament, registration);
   }
@@ -573,12 +612,12 @@ export async function approveEntry(
   // decision cannot create another approval or duplicate an open order.
   const awaitingPayment =
     registration.entryStatus === "pending" && !registration.awaitingReview;
-  if (
-    awaitingPayment &&
-    payable &&
-    (await openOrderForRegistration(ctx, registration._id))
-  )
-    return;
+  if (awaitingPayment) {
+    const order = await openOrderForRegistration(ctx, registration._id);
+    if (tournament.automaticWaitlist && !currentOffer(tournament, order, now))
+      throw userError("This payment offer expired.");
+    if (payable && order) return;
+  }
   if (!awaitingPayment)
     await recordFact(ctx, tournament._id, {
       kind: "approved",
@@ -626,6 +665,10 @@ export async function approveEntry(
     tournamentStartDate: tournament.startDate,
     updatedAt: now,
   });
+  // A newly comped approval supersedes the pending checkout. Retire its
+  // offer in this transaction so the seat and offer never count twice.
+  if (awaitingPayment)
+    await closeOpenOrdersForRegistration(ctx, registration._id);
   await adjustConfirmedRegistrationCount(ctx, tournament, 1, now);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -780,21 +823,56 @@ function existingEntryBlocksRegistration(
 // Only for an event the viewer can already open. Use the token's current
 // address (including the Claim's missing-flag policy), never a cached email.
 // Any account row, even a cancellation, precludes a targeted hand-over.
-export async function canClaimGuestSeat(
+export async function guestJoinAccess(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   viewer: Doc<"users"> | null,
-) {
-  if (tournament.pendingCleanup) return false;
+): Promise<{ canClaim: boolean; cancelledGuestFiling?: string }> {
+  const none = { canClaim: false };
+  if (tournament.pendingCleanup) return none;
   const identity = await ctx.auth.getUserIdentity();
   const email = claimEmail(identity);
-  if (!identity || !email) return false;
+  if (!identity || !email) return none;
   const match = await guestEntryInTournament(ctx, email, tournament._id);
-  if (match?.registration.entryStatus !== "confirmed") return false;
+  if (!match) return none;
+  const { registration } = match;
+  const cancelled =
+    registration.entryStatus === "cancelled" && isPaidEvent(tournament);
+  if (registration.entryStatus !== "confirmed" && !cancelled) return none;
   const account =
     viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
-  if (!account) return !!presentText(identity.name);
-  return (await registrationForUser(ctx, tournament._id, account._id)) === null;
+  if (
+    account
+      ? await registrationForUser(ctx, tournament._id, account._id)
+      : !presentText(identity.name)
+  )
+    return none;
+  // A cancelled Guest can move to the viewer only inside checkout. A
+  // collision in another event may prevent the sign-in Claim indefinitely.
+  if (cancelled)
+    return {
+      canClaim: false,
+      cancelledGuestFiling: await cancelledFiling(registration),
+    };
+  return { canClaim: true };
+}
+
+// Compare a submission with the entry the account could actually see.
+// Both sign-in and targeted Claim can move a cancelled Guest row within
+// this transaction. Its revision was never available to the caller.
+export async function admissionContext(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const tournament = await requireTournament(ctx, tournamentId);
+  // Even with both switches off, a previous personal invitation may
+  // have versioned this entry. Ordinary re-entry must honor it too.
+  const viewer = await currentUserOrNull(ctx);
+  const beforeClaim = viewer
+    ? await registrationForUser(ctx, tournamentId, viewer._id)
+    : null;
+  const user = await ensureCurrentUser(ctx);
+  return { tournament, user, beforeClaim };
 }
 
 // The entry a player's own admission into an event starts from, shared by
@@ -848,6 +926,20 @@ export async function heldOrClaimedEntry(
   });
 }
 
+// Standalone rosters reuse a row after withdrawal, even without a queue.
+// Bind each later decision to the admission that was actually reviewed.
+function initialAdmissionRevision(
+  tournament: Doc<"tournaments">,
+  invited = false,
+) {
+  return tournament.format === "registration only" ||
+    tournament.automaticWaitlist ||
+    tournament.inviteOnly ||
+    invited
+    ? crypto.randomUUID()
+    : undefined;
+}
+
 // A signed-in player's own entry into the event (the registerSelf endpoint):
 // a confirmed seat, or — under organizer approval — a pending application
 // for the Review Queue. Owns the entry gates (lifecycle, the private-event
@@ -860,6 +952,7 @@ export async function registerEntry(
   {
     tournament,
     user,
+    beforeClaim,
     inviteCode,
     personalInvitation,
     expectedRevision,
@@ -868,6 +961,7 @@ export async function registerEntry(
   }: {
     tournament: Doc<"tournaments">;
     user: Doc<"users">;
+    beforeClaim: Doc<"tournamentRegistrations"> | null;
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
@@ -876,8 +970,10 @@ export async function registerEntry(
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const now = Date.now();
+  // Claim relies on the account and its existing seat. A stale invitation
+  // cannot authorize or prevent Claim, and Claim never accepts an invitation.
   const invitation =
-    personalInvitation !== undefined
+    !claimOnly && personalInvitation !== undefined
       ? await requirePersonal(ctx, tournament, personalInvitation)
       : undefined;
   const existing = await heldOrClaimedEntry(ctx, {
@@ -890,7 +986,7 @@ export async function registerEntry(
   }
   // A stale Claim button must never file a new entry or revive a cancellation.
   if (claimOnly) throw userError("This seat is no longer available to claim.");
-  requireRevision(existing, expectedRevision);
+  requireRevision(beforeClaim, expectedRevision);
   if (
     tournament.inviteOnly &&
     !invitation &&
@@ -917,15 +1013,16 @@ export async function registerEntry(
     tournament,
     user._id,
   );
-  if (existing?.entryStatus === "pending" && tournament.automaticWaitlist) {
-    const order = await openOrderForRegistration(ctx, existing._id);
-    if (
-      order?.offerExpiresAt &&
-      (order.offerExpiresAt <= now ||
-        order.offerGeneration !== (tournament.offerGeneration ?? 0))
-    )
-      throw userError("This payment offer expired.");
-  }
+  const currentOrder =
+    existing?.entryStatus === "pending" && isPaidEvent(tournament)
+      ? await openOrderForRegistration(ctx, existing._id)
+      : null;
+  if (
+    currentOrder &&
+    tournament.automaticWaitlist &&
+    !currentOffer(tournament, currentOrder, now)
+  )
+    throw userError("This payment offer expired.");
   // A pass can start comping the event after the entry came to owe payment
   // (ADR 0004): the organizer adds the event to the player's ticket type
   // between an approval, or the player's own unfinished checkout, and the
@@ -936,7 +1033,7 @@ export async function registerEntry(
     existing?.entryStatus === "pending" &&
     isPaidEvent(tournament) &&
     childAdmission.compedByBadge &&
-    (await openOrderForRegistration(ctx, existing._id)) !== null
+    currentOrder
   ) {
     requireIntake(tournament, existing);
     return await seatCompedEntryOwingPayment(ctx, {
@@ -1004,10 +1101,7 @@ export async function registerEntry(
       ...admission,
       ...nameStamp,
       awaitingReview: requiresApproval ? true : undefined,
-      admissionRevision:
-        tournament.automaticWaitlist || tournament.inviteOnly
-          ? crypto.randomUUID()
-          : undefined,
+      admissionRevision: initialAdmissionRevision(tournament, !!invitation),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, String(user.publicCode)),
       updatedAt: now,
@@ -1016,6 +1110,9 @@ export async function registerEntry(
     await setRegistrationState(ctx, existing._id, {
       ...admission,
       ...nameStamp,
+      ...(invitation && !existing.admissionRevision
+        ? { admissionRevision: crypto.randomUUID() }
+        : {}),
       // A player's own re-entry is under the event's ordinary terms and
       // under the player's own name: an earlier enrollment's fee exemption
       // does not carry over, and neither does the name an organizer gave
@@ -1276,10 +1373,7 @@ export async function seatEnrolledEntry(
       ...admission,
       ...nameStamp,
       organizerNamed: args.organizerNamed,
-      admissionRevision:
-        tournament.automaticWaitlist || tournament.inviteOnly
-          ? crypto.randomUUID()
-          : undefined,
+      admissionRevision: initialAdmissionRevision(tournament),
       createdAt: now,
       tiebreakRandom: tiebreakRandom(tournament.seed, args.tiebreakKey),
       updatedAt: now,
@@ -1323,6 +1417,56 @@ export async function seatEnrolledEntry(
   return registrationId;
 }
 
+// A replay marker, never a source of identity or permission to claim.
+export async function enrollmentEmailKey(
+  tournamentId: Id<"tournaments">,
+  email: string,
+) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([tournamentId, normalizeEmail(email)]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
+export async function priorRosterEnrollment(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  emailKey: string,
+) {
+  return ctx.db
+    .query("rosterEnrollmentEmails")
+    .withIndex("by_tournamentId_and_emailKey", (q) =>
+      q.eq("tournamentId", tournamentId).eq("emailKey", emailKey),
+    )
+    .unique();
+}
+
+// Only cancelled standalone rows can offer this review. Never return the
+// contact address or distinguish an account from an email-enrolled guest.
+export async function canReenrollByEmail(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  queueBlocked: boolean,
+) {
+  if (
+    tournament.format !== "registration only" ||
+    tournament.lifecycle !== "registration" ||
+    registration.entryStatus !== "cancelled" ||
+    queueBlocked ||
+    !hasCapacityAvailable(tournament)
+  )
+    return false;
+  const participant = await ctx.db.get(registration.participantId);
+  if (!participant?.userId) return !!participant?.contactEmail;
+  const account = await ctx.db.get(participant.userId);
+  return (
+    !!account?.email &&
+    (await usersHoldingEmail(ctx, account.email)).length === 1
+  );
+}
+
 // "Enroll player": an organizer seats a player by email alone (CONTEXT.md
 // "Enrollment"). The entry is confirmed and takes its seat at once, but it
 // has no name yet — it awaits player details (CONTEXT.md "Awaiting Player
@@ -1358,23 +1502,47 @@ export async function enrollPlayerByEmail(
     actor,
     answers,
     email: rawEmail,
+    expectedRevision,
   }: {
     tournament: Doc<"tournaments">;
     actor: Doc<"users">;
     answers?: RegistrationAnswers;
     email: string;
+    expectedRevision?: string;
   },
 ): Promise<Id<"tournamentRegistrations">> {
   const email = requireEnrollmentEmail(rawEmail);
   await requireEnrollmentOpen(ctx, tournament);
   const target = await resolveEnrollmentEmail(ctx, tournament, email);
+  // An old first-enrollment form must never restore a later withdrawal.
+  // The reviewed row must also still belong to this address.
+  let emailKey: string | undefined;
+  if (tournament.format === "registration only") {
+    if (target.existing?.admissionRevision !== expectedRevision)
+      throw userError(
+        target.existing && expectedRevision === undefined
+          ? "This email has a cancelled entry. Open it and choose Re-enroll by email."
+          : "The registration changed or this email does not match the reviewed entry. Check the current address or ask the player to register directly.",
+      );
+    // After Claim the Guest may be gone. An address change must not turn
+    // the old form into a fresh enrollment for a different mailbox holder.
+    const key = await enrollmentEmailKey(tournament._id, email);
+    const prior = await priorRosterEnrollment(ctx, tournament._id, key);
+    if (prior && prior.registrationId !== target.existing?._id)
+      throw userError(
+        "This email was previously used on this roster. Review the existing registration or ask the player to register directly.",
+      );
+    // A generic form can outlive any number of address changes. Remember
+    // every distinct staff-enrolled address, including reviewed re-entries.
+    if (!prior) emailKey = key;
+  }
   const participant =
     target.participant ??
     (await requireParticipant(
       ctx,
       await createGuestParticipant(ctx, { contactEmail: email }),
     ));
-  return await seatEnrolledEntry(ctx, {
+  const registrationId = await seatEnrolledEntry(ctx, {
     tournament,
     actor,
     answers,
@@ -1385,6 +1553,13 @@ export async function enrollPlayerByEmail(
     tiebreakKey: String(participant._id),
     by: "email",
   });
+  if (emailKey)
+    await ctx.db.insert("rosterEnrollmentEmails", {
+      tournamentId: tournament._id,
+      registrationId,
+      emailKey,
+    });
+  return registrationId;
 }
 
 export function requireEnrollmentEmail(rawEmail: string) {
@@ -1523,10 +1698,14 @@ export async function exportRoster(
     );
   const entries = await participantRegistrations(ctx, tournament._id);
   const rows = entries.map(({ playerName }, index) => {
+    // Strip directional overrides and invisible separators, preserving
+    // joiners used in names and emoji. Format-only cells have no name.
+    const display = publicPlayerName(playerName)
+      ?.replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+      .trim();
     const name =
-      publicPlayerName(playerName)
-        ?.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
-        .trim() || "Name withheld";
+      display && /[^\p{Cf}\s]/u.test(display) ? display : "Name withheld";
     // Only a letter or number can lead an unprefixed cell. This also
     // neutralizes invisible prefixes and full-width formula characters.
     const safe = /^[\p{L}\p{N}]/u.test(name) ? name : "'" + name;
