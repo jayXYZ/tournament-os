@@ -146,12 +146,14 @@ function EventBody({
   if (access.state === "notFound") {
     // A private event and a missing event give the same answer until
     // sign-in. Keep the route mounted so the original link can resolve.
-    if (decklist && !appAuth.user) {
+    if (!appAuth.user) {
       return (
         <SafeAreaView style={styles.container} edges={["bottom"]}>
           <View style={styles.signedOut}>
             <Text style={styles.signedOutTitle}>
-              Sign in to check this decklist
+              {decklist
+                ? "Sign in to check this decklist"
+                : "Sign in to view this event"}
             </Text>
             <Text style={styles.muted}>This event may be private.</Text>
             <SignInButton style={styles.signInButton} />

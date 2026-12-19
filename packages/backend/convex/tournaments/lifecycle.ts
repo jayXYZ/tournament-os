@@ -41,7 +41,10 @@ import {
   publicationView,
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
-import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import {
+  deleteTournamentOperationalDataBatch,
+  eraseRosterEmails,
+} from "../model/deletion";
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
@@ -836,7 +839,11 @@ export const archiveEntries = internalMutation({
         staffFilingToken: undefined,
       });
     }
-    if (entries.length === batchSize) {
+    const erased =
+      tournament.format === "registration only"
+        ? await eraseRosterEmails(ctx, tournamentId, batchSize)
+        : 0;
+    if (entries.length === batchSize || erased === batchSize) {
       await ctx.scheduler.runAfter(
         0,
         internal.tournaments.lifecycle.archiveEntries,

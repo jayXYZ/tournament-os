@@ -1670,6 +1670,8 @@ test('registration-only event offers admission and withdrawal without results or
     registrationOnly: true,
     publication: { pairings: false, standings: false },
   }
+  render({ ...scenario, spotsLeft: 0 })
+  expect(panel()).toEqual(['button(disabled): Event is full'])
   render(scenario)
   await click('Register for this event')
   expect(state.registerSelf).toHaveBeenCalledWith(
@@ -1688,6 +1690,31 @@ test('registration-only event offers admission and withdrawal without results or
   )
   expect(state.createEntryCheckout).not.toHaveBeenCalled()
 })
+
+test('a closed roster offers sign-in to check an existing seat without advertising admission', async () => {
+  render({
+    registrationOnly: true,
+    lifecycle: 'completed',
+    viewer: 'signedOut',
+  })
+  expect(panel()).toEqual(['button: Sign in to check your registration'])
+  await click('Sign in to check your registration')
+  expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
+  expect(state.registerSelf).not.toHaveBeenCalled()
+})
+
+test.each(['pending', 'waitlisted'] as const)(
+  'cancelling a roster ends the %s notice immediately',
+  (entryStatus) => {
+    render({
+      registrationOnly: true,
+      lifecycle: 'cancelled',
+      registration: status(entryStatus),
+    })
+    expect(container.textContent).toContain('This event was cancelled.')
+    expect(panel()).toEqual([closedNote])
+  },
+)
 
 describe('qualifier registration', () => {
   const fields = { publisher: 'required', eligibility: 'optional' } as const
