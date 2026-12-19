@@ -143,6 +143,9 @@ build identifiers and outcomes. Omit secrets and checkout URLs.
 
 ## Fixed accessible tables
 
+See the [local rehearsal and results](pilot-hall-rehearsal.md) for staff
+recovery, player visibility and print comparisons.
+
 In **Registrations**, open the confirmed player's **Manage** menu and
 choose **Set fixed table**. Confirm the actual table and route with the
 player privately. Enter a whole number from 1 to 9999. The number can
@@ -182,6 +185,9 @@ outstanding changes with the next scorekeeper before handing over.
       accessible route remains open as other tables are removed.
 
 ## Shared halls and table changes
+
+The [loopback rehearsal](pilot-hall-rehearsal.md) covers moves, swaps,
+replacement sheets and advancement by bracket seat.
 
 1. Agree on separate ranges with other scorekeepers. In **Settings** under
    **Pairing publication**, save the **Starting table** before drawing.
