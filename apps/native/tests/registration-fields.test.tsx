@@ -1,3 +1,11 @@
+import { getFunctionName, type FunctionReference } from "convex/server";
+vi.mock("@/lib/player-connection", () => ({
+  usePlayerConnection: () => ({ live: true, scope: "fixture", subject: "a" }),
+}));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("@/components/unverified-viewer-actions", () => ({
+  UnverifiedViewerActions: () => null,
+}));
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
@@ -12,12 +20,18 @@ const state = vi.hoisted(() => ({
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
   useQuery: state.mine,
-  useMutation: () => state.decide,
 }));
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
-  useRegisterSelf: () => state.register,
-  useCancelMyRegistration: () => vi.fn(),
+  useLivePlayerWrite:
+    () => (mutation: FunctionReference<"mutation">, args: unknown) => {
+      const name = getFunctionName(mutation);
+      if (name === "tournaments/registrations:registerSelf")
+        return state.register(args);
+      if (name === "tournaments/registrationFields:decide")
+        return state.decide(args);
+      throw new Error("Unexpected write " + name);
+    },
   useFeePreview: () => null,
   useMyEntryOrder: () => null,
 }));

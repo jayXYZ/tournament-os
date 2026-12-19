@@ -1,6 +1,15 @@
+import { MountedRead } from "@/lib/mounted-read";
+import { EventAccess } from "@/components/event-access";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RetryBoundary } from "@/components/player/controls";
 import { useAuth } from "@clerk/expo";
-import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
-import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
+import { useJoinCode } from "@paper-pairings/core";
+import type {
+  JoinCodeResolution,
+  PlayerTournamentAccess,
+  PlayerRegistration,
+} from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
@@ -19,13 +28,40 @@ import { useAppAuth } from "@/lib/use-app-auth";
 // server tells them apart; this screen never says which kind a bad code was.
 export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
+  const { scope } = usePlayerConnection();
+  return scope ? (
+    <RetryBoundary key={JSON.stringify([scope, code])}>
+      <ResolveJoin code={code} />
+    </RetryBoundary>
+  ) : (
+    <ConnectionStatus />
+  );
+}
+
+function ResolveJoin({ code }: { code: string }) {
   // The app's identity signal (lib/use-app-auth.ts): a session with pending
   // tasks reads as signed out here too, so the join panel offers the
   // sign-in that completes them.
-  const { userId } = useAuth();
-  const appAuth = useAppAuth();
-  const resolution = useJoinCode(code ?? "", appAuth);
+  const { live } = usePlayerConnection();
+  const resolution = useJoinCode(code ?? "", useAppAuth());
+  return (
+    <MountedRead
+      value={resolution}
+      pending={
+        resolution.state === "loading" ||
+        (!live && resolution.state === "unverified")
+      }
+    >
+      {(read) => <ResolvedJoin resolution={read} />}
+    </MountedRead>
+  );
+}
 
+function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
+  const { userId } = useAuth();
+  const { live } = usePlayerConnection();
+
+  if (!live && resolution.state !== "resolved") return <ConnectionStatus />;
   if (resolution.state === "loading") {
     return <Loading />;
   }
@@ -42,37 +78,44 @@ export default function JoinScreen() {
     return <SignInToView />;
   }
   return (
-    <JoinEvent
-      // A new code in the same screen instance starts over.
+    <EventAccess
+      code={resolution.publicCode}
       key={`${userId}:${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
-      publicCode={resolution.publicCode}
       inviteCode={resolution.inviteCode}
-      appAuth={appAuth}
-    />
+    >
+      {(access) => (
+        <JoinEvent
+          publicCode={resolution.publicCode}
+          inviteCode={resolution.inviteCode}
+          access={access}
+        />
+      )}
+    </EventAccess>
   );
 }
 
 function JoinEvent({
   publicCode,
   inviteCode,
-  appAuth,
+  access,
 }: {
   publicCode: string;
   inviteCode?: string;
-  appAuth: AppAuthSnapshot;
+  access: PlayerTournamentAccess;
 }) {
+  const { live } = usePlayerConnection();
   const router = useRouter();
-  const access = usePlayerTournamentAccess(publicCode, appAuth, inviteCode);
 
   // As on the event page: setOptions, never a <Stack.Screen> inside the
   // route (see tournaments/[code].tsx).
   const navigation = useNavigation();
   const eventName =
-    access.state === "notFound" ? undefined : access.event?.tournament.name;
+    !live || access.state === "notFound"
+      ? undefined
+      : access.event?.tournament.name;
   useEffect(() => {
-    if (eventName) {
-      navigation.setOptions({ title: eventName });
-    }
+    navigation.setOptions({ title: eventName ?? "Join event" });
+    return () => navigation.setOptions({ title: "Join event" });
   }, [navigation, eventName]);
 
   // Back from the event page goes home, never to this join screen (it has
@@ -108,6 +151,8 @@ function JoinEvent({
       />
     );
 
+  if (!live && access.state !== "notRegistered" && access.state !== "ready")
+    return <ConnectionStatus />;
   switch (access.state) {
     case "notFound":
       return <CodeNotFound />;

@@ -1,3 +1,4 @@
+import type { LivePlayerWrite } from "./player-writes";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
@@ -14,7 +15,10 @@ export const notificationCategories = [
   ["reminder", "Outstanding result"],
 ] as const;
 const all = { tournament: true, pairing: true, round: true, reminder: true };
-export function useNotificationSettings(ownerId?: NotificationOwner) {
+export function useNotificationSettings(
+  ownerId?: NotificationOwner,
+  write?: LivePlayerWrite,
+) {
   const data = useQuery(api.push.settings, { ownerId });
   const save = useMutation(api.push.save);
   const override = useMutation(api.push.override);
@@ -65,13 +69,16 @@ export function useNotificationSettings(ownerId?: NotificationOwner) {
     setBusy(true);
     show("");
     try {
-      if (ownerId)
-        await override({
+      if (ownerId) {
+        const args = {
           ownerId,
           channels: reset
             ? null
             : { inApp: settings.inApp, push: settings.push },
-        });
+        };
+        if (write) await write(api.push.override, args);
+        else await override(args);
+      } else if (write) await write(api.push.save, { settings });
       else await save({ settings });
       set(null);
       show(reset ? "Using account defaults." : "Notifications saved.");

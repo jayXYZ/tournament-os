@@ -1,3 +1,6 @@
+import { EventAccess } from "@/components/event-access";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
 import { RegistrationPrivacy } from "@/components/registration-fields";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
@@ -14,9 +17,9 @@ import {
   useMatchDuringReconnect,
   useMyCurrentMatch,
   usePairingAlert,
-  usePlayerTournamentAccess,
 } from "@paper-pairings/core";
 import type {
+  PlayerTournamentAccess,
   CurrentMatchDescription,
   OpponentDecklistLink,
   PlayerTournamentEvent,
@@ -50,7 +53,6 @@ import {
 } from "@/components/report-result-scoreboard";
 import { RoundTimerPill } from "@/components/round-timer-pill";
 import { SignInButton } from "@/components/sign-in-button";
-import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
@@ -66,8 +68,10 @@ export default function TournamentScreen() {
     decklist?: string;
   }>();
   const { userId } = useAuth();
+  const { scope } = usePlayerConnection();
+  if (!scope) return <ConnectionStatus />;
   return (
-    <RetryBoundary key={userId}>
+    <RetryBoundary key={JSON.stringify([scope, userId, code, invite])}>
       <EventScreen
         code={code}
         inviteCode={typeof invite === "string" ? invite : undefined}
@@ -81,15 +85,23 @@ type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
 type EventLinks = { decklist?: string; inviteCode?: string };
 export function EventScreen({
   code,
+  ...props
+}: Focus & EventLinks & { code: string }) {
+  return (
+    <EventAccess code={code ?? ""} inviteCode={props.inviteCode}>
+      {(access) => <EventBody {...props} access={access} />}
+    </EventAccess>
+  );
+}
+
+function EventBody({
+  access,
   inviteCode,
   decklist,
   ...focus
-}: Focus & EventLinks & { code: string }) {
-  // The shared access ladder needs the app's own auth signal; Convex
-  // readiness alone cannot distinguish "signed out" from "token still
-  // propagating" (see @paper-pairings/core player-access.ts).
+}: Focus & EventLinks & { access: PlayerTournamentAccess }) {
+  const { live } = usePlayerConnection();
   const appAuth = useAppAuth();
-  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
     access.state === "ready" &&
@@ -104,7 +116,7 @@ export function EventScreen({
   // broken back navigation, and white seams during transitions.
   const navigation = useNavigation();
   const tournamentName =
-    access.state === "notFound" || access.event === null
+    !live || access.state === "notFound" || access.event === null
       ? undefined
       : access.event.tournament.name;
   useEffect(() => {
@@ -112,6 +124,15 @@ export function EventScreen({
     return () => navigation.setOptions({ title: "Tournament" });
   }, [navigation, tournamentName]);
 
+  if (
+    !live &&
+    access.state !== "ready" &&
+    !(
+      access.state === "notRegistered" &&
+      access.event.tournament.registrationFields
+    )
+  )
+    return <ConnectionStatus />;
   if (access.state === "loading") {
     return (
       <SafeAreaView style={styles.container} edges={["bottom"]}>
@@ -233,6 +254,7 @@ function TournamentContent({
     event: PlayerTournamentEvent;
     registrationId: Id<"tournamentRegistrations">;
   }) {
+  const { live } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   // Query retries and tab changes may unmount the action surfaces. Keep
   // drafts and in-flight decisions until this registration is replaced.
@@ -305,7 +327,7 @@ function TournamentContent({
           }}
         />
       </RetryBoundary>
-      {tab === "Standings" && (
+      {live && tab === "Standings" && (
         <RetryBoundary>
           <Standings tournamentId={tournamentId} />
         </RetryBoundary>
@@ -331,8 +353,9 @@ function TournamentContent({
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
+      {!live && <ConnectionStatus />}
       {tabBar}
-      {(event.publication.decklists?.canView || decklist) && (
+      {live && (event.publication.decklists?.canView || decklist) && (
         <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
           <PublicDecklists
             canView={!!event.publication.decklists?.canView}
@@ -419,6 +442,7 @@ function Play({
   entry: ReturnType<typeof useScoreEntry>;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
+  const { live } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
@@ -426,11 +450,15 @@ function Play({
     view,
     registrationId,
     connectionCount,
+    !live,
   );
-  const { toast, show, dismiss } = useToast();
   const [score, setScore] = entry;
   const [review, setReview] = dropReview;
   useEffect(() => {
+    if (!live || !isWebSocketConnected || !view) {
+      if (review?.status === "confirming") setReview(null);
+      return;
+    }
     if (!current) return;
     const action = reportAction(current);
     if (score && (!action || score.key !== scoreKey(action))) {
@@ -450,7 +478,29 @@ function Play({
             },
       );
     }
-  }, [current, score, setScore, review, setReview]);
+  }, [
+    current,
+    score,
+    setScore,
+    review,
+    setReview,
+    live,
+    isWebSocketConnected,
+    view,
+  ]);
+  if (!live || !isWebSocketConnected) {
+    // Never carry opponent names, results, timers or access links across a gap.
+    return tab === "Match" &&
+      current?.kind === "match" &&
+      current.myRegistrationStatus === "active" &&
+      current.match.matchStatus === "upcoming" &&
+      current.match.tableNumber != null ? (
+      <Text style={[ui.content, ui.muted]}>
+        Last seen · {current.round.roundName} · Table{" "}
+        {current.match.tableNumber}. Check again before playing.
+      </Text>
+    ) : null;
+  }
   if (view && view.myRegistrationId !== registrationId) return null;
   if (
     expectedMatch &&
@@ -486,24 +536,32 @@ function Play({
                 )}
               </View>
             )}
-            {event.tournament.registrationFields && (
-              <RegistrationPrivacy registrationId={registrationId} />
+            {view && tab === "Match" && event.tournament.registrationFields && (
+              <RegistrationPrivacy
+                key={registrationId}
+                registrationId={registrationId}
+              />
             )}
             <RoundTimerPill
-              timer={current === undefined ? null : event.tournament.roundTimer}
+              timer={view === undefined ? null : event.tournament.roundTimer}
               extension={myMatchTimeExtension(current)}
             />
-            {current?.myRegistrationStatus === "dropped" && (
+            {view?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>
             )}
-            {current?.myRegistrationStatus === "disqualified" &&
-              (current.kind === "match" ||
-                current.tournament.lifecycle === "completed" ||
-                current.tournament.lifecycle === "cancelled") && (
+            {view?.myRegistrationStatus === "disqualified" &&
+              (view.kind === "match" ||
+                view.tournament.lifecycle === "completed" ||
+                view.tournament.lifecycle === "cancelled") && (
                 <Text style={ui.muted}>
                   You were disqualified from this event.
                 </Text>
               )}
+            {!view && current && (
+              <Text accessibilityLiveRegion="polite" style={ui.text}>
+                Refreshing pairing. Previous score entry only.
+              </Text>
+            )}
             {review?.status === "pending" || review?.status === "submitted" ? (
               <Text accessibilityLiveRegion="polite" style={ui.muted}>
                 Dropping from event…
@@ -511,19 +569,21 @@ function Play({
             ) : (
               <CurrentMatch
                 entry={entry}
-                visible={tab === "Match"}
+                refreshing={!view}
+                visible={!!view && tab === "Match"}
                 decklist={opponentDecklistLink(
                   view,
                   isWebSocketConnected && tab === "Match",
                 )}
-                current={current}
+                current={
+                  view ??
+                  (current && reportAction(current) ? current : undefined)
+                }
                 tournamentId={tournamentId}
                 registrationId={registrationId}
-                onReported={() => show("Result reported.")}
               />
             )}
           </ScrollView>
-          <Toast toast={toast} onDismiss={dismiss} />
         </View>
         {tab === "History" && (
           <History
@@ -531,7 +591,7 @@ function Play({
             reporting={!!score?.busy}
             dropReview={dropReview}
             tournamentId={tournamentId}
-            current={current}
+            current={view}
           />
         )}
       </View>
@@ -550,18 +610,18 @@ function CurrentMatch({
   decklist,
   entry,
   visible,
+  refreshing,
   current,
   tournamentId,
   registrationId,
-  onReported,
 }: {
   tournamentId: Id<"tournaments">;
   registrationId: Id<"tournamentRegistrations">;
   entry: ReturnType<typeof useScoreEntry>;
   visible: boolean;
+  refreshing: boolean;
   decklist?: OpponentDecklistLink;
   current: ReturnType<typeof useMyCurrentMatch>;
-  onReported: () => void;
 }) {
   const description = describeCurrentMatch(current);
 
@@ -581,17 +641,16 @@ function CurrentMatch({
         key={scoreKey(action)}
         entry={entry}
         visible={visible}
-        action={action}
+        action={refreshing ? { ...action, opponentName: "Opponent" } : action}
         tournamentId={tournamentId}
         registrationId={registrationId}
-        label={description.label}
-        title={description.title}
-        subtitle={description.subtitle}
+        label={refreshing ? "Previous score entry" : description.label}
+        title={refreshing ? "Checking access…" : description.title}
+        subtitle={refreshing ? null : description.subtitle}
         opponentAction={
           decklist && <OpponentDecklist key={decklist.token} link={decklist} />
         }
-        body={description.body}
-        onReported={onReported}
+        body={refreshing ? null : description.body}
       />
     );
   }

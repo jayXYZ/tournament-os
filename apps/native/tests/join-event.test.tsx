@@ -1,3 +1,11 @@
+import { getFunctionName, type FunctionReference } from "convex/server";
+vi.mock("@/lib/player-connection", () => ({
+  usePlayerConnection: () => ({ live: true, scope: "fixture", subject: "a" }),
+}));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("@/components/unverified-viewer-actions", () => ({
+  UnverifiedViewerActions: () => null,
+}));
 import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,8 +15,14 @@ import { JoinEventView } from "@/components/join-event-view";
 const register = vi.hoisted(() => vi.fn());
 vi.mock("@paper-pairings/core", async (original) => ({
   ...(await original<typeof import("@paper-pairings/core")>()),
-  useRegisterSelf: () => register,
-  useCancelMyRegistration: () => vi.fn(),
+  useLivePlayerWrite:
+    () => (mutation: FunctionReference<"mutation">, args: unknown) => {
+      const name = getFunctionName(mutation);
+      if (name === "tournaments/registrations:registerSelf")
+        return register(args);
+
+      throw new Error("Unexpected write " + name);
+    },
   useMyEntryOrder: () => null,
   useFeePreview: () => null,
 }));

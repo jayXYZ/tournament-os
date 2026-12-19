@@ -448,3 +448,12 @@ export const continueGuestClaimWalk = internalMutation({
     return null;
   },
 });
+
+// A new observation forces a server transition on the subscription socket.
+// Echo only the caller's own subject, including before their user row exists.
+// No authorization decision depends on the client counter.
+export const viewerSubject = query({
+  args: { observation: v.number() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx) => (await ctx.auth.getUserIdentity())?.subject ?? null,
+});

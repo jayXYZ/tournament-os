@@ -1,3 +1,6 @@
+import { ConnectionStatus } from "@/components/connection-status";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { RegistrationInputs, RegistrationPrivacy } from "./registration-fields";
 import type { Doc } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { formatVenue } from "@paper-pairings/shared";
@@ -5,10 +8,9 @@ import {
   decklistSharingLabel,
   deriveJoinAction,
   mutationErrorMessage,
-  useCancelMyRegistration,
+  useLivePlayerWrite,
   useFeePreview,
   useMyEntryOrder,
-  useRegisterSelf,
 } from "@paper-pairings/core";
 import type {
   JoinAction,
@@ -16,10 +18,9 @@ import type {
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -42,14 +43,7 @@ import { webConventionUrl, webEventUrl } from "@/lib/web-links";
 // /join/<code> and an event page whose viewer holds no confirmed seat.
 // Status copy is the web RegistrationPanel's, word for word, until the
 // player-side copy is settled (see the plan's Decisions).
-export function JoinEventView({
-  event,
-  signedIn,
-  registration,
-  inviteCode,
-  onOpenEvent,
-  decklist,
-}: {
+type JoinProps = {
   decklist?: string;
   event: PlayerTournamentEvent;
   signedIn: boolean;
@@ -62,6 +56,61 @@ export function JoinEventView({
   // takes a seat, and offered on an existing one. Omitted where the caller
   // is the event page, which switches to the match view by itself.
   onOpenEvent?: () => void;
+};
+type Answers = Doc<"registrationAnswers">["answers"];
+
+export function JoinEventView(props: JoinProps) {
+  const { scope } = usePlayerConnection();
+  if (!scope) return <ConnectionStatus />;
+  const { tournament } = props.event;
+  return (
+    <JoinDraft
+      key={JSON.stringify([
+        scope,
+        tournament._id,
+        props.inviteCode,
+        tournament.registrationFields,
+      ])}
+      {...props}
+    />
+  );
+}
+
+// Only the local form survives a connection gap. Close private reads,
+// confirmations and in-flight navigation with the live subtree.
+function JoinDraft(props: JoinProps) {
+  const { live } = usePlayerConnection();
+  const [answers, setAnswers] = useState<Answers>();
+  // A re-entry can reuse the same registration row. Clear its form without
+  // remounting the navigation callback for an accepted registration.
+  const admission = JSON.stringify([
+    props.registration?._id,
+    props.registration?.admissionRevision,
+  ]);
+  const [previous, setPrevious] = useState(admission);
+  if (previous !== admission) {
+    setPrevious(admission);
+    setAnswers(undefined);
+  }
+  return live ? (
+    <LiveJoin {...props} answers={answers} setAnswers={setAnswers} />
+  ) : (
+    <ConnectionStatus />
+  );
+}
+
+function LiveJoin({
+  event,
+  signedIn,
+  registration,
+  inviteCode,
+  onOpenEvent,
+  decklist,
+  answers,
+  setAnswers,
+}: JoinProps & {
+  answers?: Answers;
+  setAnswers: (value: Answers | undefined) => void;
 }) {
   // `convention` is null for a standalone event and for a parent the viewer
   // may not open; `badgeGate` holds either way (getPublicTournament).
@@ -81,12 +130,19 @@ export function JoinEventView({
   // clock's only reader here, so where it is skipped (a free event, a
   // signed-out viewer) the clock stands still rather than re-rendering the
   // whole view once a minute.
+  const { subject } = usePlayerConnection();
   const wantsOrder = isPaid && signedIn;
   const now = useClientClock({ round: "up", enabled: wantsOrder });
   const order = useMyEntryOrder(wantsOrder ? tournament._id : null, now);
   const feePreview = useFeePreview(isPaid ? tournament.entryFeeCents! : null);
-  const registerSelf = useRegisterSelf();
-  const cancelRegistration = useCancelMyRegistration();
+  const write = useLivePlayerWrite(subject);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { toast, show, dismiss } = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -101,8 +157,6 @@ export function JoinEventView({
     spotsLeft,
   });
 
-  const [answers, setAnswers] =
-    useState<Doc<"registrationAnswers">["answers"]>();
   const fields = tournament.registrationFields;
   const entering =
     fields &&
@@ -110,7 +164,9 @@ export function JoinEventView({
       action.kind === "requestToRegister" ||
       action.kind === "joinQueue") &&
     (!registration || registration.entryStatus === "cancelled");
-  if (!entering && answers) setAnswers(undefined);
+  useEffect(() => {
+    if (!entering && action.kind !== "loading") setAnswers(undefined);
+  }, [action.kind, entering, setAnswers]);
 
   // Runs one mutation at a time and reports how it went; resolves false on
   // failure, after the toast has said why. `success` is null where the
@@ -123,10 +179,12 @@ export function JoinEventView({
     setBusy(true);
     try {
       await work();
+      if (!mounted.current) return false;
       if (success) show(success);
       return true;
     } catch (error) {
-      show(mutationErrorMessage(error, fallback), "destructive");
+      if (mounted.current)
+        show(mutationErrorMessage(error, fallback), "destructive");
       return false;
     } finally {
       setBusy(false);
@@ -144,7 +202,7 @@ export function JoinEventView({
     // match page itself is the confirmation.
     const ok = await run(
       () =>
-        registerSelf({
+        write(api.tournaments.registrations.registerSelf, {
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
@@ -170,7 +228,7 @@ export function JoinEventView({
   const withdraw = () =>
     void run(
       () =>
-        cancelRegistration({
+        write(api.tournaments.registrations.cancelMyRegistration, {
           tournamentId: tournament._id,
           expectedRevision: registration?.admissionRevision,
         }),
@@ -287,24 +345,13 @@ export function JoinEventView({
         {registrationOnly &&
           action.kind === "registered" &&
           tournament.lifecycle === "registration" && (
-            <Button
-              label="Cancel registration"
-              variant="outline"
+            <CancelRegistration
+              key={JSON.stringify([
+                registration?._id,
+                registration?.admissionRevision,
+              ])}
               busy={busy}
-              onPress={() =>
-                Alert.alert(
-                  "Cancel registration?",
-                  "This releases your place on the roster.",
-                  [
-                    { text: "Keep place", style: "cancel" },
-                    {
-                      text: "Cancel registration",
-                      style: "destructive",
-                      onPress: withdraw,
-                    },
-                  ],
-                )
-              }
+              withdraw={withdraw}
             />
           )}
         {action.kind === "waitlisted" && registration?.waitlistTicket ? (
@@ -364,6 +411,42 @@ export function JoinEventView({
       </ScrollView>
       <Toast toast={toast} onDismiss={dismiss} />
     </SafeAreaView>
+  );
+}
+
+function CancelRegistration({
+  busy,
+  withdraw,
+}: {
+  busy: boolean;
+  withdraw: () => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  return confirm ? (
+    <View style={styles.section}>
+      <Text style={styles.muted}>This releases your place on the roster.</Text>
+      <Button
+        label="Keep place"
+        variant="outline"
+        disabled={busy}
+        onPress={() => setConfirm(false)}
+      />
+      <Button
+        label="Confirm cancellation"
+        busy={busy}
+        onPress={() => {
+          setConfirm(false);
+          withdraw();
+        }}
+      />
+    </View>
+  ) : (
+    <Button
+      label="Cancel registration"
+      variant="outline"
+      busy={busy}
+      onPress={() => setConfirm(true)}
+    />
   );
 }
 

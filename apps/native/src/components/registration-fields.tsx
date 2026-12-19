@@ -1,6 +1,9 @@
+import type { FunctionReturnType } from "convex/server";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { useLivePlayerWrite } from "@paper-pairings/core";
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type {
   Doc,
@@ -72,19 +75,36 @@ export function RegistrationInputs({
   );
 }
 
+const privacy = api.tournaments.registrationFields;
+
 export function RegistrationPrivacy({
   registrationId,
 }: {
   registrationId: Id<"tournamentRegistrations">;
 }) {
-  const privacy = api.tournaments.registrationFields;
   const record = useQuery(privacy.mine, { registrationId });
-  const decide = useMutation(privacy.decide);
+  return record ? (
+    <PrivacyDecision
+      key={record.answerId}
+      registrationId={registrationId}
+      record={record}
+    />
+  ) : null;
+}
+
+function PrivacyDecision({
+  registrationId,
+  record,
+}: {
+  registrationId: Id<"tournamentRegistrations">;
+  record: NonNullable<FunctionReturnType<typeof privacy.mine>>;
+}) {
+  const { subject } = usePlayerConnection();
+  const write = useLivePlayerWrite(subject);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [confirm, setConfirm] = useState<string>();
-  if (!record) return null;
   const { answers, answerId, revision, shared } = record;
   const token = answerId + ":" + revision;
   async function apply(decision: "share" | "withdraw" | "delete") {
@@ -92,7 +112,12 @@ export function RegistrationPrivacy({
     setError(false);
     setConfirm(undefined);
     try {
-      await decide({ registrationId, answerId, revision, decision });
+      await write(privacy.decide, {
+        registrationId,
+        answerId,
+        revision,
+        decision,
+      });
     } catch {
       setError(true);
     } finally {

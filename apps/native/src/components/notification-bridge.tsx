@@ -1,3 +1,4 @@
+import { usePlayerConnection } from "@/lib/player-connection";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { convex } from "@/lib/convex";
 import { foregroundBehavior } from "@/lib/foreground";
@@ -9,6 +10,8 @@ import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { notificationLink, syncDevice } from "@/lib/notification-device";
 
+let foregroundSession: symbol | null = null;
+
 // Resolve under current access, without putting event or account details
 // into the provider payload. Fail closed if access cannot be verified within
 // Expo's foreground handler deadline.
@@ -16,7 +19,9 @@ if (Platform.OS !== "web")
   Notifications.setNotificationHandler({
     handleNotification: async ({ request }) => {
       const link = notificationLink(request.content.data ?? {});
-      if (!link) return foregroundBehavior(null);
+      const session = foregroundSession;
+      if (!link || !session || !convex.connectionState().isWebSocketConnected)
+        return foregroundBehavior(null);
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const target = await Promise.race([
@@ -25,7 +30,12 @@ if (Platform.OS !== "web")
             timeout = setTimeout(() => resolve(null), 2000);
           }),
         ]);
-        return foregroundBehavior(target?.foreground ?? null);
+        return foregroundBehavior(
+          session === foregroundSession &&
+            convex.connectionState().isWebSocketConnected
+            ? (target?.foreground ?? null)
+            : null,
+        );
       } catch {
         return foregroundBehavior(null);
       } finally {
@@ -37,6 +47,13 @@ if (Platform.OS !== "web")
 export function NotificationBridge() {
   const { isLoaded, userId } = useAuth();
   const { isAuthenticated } = useConvexAuth();
+  const { live, scope } = usePlayerConnection();
+  useEffect(() => {
+    if (live && isAuthenticated) foregroundSession = Symbol();
+    return () => {
+      foregroundSession = null;
+    };
+  }, [live, scope, isAuthenticated]);
   useEffect(() => {
     if (!isLoaded || Platform.OS === "web") return;
     const refresh = (token?: Notifications.DevicePushToken) => {

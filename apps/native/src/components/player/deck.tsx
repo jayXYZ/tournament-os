@@ -1,3 +1,5 @@
+import { MountedRead } from "@/lib/mounted-read";
+import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
@@ -115,16 +117,7 @@ function useDeckKeyboardInset() {
   return height ? Math.max(0, height - tabClearance + 8) : 0;
 }
 
-function DeckContent({
-  tournamentId,
-  registrationId,
-  collects,
-  sharing,
-  save,
-  submit,
-  editor,
-  update,
-}: Seat & {
+type DeckContentProps = Seat & {
   collects: boolean;
   editor: Editor | null;
   update: Update;
@@ -133,11 +126,38 @@ function DeckContent({
     actions: ReturnType<typeof nativeDecklistActions>,
   ) => void;
   submit: ReturnType<typeof useSubmitMyDecklist>;
-}) {
+};
+
+function DeckContent(props: DeckContentProps) {
+  const { live } = usePlayerConnection();
   const now = useClientClock();
+  const saved = useMyDecklist(props.tournamentId, now);
+  return (
+    <MountedRead
+      value={saved}
+      pending={!live && !!props.editor && saved === undefined}
+    >
+      {(read) => <DeckBody {...props} now={now} saved={read} />}
+    </MountedRead>
+  );
+}
+
+function DeckBody({
+  now,
+  saved,
+  tournamentId,
+  registrationId,
+  collects,
+  sharing,
+  save,
+  submit,
+  editor,
+  update,
+}: DeckContentProps & { now: number; saved: PlayerDeck | null | undefined }) {
+  const { live } = usePlayerConnection();
   const keyboardInset = useDeckKeyboardInset();
   const { fontScale } = useWindowDimensions();
-  const saved = useMyDecklist(tournamentId, now);
+  if (!live && !saved) return null;
   if (saved === undefined)
     return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
   if (!saved || saved.registrationId !== registrationId) {
@@ -157,6 +177,7 @@ function DeckContent({
       editor.saving === "submitted" &&
       saved.revision !== editor.draft.expectedRevision
     );
+  if (!live && !editing) return null;
   return (
     <ScrollView
       // iOS can reuse stale line heights after a Dynamic Type change.
@@ -168,39 +189,55 @@ function DeckContent({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={ui.content}
     >
-      <Text accessibilityRole="header" style={ui.title}>
-        {editing
-          ? "Your draft"
-          : saved.decklist
-            ? "Saved decklist"
-            : "Decklist"}
-      </Text>
-      {sharing && (
-        <Text style={ui.muted} accessibilityLiveRegion="polite">
-          {sharing}
-        </Text>
-      )}
-      <Text style={ui.text}>
-        {!collects
-          ? "This event no longer collects decklists."
-          : open
-            ? "Submissions open"
-            : "Submissions closed"}
-      </Text>
-      {collects && (
-        <Text style={ui.muted}>
-          {saved.deadline === undefined
-            ? "Deadline is the start of play."
-            : "Deadline · " + formatEventDate(saved.deadline, saved.timeZone)}
-        </Text>
-      )}
-      {saved.exception && (
-        <Text style={ui.text}>
-          {saved.exception === "paper"
-            ? "Paper decklist on file"
-            : "Guest exception"}{" "}
-          · No submission needed
-        </Text>
+      {!live && editor ? (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            Local draft
+          </Text>
+          <Text style={ui.text}>
+            {editor.saving
+              ? "Check the saved version after reconnecting."
+              : "Changes stay on this screen. Reconnect to check the deadline and submit."}
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text accessibilityRole="header" style={ui.title}>
+            {editing
+              ? "Your draft"
+              : saved.decklist
+                ? "Saved decklist"
+                : "Decklist"}
+          </Text>
+          {sharing && (
+            <Text style={ui.muted} accessibilityLiveRegion="polite">
+              {sharing}
+            </Text>
+          )}
+          <Text style={ui.text}>
+            {!collects
+              ? "This event no longer collects decklists."
+              : open
+                ? "Submissions open"
+                : "Submissions closed"}
+          </Text>
+          {collects && (
+            <Text style={ui.muted}>
+              {saved.deadline === undefined
+                ? "Deadline is the start of play."
+                : "Deadline · " +
+                  formatEventDate(saved.deadline, saved.timeZone)}
+            </Text>
+          )}
+          {saved.exception && (
+            <Text style={ui.text}>
+              {saved.exception === "paper"
+                ? "Paper decklist on file"
+                : "Guest exception"}{" "}
+              · No submission needed
+            </Text>
+          )}
+        </>
       )}
       {editing ? (
         <EditDeck
@@ -378,11 +415,12 @@ function EditDeck({
   update: Update;
   open: boolean;
 }) {
+  const { live } = usePlayerConnection();
   const catalog = useCardCatalog(true, nativePreview);
   const { draft, error } = editor;
   const [discarding, setDiscarding] = useState(false);
   const busy = !!editor.saving;
-  const changed = draft.expectedRevision !== saved.revision;
+  const changed = live && draft.expectedRevision !== saved.revision;
   const main = reviewBoard(draft.maindeck);
   const side = reviewBoard(draft.sideboard);
   const issue =
@@ -392,7 +430,7 @@ function EditDeck({
         ? "Add at least one maindeck card."
         : null;
 
-  if (editor.reviewing === saved.revision)
+  if (live && editor.reviewing === saved.revision)
     return (
       <>
         <Text accessibilityRole="header" style={ui.title}>
@@ -520,15 +558,17 @@ function EditDeck({
           The saved version changed. Review it before replacing it.
         </Text>
       )}
-      <Action
-        disabled={busy}
-        label="Review saved version"
-        onPress={() => {
-          Keyboard.dismiss();
-          setDiscarding(false);
-          update({ draft, error, reviewing: saved.revision });
-        }}
-      />
+      {live && (
+        <Action
+          disabled={busy}
+          label="Review saved version"
+          onPress={() => {
+            Keyboard.dismiss();
+            setDiscarding(false);
+            update({ draft, error, reviewing: saved.revision });
+          }}
+        />
+      )}
       <Text style={ui.text}>Deck name (optional)</Text>
       <TextInput
         accessibilityLabel="Deck name"
@@ -562,10 +602,12 @@ function EditDeck({
         {actions && actions.preview.status !== "legal" && (
           <View style={ui.stack}>
             <Text style={ui.text}>
-              {saved.enforceDecklistLegality &&
-              actions.preview.status === "illegal"
-                ? "Correct these violations before submitting."
-                : "You can submit this list for staff review."}
+              {!live
+                ? "Local preview using the last known rules."
+                : saved.enforceDecklistLegality &&
+                    actions.preview.status === "illegal"
+                  ? "Correct these violations before submitting."
+                  : "You can submit this list for staff review."}
             </Text>
             {actions.preview.issues.map((item, index) => (
               <Text key={index} style={ui.muted}>
@@ -574,7 +616,8 @@ function EditDeck({
             ))}
           </View>
         )}
-        {error &&
+        {live &&
+          error &&
           (!error.policyKey || error.policyKey === actions?.policyKey) && (
             <Text accessibilityRole="alert" style={ui.error}>
               {error.message}
@@ -590,20 +633,22 @@ function EditDeck({
             }}
           />
         )}
-        <Action
-          primary
-          disabled={!open || busy || changed || !!issue}
-          label={
-            busy
-              ? "Saving…"
-              : saved.decklist
-                ? "Resubmit decklist"
-                : "Submit decklist"
-          }
-          onPress={() => {
-            if (actions) void save(draft, actions);
-          }}
-        />
+        {live && (
+          <Action
+            primary
+            disabled={!open || busy || changed || !!issue}
+            label={
+              busy
+                ? "Saving…"
+                : saved.decklist
+                  ? "Resubmit decklist"
+                  : "Submit decklist"
+            }
+            onPress={() => {
+              if (actions) void save(draft, actions);
+            }}
+          />
+        )}
       </View>
     </>
   );
