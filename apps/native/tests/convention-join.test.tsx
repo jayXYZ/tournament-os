@@ -11,7 +11,10 @@ const { register, open, connection } = vi.hoisted(() => ({
   connection: vi.fn(),
 }));
 vi.mock("@/lib/player-connection", () => ({ usePlayerConnection: connection }));
-vi.mock("expo-router", () => ({ useIsFocused: () => true }));
+vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
+  useRouter: () => ({ dismissTo: vi.fn() }),
+}));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
@@ -116,6 +119,7 @@ test.each([
         subject: scope ? "a" : "b",
       });
       show(event);
+      expect(document.body.textContent).toContain("Back to tournaments");
       expect(document.body.textContent).not.toMatch(
         /Schedule conflict|Weekend|Draft|Pay on the web/,
       );

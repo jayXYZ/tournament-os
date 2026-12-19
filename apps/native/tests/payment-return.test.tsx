@@ -469,6 +469,69 @@ test("an unresolved signed-out event offers generic sign-in without a payment re
   expect(mock.query).not.toHaveBeenCalled();
 });
 
+test.each(["hidden", "roster"])(
+  "a failed cold event lookup recovers to a %s link without reading payment",
+  async (destination) => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mock.gate = "signedOut";
+      mock.event.mockImplementation(() => {
+        throw new ConvexError("private roster diagnostic");
+      });
+      render();
+      expect(text()).toContain("Couldn’t check this event");
+      expect(text()).toContain("Back to event");
+      expect(text()).not.toMatch(/private|roster|payment|sign in/i);
+      mock.event.mockReturnValue(undefined);
+      await act(async () => click("Check event"));
+      expect(text()).toContain("Checking the event");
+      mock.event.mockReturnValue(
+        destination === "hidden"
+          ? null
+          : { tournament: { format: "registration only" } },
+      );
+      render();
+      expect(text()).toContain(
+        destination === "hidden"
+          ? "Sign in to view the event"
+          : "/tournaments/[code]:ABC123",
+      );
+      expect(text()).not.toMatch(/private|roster|payment/i);
+      expect(mock.query).not.toHaveBeenCalled();
+      expect(mock.start).not.toHaveBeenCalled();
+      expect(mock.open).not.toHaveBeenCalled();
+    } finally {
+      quiet.mockRestore();
+    }
+  },
+);
+
+test("losing event access removes payment recovery before another status read", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mock.query.mockImplementation(() => {
+      throw new Error("private order diagnostic");
+    });
+    render();
+    expect(text()).toContain("Check payment status");
+    mock.query.mockClear();
+    mock.event.mockReturnValue(null);
+    render();
+    expect(text()).toContain("Event unavailable");
+    expect(text()).not.toMatch(/payment|diagnostic|Cup/i);
+    expect(mock.query).not.toHaveBeenCalled();
+    act(() => click("Back to event"));
+    expect(mock.back).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    });
+    expect(mock.start).not.toHaveBeenCalled();
+    expect(mock.open).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
 test("cold returns, viewer changes, offline and stale actions never authorize payment", async () => {
   expect(redirectSystemPath({ path, initial: true })).toBe(
     "/tournaments/ABC123/payment",
@@ -1191,3 +1254,152 @@ test.each(["matching", "other order", "later revision"])(
     }
   },
 );
+
+test("an interrupted return rechecks only payment status after a failed read", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    render();
+    await act(async () => click("Retry payment"));
+    expect(text()).toContain("Checkout is open");
+    mock.connected = false;
+    render();
+    await act(async () => {
+      expect(intent()).toBeNull();
+    });
+    expect(text()).not.toMatch(/Cup|Retry payment|seat is confirmed/);
+    expect(mock.dismiss).toHaveBeenCalledOnce();
+
+    mock.connected = true;
+    mock.query.mockImplementation(() => {
+      throw new Error("private order diagnostic");
+    });
+    render();
+    const failed = mock.query.mock.lastCall![1];
+    expect(text()).toContain("Couldn’t check your payment");
+    expect(text()).not.toMatch(
+      /private order|Cup|No payment found|Retry payment|seat is confirmed/,
+    );
+    mock.query.mockReturnValue(undefined);
+    await act(async () => click("Check payment status"));
+    expect(mock.query.mock.lastCall![1]).toMatchObject({
+      expectedSubject: "p1",
+      publicCode: "ABC123",
+      observation: expect.not.stringMatching(/^$/),
+    });
+    expect(mock.query.mock.lastCall![1].observation).not.toBe(
+      failed.observation,
+    );
+    expect(text()).toContain("Checking your payment");
+    expect(text()).not.toMatch(/No payment found|Retry payment/);
+    status("paid", true);
+    render();
+    expect(text()).toContain("seat is confirmed");
+    expect(mock.start).toHaveBeenCalledOnce();
+    expect(mock.open).toHaveBeenCalledOnce();
+    expect(mock.push).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a failed payment read cannot survive a viewer change or authorize another checkout", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    render();
+    expect(text()).toContain("Retry payment");
+    mock.query.mockImplementation(() => {
+      throw new ConvexError("private diagnostic");
+    });
+    render();
+    expect(text()).toContain("Check payment status");
+    expect(text()).not.toMatch(/private diagnostic|Cup|Retry payment/);
+    mock.user = "p2";
+    mock.query.mockReturnValue({
+      name: "Different event",
+      confirmed: false,
+      order: null,
+    });
+    render();
+    expect(mock.query.mock.lastCall![1].expectedSubject).toBe("p2");
+    expect(text()).toContain("No payment found");
+    expect(text()).not.toMatch(/Check payment status|Cup|Retry payment/);
+    mock.query.mockReturnValue(null);
+    render();
+    expect(text()).toContain("Event unavailable");
+    expect(text()).not.toMatch(
+      /Different event|No payment found|Retry payment/,
+    );
+    act(() => click("Back to event"));
+    expect(mock.back).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    });
+    expect(mock.start).not.toHaveBeenCalled();
+    expect(mock.open).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a late checkout response after disconnect cannot reopen the browser or replay the write", async () => {
+  const pending = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(pending.promise);
+  render();
+  await act(async () => click("Retry payment"));
+  mock.connected = false;
+  render();
+  expect(text()).not.toMatch(/Cup|Retry payment/);
+  mock.connected = true;
+  mock.query.mockReturnValue(undefined);
+  render();
+  await act(async () => pending.resolve(result));
+  expect(text()).toContain("Checking your payment");
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.push).not.toHaveBeenCalled();
+  status("awaiting_payment");
+  render();
+  expect(text()).toContain("Waiting for payment confirmation");
+  expect(mock.start).toHaveBeenCalledOnce();
+});
+
+test("recovering a failed read after offer expiry cannot hand off a pending checkout or replay it", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.useFakeTimers();
+    const response = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(response.promise);
+    const offer = {
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: false,
+      order: {
+        status: "requires_payment",
+        orderId: "order",
+        totalCents: 2194,
+        offerExpiresAt: Date.now() + 1000,
+      },
+    };
+    mock.query.mockReturnValue(offer);
+    render();
+    await act(async () => click("Retry payment"));
+    expect(mock.start).toHaveBeenCalledOnce();
+    mock.query.mockImplementation(() => {
+      throw new Error("private order diagnostic");
+    });
+    render();
+    expect(text()).toContain("Couldn’t check your payment");
+    expect(text()).not.toMatch(/private order|Cup|Pay by|Retry payment/);
+
+    act(() => vi.advanceTimersByTime(1000));
+    mock.query.mockReturnValue(offer);
+    await act(async () => click("Check payment status"));
+    expect(text()).toContain("offer has expired");
+    await act(async () => response.resolve(result));
+    expect(text()).not.toMatch(/Pay by|Retry payment|Checkout is open/);
+    expect(mock.start).toHaveBeenCalledOnce();
+    expect(mock.open).not.toHaveBeenCalled();
+    expect(mock.push).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});

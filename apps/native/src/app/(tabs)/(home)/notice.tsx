@@ -1,3 +1,4 @@
+import { EventBoundary, EventMessage } from "@/components/event-recovery";
 import { MountedRead } from "@/lib/mounted-read";
 import type { FunctionReturnType } from "convex/server";
 import { usePlayerConnection } from "@/lib/player-connection";
@@ -5,8 +6,8 @@ import { ConnectionStatus } from "@/components/connection-status";
 import { api } from "@paper-pairings/backend/convex/_generated/api";
 import { useQuery } from "convex/react";
 import { useLocalSearchParams } from "expo-router";
-import { Linking, Text, View } from "react-native";
-import { Action, ui, RetryBoundary } from "@/components/player/controls";
+import { Alert, Linking, Text, View } from "react-native";
+import { Action, ui } from "@/components/player/controls";
 import { SignInButton } from "@/components/sign-in-button";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
 import { webConventionUrl } from "@/lib/web-links";
@@ -18,18 +19,26 @@ export default function Notice() {
   }>();
   const { scope, live, subject } = usePlayerConnection();
   usePublishTabTournament(undefined, !scope || !subject);
-  if (!scope || (!live && !subject)) return <ConnectionStatus />;
+  if (!scope || (!live && !subject))
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   if (!subject)
     return (
-      <View style={ui.content}>
+      <EventMessage>
         <Text style={ui.text}>Sign in to open this notification.</Text>
         <SignInButton />
-      </View>
+      </EventMessage>
     );
   return (
-    <RetryBoundary key={scope + ":" + reference}>
+    <EventBoundary
+      message="Couldn’t open this notification. Check your connection and try again."
+      key={JSON.stringify([scope, reference])}
+    >
       <Destination reference={reference ?? ""} />
-    </RetryBoundary>
+    </EventBoundary>
   );
 }
 
@@ -50,9 +59,13 @@ function NoticeBody({
 }) {
   const { live } = usePlayerConnection();
   usePublishTabTournament(undefined, !target);
-  if (!target && !live) return <ConnectionStatus />;
-  if (target === undefined)
-    return <Text style={ui.muted}>Checking access…</Text>;
+  if (!target && !live)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
+  if (target === undefined) return <CheckingAccess />;
   if (target) {
     const url = target.convention && webConventionUrl(target.convention.code);
     return (
@@ -60,7 +73,14 @@ function NoticeBody({
         {live && url && (
           <Action
             label="Open convention on the web"
-            onPress={() => void Linking.openURL(url)}
+            onPress={() =>
+              void Linking.openURL(url).catch(() =>
+                Alert.alert(
+                  "Couldn’t open the convention",
+                  "Check your browser settings and try again.",
+                ),
+              )
+            }
           />
         )}
         <EventScreen
@@ -73,10 +93,20 @@ function NoticeBody({
     );
   }
   return (
-    <View style={ui.content}>
+    <EventMessage>
       <Text accessibilityRole="alert" style={ui.text}>
         This notification is no longer available for this account.
       </Text>
-    </View>
+    </EventMessage>
+  );
+}
+
+function CheckingAccess() {
+  return (
+    <EventMessage>
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
+        Checking access…
+      </Text>
+    </EventMessage>
   );
 }

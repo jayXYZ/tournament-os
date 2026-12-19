@@ -1,3 +1,4 @@
+import { BackToTournaments } from "@/components/event-recovery";
 import { MountedRead } from "@/lib/mounted-read";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
@@ -84,7 +85,10 @@ export function Deck(props: Seat & { collects: boolean }) {
     });
   }
   return (
-    <RetryBoundary>
+    <RetryBoundary
+      scrollable
+      message="Couldn’t load your decklist. Check the saved version before submitting."
+    >
       <DeckContent
         {...props}
         editor={editor}
@@ -159,12 +163,20 @@ function DeckBody({
   const { fontScale } = useWindowDimensions();
   if (!live && !saved) return null;
   if (saved === undefined)
-    return <Text style={[ui.content, ui.muted]}>Loading decklist…</Text>;
+    return (
+      <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
+        Loading decklist…
+      </Text>
+    );
   if (!saved || saved.registrationId !== registrationId) {
     return (
-      <Text style={[ui.content, ui.error]}>
-        Decklist access is unavailable.
-      </Text>
+      <ScrollView contentContainerStyle={ui.content}>
+        <Text accessibilityRole="alert" style={ui.text}>
+          Decklist access is unavailable. Check your registration with the
+          organizer.
+        </Text>
+        <BackToTournaments />
+      </ScrollView>
     );
   }
   const open =
@@ -271,11 +283,12 @@ function PreviousDecklists({
 }) {
   const [open, setOpen] = useState(false);
   return open ? (
-    <DecklistPicker
-      saved={saved}
-      update={update}
-      close={() => setOpen(false)}
-    />
+    <View style={ui.card}>
+      <RetryBoundary message="Couldn’t load previous decklists.">
+        <DecklistPicker saved={saved} update={update} />
+      </RetryBoundary>
+      <Action label="Cancel" onPress={() => setOpen(false)} />
+    </View>
   ) : (
     <Action label="Use a previous decklist" onPress={() => setOpen(true)} />
   );
@@ -284,16 +297,14 @@ function PreviousDecklists({
 function DecklistPicker({
   saved,
   update,
-  close,
 }: {
   saved: PlayerDeck;
   update: Update;
-  close: () => void;
 }) {
   const { choices, selected, source, status, loadMore, select } =
     usePreviousDecklists(saved.registrationId);
   return (
-    <View style={ui.card}>
+    <>
       <Text accessibilityRole="header" style={ui.title}>
         Your previous decklists
       </Text>
@@ -345,8 +356,7 @@ function DecklistPicker({
           )}
         </>
       )}
-      <Action label="Cancel" onPress={close} />
-    </View>
+    </>
   );
 }
 

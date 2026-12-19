@@ -100,8 +100,8 @@ a new verified socket and a current guest lookup permit a fresh setup
 attempt. If a Guest entry appears during setup, the app checks whether
 it still needs claiming once setup succeeds. A new Guest cannot bypass
 the wait for a fresh connection after a transport failure. A server refusal
-requires a manual **Try again**. This recovery never resends an explicit
-Claim, registration, consent or competitive action. As on web, automatic
+requires the player to tap **Retry account setup**. Recovery never resends
+an explicit Claim, registration, consent or competitive action. As on web, automatic
 setup observes a change from no Guest to a Guest. If consecutive enrollments
 leave that signal continuously true, use the explicit Claim flow.
 

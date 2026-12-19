@@ -1,3 +1,4 @@
+import { AccountSheet } from "@/components/account-sheet";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
@@ -166,14 +167,11 @@ function AccountButton() {
           </ScrollView>
         </Modal>
       ) : (
-        <Modal
-          visible={open}
-          presentationStyle="pageSheet"
-          animationType="slide"
-          onRequestClose={close}
-        >
-          <UserProfileView style={ui.fill} onDismiss={close} />
-        </Modal>
+        open && (
+          <AccountSheet close={close}>
+            <UserProfileView style={ui.fill} onDismiss={close} />
+          </AccountSheet>
+        )
       )}
     </>
   );

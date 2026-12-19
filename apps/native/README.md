@@ -327,6 +327,34 @@ round. History includes unreported matches and the drop action. Deck appears
 for events collecting lists. Drafts live in memory for this registration
 until the screen closes or access changes.
 
+### Recovering from a failed read
+
+Use **Retry** to reload a failed panel. After an interrupted submission,
+check the current registration, result or saved deck before submitting again.
+**Retry account setup** runs the sign-in check and can claim an enrollment.
+If you dismiss that warning, switch away from the app and return to see
+the retry option again. A failed enrollment lookup or a server refusal
+needs an explicit retry. If a connection failure interrupted automatic
+sign-in, the app can try setup again after a new socket verifies the same
+session and the enrollment lookup finishes.
+
+**Back to tournaments** leaves the event and any scanner
+under it. Leaving an editor can discard local changes.
+
+**Check saved answers** reloads private registration details with sharing
+and deletion controls closed. If previous decklists fail to load, cancel the
+picker to keep working with the current list.
+
+On a [sandbox checkout return](../../docs/payments.md#native-tournament-checkout),
+**Check event** retries the event lookup. A visible registration-only event
+opens its roster screen. A hidden or missing event gives signed-out players
+the same sign-in prompt. **Check payment status** refreshes the order
+without starting checkout. Wait for confirmation if you just paid.
+**Retry payment** starts another checkout attempt for the current order.
+
+See the [recovery checks and gaps](../../docs/native-recovery.md) and
+[offline behavior](../../docs/native-reconnect.md).
+
 ### Registered player rehearsal
 
 Run `pnpm --filter @paper-pairings/native test` for isolated route tests

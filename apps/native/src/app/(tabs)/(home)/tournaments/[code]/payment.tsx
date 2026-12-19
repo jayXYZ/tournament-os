@@ -82,14 +82,25 @@ export default function PaymentScreen() {
   const enabled = nativeCheckoutEnabled() && valid;
   if (enabled && status === "unverified") return <UnverifiedViewerShell />;
   return (
-    <SafeAreaView style={styles.page} edges={["bottom"]}>
+    <SafeAreaView style={styles.page} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         {!enabled ? (
           <Text style={styles.text}>App checkout isn’t available.</Text>
         ) : !live ? (
           <ConnectionStatus />
         ) : focused ? (
-          <RetryBoundary key={JSON.stringify([code, scope])}>
+          <RetryBoundary
+            key={JSON.stringify([code, scope])}
+            fallback={(retry) => (
+              <>
+                <Text accessibilityRole="alert" style={styles.text}>
+                  Couldn’t check this event. Check your connection and try
+                  again.
+                </Text>
+                <Button label="Check event" onPress={retry} />
+              </>
+            )}
+          >
             <ReturnGate code={code} subject={subject} />
           </RetryBoundary>
         ) : (
@@ -122,7 +133,11 @@ function ReturnGate({
     publicCode: code,
   });
   if (event === undefined)
-    return <Text style={styles.text}>Checking the event…</Text>;
+    return (
+      <Text accessibilityLiveRegion="polite" style={styles.text}>
+        Checking the event…
+      </Text>
+    );
   if (event?.tournament.format === "registration only")
     return (
       <Redirect href={{ pathname: "/tournaments/[code]", params: { code } }} />
@@ -136,8 +151,27 @@ function ReturnGate({
       />
     );
   if (!event)
-    return <Text style={styles.text}>Event unavailable for this account.</Text>;
-  return <Order code={code} subject={subject} />;
+    return (
+      <Text accessibilityRole="alert" style={styles.text}>
+        Event unavailable for this account.
+      </Text>
+    );
+  // Keep event access live while the order reader waits for a manual retry.
+  return (
+    <RetryBoundary
+      fallback={(retry) => (
+        <>
+          <Text accessibilityRole="alert" style={styles.text}>
+            Couldn’t check your payment. If you just paid, check the status
+            before trying to pay again.
+          </Text>
+          <Button label="Check payment status" onPress={retry} />
+        </>
+      )}
+    >
+      <Order code={code} subject={subject} />
+    </RetryBoundary>
+  );
 }
 
 function Order({ code, subject }: { code: string; subject: string }) {
@@ -193,7 +227,11 @@ function Order({ code, subject }: { code: string; subject: string }) {
       </>
     );
   if (event === null)
-    return <Text style={styles.text}>Event unavailable for this account.</Text>;
+    return (
+      <Text accessibilityRole="alert" style={styles.text}>
+        Event unavailable for this account.
+      </Text>
+    );
   const warning = scheduleWarningText(event ?? null);
   return (
     <>
@@ -232,7 +270,11 @@ function Order({ code, subject }: { code: string; subject: string }) {
               })
             }
           />
-          {checkout.error && <Text style={styles.text}>{checkout.error}</Text>}
+          {checkout.error && (
+            <Text accessibilityRole="alert" style={styles.text}>
+              {checkout.error}
+            </Text>
+          )}
         </>
       )}
     </>

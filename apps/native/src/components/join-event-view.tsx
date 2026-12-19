@@ -30,6 +30,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { BackToTournaments, EventMessage } from "@/components/event-recovery";
 import { nativeCheckoutEnabled } from "@/lib/checkout-browser";
 import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 import { PublicDecklists } from "@/components/public-decklists";
@@ -69,7 +70,12 @@ type Answers = Doc<"registrationAnswers">["answers"];
 
 export function JoinEventView(props: JoinProps) {
   const { scope } = usePlayerConnection();
-  if (!scope) return <ConnectionStatus />;
+  if (!scope)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   const { tournament } = props.event;
   return (
     <JoinDraft
@@ -110,7 +116,12 @@ function JoinDraft(props: JoinProps) {
     setPrevious(admission);
     setAnswers(undefined);
   }
-  if (!live) return <ConnectionStatus />;
+  if (!live)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   return <ConnectedJoin {...props} answers={answers} setAnswers={setAnswers} />;
 }
 
@@ -352,7 +363,7 @@ function LiveJoin({
     : "Free";
 
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
+    <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           {organizationName || convention ? (
@@ -438,6 +449,11 @@ function LiveJoin({
           event.publication.decklists?.canView && (
             <SignInButton label="Sign in as a player" />
           )}
+        {signedIn && registration?.entryStatus === "cancelled" && (
+          <Text accessibilityRole="alert" style={styles.muted}>
+            Your previous registration was cancelled.
+          </Text>
+        )}
         {registrationOnly &&
           action.kind === "registered" &&
           tournament.lifecycle === "registration" && (
@@ -555,6 +571,10 @@ function LiveJoin({
           onOpenEvent={onOpenEvent}
           onOpenWeb={(url) => void openOnWeb(url)}
         />
+        {(action.kind === "closed" ||
+          action.kind === "rejected" ||
+          action.kind === "full" ||
+          registration?.entryStatus === "cancelled") && <BackToTournaments />}
       </ScrollView>
       <Toast toast={toast} onDismiss={dismiss} />
     </SafeAreaView>

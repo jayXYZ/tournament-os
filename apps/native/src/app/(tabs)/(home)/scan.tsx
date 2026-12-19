@@ -5,7 +5,7 @@ import {
   scanIntake,
 } from "@paper-pairings/shared/scan-intake";
 import type { ScanInput } from "@paper-pairings/shared/scan-intake";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { Camera, CameraView } from "expo-camera";
 import type {
   BarcodeScanningResult,
   BarcodeSettings,
@@ -35,6 +35,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RetryBoundary } from "@/components/player/controls";
 import { Button } from "@/components/button";
 import { Toast, useToast } from "@/components/toast";
 import { palette } from "@/lib/palette";
@@ -67,8 +68,9 @@ export default function ScanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { toast, show, dismiss } = useToast();
-  const [permission, requestPermission, refreshPermission] =
-    useCameraPermissions();
+  const [permission, setPermission] = useState<
+    PermissionResponse | "failed" | null
+  >(null);
 
   // The scan lock and repeat window (scan-intake.ts). The state lives in a
   // ref because the camera reports a code on every frame it is in view;
@@ -93,8 +95,37 @@ export default function ScanScreen() {
   // in front, as Expo's camera docs require.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeToAppState, appIsActive);
-  const granted = permission?.granted === true;
-  const cameraLive = granted && focused && appActive;
+  const active = focused && appActive;
+  const cameraLive =
+    active && permission !== "failed" && permission?.granted === true;
+
+  // Own the initial check too. The permission hook's automatic read has
+  // no rejection handler. Ignore a late reply after leaving the scanner.
+  if (!active && permission !== null) setPermission(null);
+  const attempt = useRef(0);
+  const checkCamera = useCallback((request: boolean) => {
+    const id = ++attempt.current;
+    const check = request
+      ? Camera.requestCameraPermissionsAsync()
+      : Camera.getCameraPermissionsAsync();
+    void check.then(
+      (result) => {
+        if (id === attempt.current) setPermission(result);
+      },
+      () => {
+        if (id === attempt.current) setPermission("failed");
+      },
+    );
+  }, []);
+  useEffect(() => {
+    if (active) checkCamera(false);
+    else attempt.current++;
+  }, [active, checkCamera]);
+
+  function retryCamera(request: boolean) {
+    setPermission(null);
+    checkCamera(request);
+  }
 
   // The torch goes off whenever the camera does, on blur or in the
   // background, rather than coming back on with it.
@@ -102,15 +133,6 @@ export default function ScanScreen() {
   if (torchOn && !cameraLive) {
     setTorchOn(false);
   }
-  const [cameraFailed, setCameraFailed] = useState(false);
-
-  // Camera access granted in Settings takes effect when the player returns.
-  useEffect(() => {
-    if (appActive) {
-      void refreshPermission();
-    }
-  }, [appActive, refreshPermission]);
-
   const intake = useCallback(
     (input: ScanInput) => {
       const { state, outcome } = scanIntake(scan.current, input, Date.now());
@@ -156,23 +178,27 @@ export default function ScanScreen() {
     // Use the screen frame for keyboard avoidance. A growing code panel
     // would otherwise change the frame used to calculate its own padding.
     <KeyboardAvoidingView
-      style={styles.screen}
+      style={[
+        styles.screen,
+        { paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
       behavior="padding"
       keyboardVerticalOffset={-insets.bottom}
     >
       {cameraLive ? (
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={QR_ONLY}
-          onBarcodeScanned={locked ? undefined : onBarcodeScanned}
-          enableTorch={torchOn}
-          onCameraReady={() => {
-            setCameraFailed(false);
-            scan.current = restartScanWindow(scan.current, Date.now());
-          }}
-          onMountError={() => setCameraFailed(true)}
-        />
+        <RetryBoundary hideFallback onFailure={() => setPermission("failed")}>
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={QR_ONLY}
+            onBarcodeScanned={locked ? undefined : onBarcodeScanned}
+            enableTorch={torchOn}
+            onCameraReady={() => {
+              scan.current = restartScanWindow(scan.current, Date.now());
+            }}
+            onMountError={() => setPermission("failed")}
+          />
+        </RetryBoundary>
       ) : null}
 
       <ScrollView
@@ -181,14 +207,32 @@ export default function ScanScreen() {
         alwaysBounceVertical={false}
         keyboardShouldPersistTaps="handled"
       >
-        {permission === null ? (
-          <ActivityIndicator color={palette.mutedForeground} />
-        ) : granted ? (
-          <Viewfinder failed={cameraFailed} />
+        {permission === "failed" ? (
+          <View style={styles.prompt}>
+            <Text accessibilityRole="alert" style={styles.promptTitle}>
+              The camera couldn’t start. Type the code instead.
+            </Text>
+            <Button label="Retry camera" onPress={() => retryCamera(false)} />
+          </View>
+        ) : permission === null ? (
+          <ActivityIndicator
+            accessibilityLabel="Checking camera access"
+            color={palette.mutedForeground}
+          />
+        ) : permission.granted ? (
+          <Viewfinder />
         ) : (
           <PermissionPrompt
             permission={permission}
-            onRequest={() => void requestPermission()}
+            onRequest={() => retryCamera(true)}
+            onSettings={() =>
+              void Linking.openSettings().catch(() =>
+                show(
+                  "Couldn’t open Settings. Type the code instead.",
+                  "destructive",
+                ),
+              )
+            }
           />
         )}
       </ScrollView>
@@ -199,8 +243,16 @@ export default function ScanScreen() {
       >
         <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
       </ScrollView>
-
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + 8,
+            left: insets.left,
+            right: insets.right,
+          },
+        ]}
+      >
         <IconButton
           label="Close"
           ios="xmark"
@@ -208,7 +260,7 @@ export default function ScanScreen() {
           fallback="Close"
           onPress={close}
         />
-        {cameraLive && !cameraFailed ? (
+        {cameraLive ? (
           <IconButton
             label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
             ios={torchOn ? "flashlight.on.fill" : "flashlight.off.fill"}
@@ -230,7 +282,7 @@ export default function ScanScreen() {
   );
 }
 
-function Viewfinder({ failed }: { failed: boolean }) {
+function Viewfinder() {
   return (
     <View style={styles.viewfinderArea}>
       <View style={styles.viewfinder}>
@@ -240,9 +292,7 @@ function Viewfinder({ failed }: { failed: boolean }) {
         <View style={[styles.corner, styles.bottomRight]} />
       </View>
       <Text style={styles.caption}>
-        {failed
-          ? "The camera couldn’t start. Type the code instead."
-          : "Point the camera at the event’s QR code"}
+        Point the camera at the event’s QR code
       </Text>
     </View>
   );
@@ -253,9 +303,11 @@ function Viewfinder({ failed }: { failed: boolean }) {
 function PermissionPrompt({
   permission,
   onRequest,
+  onSettings,
 }: {
   permission: PermissionResponse;
   onRequest: () => void;
+  onSettings: () => void;
 }) {
   const blocked = !permission.canAskAgain;
   return (
@@ -270,7 +322,7 @@ function PermissionPrompt({
       </Text>
       <Button
         label={blocked ? "Open Settings" : "Allow camera"}
-        onPress={blocked ? () => void Linking.openSettings() : onRequest}
+        onPress={blocked ? onSettings : onRequest}
         style={styles.promptButton}
       />
     </View>
@@ -322,7 +374,7 @@ function TypedCode({ onSubmit }: { onSubmit: (text: string) => boolean }) {
         spellCheck={false}
         returnKeyType="go"
       />
-      <Button label="Continue" onPress={submit} />
+      <Button label="Continue" disabled={!text.trim()} onPress={submit} />
       <Pressable
         accessibilityRole="button"
         onPress={() => {
@@ -379,7 +431,7 @@ const CORNER = 28;
 const CORNER_WIDTH = 4;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000" },
+  screen: { flex: 1, backgroundColor: palette.background },
   body: {
     flexGrow: 1,
     paddingVertical: 12,

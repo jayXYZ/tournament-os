@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   params: vi.fn(),
   publishTabTournament: vi.fn(),
   setParams: vi.fn(),
+  dismissTo: vi.fn(),
   appAuth: vi.fn(),
   connection: vi.fn(),
   announce: vi.fn(),
@@ -76,6 +77,7 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: mocks.params,
   useRouter: () => ({
     setParams: mocks.setParams,
+    dismissTo: mocks.dismissTo,
   }),
   useNavigation: () => ({ setOptions: mocks.setOptions }),
 }));
@@ -1224,6 +1226,12 @@ test("shared lists show totals and disappear on rewind without replacing a priva
 });
 
 test("an unresolved event link offers sign-in without disclosing a private closed roster", () => {
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "public",
+    subject: null,
+    status: "live",
+  });
   mocks.auth.mockReturnValue({ userId: null });
   mocks.appAuth.mockReturnValue({ user: null, loading: false });
   mocks.access.mockReturnValue({ state: "notFound" });
@@ -1233,6 +1241,10 @@ test("an unresolved event link offers sign-in without disclosing a private close
   expect(document.body.textContent).not.toMatch(
     /Roster|registered|decklist|not found/i,
   );
+  expect(button("Back to tournaments")).toBeTruthy();
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
+  const session = { scope: "player-session", subject: "player" };
+  mocks.network.mockReturnValue({ ...session, live: true, status: "live" });
   mocks.auth.mockReturnValue({ userId: "player" });
   mocks.appAuth.mockReturnValue({ user: {}, loading: false });
   mocks.access.mockReturnValue({
@@ -1267,6 +1279,27 @@ test("an unresolved event link offers sign-in without disclosing a private close
     /Cancel registration|Standings|Decklist/i,
   );
   expect(mocks.publishTabTournament).toHaveBeenLastCalledWith(undefined);
+  mocks.network.mockReturnValue({
+    ...session,
+    live: false,
+    status: "checking",
+  });
+  render();
+  expect(document.body.textContent).not.toMatch(
+    /Private Roster|You’re registered|Registration is closed/,
+  );
+  expect(mocks.setOptions).toHaveBeenLastCalledWith({ title: "Tournament" });
+  expect(button("Back to tournaments")).toBeTruthy();
+  mocks.network.mockReturnValue({ ...session, live: true, status: "live" });
+  mocks.access.mockReturnValue({ state: "notFound" });
+  render();
+  expect(document.body.textContent).toContain("Tournament not found");
+  expect(document.body.textContent).not.toMatch(
+    /Private Roster|You’re registered|Registration is closed/,
+  );
+  expect(button("Back to tournaments")).toBeTruthy();
+  expect(mocks.register).not.toHaveBeenCalled();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
 test("a private decklist link survives sign-in and clears on dismissal", async () => {
@@ -1356,7 +1389,7 @@ test("signed-out spectators get the event reader only after release", () => {
   expect(document.body.textContent).toContain("Join");
 });
 
-test("a notification opens only its resolved match, without inheriting a decklist link", () => {
+test("a notification opens only its resolved match, without inheriting a decklist link", async () => {
   mocks.params.mockReturnValue({
     code: "OTHER",
     invite: "other-invite",
@@ -1381,13 +1414,32 @@ test("a notification opens only its resolved match, without inheriting a decklis
   expect(document.body.textContent).not.toContain(
     "This decklist is unavailable",
   );
+  mocks.current.mockReturnValue(undefined);
+  openNotice();
+  expect(document.body.textContent).toContain("Checking this pairing");
+  expect(document.body.textContent).not.toContain(initialDraw);
   mocks.current.mockReturnValue({
     ...match,
     match: { ...match.match, _id: "replacement" },
   });
   openNotice();
-  expect(document.body.textContent).toContain("Checking this pairing");
+  expect(document.body.textContent).not.toContain("Checking this pairing");
+  expect(document.body.textContent).toContain(
+    "This pairing is no longer available",
+  );
   expect(document.body.textContent).not.toContain(initialDraw);
+  await tap("History");
+  expect(document.body.textContent).toContain("Match history");
+  expect(document.body.textContent).not.toMatch(
+    /Drop from event|This pairing is no longer available/,
+  );
+  await tap("Match");
+  await tap("Back to tournaments");
+  expect(mocks.dismissTo).toHaveBeenCalledExactlyOnceWith("/");
+  await tap("Standings");
+  expect(document.body.textContent).not.toContain(
+    "This pairing is no longer available",
+  );
 });
 
 test.each([
@@ -1919,6 +1971,126 @@ test("a report accepted during a gap stays locked until the live score replaces 
   );
 });
 
+test("an event read failure clears the selected tournament and retry rechecks access", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.access.mockImplementation(() => {
+      throw new Error("private diagnostic");
+    });
+    render();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load this tournament",
+    );
+    expect(document.body.textContent).not.toContain("private diagnostic");
+    expect(document.body.textContent).not.toContain(initialDraw);
+    expect(mocks.publishTabTournament).toHaveBeenLastCalledWith();
+    mocks.access.mockReturnValue({ state: "loading", event: null });
+    await tap("Retry");
+    expect(document.body.textContent).toContain("Checking tournament access");
+    expect(document.body.textContent).not.toContain("Tournament not found");
+    mocks.access.mockReturnValue({ state: "notFound" });
+    render();
+    expect(document.body.textContent).toContain("Tournament not found");
+    await tap("Back to tournaments");
+    expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+    mocks.appAuth.mockReturnValue({ user: null, loading: false });
+    mocks.auth.mockReturnValue({ userId: null });
+    render();
+    expect(document.body.textContent).toContain("Sign in to view this event");
+    expect(document.body.textContent).not.toContain("Tournament not found");
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("a changed seat hides the score and cancels drop confirmation even if the old seat returns", async () => {
+  await tap("History");
+  await tap("Drop from event");
+  mocks.current.mockReturnValue({ ...match, myRegistrationId: "other" });
+  render();
+  expect(document.body.textContent).toContain("Your registration changed");
+  expect(document.body.textContent).not.toMatch(
+    /Confirm drop|Drop from event|Submit intentional draw/,
+  );
+  mocks.current.mockReturnValue(match);
+  render();
+  expect(document.body.textContent).not.toContain("Confirm drop");
+  await tap("Drop from event");
+  await retryMatch();
+  expect(document.body.textContent).not.toContain("Confirm drop");
+  expect(mocks.drop).not.toHaveBeenCalled();
+  expect(mocks.report).not.toHaveBeenCalled();
+});
+
+test("deck loading, no submission and lost access never substitute for one another", async () => {
+  mocks.saved.mockReturnValue(undefined);
+  await tap("Deck");
+  expect(document.body.textContent).toContain("Loading decklist");
+  expect(document.body.textContent).not.toMatch(
+    /No decklist submitted|Build decklist|unavailable/,
+  );
+  mocks.saved.mockReturnValue(saved);
+  render();
+  expect(document.body.textContent).toContain("No decklist submitted yet");
+  await tap("Build decklist");
+  for (const unavailable of [null, { ...saved, registrationId: "other" }]) {
+    mocks.saved.mockReturnValue(unavailable);
+    render();
+    expect(document.body.textContent).toContain(
+      "Decklist access is unavailable",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /Your draft|Submit decklist|No decklist submitted/,
+    );
+  }
+  await tap("Back to tournaments");
+  expect(mocks.dismissTo).toHaveBeenCalledWith("/");
+  expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("standings and history distinguish loading, failed reads and released empty results", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.standings.mockReturnValue(undefined);
+    await tap("Standings");
+    expect(document.body.textContent).toContain("Loading standings");
+    expect(document.body.textContent).not.toContain("No standings");
+    mocks.standings.mockImplementation(() => {
+      throw new Error("private details");
+    });
+    render();
+    expect(document.body.textContent).toContain("Couldn’t load standings");
+    expect(document.body.textContent).not.toMatch(
+      /private details|No standings/,
+    );
+    mocks.standings.mockReturnValue({ rows: [], roundNumber: 3 });
+    await tap("Retry");
+    expect(document.body.textContent).toContain("After round 3");
+    expect(document.body.textContent).toContain("No players hold a placement.");
+    expect(document.body.textContent).not.toMatch(
+      /No standings yet|Loading standings|Couldn’t load standings/,
+    );
+    mocks.history.mockReturnValue(undefined);
+    await tap("History");
+    expect(document.body.textContent).toContain("Loading history");
+    expect(document.body.textContent).not.toContain("No released matches");
+    mocks.history.mockImplementation(() => {
+      throw new Error("private details");
+    });
+    render();
+    expect(document.body.textContent).toContain("Couldn’t load match history");
+    expect(document.body.textContent).not.toMatch(
+      /private details|No released matches/,
+    );
+    mocks.history.mockReturnValue([]);
+    await tap("Retry");
+    expect(document.body.textContent).toContain("No released matches yet");
+    expect(mocks.drop).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
 test("previous deck selection closes offline and cannot transfer across viewers on resume", async () => {
   mocks.previous.mockReturnValue({
     deckName: "Travel deck",
@@ -2024,4 +2196,34 @@ test("the confirmed player sees a live convention conflict until it clears", () 
   mocks.access.mockReturnValue(access);
   render();
   expect(document.body.textContent).not.toContain("Schedule conflict");
+});
+
+test("a failed previous deck read leaves the current deck usable and retry starts with no selection", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.previous.mockImplementation(() => {
+      throw new Error("private source diagnostic");
+    });
+    await tap("Deck");
+    await selectPreviousDeck();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load previous decklists",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /Winter Cup|private source|Copy to draft/,
+    );
+    expect(button("Build decklist")).toBeTruthy();
+    mocks.pages.mockReturnValue({ status: "LoadingFirstPage", results: [] });
+    await tap("Retry");
+    expect(document.body.textContent).toContain("Loading decklists");
+    expect(document.body.textContent).not.toContain("No previous submissions");
+    mocks.pages.mockReturnValue({ status: "Exhausted", results: [] });
+    render();
+    expect(document.body.textContent).toContain("No previous submissions");
+    await tap("Cancel");
+    expect(button("Use a previous decklist")).toBeTruthy();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  } finally {
+    quiet.mockRestore();
+  }
 });

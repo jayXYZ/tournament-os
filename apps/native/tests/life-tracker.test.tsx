@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   reset: vi.fn(),
   setParams: vi.fn(),
   navigate: vi.fn(),
+  push: vi.fn(),
   user: vi.fn(),
   signOut: vi.fn(),
   viewer: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock("expo-router", async () => {
       back: mocks.back,
       setParams: mocks.setParams,
       navigate: mocks.navigate,
+      push: mocks.push,
     }),
   };
 });
@@ -1209,4 +1211,83 @@ test("a cold offline launch keeps life totals available without a roster, timer 
   expect(button("Player 1 settings")).toBeTruthy();
   expect(mocks.tournaments).not.toHaveBeenCalled();
   expect(mocks.current).not.toHaveBeenCalled();
+});
+
+test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(() => {
+      throw new Error("private list diagnostic");
+    });
+    const home = () => act(() => root.render(<HomeScreen />));
+    home();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load your tournaments",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /private list diagnostic|No active tournaments/,
+    );
+    act(() => button("Scan a QR code").click());
+    expect(mocks.navigate).toHaveBeenCalledWith("/scan");
+    const loadMore = vi.fn();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingFirstPage",
+      results: [],
+      loadMore,
+    });
+    act(() => button("Retry").click());
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "CanLoadMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("Load more to keep looking");
+    act(() => button("Load more tournaments").click());
+    expect(loadMore).toHaveBeenCalledOnce();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("No active tournaments");
+    expect(button("Scan a QR code to join")).toBeTruthy();
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [
+        {
+          tournament: {
+            _id: "fixture",
+            name: "Local Cup",
+            publicCode: "ABC123",
+            startDate: 0,
+            timeZone: "UTC",
+            lifecycle: "registration",
+          },
+        },
+      ],
+    });
+    home();
+    const card = [
+      ...document.querySelectorAll<HTMLElement>('[role="button"]'),
+    ].find((el) => el.textContent?.includes("Local Cup"));
+    expect(card).toBeDefined();
+    act(() => card!.click());
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    });
+  } finally {
+    quiet.mockRestore();
+  }
 });

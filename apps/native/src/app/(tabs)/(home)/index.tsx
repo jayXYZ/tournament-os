@@ -1,6 +1,6 @@
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
-import { RetryBoundary } from "@/components/player/controls";
+import { Action, RetryBoundary, ui } from "@/components/player/controls";
 import { formatVenue } from "@paper-pairings/shared";
 import { formatEventDate } from "@/lib/format";
 import { useMyTournaments, useViewerAuthGate } from "@paper-pairings/core";
@@ -50,8 +50,6 @@ function HomeContent() {
   const tabInset = useTabScrollInset();
   const viewer = useViewerAuthGate(useAppAuth());
   const router = useRouter();
-
-  const { results: tournaments, status, loadMore } = useMyTournaments();
 
   if (viewer === "pending") {
     return (
@@ -105,122 +103,146 @@ function HomeContent() {
   // navigate, not push: a fast double tap would stack a second scanner.
   const openScanner = () => router.navigate("/scan");
 
+  const header = (
+    <View style={styles.header}>
+      <BrandMark size={36} />
+      <View style={styles.headerText}>
+        <Text
+          accessibilityRole="header"
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.35}
+          numberOfLines={2}
+          style={styles.greeting}
+        >
+          Your tournaments
+        </Text>
+        <Text style={styles.subtitle} adjustsFontSizeToFit numberOfLines={2}>
+          Active registrations
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Scan a QR code"
+        hitSlop={8}
+        onPress={openScanner}
+        style={({ pressed }) => [styles.scanButton, pressed && styles.pressed]}
+      >
+        {/* SF Symbols on iOS, Material Symbols on Android; the label
+              covers any platform with neither. */}
+        <ControlSymbol
+          name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
+          size={22}
+          tintColor={palette.foreground}
+          fallback={<Text style={styles.scanFallback}>Scan</Text>}
+        />
+      </Pressable>
+    </View>
+  );
   return (
-    <>
-      <View style={styles.header}>
-        <BrandMark size={36} />
-        <View style={styles.headerText}>
-          <Text
-            accessibilityRole="header"
-            adjustsFontSizeToFit
-            maxFontSizeMultiplier={1.35}
-            numberOfLines={2}
-            style={styles.greeting}
-          >
-            Your tournaments
+    <RetryBoundary
+      fallback={(retry) => (
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ paddingBottom: tabInset }}
+        >
+          {header}
+          <View style={ui.content}>
+            <Text accessibilityRole="alert" style={ui.error}>
+              Couldn’t load your tournaments. You can still scan an event code.
+            </Text>
+            <Action label="Retry" onPress={retry} />
+          </View>
+        </ScrollView>
+      )}
+    >
+      {header}
+      <TournamentList openScanner={openScanner} />
+    </RetryBoundary>
+  );
+}
+
+function TournamentList({ openScanner }: { openScanner: () => void }) {
+  const tabInset = useTabScrollInset();
+  const router = useRouter();
+  const { results: tournaments, status, loadMore } = useMyTournaments();
+  return status === "LoadingFirstPage" ? (
+    <View style={styles.centered}>
+      <ActivityIndicator
+        accessibilityLabel="Loading tournaments"
+        color={palette.mutedForeground}
+      />
+    </View>
+  ) : (
+    <FlatList
+      contentInsetAdjustmentBehavior="automatic"
+      data={tournaments}
+      keyExtractor={(item) => item.tournament._id}
+      contentContainerStyle={[styles.list, { paddingBottom: 24 + tabInset }]}
+      ListFooterComponent={
+        status === "CanLoadMore" ? (
+          <Button label="Load more tournaments" onPress={loadMore} />
+        ) : status === "LoadingMore" ? (
+          <ActivityIndicator
+            accessibilityLabel="Loading more tournaments"
+            color={palette.mutedForeground}
+          />
+        ) : null
+      }
+      ListEmptyComponent={
+        status === "Exhausted" ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No active tournaments</Text>
+            <Text style={styles.emptyBody}>
+              When you register for an event it’ll show up here.
+            </Text>
+            <Button
+              label="Scan a QR code to join"
+              onPress={openScanner}
+              style={styles.emptyAction}
+            />
+          </View>
+        ) : status === "CanLoadMore" ? (
+          <Text style={styles.emptyBody}>
+            No active tournaments found so far. Load more to keep looking.
           </Text>
-          <Text style={styles.subtitle} adjustsFontSizeToFit numberOfLines={2}>
-            Active registrations
-          </Text>
-        </View>
+        ) : null
+      }
+      renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scan a QR code"
-          hitSlop={8}
-          onPress={openScanner}
-          style={({ pressed }) => [
-            styles.scanButton,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+          onPress={() =>
+            // Routes carry the public code, not the Convex id, so links
+            // are interchangeable with the web app's player pages.
+            router.push({
+              pathname: "/tournaments/[code]",
+              params: { code: item.tournament.publicCode },
+            })
+          }
         >
-          {/* SF Symbols on iOS, Material Symbols on Android; the label
-              covers any platform with neither. */}
-          <ControlSymbol
-            name={{ ios: "qrcode.viewfinder", android: "qr_code_scanner" }}
-            size={22}
-            tintColor={palette.foreground}
-            fallback={<Text style={styles.scanFallback}>Scan</Text>}
-          />
-        </Pressable>
-      </View>
-
-      {status === "LoadingFirstPage" ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={palette.mutedForeground} />
-        </View>
-      ) : (
-        <FlatList
-          contentInsetAdjustmentBehavior="automatic"
-          data={tournaments}
-          keyExtractor={(item) => item.tournament._id}
-          contentContainerStyle={[
-            styles.list,
-            { paddingBottom: 24 + tabInset },
-          ]}
-          ListFooterComponent={
-            status === "CanLoadMore" ? (
-              <Button label="Load more tournaments" onPress={loadMore} />
-            ) : status === "LoadingMore" ? (
-              <ActivityIndicator color={palette.mutedForeground} />
-            ) : null
-          }
-          ListEmptyComponent={
-            status === "Exhausted" ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyTitle}>No active tournaments</Text>
-                <Text style={styles.emptyBody}>
-                  When you register for an event it’ll show up here.
-                </Text>
-                <Button
-                  label="Scan a QR code to join"
-                  onPress={openScanner}
-                  style={styles.emptyAction}
-                />
-              </View>
-            ) : status === "CanLoadMore" ? (
-              <Text style={styles.emptyBody}>
-                No active tournaments found so far. Load more to keep looking.
-              </Text>
-            ) : null
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-              onPress={() =>
-                // Routes carry the public code, not the Convex id, so links
-                // are interchangeable with the web app's player pages.
-                router.push({
-                  pathname: "/tournaments/[code]",
-                  params: { code: item.tournament.publicCode },
-                })
-              }
-            >
-              <Text style={styles.cardTitle}>{item.tournament.name}</Text>
-              <Text style={styles.cardOrg}>
-                {formatEventDate(
-                  item.tournament.startDate,
-                  item.tournament.timeZone,
-                )}
-              </Text>
-              {item.tournament.venue && (
-                <Text style={styles.cardOrg}>
-                  {formatVenue(item.tournament.venue)}
-                </Text>
-              )}
-              {item.organizationName ? (
-                <Text style={styles.cardOrg}>{item.organizationName}</Text>
-              ) : null}
-              <Badge tone="outline" style={styles.cardStatus}>
-                {item.tournament.lifecycle === "in_progress"
-                  ? "In progress"
-                  : "Registration"}
-              </Badge>
-            </Pressable>
+          <Text style={styles.cardTitle}>{item.tournament.name}</Text>
+          <Text style={styles.cardOrg}>
+            {formatEventDate(
+              item.tournament.startDate,
+              item.tournament.timeZone,
+            )}
+          </Text>
+          {item.tournament.venue && (
+            <Text style={styles.cardOrg}>
+              {formatVenue(item.tournament.venue)}
+            </Text>
           )}
-        />
+          {item.organizationName ? (
+            <Text style={styles.cardOrg}>{item.organizationName}</Text>
+          ) : null}
+          <Badge tone="outline" style={styles.cardStatus}>
+            {item.tournament.lifecycle === "in_progress"
+              ? "In progress"
+              : "Registration"}
+          </Badge>
+        </Pressable>
       )}
-    </>
+    />
   );
 }
 

@@ -1,6 +1,6 @@
 import { userErrorMessage } from "@paper-pairings/core";
 import { Component, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { palette } from "@/lib/palette";
 
 export function Action({
@@ -41,31 +41,47 @@ export function Action({
   );
 }
 
+type RetryState = { failure: { message: string | null } | null };
+
 export class RetryBoundary extends Component<
-  { children: ReactNode; hideFallback?: boolean },
-  { message: string | null }
+  {
+    children: ReactNode;
+    hideFallback?: boolean;
+    scrollable?: boolean;
+    onFailure?: () => void;
+    fallback?: (retry: () => void) => ReactNode;
+    message?: string;
+  },
+  RetryState
 > {
-  state: { message: string | null } = { message: null };
+  state: RetryState = { failure: null };
   static getDerivedStateFromError(error: unknown) {
     return {
-      message:
-        userErrorMessage(error) ??
-        "Could not load event data. Check your connection.",
+      failure: { message: userErrorMessage(error) },
     };
   }
+  componentDidCatch() {
+    this.props.onFailure?.();
+  }
   render() {
-    if (!this.state.message) return this.props.children;
+    if (!this.state.failure) return this.props.children;
     if (this.props.hideFallback) return null;
-    return (
+    const retry = () => this.setState({ failure: null });
+    if (this.props.fallback) return this.props.fallback(retry);
+    const content = (
       <View style={ui.content}>
         <Text accessibilityRole="alert" style={ui.error}>
-          {this.state.message}
+          {this.state.failure.message ??
+            this.props.message ??
+            "Could not load event data. Check your connection."}
         </Text>
-        <Action
-          label="Retry"
-          onPress={() => this.setState({ message: null })}
-        />
+        <Action label="Retry" onPress={retry} />
       </View>
+    );
+    return this.props.scrollable ? (
+      <ScrollView style={ui.fill}>{content}</ScrollView>
+    ) : (
+      content
     );
   }
 }
