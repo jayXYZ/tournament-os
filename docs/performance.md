@@ -272,6 +272,61 @@ The browser results remain specific to `c3f6bf77` and the performance
 results to `c3f6bf77` and `77e8a803`. This recheck did not repeat those
 measurements or exercise a deployment or physical device.
 
+## Pilot build through #147 and #134 on 2026-12-18
+
+At `0d30d896597415cf152a7cf4ca7a27c29f7d22c2`, the branch included
+`dev/pilot-readiness` at `5e6be044fae2e93594faf55eeb80f04178247cdc`.
+The offline `pnpm check:performance` run passed on macOS arm64, Node
+24.24.0 and pnpm 11.9.0 with the original limits. Pairings was closest
+to its raw limit, with 850 bytes left. Vite still warned about the
+693.28 kB entry chunk.
+
+| Client or export                   |          Bytes / limit |      Gzip / limit | Files / limit | SSR HTML / limit |
+| ---------------------------------- | ---------------------: | ----------------: | ------------: | ---------------: |
+| Entry JS                           |  1,167,265 / 1,200,000 | 365,118 / 375,000 |       41 / 44 |                — |
+| Entry CSS                          |      189,583 / 195,000 |   30,723 / 32,000 |         1 / 3 |                — |
+| Other entry assets                 |      153,676 / 170,000 |                 — |             — |                — |
+| All client JS + CSS                |  2,648,360 / 2,700,000 | 816,968 / 830,000 |     153 / 165 |                — |
+| `/`                                |        29,546 / 35,000 |   11,867 / 15,000 |       14 / 18 |  40,348 / 45,000 |
+| `/tournaments/demo`                |      209,366 / 220,000 |   67,081 / 71,000 |       26 / 30 |  19,881 / 23,000 |
+| `/tournaments/demo/play`           |        55,724 / 58,000 |   22,813 / 24,000 |       23 / 26 |  21,366 / 24,000 |
+| `/tournaments/demo/decklist`       |        52,582 / 54,000 |   19,803 / 22,000 |       14 / 18 |  20,578 / 24,000 |
+| `/admin/tournaments/demo/pairings` |      111,150 / 112,000 |   42,138 / 44,000 |       32 / 37 |  20,196 / 23,000 |
+| `/admin/tournaments/demo/settings` |      302,536 / 320,000 |  98,045 / 104,000 |       36 / 41 |  20,598 / 24,000 |
+| Markdown editor                    |      639,751 / 690,000 | 195,396 / 210,000 |         3 / 6 |                — |
+| iOS Hermes                         | 9,750,109 / 10,000,000 |                 — |             — |                — |
+| iOS assets                         |  1,680,627 / 1,800,000 |                 — |             — |                — |
+| Android Hermes                     | 9,937,531 / 10,200,000 |                 — |             — |                — |
+| Android assets                     |  2,634,990 / 2,800,000 |                 — |             — |                — |
+
+All six signed-out shells and route links passed. Server import took
+229.1 ms, the first schedule request 1,065.3 ms and warm medians 0.9–3.1 ms.
+In separate temporary copies, the same padding checks as the original
+[regression proof](#regression-proof) each exited 1. The entry measured
+1,267,265 bytes, the player controller 65,724 and iOS Hermes 10,250,109.
+
+The subsequent test-only commit `b9d1d81654ca1f65fa68515b32f78ad632175e29`
+uses the shared dialog cleanup helper for deck checks. Focused runs passed
+55 shared, 242 web, 220 native, 393 core and 208 backend tests. These
+included catalog freshness, table deck checks, native connection recovery,
+registration, checkout and repeat cancellation with synthetic fixtures.
+
+On that same test revision, `VITEST_MAX_WORKERS=2 pnpm check` passed
+2,843 workspace tests and four budget tests. The focused counts overlap
+those totals. The local browser runs finished on December 19.
+
+- Chromium 151.0.7922.34 and WebKit 26.5 passed all 42 layout states
+  at 11 sizes in both themes. Focus and motion passed in both engines
+  at three sizes with both motion preferences and themes.
+- Chromium passed the standings keyboard checks for 17 and 2,048 players
+  in both views and themes, including the mixed standings review.
+  The accessibility suite passed at 390 and 1,440 CSS pixels. ARIA
+  references and tab contrast still warrant manual review.
+
+These runs used local fixtures and synthetic configuration. They did
+not measure authenticated traffic, screen reader behavior or physical
+device startup. No deployment or Sentry upload was involved.
+
 ## Maintaining the checks
 
 - Entry JS and total client code allow about 6% growth. Smaller routes have several kB
