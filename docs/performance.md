@@ -327,6 +327,20 @@ These runs used local fixtures and synthetic configuration. They did
 not measure authenticated traffic, screen reader behavior or physical
 device startup. No deployment or Sentry upload was involved.
 
+## SSR regression recheck on 2026-12-19
+
+At `992279dbadece6ebf45f73a7ea48613bbcaa67e1`, the runner required a
+module preload for each route's JS file. The new test rejects HTTP errors,
+missing shell text, a missing or incorrect preload and HTML that exceeds
+the UTF-8 byte limit. An ordinary link to the same file cannot satisfy
+the preload check.
+
+On the same local Node 24 setup, `pnpm check:performance` passed all six
+routes and both offline exports. All byte and file counts matched the
+`0d30d896` table, including the HTML maxima. The three temporary padding
+tests again exited 1. `VITEST_MAX_WORKERS=2 pnpm check` passed all 2,843
+workspace tests and five budget tests. No app code changed in this recheck.
+
 ## Maintaining the checks
 
 - Relative to the December 17 baseline, the ceilings allowed about 6%
