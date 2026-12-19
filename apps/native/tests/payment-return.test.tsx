@@ -2,8 +2,10 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ConvexError } from "convex/values";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { PlayerTournamentEvent } from "@paper-pairings/core";
 import PaymentScreen from "@/app/(tabs)/(home)/tournaments/[code]/payment";
+import JoinScreen from "@/app/(tabs)/(home)/join/[code]";
 import { redirectSystemPath } from "@/app/+native-intent";
 import { JoinEventView } from "@/components/join-event-view";
 
@@ -18,10 +20,13 @@ const mock = vi.hoisted(() => ({
   start: vi.fn(),
   order: vi.fn(),
   push: vi.fn(),
+  replace: vi.fn(),
+  routes: [] as string[],
   back: vi.fn(),
   open: vi.fn(),
   dismiss: vi.fn(),
   query: vi.fn(),
+  event: vi.fn(),
   states: new Set<(state: string) => void>(),
 }));
 vi.mock("react-native", async (original) => {
@@ -58,14 +63,29 @@ vi.mock("@/lib/player-connection", () => ({
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
+vi.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: mock.user }) }));
+vi.mock("@/lib/use-app-auth", () => ({ useAppAuth: () => ({}) }));
 vi.mock("expo-router", () => ({
+  Redirect: ({
+    href,
+  }: {
+    href: { pathname: string; params: { code: string } };
+  }) => <div>{href.pathname + ":" + href.params.code}</div>,
+  useNavigation: () => ({
+    getState: () => ({ routes: mock.routes.map((name) => ({ name })) }),
+    setOptions: vi.fn(),
+  }),
   useIsFocused: () => mock.focused,
   useLocalSearchParams: () => ({
     code: mock.code,
     cancelled: "true",
     success: "true",
   }),
-  useRouter: () => ({ push: mock.push, dismissTo: mock.back }),
+  useRouter: () => ({
+    push: mock.push,
+    dismissTo: mock.back,
+    replace: mock.replace,
+  }),
 }));
 vi.mock("expo-web-browser", () => ({
   openBrowserAsync: mock.open,
@@ -73,7 +93,10 @@ vi.mock("expo-web-browser", () => ({
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
-  useQuery: mock.query,
+  useQuery: (ref: FunctionReference<"query">, args: unknown) =>
+    getFunctionName(ref) === "tournaments/lifecycle:getPublicTournament"
+      ? mock.event(args)
+      : mock.query(ref, args),
   useConvexConnectionState: () => ({
     isWebSocketConnected: mock.connected,
     connectionCount: 1,
@@ -88,6 +111,16 @@ vi.mock("@paper-pairings/core", async (original) => ({
       return mock.start({ ...args, returnTo: "app", expectedSubject: subject });
     },
   useMyEntryOrder: mock.order,
+  useJoinCode: () => ({
+    state: "resolved",
+    publicCode: "ABC123",
+    inviteCode: "PRIVATE123",
+  }),
+  usePlayerTournamentAccess: () => ({
+    state: "notRegistered",
+    event,
+    registration: null,
+  }),
   useMyRefundFlag: () => ({ repeatDropFeesKept: true }),
   useLivePlayerWrite: vi.fn(),
   useFeePreview: () => ({
@@ -106,7 +139,7 @@ vi.mock("@/lib/web-links", () => ({
 }));
 vi.mock("@/lib/client-clock", () => ({ useClientClock: () => 0 }));
 vi.mock("@/components/sign-in-button", () => ({
-  SignInButton: () => <div>Sign in</div>,
+  SignInButton: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 vi.mock("@/components/unverified-viewer-shell", () => ({
   UnverifiedViewerShell: () => <div>Unverified</div>,
@@ -178,6 +211,9 @@ function appState(state: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.back.mockReset();
+  mock.replace.mockReset();
+  mock.push.mockReset();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubEnv("EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT", "sandbox");
   Object.assign(mock, {
@@ -189,6 +225,7 @@ beforeEach(() => {
     focused: true,
   });
   mock.start.mockResolvedValue(result);
+  mock.event.mockReturnValue(event);
   mock.order.mockReturnValue(null);
   mock.open.mockReturnValue(new Promise(() => {}));
   mock.dismiss.mockResolvedValue({ type: "dismiss" });
@@ -208,6 +245,10 @@ afterEach(() => {
 
 test("default build keeps the web handoff and cannot launch payment from a link", async () => {
   vi.stubEnv("EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT", undefined);
+  for (const url of [path, path.replace("payment?", "payment/?")]) {
+    expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
+    expect(intent(url)).toBeNull();
+  }
   render(join);
   expect(text()).not.toContain("with Stripe");
   await act(async () => click("on the web"));
@@ -216,6 +257,68 @@ test("default build keeps the web handoff and cannot launch payment from a link"
   expect(text()).toContain("isn’t available");
   expect(mock.query).not.toHaveBeenCalled();
   expect(mock.start).not.toHaveBeenCalled();
+});
+
+test.each([true, false])(
+  "payment Back reaches the event then Home after joining (scanner %s)",
+  async (scanned) => {
+    const stack = ["index", ...(scanned ? ["scan"] : []), "join/[code]"];
+    mock.routes = stack;
+    mock.code = "PRIVATE123";
+    const eventRoute = {
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    };
+    mock.back.mockImplementationOnce((route) => {
+      expect(route).toBe("/");
+      stack.splice(1);
+    });
+    mock.replace.mockImplementationOnce((route) => {
+      expect(route).toEqual(eventRoute);
+      stack.splice(-1, 1, route.pathname);
+    });
+    mock.push.mockImplementation((route) => {
+      expect(route.params).toEqual({ code: "ABC123" });
+      stack.push(route.pathname);
+    });
+    render(<JoinScreen />);
+    await act(async () => click("with Stripe"));
+    expect(stack).toEqual([
+      "index",
+      eventRoute.pathname,
+      "/tournaments/[code]/payment",
+    ]);
+    act(() => {
+      intent();
+    });
+  },
+);
+
+test("noncanonical payment links cannot route or release a live browser", async () => {
+  render(join);
+  await act(async () => click("with Stripe"));
+  for (const route of [
+    "paperpairings:/tournaments/ABC123/payment",
+    "paperpairings:tournaments/ABC123/payment",
+    "paperpairings://tournaments/./ABC123/payment",
+    "paperpairings://tournaments/x/../ABC123/payment",
+    "paperpairings://x@tournaments/ABC123/payment",
+    "paperpairings://tournaments:/ABC123/payment",
+    "paperpairings://tournaments//ABC123/payment",
+    "paperpairings:////tournaments/ABC123/payment",
+    "paperpairings://tournaments/ABC123/%70ayment",
+    "/tournaments/ABC123/payment",
+  ]) {
+    const url = route + "?attempt=" + attempt + "&next=bad";
+    expect(intent(url)).toBeNull();
+    expect(redirectSystemPath({ path: url, initial: true })).toBe("/");
+  }
+  expect(mock.dismiss).not.toHaveBeenCalled();
+  expect(mock.push).toHaveBeenCalledTimes(1);
+  act(() => {
+    intent();
+  });
+  expect(mock.dismiss).toHaveBeenCalledOnce();
 });
 
 test("one private join tap owns the iOS browser, duplicate and late links cannot dismiss a retry", async () => {
@@ -250,6 +353,7 @@ test("one private join tap owns the iOS browser, duplicate and late links cannot
     appState("background");
     appState("active");
     intent(path.replace("ABC123", "XYZ123"));
+    expect(intent(path.replace("payment?", "payment/?"))).toBeNull();
   });
   expect(mock.dismiss).not.toHaveBeenCalled();
   act(() => {
@@ -338,6 +442,31 @@ test("Android Back without a link and iOS Done both leave a payable order", asyn
   expect(text()).toContain("seat is confirmed");
   expect(text()).not.toContain("still being processed");
   expect(mock.open).toHaveBeenCalledTimes(2);
+});
+
+test.each(["ready", "signedOut"])(
+  "a cold visible roster link redirects before payment for %s",
+  (gate) => {
+    mock.gate = gate;
+    mock.event.mockReturnValue(undefined);
+    render();
+    expect(text()).not.toMatch(/Sign in|payment/i);
+    mock.event.mockReturnValue({ tournament: { format: "registration only" } });
+    render();
+    expect(text()).toContain("/tournaments/[code]:ABC123");
+    expect(text()).not.toMatch(/Sign in|payment/i);
+    expect(mock.query).not.toHaveBeenCalled();
+    expect(mock.start).not.toHaveBeenCalled();
+  },
+);
+
+test("an unresolved signed-out event offers generic sign-in without a payment read", () => {
+  mock.gate = "signedOut";
+  mock.event.mockReturnValue(null);
+  render();
+  expect(text()).toContain("Sign in to view the event");
+  expect(text()).not.toMatch(/payment/i);
+  expect(mock.query).not.toHaveBeenCalled();
 });
 
 test("cold returns, viewer changes, offline and stale actions never authorize payment", async () => {
@@ -767,8 +896,13 @@ test("expired offers have no retry button even before the expiry sweep runs", ()
   expect(text()).not.toContain("Retry payment");
 });
 
-function showPendingEntry(offerExpiresAt?: number) {
+function showPendingEntry(
+  offerExpiresAt?: number,
+  currentEvent = event,
+  offerRetired = false,
+) {
   mock.order.mockReturnValue({
+    offerRetired,
     purpose: "registration",
     orderId: "order",
     status: "awaiting_payment",
@@ -782,7 +916,7 @@ function showPendingEntry(offerExpiresAt?: number) {
   });
   render(
     <JoinEventView
-      event={event}
+      event={currentEvent}
       signedIn
       registration={
         { _id: "entry", entryStatus: "pending" } as NonNullable<
@@ -793,6 +927,118 @@ function showPendingEntry(offerExpiresAt?: number) {
     />,
   );
 }
+
+test.each([undefined, "sandbox"])(
+  "a rewind retires future-dated offers before the sweep (%s)",
+  async (mode) => {
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT", mode);
+    const deadline = Date.now() + 60000;
+    const response = Promise.withResolvers<typeof result>();
+    if (mode) {
+      showPendingEntry(deadline);
+      mock.start.mockReturnValueOnce(response.promise);
+      await act(async () => click("with Stripe"));
+    }
+    showPendingEntry(deadline, event, true);
+    expect(text()).toContain("offer has expired");
+    expect(text()).not.toMatch(
+      /Pay by|with Stripe|Pay on the web|Complete payment/,
+    );
+    expect(text()).toContain("Withdraw registration");
+    await act(async () => response.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
+test("a cancelled Guest comparison follows the current preview and never enters navigation", async () => {
+  const preview = (cancelledGuestFiling: string) => (
+    <JoinEventView
+      signedIn
+      registration={null}
+      event={{
+        ...event,
+        joinAccess: { ...event.joinAccess, cancelledGuestFiling },
+      }}
+    />
+  );
+  const response = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(response.promise);
+  render(preview("old"));
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[0]![0].expectedCancelledFiling).toBe("old");
+  render(preview("new"));
+  await act(async () => response.resolve(result));
+  expect(mock.open).not.toHaveBeenCalled();
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[1]![0].expectedCancelledFiling).toBe("new");
+  expect(mock.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/tournaments/[code]/payment",
+    params: { code: "ABC123" },
+  });
+  act(() => {
+    intent();
+  });
+});
+
+test.each(["full", "closed", "missing", "wrong_day"] as const)(
+  "join blocks the app handoff if the open order becomes unavailable (%s)",
+  async (block) => {
+    const response = Promise.withResolvers<typeof result>();
+    mock.start.mockReturnValueOnce(response.promise);
+    showPendingEntry();
+    await act(async () => click("with Stripe"));
+    showPendingEntry(undefined, {
+      ...event,
+      registeredCount: block === "full" ? event.tournament.playerCapacity : 0,
+      badgeGate: block === "missing" || block === "wrong_day" ? block : null,
+      tournament: {
+        ...event.tournament,
+        lifecycle: block === "closed" ? "in_progress" : "registration",
+      },
+    });
+    expect(text()).not.toMatch(/with Stripe|Pay on the web/);
+    expect(mock.start).toHaveBeenCalledOnce();
+    await act(async () => response.resolve(result));
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
+test.each([undefined, "awaiting_payment", "requires_payment"])(
+  "a new filing waits for a settled previous order read (%s)",
+  async (status) => {
+    mock.order.mockReturnValue(status && { orderId: "other", status });
+    render(join);
+    await act(async () => click("with Stripe"));
+    expect(mock.start).not.toHaveBeenCalled();
+    expect(mock.open).not.toHaveBeenCalled();
+  },
+);
+
+test("a new cancellation on the same staff row invalidates an orderless app filing", async () => {
+  const entry = (cancelledFiling: string) => (
+    <JoinEventView
+      event={event}
+      signedIn
+      registration={
+        {
+          _id: "entry",
+          entryStatus: "cancelled",
+          cancelledFiling,
+        } as NonNullable<Parameters<typeof JoinEventView>[0]["registration"]>
+      }
+    />
+  );
+  const response = Promise.withResolvers<typeof result>();
+  mock.start.mockReturnValueOnce(response.promise);
+  render(entry("first"));
+  await act(async () => click("with Stripe"));
+  expect(mock.start.mock.calls[0]![0].expectedCancelledFiling).toBe("first");
+  render(entry("second"));
+  await act(async () => response.resolve(result));
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.push).not.toHaveBeenCalled();
+  expect(text()).toContain("Checkout wasn’t opened");
+});
 
 test("a web order seen during account verification stops the first app filing before send", async () => {
   const verification = Promise.withResolvers<void>();
@@ -914,9 +1160,11 @@ test.each(["matching", "other order", "later revision"])(
     );
     const response = Promise.withResolvers<typeof result>();
     mock.start.mockReturnValueOnce(response.promise);
+    mock.order.mockReturnValue({ orderId: "previous", status: "canceled" });
     render(entry("cancelled", "reviewed"));
     await act(async () => click("with Stripe"));
     expect(mock.start.mock.calls[0]![0].expectedRevision).toBe("reviewed");
+    expect(mock.start.mock.calls[0]![0].previousOrderId).toBe("previous");
     mock.order.mockReturnValue({
       purpose: "registration",
       orderId: "order",

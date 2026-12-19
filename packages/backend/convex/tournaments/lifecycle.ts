@@ -33,7 +33,7 @@ import {
   organizationTournaments,
 } from "../model/discovery";
 import { eventConventionDetails } from "../model/conventions";
-import { canClaimGuestSeat } from "../model/roster";
+import { guestJoinAccess } from "../model/roster";
 import { resolvePersonal } from "../model/personalInvitations";
 import {
   eventPublication,
@@ -41,7 +41,10 @@ import {
   publicationView,
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
-import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import {
+  deleteTournamentOperationalDataBatch,
+  eraseRosterEmails,
+} from "../model/deletion";
 import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
@@ -128,7 +131,11 @@ const tournamentPageView = v.object({
   publication: publicationView,
   ...eventSummaryFields,
   convention: parentConvention,
-  joinAccess: v.object({ invited: v.boolean(), canClaim: v.boolean() }),
+  joinAccess: v.object({
+    invited: v.boolean(),
+    canClaim: v.boolean(),
+    cancelledGuestFiling: v.optional(v.string()),
+  }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
 });
 
@@ -181,7 +188,7 @@ async function tournamentDetails(
     registeredCount: tournament.confirmedRegistrationCount,
     joinAccess: {
       invited: access.invited,
-      canClaim: await canClaimGuestSeat(ctx, tournament, access.viewer),
+      ...(await guestJoinAccess(ctx, tournament, access.viewer)),
     },
     ...(await eventConventionDetails(ctx, tournament, access.viewer, "viewer")),
   };
@@ -837,7 +844,11 @@ export const archiveEntries = internalMutation({
         staffFilingToken: undefined,
       });
     }
-    if (entries.length === batchSize) {
+    const erased =
+      tournament.format === "registration only"
+        ? await eraseRosterEmails(ctx, tournamentId, batchSize)
+        : 0;
+    if (entries.length === batchSize || erased === batchSize) {
       await ctx.scheduler.runAfter(
         0,
         internal.tournaments.lifecycle.archiveEntries,

@@ -58,6 +58,7 @@ import {
 } from "./payments";
 import {
   type RegistrationNameStamp,
+  cancelledFiling,
   participantRegistrations,
   adjustConfirmedRegistrationCount,
   registrationApproveEffect,
@@ -822,21 +823,38 @@ function existingEntryBlocksRegistration(
 // Only for an event the viewer can already open. Use the token's current
 // address (including the Claim's missing-flag policy), never a cached email.
 // Any account row, even a cancellation, precludes a targeted hand-over.
-export async function canClaimGuestSeat(
+export async function guestJoinAccess(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   viewer: Doc<"users"> | null,
-) {
-  if (tournament.pendingCleanup) return false;
+): Promise<{ canClaim: boolean; cancelledGuestFiling?: string }> {
+  const none = { canClaim: false };
+  if (tournament.pendingCleanup) return none;
   const identity = await ctx.auth.getUserIdentity();
   const email = claimEmail(identity);
-  if (!identity || !email) return false;
+  if (!identity || !email) return none;
   const match = await guestEntryInTournament(ctx, email, tournament._id);
-  if (match?.registration.entryStatus !== "confirmed") return false;
+  if (!match) return none;
+  const { registration } = match;
+  const cancelled =
+    registration.entryStatus === "cancelled" && isPaidEvent(tournament);
+  if (registration.entryStatus !== "confirmed" && !cancelled) return none;
   const account =
     viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
-  if (!account) return !!presentText(identity.name);
-  return (await registrationForUser(ctx, tournament._id, account._id)) === null;
+  if (
+    account
+      ? await registrationForUser(ctx, tournament._id, account._id)
+      : !presentText(identity.name)
+  )
+    return none;
+  // A cancelled Guest can move to the viewer only inside checkout. A
+  // collision in another event may prevent the sign-in Claim indefinitely.
+  if (cancelled)
+    return {
+      canClaim: false,
+      cancelledGuestFiling: await cancelledFiling(registration),
+    };
+  return { canClaim: true };
 }
 
 // Compare a submission with the entry the account could actually see.
@@ -1411,6 +1429,19 @@ export async function enrollmentEmailKey(
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 
+export async function priorRosterEnrollment(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  emailKey: string,
+) {
+  return ctx.db
+    .query("rosterEnrollmentEmails")
+    .withIndex("by_tournamentId_and_emailKey", (q) =>
+      q.eq("tournamentId", tournamentId).eq("emailKey", emailKey),
+    )
+    .unique();
+}
+
 // Only cancelled standalone rows can offer this review. Never return the
 // contact address or distinguish an account from an email-enrolled guest.
 export async function canReenrollByEmail(
@@ -1428,9 +1459,12 @@ export async function canReenrollByEmail(
   )
     return false;
   const participant = await ctx.db.get(registration.participantId);
-  return participant?.userId
-    ? !!(await ctx.db.get(participant.userId))?.email
-    : !!participant?.contactEmail;
+  if (!participant?.userId) return !!participant?.contactEmail;
+  const account = await ctx.db.get(participant.userId);
+  return (
+    !!account?.email &&
+    (await usersHoldingEmail(ctx, account.email)).length === 1
+  );
 }
 
 // "Enroll player": an organizer seats a player by email alone (CONTEXT.md
@@ -1488,24 +1522,19 @@ export async function enrollPlayerByEmail(
       throw userError(
         target.existing && expectedRevision === undefined
           ? "This email has a cancelled entry. Open it and choose Re-enroll by email."
-          : "Registration changed. Review the cancelled entry and confirm the player's current email.",
+          : "The registration changed or this email does not match the reviewed entry. Check the current address or ask the player to register directly.",
       );
     // After Claim the Guest may be gone. An address change must not turn
     // the old form into a fresh enrollment for a different mailbox holder.
     const key = await enrollmentEmailKey(tournament._id, email);
-    const prior = await ctx.db
-      .query("tournamentRegistrations")
-      .withIndex("by_tournamentId_and_csvEmailKey", (q) =>
-        q.eq("tournamentId", tournament._id).eq("csvEmailKey", key),
-      )
-      .first();
-    if (prior && prior._id !== target.existing?._id)
+    const prior = await priorRosterEnrollment(ctx, tournament._id, key);
+    if (prior && prior.registrationId !== target.existing?._id)
       throw userError(
         "This email was previously used on this roster. Review the existing registration or ask the player to register directly.",
       );
-    // A reviewed re-entry using the current address must not overwrite
-    // the original form's replay marker. Re-entries carry their own revision.
-    if (!target.existing?.csvEmailKey) emailKey = key;
+    // A generic form can outlive any number of address changes. Remember
+    // every distinct staff-enrolled address, including reviewed re-entries.
+    if (!prior) emailKey = key;
   }
   const participant =
     target.participant ??
@@ -1524,7 +1553,12 @@ export async function enrollPlayerByEmail(
     tiebreakKey: String(participant._id),
     by: "email",
   });
-  if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+  if (emailKey)
+    await ctx.db.insert("rosterEnrollmentEmails", {
+      tournamentId: tournament._id,
+      registrationId,
+      emailKey,
+    });
   return registrationId;
 }
 

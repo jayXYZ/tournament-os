@@ -105,19 +105,26 @@ export function openCheckoutBrowser(
 // status lookup without a local attempt.
 export function paymentIntent(path: string, initial: boolean) {
   const match =
-    /^paperpairings:\/\/\/?tournaments\/([0-9A-HJKMNP-TV-Z]{6})\/payment(?:\?attempt=([0-9a-f-]{36})(?:&cancelled=true)?)?$/.exec(
+    /^paperpairings:\/\/\/?tournaments\/([0-9A-HJKMNP-TV-Z]{6})\/payment(?:\?attempt=([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:&cancelled=true)?)?$/.exec(
       path,
     );
   if (!match) {
-    // Keep extra parameters on a malformed return out of navigation too.
-    if (
-      /^paperpairings:\/\/\/?tournaments\/[^/?#]+\/payment(?:[?#]|$)/i.test(
-        path,
-      )
-    ) {
+    // Expo resolves alternate scheme separators, user info, dot segments
+    // and escaped path components. Reserve the whole tournament payment
+    // path family so none can push a second screen with arbitrary params.
+    try {
+      const url = new URL(path, "https://local.invalid/");
+      const route = decodeURIComponent(url.hostname + url.pathname)
+        .trim()
+        .replace(/[\t\r\n]/g, "")
+        .replaceAll("\\", "/");
+      if (!/(?:^|\/)tournaments\/.*\/payment(?:[/?#]|$)/i.test(route))
+        return path;
+    } catch {
+      // Invalid path escapes cannot be safely routed.
       return initial ? "/" : null;
     }
-    return path;
+    return initial ? "/" : null;
   }
   const [, code, attempt] = match;
   if (!nativeCheckoutEnabled()) return initial ? "/" : null;

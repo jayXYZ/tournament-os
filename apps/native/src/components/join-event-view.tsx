@@ -60,8 +60,8 @@ type JoinProps = {
   // From a private event's Invite Link: registerSelf needs it to admit a
   // first-time player, and the web hand-off carries it along.
   inviteCode?: string;
-  // Leaves for the event's own page. Called once a direct registration
-  // takes a seat, and offered on an existing one. Omitted where the caller
+  // Leaves for the event's own page. Called on registration and before
+  // opening payment status, and offered on an existing seat. Omitted where the caller
   // is the event page, which switches to the match view by itself.
   onOpenEvent?: () => void;
 };
@@ -84,6 +84,15 @@ export function JoinEventView(props: JoinProps) {
   );
 }
 
+function reviewedCancellation({
+  registration,
+  event,
+}: Pick<JoinProps, "registration" | "event">) {
+  return registration === null
+    ? event.joinAccess.cancelledGuestFiling
+    : registration?.cancelledFiling;
+}
+
 // Only the local form survives a connection gap. Close private reads,
 // confirmations and in-flight navigation with the live subtree.
 function JoinDraft(props: JoinProps) {
@@ -94,6 +103,7 @@ function JoinDraft(props: JoinProps) {
   const admission = JSON.stringify([
     props.registration?._id,
     props.registration?.admissionRevision,
+    reviewedCancellation(props),
   ]);
   const [previous, setPrevious] = useState(admission);
   if (previous !== admission) {
@@ -137,8 +147,16 @@ function ConnectedJoin(props: DraftProps) {
     spotsLeft: Math.max(tournament.playerCapacity - event.registeredCount, 0),
   });
 
-  const Join = nativeCheckoutEnabled() && wantsOrder ? SandboxJoin : LiveJoin;
-  return <Join {...props} order={order} action={action} />;
+  if (nativeCheckoutEnabled() && wantsOrder)
+    return <SandboxJoin {...props} order={order} action={action} />;
+  return (
+    <LiveJoin
+      {...props}
+      order={order}
+      action={action}
+      offerExpired={order?.offerRetired}
+    />
+  );
 }
 
 // Keep the request alive as a new filing becomes a pending order.
@@ -148,13 +166,23 @@ function SandboxJoin(props: ActionProps) {
     props.action.kind === "completePayment"
       ? props.order?.offerExpiresAt
       : undefined;
-  const offerExpired = useOfferExpired(offerExpiresAt);
+  const offerExpired =
+    useOfferExpired(offerExpiresAt) || !!props.order?.offerRetired;
+  // Never treat a still-open checkout as the previous, closed order of a
+  // new filing while the registration and order reads are catching up.
+  const canFile =
+    props.action.kind === "pay" &&
+    props.order !== undefined &&
+    props.order?.status !== "requires_payment" &&
+    props.order?.status !== "awaiting_payment";
   const checkout = useEntryCheckout(
     tournament.publicCode,
-    props.action.kind === "pay" ||
-      (props.action.kind === "completePayment" && !offerExpired)
+    canFile || (props.action.kind === "completePayment" && !offerExpired)
       ? {
           offerExpiresAt,
+          previousOrderId:
+            props.action.kind === "pay" ? props.order?.orderId : undefined,
+          cancelledFiling: reviewedCancellation(props),
           orderId:
             props.action.kind === "completePayment"
               ? props.order?.orderId
@@ -487,16 +515,25 @@ function LiveJoin({
                     busy || checkout.disabled || !refundFlag || !purchase
                   }
                   onPress={() =>
-                    void checkout.pay({
-                      tournamentId: tournament._id,
-                      inviteCode,
-                      expectedRevision: registration?.admissionRevision,
-                      ...filing,
-                      expectedOrderId:
-                        action.kind === "completePayment"
-                          ? order?.orderId
-                          : undefined,
-                    })
+                    void checkout.pay(
+                      {
+                        tournamentId: tournament._id,
+                        inviteCode,
+                        expectedRevision: registration?.admissionRevision,
+                        ...filing,
+                        previousOrderId:
+                          action.kind === "pay" ? order?.orderId : undefined,
+                        expectedCancelledFiling: reviewedCancellation({
+                          registration,
+                          event,
+                        }),
+                        expectedOrderId:
+                          action.kind === "completePayment"
+                            ? order?.orderId
+                            : undefined,
+                      },
+                      onOpenEvent,
+                    )
                   }
                 />
                 {checkout.error && (
@@ -637,6 +674,8 @@ function ActionSection({
           </Text>
         </View>
       );
+    case "signInToCheck":
+      return <SignInButton label="Sign in to check your registration" />;
     case "signIn":
       return (
         <View style={styles.section}>

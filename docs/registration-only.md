@@ -46,10 +46,11 @@ to another registration, ask the player to register directly with fresh
 details. Do not reuse an earlier form or CSV. A later holder of the old
 address can register on their own under the normal admission rules.
 
-The roster keeps an event-specific digest of the first staff enrollment
-address on the registration, including enrollment through CSV. It blocks
-reuse of the original form after an address change. The digest is
-pseudonymous data, stays out of downloads and never grants Claim.
+While registration is open, the roster keeps an event-specific digest of
+each address staff use to enroll someone, including through CSV. This
+prevents an old form from creating a second seat after an address change.
+These digests are pseudonymous data. They stay out of downloads, never
+grant Claim and are erased during cleanup after closing or cancellation.
 
 ## Invitations, waiting and private answers
 
@@ -63,17 +64,22 @@ In approval mode, moving an application to the waitlist authorizes automatic
 promotion. When a place opens, the next eligible ticket confirms for free.
 Players should check the event page for updates. To close, wait for promotions
 and resolve remaining tickets by withdrawal or rejection. Closing never
-silently discards a ticket. Cancellation ends the queue.
+silently discards a ticket. Cancellation ends the queue. Participants
+immediately stop seeing approval and promotion prompts, even while
+ticket cleanup is pending.
 
 [Registration fields](registration-fields.md) apply to applications,
 waitlist requests, staff enrollment and CSV import. Collect required answers
 before admission. Put eligibility criteria in the event details so native
 players can read them before confirming. A matching account can **Claim**
 an existing seat without resubmitting answers, even after the invitation
-expires or the event closes. During registration the holder
-can see the original answers and optionally share them with current active
-organization Owners. Sharing starts off. Admin and Staff roles confer no
-access to saved answers. Closing or cancelling immediately ends reads and
+expires or the event closes. On a closed event, choose **Sign in to check
+your registration** to check a place or Claim an existing seat.
+
+During registration the holder can see the original answers and optionally
+share them with current active organization Owners. Sharing starts off.
+Admin and Staff roles confer no access to saved answers.
+Closing or cancelling immediately ends reads and
 schedules deletion. A later Claim cannot restore answers.
 
 ## Importing a roster
@@ -87,6 +93,12 @@ addresses, duplicate warnings and remaining capacity. Confirming admits
 ready rows immediately, including when self-registration requires approval.
 Closing or cancelling discards an open review and blocks both preview and
 confirmation on the server. A previous review cannot reopen registration.
+
+A fresh CSV preview can show **Reuse cancelled registration** for a
+matching current address. Collect fresh answers and review that row before
+confirming. A later withdrawal invalidates the preview. If staff previously
+used a different address for that entry and the new address is unfamiliar
+to the roster, use **Re-enroll by email** on the cancelled row first.
 
 The import preview shows staff the addresses supplied in the file. Keep the
 source file private. The download omits those addresses and the event-specific
@@ -111,6 +123,8 @@ of table filters, search or pagination. The server records the actor, time
 and count in Activity when it creates the CSV. It cannot confirm that the
 browser saved the file. Filenames use the UTC download time and omit the
 event name and code.
+Each account can make up to 20 downloads in a burst. The allowance
+refills by one per minute, independently of other staff and roster actions.
 
 | Column       | Value                                                                          | Who can download                                      | When                                                                          |
 | ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -145,12 +159,17 @@ profile placements, decklists, check-in or conduct lookup. There is no
 entry fee, checkout or payout. Closing writes `registration_closed` and
 schedules the normal removal from active lists. Staff competition links
 return to Overview. Participant play, payment and decklist links on the web
-return to event details. Native stays on the registration screen.
+return to event details. A public standalone payment link redirects even
+when signed out. When a link might be private or missing, both clients
+offer sign-in without disclosing the event. Native stays on the
+registration screen for standalone events.
 
 - Visiting judge, scorekeeper and coverage roles are unavailable in this
   mode. A staff link grants no access to the roster, tables or scores.
 - A live mobile join link can open the same registration screen in the app.
   Confirmed participants stay on that screen even with a stale deck link.
+- Reset pre-production fixtures created with the earlier single-address
+  replay check. There is no backfill for previous enrollment addresses.
 - The web Registrations view takes the managed tournament from its route.
   Keep enrollment and cancellation controls scoped to the selected event.
 - Starting tables, fixed requests and table moves apply only to competition.
@@ -525,3 +544,76 @@ With `VITEST_MAX_WORKERS=2` and unchanged timeouts the following passed.
 These checks used synthetic local fixtures, captured mail, mock payments
 and rendered components. They did not exercise a live device, browser,
 external service or deployment.
+
+## Participant status after cancellation and closure, 2026-12-18
+
+Revision `68ed11e1871c96dbaaef8965ae940de4f44cf822` passed these checks
+with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/core test join-action` passed 367 tests.
+  Both clients treat pending and waitlisted applications as closed after
+  standalone cancellation. Competitive event responses stayed unchanged.
+- `pnpm --filter @paper-pairings/native test join-event player.test report-result-scoreboard`
+  passed 59 tests. Cancellation hid a ticket awaiting cleanup. A visitor
+  could sign in from the completed roster to check an existing seat.
+- `pnpm --filter @paper-pairings/web test invitation-route tournament-public-page`
+  passed 148 tests. The completed roster offered sign-in without starting
+  a new admission. Cancellation removed pending and waitlist prompts.
+- `pnpm check` passed all checks and 2,591 tests (174 shared, 1,239 backend,
+  507 tournament core, 112 native and 559 web).
+
+The tests used synthetic fixtures, rendered components and mocked sign-in.
+No live account, browser, device, external service or deployment was used.
+
+## Repeated mailbox changes and download limits, 2026-12-18
+
+At `4104a77e9e12e33499d5fba778857377e6e4449a`, a new regression test
+reproduced a generic enrollment form creating a second guest after the
+player changed addresses twice. The first address was protected but
+the second was available for replay.
+
+Revision `3e45e7e900d899d0664c11515b1510c8eafe3cc7` passed the following
+checks with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment entrantImport rateLimits registrationFields returnContracts waitlist tournaments-delete paymentsCheckout invitations`
+  passed 214 tests. Both prior addresses resisted replay and CSV import
+  recognized duplicates. A new mailbox holder could not Claim, no erased
+  answers returned and closure cleanup removed both digests. An ambiguous
+  cached address hid the re-enrollment action. A burst of 20 downloads
+  exhausted the export allowance. The next request produced no audit entry,
+  closure remained available and the allowance refilled.
+- `pnpm check` passed all checks and 2,593 tests (174 shared, 1,241 backend,
+  507 tournament core, 112 native and 559 web).
+
+These checks used local synthetic accounts, captured invitations, mock
+payments and rendered components. No live device, browser, provider,
+deployment or external delivery was involved.
+
+## Signed-out links, 2026-12-18
+
+The new tests reproduced two issues on `b3c9fdd6`. A native event link
+could offer no sign-in when a private roster was hidden. A public web
+roster's payment URL could show a payment prompt before checking the
+format.
+
+On `7f3d14bbed3bf48e05ff1947607eb2130e60633a`, the following passed
+with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/native test player.test join-event`
+  passed 53 tests. The generic prompt revealed no event details and the
+  link showed the confirmed place after simulated sign-in.
+- `pnpm --filter @paper-pairings/web test payment-route payment-return tournament-public-page player-controller.test`
+  passed 171 tests. Public rosters redirected before payment prompts for
+  all four viewer states. Hidden or missing events used a generic prompt.
+  Tournament order and seat reads still required a verified viewer.
+  An initial assertion matched the CSS class `border` and was corrected
+  to check the rendered text.
+- `pnpm --filter @paper-pairings/backend test registrationOnly guestEnrollment paymentsCheckout`
+  passed 83 tests including stale enrollment, mismatched address guidance
+  and competitive checkout.
+- `pnpm check` passed all checks and 2,599 tests (174 shared, 1,241 backend,
+  507 tournament core, 113 native and 564 web).
+
+These checks used synthetic fixtures, rendered components and mocked
+authentication and payments. No live browser, device, external delivery,
+provider or deployment was used.

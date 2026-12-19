@@ -638,7 +638,9 @@ function RegistrationPanel({
   )
   const fullButton = (
     <Button type="button" variant="outline" disabled className="w-fit">
-      Tournament is full
+      {tournament.format === 'registration only'
+        ? 'Event is full'
+        : 'Tournament is full'}
     </Button>
   )
   const spotsLeftText =
@@ -718,6 +720,7 @@ function RegistrationPanel({
         </div>
       )
 
+    case 'signInToCheck':
     case 'signIn':
       return (
         <div className="flex flex-wrap items-center gap-3">
@@ -726,9 +729,11 @@ function RegistrationPanel({
             onClick={() => void refreshAuth({ ensureSignedIn: true })}
           >
             <LogIn data-icon="inline-start" />
-            Sign in to register
+            {action.kind === 'signInToCheck'
+              ? 'Sign in to check your registration'
+              : 'Sign in to register'}
           </Button>
-          {spotsLeftNote}
+          {action.kind === 'signIn' ? spotsLeftNote : null}
         </div>
       )
 

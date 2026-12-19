@@ -21,7 +21,7 @@ import { requireIdentity } from "./auth";
 // devSeed.prepareStripeE2E restores low balances before a test worker starts.
 //
 // Organizer event-day operations (pairing, timers, result entry, round
-// completion, roster management) intentionally carry no limits: they run in
+// completion, roster decisions) intentionally carry no limits: they run in
 // bursts on event day and their blast radius is confined to the organizer's
 // own events.
 //
@@ -141,6 +141,13 @@ const limits = {
   // participant and registration rows, so it gets its own budget on top of
   // createTournament's.
   seedTestPlayers: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
+  // Each download scans the confirmed roster and writes an audit event.
+  exportRoster: {
     kind: "token bucket",
     rate: 60,
     period: HOUR,

@@ -56,6 +56,7 @@ const entryOrder = v.union(
     amountBreakdown: priceBreakdown,
     orderId: v.id("paymentOrders"),
     offerExpiresAt: v.optional(v.number()),
+    offerRetired: v.optional(v.literal(true)),
     cancelOutcome: v.union(cancellationOutcome, v.null()),
   }),
 );
@@ -100,6 +101,12 @@ async function entryOrderView(
   return {
     orderId: order._id,
     offerExpiresAt: order.offerExpiresAt,
+    ...(owner.kind === "tournament" &&
+    owner.event.automaticWaitlist &&
+    isOpenOrderStatus(order.status) &&
+    order.offerGeneration !== (owner.event.offerGeneration ?? 0)
+      ? { offerRetired: true as const }
+      : {}),
     status: order.status,
     purpose: order.purpose,
     amountBreakdown: project(priceBreakdown, order.amountBreakdown),
@@ -186,7 +193,8 @@ export const getMyEntryPayment = query({
     const tournament = await tournamentByPublicCode(ctx, publicCode);
     if (!tournament) return null;
     const access = await tournamentViewAccess(ctx, tournament, undefined);
-    if (!access.allowed) return null;
+    if (!access.allowed || tournament.format === "registration only")
+      return null;
     const user = access.viewer ?? (await currentUserOrNull(ctx));
     const registration =
       user && (await registrationForUser(ctx, tournament._id, user._id));

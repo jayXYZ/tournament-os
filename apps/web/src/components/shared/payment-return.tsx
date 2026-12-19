@@ -244,7 +244,13 @@ export function PaymentUnverifiedCard() {
 // viewerAuthGate). A signed-out visitor gets the sign-in card, and a Clerk
 // user Convex could not verify gets the recovery card, instead of a spinner
 // that would never resolve.
-export function PaymentReturnAuthGate({ children }: { children: ReactNode }) {
+export function PaymentReturnAuthGate({
+  children,
+  signedOut,
+}: {
+  children: ReactNode
+  signedOut?: ReactNode
+}) {
   const { user, loading, refreshAuth } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
 
@@ -252,6 +258,7 @@ export function PaymentReturnAuthGate({ children }: { children: ReactNode }) {
     return <PaymentPendingCard title="Checking your account" />
   }
   if (viewer === 'signedOut') {
+    if (signedOut !== undefined) return signedOut
     return (
       <PaymentSignInCard
         onSignIn={() => void refreshAuth({ ensureSignedIn: true })}

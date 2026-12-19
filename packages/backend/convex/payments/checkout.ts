@@ -32,6 +32,7 @@ import {
   createEntryOrder,
   isOpenOrderStatus,
   isPaidEvent,
+  latestOrderForRegistration,
   openOrderForRegistration,
   orderTransferGroup,
   patchOrder,
@@ -44,6 +45,7 @@ import {
 } from "../model/ticketTypes";
 import { tiebreakRandom } from "../model/random";
 import {
+  cancelledFiling,
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
@@ -100,6 +102,8 @@ type EntryCheckoutBegin =
 export const beginEntryCheckout = internalMutation({
   args: {
     expectedOrderId: v.optional(v.union(v.id("paymentOrders"), v.null())),
+    expectedCancelledFiling: v.optional(v.string()),
+    previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
@@ -169,6 +173,22 @@ export const beginEntryCheckout = internalMutation({
       (order?._id ?? null) !== args.expectedOrderId
     ) {
       throw userError("Your order changed. Check the event before paying.");
+    }
+    // A web filing followed by a withdrawal also leaves no open order.
+    // Ordinary direct entries may have no admission revision, so bind
+    // every new app filing to the last order the player actually saw.
+    if (args.expectedOrderId === null) {
+      const previous = existing
+        ? await latestOrderForRegistration(ctx, existing._id)
+        : undefined;
+      if (previous?._id !== args.previousOrderId)
+        throw userError("Your order changed. Check the event before paying.");
+      // Omission means the app saw no cancelled filing. A staff seat
+      // can be enrolled, claimed and withdrawn without creating an order.
+      if ((await cancelledFiling(existing)) !== args.expectedCancelledFiling)
+        throw userError(
+          "Registration changed. Review your current entry and try again.",
+        );
     }
     requireRevision(beforeClaim, args.expectedRevision);
     if (
@@ -609,6 +629,8 @@ export const createEntryCheckout = action({
     returnTo: v.optional(v.literal("app")),
     expectedSubject: v.optional(v.string()),
     expectedOrderId: v.optional(v.id("paymentOrders")),
+    expectedCancelledFiling: v.optional(v.string()),
+    previousOrderId: v.optional(v.id("paymentOrders")),
     tournamentId: v.id("tournaments"),
     inviteCode: v.optional(v.string()),
     answers: v.optional(registrationAnswers),
@@ -620,8 +642,9 @@ export const createEntryCheckout = action({
     const secretKey = requireStripeSecretKey();
     const origin = requireWebAppOrigin();
     if (
-      args.expectedSubject !== undefined &&
-      (await ctx.auth.getUserIdentity())?.subject !== args.expectedSubject
+      (args.returnTo === "app" || args.expectedSubject !== undefined) &&
+      (!args.expectedSubject ||
+        (await ctx.auth.getUserIdentity())?.subject !== args.expectedSubject)
     ) {
       throw userError("Your account changed. Reopen the event.");
     }
@@ -642,7 +665,9 @@ export const createEntryCheckout = action({
             ["localhost", "127.0.0.1"].includes(url.hostname)
           ))
       ) {
-        throw new Error("Invalid web origin for app checkout");
+        throw new Error(
+          "Invalid web origin for app checkout. Use a canonical HTTPS origin or local development origin.",
+        );
       }
     }
     const gateway = getStripeGateway(secretKey);
@@ -654,6 +679,8 @@ export const createEntryCheckout = action({
           args.returnTo === "app"
             ? (args.expectedOrderId ?? null)
             : args.expectedOrderId,
+        previousOrderId: args.previousOrderId,
+        expectedCancelledFiling: args.expectedCancelledFiling,
         tournamentId: args.tournamentId,
         inviteCode: args.inviteCode,
         personalInvitation: args.personalInvitation,
