@@ -14,6 +14,7 @@ import {
 
 type Target = {
   orderId?: string;
+  previousOrderId?: string;
   admissionRevision?: string;
   offerExpiresAt?: number;
 };
@@ -75,6 +76,8 @@ export function useEntryCheckout(
     }
     if (
       !target ||
+      (!request.orderId &&
+        request.previousOrderId !== target.previousOrderId) ||
       request.admissionRevision !== target.admissionRevision ||
       request.orderId !== target.orderId
     ) {
@@ -97,7 +100,10 @@ export function useEntryCheckout(
     };
   }, [scope]);
 
-  async function pay(args: Parameters<typeof start>[0]) {
+  async function pay(
+    args: Parameters<typeof start>[0],
+    openEvent?: () => void,
+  ) {
     if (
       !target ||
       expired(target.offerExpiresAt) ||
@@ -132,11 +138,15 @@ export function useEntryCheckout(
       if (!result.appReturnId || AppState.currentState !== "active")
         throw new Error();
       openCheckoutBrowser(code, subject, result.appReturnId, result.url);
-      if (!retry)
+      if (!retry) {
+        // Replace Join (and remove Scan) before pushing the payment screen.
+        // Both the system Back gesture and Back to event then reach the event.
+        openEvent?.();
         router.push({
           pathname: "/tournaments/[code]/payment",
           params: { code },
         });
+      }
     } catch (cause) {
       if (pending.current === request) {
         setError(
@@ -150,5 +160,10 @@ export function useEntryCheckout(
       finishCheckoutRequest();
     }
   }
-  return { pay, error, busy, disabled: !enabled || busy || !!browser };
+  return {
+    pay,
+    error,
+    busy,
+    disabled: !target || !enabled || busy || !!browser,
+  };
 }

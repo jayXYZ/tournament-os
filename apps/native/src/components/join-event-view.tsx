@@ -60,8 +60,8 @@ type JoinProps = {
   // From a private event's Invite Link: registerSelf needs it to admit a
   // first-time player, and the web hand-off carries it along.
   inviteCode?: string;
-  // Leaves for the event's own page. Called once a direct registration
-  // takes a seat, and offered on an existing one. Omitted where the caller
+  // Leaves for the event's own page. Called on registration and before
+  // opening payment status, and offered on an existing seat. Omitted where the caller
   // is the event page, which switches to the match view by itself.
   onOpenEvent?: () => void;
 };
@@ -149,12 +149,20 @@ function SandboxJoin(props: ActionProps) {
       ? props.order?.offerExpiresAt
       : undefined;
   const offerExpired = useOfferExpired(offerExpiresAt);
+  // Never treat a still-open checkout as the previous, closed order of a
+  // new filing while the registration and order reads are catching up.
+  const canFile =
+    props.action.kind === "pay" &&
+    props.order !== undefined &&
+    props.order?.status !== "requires_payment" &&
+    props.order?.status !== "awaiting_payment";
   const checkout = useEntryCheckout(
     tournament.publicCode,
-    props.action.kind === "pay" ||
-      (props.action.kind === "completePayment" && !offerExpired)
+    canFile || (props.action.kind === "completePayment" && !offerExpired)
       ? {
           offerExpiresAt,
+          previousOrderId:
+            props.action.kind === "pay" ? props.order?.orderId : undefined,
           orderId:
             props.action.kind === "completePayment"
               ? props.order?.orderId
@@ -487,16 +495,21 @@ function LiveJoin({
                     busy || checkout.disabled || !refundFlag || !purchase
                   }
                   onPress={() =>
-                    void checkout.pay({
-                      tournamentId: tournament._id,
-                      inviteCode,
-                      expectedRevision: registration?.admissionRevision,
-                      ...filing,
-                      expectedOrderId:
-                        action.kind === "completePayment"
-                          ? order?.orderId
-                          : undefined,
-                    })
+                    void checkout.pay(
+                      {
+                        tournamentId: tournament._id,
+                        inviteCode,
+                        expectedRevision: registration?.admissionRevision,
+                        ...filing,
+                        previousOrderId:
+                          action.kind === "pay" ? order?.orderId : undefined,
+                        expectedOrderId:
+                          action.kind === "completePayment"
+                            ? order?.orderId
+                            : undefined,
+                      },
+                      onOpenEvent,
+                    )
                   }
                 />
                 {checkout.error && (

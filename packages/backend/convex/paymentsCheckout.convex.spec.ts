@@ -1770,10 +1770,17 @@ test("app checkout rejects arbitrary returns, unsafe origins, disabled and non-s
     player.action(api.payments.checkout.createEntryCheckout, {
       tournamentId,
       returnTo,
+      expectedSubject: playerIdentity(1).subject,
     });
   vi.stubEnv("NATIVE_ENTRY_CHECKOUT", undefined);
   await expect(start()).rejects.toThrow("disabled");
   vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  await expect(
+    player.action(api.payments.checkout.createEntryCheckout, {
+      tournamentId,
+      returnTo: "app",
+    }),
+  ).rejects.toThrow("account changed");
   await expect(start("https://elsewhere.test" as "app")).rejects.toThrow();
   gatewayState.configured = false;
   await expect(start()).rejects.toThrow("disabled");
@@ -1889,11 +1896,72 @@ test("a stale first app filing cannot supersede a concurrent web session", async
   await player.action(start, { tournamentId });
   const before = await latestOrderFor(t, tournamentId, 1);
   await expect(
-    player.action(start, { tournamentId, returnTo: "app" }),
+    player.action(start, {
+      tournamentId,
+      returnTo: "app",
+      expectedSubject: playerIdentity(1).subject,
+    }),
   ).rejects.toThrow("order changed");
   expect(await latestOrderFor(t, tournamentId, 1)).toEqual(before);
   expect(gatewayState.sessions).toHaveLength(1);
   expect(gatewayState.expired).toEqual([]);
+});
+
+test("a delayed app filing cannot undo a web withdrawal, even without an admission revision", async () => {
+  vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const player = t.withIdentity(playerIdentity(1));
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const delayed = {
+    tournamentId,
+    expectedSubject: playerIdentity(1).subject,
+    returnTo: "app" as const,
+    answers: { publisherId: "STALE" },
+  };
+  await player.action(checkout, {
+    tournamentId,
+    answers: { publisherId: "WEB" },
+  });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  const entry = () =>
+    player.query(api.tournaments.registrations.getMyRegistration, {
+      tournamentId,
+    });
+  const cancelled = (await entry())!;
+  expect(cancelled.entryStatus).toBe("cancelled");
+  expect(cancelled.admissionRevision).toBeUndefined();
+  const previous = await latestOrderFor(t, tournamentId, 1);
+  const mine = () =>
+    player.query(api.tournaments.registrationFields.mine, {
+      registrationId: cancelled._id,
+    });
+  const before = await mine();
+  await expect(player.action(checkout, delayed)).rejects.toThrow(
+    "order changed",
+  );
+  expect(await entry()).toEqual(cancelled);
+  expect(await mine()).toEqual(before);
+  expect(await orderCount(t)).toBe(1);
+  expect(gatewayState.sessions).toHaveLength(1);
+
+  const reviewed = {
+    ...delayed,
+    previousOrderId: previous._id,
+    answers: { publisherId: "FRESH" },
+  };
+  await player.action(checkout, reviewed);
+  expect(await mine()).toMatchObject({ answers: reviewed.answers });
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await expect(player.action(checkout, reviewed)).rejects.toThrow(
+    "order changed",
+  );
+  expect((await entry())?.entryStatus).toBe("cancelled");
+  expect(await orderCount(t)).toBe(2);
+  expect(gatewayState.sessions).toHaveLength(2);
 });
 
 test("explicit app retry supersedes one unpaid session and cannot reopen a withdrawal", async () => {
@@ -1903,11 +1971,17 @@ test("explicit app retry supersedes one unpaid session and cannot reopen a withd
   const tournamentId = await seedPaidTournament(t, organizationId);
   const player = t.withIdentity(playerIdentity(1));
   const start = api.payments.checkout.createEntryCheckout;
-  const first = await player.action(start, { tournamentId, returnTo: "app" });
+  const expectedSubject = playerIdentity(1).subject;
+  const first = await player.action(start, {
+    tournamentId,
+    returnTo: "app",
+    expectedSubject,
+  });
   const order = await latestOrderFor(t, tournamentId, 1);
   const retry = {
     tournamentId,
     returnTo: "app" as const,
+    expectedSubject,
     expectedOrderId: order._id,
   };
   const second = await player.action(start, retry);
@@ -1935,7 +2009,11 @@ test("the app can only pay an approved application and reuses the approved order
     { tournamentId },
   );
   const start = api.payments.checkout.createEntryCheckout;
-  const request = { tournamentId, returnTo: "app" as const };
+  const request = {
+    tournamentId,
+    returnTo: "app" as const,
+    expectedSubject: playerIdentity(1).subject,
+  };
   await expect(player.action(start, request)).rejects.toThrow(
     "pending organizer approval",
   );
@@ -2415,6 +2493,7 @@ test("native re-entry after an optional invitation expires needs the reviewed ca
       expectedSubject: identity.subject,
       returnTo: "app" as const,
       expectedRevision: cancelled.admissionRevision,
+      previousOrderId: original._id,
     };
     // No expiry job has run. The old link cannot authorize a new filing.
     vi.setSystemTime(invite.expiresAt);

@@ -478,7 +478,9 @@ cancellation hint. The ID matches an open browser in memory. It cannot
 identify a player, fetch an order or authorize a payment. Web entry and
 badge Checkout retain their existing success and cancel URLs.
 
-The app opens one status screen. Opening an Android Custom Tab does not
+The app opens one status screen. After a scanned or typed join, Back
+returns to the event and then home without reopening the scanner.
+Opening an Android Custom Tab does not
 finish Checkout. The app resumes the order lookup on Android foreground
 after leaving the app, on iOS when Safari closes, or on either platform
 after a matching return. If Android split-screen keeps the app active,
@@ -494,9 +496,11 @@ cancellation policy without claiming the previous refund arrived.
 App returns never sign anyone in, create an order or award a seat.
 If you just paid, wait for confirmation. **Retry payment** explicitly
 reuses the open order and the usual checks on the previous Stripe session.
-A first app filing requires that there is still no open order. If another
-checkout starts during account verification, review that order before
-retrying. Re-entry after a cancellation requires fresh registration details.
+A first app filing requires that there is still no open order. The server
+also compares the last order the app saw, including a closed order.
+If a web checkout starts and is withdrawn before the app request arrives,
+the delayed request cannot reopen that entry. Review the current order
+before retrying. Re-entry after cancellation requires fresh registration details.
 The new filing can change the admission revision before the app receives
 the checkout response. The app opens the browser only if the new order
 it observed matches that response. A later admission change, withdrawal
