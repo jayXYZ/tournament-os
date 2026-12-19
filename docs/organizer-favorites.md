@@ -333,3 +333,13 @@ and removals across all 29 files.
 These checks used synthetic data and local browser fixtures. They
 did not exercise live accounts, payment or delivery services, a shared
 deployment, physical printing or assistive technology.
+
+The workspace check at `bb2d01202347d18dbc10b50221d4bc7cdf7153f2`
+passed 2,617 tests with `VITEST_MAX_WORKERS=2 pnpm check`. A follow-up
+at `c742d0ee5b484029c717099ccadadcf59943d5ab` covered a live update
+that removed every placement while **Browse ranks** was open. The dialog
+now stays open. Focus moves to the status message and back to the first
+matching rank when placements return. Chromium measured the empty
+message's outline at 6.07:1 in light and 8.36:1 in dark, up from 2.46:1
+and 2.89:1. The 258 web tests, keyboard scenarios, popup checks and CSV
+comparisons passed again.
