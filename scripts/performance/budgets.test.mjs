@@ -10,6 +10,7 @@ import {
   checkWeb,
   graph,
   measure,
+  routes,
 } from "./budgets.mjs";
 
 function fixture(t) {
@@ -79,6 +80,43 @@ test("a tree-shaken build with no lazy routes fails even when tiny", (t) => {
     }),
   );
   assert.throws(() => checkWeb(dir), /Expected lazy chunk src\/routes\/index/);
+});
+
+test("organizer pages include both layouts and route chunks must remain lazy", (t) => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, ".vite"));
+  const entry = {
+    file: "main.js",
+    isEntry: true,
+    assets: ["app.css", "font.woff2"],
+  };
+  const manifest = {
+    "src/client.tsx": entry,
+    "src/components/ui/markdown-editor.tsx": {
+      file: "editor.js",
+      isDynamicEntry: true,
+    },
+  };
+  const layouts = ["admin", "admin.tournaments.$tournamentId"];
+  for (const name of [...layouts, ...routes.map(([, name]) => name)]) {
+    manifest[`src/routes/${name}.tsx?tsr-split=component`] = {
+      file: name + ".js",
+      isDynamicEntry: true,
+    };
+  }
+  for (const { file } of Object.values(manifest))
+    writeFileSync(join(dir, file), "x");
+  for (const file of entry.assets) writeFileSync(join(dir, file), "x");
+  const run = () => {
+    writeFileSync(join(dir, ".vite/manifest.json"), JSON.stringify(manifest));
+    return checkWeb(dir);
+  };
+  assert.equal(run().length, routes.length);
+  for (const name of layouts)
+    writeFileSync(join(dir, name + ".js"), Buffer.alloc(60000));
+  assert.throws(run, /pairings bytes 120001 > 112000/);
+  entry.imports = ["src/routes/index.tsx?tsr-split=component"];
+  assert.throws(run, /Expected lazy chunk src\/routes\/index/);
 });
 
 test("SSR requires a successful shell, its module preload and a UTF-8 byte budget", () => {

@@ -6,12 +6,13 @@ import { gzipSync } from "node:zlib";
 // Inclusive ceilings. See docs/performance.md for the measured baselines.
 const admin = "Sign in to manage your organization";
 // prettier-ignore
-const routes = [
+export const routes = [
   // path, TanStack split component, expected SSR shell, raw bytes, gzip bytes, files, HTML bytes
   ["/", "index", "Player tournament finder", 35000, 15000, 18, 45000],
   ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 220000, 71000, 30, 23000],
   ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 58000, 24000, 26, 24000],
-  ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", "Decklist", 54000, 22000, 18, 24000],
+  ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 54000, 22000, 18, 24000],
+  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 300000, 97000, 36, 23000],
   ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 112000, 44000, 37, 23000],
   ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 320000, 104000, 41, 24000],
 ];
@@ -44,7 +45,7 @@ export function measure(dir) {
     ];
     const report = [];
     for (const [unit, value, limit] of metrics) {
-      if (!limit) continue;
+      if (limit === undefined) continue;
       report.push(`${unit} ${value}/${limit}`);
       if (value > limit)
         failures.push(
@@ -121,6 +122,12 @@ export function checkWeb(dir) {
     lazy(`src/routes/${name}.tsx?tsr-split=component`);
   const probes = routes.map(
     ([path, name, marker, raw, gzip, count, htmlLimit]) => {
+      assert(
+        [raw, gzip, count, htmlLimit].every(
+          (limit) => Number.isSafeInteger(limit) && limit > 0,
+        ),
+        `Invalid route limits for ${path}`,
+      );
       const leaf = component(name);
       const keys = [leaf];
       if (name.startsWith("admin.tournaments."))

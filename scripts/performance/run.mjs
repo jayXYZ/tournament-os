@@ -7,6 +7,7 @@ import { checkNative, checkShell, checkWeb } from "./budgets.mjs";
 const target = process.argv[2];
 if (!["web", "native"].includes(target))
   throw new Error("Expected web or native");
+const root = join(import.meta.dirname, "../..");
 
 // Ignore local app configuration both during compilation and at SSR runtime.
 // The dummy Clerk hostname is clerk.invalid. Production format avoids the
@@ -36,19 +37,20 @@ if (target === "native") {
   const temp = mkdtempSync(join(tmpdir(), "pp-metro-"));
   try {
     execFileSync("pnpm", ["run", "build:native"], {
+      cwd: root,
       stdio: "inherit",
       env: { ...process.env, TMPDIR: temp },
     });
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-  checkNative("apps/native/dist", [
+  checkNative(join(root, "apps/native/dist"), [
     process.env.EXPO_PUBLIC_CONVEX_URL,
     process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY,
   ]);
 } else {
-  execFileSync("pnpm", ["run", "build:web"], { stdio: "inherit" });
-  const routes = checkWeb("apps/web/dist/client");
+  execFileSync("pnpm", ["run", "build:web"], { cwd: root, stdio: "inherit" });
+  const routes = checkWeb(join(root, "apps/web/dist/client"));
   process.env.NODE_ENV = "production";
   process.env.CLERK_SECRET_KEY = "sk_test_placeholder";
   globalThis.fetch = async () => {
