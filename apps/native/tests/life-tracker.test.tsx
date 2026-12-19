@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   reset: vi.fn(),
   setParams: vi.fn(),
   navigate: vi.fn(),
+  push: vi.fn(),
   user: vi.fn(),
   signOut: vi.fn(),
   viewer: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock("expo-router", async () => {
       back: mocks.back,
       setParams: mocks.setParams,
       navigate: mocks.navigate,
+      push: mocks.push,
     }),
   };
 });
@@ -1260,6 +1262,31 @@ test("Home keeps scanning available after a failed list read and waits for exhau
     home();
     expect(document.body.textContent).toContain("No active tournaments");
     expect(button("Scan a QR code to join")).toBeTruthy();
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [
+        {
+          tournament: {
+            _id: "fixture",
+            name: "Local Cup",
+            publicCode: "ABC123",
+            startDate: 0,
+            timeZone: "UTC",
+            lifecycle: "registration",
+          },
+        },
+      ],
+    });
+    home();
+    const card = [
+      ...document.querySelectorAll<HTMLElement>('[role="button"]'),
+    ].find((el) => el.textContent?.includes("Local Cup"));
+    expect(card).toBeDefined();
+    act(() => card!.click());
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    });
   } finally {
     quiet.mockRestore();
   }

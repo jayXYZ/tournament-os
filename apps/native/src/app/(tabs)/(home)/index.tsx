@@ -209,6 +209,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
       }
       renderItem={({ item }) => (
         <Pressable
+          accessibilityRole="button"
           style={({ pressed }) => [styles.card, pressed && styles.pressed]}
           onPress={() =>
             // Routes carry the public code, not the Convex id, so links
