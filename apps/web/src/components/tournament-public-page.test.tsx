@@ -611,6 +611,8 @@ const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
 const wrongDayButton = 'button(disabled): Your badge does not cover this date'
+const repeatCancellationNote =
+  'note: If you pay and cancel again by the refund deadline, only the entry cost is refundable.'
 const fullRefundNote = 'note: Cancelling refunds your payment in full.'
 const entryOnlyNote =
   'note: Cancelling refunds the entry cost only — fees are not refunded on a repeat drop.'
@@ -875,6 +877,22 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [approvedBadge, 'button: Complete payment — $16.52', withdraw],
   ],
   [
+    'an approved application with a repeat cancellation warning',
+    {
+      registration: pending(),
+      approval: true,
+      paid: true,
+      order: order('requires_payment', 'post_approval'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      approvedBadge,
+      'button: Complete payment — $16.52',
+      withdraw,
+      repeatCancellationNote,
+    ],
+  ],
+  [
     'an approved application owing payment, fee preview loading',
     {
       registration: pending(),
@@ -903,6 +921,21 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       order: order('awaiting_payment', 'registration'),
     },
     [directDueBadge, 'button: Complete payment — $16.52', withdraw],
+  ],
+  [
+    'an unfinished direct checkout with a repeat cancellation warning',
+    {
+      registration: pending(),
+      paid: true,
+      order: order('awaiting_payment', 'registration'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      directDueBadge,
+      'button: Complete payment — $16.52',
+      withdraw,
+      repeatCancellationNote,
+    ],
   ],
   [
     'an approved application owing payment after registration closed',
@@ -944,6 +977,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       approval: true,
       paid: true,
       order: order('requires_payment', 'post_approval'),
+      refundFlag: { repeatDropFeesKept: true },
       spotsLeft: 0,
     },
     [approvedBadge, 'button(disabled): Tournament is full', withdraw],
@@ -1081,12 +1115,26 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ['button: Register for this event', spots],
   ],
   [
-    'a paid event after an earlier full refund',
+    'a paid event with the repeat cancellation flag',
     { paid: true, refundFlag: { repeatDropFeesKept: true } },
     [
       'button: Register — $16.52',
       'note: 10 spots left · $15.00 entry + $1.52 fees',
-      'note: You previously received a refund for this event — if you cancel again after paying, only the entry cost is refunded.',
+      repeatCancellationNote,
+    ],
+  ],
+  [
+    'a cancelled paid entry while the full refund is pending',
+    {
+      paid: true,
+      registration: status('cancelled'),
+      order: order('paid', 'registration'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      'button: Register — $16.52',
+      'note: 10 spots left · $15.00 entry + $1.52 fees',
+      repeatCancellationNote,
     ],
   ],
   [
@@ -1108,7 +1156,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [
       'button: Register — $16.52',
       'note: 10 spots left · $15.00 entry + $1.52 fees',
-      'note: You previously received a refund for this event — if you cancel again after paying, only the entry cost is refunded.',
+      repeatCancellationNote,
     ],
   ],
   [
@@ -1134,7 +1182,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   ],
   [
     'a paid event the badge comps',
-    { paid: true, ...compingBadge },
+    { paid: true, ...compingBadge, refundFlag: { repeatDropFeesKept: true } },
     [
       'button: Register for this event',
       'note: 10 spots left · included with your convention badge',
@@ -1330,6 +1378,7 @@ describe('RegistrationPanel actions', () => {
     async (paid) => {
       setScenario({
         paid,
+        refundFlag: { repeatDropFeesKept: true },
         visibility: 'private',
         joinAccess: { invited: true, canClaim: false },
       })
@@ -1346,6 +1395,7 @@ describe('RegistrationPanel actions', () => {
           />,
         ),
       )
+      expect(panel().includes(repeatCancellationNote)).toBe(paid)
       await click(
         paid
           ? 'Accept invitation and pay — $16.52'
@@ -1358,6 +1408,20 @@ describe('RegistrationPanel actions', () => {
         personalInvitation: 'reference',
         inviteCode: undefined,
       })
+    },
+  )
+
+  test.each([0, 10])(
+    'a paid queue with %i spots warns before joining',
+    (spotsLeft) => {
+      render({
+        automaticWaitlist: true,
+        paid: true,
+        spotsLeft,
+        refundFlag: { repeatDropFeesKept: true },
+      })
+      expect(panel()).toContain(repeatCancellationNote)
+      expect(container.textContent).not.toContain('received a refund')
     },
   )
 

@@ -259,9 +259,8 @@ export const getMyBadgeOrder = query({
   },
 });
 
-// Whether the caller already took an automatic full refund for cancelling
-// out of this tournament — the repeat-drop warning shown before they pay
-// again ("drop again and only the entry cost is refunded").
+// Warn before the player pays again. A full player cancellation refund
+// counts even while unsettled, so this flag cannot confirm receipt.
 export const getMyRefundFlag = query({
   args: { tournamentId: v.id("tournaments") },
   returns: refundFlag,
