@@ -413,3 +413,17 @@ The broader focused runs again passed 1,170 tests plus 15 in
 `Asia/Kathmandu`. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages
 and 2,704 tests in 175 files. The browser evidence above remains tied
 to `f32b2bfc`. The application UI and browser fixtures were unchanged.
+
+## First registration regression on December 18, 2026
+
+At `6847a86d`, a verified invitee could open a preview before the app
+created their account record. Registering for a sibling event then reset
+the form. A regression test reproduced that change. At
+`01a0d8578272b8e9a4bd8b51efcf829cb4552459`, the first registration
+refreshed the warning without resetting the draft. A second account with
+the same verified email still received a different form revision.
+
+The focused invitation and event-page runs passed 53 backend and 155 web
+tests. `VITEST_MAX_WORKERS=2 pnpm check` passed all stages and 2,704 tests
+in 175 files. This change used synthetic identities and left the browser
+fixtures and UI unchanged.
