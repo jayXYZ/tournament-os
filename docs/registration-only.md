@@ -530,3 +530,23 @@ With `VITEST_MAX_WORKERS=2` and unchanged timeouts the following passed.
 These checks used synthetic local fixtures, captured mail, mock payments
 and rendered components. They did not exercise a live device, browser,
 external service or deployment.
+
+## Participant status after cancellation and closure, 2026-12-18
+
+Revision `68ed11e1871c96dbaaef8965ae940de4f44cf822` passed these checks
+with `VITEST_MAX_WORKERS=2` and unchanged timeouts.
+
+- `pnpm --filter @paper-pairings/core test join-action` passed 367 tests.
+  Both clients treat pending and waitlisted applications as closed after
+  standalone cancellation. Competitive event responses stayed unchanged.
+- `pnpm --filter @paper-pairings/native test join-event player.test report-result-scoreboard`
+  passed 59 tests. Cancellation hid a ticket awaiting cleanup. A visitor
+  could sign in from the completed roster to check an existing seat.
+- `pnpm --filter @paper-pairings/web test invitation-route tournament-public-page`
+  passed 148 tests. The completed roster offered sign-in without starting
+  a new admission. Cancellation removed pending and waitlist prompts.
+- `pnpm check` passed all checks and 2,591 tests (174 shared, 1,239 backend,
+  507 tournament core, 112 native and 559 web).
+
+The tests used synthetic fixtures, rendered components and mocked sign-in.
+No live account, browser, device, external service or deployment was used.
