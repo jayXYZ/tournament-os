@@ -103,7 +103,8 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
     tournament.inviteOnly,
     entry?.admissionRevision,
     badgeGate,
-    convention && { ...convention, scheduleWarning: undefined },
+    convention?.publicCode,
+    convention?.myBadgeCompsThisEvent,
   ];
   const [formRevision, revision] = await Promise.all([
     digestRevision(scope),
@@ -114,6 +115,7 @@ export async function invitationState(ctx: QueryCtx, reference: string) {
       tournament.confirmedRegistrationCount,
       tournament.openOffers,
       tournament.lastTicket,
+      convention?.name,
       convention?.scheduleWarning,
     ]),
   ]);

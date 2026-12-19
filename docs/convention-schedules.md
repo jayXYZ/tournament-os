@@ -73,8 +73,8 @@ During a connection gap, the parent link and personal warning disappear.
 They require a live event view and a matching account on the current
 connection. Revocation during a gap becomes observable on reconnect.
 Personal invitation previews recheck access when the invitation or warning
-changes. Seat counts, capacity and warnings can refresh without clearing
-answers while the same recipient can still use the same registration form.
+changes. The convention name, seat counts, capacity and warnings can refresh
+without clearing answers while the same recipient can still use the same form.
 Changing accounts, links or admission rules resets the form. If a refresh
 fails, use **Try again** to recheck without losing answers. A refresh
 cannot extend the original preview expiry. See
@@ -89,11 +89,13 @@ depends on the worker updating the registration. A cancelled player can see
 a prospective warning when considering re-entry. Cancelling the convention
 leaves active children running under [ADR 0003](adr/0003-conventions-shared-paid-event-container.md).
 
-The query reads up to 65 unarchived registration rows for the participant,
-including one overflow row. It starts at the target's scheduled time, then
-uses the remaining budget for earlier rows, newest first. Up to 64 candidate
-tournaments supply the current parent, lifecycle and start. After an
-automatic queue has closed and registration reopens, a pending payment
+The check first looks up the player's registration for the target event
+by event and participant. A separate scan reads up to 65 unarchived rows
+for that participant, including one overflow row. The scan starts at the
+target's scheduled time and uses the remaining budget for earlier rows,
+newest first. Up to 64 candidate tournaments supply the current parent,
+lifecycle and start. After an automatic queue has closed and registration
+reopens, a pending payment
 needs one indexed read of its newest order to distinguish a fresh offer
 from a retired one. That adds at most one read for the target and one per
 candidate. Review applications skip the order lookup. The indexed

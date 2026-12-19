@@ -418,7 +418,8 @@ test("an oversized personal schedule reports a partial check without asserting a
 test("a private personal invitation preview refreshes on a sibling registration", async () => {
   vi.stubEnv("INVITATION_MAIL_MODE", "capture");
   vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
-  const { t, owner, player, a, b, read, register } = await fixture();
+  const { t, owner, player, a, b, conventionId, read, register } =
+    await fixture();
   await owner.mutation(lifecycle.updateTournamentVisibility, {
     tournamentId: a,
     visibility: "private",
@@ -450,6 +451,15 @@ test("a private personal invitation preview refreshes on a sibling registration"
     throw Error("Expected preview revisions");
   expect(refreshed.formRevision).toBe(revision.formRevision);
   expect(refreshed.revision).not.toBe(revision.revision);
+  await owner.mutation(conventions.updateConventionSetup, {
+    conventionId,
+    name: "Renamed weekend",
+  });
+  const renamed = await state();
+  if (renamed?.kind !== "check") throw Error("Expected a private preview");
+  expect(renamed.formRevision).toBe(refreshed.formRevision);
+  expect(renamed.revision).not.toBe(refreshed.revision);
+  expect((await preview())?.event.convention?.name).toBe("Renamed weekend");
   // Seat counts and capacity both change updatedAt. Refresh the private
   // snapshot without replacing the recipient's registration form.
   await owner.mutation(registrations.addGuest, {
@@ -458,8 +468,8 @@ test("a private personal invitation preview refreshes on a sibling registration"
   });
   const filled = await state();
   if (filled?.kind !== "check") throw Error("Expected a private preview");
-  expect(filled.revision).not.toBe(refreshed.revision);
-  expect(filled.formRevision).toBe(refreshed.formRevision);
+  expect(filled.revision).not.toBe(renamed.revision);
+  expect(filled.formRevision).toBe(renamed.formRevision);
   expect((await preview())?.event.registeredCount).toBe(1);
   await owner.mutation(lifecycle.updateTournamentSetup, {
     tournamentId: a,
