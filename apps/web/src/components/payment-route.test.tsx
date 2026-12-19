@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
+import type { Root } from 'react-dom/client'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Route as Tournament } from '@/routes/tournaments.$tournamentId.payment'
 import { Route as Convention } from '@/routes/conventions.$conventionId.payment'
@@ -83,15 +86,31 @@ describe.each([
     page: 'tournament',
     route: Tournament,
     entry: 'seat',
+    destination: 'event',
     href: '/tournaments/ABC123',
   },
   {
     page: 'convention',
     route: Convention,
     entry: 'badge',
+    destination: 'convention',
     href: '/conventions/CONV01',
   },
-])('$page payment return', ({ route, entry, href }) => {
+])('$page payment return', ({ route, entry, destination, href }) => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    container = document.createElement('div')
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+  })
+
   function render(
     status: Doc<'paymentOrders'>['status'] | undefined,
     entryStatus: Doc<'tournamentRegistrations'>['entryStatus'] | undefined,
@@ -99,10 +118,67 @@ describe.each([
     queries.order.mockReturnValue(status && { status })
     queries.entry.mockReturnValue(entryStatus && { entryStatus })
     const Page = route.options.component!
-    const container = document.createElement('div')
-    container.innerHTML = renderToStaticMarkup(<Page />)
+    act(() => root.render(<Page />))
     return container
   }
+
+  test('waits for late confirmation without prompting another checkout', () => {
+    queries.search.mockReturnValue({ session_id: 'cs_example' })
+    const card = render('awaiting_payment', 'pending')
+    expect(card.textContent).toContain('Confirming your payment')
+
+    // A completed session can be detached before its webhook arrives.
+    render('requires_payment', 'pending')
+    expect(card.textContent).toContain('Payment not yet confirmed')
+    expect(card.textContent).toContain('If you just paid, don’t pay again')
+    expect(card.textContent).toContain('Confirmation may still arrive')
+    expect(card.textContent).toContain('this page updates automatically')
+    expect(card.textContent).toContain('contact the organizer')
+    expect(card.textContent).toContain('If you haven’t paid, go back')
+    expect(card.textContent).not.toMatch(
+      /failed|didn't finish|start again|registered/i,
+    )
+    expect(card.querySelector('a')?.getAttribute('href')).toBe(href)
+
+    render('paid', undefined)
+    expect(card.textContent).toBe('Checking your payment')
+    render('paid', 'confirmed')
+    expect(card.textContent).toContain(`${entry} is confirmed`)
+    expect(card.textContent).not.toContain('don’t pay again')
+  })
+
+  test('a confirmed roster entry alone cannot confirm payment', () => {
+    const card = render('requires_payment', 'confirmed')
+    expect(card.textContent).toContain('Payment not yet confirmed')
+    expect(card.textContent).not.toMatch(/registered|payment received/i)
+  })
+
+  test.each(['expired', 'failed', 'canceled'] as const)(
+    'keeps retry guidance for an order marked %s',
+    (status) => {
+      const card = render('awaiting_payment', 'pending')
+      expect(card.textContent).not.toContain('start again')
+      render(status, 'cancelled')
+      expect(card.textContent).toContain('Payment not completed')
+      expect(card.textContent).toContain(
+        `start again from the ${destination} page`,
+      )
+      expect(card.querySelector('a')?.getAttribute('href')).toBe(href)
+    },
+  )
+
+  test.each([
+    ['signedOut', 'Sign in to view your payment'],
+    ['pending', 'Checking your account'],
+    ['unverified', 'Try again'],
+  ])('protects private reads while the viewer is %s', (viewer, prompt) => {
+    queries.viewer.mockReturnValue(viewer)
+    const card = render('requires_payment', 'pending')
+    expect(card.textContent).toContain(prompt)
+    expect(queries.redirect).not.toHaveBeenCalled()
+    expect(queries.order).not.toHaveBeenCalled()
+    expect(queries.entry).not.toHaveBeenCalled()
+  })
 
   // The player queries return this same pair after a late cancellation
   // and while a lost seat's automatic refund is still queued.
@@ -141,7 +217,9 @@ describe.each([
     expect(render(undefined, 'cancelled').textContent).toBe(
       'Checking your payment',
     )
-    expect(render('paid', undefined).textContent).toBe('Checking your payment')
+    expect(render('requires_payment', undefined).textContent).toBe(
+      'Checking your payment',
+    )
     const pending = render('awaiting_payment', 'pending')
     expect(pending.textContent).toContain('Confirming your payment')
     expect(pending.textContent).not.toMatch(/refund|registered/i)
@@ -191,17 +269,6 @@ test('unresolved private and missing links make no payment claim before sign-in'
   expect(queries.entry).not.toHaveBeenCalled()
 })
 
-test('a signed-out tournament payment return still requires sign-in before private reads', () => {
-  queries.viewer.mockReturnValue('signedOut')
-  const Page = Tournament.options.component!
-  expect(renderToStaticMarkup(<Page />)).toContain(
-    'Sign in to view your payment',
-  )
-  expect(queries.redirect).not.toHaveBeenCalled()
-  expect(queries.order).not.toHaveBeenCalled()
-  expect(queries.entry).not.toHaveBeenCalled()
-})
-
 function renderTournament() {
   const Page = Tournament.options.component!
   const container = document.createElement('div')
@@ -242,19 +309,6 @@ test.each(['ready', 'signedOut', 'pending', 'unverified'])(
     const card = renderTournament()
     expect(card.querySelector('a')?.textContent).toBe('Return to the app')
     expect(queries.viewer).not.toHaveBeenCalled()
-    expect(queries.order).not.toHaveBeenCalled()
-    expect(queries.entry).not.toHaveBeenCalled()
-  },
-)
-
-test.each(['pending', 'unverified'])(
-  'an ordinary tournament return waits for a verified viewer (%s)',
-  (viewer) => {
-    queries.viewer.mockReturnValue(viewer)
-    const card = renderTournament()
-    expect(card.textContent).toContain(
-      viewer === 'pending' ? 'Checking your account' : 'Try again',
-    )
     expect(queries.order).not.toHaveBeenCalled()
     expect(queries.entry).not.toHaveBeenCalled()
   },
