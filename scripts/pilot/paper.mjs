@@ -27,9 +27,10 @@ export function checkSheet(
     .map(lines)
     .filter((page) => page.length);
   const [rows, ...rest] = pages;
+  const header = format === "Result slips" ? 3 : 4;
   for (const page of rest) {
-    assert.deepEqual(page.slice(0, 3), rows.slice(0, 3));
-    rows.push(...page.slice(3));
+    assert.deepEqual(page.slice(0, header), rows.slice(0, header));
+    rows.push(...page.slice(header));
   }
   assert(rows[1].endsWith(" · " + format));
   const byes = draw
@@ -43,7 +44,7 @@ export function checkSheet(
     ]);
   if (format === "By table") {
     assert.deepEqual(
-      rows.slice(4),
+      rows.slice(header),
       pairs
         .map((row) => row.join(" "))
         .concat(byes.map((name) => bye + " " + name)),
@@ -54,10 +55,10 @@ export function checkSheet(
       b + " " + a + " " + table,
     ]);
     names.push(...byes.map((name) => name + " " + bye));
-    assert.deepEqual(rows.slice(4), names.sort());
+    assert.deepEqual(rows.slice(header), names.sort());
   } else {
     assert.deepEqual(
-      rows.slice(3),
+      rows.slice(header),
       pairs.flatMap(([table, a, b]) => [
         "Table " + table + " " + round + " · Best of 3",
         a + " Game wins",

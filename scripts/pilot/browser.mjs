@@ -106,10 +106,11 @@ export async function print(page, format, size = "Letter", held = true) {
   await button(page, "Print").click();
   const modal = page.getByRole("dialog", { name: "Print preview" });
   if (format !== "Standings") {
+    // Wait for the query before asserting the absence of the held banner.
+    await modal.getByRole("radio", { name: format }).check();
     await expect(modal.getByText(/Pairings are held/)).toBeVisible({
       visible: held,
     });
-    await modal.getByRole("radio", { name: format }).check();
   }
   await page.evaluate(() => (window.printReady = false));
   await button(modal, "Print").click();

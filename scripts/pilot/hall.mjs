@@ -128,6 +128,8 @@ async function hall(open, f, actor) {
   async function pending(id, n, rows) {
     for (const row of rows.filter((r) => r.players.length === 1)) {
       assert.equal(row.match.tableNumber, undefined);
+      // A tableless match cannot be the occupant of any source table.
+      // Pair its ID with a real number and expect the occupant check to fail.
       await assert.rejects(
         owner.mutation(rounds.changeTable, {
           roundId: id,
@@ -145,6 +147,19 @@ async function hall(open, f, actor) {
       roundId: id,
     });
     assert.equal(result.round?.roundNumber, n - 1);
+    const previous = await seats(result.round.roundId);
+    assert.deepEqual(
+      result.matches.map((m) => [
+        m.matchId,
+        m.tableNumber,
+        ...m.players.map((p) => p.name),
+      ]),
+      previous.map((r) => [
+        r.match._id,
+        r.match.tableNumber ?? null,
+        ...r.players.map((p) => p.playerName),
+      ]),
+    );
     assert.doesNotMatch(JSON.stringify(result), privateLabel);
     await expect(
       visible.getByText(
@@ -292,7 +307,8 @@ async function hall(open, f, actor) {
   await expect(error).toContainText(tag(1));
   await expect(error).toContainText(tag(9));
   await ops.getByRole("link", { name: "Registrations", exact: true }).click();
-  await expect(error).toBeVisible();
+  await expect(error).toContainText(tag(1));
+  await expect(error).toContainText(tag(9));
   await request(ops, "Guest09", 141, { edit: true, search: tag(9) });
   await expect(error).toBeHidden();
   await expect(ops.getByText(/Fixed table requests changed for/)).toContainText(
@@ -354,7 +370,16 @@ async function hall(open, f, actor) {
   const preview = await open("Admin", base + "/pairings");
   await button(preview, "Print").click();
   await expect(preview.getByText(/Pairings are held/)).toBeVisible();
+  const scorer = await open("StaffA", base + "/pairings");
+  await manage(scorer, "table 101", "Enter result");
+  const draft = scorer.getByRole("dialog", { name: "Enter match result" });
+  await draft.getByRole("spinbutton").nth(0).fill("2");
+  await draft.getByRole("spinbutton").nth(1).fill("1");
+  await expect(button(draft, "Save result")).toBeEnabled();
   await change(ops, draw, 101, 125);
+  await expect(draft.getByRole("alert")).toContainText("This match moved");
+  await expect(button(draft, "Save result")).toBeDisabled();
+  await scorer.close();
   await expect(preview.getByRole("dialog").getByRole("alert")).toContainText(
     "Reopen the preview",
   );
@@ -379,6 +404,7 @@ async function hall(open, f, actor) {
   // after the existing connection drops. This cannot test spoken output.
   const status = alpha.locator("[role=status][aria-atomic=true].sr-only");
   await status.evaluate((node) => {
+    window.observedStatus = node;
     window.notices = [];
     new MutationObserver(() => {
       if (node.textContent) window.notices.push(node.textContent);
@@ -400,6 +426,7 @@ async function hall(open, f, actor) {
   const discarded = await next();
   const original = await seats(discarded);
   await pending(discarded, 3, original);
+  assert(await status.evaluate((node) => node === window.observedStatus));
   assert.deepEqual(await alpha.evaluate(() => window.notices), [
     "Round 2 · Table 140",
   ]);
