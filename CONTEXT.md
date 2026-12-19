@@ -684,7 +684,8 @@ account's entry before Claim. A cancelled Guest entry can be reused, but
 a rejection still bars self-registration. Staff re-enrollment by email
 requires a review of the current cancelled entry and fresh details.
 An earlier enrollment cannot create another Guest after Claim and an
-email change. Reinstatement is competitive-only. Staff resolve all pending
+email change. This applies to each address staff used for the seat.
+Reinstatement is competitive-only. Staff resolve all pending
 and waitlisted entries before closing registration permanently. Staff must
 confirm again if the confirmed count changes. The event then
 appears under Completed. Confirmed entries stay on file, even those still

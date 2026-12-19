@@ -138,6 +138,23 @@ async function drainOutbox(
   return (await drainPage(ctx, pass, events, pass.budget)) && pass.budget > 0;
 }
 
+// No staff enrollment can succeed after cancellation or closure. Remove
+// the replay markers separately from entries (a seat can have many).
+export async function eraseRosterEmails(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+  limit: number,
+) {
+  const markers = await ctx.db
+    .query("rosterEnrollmentEmails")
+    .withIndex("by_tournamentId_and_emailKey", (q) =>
+      q.eq("tournamentId", tournamentId),
+    )
+    .take(limit);
+  for (const marker of markers) await ctx.db.delete(marker._id);
+  return markers.length;
+}
+
 // Deletes up to DELETE_BATCH_SIZE operational documents for a tournament:
 // phases with their rounds, matches, result revisions, match players, standings
 // and player-meeting seats, then decklists, payment history, registrations, test
@@ -265,6 +282,9 @@ export async function deleteTournamentOperationalDataBatch(
     return false;
   }
 
+  if (pass.budget <= 0) return false;
+  pass.budget -= await eraseRosterEmails(ctx, tournamentId, pass.budget);
+  if (pass.budget === 0) return false;
   const registrations = await ctx.db
     .query("tournamentRegistrations")
     .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>

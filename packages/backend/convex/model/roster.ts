@@ -1411,6 +1411,19 @@ export async function enrollmentEmailKey(
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 
+export async function priorRosterEnrollment(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  emailKey: string,
+) {
+  return ctx.db
+    .query("rosterEnrollmentEmails")
+    .withIndex("by_tournamentId_and_emailKey", (q) =>
+      q.eq("tournamentId", tournamentId).eq("emailKey", emailKey),
+    )
+    .unique();
+}
+
 // Only cancelled standalone rows can offer this review. Never return the
 // contact address or distinguish an account from an email-enrolled guest.
 export async function canReenrollByEmail(
@@ -1428,9 +1441,12 @@ export async function canReenrollByEmail(
   )
     return false;
   const participant = await ctx.db.get(registration.participantId);
-  return participant?.userId
-    ? !!(await ctx.db.get(participant.userId))?.email
-    : !!participant?.contactEmail;
+  if (!participant?.userId) return !!participant?.contactEmail;
+  const account = await ctx.db.get(participant.userId);
+  return (
+    !!account?.email &&
+    (await usersHoldingEmail(ctx, account.email)).length === 1
+  );
 }
 
 // "Enroll player": an organizer seats a player by email alone (CONTEXT.md
@@ -1493,19 +1509,14 @@ export async function enrollPlayerByEmail(
     // After Claim the Guest may be gone. An address change must not turn
     // the old form into a fresh enrollment for a different mailbox holder.
     const key = await enrollmentEmailKey(tournament._id, email);
-    const prior = await ctx.db
-      .query("tournamentRegistrations")
-      .withIndex("by_tournamentId_and_csvEmailKey", (q) =>
-        q.eq("tournamentId", tournament._id).eq("csvEmailKey", key),
-      )
-      .first();
-    if (prior && prior._id !== target.existing?._id)
+    const prior = await priorRosterEnrollment(ctx, tournament._id, key);
+    if (prior && prior.registrationId !== target.existing?._id)
       throw userError(
         "This email was previously used on this roster. Review the existing registration or ask the player to register directly.",
       );
-    // A reviewed re-entry using the current address must not overwrite
-    // the original form's replay marker. Re-entries carry their own revision.
-    if (!target.existing?.csvEmailKey) emailKey = key;
+    // A generic form can outlive any number of address changes. Remember
+    // every distinct staff-enrolled address, including reviewed re-entries.
+    if (!prior) emailKey = key;
   }
   const participant =
     target.participant ??
@@ -1524,7 +1535,12 @@ export async function enrollPlayerByEmail(
     tiebreakKey: String(participant._id),
     by: "email",
   });
-  if (emailKey) await ctx.db.patch(registrationId, { csvEmailKey: emailKey });
+  if (emailKey)
+    await ctx.db.insert("rosterEnrollmentEmails", {
+      tournamentId: tournament._id,
+      registrationId,
+      emailKey,
+    });
   return registrationId;
 }
 

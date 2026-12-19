@@ -46,10 +46,11 @@ to another registration, ask the player to register directly with fresh
 details. Do not reuse an earlier form or CSV. A later holder of the old
 address can register on their own under the normal admission rules.
 
-The roster keeps an event-specific digest of the first staff enrollment
-address on the registration, including enrollment through CSV. It blocks
-reuse of the original form after an address change. The digest is
-pseudonymous data, stays out of downloads and never grants Claim.
+While registration is open, the roster keeps an event-specific digest of
+each address staff use to enroll someone, including through CSV. This
+prevents an old form from creating a second seat after an address change.
+These digests are pseudonymous data. They stay out of downloads, never
+grant Claim and are erased during cleanup after closing or cancellation.
 
 ## Invitations, waiting and private answers
 
@@ -76,9 +77,9 @@ expires or the event closes. On a closed event, choose **Sign in to check
 your registration** to check a place or Claim an existing seat.
 
 During registration the holder can see the original answers and optionally
-share them with current active
-organization Owners. Sharing starts off. Admin and Staff roles confer no
-access to saved answers. Closing or cancelling immediately ends reads and
+share them with current active organization Owners. Sharing starts off.
+Admin and Staff roles confer no access to saved answers.
+Closing or cancelling immediately ends reads and
 schedules deletion. A later Claim cannot restore answers.
 
 ## Importing a roster
@@ -92,6 +93,12 @@ addresses, duplicate warnings and remaining capacity. Confirming admits
 ready rows immediately, including when self-registration requires approval.
 Closing or cancelling discards an open review and blocks both preview and
 confirmation on the server. A previous review cannot reopen registration.
+
+A fresh CSV preview can show **Reuse cancelled registration** for a
+matching current address. Collect fresh answers and review that row before
+confirming. A later withdrawal invalidates the preview. If staff previously
+used a different address for that entry and the new address is unfamiliar
+to the roster, use **Re-enroll by email** on the cancelled row first.
 
 The import preview shows staff the addresses supplied in the file. Keep the
 source file private. The download omits those addresses and the event-specific
@@ -116,6 +123,8 @@ of table filters, search or pagination. The server records the actor, time
 and count in Activity when it creates the CSV. It cannot confirm that the
 browser saved the file. Filenames use the UTC download time and omit the
 event name and code.
+Each account can make up to 20 downloads in a burst. The allowance
+refills by one per minute, independently of other staff and roster actions.
 
 | Column       | Value                                                                          | Who can download                                      | When                                                                          |
 | ------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -156,6 +165,8 @@ return to event details. Native stays on the registration screen.
   mode. A staff link grants no access to the roster, tables or scores.
 - A live mobile join link can open the same registration screen in the app.
   Confirmed participants stay on that screen even with a stale deck link.
+- Reset pre-production fixtures created with the earlier single-address
+  replay check. There is no backfill for previous enrollment addresses.
 - The web Registrations view takes the managed tournament from its route.
   Keep enrollment and cancellation controls scoped to the selected event.
 - Starting tables, fixed requests and table moves apply only to competition.
