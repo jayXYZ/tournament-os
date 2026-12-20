@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useId, useState } from 'react'
 import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
@@ -28,6 +28,7 @@ export function EventDetailsCard({
     api.tournaments.lifecycle.updateTournamentDetails,
   )
 
+  const titleId = useId()
   const [details, setDetails] = useState(tournament.detailsMarkdown ?? '')
   const { busy, run } = useBusyAction()
 
@@ -49,7 +50,7 @@ export function EventDetailsCard({
   return (
     <section className="flex flex-col gap-4">
       <SectionHeader
-        title="Event details"
+        title={<span id={titleId}>Event details</span>}
         description="Description, prizes, and logistics shown on the public event page. Editable at any time, even after the event starts."
       />
       <div>
@@ -63,6 +64,7 @@ export function EventDetailsCard({
               }
             >
               <MarkdownEditor
+                labelledBy={titleId}
                 value={tournament.detailsMarkdown ?? ''}
                 onChange={setDetails}
                 disabled={disabled}

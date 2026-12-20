@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { chromium } from '@playwright/test'
 import { resize, serve } from './harness.mjs'
+import { checkText } from './text-contrast.mjs'
 import { sample } from './sample.mjs'
 import * as popups from './popups.mjs'
 import { exerciseTabs, measureTabs } from './tab-contrast.mjs'
@@ -271,6 +272,7 @@ async function tabTo(page, from, to) {
 async function exercise(page, session, [path, , role, name, controls], id) {
   const ax = await tree(session)
   ax(role, name)
+  if (path.startsWith(organizer + '/settings')) ax('textbox', 'Event details')
   const key = page.getByRole(role, { name, exact: true })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const ratios = []
@@ -554,20 +556,23 @@ try {
       [390, 844, 59, 0, 34, 0],
       [1440, 900, 0, 0, 0, 0],
     ]) {
+      async function open(path, label) {
+        // Print preview uses crypto.randomUUID(), which needs a secure context.
+        await page.goto('https://layout.test' + path)
+        await page.waitForFunction(
+          ([theme, text]) =>
+            document.documentElement.classList.contains(theme) &&
+            document.body?.innerText.includes(text),
+          [colorScheme, label],
+        )
+        await resize(page, size)
+        await page.addScriptTag({ path: axePath })
+      }
       for (const entry of cases) {
         const [path, label, , , controls = []] = entry
         const id = [path, colorScheme, size[0]].join(' ')
         try {
-          // Print preview uses crypto.randomUUID(), which needs a secure context.
-          await page.goto('https://layout.test' + path)
-          await page.waitForFunction(
-            ([theme, text]) =>
-              document.documentElement.classList.contains(theme) &&
-              document.body?.innerText.includes(text),
-            [colorScheme, label],
-          )
-          await resize(page, size)
-          await page.addScriptTag({ path: axePath })
+          await open(path, label)
           const tabs =
             path === player || path === player + '?conflict'
               ? publicTabs
@@ -592,6 +597,14 @@ try {
         } catch (error) {
           errors.push(id + ' ' + error.stack)
         }
+      }
+      try {
+        console.log('Text contrast', colorScheme, size[0])
+        await checkText(page, open)
+      } catch (error) {
+        errors.push(
+          'Text contrast ' + colorScheme + ' ' + size[0] + ' ' + error.stack,
+        )
       }
     }
   }

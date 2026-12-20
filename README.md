@@ -73,6 +73,7 @@ deployment readiness.
 - [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
+- [Dependency advisories and exceptions](docs/dependency-advisories.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
   [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
 - [Registration-only events and roster downloads](docs/registration-only.md)
