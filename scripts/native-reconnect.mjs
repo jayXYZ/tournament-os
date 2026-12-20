@@ -155,7 +155,7 @@ async function audit({ client, url }) {
       for await (const _ of req) {
         /* consume the probe */
       }
-      if (++counts.control === 1) return res.destroy();
+      if (++counts.control === 2) return res.destroy();
       return res.end("ok");
     }
     if (req.method === "POST" && req.url === "/fixture") {

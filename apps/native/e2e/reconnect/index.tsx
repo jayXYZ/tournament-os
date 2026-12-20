@@ -18,11 +18,12 @@ function AuditEvent() {
   const { scope, status } = usePlayerConnection();
   useEffect(() => {
     void loadFixture().then(async ({ code }) => {
-      // The relay drops the first reply to an unrelated, repeatable POST.
-      // Keep this outside the production transport and its write counts.
-      await fetch(url + "/control", { method: "POST", body: "probe" }).catch(
-        () => null,
-      );
+      // Warm the XHR pool. Only the second unrelated POST loses its reply.
+      const { fetch: xhr } = require("whatwg-fetch") as { fetch: typeof fetch };
+      const control = () =>
+        xhr(url + "/control", { method: "POST", body: "probe" });
+      await control();
+      await control().catch(() => null);
       setCode(code);
     });
   }, []);

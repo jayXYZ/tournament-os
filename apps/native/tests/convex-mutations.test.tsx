@@ -14,7 +14,8 @@ test("Android prebuild scopes the one-shot body to the exact Convex mutation URL
   expect(source).toContain("override fun isOneShot() = true");
   expect(source).toContain("chain.proceed(request)");
   expect(source).not.toContain("retryOnConnectionFailure");
-  expect(source.indexOf("setOkHttpClientFactory")).toBeLessThan(
+  expect(source).not.toContain("OkHttpClientProvider");
+  expect(source.indexOf("setCustomClientBuilder")).toBeLessThan(
     source.indexOf("loadReactNative"),
   );
   expect(installMutationGuard(source, deployment)).toBe(source);
@@ -34,6 +35,6 @@ test("prebuild refuses a missing deployment, unsafe interpolation or unexpected 
   }
   expect(() => installMutationGuard("", deployment)).toThrow(/onCreate/);
   expect(() =>
-    installMutationGuard(template + "setOkHttpClientFactory {}", deployment),
-  ).toThrow(/factory/);
+    installMutationGuard(template + "setCustomClientBuilder {}", deployment),
+  ).toThrow(/builder/);
 });
