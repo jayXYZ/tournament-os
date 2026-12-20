@@ -73,3 +73,6 @@ per exact finding in the array. Include all fields below.
 Remove exceptions with the fix. Any extension requires a fresh review of the
 reason and date. Excepted findings stay visible in the log. Do not add global
 ignores or skip registry errors.
+
+See the [19 December 2026 review](dependency-advisories-2026-12-19.md) for
+findings and coordinated upgrades on the pilot lockfile at `43f92ad6`.
