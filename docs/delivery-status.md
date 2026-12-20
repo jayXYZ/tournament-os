@@ -5084,6 +5084,7 @@ with the reviewed public package names and no exceptions.
 | `3991ba7b` 14 in-range upgrades      |           1,747 |        0 |    2 |       18 |   1 |
 | `788c037c` Expo 57 and shadcn 4.24.1 |           1,572 |        0 |    1 |       10 |   0 |
 | `95cdf9cd` Expo 58.1.4               |           1,583 |        0 |    0 |        9 |   0 |
+| `455ffb1e` transitive fixes          |           1,605 |        0 |    0 |        0 |   0 |
 
 The first two rows came from the isolated upgrade review on the same
 lockfiles. Expo 57 removed [Zod 3](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
@@ -5115,3 +5116,38 @@ Chromium and WebKit passed keyboard focus and motion checks at three
 widths with both themes and motion preferences. Layout passed for 42
 states at 11 sizes in both themes on each engine. These checks used
 local fixtures. No shared services were deployed.
+
+### Remaining moderate findings resolved
+
+The live check at `455ffb1e` found no advisories across 1,605 locked
+versions. The nine previous findings covered eight advisories because
+`semver` appeared in two affected ranges. The reviewed public package
+names lost `cssesc` and `@package-json/types` and gained no new names.
+The exception list stayed empty.
+
+| Package                   | Previous → installed            | Findings                                                                                                                                                                                                                            |
+| ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glob`                    | 13.0.6 → 14.0.9                 | [Cancellation](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4), [unbounded ignore expansion](https://github.com/advisories/GHSA-qxr8-q827-836c), [missed absolute exclusions](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) |
+| `minimatch`               | 10.2.6 → 11.0.19                | [Resource exhaustion](https://github.com/advisories/GHSA-g3hv-75wg-m249), [incorrect literal matching](https://github.com/advisories/GHSA-c859-jr93-m5j4)                                                                           |
+| `semver`                  | 6.3.1 → 6.3.2 and 7.8.5 → 7.8.6 | [Excessive CPU use when parsing ranges](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)                                                                                                                                          |
+| `terser`                  | 5.48.0 → 5.51.4                 | [Source text exposed through source maps](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)                                                                                                                                        |
+| `postcss-selector-parser` | 6.0.10 → 6.1.6                  | [Excessive CPU use when parsing selectors](https://github.com/advisories/GHSA-rj75-hqrm-r3gf)                                                                                                                                       |
+
+The [overrides](../pnpm-workspace.yaml) target Tailwind Typography,
+Sentry's bundler plugins, Expo Fingerprint and typescript-estree. Remove
+each override once its parent installs a patched release independently.
+Updating `eslint-plugin-import-x` from 4.16.2 to 4.20.4 within TanStack's
+range fixed its import of the removed `minimatch.makeRe` API.
+
+At `455ffb1e`, `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+format, type and lint checks, 2,881 Vitest tests and 15 Node tests.
+Expo's version check passed. Chromium and WebKit passed all 42 layout
+states at 11 sizes in both themes using `node e2e-layout/run.mjs`
+after the pnpm launcher stalled during setup in the temporary checkout.
+
+A clean offline frozen install passed Expo fingerprinting and
+`pnpm check:performance` for all seven web routes and both native exports.
+Local fixtures checked file inclusion and exclusion with both installed
+Sentry bundler plugins, Tailwind selector parsing and Terser output without
+embedded source text. The previous Sentry Router warning remained. No
+source maps were uploaded. Native binaries were not rebuilt in this pass.
