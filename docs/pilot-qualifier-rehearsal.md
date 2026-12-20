@@ -38,8 +38,9 @@ tables. Python reads the downloads and Poppler extracts the PDF text.
 
 ## Local result on 2026-12-19
 
-Revision `010e5ea1b9e3bffe34665b5d8e2ec3bdb5e738ba` passed on macOS
-27.2.1 arm64 with Node 24.24.0, pnpm 11.9.0, Chromium 151.0.7922.34,
+Revision `010e5ea1b9e3bffe34665b5d8e2ec3bdb5e738ba` passed on top of
+`dev/pilot-readiness` at `43f92ad6`. The run used macOS 27.2.1 arm64,
+Node 24.24.0, pnpm 11.9.0, Chromium 151.0.7922.34,
 Python 3.15.2, Poppler 26.11.0 and the backend above.
 
 - The event template included both required fields. One invalid email,
@@ -48,8 +49,9 @@ Python 3.15.2, Poppler 26.11.0 and the backend above.
   Selecting it again showed four duplicates and disabled confirmation.
   A fourth player applied and received approval in a separate session.
 - The claimed entry and the applicant retained leading zeros and confirmed
-  eligibility. Both filings stayed private to their holders. The visitor
-  could enter initial scores. Organizer queries for import preview, standings
+  eligibility. Sharing was off for both filings. Neither the owner nor the
+  visitor could read the answers through the shared details query.
+  The visitor could enter initial scores. Organizer queries for import preview, standings
   review, print and export refused the visitor. The assignment ended at closure.
 - Staff printed held Swiss standings before the first release. Advancing
   to a held Top 2 left the public table intact. Rewind withdrew that table
