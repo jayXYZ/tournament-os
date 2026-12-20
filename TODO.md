@@ -14,7 +14,16 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `3f49b5ad` (#163).
+The [20 December pilot report](docs/pilot-readiness-2026-12-20.md) covers
+the dev branch through `85972dbc` (#172). All nine PRs from #164 to #172
+passed four checks each. The merged files match the isolated checkout at
+`65628783` (tree `cfb48f57`). On Node 24.24.0, `VITEST_MAX_WORKERS=2 pnpm check`
+passed 2,881 workspace tests and 15 Node tests. All seven web routes and
+both native exports passed `pnpm check:performance`. The next step is a
+hosted rehearsal with the pilot equipment. Keep the live event on hold
+until the [pilot checks](#before-the-pilot) pass.
+
+Earlier verification through `3f49b5ad` (#163) used a separate checkout.
 On 2026-12-19, the isolated checkout at `7310ea72` matched the merge
 tree `cd657daa`. With Node 24.24.0, `VITEST_MAX_WORKERS=2 pnpm check`
 passed 2,878 workspace tests and six budget tests. All seven web routes
@@ -274,6 +283,28 @@ open until they pass on the intended build and equipment.
   emulator client and iOS simulator each sent one report. Rebuild Android
   from a clean prebuild with the same `EXPO_PUBLIC_CONVEX_URL` origin at
   prebuild and bundle time. Verify on physical devices before the pilot.
+- [Phone-sized judge handoff](docs/deck-check-rehearsal.md) (#164).
+  Chromium and WebKit covered interruptions and revoked access. Check the
+  smallest controls with physical cards, a phone keyboard and venue Wi-Fi.
+- [Dependency checks](docs/dependency-advisories.md) (#165) and
+  [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
+  (#171). The recorded audit still reports two high findings. Review Zod 3
+  and the Expo Router decoder before release. Verify the weekly job once
+  the workflow reaches the default branch.
+- [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
+  The event editor now uses its visible heading as its accessible name. The contrast
+  checks cover errors, overtime and placeholders. #171 also exercises the
+  editor's delayed focus in jsdom. Repeat with assistive technology.
+- [Convex 1.52](docs/convex-pilot-checks.md) (#168). Both E2E runners guard
+  the selected development deployment. Recheck sign-in and recovery on
+  the hosted build.
+- [Life Tracker and preferences](docs/native-live-clock.md) (#169) and
+  [deck reconnect](docs/native-socket-audit.md#deck-drafts-and-account-changes)
+  (#170). The native warning now follows catalog changes between minute
+  ticks. Check web timing separately and repeat on physical phones.
+- [Synthetic payment returns](apps/native/README.md#synthetic-payment-returns)
+  (#172). Run the paid scanner and cold-link flows on both platforms.
+  Keep native Checkout disabled for the free pilot.
 
 ## Next priorities
 
