@@ -52,7 +52,7 @@ cache follow their existing retention rules.
 
 ## How the app resumes
 
-The installed Convex 1.42 client can retain subscription results through a
+The Convex client can retain subscription results through a
 disconnect. Its socket becomes connected and increments its connection count
 before server updates arrive. The app requests a new `users.viewerSubject`
 observation on that same socket at startup, on reconnect, on return to the
@@ -93,7 +93,8 @@ and wait for a new socket read after acceptance. A lost response, a timeout
 or a change of connection during preflight never schedules an app replay.
 Android's HTTP transport can independently retry a POST. Rebuild Android
 with the target Convex origin to apply the mutation guard. See the
-[loopback socket checks and build requirements](native-socket-audit.md).
+[loopback socket checks and build requirements](native-socket-audit.md)
+and the [Convex 1.52 results](convex-pilot-checks.md#player-reconnect).
 The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
 External checkout and OS permission prompts have their own lifetimes.

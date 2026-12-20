@@ -167,6 +167,8 @@ At `75ba1117` both platforms showed the blocking warning in the release
 minute. The [route tests](../apps/native/tests/player.test.tsx) cover
 publication and nine-day expiry between ticks. Expiry used a simulated
 clock. Neither the deadline nor the server's acceptance rules changed.
+The web player and staff views still use a minute clock. Check them
+separately for the same lag when a release arrives or expires between ticks.
 
 ### Repeat the deck rehearsal
 
@@ -179,6 +181,9 @@ on and no catalog. Each runner command reads both players' lists directly.
 Compare those reads and the relay counts with the visible controls. Enter
 commands one at a time. After each socket cut use `hold`, inspect **checking**,
 then enter `up` and wait for **live**.
+The current runner also checks the ordered paths and outcomes, including
+`DECKLIST_REFUSED`. The device runs above used the earlier verifier and
+manual comparisons of the relay log and visible boards.
 
 1. Open **Deck** as Player1. Revision 1 had 60 Island and a sideboard of
    one Badgermole Cub and two Forest. Edit and remove the Forest row.

@@ -119,7 +119,7 @@ export function FixedTableDialog({
             </Field>
           )}
           {stale || error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-red-11">
               {stale
                 ? 'The request changed. Reopen this player to review it.'
                 : error}

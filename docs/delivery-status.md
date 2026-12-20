@@ -5061,3 +5061,13 @@ the comparison value appeared in the return links.
 These checks used local fixtures, simulated navigation and payment doubles.
 Native checkout remains off by default. Device, wallet, Android app switch
 and isolated provider checks remain open. No deployment or delivery occurred.
+
+## F24 phone handoff, local rehearsal (2026-12-19)
+
+At `d51334a247d9` the [judge handoff](deck-check-rehearsal.md#phone-handoff-and-reconnect-2026-12-19)
+passed in touch-emulated Chromium and WebKit against disposable loopback
+Convex. The unchanged desktop Chromium check, 61 focused backend tests
+and 44 focused web tests passed. On the same application code,
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,874 workspace tests and
+six budget tests with the original timeouts. Physical equipment and venue
+connectivity remain untested.

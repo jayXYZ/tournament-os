@@ -22,7 +22,7 @@ export function FixedTableNotices({ children }: { children: ReactNode }) {
     <Context.Provider value={{ report, remind }}>
       {conflict ? (
         <div className="flex items-center justify-between gap-3 border-b bg-background px-4 py-2 text-sm">
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="text-red-11">
             Last pairing attempt failed. {conflict}
           </p>
           <Button type="button" variant="outline" onClick={() => report(null)}>
