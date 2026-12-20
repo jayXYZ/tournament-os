@@ -118,6 +118,7 @@ type RegistrationRow = {
   dropWouldConcede: boolean
   dropToken: string | null
   canReinstate: boolean
+  reinstateVersion?: number
   canReenrollByEmail?: boolean
   filingVersion?: number
   // The entry-review actions available on this row (null when unavailable),
@@ -1087,6 +1088,7 @@ function ManagePlayerMenu({
     reviewedReinstate &&
     (registrationOnly ||
       !row.canReinstate ||
+      reviewedReinstate.reinstateVersion !== row.reinstateVersion ||
       admissionChanged(reviewedReinstate))
   )
     setReviewedReinstate(undefined)
@@ -1408,6 +1410,7 @@ function ManagePlayerMenu({
               expectedRevision:
                 reviewedReinstate.registration.admissionRevision,
               expectedEffect: 'reinstate',
+              expectedReinstateVersion: reviewedReinstate.reinstateVersion,
             })
             toast.success(`${name} has been reinstated.`)
           }}
