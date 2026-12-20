@@ -19,6 +19,99 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Combined local rehearsal through #148, 2026-12-19
+
+**Passed locally on pilot dev.** Web, backend and the unchanged
+[runner](../scripts/pilot/run.mjs) were all at
+`2aaedaa98852df6068d12f626705e0c30f2895cd`. The
+[local procedure](rehearsals.md#combined-local-rehearsal) used synthetic
+accounts on macOS 27.2.1, Node 24.24.0, pnpm 11.9.0, Playwright 1.62.1
+and headless Chromium 151.0.7922.34 (America/New_York). Convex
+`precompiled-2026-12-17-eff3605` listened on loopback ports
+49721 and 49722. Playwright served the web bundle in memory on origin 49723.
+The run put pnpm's cached Node 24 first on PATH. Both `node -v` and
+`pnpm exec node -v` reported `v24.24.0` in that environment.
+API clients handled setup, scoring and progression for the main event.
+The browser used local sign-in adapters and live Convex subscriptions.
+Standings released automatically. This run did not exercise manual
+standings approval or CSV exports.
+
+### Free Standard and Milestone 2
+
+- In `7MA2T1`, the `test-1` catalog rejected a short deck and an illegal
+  sideboard. Player View showed the staff correction. Start waited for
+  the last check-in override. Held seats stayed hidden through the table
+  swap and late admission. Entry 17 took a 0–2 miss. From the publication
+  request, acknowledgment took 13.9 ms, the live assignment 30.9 ms and
+  the visible title 44.4 ms. This single observation leaves #124 open.
+- The five-minute extension updated Overview and Player View without
+  scoring or recording conduct. After a warning, removing Staff B's
+  active membership in the fixture closed the history and penalty
+  dialogs. Direct access and stale submissions failed. Player access
+  and the sibling role survived. Sibling-only staff could not read the case.
+- A flagged empty table lacked a score. Completion waited for that
+  result. Correcting the no-show to 1–2 kept 16 dropped. Generating
+  round two blocked editing round one. Rewinding the flagged draw
+  allowed the table 1 correction from 0–2 to 2–0. After entry 15 dropped,
+  a disconnected spectator stayed on round one while a second reader
+  saw the published replacement. The same tab reconnected to 17's bye.
+  After another rewind, Admin reinstated 15. Entry 17 played and no stale
+  flags returned. The first played result blocked rewind and the earlier
+  edit. Both double-loss players stayed active. Entry 15 dropped again
+  after round two. Tournament completion blocked final edits and rewind.
+- The runner reviewed each Swiss hold before Owner released it. All
+  fields, edits, discarded draws, retained scores and the Top 8 matched
+  the [draw ledger](#draw-review-and-recovery). Each eligible entry
+  appeared once, with zero rematches, the minimum. Retained byes went
+  to 17, 13 and 14 in order. The quarterfinal DQ excluded entry 9 and
+  advanced entry 1. Private history linked the decision and loss without
+  exposing the ruling in the journal.
+- The independent Python 3.15.2 calculation matched all 128 post-DQ rows across
+  eight rounds. Entry 1 finished 8–0–0 with 24 points. All seven PDFs
+  matched via Poppler 26.11.0 text extraction. These covered the two held table
+  sheets around admission, the held cut by table, by name and on slips,
+  and final Letter and A4 standings. Both final sheets and the public
+  table agreed on all 16 ranks, records, points and 48 percentages.
+
+### Two staff, adjudication and recovery
+
+In the four-player A1/A6 events, interrupted holds (`D7WCGA`) and
+reviews (`72KPY9`) sent no stale commands. Each event recorded three
+fresh Staff actions and seven progress entries across two actors.
+Cancel and replacement focus passed.
+The forfeit and corrected no-show (`8NAJ8W`) and cancelled then confirmed
+DQ (`AC4ZKH`) matched the journal, roster and placements.
+
+After teardown, a fresh instance (`F99G68`) reproduced all 47 retained
+matches including three byes and all eight standings tables. The runner
+exited zero with both cleanup confirmations. Loopback ports 49721 and
+49722 were free and the temporary projects and scratch directories were gone.
+
+On the same revision, `VITEST_MAX_WORKERS=2 pnpm check` passed with
+no timeout changes (2,843 workspace tests and six budget tests).
+Focused runs of the same suites passed a subset of those tests
+(347 backend and 76 web).
+
+```sh
+export VITEST_MAX_WORKERS=2
+pnpm --filter @paper-pairings/backend test adjudication adjudicationReview \
+  attendance conduct decklistLegality drops lateEntry manualPairing pairing \
+  publicResults publication roundPrint standingsPrecision standingsReview \
+  swissRematches tournaments-audit-log tournaments-player.convex \
+  tournaments-time-extensions tournaments.convex
+pnpm --filter @paper-pairings/web test tournament-progress-bar \
+  adjudication-dialog conduct-dialog standings-rows standings-view \
+  standings-review round-print-dialog table-tools time-extension-dialog deck-check-dialog
+```
+
+**Still open for the pilot.** Repeat on an identified release candidate
+with hosted authentication, deployed services and the live catalog.
+Include both #94 adjudication cases. The local runner skips SSR and crons.
+The replay reconstructed competition results only. Backup restore,
+monitoring, native builds, physical devices, assistive technology,
+venue connectivity, a human rules call and physical printing and sheet
+replacement remain separate checks.
+
 ## Convention scheduling through #144, 2026-12-18
 
 On pilot dev through `3c1adb8d`, the scheduling branch passed

@@ -132,8 +132,13 @@ await local(async (env) => {
     ).toContainText("Bye");
     await rewind();
     assert.deepEqual(await seats(first), corrected);
+    const reviewed = (await fixture.rosterPage()).find(
+      (row) => row.registration._id === ids[14],
+    );
     await admin.mutation(roster.reinstateRegistration, {
       registrationId: ids[14],
+      expectedRevision: reviewed.registration.admissionRevision,
+      expectedReinstateVersion: reviewed.reinstateVersion,
       expectedEffect: "reinstate",
     });
     assert.equal(await status(15), "active");

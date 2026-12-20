@@ -14,11 +14,11 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `cf7e3f50` (#148).
-On 2026-12-19, local `VITEST_MAX_WORKERS=2 pnpm check` passed 2,843
-workspace tests and six budget tests on that revision with Node 24.24.0.
-The first run stopped at native type checking. Refreshing Expo's local
-route types picked up the new payment screen without source changes.
+The dev branch includes the following work through `a7d6829c` (#151).
+On 2026-12-19, local `VITEST_MAX_WORKERS=2 pnpm check` passed 2,867
+workspace tests and six budget tests with Node 24.24.0. The web budgets
+and both offline native exports passed `pnpm check:performance`. The
+isolated checkout at `3f012903` and the merge share Git tree `c9c0b57c`.
 Keep implementation boxes open until merge to `main` and release checks
 open until they pass on the intended build and equipment.
 
@@ -205,6 +205,19 @@ open until they pass on the intended build and equipment.
   Node 24.24.0 on 2026-12-19 across seven routes and both offline native
   exports. Pairings used 111,150 of 112,000 bytes, leaving 850 bytes.
   Measure startup separately on pilot devices.
+- [Web Checkout returns](docs/payments.md#web-checkout-return) (#149).
+  Both entry and badge pages tell players who just paid to wait for
+  confirmation. Expired, failed and cancelled orders retain retry guidance.
+- [Delayed settlement](docs/payments.md#delayed-checkout-settlement) (#150).
+  A confirmed failure can now close a pending entry or allow a fresh
+  attempt after a retry detached the session. Local tests used mocked
+  payments. Keep delayed methods disabled pending sandbox checks.
+- [Combined Standard and Milestone 2 rehearsal](docs/delivery-status.md#combined-local-rehearsal-through-148-2026-12-19)
+  (#151). At `2aaedaa9`, the two-staff checks passed and all seven PDFs
+  and 128 independently calculated standings rows matched. A fresh local
+  instance reproduced 47 matches and eight standings tables. This used
+  automatic standings release. Repeat on the release candidate with
+  hosted sign-in and pilot equipment.
 
 ## Next priorities
 
@@ -1495,16 +1508,17 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
 - [ ] Distinguish `requires_payment` from a failed Checkout on the tournament
       and badge return pages. If a player just paid, explain that confirmation
       may still arrive before suggesting another payment. Test a delayed
-      webhook followed by confirmation and a genuinely expired session.
-- [ ] Before enabling delayed payment methods, test recovery when a player
-      retries a completed Checkout before settlement. The retry moves the
-      session to `supersededSessionId` and the order to `requires_payment`.
-      A matching `checkout.session.async_payment_failed` event is recorded,
-      but `closeUnpaidSession` only handles `awaiting_payment`. Reproduce
-      the blocked retry for entries and badges. Verify a confirmed failure
-      permits a fresh attempt, a pending or successful payment prevents
-      a second charge, and duplicate or stale events leave newer sessions
-      intact. Review recovery for orders already in this state.
+      webhook followed by confirmation and a genuinely expired session
+      in the sandbox. Both routes passed simulated updates on dev (#149).
+- [ ] Before enabling delayed payment methods, repeat the [settlement
+      checks](docs/payments.md#delayed-checkout-settlement) for entries
+      and badges in the sandbox. Retry a completed Checkout before
+      settlement. Verify a matching `checkout.session.async_payment_failed`
+      permits a fresh attempt subject to admission rules, a pending or
+      successful payment prevents a second charge, and duplicate or stale
+      events leave newer sessions intact. The fix on dev (#150) does not
+      replay failures already recorded. [Review older orders](docs/payments.md#reviewing-older-pre-production-orders)
+      separately.
 - [ ] Verify the current release against a named Stripe sandbox and deployed
       SHA. Cover direct and approval-mode tournament entry, convention ticket
       purchase, both webhook endpoints, cancel/refund, parked-refund recovery,

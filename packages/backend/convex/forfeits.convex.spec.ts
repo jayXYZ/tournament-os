@@ -16,6 +16,7 @@ import type { Id } from "./_generated/dataModel";
 import { UserError } from "./model/errors";
 import schema from "./schema";
 import {
+  organizerReinstate,
   matchForPlayer,
   opponentNumber,
   organizerIdentity,
@@ -501,10 +502,7 @@ test("a rewind reopens a bracket double no-show for correction", async () => {
   // their match gets the result they played.
   for (const registrationId of absentIds) {
     expect(await participationOf(t, registrationId)).toBe("dropped");
-    await organizer.mutation(
-      api.tournaments.registrations.reinstateRegistration,
-      { registrationId },
-    );
+    await organizerReinstate(organizer, registrationId);
     expect(await participationOf(t, registrationId)).toBe("active");
   }
   await organizer.mutation(api.tournaments.rounds.recordMatchResult, {
