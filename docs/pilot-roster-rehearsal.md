@@ -61,7 +61,9 @@ The [shared browser harness](../scripts/pilot/browser.mjs) serves the web
 bundle in memory at 127.0.0.1:49723. Separate Chromium contexts subscribe
 to the disposable backend with synthetic identities. The runner uses public
 APIs for setup and independent reads. A [temporary fixture](../scripts/pilot/roster-fixture.ts)
-controls a second owner membership and counts rows. Capture stores no body,
+counts rows and simulates deactivating a second owner. The app has no
+owner removal workflow. This checks the response to lost access.
+Capture stores no body,
 so the fixture renders the current captured delivery again, checks the
 text and HTML links, and returns the reference in memory. Only the path
 and fragment open on loopback.

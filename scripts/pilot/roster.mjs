@@ -51,13 +51,16 @@ async function setup(owner) {
     event,
   );
   assert.equal(tournament.format, "registration only");
+  assert.equal(tournament.visibility, "private");
+  assert.equal(tournament.inviteOnly, true);
+  assert.equal(tournament.automaticWaitlist, true);
   assert(
     !tournament.entryFeeCents && !tournament.conventionId && !phases.length,
   );
   return {
     event,
     organizationId,
-    base: "/admin/tournaments/" + tournament.publicCode,
+    publicCode: tournament.publicCode,
   };
 }
 
@@ -75,13 +78,19 @@ async function invitations(open, env, owner, event, roster) {
     });
     return result.page.find((r) => r.email === email(name));
   };
+  async function checkPending(name) {
+    await expect(row(name)).toContainText("Invitation pending");
+    await expect(row(name)).not.toContainText("Accepted ");
+    const item = await current(name);
+    assert.equal(item.acceptedAt, undefined);
+    return item;
+  }
   const capture = async (name) => {
     await expect(row(name)).toContainText("Test capture only");
-    const item = await current(name);
+    const item = await checkPending(name);
     assert.equal(item.delivery, "captured");
     assert.equal(item.listName, "Local finalists");
     assert.equal(item.inviteeName, "Private alias");
-    assert.equal(item.acceptedAt, undefined);
     return env.capture({ id: item._id, version: item.version });
   };
   async function send(name, draft = false) {
@@ -129,14 +138,14 @@ async function invitations(open, env, owner, event, roster) {
     const page = await visit(name, reference);
     await expect(accept(page)).toBeVisible();
     assert.equal(new URL(page.url()).hash.length, 0);
-    assert.equal((await current(name)).acceptedAt, undefined);
+    await checkPending(name);
     const player = env.actor(name);
     const read = () => player.query(registrations.getMyRegistration, event);
     assert.equal(await read(), null);
     if (name === "Alpha") {
       await accept(page).click();
       await expect(page.getByText("Enter the publisher ID.")).toBeVisible();
-      assert.equal((await current(name)).acceptedAt, undefined);
+      await checkPending(name);
       assert.equal(await read(), null);
     }
     await page
@@ -244,10 +253,17 @@ async function review(page) {
 
 async function rehearse(open, env) {
   const owner = env.actor("Owner");
-  const { event, organizationId, base } = await setup(owner);
+  const { event, organizationId, publicCode } = await setup(owner);
+  const base = "/admin/tournaments/" + publicCode;
   const overview = await open("Owner", base);
   await confirm(overview, "Publish");
   await expect(button(overview, "Close registration")).toBeVisible();
+  assert.equal(
+    await env
+      .actor("Other")
+      .query(lifecycle.getPublicTournament, { publicCode }),
+    null,
+  );
   const path = base + "/registrations";
   const roster = await open("Owner", path);
   const { first, second, waiting, last, checkExpired } = await invitations(
@@ -356,6 +372,14 @@ try {
 } catch (error) {
   // Navigation errors and Playwright diagnostics can contain private links.
   const line = error.stack?.match(/roster\.mjs:\d+:\d+/)?.[0];
-  console.error("Roster rehearsal failed", line ?? "during setup");
+  const reason =
+    error instanceof AggregateError
+      ? "uncaught browser error"
+      : error instanceof assert.AssertionError
+        ? "assertion failed"
+        : error.name === "TimeoutError"
+          ? "timeout"
+          : "check failed";
+  console.error("Roster rehearsal", reason, line ?? "in the local harness");
   process.exitCode = 1;
 }
