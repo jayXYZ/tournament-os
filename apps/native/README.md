@@ -248,9 +248,9 @@ Each run:
    scanner flows can reach home's empty state);
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
-   deployment, pins the Convex CLI to it over any deploy key in the shell
-   or env files, and refuses one whose Clerk issuer is not a development
-   instance), through the public mutations called with
+   deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
+   exchange inputs, and requires a Clerk development issuer), through
+   the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
    off a Clerk development instance or with a live Stripe key;
