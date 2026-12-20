@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { createConvexTest } from "./specHelpers.runtime";
 import {
+  reviewReinstatement,
   organizerIdentity,
   organizerDrop,
   playerIdentity,
@@ -1202,10 +1203,15 @@ test("a stale restoration cannot undo a later competitive drop", async () => {
     owner.mutation(registrations.reinstateRegistration, restore),
   ).rejects.toThrow("Registration changed");
   expect((await entry(1))?.participationStatus).toBe("dropped");
-  await owner.mutation(registrations.reinstateRegistration, {
-    registrationId,
-    ...(await revision(1)),
-    expectedEffect: "reinstate",
-  });
+  const firstDrop = await reviewReinstatement(owner, registrationId);
+  expect(firstDrop.expectedRevision).toBeTruthy();
+  await owner.mutation(registrations.reinstateRegistration, firstDrop);
+  await organizerDrop(owner, registrationId);
+  const secondDrop = await reviewReinstatement(owner, registrationId);
+  expect(secondDrop.expectedRevision).toBe(firstDrop.expectedRevision);
+  await expect(
+    owner.mutation(registrations.reinstateRegistration, firstDrop),
+  ).rejects.toThrow("Registration changed");
+  await owner.mutation(registrations.reinstateRegistration, secondDrop);
   expect((await entry(1))?.participationStatus).toBe("active");
 });

@@ -792,6 +792,7 @@ test("reinstating a dropped late entrant preserves the seat, loss and manual pai
   await owner.mutation(roster.reinstateRegistration, {
     registrationId,
     expectedEffect: "reinstate",
+    expectedReinstateVersion: rows[0].reinstateVersion,
   });
   expect(await owner.query(rounds.listUnpairedPlayers, { roundId })).toEqual(
     [],
