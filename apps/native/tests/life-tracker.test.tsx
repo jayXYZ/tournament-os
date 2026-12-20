@@ -141,7 +141,7 @@ vi.mock("@clerk/expo", () => ({
   useClerk: () => ({ signOut: mocks.signOut }),
 }));
 vi.mock("@/lib/notification-device", () => ({}));
-vi.mock("@clerk/expo/native", () => ({
+vi.mock("@clerk/expo/native-components", () => ({
   AuthView: () => <input aria-label="Clerk sign-in" />,
   UserProfileView: () => <input aria-label="Clerk verification" />,
 }));

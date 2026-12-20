@@ -4,4 +4,7 @@
 // workspace package and resolves from the app's node_modules, then the root's.
 const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 
-module.exports = getSentryExpoConfig(__dirname);
+module.exports = getSentryExpoConfig(__dirname, {
+  includeWebReplay: false,
+  includeWebFeedback: false,
+});

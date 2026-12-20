@@ -1,5 +1,5 @@
 import { AccountSheet } from "@/components/account-sheet";
-import { AuthView } from "@clerk/expo/native";
+import { AuthView } from "@clerk/expo/native-components";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";

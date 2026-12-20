@@ -186,7 +186,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
             accessibilityLabel="Loading more tournaments"
             color={palette.mutedForeground}
           />
-        ) : null
+        ) : undefined
       }
       ListEmptyComponent={
         status === "Exhausted" ? (
@@ -205,7 +205,7 @@ function TournamentList({ openScanner }: { openScanner: () => void }) {
           <Text style={styles.emptyBody}>
             No active tournaments found so far. Load more to keep looking.
           </Text>
-        ) : null
+        ) : undefined
       }
       renderItem={({ item }) => (
         <Pressable

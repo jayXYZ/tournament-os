@@ -1,4 +1,4 @@
-import plugins, { type ConfigPlugin } from "expo/config-plugins.js";
+import plugins, { type ConfigPlugin } from "expo/config-plugins";
 
 // React Native builds each XHR client from its existing OkHttp settings.
 // Install an application interceptor before OkHttp's retry interceptor.

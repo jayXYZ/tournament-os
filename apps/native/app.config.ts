@@ -130,8 +130,7 @@ const config: ExpoConfig = {
   },
 };
 
-// Expo CLI 56 checks app.json directly for explicit web requests. Keep the
-// platform list there and inherit it when resolving the native config.
+// Inherit the iOS and Android platform list from app.json.
 export default ({ config: base }: ConfigContext) =>
   withConvexMutations(
     withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config })),

@@ -11,17 +11,17 @@ nodeLinker: hoisted
 # Metro loads as separate module copies, breaking React context (e.g.
 # ConvexProvider lookups and hooks) in apps/native. See apps/native/metro.config.js.
 #
-# The exact version is dictated by react-native@0.86.3: its bundled renderer is
-# stamped with React "19.2.3" (Libraries/Renderer/implementations/*.js) and RN
+# The exact version is dictated by react-native@0.88.2: its bundled renderer is
+# stamped with React "19.3.0" (Libraries/Renderer/implementations/*.js) and RN
 # asserts at runtime that `react` matches the renderer's version exactly. Bumping
-# react past 19.2.3 throws "react and react-native-renderer must have the exact
+# react past 19.3.0 throws "react and react-native-renderer must have the exact
 # same version". Keep this in lockstep with the React Native upgrade.
 overrides:
-  react: 19.2.3
-  react-dom: 19.2.3
-  "@clerk/clerk-react>react-dom": 19.2.3
-  "@clerk/react>react-dom": 19.2.3
-  "@clerk/shared>react-dom": 19.2.3
+  react: 19.3.0
+  react-dom: 19.3.0
+  "@clerk/clerk-react>react-dom": 19.3.0
+  "@clerk/react>react-dom": 19.3.0
+  "@clerk/shared>react-dom": 19.3.0
   # These overrides enforce patched versions while dependent ranges
   # overlap the affected versions. Remove each override once a fresh
   # resolution without it keeps the dependency above its patched floor.
@@ -39,10 +39,10 @@ overrides:
 # are Expo-managed, so bump them here when upgrading the SDK.
 catalog:
   convex: ^1.52.0
-  expo: ~57.0.34
-  react: 19.2.3
-  react-dom: 19.2.3
-  react-native: 0.86.3
+  expo: ~58.1.4
+  react: 19.3.0
+  react-dom: 19.3.0
+  react-native: 0.88.2
   typescript: ^6.0.3
   vite: ^8.4.4
   vitest: ^4.1.12

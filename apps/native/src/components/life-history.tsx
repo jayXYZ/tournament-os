@@ -186,7 +186,7 @@ export function LifeHistory({
                   minute: "2-digit",
                 })}
               </Text>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item, index: rowIndex }) =>
             game && (

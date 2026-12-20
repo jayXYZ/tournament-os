@@ -43,8 +43,8 @@ executable directly on PATH.
 
 Use a scoped dependency PR for fixes. Re-run the audit and `pnpm check`
 and exercise affected builds. For coordinated upgrades, account for the
-React Native renderer pins and the Clerk native patch in
-[`pnpm-workspace.yaml`](../pnpm-workspace.yaml).
+React Native renderer pins in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml)
+and rebuild with the [Clerk native components](../apps/native/README.md#stack).
 
 ## Updating the inputs
 
