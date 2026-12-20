@@ -90,7 +90,10 @@ preflight and server transaction. Registration, withdrawal, Claim,
 sharing or withdrawing consent, deleting answers and notification preference
 changes also use bounded HTTP on native. They verify the caller
 and wait for a new socket read after acceptance. A lost response, a timeout
-or a change of connection during preflight never schedules a replay.
+or a change of connection during preflight never schedules an app replay.
+Android's HTTP transport can independently retry a POST. Rebuild Android
+with the target Convex origin to apply the mutation guard. See the
+[loopback socket checks and build requirements](native-socket-audit.md).
 The existing push installation binding, refresh and detachment lifecycle
 still uses Convex realtime mutations and may finish after reconnection.
 External checkout and OS permission prompts have their own lifetimes.

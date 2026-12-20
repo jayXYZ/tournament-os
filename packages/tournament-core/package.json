@@ -18,7 +18,8 @@
     "@paper-pairings/backend": "workspace:*",
     "@paper-pairings/shared": "workspace:*",
     "fflate": "^0.8.4",
-    "idb-keyval": "6.2.1"
+    "idb-keyval": "6.2.1",
+    "whatwg-fetch": "3.6.20"
   },
   "peerDependencies": {
     "convex": "^1.42.0",

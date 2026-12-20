@@ -12,6 +12,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { usePlayerToken } from "./convex-clerk-auth";
+import { playerFetch } from "./player-fetch";
 import { reportAction } from "./player-view";
 
 type Seat = {
@@ -74,7 +75,7 @@ function usePlayerWrite() {
         auth,
         logger: false,
         fetch: (url, options) =>
-          fetch(url, { ...options, signal: controller.signal }),
+          playerFetch(url, { ...options, signal: controller.signal }),
       });
       const send = await Promise.race([
         prepare(client).catch((error: unknown) => {
