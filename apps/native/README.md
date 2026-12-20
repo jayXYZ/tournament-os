@@ -323,7 +323,7 @@ physical phone. The Stripe round trip is separate. Results are recorded in
 Use the dedicated development setup above. The runner still seeds events
 and signs in test players. For a focused run, select
 `03-paid.yaml 04-paid-approval.yaml 05-comped.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
-Keep the backend checkout switch unset throughout.
+Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
 
 - Leave the app switch unset for the default run. With a web origin,
   expect web payment only. Without one, expect the unavailable message.
@@ -340,17 +340,19 @@ Back returns to the scanner and Close returns home.
 
 Flow 25 stops the app before each link so the development client must
 reopen the same Metro bundle. If Expo shows its launcher, the flow taps
-the configured Metro URL to preserve the pending link. Make sure this URL
-matches the project in the launcher. With checkout off, both links lead home.
+the configured Metro URL to preserve the pending link. If the client reuses
+a cached server, set `E2E_METRO_URL` to the URL shown in the launcher before
+running the suite. With checkout off, both links lead home. Home alone
+cannot distinguish a dropped link from a redirect, so run both modes.
 With the app switch on, the ordinary link prompts for sign-in. After the
 session link, expect **No payment found** for the fresh paid event.
 The signed-in cold launch with `cancelled=true` must show the same result.
 Each time, **Back to event** leads to the paid event and one native Back
 leads home. Replaying the link in a running app tests a different path.
 
-After a successful run selecting 03, 24 or 25, the runner checks the
-player's payment query for the seeded event ID, no confirmed seat and
-no order. These links do not exercise a matching browser session, Stripe
+After a successful run selecting 03, 24 or 25, the runner verifies the
+seeded event ID and checks that the player has no registration or payment
+order. These links do not exercise a matching browser session, Stripe
 redirects, wallets or settlement. See the separate
 [native sandbox checklist](../../docs/payments.md#native-tournament-checkout).
 

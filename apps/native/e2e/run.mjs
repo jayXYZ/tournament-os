@@ -162,14 +162,16 @@ function isClerkDevelopmentIssuer(issuer) {
   }
 }
 
-// Metro inlines EXPO_PUBLIC_WEB_ORIGIN from the same sources, so the paid
-// flows know which hand-off the join screen shows.
+// Match Metro's web origin and native checkout switch for the paid flows.
 const webOrigin =
   process.env.EXPO_PUBLIC_WEB_ORIGIN ?? nativeEnv.EXPO_PUBLIC_WEB_ORIGIN ?? "";
 const nativeCheckout =
   process.env.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT ??
   nativeEnv.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT;
-const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
+const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
+  /\/+$/,
+  "",
+);
 
 function maestroCommand() {
   if (process.env.MAESTRO_BIN) {
@@ -689,12 +691,18 @@ async function seed(player) {
       publicCode: codes.paid,
       expectedSubject: player.id,
     });
-    assert.ok(
-      payment?.tournamentId === ids.paid &&
-        payment.confirmed === false &&
-        payment.order === null,
-      "Expected the paid event with no confirmed seat or payment order",
+    assert.ok(payment, "Could not read the paid event for the test player");
+    assert.ok(payment.tournamentId === ids.paid, "Unexpected paid event");
+    assert.ok(payment.confirmed === false, "Expected no confirmed seat");
+    assert.ok(payment.order === null, "Expected no payment order");
+    const registration = await asPlayer(
+      "tournaments/registrations:getMyRegistration",
+      {
+        tournamentId: ids.paid,
+      },
     );
+    assert.ok(registration === null, "Expected no paid event registration");
+    console.log("Paid event has no registration or order for the test player.");
   }
   return { env, deckId: ids.deck, verifyPrivateSeat, verifyNoPayment };
 }
@@ -784,7 +792,7 @@ async function main() {
   };
 
   console.log(
-    `Running Maestro on ${device} (web origin ${webOrigin || "unset"})…`,
+    `Running Maestro on ${device} (web origin ${maestroEnv.WEB_ORIGIN ? "set" : "unset"}, native checkout ${maestroEnv.NATIVE_CHECKOUT})…`,
   );
   const java = javaHome();
   // A signal to this process alone (a wrapper or CI step killing the

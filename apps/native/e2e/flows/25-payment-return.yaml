@@ -1,7 +1,7 @@
 appId: com.paperpairings.app
 name: Cold payment returns check the current account with or without a cancellation hint
 ---
-# Prime the dev client with this Metro bundle, then start from the link.
+# Launch can reuse a cached server. Its URL must match E2E_METRO_URL.
 # A warm return without an active attempt is intentionally ignored (24).
 - runFlow: subflows/launch.yaml
 - runFlow: subflows/sign-out.yaml

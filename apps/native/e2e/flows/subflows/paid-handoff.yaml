@@ -30,7 +30,9 @@ appId: com.paperpairings.app
     when:
       true: ${WEB_ORIGIN != ''}
     commands:
-      - assertVisible: "Pay \\$[0-9.,]+ on the web"
+      - assertVisible:
+          text: "Pay \\$[0-9.,]+ on the web"
+          enabled: true
       - assertVisible: "You’ll sign in again on the web to pay\\."
 - runFlow:
     when:

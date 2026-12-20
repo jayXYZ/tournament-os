@@ -2,7 +2,7 @@ appId: com.paperpairings.app
 ---
 - stopApp
 - runFlow: open-link.yaml
-# Android's development client can hold the incoming intent at the launcher.
+# Both development clients can hold the incoming link at the launcher.
 # Select the server in the UI. Sending DEV_CLIENT_URL would replace the link.
 - extendedWaitUntil:
     visible: "DEVELOPMENT SERVERS|RECENTLY OPENED|Registration payment|Your tournaments|Sign in to follow your matches and standings live\\."
