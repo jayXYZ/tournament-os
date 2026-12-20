@@ -145,6 +145,7 @@ async function audit({ client, url }) {
     realtimeWrites: 0,
     control: 0,
   };
+  const interruptions = [];
   const sockets = new WebSocketServer({ noServer: true });
   function down() {
     mode = "down";
@@ -174,7 +175,8 @@ async function audit({ client, url }) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
-    console.log(JSON.parse(body).path, counts);
+    const { path } = JSON.parse(body);
+    console.log(path, counts);
     const response = await fetch(url + req.url, {
       method: "POST",
       body,
@@ -190,6 +192,7 @@ async function audit({ client, url }) {
     console.log("backend", status);
     if (!query && status === "success") counts.accepted++;
     if (fault === (query ? "preflight" : "loss")) {
+      interruptions.push({ fault, path, status, connections });
       fault = undefined;
       down();
       if (!query) return res.destroy();
@@ -220,11 +223,16 @@ async function audit({ client, url }) {
         from.on("error", () => from.terminate());
         from.on("close", () => to.terminate());
         from.on("message", (data, binary) => {
-          if (
-            from === device &&
-            ["Mutation", "Action"].includes(JSON.parse(data).type)
-          )
-            counts.realtimeWrites++;
+          if (from === device) {
+            try {
+              if (["Mutation", "Action"].includes(JSON.parse(data).type))
+                counts.realtimeWrites++;
+            } catch {
+              console.error("Unrecognized client frame");
+              process.exitCode = 1;
+              return device.terminate();
+            }
+          }
           if (to.readyState === WebSocket.OPEN) to.send(data, { binary });
         });
       }
@@ -253,6 +261,19 @@ async function audit({ client, url }) {
       if (cmd === "next" && mode === "down") await next();
       const view = await current();
       if (cmd === "verify") {
+        assert.equal(interruptions.length, 2);
+        const [read, write] = interruptions;
+        assert.equal(read.fault, "preflight");
+        assert.equal(read.path, "tournaments/player:getMyCurrentMatch");
+        assert.equal(read.status, "success");
+        assert.equal(write.fault, "loss");
+        assert.equal(write.path, "tournaments/player:reportMyMatchResult");
+        assert.equal(write.status, "success");
+        assert.ok(
+          read.connections < write.connections &&
+            write.connections < connections,
+        );
+        assert.ok(sockets.clients.size > 0);
         assert.equal(mode, "up");
         assert.equal(fault, undefined);
         assert.equal(view.myRegistrationStatus, "active");

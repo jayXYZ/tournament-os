@@ -12,10 +12,12 @@ export function installMutationGuard(
   const origin = new URL(deployment);
   if (
     !["http:", "https:"].includes(origin.protocol) ||
-    origin.href !== origin.origin + "/" ||
+    deployment !== origin.origin ||
     !/^[a-zA-Z0-9.:[\]-]+$/.test(origin.host)
   ) {
-    throw Error("Expected a Convex HTTP(S) origin");
+    throw Error(
+      "Expected a canonical Convex HTTP(S) origin without a trailing slash",
+    );
   }
   const marker = "// Paper Pairings Convex mutations";
   const anchor = "super.onCreate()";

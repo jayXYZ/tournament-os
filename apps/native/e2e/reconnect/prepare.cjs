@@ -1,3 +1,4 @@
+/* global __dirname */
 const { writeFileSync } = require("node:fs");
 const modules = [
   "expo",

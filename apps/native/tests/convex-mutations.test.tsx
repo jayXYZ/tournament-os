@@ -5,7 +5,7 @@ const template =
   "override fun onCreate() {\n    super.onCreate()\n    loadReactNative(this)\n  }";
 const deployment = "https://event.convex.cloud";
 test("Android prebuild scopes the one-shot body to the exact Convex mutation URL", () => {
-  const source = installMutationGuard(template, deployment + "/");
+  const source = installMutationGuard(template, deployment);
   expect(source).toContain('request.method == "POST"');
   expect(source).toContain('request.header("Convex-Client") != null');
   expect(source).toContain(
@@ -27,6 +27,7 @@ test("prebuild refuses a missing deployment, unsafe interpolation or unexpected 
   for (const invalid of [
     undefined,
     "https://a.invalid/path",
+    deployment + "/",
     "https://u@a.invalid",
     "https://$host.invalid",
     "file:///data",

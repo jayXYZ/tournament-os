@@ -1,3 +1,4 @@
+import { xhrFetch as xhr } from "../../../../packages/tournament-core/src/xhr-fetch";
 import { registerRootComponent } from "expo";
 import { ConvexReactClient } from "convex/react";
 import { ConvexClerkAuthProvider } from "@paper-pairings/core";
@@ -19,7 +20,6 @@ function AuditEvent() {
   useEffect(() => {
     void loadFixture().then(async ({ code }) => {
       // Warm the XHR pool. Only the second unrelated POST loses its reply.
-      const { fetch: xhr } = require("whatwg-fetch") as { fetch: typeof fetch };
       const control = () =>
         xhr(url + "/control", { method: "POST", body: "probe" });
       await control();
