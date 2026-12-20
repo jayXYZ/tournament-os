@@ -25,8 +25,8 @@ refactors. Deployment verification is a separate [delivery concern](../delivery-
 - Pre-production: no data migrations, no backward compatibility; reset the DB
   if a schema change would otherwise need a migration (see `AGENTS.md`).
 - Read `packages/backend/convex/_generated/ai/guidelines.md` before touching
-  Convex code (regenerate with `pnpm --filter @paper-pairings/backend exec convex ai-files install`
-  when refreshing it; the generated guidance is tracked in git).
+  Convex code. See the [backend guide](../../packages/backend/convex/README.md)
+  for the installed version's docs and refresh behavior.
 - Backend verification: `pnpm --filter @paper-pairings/backend test`.
 - Do **not** break up these verified-deep modules — reuse them as internals:
   `model/nextStep.ts`, `model/pairing.ts`, `model/cutoffs.ts`,
