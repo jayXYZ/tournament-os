@@ -79,3 +79,9 @@ It used macOS 27.2.1 arm64, Node 24.24.0, pnpm 11.9.0, Chromium
 151.0.7922.34 and the backend shown above. The sampled peak was
 19,876 KiB. After exit both ports were free and the disposable project
 and scratch directories were gone.
+
+At `fff0296a1e08f0d6110fd99fc708829e62f69e04`, the same command passed
+again after reconciling the shared helper with the weekly fixture at
+`add2df8e`. The [weekly rehearsal](weekly-venues.md#repeat-the-browser-check)
+then passed both date changes on the same ports with a fresh instance.
+Both runs reported cleanup and the ports were free after exit.
