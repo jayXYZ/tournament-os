@@ -3163,6 +3163,15 @@ access and left the directory available. No shared deployment, external
 delivery, real sign-in, browser or physical device was exercised.
 [Device checks](pilot-device-checks.md#player-workflow) remain open.
 
+## F25, F27 and F28 in local Chromium, 2026-12-19
+
+The [player decklist rehearsal](pilot-player-decks.md) passed again at
+`6da96cd7059cda6c6dcc9164becedb82d94eb819` with Chromium 151.0.7922.34
+and disposable loopback Convex. Synthetic players verified private reuse,
+live corrections, revoked access and score retention on the same pairing.
+`VITEST_MAX_WORKERS=2 pnpm check` and `pnpm perf:web` passed there.
+Hosted authentication and physical device checks remain open.
+
 ## Cross-client pilot rehearsal, 2026-12-12
 
 The pilot target is `dev:perceptive-guanaco-394`. The backend and clients
