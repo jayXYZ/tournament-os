@@ -378,7 +378,7 @@ and have no pass threshold.
 | Public, player and organizer overtime pills                                                       | 3.91 / 4.82          | 5.21 / 8.96         |
 | Import size alert, correction instruction and row error in the dialog                             | 3.91 / 4.49          | 5.21 / 8.34         |
 | Change-table, fixed-table and pairing errors in dialogs                                           | 3.91 / 4.49          | 5.21 / 8.34         |
-| Large organizer overtime display                                                                  | 3.91 / 4.82          | 3.91 / 4.82         |
+| Large overtime display on the organizer Timer page                                                | 3.91 / 4.82          | 3.91 / 4.82         |
 | Invalid Starting table                                                                            | 16.29 / 16.28        | 16.29 / 16.28       |
 | Select placeholder and chip placeholders with and without a chip, including read-only with a chip | 3.79 / 4.43          | 5.92 / 9.23         |
 | Selected format and typed chip input                                                              | 16.29 / 16.86        | 16.29 / 16.86       |
@@ -387,9 +387,9 @@ and have no pass threshold.
 | Disabled select placeholder                                                                       | 3.75 / 4.39          | 5.79 / 8.67         |
 | Disabled chip placeholder                                                                         | 3.79 / 4.43          | 5.92 / 9.23         |
 
-The sampled ordinary red text now uses red-11 locally. White surfaces in light mode
-become `#111111` on dark pages and `#191919` in dark dialogs. Red-9 narrowly
-missed the threshold on the latter. The large display already passed.
+The sampled ordinary red text now uses red-11 locally. In dark mode, red-9
+reached 4.82:1 on pages (`#111111`) and 4.49:1 in dialogs (`#191919`).
+The large display on the Timer page already passed.
 Select and chip placeholders now use gray-a11. The shared styles also
 affect the disabled samples.
 
@@ -409,8 +409,18 @@ budgets passed with Vite's large-chunk warning. The layout matrix covers
 the standard routes. Only the Chromium contrast checks above exercise
 the additional error and field states.
 
+After merging `26561e8a`, the rerun at `14cc6316` with Vite 8.4.4
+reproduced all 96 logged ratios and background layers, the 120 page scans,
+100 popup cycles, 96 tab captures and 344 incomplete observations.
+Chromium and WebKit passed all 1,848 layout combinations, 24 focus cases
+and 24 motion cases. The web performance budgets passed again.
+
 ### Remaining contrast and announcement checks
 
+- Check remaining red-9 text on the organizer Overview timer, tournament
+  and convention Danger zone headings,
+  payout errors and Stripe return errors. The Overview overtime note and
+  destructive confirmation icons also need separate contrast checks.
 - Check the full focus perimeter of other iris-8 button variants and
   composite controls, including invalid-field outlines.
 - Inspect menu group labels, patterned surfaces, paused overtime, hover

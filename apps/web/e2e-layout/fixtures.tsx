@@ -545,8 +545,20 @@ export const useConvex = () => ({
     const name = getFunctionName(ref)
     if (contrast && name === 'tournaments/entrantImport:preview')
       return Promise.resolve({
+        token: 'local-preview',
         columns: [],
-        rows: [{ line: 2, status: 'error', detail: 'Invalid email' }],
+        seatsRemaining: 0,
+        checkIn: false,
+        late: null,
+        rows: [
+          {
+            line: 2,
+            name: 'Casey',
+            email: 'invalid',
+            status: 'error',
+            detail: 'Invalid email',
+          },
+        ],
       })
     return replay && name === 'tournaments/rounds:getStandingsCsv'
       ? replay.query(args)

@@ -10,7 +10,12 @@ export async function checkText(page, open) {
   async function measure(
     label,
     target,
-    { placeholder = false, disabled = false, large = false } = {},
+    {
+      placeholder = false,
+      disabled = false,
+      large = false,
+      control = target,
+    } = {},
   ) {
     await target.waitFor()
     await target.scrollIntoViewIfNeeded()
@@ -34,7 +39,7 @@ export async function checkText(page, open) {
             getComputedStyle(el, '::placeholder').opacity === '1',
         ),
       )
-    assert.equal(await target.isDisabled(), disabled, label)
+    assert.equal(await control.isDisabled(), disabled, label)
     if (large)
       assert(
         await target.evaluate(
@@ -63,7 +68,10 @@ export async function checkText(page, open) {
     .fill('59 Island\n1 Badgermole Cub (TLA) 167')
   await button('Replace draft').click()
   await button('Submit decklist').click()
-  await measure('Submission refusal', alert('Your draft is still here.'))
+  await measure(
+    'Submission refusal',
+    alert(/Submission blocked\..*Your draft is still here\./),
+  )
 
   await open(admin + '/registrations?roster&contrast', 'Waitlist ticket 9')
   await button('Import CSV').click()
@@ -147,16 +155,19 @@ export async function checkText(page, open) {
   const field = (name) => page.getByRole('combobox', { name, exact: true })
   const select = field('Format')
   const value = select.locator('[data-slot=select-value]')
-  assert(await select.isEnabled())
   assert.equal(await value.innerText(), 'Pick a format')
-  await measure('Select placeholder', value)
+  await measure('Select placeholder', value, { control: select })
   const disabledSelect = field('Disabled select')
-  assert.equal(await disabledSelect.innerText(), 'Pick a format')
-  await measure('Disabled select', disabledSelect, { disabled: true })
+  const disabledValue = disabledSelect.locator('[data-slot=select-value]')
+  assert.equal(await disabledValue.innerText(), 'Pick a format')
+  await measure('Disabled select', disabledValue, {
+    control: disabledSelect,
+    disabled: true,
+  })
   await select.click()
   await page.getByRole('option', { name: 'Modern' }).click()
   assert.equal(await value.innerText(), 'Modern')
-  await measure('Selected value', value)
+  await measure('Selected value', value, { control: select })
   const input = field('Active')
   await measure('With chips', input, { placeholder: true })
   assert(await field('Read only').evaluate((el) => el.readOnly))
