@@ -31,6 +31,9 @@ export function devDeployment() {
           CONVEX_DEPLOYMENT: deployment,
           CONVEX_DEPLOY_KEY: '',
           CONVEX_DEPLOYMENT_TOKEN: '',
+          // Block dotenv from restoring inputs for the CLI's deploy key exchange.
+          CONVEX_DEPLOY_CONFIG: '',
+          VERCEL_OIDC_TOKEN: '',
           CONVEX_SELF_HOSTED_URL: '',
           CONVEX_SELF_HOSTED_ADMIN_KEY: '',
         },
