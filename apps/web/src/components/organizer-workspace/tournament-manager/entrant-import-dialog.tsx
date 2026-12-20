@@ -203,7 +203,7 @@ export function EntrantImportDialog({
           </div>
         )}
         {error && (
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="text-red-11">
             {error}
           </p>
         )}
@@ -250,7 +250,7 @@ export function EntrantImportDialog({
                 Duplicates will be skipped.
               </p>
               {errors > 0 && (
-                <p className="text-destructive">
+                <p className="text-red-11">
                   Fix all errors and choose the corrected file before importing.
                 </p>
               )}
@@ -274,9 +274,7 @@ export function EntrantImportDialog({
                   </div>
                   <span
                     className={
-                      row.status === 'error'
-                        ? 'text-destructive'
-                        : 'font-medium'
+                      row.status === 'error' ? 'text-red-11' : 'font-medium'
                     }
                   >
                     {

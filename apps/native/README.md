@@ -163,6 +163,10 @@ Reset starts a new game at 20–20 and archives the previous game if it had
 life changes or an imported score. Use the arrows in Life history to review
 previous games. Games stay on this device and work offline without signing in.
 
+Use the [live round rehearsal](../../docs/native-live-clock.md) to check
+the tracker clock, retained totals and notification preferences across two
+local events on iOS and Android.
+
 ## Headless sign-in for test runs
 
 Sign-in is Google OAuth through Clerk's native `AuthView`, which a test runner
@@ -399,6 +403,11 @@ See the [recovery checks and gaps](../../docs/native-recovery.md) and
 [offline behavior](../../docs/native-reconnect.md).
 
 ### Registered player rehearsal
+
+For the [deck reconnect rehearsal](../../docs/native-socket-audit.md#deck-drafts-and-account-changes),
+use the isolated socket runner with `--deck`. It checks the deck portion of
+step 3 with synthetic accounts, a separate staff API client and a local card
+fixture. Rehearse the web UI and score entry separately.
 
 For an offline comparison of missed rounds, double losses and DQs, see the
 [History and Standings replay](../../docs/native-adjudication.md).

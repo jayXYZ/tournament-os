@@ -51,6 +51,7 @@ vi.mock("convex/react", async (original) => ({
   usePaginatedQuery: mocks.pages,
   useQuery: (query: FunctionReference<"query">, args: unknown) => {
     const name = getFunctionName(query);
+    if (name === "cardCatalog:latest") return mocks.catalog();
     if (name === "tournaments/decklists:getMyPreviousDecklist")
       return args === "skip" ? undefined : mocks.previous(args);
     if (
@@ -552,6 +553,53 @@ test("an iOS text size change keeps the unsaved deck and card entries", async ()
   expect(input("Maindeck card 1 quantity").value).toBe("60");
   expect(input("Sideboard card 1 name").value).toBe("Island");
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+test("a new catalog changes the preview and saved read within the current minute", async () => {
+  const released = fixtureCatalog.updatedAt;
+  const minute = Math.floor(released / 60000) * 60000;
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(released + 1000);
+    mocks.clock.mockReturnValue(minute);
+    mocks.saved.mockReturnValue({ ...saved, deadline: minute + 60000 });
+    mocks.catalog.mockReturnValue(null);
+    await build();
+    type("Sideboard card 1 name", "Badgermole Cub");
+    expect(document.body.textContent).toContain("Card data is unavailable");
+    mocks.catalog.mockReturnValue(fixtureCatalog);
+    render();
+    expect(document.body.textContent).toContain("Correct these violations");
+    expect(document.body.textContent).not.toContain("Card updates are delayed");
+    expect(mocks.saved).toHaveBeenLastCalledWith("event", released);
+    expect(input("Sideboard card 1 name").value).toBe("Badgermole Cub");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the preview expires mid-minute without closing submissions early", async () => {
+  const expires = fixtureCatalog.updatedAt + reviewAfter;
+  const minute = Math.floor(expires / 60000) * 60000;
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(expires - 1000);
+    mocks.clock.mockReturnValue(minute);
+    mocks.saved.mockReturnValue({ ...saved, deadline: minute + 60000 });
+    await build();
+    type("Sideboard card 1 name", "Badgermole Cub");
+    expect(document.body.textContent).toContain("Correct these violations");
+    act(() => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(document.body.textContent).toContain("Card updates are delayed");
+    expect(document.body.textContent).toContain("Submissions open");
+    expect(mocks.saved).toHaveBeenLastCalledWith("event", expires);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test.each(["failure", "age", "policy"])(
