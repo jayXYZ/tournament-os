@@ -78,6 +78,11 @@ Xcode 27 refuses pod targets below iOS 15, so `app.config.ts` lifts them to
 > Clerk must have a JWT template named `convex` (the web app already relies on
 > it) for authenticated Convex queries to work.
 
+Android prebuild requires `EXPO_PUBLIC_CONVEX_URL`. Use the same origin without
+a trailing slash for the binary and JS. Regenerate the Android project and
+rebuild when changing origins, including for development clients. A JS update alone cannot move
+the [mutation retry guard](../../docs/native-socket-audit.md) to another host.
+
 ## Layout
 
 ```

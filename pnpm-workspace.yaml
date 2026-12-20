@@ -44,7 +44,7 @@ overrides:
 # with the overrides block above (see its comment); expo/react-native ranges
 # are Expo-managed, so bump them here when upgrading the SDK.
 catalog:
-  convex: ^1.42.0
+  convex: ^1.52.0
   expo: ~56.0.23
   react: 19.2.3
   react-dom: 19.2.3
