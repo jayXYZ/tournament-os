@@ -383,3 +383,27 @@ test('a result retires the open check with an explanation and removes its time f
   expect(db.query).toHaveBeenLastCalledWith(expect.anything(), 'skip')
   expect(content()).toContain('no longer available')
 })
+
+test('closing a check during the menu exit restores pointer input', async () => {
+  // Radix reads a live animation name to decide whether to keep the menu
+  // mounted until animationend. jsdom returns a snapshot and runs no CSS.
+  const computed = getComputedStyle
+  vi.stubGlobal('getComputedStyle', (node: HTMLElement) => {
+    const style = computed(node)
+    if (node.getAttribute('role') === 'menu') {
+      Object.defineProperty(style, 'animationName', {
+        get: () =>
+          node.style.animationName ||
+          (node.dataset.state === 'closed' ? 'exit' : 'enter'),
+      })
+    }
+    return style
+  })
+  const before = document.body.style.pointerEvents
+  await menu()
+  await click('Check decklists')
+  expect(document.body.style.pointerEvents).toBe('none')
+  await click('Close')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(document.body.style.pointerEvents).toBe(before)
+})
