@@ -30,6 +30,11 @@ test('organizer edits and pasted links survive saving, reopening and public rend
       root.render(<EventDetailsCard tournament={tournament} />)
     })
     await act(() => vi.dynamicImportSettled())
+    const textbox = container.querySelector('[role="textbox"]')
+    const label = document.getElementById(
+      textbox?.getAttribute('aria-labelledby') ?? '',
+    )
+    expect(label?.closest('h2')?.textContent).toBe('Event details')
   }
 
   function expectDetails() {
