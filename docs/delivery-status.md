@@ -5071,3 +5071,47 @@ and 44 focused web tests passed. On the same application code,
 `VITEST_MAX_WORKERS=2 pnpm check` passed 2,874 workspace tests and
 six budget tests with the original timeouts. Physical equipment and venue
 connectivity remain untested.
+
+## Expo 58 dependency checks, 2026-12-20
+
+Local branch `upgrade/pilot-expo-58` from `8b5456d5`, Node 24.24.0 and
+pnpm 11.9.0. The live check used `node scripts/advisories/check.mjs`
+with the reviewed public package names and no exceptions.
+
+| Revision                             | Locked versions | Critical | High | Moderate | Low |
+| ------------------------------------ | --------------: | -------: | ---: | -------: | --: |
+| `8b5456d5` before upgrades           |           1,744 |        0 |    2 |       21 |   1 |
+| `3991ba7b` 14 in-range upgrades      |           1,747 |        0 |    2 |       18 |   1 |
+| `788c037c` Expo 57 and shadcn 4.24.1 |           1,572 |        0 |    1 |       10 |   0 |
+| `95cdf9cd` Expo 58.1.4               |           1,583 |        0 |    0 |        9 |   0 |
+
+The first two rows came from the isolated upgrade review on the same
+lockfiles. Expo 57 removed [Zod 3](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
+Expo Router 58.1.1 removed the query-string path to
+[decode-uri-component](https://github.com/advisories/GHSA-qr28-fpjm-wq7f).
+Only Zod 4.6.7 remained. The final live check exited 0. The offline
+input review, singleton guard and Expo version check passed. The ESLint
+9 peer warning from @eslint/js 10 predates the upgrade.
+
+At `95cdf9cd`, `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+format, type and lint checks, 2,881 Vitest tests and 15 Node tests.
+`pnpm check:performance` passed all seven web routes and
+both native exports. Excluding Sentry's web replay and feedback packages
+kept Hermes under the original limits, with 9,012,299 bytes on iOS and
+9,099,426 on Android. Metro warned about Sentry probing an unavailable
+internal Expo Router store. Verify route attribution during the hosted
+Sentry rehearsal. No events were sent.
+
+A separate frozen install with synthetic settings and a loopback Convex
+origin generated fresh native projects. The iOS arm64 simulator Debug
+build passed without signing on Xcode 27.3, including ClerkExpo 1.2.0
+without the old Swift patch. Gradle built an arm64 Android debug APK
+with JDK 17, temporary SDK Platform 37.0 and Build Tools 37.0.0 alongside
+36.0.0. The generated Android project retained the one-shot mutation
+interceptor. Neither app was launched. Rebuild development clients from
+SDK 56 or 57 and verify sign-in and account recovery on both platforms.
+
+Chromium and WebKit passed keyboard focus and motion checks at three
+widths with both themes and motion preferences. Layout passed for 42
+states at 11 sizes in both themes on each engine. These checks used
+local fixtures. No shared services were deployed.
