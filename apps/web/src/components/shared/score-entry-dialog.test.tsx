@@ -6,6 +6,8 @@ import { CurrentMatchCard } from '../player-controller/current-match-card'
 import { ReportResultDialog } from '../player-controller/report-result-dialog'
 import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
 import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
+import type { RefObject } from 'react'
+import type * as Router from '@tanstack/react-router'
 import type { MyActiveMatch } from '@paper-pairings/core'
 import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -19,7 +21,10 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   useReportResult: () => save,
 }))
 vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
-vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof Router>()),
+  Link: () => null,
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const intentional = 'Submit intentional draw (0–0–3)'
 const matchId = 'match' as Id<'tournamentMatches'>
@@ -370,35 +375,70 @@ test('a held move blocks the score draft for the old slip', async () => {
   expect(save).not.toHaveBeenCalled()
 })
 
+function renderMatch(
+  id: string,
+  panel: RefObject<HTMLElement | null>,
+  token?: string,
+) {
+  const currentMatch = {
+    kind: 'match',
+    tournament: { lifecycle: 'in_progress' },
+    myRegistrationId: 'me',
+    myRegistrationStatus: 'active',
+    round: { roundName: 'Round 1' },
+    match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
+    me: { isBye: false },
+    opponent: {
+      name: 'Lee',
+      decklist: token ? { matchId: id, token } : undefined,
+    },
+  } as MyActiveMatch
+  return act(() =>
+    root.render(
+      <section ref={panel} tabIndex={-1} aria-label="Current match">
+        <CurrentMatchCard
+          fallbackFocusRef={panel}
+          live
+          tournamentId={'event' as Id<'tournaments'>}
+          currentMatch={currentMatch}
+        />
+      </section>,
+    ),
+  )
+}
+
+test('a retired reader closes without losing the score or following a new pairing', async () => {
+  const panel = createRef<HTMLElement>()
+  pairings.mockReturnValueOnce({
+    name: 'Lee',
+    maindeck: [{ name: 'Island', quantity: 60 }],
+    sideboard: [],
+  })
+  await renderMatch(matchId, panel, 'first')
+  await click('Report result')
+  await click('More game wins for You')
+  const score = document.querySelector('[role=dialog]')!
+  const trigger = Array.from(score.querySelectorAll('button')).find(
+    (node) => node.textContent.trim() === 'View opponent’s decklist',
+  )!
+  await act(() => trigger.click())
+  expect(document.body.textContent).toContain('Island')
+  await renderMatch(matchId, panel)
+  expect(document.body.textContent).not.toContain('Island')
+  expect(document.querySelector('[role=dialog]')).toBe(score)
+  expect(button('Fewer game wins for You').disabled).toBe(false)
+  await renderMatch('next', panel, 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  await click('Report result')
+  expect(button('Fewer game wins for You').disabled).toBe(true)
+  expect(save).not.toHaveBeenCalled()
+})
+
 test.each(['submission', 'replacement'])(
   'report focus falls back to Current match after %s',
   async (change) => {
     const panel = createRef<HTMLElement>()
-    function render(id: string) {
-      const currentMatch = {
-        kind: 'match',
-        tournament: { lifecycle: 'in_progress' },
-        myRegistrationId: 'me',
-        myRegistrationStatus: 'active',
-        round: { roundName: 'Round 1' },
-        match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
-        me: { isBye: false },
-        opponent: { name: 'Lee' },
-      } as MyActiveMatch
-      return act(() =>
-        root.render(
-          <section ref={panel} tabIndex={-1} aria-label="Current match">
-            <CurrentMatchCard
-              fallbackFocusRef={panel}
-              live
-              tournamentId={'event' as Id<'tournaments'>}
-              currentMatch={currentMatch}
-            />
-          </section>,
-        ),
-      )
-    }
-    await render(matchId)
+    await renderMatch(matchId, panel)
     await click('Report result')
     await click('More game wins for You')
     await click('More game wins for You')
@@ -412,7 +452,7 @@ test.each(['submission', 'replacement'])(
       })
       expect(button('Result submitted').disabled).toBe(true)
     } else {
-      await render('next')
+      await renderMatch('next', panel)
       expect(save).not.toHaveBeenCalled()
       expect(button('Report result').disabled).toBe(false)
     }
