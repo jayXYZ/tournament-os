@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../packages/backend/convex/_generated/api.js";
+import { instrumentDeck, seedDeck, deckStatus } from "./native-deck.mjs";
 import { isolated } from "./field-size/local.mjs";
 
 // Use the WebSocket implementation installed with the Convex client.
@@ -17,6 +18,7 @@ const { WebSocket, WebSocketServer } = createRequire(require.resolve("convex"))(
 );
 assert.equal(process.env.FIELD_PORT, "49901");
 const { lifecycle, registrations, rounds, player } = api.tournaments;
+const deck = process.argv.includes("--deck");
 const subject = "Player1";
 const issuer = "https://field.invalid";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -25,7 +27,7 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 function encode(object) {
   return Buffer.from(JSON.stringify(object)).toString("base64url");
 }
-function token() {
+function token(subject = "Player1") {
   const iat = Math.floor(Date.now() / 1000);
   const body =
     encode({ alg: "RS256", kid: "audit", typ: "JWT" }) +
@@ -47,6 +49,7 @@ function token() {
   );
 }
 function instrument(dir) {
+  if (deck) instrumentDeck(dir);
   const keys = [
     {
       ...publicKey.export({ format: "jwk" }),
@@ -85,6 +88,7 @@ async function seed(client, url) {
       organizationId,
       name: "Loopback Cup",
       format: "standard",
+      decklistRequired: deck,
       playerCapacity: 4,
       startDate: Date.now() + 3600000,
       phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 2 }],
@@ -97,6 +101,7 @@ async function seed(client, url) {
   }
   const board = () => staff.query(rounds.getPairingsBoard, event);
   const code = (await board()).tournament.publicCode;
+  if (deck) return seedDeck(client, event, code);
   const roundId = await staff.mutation(rounds.startTournament, event);
   await staff.mutation(rounds.publishPairings, { roundId });
   const viewer = new ConvexHttpClient(url, { auth: token() });
@@ -134,7 +139,7 @@ async function seed(client, url) {
 }
 
 async function audit({ client, url }) {
-  const { code, current, next } = await seed(client, url);
+  const { code, current, next, command, verify } = await seed(client, url);
   let mode = "up",
     fault,
     connections = 0;
@@ -159,9 +164,18 @@ async function audit({ client, url }) {
       if (++counts.control === 2) return res.destroy();
       return res.end("ok");
     }
-    if (req.method === "POST" && req.url === "/fixture") {
+    if (
+      req.method === "POST" &&
+      (req.url === "/fixture" || (deck && req.url === "/fixture/2"))
+    ) {
       res.setHeader("Cache-Control", "no-store");
-      return res.end(JSON.stringify({ code, token: token() }));
+      return res.end(
+        JSON.stringify({
+          code,
+          deck,
+          token: token(req.url === "/fixture/2" ? "Player2" : subject),
+        }),
+      );
     }
     if (
       req.method !== "POST" ||
@@ -247,7 +261,9 @@ async function audit({ client, url }) {
   process.on("SIGINT", stop);
   try {
     console.log(
-      "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
+      deck
+        ? "Ready: down | hold | up | preflight | loss | catalog | correct | deadline | relax | close | reopen | status | verify | quit"
+        : "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
     );
     for await (const cmd of lines) {
       if (cmd === "quit") break;
@@ -258,8 +274,22 @@ async function audit({ client, url }) {
         for (const socket of sockets.clients) socket.emit("release");
       }
       if (cmd === "preflight" || cmd === "loss") fault = cmd;
-      if (cmd === "next" && mode === "down") await next();
+      if (deck) await command(cmd);
+      else if (cmd === "next" && mode === "down") await next();
       const view = await current();
+      if (deck) {
+        console.log(
+          { mode, fault, connections, ...counts },
+          JSON.stringify(deckStatus(view)),
+        );
+        if (cmd === "verify") {
+          assert.equal(mode, "up");
+          assert.ok(sockets.clients.size > 0);
+          assert.equal(fault, undefined);
+          verify(view, counts, interruptions, connections);
+        }
+        continue;
+      }
       if (cmd === "verify") {
         assert.equal(interruptions.length, 2);
         const [read, write] = interruptions;
