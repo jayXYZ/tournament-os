@@ -43,6 +43,9 @@ the address you supply.
 
 ## Qualifier fields
 
+For a synthetic check from import through final export, follow the
+[local qualifier rehearsal](pilot-qualifier-rehearsal.md).
+
 For events with [registration fields](registration-fields.md), the template
 adds only the enabled columns. Use synthetic data during the pilot.
 

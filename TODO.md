@@ -14,7 +14,13 @@ pre-production.
 
 ### Integrated on `dev/pilot-readiness`
 
-The dev branch includes the following work through `a7d6829c` (#151).
+The dev branch includes the following work through `3f49b5ad` (#163).
+On 2026-12-19, the isolated checkout at `7310ea72` matched the merge
+tree `cd657daa`. With Node 24.24.0, `VITEST_MAX_WORKERS=2 pnpm check`
+passed 2,878 workspace tests and six budget tests. All seven web routes
+and both offline native exports passed `pnpm check:performance`.
+
+Earlier verification through `a7d6829c` (#151) used a separate checkout.
 On 2026-12-19, local `VITEST_MAX_WORKERS=2 pnpm check` passed 2,867
 workspace tests and six budget tests with Node 24.24.0. The web budgets
 and both offline native exports passed `pnpm check:performance`. The
@@ -218,6 +224,56 @@ open until they pass on the intended build and equipment.
   instance reproduced 47 matches and eight standings tables. This used
   automatic standings release. Repeat on the release candidate with
   hosted sign-in and pilot equipment.
+- [Fixed tables and shared halls](docs/pilot-hall-rehearsal.md) (#152).
+  On the combined #155 tree, the assigned player stayed at table 140
+  through the final. All 54 Letter and A4 PDFs matched. Check signs,
+  seating routes, cut slips and actual printer margins at the venue.
+- [Repeated competitive drops](docs/rehearsals.md#repeated-competitive-drops)
+  (#153). An old confirmation cannot reverse a later drop on the same
+  admission. Ship the backend and web client together.
+- [Visiting judges and deck checks](docs/deck-check-rehearsal.md) (#154).
+  Closing a check restores focus and lets staff open another table.
+  Chromium verified private list access, Companion corrections, competing
+  time grants and revocation. Rehearse with physical cards on venue Wi-Fi.
+- [Adjudication history](docs/native-adjudication.md) (#155). Web now
+  labels both sides of a DQ award. At `7d820f18`, 36 views on each of
+  the iOS simulator and Android emulator agreed with the corrected web
+  output. The devices rendered captured results without live subscriptions.
+- [Concurrent drops](docs/concurrent-drops.md) (#156). At `6fc12c9e`,
+  1,024 players dropped in groups of eight in each 2,048-player event.
+  Both publication modes passed rewind and cleanup. The earlier retry
+  failures did not recur and their cause remains unknown.
+- [Qualifier import and prize sheets](docs/pilot-qualifier-rehearsal.md)
+  (#157). Chromium verified the agreed 13 columns, private field exclusion
+  and all four ranks across six downloads and eight PDFs. Stale previews
+  failed even after identical standings were approved again.
+- [Weekly events](docs/weekly-venues.md) (#158). Browser checks covered
+  both clock changes, venue-local times, combined filters across pages
+  and invitation isolation. The original invitation still worked.
+- [Pairing alert capture](docs/delivery-status.md#milestone-3-and-a5-through-152-2026-12-19)
+  (#159). With application code through #152, all 8,115 simulated alerts
+  reached capture once. The slowest handoff took 35.204 seconds. Verify
+  hosted throughput, provider receipts and actual device delivery before
+  relying on the one-minute window.
+- [Player decklists in Chromium](docs/pilot-player-decks.md) (#160).
+  Copying a private deck created an unsent draft. The score survived
+  a disconnect, and a rewind closed the opponent reader. The replacement
+  match started at zero and rejected the old link.
+- [Vite and Rolldown](docs/delivery-status.md#vite-844-local-maintenance-checks-2026-12-19)
+  (#161). The workspace uses Vite 8.4.4 and Rolldown 1.5.1. At
+  `4af65a0d`, all seven web routes and both offline native exports stayed
+  within budget. Review the native Vitest configuration before switching
+  to Vite’s planned native configuration loader.
+- [Standalone roster rehearsal](docs/pilot-roster-rehearsal.md) (#162).
+  Chromium verified invitation replacement, private answers, promotion in
+  application order and deletion after closure. Three downloaded rosters
+  matched the expected two columns. Mail stayed in local capture.
+- [Native reconnect rehearsal](docs/native-socket-audit.md) (#163).
+  After a lost response, the original Android client sent a second
+  request. The server rejected it. At `d7c1866f`, the rebuilt Android
+  emulator client and iOS simulator each sent one report. Rebuild Android
+  from a clean prebuild with the same `EXPO_PUBLIC_CONVEX_URL` origin at
+  prebuild and bundle time. Verify on physical devices before the pilot.
 
 ## Next priorities
 
