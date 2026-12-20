@@ -362,6 +362,9 @@ See the [recovery checks and gaps](../../docs/native-recovery.md) and
 
 ### Registered player rehearsal
 
+For an offline comparison of missed rounds, double losses and DQs, see the
+[History and Standings replay](../../docs/native-adjudication.md).
+
 Run `pnpm --filter @paper-pairings/native test` for isolated route tests
 with mocked providers and React Native Web primitives. On an isolated dev
 setup meeting the Maestro prerequisites above, run

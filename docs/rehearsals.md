@@ -541,10 +541,11 @@ binary, timings and untested paths in [delivery status](delivery-status.md).
 
 ### Bracket concessions and manual Swiss byes
 
-Use the same loopback setup. These checks focus on transaction limits.
-Register serially to reduce contention, then score and drop in waves of
-eight. The controls run at 17. Omit `--review-standings` to check automatic
-standings publication.
+Use the same loopback setup. The full fields register serially to reduce
+contention, then score and drop in waves of eight. At 17 the bracket
+has only one contested table. Use the [128-player control and full-field
+results](concurrent-drops.md) to check concurrent drops. Omit
+`--review-standings` to check automatic standings publication.
 
 ```sh
 for probe in --bracket-drops --manual-byes; do
