@@ -7,6 +7,7 @@ import { ReportResultDialog } from '../player-controller/report-result-dialog'
 import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
 import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
 import type { RefObject } from 'react'
+import type * as Router from '@tanstack/react-router'
 import type { MyActiveMatch } from '@paper-pairings/core'
 import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -21,7 +22,7 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
 }))
 vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
 vi.mock('@tanstack/react-router', async (original) => ({
-  ...(await original<typeof import('@tanstack/react-router')>()),
+  ...(await original<typeof Router>()),
   Link: () => null,
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -418,7 +419,7 @@ test('a retired reader closes without losing the score or following a new pairin
   await click('More game wins for You')
   const score = document.querySelector('[role=dialog]')!
   const trigger = Array.from(score.querySelectorAll('button')).find(
-    (node) => node.textContent?.trim() === 'View opponent’s decklist',
+    (node) => node.textContent.trim() === 'View opponent’s decklist',
   )!
   await act(() => trigger.click())
   expect(document.body.textContent).toContain('Island')
