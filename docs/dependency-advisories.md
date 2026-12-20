@@ -46,15 +46,26 @@ React Native renderer pins and the Clerk native patch in
 
 ## Updating the inputs
 
-When the lockfile changes, review its diff for public package names and
-versions, including transitive dependencies. Check new scopes, package
-aliases and resolution sources. Internal workspaces must remain local links.
-If anything could be private, **stop** and separate it from the audit before
-sending any request. After review, use `shasum -a 256 pnpm-lock.yaml` to
-update `publicLock` in [the checker](../scripts/advisories/check.mjs) in
-the same PR. An unmatched digest blocks the audit before pnpm starts.
-Review the bulk request, JSON shape and exit behavior again when updating
-the pinned pnpm version.
+The existing `pnpm check:deps` command also runs
+`node scripts/advisories/check.mjs --offline`. This deterministic step uses
+a temporary loopback listener to inspect pnpm's bulk request for the same
+isolated lockfile. It checks only the public inputs. It never contacts the
+public registry or applies time-dependent exception rules. The scheduled
+check repeats this step before allowing the public audit.
+
+Changes to stable numeric versions of reviewed package names and unrelated
+lockfile metadata need no fingerprint update. A changed name set, prerelease
+or build identifier stops the check. Review the lockfile diff, including
+transitive dependencies, aliases and resolution sources. Internal packages
+must remain workspace links. If anything could be private, stop and separate
+it before auditing. Never use a private fork under a public name and numeric
+version. The request alone cannot distinguish it from the public package.
+
+After review, replace the old fingerprint in
+[inputs.mjs](../scripts/advisories/inputs.mjs) with the digest printed by the
+offline command and rerun it in the same PR. Keep only the current set once
+the parallel Vite update lands. Review the bulk request, JSON shape and exit
+behavior again when updating pnpm.
 
 ## Temporary exceptions
 

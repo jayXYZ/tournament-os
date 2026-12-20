@@ -23,7 +23,7 @@
     "check:performance": "pnpm perf:web && pnpm perf:native",
     "perf:web": "node scripts/performance/run.mjs web",
     "perf:native": "node scripts/performance/run.mjs native",
-    "check:deps": "node scripts/check-single-version.js",
+    "check:deps": "node scripts/check-single-version.js && node scripts/advisories/check.mjs --offline",
     "test": "node --test scripts/performance/budgets.test.mjs && pnpm -r test",
     "test:e2e": "pnpm --filter @paper-pairings/web test:e2e",
     "test:e2e:stripe": "pnpm --filter @paper-pairings/web test:e2e:stripe",

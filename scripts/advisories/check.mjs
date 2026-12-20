@@ -1,52 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { hash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-// Review registry names and versions before changing this digest. pnpm cannot
-// distinguish a private registry package from a public one by name alone.
-const publicLock =
-  "6dd94b8484548ccfb306c2940078c2f75eec7481e47d8c891765c5ae27f73d6f";
-
-export function audit(lock, run = spawnSync) {
-  if (hash("sha256", lock) !== publicLock) {
-    throw new Error(
-      "Lockfile changed. Review public inputs per docs/dependency-advisories.md before auditing.",
-    );
-  }
-  // Only the reviewed lockfile. No user config, tokens, workspace ignores,
-  // environment lockfile, install or lifecycle scripts.
-  const cwd = mkdtempSync(join(tmpdir(), "pnpm-audit-"));
-  try {
-    writeFileSync(join(cwd, "pnpm-lock.yaml"), lock);
-    const options = {
-      cwd,
-      env: { PATH: process.env.PATH, HOME: cwd, CI: "true" },
-      encoding: "utf8",
-      timeout: 120_000,
-      maxBuffer: 32 * 1024 * 1024,
-    };
-    const version = run("pnpm", ["--version"], options);
-    if (version.status !== 0 || version.stdout.trim() !== "11.9.0") {
-      throw new Error(
-        "Expected pnpm 11.9.0. Review audit behavior before changing versions.",
-      );
-    }
-    return run(
-      "pnpm",
-      [
-        "audit",
-        "--json",
-        "--audit-level=info",
-        "--registry=https://registry.npmjs.org/",
-      ],
-      options,
-    );
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
+import { readFileSync } from "node:fs";
+import { audit } from "./inputs.mjs";
 
 const levels = ["info", "low", "moderate", "high", "critical"];
 const blocks = (severity) => severity === "high" || severity === "critical";
@@ -167,14 +120,21 @@ export function evaluate({ status, stdout, error, signal }, allowed) {
 
 if (import.meta.main) {
   try {
-    const allowed = exceptions(
-      JSON.parse(readFileSync(new URL("exceptions.json", import.meta.url))),
-    );
     const lock = readFileSync(new URL("../../pnpm-lock.yaml", import.meta.url));
-    const result = evaluate(audit(lock), allowed);
-    console.log("Locked package versions:", result.total, result.counts);
-    for (const line of result.lines) console.log(line);
-    process.exitCode = result.failed ? 1 : 0;
+    if (process.argv.length === 3 && process.argv[2] === "--offline") {
+      await audit(lock, true);
+      console.log("Public audit inputs verified offline.");
+    } else {
+      if (process.argv.length !== 2)
+        throw new Error("Only --offline is supported.");
+      const allowed = exceptions(
+        JSON.parse(readFileSync(new URL("exceptions.json", import.meta.url))),
+      );
+      const result = evaluate(await audit(lock), allowed);
+      console.log("Locked package versions:", result.total, result.counts);
+      for (const line of result.lines) console.log(line);
+      process.exitCode = result.failed ? 1 : 0;
+    }
   } catch (error) {
     console.error(
       "Audit incomplete.",

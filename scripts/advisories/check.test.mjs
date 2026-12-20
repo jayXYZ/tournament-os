@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { audit, evaluate, exceptions } from "./check.mjs";
+import { audit, fingerprint } from "./inputs.mjs";
+import { evaluate, exceptions } from "./check.mjs";
 
 const sample = {
   ghsa: "GHSA-2345-6789-cfgh",
@@ -143,14 +144,35 @@ test("registry outage, invalid JSON and failed processes are incomplete audits",
   }
 });
 
-test("unreviewed lockfile bytes stop before pnpm runs", () => {
-  let called = false;
-  assert.throws(
-    () =>
-      audit(Buffer.from("synthetic"), () => {
-        called = true;
-      }),
-    /Review public inputs/,
+test("public input review survives stable updates but covers new names and prereleases", () => {
+  const base = fingerprint({ a: ["1.0.1"], b: ["2.0.0", "2.1.0-beta.1"] });
+  assert.equal(
+    base,
+    fingerprint({ b: ["2.1.0-beta.1"], a: ["2.0.0", "1.1.0"] }),
   );
-  assert.equal(called, false);
+  assert.notEqual(base, fingerprint({ a: ["1.0.1"], b: ["2.1.0-beta.2"] }));
+  assert.notEqual(
+    base,
+    fingerprint({ a: ["1.0.1+local"], b: ["2.1.0-beta.1"] }),
+  );
+  assert.notEqual(base, fingerprint({ other: ["1.0.1"], b: ["2.1.0-beta.1"] }));
+  for (const bad of [{}, null, [], { a: [] }, { a: [1] }])
+    assert.throws(() => fingerprint(bad));
+});
+
+test("offline pnpm preflight rejects an unreviewed synthetic package", async () => {
+  const lock = `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      fixture:
+        specifier: 1.0.0
+        version: 1.0.0
+packages:
+  fixture@1.0.0:
+    resolution: {integrity: sha512-AAAA}
+snapshots:
+  fixture@1.0.0: {}
+`;
+  await assert.rejects(audit(lock, true), /Review changed public inputs/);
 });
