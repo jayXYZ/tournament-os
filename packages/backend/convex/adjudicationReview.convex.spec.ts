@@ -10,6 +10,7 @@ import {
   seedStartedTournament,
 } from "./adjudicationFixtures.runtime";
 import {
+  organizerReinstate,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -693,9 +694,7 @@ test.each([true, false])(
     });
     const final = await currentPairings(t, tournamentId);
     expect(final).toMatchObject([{ players: [{ isBye: true }] }]);
-    await staff.mutation(registrations.reinstateRegistration, {
-      registrationId,
-    });
+    await organizerReinstate(staff, registrationId);
     const board = await staff.query(rounds.getPairingsBoard, { tournamentId });
     expect(board.nextStep).toMatchObject({
       kind: "publishPairings",
@@ -753,8 +752,7 @@ test.each([true, false])(
     const roundId = await staff.mutation(rounds.generateNextRound, {
       tournamentId,
     });
-    const reinstate = () =>
-      staff.mutation(registrations.reinstateRegistration, { registrationId });
+    const reinstate = () => organizerReinstate(staff, registrationId);
     const entrant = t.withIdentity(playerIdentity(1));
     const mine = async () =>
       (

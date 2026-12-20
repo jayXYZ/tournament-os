@@ -28,7 +28,8 @@ is still suitable if the convention has already begun.
 - Attaching or detaching a tournament keeps its venue, schedule and roster.
   Standalone creation still requires a start. Copying a tournament uses
   the source tournament's local clock on the chosen new date, even for a
-  child. See [Tournament Copy](../CONTEXT.md#participation).
+  child. See [Tournament Copy](../CONTEXT.md#participation) and the
+  [weekly venue guide and browser check](weekly-venues.md).
 - Registration-only events always use a standalone roster. They require
   their own start, cannot be attached and never generate a convention
   warning.

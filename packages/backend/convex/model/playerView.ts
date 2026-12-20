@@ -165,6 +165,7 @@ export async function currentMatchForPlayer(
       JSON.stringify([
         registration._id,
         registration.updatedAt,
+        registration.factVersion,
         state,
         round?._id,
         match?._id,
