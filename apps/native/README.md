@@ -21,16 +21,16 @@ doesn't enable browser support.
 
 ## Stack
 
-- **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
+- **Expo SDK 57** + **expo-router** (file-based routing, `src/app`)
 - **Clerk** (`@clerk/expo`) for auth, using the **prebuilt native components**
   (`<AuthView />` and, on iOS, `<UserProfileView />`) and a `SecureStore` token cache
 - **Convex** (`ConvexProviderWithClerk`) for realtime data
 - **Sentry** wired into the app (`_layout.tsx`) and Metro (`getSentryExpoConfig`)
 - Shared workspace packages: `@paper-pairings/backend`, `@paper-pairings/core`
 
-> ⚠️ `@clerk/expo` is pinned **exactly** at `3.4.6` behind a Swift 6 pnpm patch
-> (`patches/@clerk__expo.patch`, version-qualified in `pnpm-workspace.yaml` so a
-> bump fails loudly). Don't bump it without redoing the patch.
+Clerk Expo 3.7.8 no longer imports ClerkExpo in its Swift bridge. The old
+Swift 6 patch for 3.4.6 has been retired. Rebuild both native clients after
+upgrading Expo or Clerk.
 
 ## ⚠️ Requires a development build (not Expo Go)
 
