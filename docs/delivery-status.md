@@ -2907,6 +2907,52 @@ This verifies local adapter reuse with a redirected cache root. It did
 not exercise login, the deck screen, live catalog queries, a deployed
 build, physical devices or cache eviction. No hosted data changed.
 
+## Vite 8.4.4 local maintenance checks, 2026-12-19
+
+**Passed locally.** Tested `4af65a0d93d72569734139d10fda7f00db4b3736`
+on macOS 27.2.1 (arm64), Node 24.24.0 and pnpm 11.9.0. The
+[Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)
+covers the old 8.0.16 and identifies Rolldown as the source of the Vite 8
+fix. The catalog now starts at [8.4.4](https://github.com/vitejs/vite/releases/tag/v8.4.4).
+Both lockfile peer variants use [Rolldown 1.5.1](https://github.com/rolldown/rolldown/releases/tag/v1.5.1)
+within Vite's `~1.5.0` range. The
+[later notice](https://github.com/advisories/GHSA-qppr-rxr4-jjq2)
+applies only to 8.4.0-beta.1.
+
+- A clean `pnpm install --frozen-lockfile` passed. Compared with `580ad0ca`,
+  all 23 added package versions matched registry integrity metadata and
+  none carried deprecation notices. GitHub's reviewed npm advisories showed
+  no active matches for those versions or Vite's five direct dependencies.
+  All 1,754 snapshot keys shared with the base retained identical values.
+  The wider dependency audit remains open.
+- `pnpm -r list vite rolldown --depth Infinity` and local module resolution
+  found only 8.4.4 and 1.5.1. Web, backend, shared and tournament-core
+  declare Vite directly. Native uses it through Vitest and the pilot uses
+  the hoisted copy. All nine Vite peer ranges accepted 8.4.4, including
+  the React and Tailwind plugins, TanStack Start and Vitest. The
+  `pnpm peers check` report matched `580ad0ca`, including the existing
+  Expo, ESLint and `utf-8-validate` warnings.
+- The [combined pilot](rehearsals.md#combined-local-rehearsal) passed with
+  `FIELD_PORT=49641`, Playwright 1.62.1, Chromium 151.0.7922.34 and Convex
+  `precompiled-2026-12-17-eff3605` on loopback ports 49641 and 49642.
+  Synthetic event `ZFZV6B` covered live updates, reconnect, corrections,
+  standings and PDFs. Replay recovered all 47 matches in `26H52H`.
+  Both disposable backends reported cleanup.
+- `pnpm check:performance` passed the web build, seven offline SSR
+  routes and both offline Expo exports. Vite warned about a client chunk
+  over 500 kB. Entry JS was 345,496/375,000 gzip bytes and entry CSS was
+  30,721/32,000. All client JS and CSS totaled 789,312/830,000 gzip bytes
+  across 113/165 files. Hermes bytecode was 9,750,110/10,000,000 bytes on
+  iOS and 9,937,532/10,200,000 on Android. Budgets were unchanged.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed 2,870 workspace tests
+  (175 shared, 1,293 backend, 529 core, 237 native and 636 web) and six
+  budget tests. Vite warned that its planned native config loader would
+  reject ES module syntax in the native app's CommonJS Vitest config.
+
+These local checks used no exposed dev server, exploit tests, hosted
+authentication or source map uploads. They do not verify a deployment,
+native compilation or physical devices.
+
 ## Expo platform checks, 2026-12-18
 
 Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
