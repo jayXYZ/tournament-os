@@ -137,7 +137,10 @@ async function play(owner, actor, event) {
   }
   const roundId = await owner.mutation(rounds.startTournament, event);
   const pairs = await owner.query(rounds.listRoundPairings, { roundId });
-  assert.deepEqual(pairs.map((p) => p.match.tableNumber).sort(), [31, 42]);
+  assert.deepEqual(
+    pairs.map((p) => p.match.tableNumber).sort((a, b) => a - b),
+    [31, 42],
+  );
   for (const { match, players } of pairs)
     await owner.mutation(rounds.recordMatchResult, {
       matchId: match._id,
