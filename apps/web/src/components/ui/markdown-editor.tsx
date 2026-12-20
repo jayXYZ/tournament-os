@@ -34,12 +34,15 @@ import { cn } from '@/lib/utils'
 // Underline is disabled because markdown has no syntax for it, and headings
 // are capped at h2/h3 so authored sections sit below the page title.
 export function MarkdownEditor({
+  labelledBy,
   value,
   onChange,
   disabled = false,
   placeholder,
   className,
 }: {
+  /** ID of the visible label for the editable textbox. */
+  labelledBy: string
   /** Initial markdown; the editor owns the text after mount. */
   value: string
   onChange: (markdown: string) => void
@@ -68,6 +71,7 @@ export function MarkdownEditor({
     },
     editorProps: {
       attributes: {
+        'aria-labelledby': labelledBy,
         class: cn(markdownProseClasses, 'min-h-40 px-3 py-2 outline-none'),
       },
     },
