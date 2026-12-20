@@ -33,6 +33,8 @@ The old Swift 6 patch for 3.4.6 is obsolete.
 Rebuild both development clients when upgrading from SDK 56 or 57.
 Use a clean checkout or back up local native edits before regenerating
 the ignored projects. Clerk sets the iOS app deployment target to 17.0.
+Before signing, check that the App ID and provisioning profile support
+the Sign in with Apple entitlement enabled by Clerk's config plugin.
 Android needs JDK 17, SDK Platform 37.0, Build Tools 37.0.0 and 36.0.0
 and NDK 27.1.12297006. Set the Convex origin described below first.
 

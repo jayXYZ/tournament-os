@@ -546,7 +546,7 @@ Checkout uses a single authenticated HTTP action. If the response is lost,
 check the current registration before retrying. The app does not queue a
 payment for reconnect. The app requests `returnTo: "app"` and opens the
 returned Stripe page in
-[Expo WebBrowser](https://docs.expo.dev/versions/v56.0.0/sdk/webbrowser/).
+[Expo WebBrowser](https://docs.expo.dev/versions/v58.0.0/sdk/webbrowser/).
 Both provider redirects use the public tournament payment page. Tap
 **Return to the app** there, even when the browser is signed out.
 The page checks the public event format first. A visible registration-only

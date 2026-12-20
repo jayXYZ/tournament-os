@@ -19,6 +19,7 @@ vi.mock("@/lib/player-connection", () => ({
   usePlayerConnection: () => mocks.network(),
 }));
 const mocks = vi.hoisted(() => ({
+  pointerInside: vi.fn(() => true),
   network: vi.fn(),
   archives: new Map<string, string>(),
   backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
@@ -153,7 +154,20 @@ vi.mock("@/components/unverified-viewer-actions", () => ({
 vi.mock("expo-keep-awake", () => ({ useKeepAwake: vi.fn() }));
 vi.mock("react-native-gesture-handler", async () => {
   const { Pressable, View } = await import("react-native");
-  return { GestureHandlerRootView: View, RectButton: Pressable };
+  return {
+    GestureHandlerRootView: View,
+    RectButton: ({
+      children,
+      onPress,
+    }: {
+      children: ReactNode;
+      onPress: (inside: boolean) => void;
+    }) => (
+      <Pressable onPress={() => onPress(mocks.pointerInside())}>
+        {children}
+      </Pressable>
+    ),
+  };
 });
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -638,6 +652,19 @@ test("the tracker uses the open tournament until the list regains focus", () => 
   expect(mocks.tournaments).toHaveBeenCalledWith({
     lifecycles: ["in_progress"],
   });
+});
+
+test("releasing outside a life button leaves both totals and history untouched", () => {
+  render();
+  mocks.pointerInside.mockReturnValueOnce(false).mockReturnValueOnce(false);
+  act(() => button("Decrease top life").click());
+  act(() => button("Increase bottom life").click());
+  expect(mocks.file.write).not.toHaveBeenCalled();
+  expect(mocks.backup.write).not.toHaveBeenCalled();
+
+  act(() => button("Increase bottom life").click());
+  expect(savedTotals()).toEqual({ top: 20, bottom: 21 });
+  expect(savedGame().changes).toHaveLength(1);
 });
 
 test("without an event, both sides count rapid taps, save locally and resume", () => {

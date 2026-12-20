@@ -200,7 +200,9 @@ function LifePanel({
           key={amount}
           exclusive={false}
           accessible={false}
-          onPress={() => changeLife(side, amount)}
+          onPress={(pointerInside) => {
+            if (pointerInside) changeLife(side, amount);
+          }}
           style={{ flex: 1 }}
         >
           {/* On iOS the native button and its wrapper both expose the
