@@ -65,7 +65,7 @@ NODE_OPTIONS=--dns-result-order=ipv4first EXPO_NO_METRO_LAZY=1 CI=1 \
   --localhost --dev-client --scheme exp+layoutc4bf --port 8176 --max-workers 2
 ```
 
-1. Use a free port and an idle, isolated SDK 56 development client.
+1. Use a free port and an idle, isolated development client built for the checked-out Expo SDK.
    Substitute its app ID, registered scheme and port throughout. Use one
    virtual device at a time. In T3, for example, list devices, open the
    chosen device and use its pinned agent-device command for all

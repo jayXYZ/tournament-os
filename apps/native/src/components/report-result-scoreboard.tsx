@@ -11,7 +11,7 @@ import {
   MAX_GAME_DRAWS,
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
-import type { Ref, ReactNode } from "react";
+import type { ComponentRef, Ref, ReactNode } from "react";
 import { Fragment, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -109,8 +109,8 @@ export function ReportResultScoreboard({
   const numeralFont = useNumeralFont();
   const myMaxGameWins = maxGameWinsGiven(bestOf, opponentGameWins);
   const opponentMaxGameWins = maxGameWinsGiven(bestOf, myGameWins);
-  const drawSubmit = useRef<View>(null);
-  const drawCount = useRef<View>(null);
+  const drawSubmit = useRef<ComponentRef<typeof View>>(null);
+  const drawCount = useRef<ComponentRef<typeof View>>(null);
   const awaitingIOSDismissal = useRef(false);
   const focusAfterClose = useRef<"draws" | "submit" | null>(null);
 
@@ -536,7 +536,7 @@ function DrawsStepper({
   disabled,
   onChange,
 }: {
-  ref?: Ref<View>;
+  ref?: Ref<ComponentRef<typeof View>>;
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;

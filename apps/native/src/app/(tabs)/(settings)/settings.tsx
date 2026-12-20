@@ -2,7 +2,7 @@ import { AccountSheet } from "@/components/account-sheet";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { ConnectionStatus } from "@/components/connection-status";
 import { useClerk, useUser } from "@clerk/expo";
-import { UserProfileView } from "@clerk/expo/native";
+import { UserProfileView } from "@clerk/expo/native-components";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -147,8 +147,8 @@ function AccountButton() {
           <Accessory />
         </Pressable>
       )}
-      {/* The pinned Android profile can crash before ClerkApi is configured.
-          Keep details inside this verified account's React lifetime. */}
+      {/* Keep Android details scoped to the verified account until the new
+          native profile is verified across sign-out and account switching. */}
       {Platform.OS === "android" ? (
         <Modal visible={open} transparent onRequestClose={close}>
           <ScrollView contentContainerStyle={styles.dialog}>

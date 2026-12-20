@@ -12,25 +12,31 @@ from the repository root to start [apps/web](../web) on port 3000.
 Use `pnpm build:web` for its production build. Native tests still use
 `react-native-web` and `react-dom` to render components in jsdom.
 
-Keep `platforms` in [app.json](app.json). Expo CLI 56 checks that file
-directly when asked to export web. A list in [app.config.ts](app.config.ts)
-alone controls the resolved targets but leaves that check unable to reject
-an explicit `expo export --platform web`. With the static list, the command
-exits before bundling. `EXPO_NO_WEB_SETUP=1` bypasses the CLI check and
-doesn't enable browser support.
+Keep `platforms` in [app.json](app.json) and inherit it in
+[app.config.ts](app.config.ts). Expo CLI 58 rejects an explicit
+`expo export --platform web` before bundling.
 
 ## Stack
 
-- **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
+- **Expo SDK 58** + **expo-router** (file-based routing, `src/app`)
 - **Clerk** (`@clerk/expo`) for auth, using the **prebuilt native components**
   (`<AuthView />` and, on iOS, `<UserProfileView />`) and a `SecureStore` token cache
 - **Convex** (`ConvexProviderWithClerk`) for realtime data
 - **Sentry** wired into the app (`_layout.tsx`) and Metro (`getSentryExpoConfig`)
 - Shared workspace packages: `@paper-pairings/backend`, `@paper-pairings/core`
 
-> ⚠️ `@clerk/expo` is pinned **exactly** at `3.4.6` behind a Swift 6 pnpm patch
-> (`patches/@clerk__expo.patch`, version-qualified in `pnpm-workspace.yaml` so a
-> bump fails loudly). Don't bump it without redoing the patch.
+Clerk Expo 4 loads the prebuilt views from `@clerk/expo-native-components`.
+Keep both packages installed and use the `@clerk/expo/native-components`
+entry point. The `@clerk/expo` config plugin applies the native plugin.
+The old Swift 6 patch for 3.4.6 is obsolete.
+
+Rebuild both development clients when upgrading from SDK 56 or 57.
+Use a clean checkout or back up local native edits before regenerating
+the ignored projects. Clerk sets the iOS app deployment target to 17.0.
+Before signing, check that the App ID and provisioning profile support
+the Sign in with Apple entitlement enabled by Clerk's config plugin.
+Android needs JDK 17, SDK Platform 37.0, Build Tools 37.0.0 and 36.0.0
+and NDK 27.1.12297006. Set the Convex origin described below first.
 
 ## ⚠️ Requires a development build (not Expo Go)
 
@@ -364,8 +370,8 @@ redirects, wallets or settlement. See the separate
 
 - The repo uses `nodeLinker: hoisted` (set in `pnpm-workspace.yaml`) —
   Expo/Metro's recommended pnpm layout.
-- `metro.config.js` just wraps `getSentryExpoConfig`; Expo's default config
-  detects the monorepo on its own.
+- `metro.config.js` uses `getSentryExpoConfig` with browser replay and
+  feedback excluded from native bundles. Expo detects the monorepo.
 
 ## Delivery and next steps
 

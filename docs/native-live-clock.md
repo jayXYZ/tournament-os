@@ -53,7 +53,7 @@ above remain tied to `f002c631`.
 Use Node 24, pnpm, locked dependencies and a clean worktree. Follow the
 [socket audit](native-socket-audit.md#repeat-the-check) for the backend
 executable, free ports 49901–49904, Android reverse mappings, device
-commands and cleanup. Use an isolated SDK 56 development client with the
+commands and cleanup. Use an isolated development client built for the checked-out Expo SDK with the
 tracker's native modules and disposable local totals. Keep credentials
 and hosted configuration out of both terminals.
 

@@ -5071,3 +5071,83 @@ and 44 focused web tests passed. On the same application code,
 `VITEST_MAX_WORKERS=2 pnpm check` passed 2,874 workspace tests and
 six budget tests with the original timeouts. Physical equipment and venue
 connectivity remain untested.
+
+## Expo 58 dependency checks, 2026-12-20
+
+Local branch `upgrade/pilot-expo-58` from `8b5456d5`, Node 24.24.0 and
+pnpm 11.9.0. The live check used `node scripts/advisories/check.mjs`
+with the reviewed public package names and no exceptions.
+
+| Revision                             | Locked versions | Critical | High | Moderate | Low |
+| ------------------------------------ | --------------: | -------: | ---: | -------: | --: |
+| `8b5456d5` before upgrades           |           1,744 |        0 |    2 |       21 |   1 |
+| `3991ba7b` 14 in-range upgrades      |           1,747 |        0 |    2 |       18 |   1 |
+| `788c037c` Expo 57 and shadcn 4.24.1 |           1,572 |        0 |    1 |       10 |   0 |
+| `95cdf9cd` Expo 58.1.4               |           1,583 |        0 |    0 |        9 |   0 |
+| `455ffb1e` transitive fixes          |           1,605 |        0 |    0 |        0 |   0 |
+
+The first two rows came from the isolated upgrade review on the same
+lockfiles. Expo 57 removed [Zod 3](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
+Expo Router 58.1.1 removed the query-string path to
+[decode-uri-component](https://github.com/advisories/GHSA-qr28-fpjm-wq7f).
+Only Zod 4.6.7 remained. The final live check exited 0. The offline
+input review, singleton guard and Expo version check passed. The ESLint
+9 peer warning from @eslint/js 10 predates the upgrade.
+
+At `95cdf9cd`, `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+format, type and lint checks, 2,881 Vitest tests and 15 Node tests.
+`pnpm check:performance` passed all seven web routes and
+both native exports. Excluding Sentry's web replay and feedback packages
+kept Hermes under the original limits, with 9,012,299 bytes on iOS and
+9,099,426 on Android. Metro warned about Sentry probing an unavailable
+internal Expo Router store. Verify route attribution during the hosted
+Sentry rehearsal. No events were sent.
+
+A separate frozen install with synthetic settings and a loopback Convex
+origin generated fresh native projects. The iOS arm64 simulator Debug
+build passed without signing on Xcode 27.3, including ClerkExpo 1.2.0
+without the old Swift patch. Gradle built an arm64 Android debug APK
+with JDK 17, temporary SDK Platform 37.0 and Build Tools 37.0.0 alongside
+36.0.0. The generated Android project retained the one-shot mutation
+interceptor. Neither app was launched. Rebuild development clients from
+SDK 56 or 57 and verify sign-in and account recovery on both platforms.
+
+Chromium and WebKit passed keyboard focus and motion checks at three
+widths with both themes and motion preferences. Layout passed for 42
+states at 11 sizes in both themes on each engine. These checks used
+local fixtures. No shared services were deployed.
+
+### Remaining moderate findings resolved
+
+The live check at `455ffb1e` found no advisories across 1,605 locked
+versions. The nine previous findings covered eight advisories because
+`semver` appeared in two affected ranges. The reviewed public package
+names lost `cssesc` and `@package-json/types` and gained no new names.
+The exception list stayed empty.
+
+| Package                   | Previous → installed            | Findings                                                                                                                                                                                                                            |
+| ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glob`                    | 13.0.6 → 14.0.9                 | [Cancellation](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4), [unbounded ignore expansion](https://github.com/advisories/GHSA-qxr8-q827-836c), [missed absolute exclusions](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) |
+| `minimatch`               | 10.2.6 → 11.0.19                | [Resource exhaustion](https://github.com/advisories/GHSA-g3hv-75wg-m249), [incorrect literal matching](https://github.com/advisories/GHSA-c859-jr93-m5j4)                                                                           |
+| `semver`                  | 6.3.1 → 6.3.2 and 7.8.5 → 7.8.6 | [Excessive CPU use when parsing ranges](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)                                                                                                                                          |
+| `terser`                  | 5.48.0 → 5.51.4                 | [Source text exposed through source maps](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)                                                                                                                                        |
+| `postcss-selector-parser` | 6.0.10 → 6.1.6                  | [Excessive CPU use when parsing selectors](https://github.com/advisories/GHSA-rj75-hqrm-r3gf)                                                                                                                                       |
+
+The [overrides](../pnpm-workspace.yaml) target Tailwind Typography,
+Sentry's bundler plugins, Expo Fingerprint and typescript-estree. Remove
+each override once its parent installs a patched release independently.
+Updating `eslint-plugin-import-x` from 4.16.2 to 4.20.4 within TanStack's
+range fixed its import of the removed `minimatch.makeRe` API.
+
+At `455ffb1e`, `VITEST_MAX_WORKERS=2 pnpm check` passed dependency,
+format, type and lint checks, 2,881 Vitest tests and 15 Node tests.
+Expo's version check passed. Chromium and WebKit passed all 42 layout
+states at 11 sizes in both themes using `node e2e-layout/run.mjs`
+after the pnpm launcher stalled during setup in the temporary checkout.
+
+A clean offline frozen install passed Expo fingerprinting and
+`pnpm check:performance` for all seven web routes and both native exports.
+Local fixtures checked file inclusion and exclusion with both installed
+Sentry bundler plugins, Tailwind selector parsing and Terser output without
+embedded source text. The previous Sentry Router warning remained. No
+source maps were uploaded. Native binaries were not rebuilt in this pass.

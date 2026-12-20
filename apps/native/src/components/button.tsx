@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import type { Ref } from "react";
+import type { ComponentRef, Ref } from "react";
 import type { StyleProp, View, ViewStyle } from "react-native";
 
 import { palette } from "@/lib/palette";
@@ -17,7 +17,7 @@ export function Button({
   disabled = false,
   style,
 }: {
-  ref?: Ref<View>;
+  ref?: Ref<ComponentRef<typeof View>>;
   label: string;
   onPress: () => void;
   onLongPress?: () => void;

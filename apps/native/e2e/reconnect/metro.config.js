@@ -6,7 +6,7 @@ config.resolver.resolveRequest = (context, name, platform) => {
   if (
     [
       "@clerk/expo",
-      "@clerk/expo/native",
+      "@clerk/expo/native-components",
       "expo-router",
       "@/lib/notification-device",
     ].includes(name)

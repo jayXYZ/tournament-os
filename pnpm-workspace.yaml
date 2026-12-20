@@ -6,28 +6,22 @@ packages:
 # use a hoisted layout. This is Expo's officially recommended pnpm setup.
 # https://docs.expo.dev/guides/monorepos/
 nodeLinker: hoisted
-# The patch carries a local Swift 6 fix to ClerkNativeBridge.swift, so the
-# dependency is pinned exactly (in apps/native) and the entry is
-# version-qualified: bumping @clerk/expo must fail loudly here until the patch
-# is re-derived against the new version instead of silently (mis)applying.
-patchedDependencies:
-  "@clerk/expo@3.4.6": patches/@clerk__expo.patch
 # Pin a single React version across the workspace. pnpm otherwise installs
 # multiple peer-instances of react/react-dom (and therefore convex), which
 # Metro loads as separate module copies, breaking React context (e.g.
 # ConvexProvider lookups and hooks) in apps/native. See apps/native/metro.config.js.
 #
-# The exact version is dictated by react-native@0.85.3: its bundled renderer is
-# stamped with React "19.2.3" (Libraries/Renderer/implementations/*.js) and RN
+# The exact version is dictated by react-native@0.88.2: its bundled renderer is
+# stamped with React "19.3.0" (Libraries/Renderer/implementations/*.js) and RN
 # asserts at runtime that `react` matches the renderer's version exactly. Bumping
-# react past 19.2.3 throws "react and react-native-renderer must have the exact
+# react past 19.3.0 throws "react and react-native-renderer must have the exact
 # same version". Keep this in lockstep with the React Native upgrade.
 overrides:
-  react: 19.2.3
-  react-dom: 19.2.3
-  "@clerk/clerk-react>react-dom": 19.2.3
-  "@clerk/react>react-dom": 19.2.3
-  "@clerk/shared>react-dom": 19.2.3
+  react: 19.3.0
+  react-dom: 19.3.0
+  "@clerk/clerk-react>react-dom": 19.3.0
+  "@clerk/react>react-dom": 19.3.0
+  "@clerk/shared>react-dom": 19.3.0
   # These overrides enforce patched versions while dependent ranges
   # overlap the affected versions. Remove each override once a fresh
   # resolution without it keeps the dependency above its patched floor.
@@ -38,6 +32,14 @@ overrides:
   "shell-quote@>=1.8.4 <1.11.0": ^1.11.0
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   "proxy-addr@>=1.1.0 <2.0.8": ^2.0.8
+  # Tailwind Typography pins 6.0.10 (GHSA-rj75-hqrm-r3gf).
+  "@tailwindcss/typography@0.5.20>postcss-selector-parser": ^6.1.5
+  # No fixes on glob 13 or minimatch 10 for the ignore and escape issues.
+  # Limit major upgrades to the affected consumers and leave ESLint's
+  # legacy minimatch 3 API alone. Recheck when updating these packages.
+  "@sentry/bundler-plugins@10>glob": ^14.0.6
+  "@expo/fingerprint@0.22.0>minimatch": ^11.0.8
+  "@typescript-eslint/typescript-estree@8>minimatch": ^11.0.8
 # Single declared range per shared dependency; manifests reference these via
 # the catalog: protocol so package versions cannot drift apart again. The
 # react/react-dom/react-native entries are exact and must stay in lockstep
@@ -45,13 +47,13 @@ overrides:
 # are Expo-managed, so bump them here when upgrading the SDK.
 catalog:
   convex: ^1.52.0
-  expo: ~56.0.23
-  react: 19.2.3
-  react-dom: 19.2.3
-  react-native: 0.85.3
+  expo: ~58.1.4
+  react: 19.3.0
+  react-dom: 19.3.0
+  react-native: 0.88.2
   typescript: ^6.0.3
   vite: ^8.4.4
-  vitest: ^4.1.8
+  vitest: ^4.1.12
 allowBuilds:
   "@clerk/shared": true
   "@sentry/cli": true

@@ -157,7 +157,7 @@ Convex deployments for development and release.
 | Convex only   | `PUSH_ENVIRONMENT`             | Enable only the matching native environment                                         |
 | Convex only   | `EXPO_ACCESS_TOKEN`            | Bearer token for Expo's enhanced push security. Keep it out of app config and logs. |
 
-Follow [Expo SDK 56 notifications](https://docs.expo.dev/versions/v56.0.0/sdk/notifications/)
+Follow [Expo SDK 58 notifications](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)
 and [credential setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
 Enable push for the iOS App ID, provision APNs and rebuild with the push
 entitlement. The notifications plugin uses the build's push environment

@@ -103,7 +103,7 @@ NODE_OPTIONS=--dns-result-order=ipv4first EXPO_NO_METRO_LAZY=1 \
 ```
 
 Use T3 device_list, then device_open and its pinned command for each
-session. Preserve boot state. Use only idle isolated SDK 56 clients.
+session. Preserve boot state. Use only idle isolated clients built for the checked-out Expo SDK.
 On Android check that `com.paperpairings.socket49903` is absent before
 installing the generated `android/app/build/outputs/apk/debug/app-debug.apk`.
 Check `adb -s <serial> reverse --list` first. For each free port 49903 and

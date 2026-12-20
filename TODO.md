@@ -52,8 +52,8 @@ open until they pass on the intended build and equipment.
   with date and format. Check physical phones and a printed poster before
   the pilot.
 - [Payout audit references](docs/audit-policy.md) and native CI guidance
-  (#98). Verify a native compile when the patched Clerk Swift dependency
-  changes.
+  (#98). The [SDK 58 build](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
+  compiled without the Clerk Swift patch. Verify sign-in on release devices.
 - [F20a fixed tables](docs/delivery-status.md#f20a-fixed-tables-isolated-branch-checks-2026-12-17)
   (#99). Check live clients, accessible seating at the venue and physical
   printouts before relying on the assignment at an event.
@@ -288,9 +288,10 @@ open until they pass on the intended build and equipment.
   smallest controls with physical cards, a phone keyboard and venue Wi-Fi.
 - [Dependency checks](docs/dependency-advisories.md) (#165) and
   [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
-  (#171). The recorded audit still reports two high findings. Review Zod 3
-  and the Expo Router decoder before release. Verify the weekly job once
-  the workflow reaches the default branch.
+  (#171). The [local Expo 58 upgrade](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
+  cleared both high findings. The [follow-up audit](docs/delivery-status.md#remaining-moderate-findings-resolved)
+  at `455ffb1e` found no remaining advisories. Recheck after integration
+  and verify the weekly job on the default branch.
 - [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
   The event editor now uses its visible heading as its accessible name. The contrast
   checks cover errors, overtime and placeholders. #171 also exercises the
@@ -582,7 +583,8 @@ The open work separates missing coverage from deployment verification.
 - [ ] Correct the payout function names in the [audit policy](docs/audit-policy.md)
       and the native test comment in [CI](.github/workflows/test.yml)
       (#98 on the dev branch).
-- [ ] Verify a native compile when upgrading the patched Clerk Swift dependency.
+- [ ] Repeat native builds and verify Clerk sign-in and account recovery on
+      the release candidate. The SDK 58 branch retires the old Swift patch.
 - [ ] Before refactoring progression, roster, refund or payout logic,
       test the affected state transitions. Keep admission decisions shared
       across clients as new registration modes are added.

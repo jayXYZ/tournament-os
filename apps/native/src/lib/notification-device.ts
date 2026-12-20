@@ -1,5 +1,14 @@
 import { api } from "@paper-pairings/backend/convex/_generated/api";
-import * as Notifications from "expo-notifications";
+import {
+  AndroidImportance,
+  getExpoPushTokenAsync,
+  getNotificationChannelAsync,
+  getPermissionsAsync,
+  IosAuthorizationStatus,
+  requestPermissionsAsync,
+  setNotificationChannelAsync,
+  type DevicePushToken,
+} from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
@@ -13,15 +22,15 @@ export async function binding(): Promise<Binding | null> {
 }
 
 export async function permission() {
-  const state = await Notifications.getPermissionsAsync();
+  const state = await getPermissionsAsync();
   if (
     state.granted ||
-    state.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+    state.ios?.status === IosAuthorizationStatus.PROVISIONAL
   ) {
     if (
       Platform.OS === "android" &&
-      (await Notifications.getNotificationChannelAsync("tournaments"))
-        ?.importance === Notifications.AndroidImportance.NONE
+      (await getNotificationChannelAsync("tournaments"))?.importance ===
+        AndroidImportance.NONE
     )
       return "denied";
     return "allowed";
@@ -40,7 +49,7 @@ let refreshes = Promise.resolve();
 export function syncDevice(
   subject: string | null,
   mode: "enable" | "refresh" | "detach" | "verify" = "refresh",
-  devicePushToken?: Notifications.DevicePushToken,
+  devicePushToken?: DevicePushToken,
 ) {
   const platform = Platform.OS;
   if (platform !== "android" && platform !== "ios") return Promise.resolve();
@@ -81,15 +90,12 @@ export function syncDevice(
   const next = Promise.all([refreshes, prepare]).then(async ([, current]) => {
     if (!current || epoch !== generation) return;
     if (platform === "android")
-      await Notifications.setNotificationChannelAsync("tournaments", {
+      await setNotificationChannelAsync("tournaments", {
         name: "Tournaments",
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
       });
-    if (
-      mode === "enable" &&
-      (await Notifications.getPermissionsAsync()).canAskAgain
-    )
-      await Notifications.requestPermissionsAsync();
+    if (mode === "enable" && (await getPermissionsAsync()).canAskAgain)
+      await requestPermissionsAsync();
     const status = await permission();
     const environment =
       process.env.EXPO_PUBLIC_PUSH_ENVIRONMENT === "production"
@@ -98,7 +104,7 @@ export function syncDevice(
     const token =
       status === "allowed"
         ? (
-            await Notifications.getExpoPushTokenAsync({
+            await getExpoPushTokenAsync({
               projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID,
               devicePushToken,
             })

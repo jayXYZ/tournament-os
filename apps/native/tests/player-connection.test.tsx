@@ -46,7 +46,7 @@ vi.mock("@paper-pairings/core", async (original) => ({
   useRestartConvexAuth: () => mocks.restart,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => true }));
-vi.mock("@clerk/expo/native", () => ({ AuthView: mocks.authView }));
+vi.mock("@clerk/expo/native-components", () => ({ AuthView: mocks.authView }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
