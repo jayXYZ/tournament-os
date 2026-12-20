@@ -273,7 +273,7 @@ function TournamentPhaseField({
             </FieldDescription>
             {cutoffFeedsPlayoff ? (
               phase.phaseCutoffKind === 'X_points_or_more' ? (
-                <FieldDescription className="text-destructive">
+                <FieldDescription className="text-red-11">
                   A points bar makes the playoff field unpredictable — the top
                   seeds get first-round byes when it falls short of a bracket,
                   and if fewer than two players clear the bar the tournament
