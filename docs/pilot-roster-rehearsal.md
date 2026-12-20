@@ -87,3 +87,9 @@ again after reconciling the shared helper with the weekly fixture at
 `add2df8e`. The [weekly rehearsal](weekly-venues.md#repeat-the-browser-check)
 then passed both date changes on the same ports with a fresh instance.
 Both runs reported cleanup and the ports were free after exit.
+
+The expanded roster run at `d59f2aa6dbd9a134de5890fcd40ca7fc0cf2caa4`
+passed in the same environment. It also checked private lookup denial,
+the organizer's pending label before acceptance, the new capture version
+on resend, timestamp-only roster filenames and export denial for an
+entrant and the deactivated owner. Both ports were free after cleanup.
