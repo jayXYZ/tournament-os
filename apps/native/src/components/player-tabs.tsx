@@ -1,4 +1,4 @@
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { NativeTabs } from "expo-router/native-tabs";
 import swords from "../../assets/images/tabIcons/swords.png";
 import { palette } from "@/lib/palette";
 import type { PlayerTabsProps } from "@/lib/tracker-menu";

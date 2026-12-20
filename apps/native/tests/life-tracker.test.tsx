@@ -87,7 +87,7 @@ vi.mock("expo-router", async () => {
     }),
   };
 });
-vi.mock("expo-router/unstable-native-tabs", () => {
+vi.mock("expo-router/native-tabs", () => {
   const Trigger = Object.assign(
     ({
       name,
