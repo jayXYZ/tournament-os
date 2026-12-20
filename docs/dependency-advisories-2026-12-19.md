@@ -164,3 +164,23 @@ passed as bytes to the same checker. It adds two public names,
 The input check passed. Its 1,749 package versions returned zero critical,
 73 high, 75 moderate and 13 low records. The audit still failed. This
 separate lockfile was neither installed nor merged for this comparison.
+
+## Merged Vite lockfile on 19 December 2026 (US Eastern)
+
+Checker `9d46bcc2` ran locally with Node 24.24.0 and pnpm 11.9.0 on the
+final Vite 8.4.4 lockfile from `dd51b6d199bc7e359abfc846367539bac4e8a3f6`
+(Git blob `d7842d1e8e9371512b351bc1448b80696f94f89d`). The public name
+set matched the two additions reviewed above. The checker now accepts only
+this fingerprint and rejected the pre-Vite name set offline.
+
+The live audit returned **zero critical and 73 high** records across 1,749
+package versions, plus 75 moderate and 13 low. Both Vite notices from
+`43f92ad6` dropped out. All other high findings above remained unchanged,
+with 60 distinct advisory IDs across 66 production or shared findings and
+nine dev-only findings. The check exited 1 with no exceptions. Prioritize
+the web editor and Convex developer tooling next.
+
+The frozen offline install, `pnpm check:deps`, nine advisory fixtures and six
+budget tests passed. Separate lockfiles from the editor update `ec511b77`
+and combined candidate `d21778ed` passed the offline input check only.
+Neither was installed or sent to the registry for this comparison.
