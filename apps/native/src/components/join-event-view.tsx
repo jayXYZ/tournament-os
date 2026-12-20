@@ -318,6 +318,10 @@ function LiveJoin({
           tournamentId: tournament._id,
           inviteCode,
           expectedRevision: registration?.admissionRevision,
+          expectedCancelledFiling:
+            registration === null && tournament.registrationFields
+              ? event.joinAccess.cancelledGuestFiling
+              : undefined,
           ...filing,
           ...(action.kind === "claim" ? { claimOnly: true } : {}),
         }),

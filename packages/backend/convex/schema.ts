@@ -1098,7 +1098,7 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
-  // An open standalone roster can see several staff enrollment addresses
+  // An open roster can see several staff enrollment addresses
   // for one seat. Keep each replay check until closure or cancellation.
   rosterEnrollmentEmails: defineTable({
     tournamentId: v.id("tournaments"),

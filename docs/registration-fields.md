@@ -25,7 +25,11 @@ publisher membership, adjudicate eligibility or submit a report.
    An unchecked optional box makes no statement.
 4. For **Add guest**, **Enroll player**, late entry or reversing a rejection,
    use only answers the player supplied for this event. Verify the entry
-   and any email carefully. Anyone who later claims the seat legitimately
+   and any email carefully. Enter the name and email before the answers.
+   Editing either identifier clears the publisher ID and confirmation.
+   For a cancelled entry, open **Manage → Re-enroll by email**, confirm
+   the current address and enter fresh details.
+   Anyone who later claims the seat legitimately
    gains control of these answers. Naming a guest does not change them.
    For [CSV import](entrant-import.md#qualifier-fields), use the event
    template. Check the column mapping before confirming. A file cannot
@@ -49,6 +53,8 @@ the seat automatically. If **Claim your seat** appears, use it to link the
 existing registration. Claim never asks for answers or starts a payment.
 It cannot replace a cancelled entry. To register again after cancellation,
 supply the required fields again and follow the current admission rules.
+If a withdrawal occurs while a form or Checkout request is in flight, the
+server refuses the old filing. Review the latest entry before trying again.
 
 A Claim gives the holder control of the original filing, including any
 staff or CSV answers. It leaves sharing off. Repeated sign-ins, registration
@@ -135,6 +141,11 @@ release its replacement separately.
   Erasure covers application records. It cannot recall information already
   viewed, remove local source files or guarantee infrastructure backup
   deletion. Input validation cannot detect every misuse of an ID field.
+- The app keeps an event-specific digest of each address staff enroll
+  before play to block delayed submissions after an email change. Cleanup
+  after closure or cancellation removes these records. Competitive
+  [CSV imports](entrant-import.md#how-seats-are-handled) retain a separate
+  email digest on the registration. Neither digest grants access.
 - CSV preview shows the mapping and errors without returning private cells.
   Confirmation checks the whole file again. Skipped duplicates leave the
   existing filing and its sharing decision untouched. A reused cancelled

@@ -11,7 +11,10 @@ import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
 import { createServerFn } from '@tanstack/react-start'
 import * as React from 'react'
 import { auth } from '@clerk/tanstack-react-start/server'
-import { ConvexClerkAuthProvider } from '@paper-pairings/core'
+import {
+  ConvexClerkAuthProvider,
+  convexTokenOptions,
+} from '@paper-pairings/core'
 import type { ConvexQueryClient } from '@convex-dev/react-query'
 import type { ConvexReactClient } from 'convex/react'
 import type { QueryClient } from '@tanstack/react-query'
@@ -21,8 +24,10 @@ import { EnsureUserRowProvider } from '@/hooks/use-ensure-user-row'
 import appCss from '@/styles/app.css?url'
 
 const fetchClerkAuth = createServerFn({ method: 'GET' }).handler(async () => {
-  const { getToken, userId } = await auth()
-  const token = await getToken({ template: 'convex' })
+  const { getToken, userId, sessionClaims } = await auth()
+  const token = userId
+    ? await getToken(convexTokenOptions(sessionClaims.aud))
+    : null
 
   return {
     userId,

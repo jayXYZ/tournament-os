@@ -2154,7 +2154,7 @@ test("a stale first app filing cannot supersede a concurrent web session", async
   expect(gatewayState.expired).toEqual([]);
 });
 
-test("a delayed app filing cannot undo a web withdrawal, even without an admission revision", async () => {
+test("a delayed app filing cannot undo a web withdrawal, before or after a reviewed re-entry", async () => {
   vi.stubEnv("NATIVE_ENTRY_CHECKOUT", "sandbox");
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
@@ -2180,7 +2180,7 @@ test("a delayed app filing cannot undo a web withdrawal, even without an admissi
     });
   const cancelled = (await entry())!;
   expect(cancelled.entryStatus).toBe("cancelled");
-  expect(cancelled.admissionRevision).toBeUndefined();
+  expect(cancelled.admissionRevision).toBeTruthy();
   const previous = await latestOrderFor(t, tournamentId, 1);
   const mine = () =>
     player.query(api.tournaments.registrationFields.mine, {
@@ -2199,6 +2199,7 @@ test("a delayed app filing cannot undo a web withdrawal, even without an admissi
     ...delayed,
     previousOrderId: previous._id,
     expectedCancelledFiling: cancelled.cancelledFiling,
+    expectedRevision: cancelled.admissionRevision,
     answers: { publisherId: "FRESH" },
   };
   await player.action(checkout, reviewed);
@@ -2234,10 +2235,11 @@ test("stale app filings cannot reopen either withdrawal of a staff seat with no 
     answers: { publisherId: "STALE" },
   };
   expect(await observed()).toBeNull();
-  const enroll = () =>
+  const enroll = (expectedRevision?: string) =>
     owner.mutation(roster.enrollPlayer, {
       tournamentId,
       email: identity.email,
+      expectedRevision,
       answers: { publisherId: "STAFF" },
     });
   const registrationId = await enroll();
@@ -2249,19 +2251,20 @@ test("stale app filings cannot reopen either withdrawal of a staff seat with no 
   });
   await cancelRegistrationAsPlayer(player, tournamentId);
   const first = (await observed())!;
-  expect(first.admissionRevision).toBeUndefined();
+  expect(first.admissionRevision).toBeTruthy();
   await expect(player.action(checkout, delayed)).rejects.toThrow(
     "Registration changed",
   );
   expect(await observed()).toEqual(first);
   expect(first.cancelledFiling).toBeTruthy();
-  expect(await enroll()).toBe(registrationId);
+  expect(await enroll(first.admissionRevision)).toBe(registrationId);
   await cancelRegistrationAsPlayer(player, tournamentId);
   const second = (await observed())!;
   expect(second.cancelledFiling).not.toBe(first.cancelledFiling);
   await expect(
     player.action(checkout, {
       ...delayed,
+      expectedRevision: second.admissionRevision,
       expectedCancelledFiling: first.cancelledFiling,
     }),
   ).rejects.toThrow("Registration changed");
@@ -2275,6 +2278,7 @@ test("stale app filings cannot reopen either withdrawal of a staff seat with no 
   expect(gatewayState.sessions).toHaveLength(0);
   await player.action(checkout, {
     ...delayed,
+    expectedRevision: second.admissionRevision,
     expectedCancelledFiling: second.cancelledFiling,
     answers: { publisherId: "FRESH" },
   });
@@ -2926,4 +2930,35 @@ test("the app checkout action cannot claim or charge a registration-only staff e
   expect(await registrationRows(t, tournamentId)).toHaveLength(1);
   expect(await orderCount(t)).toBe(0);
   expect(gatewayState.sessions).toEqual([]);
+});
+
+test("a delayed web checkout cannot restore erased answers or reopen a withdrawn order", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId, {
+    collect: true,
+  });
+  const player = t.withIdentity(playerIdentity(1));
+  const checkout = api.payments.checkout.createEntryCheckout;
+  const initial = { tournamentId, answers: { publisherId: "SYN-FIRST" } };
+  await player.action(checkout, initial);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await expect(player.action(checkout, initial)).rejects.toThrow(
+    "Registration changed",
+  );
+  expect(await orderCount(t)).toBe(1);
+  expect(gatewayState.sessions).toHaveLength(1);
+  expect(
+    await t.run((ctx) => ctx.db.query("registrationAnswers").first()),
+  ).toBeNull();
+  const cancelled = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
+  await player.action(checkout, {
+    ...initial,
+    expectedRevision: cancelled!.admissionRevision,
+    answers: { publisherId: "SYN-NEW" },
+  });
+  expect(await orderCount(t)).toBe(2);
 });

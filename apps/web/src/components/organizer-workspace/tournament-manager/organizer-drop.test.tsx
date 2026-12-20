@@ -350,59 +350,68 @@ test('a new rejection invalidates a pending approval and clears its private answ
   })
 })
 
-test('staff re-enrollment discards stale details and submits the reviewed withdrawal', async () => {
-  const fields = { publisher: 'off', eligibility: 'required' } as const
-  const cancelled = (admissionRevision: string) =>
-    render(
-      {
-        ...active,
-        registration: { ...seat, entryStatus: 'cancelled', admissionRevision },
-        dropEffect: null,
-        rejectEffect: 'bar',
-        canReenrollByEmail: true,
-      },
-      true,
-      fields,
-    )
-  const email = () =>
-    document.querySelector<HTMLInputElement>('#enroll-player-email')
-  const enter = async () => {
-    const input = email()!
-    await act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(input, 'bo@example.test')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+test.each([true, false])(
+  're-enrollment clears stale answers (standalone %s)',
+  async (registrationOnly) => {
+    const fields = { publisher: 'off', eligibility: 'required' } as const
+    const cancelled = (admissionRevision: string) =>
+      render(
+        {
+          ...active,
+          registration: {
+            ...seat,
+            entryStatus: 'cancelled',
+            admissionRevision,
+          },
+          dropEffect: null,
+          rejectEffect: 'bar',
+          canReenrollByEmail: true,
+        },
+        registrationOnly,
+        fields,
+      )
+    const email = () =>
+      document.querySelector<HTMLInputElement>('#enroll-player-email')
+    const enter = async () => {
+      const input = email()!
+      await act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, 'bo@example.test')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(() =>
+        document
+          .querySelector<HTMLInputElement>(
+            '[role=dialog] input[type=checkbox]',
+          )!
+          .click(),
+      )
+    }
+    await cancelled('first')
+    await selectAction('Re-enroll by email')
+    await enter()
+    await cancelled('second')
+    expect(email()).toBeNull()
+    expect(drop).not.toHaveBeenCalled()
+    await selectAction('Re-enroll by email')
+    expect(email()?.value).toBe('')
+    expect(
+      document.querySelector<HTMLInputElement>(
+        '[role=dialog] input[type=checkbox]',
+      )?.checked,
+    ).toBe(false)
+    await enter()
+    await act(() => email()!.form!.requestSubmit())
+    expect(drop).toHaveBeenCalledExactlyOnceWith({
+      tournamentId: 'event',
+      email: 'bo@example.test',
+      expectedRevision: 'second',
+      answers: { eligible: true },
     })
-    await act(() =>
-      document
-        .querySelector<HTMLInputElement>('[role=dialog] input[type=checkbox]')!
-        .click(),
-    )
-  }
-  await cancelled('first')
-  await selectAction('Re-enroll by email')
-  await enter()
-  await cancelled('second')
-  expect(email()).toBeNull()
-  expect(drop).not.toHaveBeenCalled()
-  await selectAction('Re-enroll by email')
-  expect(email()?.value).toBe('')
-  expect(
-    document.querySelector<HTMLInputElement>(
-      '[role=dialog] input[type=checkbox]',
-    )?.checked,
-  ).toBe(false)
-  await enter()
-  await act(() => email()!.form!.requestSubmit())
-  expect(drop).toHaveBeenCalledExactlyOnceWith({
-    tournamentId: 'event',
-    email: 'bo@example.test',
-    expectedRevision: 'second',
-    answers: { eligible: true },
-  })
-})
+  },
+)
 
 test('a rejection review expires on promotion or a new filing', async () => {
   const waiting = {

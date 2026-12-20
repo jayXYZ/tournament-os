@@ -81,8 +81,9 @@ Xcode 27 refuses pod targets below iOS 15, so `app.config.ts` lifts them to
    - `EXPO_PUBLIC_CONVEX_URL` — same as `apps/web`'s `VITE_CONVEX_URL`
    - `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` — same Clerk app as the web app
 
-> Clerk must have a JWT template named `convex` (the web app already relies on
-> it) for authenticated Convex queries to work.
+> Configure the Clerk session token with `convex` in its audience or provide
+> a JWT template named `convex`. Native, web and server rendering use the
+> session token when its audience includes `convex` and the template otherwise.
 
 Android prebuild requires `EXPO_PUBLIC_CONVEX_URL`. Use the same origin without
 a trailing slash for the binary and JS. Regenerate the Android project and

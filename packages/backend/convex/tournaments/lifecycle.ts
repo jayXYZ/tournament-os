@@ -33,7 +33,7 @@ import {
   organizationTournaments,
 } from "../model/discovery";
 import { eventConventionDetails } from "../model/conventions";
-import { guestJoinAccess } from "../model/roster";
+import { guestJoinAccess, requiresEmailReview } from "../model/roster";
 import { resolvePersonal } from "../model/personalInvitations";
 import {
   eventPublication,
@@ -844,10 +844,9 @@ export const archiveEntries = internalMutation({
         staffFilingToken: undefined,
       });
     }
-    const erased =
-      tournament.format === "registration only"
-        ? await eraseRosterEmails(ctx, tournamentId, batchSize)
-        : 0;
+    const erased = requiresEmailReview(tournament)
+      ? await eraseRosterEmails(ctx, tournamentId, batchSize)
+      : 0;
     if (entries.length === batchSize || erased === batchSize) {
       await ctx.scheduler.runAfter(
         0,

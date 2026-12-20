@@ -119,6 +119,7 @@ type EmailEnrollment =
         tournamentId: Id<'tournaments'>
         fields: Doc<'tournaments'>['registrationFields']
         name: string
+        registrationOnly: boolean
         revision: string
         close: () => void
       }
@@ -129,7 +130,7 @@ export function EnrollPlayerDialog({ tournament, review }: EmailEnrollment) {
   const [open, setOpen] = useState(false)
   const tournamentId = review?.tournamentId ?? tournament?._id
   const registrationOnly =
-    !!review || tournament?.format === 'registration only'
+    review?.registrationOnly ?? tournament?.format === 'registration only'
   const { busy, run } = useBusyAction()
   const { inputs, answers, clear } = useRegistrationInputs(
     review?.fields ?? tournament?.registrationFields,
@@ -199,7 +200,7 @@ export function EnrollPlayerDialog({ tournament, review }: EmailEnrollment) {
               type="email"
               value={email}
               onChange={(event) => {
-                if (registrationOnly) clear()
+                clear()
                 setEmail(event.target.value)
               }}
               placeholder="jordan@example.com"
@@ -287,7 +288,10 @@ export function AddGuestDialog({
             <Input
               id="add-guest-name"
               value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
+              onChange={(event) => {
+                clear()
+                setDisplayName(event.target.value)
+              }}
               placeholder="Jordan Lee"
               maxLength={ENROLLMENT_NAME_MAX_LENGTH}
               autoComplete="off"

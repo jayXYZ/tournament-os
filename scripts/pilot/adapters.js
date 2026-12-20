@@ -3,6 +3,7 @@ const { userId, token } = window.session;
 export const useAuth = () => ({
   userId,
   isSignedIn: !!userId,
+  sessionClaims: userId ? { aud: "convex" } : null,
   isLoaded: true,
   getToken: async () => token,
 });

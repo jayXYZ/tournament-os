@@ -440,3 +440,44 @@ test.each(['Enroll player', 'Add guest'])(
     )
   },
 )
+
+test.each(['Enroll player', 'Add guest', 'Admit late player'])(
+  '%s discards private answers on every identity edit',
+  async (label) => {
+    const fields = { publisher: 'optional', eligibility: 'optional' } as const
+    const tournament = { ...openTournament, registrationFields: fields }
+    const late = label === 'Admit late player'
+    await mount(
+      late ? (
+        <LateEntryDialog
+          fields={fields}
+          tournamentId={tournament._id}
+          onAdmitted={vi.fn()}
+        />
+      ) : label === 'Enroll player' ? (
+        <EnrollPlayerDialog tournament={tournament} />
+      ) : (
+        <AddGuestDialog tournament={tournament} />
+      ),
+    )
+    await act(() => triggerButton(label).click())
+    const inputs = dialogInputs()
+    const publisher = inputs.at(-2)!
+    const eligible = inputs.at(-1)!
+    for (const identity of inputs.slice(0, -2)) {
+      await typeInto(identity, 'first@example.test')
+      await typeInto(publisher, 'SYN-FIRST')
+      await act(() => eligible.click())
+      await typeInto(identity, 'second@example.test')
+      expect(publisher.value).toBe('')
+      expect(eligible.checked).toBe(false)
+    }
+    if (late) mutations.preview.mockResolvedValueOnce(firstPreview)
+    await act(() => dialogForm().requestSubmit())
+    const submission = late
+      ? mutations.preview.mock.lastCall![1].player
+      : mutations.calls[0]
+    expect(submission).toBeDefined()
+    expect(submission.answers).toBeUndefined()
+  },
+)

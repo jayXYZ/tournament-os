@@ -519,8 +519,14 @@ export function RegistrationsView({
                   {(!registrationOnly ||
                     tournament.lifecycle === 'registration') && (
                     <>
-                      <EnrollPlayerDialog tournament={tournament} />
-                      <AddGuestDialog tournament={tournament} />
+                      <EnrollPlayerDialog
+                        key={`email-${tournamentId}`}
+                        tournament={tournament}
+                      />
+                      <AddGuestDialog
+                        key={`guest-${tournamentId}`}
+                        tournament={tournament}
+                      />
                     </>
                   )}
                   {!registrationOnly && (
@@ -1048,9 +1054,7 @@ function ManagePlayerMenu({
   const [reviewedReject, setReviewedReject] = useState<RegistrationRow>()
   const [reenrolling, setReenrolling] = useState<RegistrationRow>()
   const canReenroll =
-    registrationOnly &&
-    row.canReenrollByEmail &&
-    !!row.registration.admissionRevision
+    row.canReenrollByEmail && !!row.registration.admissionRevision
   if (reenrolling && (!canReenroll || admissionChanged(reenrolling)))
     setReenrolling(undefined)
   if (
@@ -1306,6 +1310,7 @@ function ManagePlayerMenu({
           review={{
             name,
             fields,
+            registrationOnly,
             tournamentId: reenrolling.registration.tournamentId,
             revision: reenrolling.registration.admissionRevision,
             close: () => setReenrolling(undefined),

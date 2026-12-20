@@ -604,9 +604,15 @@ function RegistrationPanel({
       action.kind === 'joinQueue' ||
       action.kind === 'requestToRegister' ||
       action.kind === 'pay')
+  const expectedCancelledFiling =
+    registration === null && tournament.registrationFields
+      ? joinAccess.cancelledGuestFiling
+      : undefined
   const { inputs, answers } = useRegistrationInputs(
     entering ? tournament.registrationFields : undefined,
     pending,
+    false,
+    registration?.admissionRevision ?? expectedCancelledFiling,
   )
   const details =
     tournament.registrationFields &&
@@ -673,6 +679,7 @@ function RegistrationPanel({
     setCheckoutPending(true)
     try {
       const outcome = await createEntryCheckout({
+        expectedCancelledFiling,
         expectedRevision: registration?.admissionRevision,
         tournamentId: tournament._id,
         inviteCode,
@@ -992,6 +999,7 @@ function RegistrationPanel({
               void runAction(
                 () =>
                   registerSelf({
+                    expectedCancelledFiling,
                     expectedRevision: registration?.admissionRevision,
                     tournamentId: tournament._id,
                     inviteCode,

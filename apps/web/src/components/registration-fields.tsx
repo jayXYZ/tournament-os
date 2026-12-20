@@ -25,8 +25,15 @@ export function useRegistrationInputs(
   fields: Fields,
   busy: boolean,
   staff = false,
+  revision?: string,
 ) {
   const [answers, setAnswers] = useState<Answers>()
+  // A live update can skip directly from one open form to the next.
+  const [previous, setPrevious] = useState(revision)
+  if (previous !== revision) {
+    setPrevious(revision)
+    setAnswers(undefined)
+  }
   const clear = () => setAnswers(undefined)
   const inputs = fields ? (
     <fieldset

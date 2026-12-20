@@ -630,3 +630,24 @@ test("a device permission failure survives a same-session refresh while the devi
     "Could not update this device",
   );
 });
+
+test("free registration sends the cancelled Guest filing shown at review", async () => {
+  mocks.access.mockReturnValue({
+    state: "notRegistered",
+    event: {
+      ...qualifier,
+      joinAccess: {
+        ...qualifier.joinAccess,
+        cancelledGuestFiling: "guest-review",
+      },
+    },
+    registration: null,
+  });
+  showJoin();
+  act(() => document.querySelector<HTMLElement>('[role="checkbox"]')!.click());
+  await act(async () => button("Register for this event").click());
+  expect(mocks.write.mock.calls[0][1]).toMatchObject({
+    expectedCancelledFiling: "guest-review",
+    answers: { eligible: true },
+  });
+});

@@ -462,6 +462,9 @@ settings at publication or first enrollment. Admission checks required
 answers once per filing, including staff and late entry. A Claim, approval,
 waitlist promotion or payment retry continues that filing. Cancellation
 and rejection erase it. Restoring or re-entering requires a new filing.
+A withdrawal invalidates earlier submissions, including unpaid Checkout
+requests. To re-enroll by email, staff review the current cancelled entry.
+Changing the intended player clears any answers in the form.
 Only the account holding the entry can choose to share answers with the
 organization's owners. Sharing is always optional and starts off. See
 [qualifier intake and deletion](docs/registration-fields.md).

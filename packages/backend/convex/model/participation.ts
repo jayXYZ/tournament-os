@@ -243,9 +243,12 @@ async function patchRegistrationRow(
       : undefined;
   await ctx.db.patch(registrationId, {
     ...fields,
-    ...(existing.admissionRevision &&
-    (existing.entryStatus !== update.entryStatus ||
-      existing.awaitingReview !== (awaitingReview || undefined))
+    // A first filing can have no revision. Once erased by withdrawal, even
+    // an ordinary competitive entry must reject pre-withdrawal submissions.
+    ...((endFiling && update.entryStatus === "cancelled") ||
+    (existing.admissionRevision &&
+      (existing.entryStatus !== update.entryStatus ||
+        existing.awaitingReview !== (awaitingReview || undefined)))
       ? { admissionRevision: crypto.randomUUID() }
       : {}),
     ...(existing.waitlistTicket && update.entryStatus !== "waitlisted"

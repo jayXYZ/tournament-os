@@ -247,21 +247,35 @@ test("review keeps one filing, rejected and cancelled seats require fresh answer
   expect(await owner.query(privacy.shared, target)).toBeNull();
   await cancelRegistrationAsPlayer(player, event.tournamentId);
   expect(await records()).toEqual([]);
-  const restore = { ...target, filingVersion: await filingVersion() };
+  const restore = {
+    ...target,
+    filingVersion: await filingVersion(),
+    expectedRevision: (await player.query(roster.getMyRegistration, event))!
+      .admissionRevision,
+  };
   await expect(
     owner.mutation(roster.reinstateRegistration, { ...restore, answers: {} }),
   ).rejects.toThrow("publisher ID");
   await owner.mutation(roster.reinstateRegistration, { ...restore, answers });
   await cancelRegistrationAsPlayer(player, event.tournamentId);
+  const reentry = {
+    ...event,
+    expectedRevision: (await player.query(roster.getMyRegistration, event))!
+      .admissionRevision,
+  };
   await expect(
-    owner.mutation(roster.reinstateRegistration, { ...restore, answers }),
+    owner.mutation(roster.reinstateRegistration, {
+      ...restore,
+      expectedRevision: reentry.expectedRevision,
+      answers,
+    }),
   ).rejects.toThrow("Review the cancellation");
   expect(await records()).toEqual([]);
-  await expect(player.mutation(roster.registerSelf, event)).rejects.toThrow(
+  await expect(player.mutation(roster.registerSelf, reentry)).rejects.toThrow(
     "publisher ID",
   );
   expect(
-    await player.mutation(roster.registerSelf, { ...event, answers }),
+    await player.mutation(roster.registerSelf, { ...reentry, answers }),
   ).toBe(registrationId);
   await expect(player.mutation(privacy.decide, choice)).rejects.toThrow(
     "changed",
@@ -510,6 +524,8 @@ test.each([true, false])(
     expect(
       await owner.mutation(roster.enrollPlayer, {
         ...enrollment,
+        expectedRevision: (await player.query(roster.getMyRegistration, event))!
+          .admissionRevision,
         answers: { eligible: true },
       }),
     ).toBe(registrationId);
@@ -578,7 +594,12 @@ test("withdrawal erases a shared application immediately and the one-year cap su
       ...event,
       startDate: Date.now() + 500 * day,
     });
-    await player.mutation(roster.registerSelf, { ...event, answers });
+    await player.mutation(roster.registerSelf, {
+      ...event,
+      answers,
+      expectedRevision: (await player.query(roster.getMyRegistration, event))!
+        .admissionRevision,
+    });
     await vi.advanceTimersByTimeAsync(364 * day);
     await t.finishInProgressScheduledFunctions();
     expect(await records()).toHaveLength(1);
@@ -961,18 +982,19 @@ test("Claim links an existing filing only, preserves revocation and cannot reviv
   await expect(
     player.mutation(roster.registerSelf, { ...claim, answers }),
   ).rejects.toThrow("no longer available");
-  await expect(player.mutation(roster.registerSelf, event)).rejects.toThrow(
+  const reentry = { ...event, expectedRevision: released?.admissionRevision };
+  await expect(player.mutation(roster.registerSelf, reentry)).rejects.toThrow(
     "publisher ID",
   );
   await expect(
     player.mutation(roster.registerSelf, {
-      ...event,
+      ...reentry,
       answers: { publisherId: "SYN-NEW" },
     }),
   ).rejects.toThrow("eligibility");
   const fresh = { ...answers, publisherId: "SYN-NEW" };
   expect(
-    await player.mutation(roster.registerSelf, { ...event, answers: fresh }),
+    await player.mutation(roster.registerSelf, { ...reentry, answers: fresh }),
   ).toBe(registrationId);
   expect(await player.query(privacy.mine, target)).toMatchObject({
     answers: fresh,
@@ -1544,3 +1566,94 @@ test("Swiss rewind skips an unapproved round and keeps CSV filings through defer
     vi.useRealTimers();
   }
 }, 120000);
+
+test.each([false, true])(
+  "a delayed filing cannot restore erased answers after withdrawal (approval %s)",
+  async (approval) => {
+    const { player, owner, event, records } = await setup(required, approval);
+    const initial = { ...event, answers };
+    const id = await player.mutation(roster.registerSelf, initial);
+    const entry = async () =>
+      (await player.query(roster.getMyRegistration, event))!;
+    await cancelRegistrationAsPlayer(player, event.tournamentId);
+    const first = await entry();
+    await expect(player.mutation(roster.registerSelf, initial)).rejects.toThrow(
+      "changed",
+    );
+    const enrollment = { ...initial, email: playerIdentity(1).email };
+    await expect(
+      owner.mutation(roster.enrollPlayer, enrollment),
+    ).rejects.toThrow("Re-enroll");
+    expect(await records()).toEqual([]);
+    expect(await entry()).toEqual(first);
+    const reviewed = { ...initial, expectedRevision: first.admissionRevision };
+    expect(await player.mutation(roster.registerSelf, reviewed)).toBe(id);
+    await cancelRegistrationAsPlayer(player, event.tournamentId);
+    await expect(
+      player.mutation(roster.registerSelf, reviewed),
+    ).rejects.toThrow("changed");
+    expect(await records()).toEqual([]);
+    const {
+      page: [row],
+    } = await owner.query(roster.listRegistrationPage, {
+      ...event,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(row.canReenrollByEmail).toBe(true);
+    expect(
+      await owner.mutation(roster.enrollPlayer, {
+        ...enrollment,
+        expectedRevision: row.registration.admissionRevision,
+      }),
+    ).toBe(id);
+  },
+);
+
+test("a newly claimed cancelled Guest requires the withdrawal seen in the join preview", async () => {
+  const { player, owner, event, tournament, records } = await setup();
+  const id = await owner.mutation(roster.enrollPlayer, {
+    ...event,
+    answers,
+    email: playerIdentity(1).email,
+  });
+  await organizerDrop(owner, id);
+  await expect(
+    player.mutation(roster.registerSelf, { ...event, answers }),
+  ).rejects.toThrow("changed");
+  expect(await records()).toEqual([]);
+  const page = await player.query(lifecycle.getPublicTournament, {
+    publicCode: tournament.publicCode,
+  });
+  const expectedCancelledFiling = page!.joinAccess.cancelledGuestFiling;
+  expect(expectedCancelledFiling).toBeTruthy();
+  expect(
+    await player.mutation(roster.registerSelf, {
+      ...event,
+      answers,
+      expectedCancelledFiling,
+    }),
+  ).toBe(id);
+});
+
+test("a delayed staff enrollment cannot refile a qualifier after Claim and an address change", async () => {
+  const { t, owner, player, event, records } = await setup();
+  const email = playerIdentity(1).email;
+  const initial = { ...event, email, answers };
+  await owner.mutation(roster.enrollPlayer, initial);
+  await player.mutation(roster.registerSelf, { ...event, claimOnly: true });
+  await cancelRegistrationAsPlayer(player, event.tournamentId);
+  const moved = t.withIdentity({
+    ...playerIdentity(1),
+    email: "moved@example.test",
+  });
+  await moved.mutation(api.users.upsertMe, {});
+  await expect(owner.mutation(roster.enrollPlayer, initial)).rejects.toThrow(
+    "previously",
+  );
+  const preview = await owner.query(imports.preview, {
+    ...event,
+    csv: `name,email,eligibility,publisher_id\n,${email},yes,SYN-OLD`,
+  });
+  expect(preview.rows[0].status).toBe("duplicate");
+  expect(await records()).toEqual([]);
+});

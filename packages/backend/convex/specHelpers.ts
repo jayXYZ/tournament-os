@@ -508,10 +508,15 @@ export async function cancelRegistrationAsPlayer(
     tournamentId,
     now: Date.now(),
   });
+  const entry = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
   return await player.mutation(
     api.tournaments.registrations.cancelMyRegistration,
     {
       tournamentId,
+      expectedRevision: entry?.admissionRevision,
       expectedCancellation: order?.cancelOutcome
         ? { orderId: order.orderId, outcome: order.cancelOutcome }
         : undefined,

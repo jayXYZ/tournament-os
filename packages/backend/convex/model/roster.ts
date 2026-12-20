@@ -837,7 +837,8 @@ export async function guestJoinAccess(
   if (!match) return none;
   const { registration } = match;
   const cancelled =
-    registration.entryStatus === "cancelled" && isPaidEvent(tournament);
+    registration.entryStatus === "cancelled" &&
+    (isPaidEvent(tournament) || !!tournament.registrationFields);
   if (registration.entryStatus !== "confirmed" && !cancelled) return none;
   const account =
     viewer ?? (await userByTokenIdentifier(ctx, identity.tokenIdentifier));
@@ -847,7 +848,7 @@ export async function guestJoinAccess(
       : !presentText(identity.name)
   )
     return none;
-  // A cancelled Guest can move to the viewer only inside checkout. A
+  // A cancelled Guest can move to the viewer during registration or checkout. A
   // collision in another event may prevent the sign-in Claim indefinitely.
   if (cancelled)
     return {
@@ -926,6 +927,27 @@ export async function heldOrClaimedEntry(
   });
 }
 
+// Claim can move an unseen cancelled Guest onto the account in this
+// transaction. The public preview supplies an opaque comparison for that
+// case. A held entry uses its ordinary admission revision.
+export async function requireReviewedAdmission(
+  tournament: Doc<"tournaments">,
+  beforeClaim: Doc<"tournamentRegistrations"> | null,
+  existing: Doc<"tournamentRegistrations"> | null,
+  expectedRevision?: string,
+  expectedCancelledFiling?: string,
+) {
+  requireRevision(beforeClaim, expectedRevision);
+  if (
+    tournament.registrationFields &&
+    !beforeClaim &&
+    (await cancelledFiling(existing)) !== expectedCancelledFiling
+  )
+    throw userError(
+      "Registration changed. Review your current entry and try again.",
+    );
+}
+
 // Standalone rosters reuse a row after withdrawal, even without a queue.
 // Bind each later decision to the admission that was actually reviewed.
 function initialAdmissionRevision(
@@ -956,6 +978,7 @@ export async function registerEntry(
     inviteCode,
     personalInvitation,
     expectedRevision,
+    expectedCancelledFiling,
     answers,
     claimOnly,
   }: {
@@ -965,6 +988,7 @@ export async function registerEntry(
     inviteCode?: string;
     personalInvitation?: string;
     expectedRevision?: string;
+    expectedCancelledFiling?: string;
     answers?: RegistrationAnswers;
     claimOnly?: boolean;
   },
@@ -986,7 +1010,13 @@ export async function registerEntry(
   }
   // A stale Claim button must never file a new entry or revive a cancellation.
   if (claimOnly) throw userError("This seat is no longer available to claim.");
-  requireRevision(beforeClaim, expectedRevision);
+  await requireReviewedAdmission(
+    tournament,
+    beforeClaim,
+    existing,
+    expectedRevision,
+    expectedCancelledFiling,
+  );
   if (
     tournament.inviteOnly &&
     !invitation &&
@@ -1442,7 +1472,13 @@ export async function priorRosterEnrollment(
     .unique();
 }
 
-// Only cancelled standalone rows can offer this review. Never return the
+export function requiresEmailReview(tournament: Doc<"tournaments">) {
+  return (
+    tournament.format === "registration only" || !!tournament.registrationFields
+  );
+}
+
+// Only cancelled rows can offer this review. Never return the
 // contact address or distinguish an account from an email-enrolled guest.
 export async function canReenrollByEmail(
   ctx: QueryCtx,
@@ -1451,7 +1487,7 @@ export async function canReenrollByEmail(
   queueBlocked: boolean,
 ) {
   if (
-    tournament.format !== "registration only" ||
+    !requiresEmailReview(tournament) ||
     tournament.lifecycle !== "registration" ||
     registration.entryStatus !== "cancelled" ||
     queueBlocked ||
@@ -1517,7 +1553,7 @@ export async function enrollPlayerByEmail(
   // An old first-enrollment form must never restore a later withdrawal.
   // The reviewed row must also still belong to this address.
   let emailKey: string | undefined;
-  if (tournament.format === "registration only") {
+  if (requiresEmailReview(tournament)) {
     if (target.existing?.admissionRevision !== expectedRevision)
       throw userError(
         target.existing && expectedRevision === undefined

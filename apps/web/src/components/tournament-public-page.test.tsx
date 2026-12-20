@@ -1988,3 +1988,35 @@ describe('personal convention warnings', () => {
     expect(container.textContent).not.toContain('Schedule conflict')
   })
 })
+
+test.each([true, false])(
+  'a replacement withdrawal clears the draft and submits only reviewed answers, paid %s',
+  async (paid) => {
+    const fields = { publisher: 'off', eligibility: 'required' } as const
+    const show = (cancelledGuestFiling: string) =>
+      render({
+        paid,
+        fields,
+        joinAccess: { invited: false, canClaim: false, cancelledGuestFiling },
+      })
+    const checkbox = () =>
+      container.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+    show('first')
+    act(() => checkbox().click())
+    show('first')
+    expect(checkbox().checked).toBe(true)
+    show('second')
+    expect(checkbox().checked).toBe(false)
+    act(() => checkbox().click())
+    await click(paid ? 'Register — $16.52' : 'Register for this event')
+    expect(
+      paid ? state.createEntryCheckout : state.registerSelf,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedCancelledFiling: 'second',
+        answers: { eligible: true },
+      }),
+    )
+  },
+)

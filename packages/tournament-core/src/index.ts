@@ -45,6 +45,7 @@ export type {
 } from "./auth-readiness";
 export {
   ConvexClerkAuthProvider,
+  convexTokenOptions,
   useRestartConvexAuth,
 } from "./convex-clerk-auth";
 export type { ClerkUseAuth } from "./convex-clerk-auth";

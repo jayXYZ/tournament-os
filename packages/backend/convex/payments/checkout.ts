@@ -1,4 +1,4 @@
-import { currentOffer, requireRevision } from "../model/waitlist";
+import { currentOffer } from "../model/waitlist";
 import { acceptPersonal, requirePersonal } from "../model/personalInvitations";
 import { registrationAnswers } from "../registrationValues";
 import { fileAnswers, requireIntake } from "../model/registrationFields";
@@ -49,7 +49,11 @@ import {
   registrationNameStamp,
   requireCapacityAvailable,
 } from "../model/registrations";
-import { admissionContext, heldOrClaimedEntry } from "../model/roster";
+import {
+  admissionContext,
+  heldOrClaimedEntry,
+  requireReviewedAdmission,
+} from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
@@ -190,7 +194,13 @@ export const beginEntryCheckout = internalMutation({
           "Registration changed. Review your current entry and try again.",
         );
     }
-    requireRevision(beforeClaim, args.expectedRevision);
+    await requireReviewedAdmission(
+      tournament,
+      beforeClaim,
+      existing,
+      args.expectedRevision,
+      args.expectedCancelledFiling,
+    );
     if (
       tournament.automaticWaitlist &&
       !currentOffer(tournament, order, Date.now())

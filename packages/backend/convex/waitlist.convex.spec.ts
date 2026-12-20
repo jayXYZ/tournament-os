@@ -1110,11 +1110,25 @@ test("a new checkout can claim a cancelled Guest on sign-in but a stale retry ca
   });
   await organizerDrop(owner, registrationId);
   expect(await entry(1)).toBeNull();
+  const preview = await player(1).mutation(lifecycle.openPersonalInvitation, {
+    reference: link.reference,
+  });
+  const expectedCancelledFiling =
+    preview?.event.joinAccess.cancelledGuestFiling;
+  expect(expectedCancelledFiling).toBeTruthy();
   const args = {
     ...event,
+    expectedCancelledFiling,
     personalInvitation: link.reference,
     answers: filing,
   };
+  await expect(
+    player(1).mutation(checkout.beginEntryCheckout, {
+      ...args,
+      expectedCancelledFiling: undefined,
+    }),
+  ).rejects.toThrow("changed");
+  expect(await entry(1)).toBeNull();
   await expect(
     player(1).mutation(checkout.beginEntryCheckout, args),
   ).resolves.toMatchObject({ kind: "checkout" });

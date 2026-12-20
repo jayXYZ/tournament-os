@@ -223,7 +223,10 @@ export function LateEntryDialog({
                   maxLength={ENROLLMENT_NAME_MAX_LENGTH}
                   disabled={busy}
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    clear()
+                    setName(e.target.value)
+                  }}
                 />
               </Field>
               <Field>
@@ -235,7 +238,10 @@ export function LateEntryDialog({
                   maxLength={254}
                   disabled={busy}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    clear()
+                    setEmail(e.target.value)
+                  }}
                 />
                 <FieldDescription>
                   Include an email so the player can claim this entry later. A

@@ -80,6 +80,7 @@ import {
   admissionContext,
   approveEntry,
   canReenrollByEmail,
+  requiresEmailReview,
   cancelEntry,
   continueAsGuest as continueAsGuestEntry,
   dropReviewedRegistration,
@@ -195,14 +196,13 @@ async function registrationRows(
       ),
     ),
   );
-  const reenrollment =
-    tournament.format === "registration only"
-      ? await Promise.all(
-          registrations.map((row) =>
-            canReenrollByEmail(ctx, tournament, row, busy),
-          ),
-        )
-      : null;
+  const reenrollment = requiresEmailReview(tournament)
+    ? await Promise.all(
+        registrations.map((row) =>
+          canReenrollByEmail(ctx, tournament, row, busy),
+        ),
+      )
+    : null;
   // Names come straight off the registration's stamps.
   // Organizer-only surface: an entry without a usable name is labelled
   // by its email (registrationOrganizerLabel) — the enrollment email of an
@@ -269,6 +269,7 @@ export const registerSelf = mutation({
     inviteCode: v.optional(v.string()),
     personalInvitation: v.optional(v.string()),
     expectedRevision: v.optional(v.string()),
+    expectedCancelledFiling: v.optional(v.string()),
     claimOnly: v.optional(v.boolean()),
   },
   returns: v.id("tournamentRegistrations"),
@@ -280,6 +281,7 @@ export const registerSelf = mutation({
       inviteCode: args.inviteCode,
       personalInvitation: args.personalInvitation,
       expectedRevision: args.expectedRevision,
+      expectedCancelledFiling: args.expectedCancelledFiling,
       claimOnly: args.claimOnly,
     });
   },

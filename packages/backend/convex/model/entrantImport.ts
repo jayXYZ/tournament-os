@@ -26,6 +26,7 @@ import {
   enrollmentEmailKey,
   EnrollmentConflict,
   priorRosterEnrollment,
+  requiresEmailReview,
   requireEnrollmentName,
   resolveEnrollmentEmail,
 } from "./roster";
@@ -182,7 +183,7 @@ export async function reviewImport(
       const emailKey = email
         ? await enrollmentEmailKey(tournament._id, email)
         : undefined;
-      if (emailKey && tournament.format === "registration only") {
+      if (emailKey && requiresEmailReview(tournament)) {
         const prior = await priorRosterEnrollment(
           ctx,
           tournament._id,
@@ -205,7 +206,8 @@ export async function reviewImport(
           throw userError(
             "This registration used another email. Review it individually.",
           );
-      } else {
+      }
+      if (tournament.format !== "registration only") {
         const prior = emailKey ? priorEmails.get(emailKey) : undefined;
         if (prior && prior._id !== existing?._id)
           throw new EnrollmentConflict(

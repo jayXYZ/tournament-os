@@ -37,13 +37,13 @@ export function usePlayerToken() {
   return getToken;
 }
 
-function convexToken(
-  { getToken, sessionClaims }: ReturnType<ClerkUseAuth>,
-  skipCache: boolean,
-) {
-  return sessionClaims?.aud === "convex"
-    ? getToken({ skipCache })
-    : getToken({ template: "convex", skipCache });
+// Keep SSR, subscriptions and one-shot writes on the same Clerk token.
+// A JWT audience can be a single string or a list.
+export function convexTokenOptions(audience: unknown) {
+  return audience === "convex" ||
+    (Array.isArray(audience) && audience.includes("convex"))
+    ? {}
+    : { template: "convex" as const };
 }
 
 const RestartConvexAuthContext = createContext<(() => void) | null>(null);
@@ -77,14 +77,15 @@ export function ConvexClerkAuthProvider({
   useAuth: ClerkUseAuth;
 }) {
   const auth = useAuth();
+  const tokenOptions = convexTokenOptions(auth.sessionClaims?.aud);
   const playerToken = useCallback(
-    () => convexToken(auth, false),
+    () => auth.getToken({ ...tokenOptions, skipCache: false }),
     [
       auth.getToken,
       auth.userId,
       auth.orgId,
       auth.orgRole,
-      auth.sessionClaims?.aud,
+      tokenOptions.template,
     ],
   );
   const [attempt, setAttempt] = useState(0);
@@ -132,10 +133,14 @@ function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
     useEffect(() => setPreviousUser(userId), [userId]);
     const loading =
       !isLoaded || (isSignedIn && !!previousUser && previousUser !== userId);
+    const tokenOptions = convexTokenOptions(auth.sessionClaims?.aud);
     const fetchAccessToken = useCallback(
       async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
         try {
-          return await convexToken(auth, forceRefreshToken);
+          return await auth.getToken({
+            ...tokenOptions,
+            skipCache: forceRefreshToken,
+          });
         } catch {
           return null;
         }
@@ -144,7 +149,7 @@ function convexAuthHook(useAuth: ClerkUseAuth, attempt: number) {
       // handle. getToken is deliberately left out, as in convex/react-clerk:
       // Clerk Expo's useAuth is not memoized, and getToken reads the live
       // session at call time, so a stale closure is harmless.
-      [userId, orgId, orgRole, attempt],
+      [userId, orgId, orgRole, tokenOptions.template, attempt],
     );
     return useMemo(
       () => ({
