@@ -92,6 +92,9 @@ function DescriptionCard({
   const [reporting, setReporting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const { action } = description
+  const reader = decklist && (
+    <OpponentDecklist key={decklist.token} link={decklist} />
+  )
 
   return (
     <Card>
@@ -107,7 +110,7 @@ function DescriptionCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {decklist && <OpponentDecklist key={decklist.token} link={decklist} />}
+        {reader}
         {description.body ? (
           <p className="text-sm text-muted-foreground">{description.body}</p>
         ) : null}
@@ -153,7 +156,9 @@ function DescriptionCard({
                   )
                 }
                 onSubmitted={() => setSubmitted(true)}
-              />
+              >
+                {reader}
+              </ReportResultDialog>
             ) : null}
           </>
         ) : null}

@@ -19,6 +19,126 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Milestone 3 and A5 through #152, 2026-12-19
+
+The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on
+pilot dev `43f92ad6d33215a3f0c0e608c93e35c9b855eda9`. The
+[local runner](../scripts/outbox/run.mjs) and
+[fixture](../scripts/outbox/fixture.ts) at `900f55a4` add measurement
+tools only. Both checks used synthetic accounts on macOS 27.2.1 arm64
+with Node 24.24.0 and pnpm 11.9.0. I put the cached Node 24 bin
+directory first on `PATH` and verified `pnpm exec node -v` before testing.
+
+### Hold, retry and rewind
+
+The [backend scenario](../packages/backend/convex/deliveryRehearsal.convex.spec.ts)
+passed with fetch blocked, an offline catalog and a simulated clock starting
+17 December at 15:00 UTC. The test advanced the queue by hand.
+
+- D alone received one captured invitation in each scenario. E could not
+  use the grant. No pairing or automatic registration mail appeared.
+  Staff could read the held print data and Admin saw the same two tables.
+  A–D saw pending assignments, with no table or opponent. Only A's
+  preferred installation and B got generic start notices.
+- Publishing twice produced one assignment each for A and B. After a
+  temporary refusal B had no retry at 9.999 seconds and succeeded at 10.
+  A's fresh read agreed. All four players could read their matches while
+  the spectator and E could not. Only A and B got reminders, at 15:13
+  after their five-minute extension. Reporting cleared both actions.
+  Replaying the check produced no extra handoff.
+- The next hold preserved round-one standings and history. After release
+  A's link worked for A alone. Rewinding after B's refusal suppressed
+  B's retry for `assignment`. Replaying the old work sent nothing.
+  The link returned null and the stale report failed. Round one reopened
+  without completed standings. The corrected result appeared during the
+  replacement hold. New matches had fresh IDs and no empty flags. A and B
+  got new assignments only on release. The old link stayed invalid.
+- Across the completed event, 11 push handoffs included two temporary
+  refusals and nine simulated acceptances, with no duplicate acceptance.
+  A could replace a list before play. During the hold only staff could
+  correct it. The list directory and known code stayed private through
+  round completion. Finishing exposed three lists including the correction,
+  excluded D's paper exception and kept pairings restricted.
+- In the separate cancellation case A's permanent refusal retired only
+  the selected installation. Cancellation suppressed the operator retry
+  for `access` and left matches and lists hidden. B's uncertain handoff
+  parked. Applying the same simulated confirmation twice left one
+  confirmed acceptance and one handoff.
+
+The [same focused commands as 17 December](#publication-and-delivery-logic)
+passed 135 backend, 19 web and 64 native tests with
+`VITEST_MAX_WORKERS=2`. Client tests used mocks. Live subscriptions,
+screens on a release build and physical printing were outside this run.
+
+### Timed capture through #152
+
+Run from the repository root with Node 24 first on `PATH`, a cached
+Convex backend (`precompiled-2026-12-17-eff3605` here) and two free
+loopback ports. Add `--smoke` for just the single 17-player control.
+
+```sh
+pnpm exec node -v
+FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend" \
+  FIELD_PORT=49871 pnpm exec node scripts/outbox/run.mjs
+```
+
+The fixture resolves its imports only in the copy. I also ran
+`pnpm exec tsc -p "$scratch/tsconfig.json"` in the worktree with
+a temporary backend copy under `node_modules`, the fixture in its
+`convex` directory and the backend dependencies symlinked. The temporary
+config extended `./convex/tsconfig.json` and included only
+`./convex/fixture.ts`. This separate check passed.
+
+Each row used a fresh SQLite backend at `http://127.0.0.1:49871` with
+site port 49872. Each account registered before timing and had one
+synthetic capture route. Four staff invitations were sending and a fifth
+queued when the fixture started one or two tournaments in one transaction
+with automatic publication. Only the disposable copy enabled capture mail,
+restored the 15-second outbox sweep and delayed the adapters by 10 seconds
+per uncertain invitation and 250 ms per accepted push batch. The normal
+scheduler, fan-out, leases and eligibility checks ran locally.
+
+As in the [17 December measurement](#timed-outbox-capture), seconds run
+from each publication's `occurredAt` to each delivery's first
+`deliveryAttempts.handoffAt` by `eventId`, in event creation order.
+Overlap counts push handoffs while all four mail handoffs were in
+progress. Peak counts simultaneous push leases from
+`startedAt`. Both intervals exclude `finishedAt`.
+
+| Players per event | First handoff | Last handoff    | Overlap | Peak push leases |
+| ----------------- | ------------- | --------------- | ------- | ---------------- |
+| 17                | 0.057         | 0.057           | 17      | 17               |
+| 17 × 2            | 0.068 / 0.068 | 0.116 / 0.116   | 34      | 34               |
+| 128               | 0.080         | 0.759           | 128     | 64               |
+| 128 × 2           | 0.117 / 0.117 | 1.322 / 1.492   | 256     | 64               |
+| 512               | 0.135         | 3.345           | 512     | 64               |
+| 512 × 2           | 0.211 / 0.211 | 6.574 / 6.400   | 1,024   | 64               |
+| 2,048             | 0.618         | 14.464          | 1,328   | 64               |
+| 2,048 × 2         | 1.551 / 2.356 | 34.304 / 35.204 | 832     | 64               |
+
+- **Push.** Every one of 8,115 expected registrations had one attempt,
+  handoff and simulated acceptance. Zero missing, duplicate or expired
+  alerts in every field. Scheduled dispatch arguments showed 507 batches
+  of 16, one of two and one of one.
+- **Mail.** All 40 simulated timeouts parked, with one handoff apiece.
+  The fifth invitation in each row waited for a mail slot. The two
+  largest runs continued past the roughly ten seconds when all four
+  mail slots were busy, so only part of each field counted toward overlap.
+- **Receipts.** Zero confirmations in the timed runs. The simulated
+  confirmation replay above was separate. No provider was contacted.
+- **Cleanup.** All eight runs reported cleanup. The runner removed the
+  disposable projects, databases and socket directories. Both ports were
+  free afterward. Sampled disk use peaked at 196,040 KiB.
+
+Each row ran once between 19:07 and 19:12 Eastern, excluding an earlier
+17-player control. The slowest handoff left **24.796 seconds** of the
+one-minute lifetime. A single local sample cannot establish a performance
+trend or a safe field size. Keep posted pairings authoritative. Repeat
+A5 on the release deployment before enabling external messages. Live
+installation selection, both Clerk token paths, provider throttling,
+controlled inboxes, signed receipts, bounces and physical iOS and Android
+delivery remain unverified here.
+
 ## Combined local rehearsal through #148, 2026-12-19
 
 **Passed locally on pilot dev.** Web, backend and the unchanged
@@ -130,6 +250,13 @@ passed `VITEST_MAX_WORKERS=2 pnpm check` with 2,617 tests. A follow-up at
 [local verification record](organizer-favorites.md#local-integration-through-142-on-december-18-2026)
 for Claim counts, the unfiltered CSV comparison, keyboard and contrast
 checks. Synthetic data only. No deployment or external delivery.
+
+## Standalone roster and personal invitations, 2026-12-19
+
+The [F15, F19, F23 and F29 rehearsal](pilot-roster-rehearsal.md) passed
+in local Chromium at `bf602d0e` and again at `fff0296a` with the weekly
+fixture integrated. Synthetic accounts, loopback Convex and capture only.
+No deployment or external delivery.
 
 ## Organizer favorites with registration-only through #141, 2026-12-18
 
@@ -2907,6 +3034,52 @@ This verifies local adapter reuse with a redirected cache root. It did
 not exercise login, the deck screen, live catalog queries, a deployed
 build, physical devices or cache eviction. No hosted data changed.
 
+## Vite 8.4.4 local maintenance checks, 2026-12-19
+
+**Passed locally.** Tested `4af65a0d93d72569734139d10fda7f00db4b3736`
+on macOS 27.2.1 (arm64), Node 24.24.0 and pnpm 11.9.0. The
+[Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)
+covers the old 8.0.16 and identifies Rolldown as the source of the Vite 8
+fix. The catalog now starts at [8.4.4](https://github.com/vitejs/vite/releases/tag/v8.4.4).
+Both lockfile peer variants use [Rolldown 1.5.1](https://github.com/rolldown/rolldown/releases/tag/v1.5.1)
+within Vite's `~1.5.0` range. The
+[later notice](https://github.com/advisories/GHSA-qppr-rxr4-jjq2)
+applies only to 8.4.0-beta.1.
+
+- A clean `pnpm install --frozen-lockfile` passed. Compared with `580ad0ca`,
+  all 23 added package versions matched registry integrity metadata and
+  none carried deprecation notices. GitHub's reviewed npm advisories showed
+  no active matches for those versions or Vite's five direct dependencies.
+  All 1,754 snapshot keys shared with the base retained identical values.
+  The wider dependency audit remains open.
+- `pnpm -r list vite rolldown --depth Infinity` and local module resolution
+  found only 8.4.4 and 1.5.1. Web, backend, shared and tournament-core
+  declare Vite directly. Native uses it through Vitest and the pilot uses
+  the hoisted copy. All nine Vite peer ranges accepted 8.4.4, including
+  the React and Tailwind plugins, TanStack Start and Vitest. The
+  `pnpm peers check` report matched `580ad0ca`, including the existing
+  Expo, ESLint and `utf-8-validate` warnings.
+- The [combined pilot](rehearsals.md#combined-local-rehearsal) passed with
+  `FIELD_PORT=49641`, Playwright 1.62.1, Chromium 151.0.7922.34 and Convex
+  `precompiled-2026-12-17-eff3605` on loopback ports 49641 and 49642.
+  Synthetic event `ZFZV6B` covered live updates, reconnect, corrections,
+  standings and PDFs. Replay recovered all 47 matches in `26H52H`.
+  Both disposable backends reported cleanup.
+- `pnpm check:performance` passed the web build, seven offline SSR
+  routes and both offline Expo exports. Vite warned about a client chunk
+  over 500 kB. Entry JS was 345,496/375,000 gzip bytes and entry CSS was
+  30,721/32,000. All client JS and CSS totaled 789,312/830,000 gzip bytes
+  across 113/165 files. Hermes bytecode was 9,750,110/10,000,000 bytes on
+  iOS and 9,937,532/10,200,000 on Android. Budgets were unchanged.
+- `VITEST_MAX_WORKERS=2 pnpm check` passed 2,870 workspace tests
+  (175 shared, 1,293 backend, 529 core, 237 native and 636 web) and six
+  budget tests. Vite warned that its planned native config loader would
+  reject ES module syntax in the native app's CommonJS Vitest config.
+
+These local checks used no exposed dev server, exploit tests, hosted
+authentication or source map uploads. They do not verify a deployment,
+native compilation or physical devices.
+
 ## Expo platform checks, 2026-12-18
 
 Local checks on macOS 27.2.1 at `2913b887` used Expo 56.0.23 and CLI
@@ -2996,6 +3169,15 @@ the round after rewind. Reporting the replacement result ended match
 access and left the directory available. No shared deployment, external
 delivery, real sign-in, browser or physical device was exercised.
 [Device checks](pilot-device-checks.md#player-workflow) remain open.
+
+## F25, F27 and F28 in local Chromium, 2026-12-19
+
+The [player decklist rehearsal](pilot-player-decks.md) passed again at
+`6da96cd7059cda6c6dcc9164becedb82d94eb819` with Chromium 151.0.7922.34
+and disposable loopback Convex. Synthetic players verified private reuse,
+live corrections, revoked access and score retention on the same pairing.
+`VITEST_MAX_WORKERS=2 pnpm check` and `pnpm perf:web` passed there.
+Hosted authentication and physical device checks remain open.
 
 ## Cross-client pilot rehearsal, 2026-12-12
 
@@ -4231,6 +4413,12 @@ The probes checked the drain without measuring individual jobs. Timings
 include variable local load. No hosted capacity, real authentication,
 payments, external delivery, browser rendering, failed cleanup or normal
 scheduling at scale was tested.
+
+**Follow-up, 2026-12-19.** At `6fc12c9e`, the
+[concurrent bracket checks](concurrent-drops.md) ran 1,024 self-drops
+in waves of eight at 2,048 players in each publication mode. Both
+passed on loopback without exhausting retries. The earlier conflicts
+remain unexplained.
 
 ## Scheduled Scryfall refresh, 2026-12-17
 
