@@ -251,6 +251,13 @@ passed `VITEST_MAX_WORKERS=2 pnpm check` with 2,617 tests. A follow-up at
 for Claim counts, the unfiltered CSV comparison, keyboard and contrast
 checks. Synthetic data only. No deployment or external delivery.
 
+## Standalone roster and personal invitations, 2026-12-19
+
+The [F15, F19, F23 and F29 rehearsal](pilot-roster-rehearsal.md) passed
+in local Chromium at `bf602d0e` and again at `fff0296a` with the weekly
+fixture integrated. Synthetic accounts, loopback Convex and capture only.
+No deployment or external delivery.
+
 ## Organizer favorites with registration-only through #141, 2026-12-18
 
 Local merge `c78d0ef2` preserves reviewed favorites `16f0c71c` and

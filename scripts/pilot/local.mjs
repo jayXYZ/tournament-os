@@ -6,7 +6,8 @@ import { internal } from "../../packages/backend/convex/_generated/api.js";
 const issuer = "https://field.invalid";
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-export async function local(run, { weekly = false } = {}) {
+export async function local(run, { weekly = false, roster = false } = {}) {
+  if (weekly && roster) throw Error("Choose one pilot fixture");
   const { publicKey, privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
@@ -21,6 +22,7 @@ export async function local(run, { weekly = false } = {}) {
     Buffer.from(JSON.stringify({ keys: [key] })).toString("base64");
   function token(sub) {
     if (!sub) return null;
+    const unverified = roster && sub === "Unverified";
     const iat = Math.floor(Date.now() / 1000);
     const body = [
       { alg: key.alg, kid: key.kid, typ: "JWT" },
@@ -31,11 +33,11 @@ export async function local(run, { weekly = false } = {}) {
         iat,
         exp: iat + 1800,
         name: sub,
-        email: sub + "@field.invalid",
-        email_verified: true,
+        email: (unverified ? "Alpha" : sub) + "@field.invalid",
+        email_verified: !unverified,
         // The disposable custom JWT provider preserves literal claim names.
         // Personal invitations check the camel-case identity field.
-        ...(weekly && { emailVerified: true }),
+        ...((weekly || roster) && { emailVerified: !unverified }),
       },
     ]
       .map(encode)
@@ -68,6 +70,16 @@ export async function local(run, { weekly = false } = {}) {
               args,
             ),
         });
+      if (roster)
+        return run({
+          actor,
+          url,
+          token,
+          capture: (args) => fixture.mutation(internal.fixture.capture, args),
+          membership: (args) =>
+            fixture.mutation(internal.fixture.membership, args),
+          counts: () => fixture.query(internal.fixture.counts, {}),
+        });
       await run({
         actor,
         url,
@@ -78,11 +90,14 @@ export async function local(run, { weekly = false } = {}) {
       });
     },
     {
+      captureMail: roster,
       instrument(dir) {
         copyFileSync(
-          weekly
-            ? "scripts/pilot/weekly-fixture.ts"
-            : "scripts/pilot/fixture.ts",
+          roster
+            ? "scripts/pilot/roster-fixture.ts"
+            : weekly
+              ? "scripts/pilot/weekly-fixture.ts"
+              : "scripts/pilot/fixture.ts",
           dir + "/fixture.ts",
         );
         writeFileSync(
