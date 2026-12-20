@@ -15,10 +15,8 @@ const [command, ...prefix] =
 
 // Reviewed public package names plus exact prereleases and build metadata.
 // Stable version changes do not require a new review.
-const publicInputs = [
-  "7200aad6199f88b8f77ef37a669f059f4d10a7f30d868787acff3df520c29f6c", // 43f92ad6
-  "635dfad2fb4abda9993c147a745e1da57d8d8096823291baad9bde771d45a0c1", // 2c83c9b9 (Vite)
-];
+const publicInputs =
+  "635dfad2fb4abda9993c147a745e1da57d8d8096823291baad9bde771d45a0c1";
 
 export function fingerprint(request) {
   if (
@@ -110,7 +108,7 @@ export async function audit(lock, offline = false) {
     }
     const args = ["audit", "--json", "--audit-level=info"];
     const digest = await inspect(args, options);
-    if (!publicInputs.includes(digest)) {
+    if (digest !== publicInputs) {
       throw new Error(
         "Review changed public inputs per docs/dependency-advisories.md. Local fingerprint " +
           digest,

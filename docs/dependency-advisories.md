@@ -66,8 +66,8 @@ version. The request alone cannot distinguish it from the public package.
 
 After review, replace the old fingerprint in
 [inputs.mjs](../scripts/advisories/inputs.mjs) with the digest printed by the
-offline command and rerun it in the same PR. Keep only the current set once
-the parallel Vite update lands. Review the bulk request, JSON shape and exit
+offline command and rerun it in the same PR. Keep only the current fingerprint.
+Review the bulk request, JSON shape and exit
 behavior again when updating pnpm.
 
 ## Temporary exceptions
