@@ -16,6 +16,7 @@ import {
   preview,
   download,
   published,
+  privateFields,
 } from "./prize-sheet.mjs";
 
 const { lifecycle, rounds, registrations, registrationFields, entrantImport } =
@@ -215,7 +216,7 @@ await local(async (env) => {
     const first = await owner.mutation(rounds.startTournament, event);
     await owner.mutation(rounds.publishPairings, { roundId: first });
     await expect(desk.getByText("Awaiting result")).toHaveCount(2);
-    async function score(table, winner, loserGames) {
+    async function score(table, winner, loserGames, draws = 0) {
       const row = desk
         .getByRole("listitem")
         .filter({ hasText: "Table " + table });
@@ -233,13 +234,14 @@ await local(async (env) => {
       assert(index >= 0);
       await fields.nth(index).fill("2");
       await fields.nth(1 - index).fill(String(loserGames));
+      await row.getByLabel("Drawn games").fill(String(draws));
       await button(row, "Record score").click();
-      await expect(row.getByText("0 drawn games")).toBeVisible();
+      await expect(row.getByText(draws + " drawn games")).toBeVisible();
       return [players[index], players[1 - index]];
     }
     const { swiss, final } = expected(
-      await score(1, null, 0),
-      await score(2, null, 1),
+      await score(1, null, 1),
+      await score(2, null, 0, 3),
     );
     const spectator = await open(null, path);
     const region = spectator.getByRole("region", {
@@ -263,10 +265,7 @@ await local(async (env) => {
         .query(api.tournaments.publicResults.getPublicStandings, {
           publicCode,
         });
-      assert.doesNotMatch(
-        JSON.stringify(result),
-        /00072|field\.invalid|publisher|eligib|shared|answer/i,
-      );
+      assert.doesNotMatch(JSON.stringify(result), privateFields);
       return result.standings;
     };
     async function unavailable(roundId, scope) {
@@ -316,6 +315,7 @@ await local(async (env) => {
     await expect(modal.getByRole("alert")).toContainText("This round changed");
     await expect(button(modal, "Print")).toHaveCount(0);
     await manager.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
     await published(region, null);
     await complete(first);
     await held(manager, 1);
@@ -350,6 +350,9 @@ await local(async (env) => {
     await expect(desk.getByText(/assignment is unavailable/)).toBeVisible();
     await expect(button(manager, "Review standings")).toBeVisible();
     await unavailable(last, "final");
+    assert.equal((await publicTable()).final, false);
+    await published(region, final);
+    await expect(region.getByText("Final standings")).toHaveCount(0);
     const pending = await picker(manager);
     await expect(
       pending.getByRole("option", {
@@ -357,6 +360,7 @@ await local(async (env) => {
       }),
     ).toHaveJSProperty("disabled", true);
     await manager.keyboard.press("Escape");
+    await expect(pending).toBeHidden();
     await release(manager, true);
     await expect(region.getByText("Final standings")).toBeVisible();
     await published(region, final);

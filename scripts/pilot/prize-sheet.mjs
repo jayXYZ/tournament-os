@@ -10,24 +10,26 @@ export const eventName = "Local Qualifier";
 export const names = ['Zoë, "Ace"', "=River", "Lou", "Sky"];
 const header =
   "event,phase,round,scope,rank,player,match_wins,match_losses,match_draws,match_points,omw_pct,gw_pct,ogw_pct";
-const privateFields = /00072|field\.invalid|publisher|eligib|shared|answer/i;
+export const privateFields =
+  /00072|field\.invalid|publisher|eligib|shared|answer/i;
 
-// Only the seating is random. A beats C 2–0, B beats D 2–1, then B beats A
-// 2–0. The cut freezes D ahead of C even as opponent percentages change.
+// Only the seating is random. A beats C 2–1, B beats D 2–0 with three
+// drawn games, then B beats A 2–0. Each drawn game earns one game point.
+// C must stay third by Swiss order even though D now has higher OMW.
 // Columns after the name are wins, losses, OMW, GW and OGW (33% floor).
 export function expected([a, c], [b, d]) {
   assert.deepEqual([a, b, c, d].sort(), names.toSorted());
   const swiss = [
-    [a, 1, 0, 33, 100, 33],
-    [b, 1, 0, 33, 200 / 3, 100 / 3],
-    [d, 0, 1, 100, 100 / 3, 200 / 3],
-    [c, 0, 1, 100, 33, 100],
+    [a, 1, 0, 33, 200 / 3, 100 / 3],
+    [b, 1, 0, 33, 60, 33],
+    [c, 0, 1, 100, 100 / 3, 200 / 3],
+    [d, 0, 1, 100, 33, 60],
   ];
   const final = [
-    [b, 2, 0, (33 + 50) / 2, 80, (100 / 3 + 50) / 2],
-    [a, 1, 1, (33 + 100) / 2, 50, (33 + 80) / 2],
-    [d, 0, 1, 100, 100 / 3, 80],
-    [c, 0, 1, 50, 33, 50],
+    [b, 2, 0, (33 + 50) / 2, 500 / 7, (33 + 40) / 2],
+    [a, 1, 1, (33 + 100) / 2, 40, (100 / 3 + 500 / 7) / 2],
+    [c, 0, 1, 50, 100 / 3, 40],
+    [d, 0, 1, 100, 33, 500 / 7],
   ];
   return { swiss, final };
 }
@@ -159,17 +161,22 @@ export async function published(region, rows) {
   }
   const buttons = region.getByRole("listitem").getByRole("button");
   await expect(buttons).toHaveCount(rows.length);
-  for (const [i, [name]] of rows.entries()) {
+  for (const [i, [name, w, l, ...rates]] of rows.entries()) {
     const row = buttons.nth(i);
     await expect(row).toContainText(name);
-    assert.deepEqual(
-      (await row.innerText())
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 3),
-      ["Rank", String(i + 1), name],
-    );
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+    const lines = (await row.innerText())
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    assert.deepEqual(lines.slice(0, 3), ["Rank", String(i + 1), name]);
+    assert.deepEqual(lines.slice(-3), [
+      [w, l, 0].join("–"),
+      String(w * 3),
+      rates
+        .map((n, j) => ["OMW", "GW", "OGW"][j] + " " + n.toFixed(1) + "%")
+        .join(" · "),
+    ]);
   }
   assert.doesNotMatch(await region.innerText(), privateFields);
 }
