@@ -1,0 +1,29 @@
+appId: com.paperpairings.app
+---
+- runFlow:
+    when:
+      true: ${NATIVE_CHECKOUT == 'sandbox'}
+    commands:
+      - extendedWaitUntil:
+          visible: "No payment found\\. Check that you’re signed in with the account you used to pay\\."
+          timeout: 120000
+      - assertVisible: "E2E Paid Event"
+      - assertNotVisible: "Sign in to check your payment|Payment received.*|.*seat is confirmed.*|Payment was not completed.*|Retry payment.*|Checkout is open.*"
+      - tapOn: "Back to event"
+      - runFlow: paid-handoff.yaml
+      - assertNotVisible: "Registration payment|Back to event"
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "Home"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - back
+- extendedWaitUntil:
+    visible: "Your tournaments"
+    timeout: 120000
+- assertVisible: "Scan a QR code"
+- assertNotVisible: "Registration payment|Back to event|No payment found.*|Payment received.*|.*seat is confirmed.*|Retry payment.*|Type a code instead|Continue"

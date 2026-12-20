@@ -14,4 +14,5 @@ name: Paid approval event asks for an application first
 - extendedWaitUntil:
     visible: "8 spots left · \\$[0-9.,]+ due after approval"
     timeout: 30000
-- assertNotVisible: "Pay \\$[0-9.,]+ on the web"
+- assertNotVisible: "Pay .*on the web|Complete payment.*"
+- assertNotVisible: "Pay .*with Stripe|Retry payment.*"

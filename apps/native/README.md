@@ -299,8 +299,8 @@ Prerequisites:
   Release any active UI automation session first. Maestro needs exclusive
   access to Android's UI automation service.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).
-  The paid flows read `EXPO_PUBLIC_WEB_ORIGIN` the way Metro does (shell,
-  then `.env.local`); start Metro and the runner with the same value.
+  Start Metro and the runner with the same `EXPO_PUBLIC_WEB_ORIGIN` and
+  `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT` (shell, then native `.env.local`).
 - Maestro, installed per user, never into the repo:
   `curl -Ls "https://get.maestro.mobile.dev" | bash` (puts it under
   `~/.maestro`; set `MAESTRO_BIN` to use another). Maestro needs Java 17+;
@@ -315,12 +315,50 @@ deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
 Stripe account (`devSeed:markOrganizationPayoutsReady`). Checkout charges
 the platform account, so with the deployment's test-mode key they can take
 a test payment; only a payout to the stand-in fails, and the seed refuses a
-deployment with a live key. The flows stop at the join screen's hand-off
-regardless. The scanner flows cover its entry points, the
+deployment with a live key. No flow taps a payment or retry button.
+The scanner flows cover its entry points, the
 permission explainer and refused state, and typed codes. Scanning a real
 QR code, the scan lock and re-arm, haptics and the torch still need a
 physical phone. The Stripe round trip is separate. Results are recorded in
 [delivery status](../../docs/delivery-status.md).
+
+### Synthetic payment returns
+
+Use the dedicated development setup above. The runner still seeds events
+and signs in test players. For a focused run, select
+`03-paid.yaml 04-paid-approval.yaml 05-comped.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
+Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
+
+- Leave the app switch unset for the default run. With a web origin,
+  expect web payment only. Without one, expect the unavailable message.
+- For the opt-in run, set only the app switch
+  `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in both terminals.
+  Restart Metro with a fresh cache (`pnpm --filter @paper-pairings/native exec expo start --clear`)
+  whenever the switch changes, including when you unset it afterward.
+  Expect the priced Stripe button alongside any configured web handoff.
+  Approval and badge-included entry must still offer no payment.
+
+Flow 24 types the paid Public Code with camera access denied. Without an
+open checkout, ordinary and cancellation links must leave Join on top.
+Back returns to the scanner and Close returns home.
+
+Flow 25 stops the app before each link so the development client must
+reopen the same Metro bundle. If Expo shows its launcher, the flow taps
+the configured Metro URL to preserve the pending link. If the client reuses
+a cached server, set `E2E_METRO_URL` to the URL shown in the launcher before
+running the suite. With checkout off, both links lead home. Home alone
+cannot distinguish a dropped link from a redirect, so run both modes.
+With the app switch on, the ordinary link prompts for sign-in. After the
+session link, expect **No payment found** for the fresh paid event.
+The signed-in cold launch with `cancelled=true` must show the same result.
+Each time, **Back to event** leads to the paid event and one native Back
+leads home. Replaying the link in a running app tests a different path.
+
+After a successful run selecting 03, 24 or 25, the runner verifies the
+seeded event ID and checks that the player has no registration or payment
+order. These links do not exercise a matching browser session, Stripe
+redirects, wallets or settlement. See the separate
+[native sandbox checklist](../../docs/payments.md#native-tournament-checkout).
 
 ## Monorepo notes
 
@@ -409,8 +447,9 @@ with an organizer and the same account on web.
 
 The [iOS simulators](../../docs/delivery-status.md#ios-and-web) and
 [Android emulator](../../docs/delivery-status.md#android-and-web-2026-12-13)
-passed the cross-client checks. All 23 Maestro flows passed on iOS and
-across runs on Android. Both platforms were sampled at large text sizes.
+passed the cross-client checks. The 23 Maestro flows at those revisions
+passed on iOS and across runs on Android. Those runs predate the synthetic
+payment returns. Both platforms were sampled at large text sizes.
 Use the [physical-device checklist](../../docs/pilot-device-checks.md)
 for the remaining accessibility, keyboard and hardware checks.
 

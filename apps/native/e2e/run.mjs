@@ -162,11 +162,16 @@ function isClerkDevelopmentIssuer(issuer) {
   }
 }
 
-// Metro inlines EXPO_PUBLIC_WEB_ORIGIN from the same sources, so the paid
-// flows know which hand-off the join screen shows.
+// Match Metro's web origin and native checkout switch for the paid flows.
 const webOrigin =
   process.env.EXPO_PUBLIC_WEB_ORIGIN ?? nativeEnv.EXPO_PUBLIC_WEB_ORIGIN ?? "";
-const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
+const nativeCheckout =
+  process.env.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT ??
+  nativeEnv.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT;
+const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
+  /\/+$/,
+  "",
+);
 
 function maestroCommand() {
   if (process.env.MAESTRO_BIN) {
@@ -679,7 +684,27 @@ async function seed(player) {
       `${key}: active confirmed seat, player admitted, anonymous access denied.`,
     );
   }
-  return { env, deckId: ids.deck, verifyPrivateSeat };
+  // A synthetic return must leave the fresh paid event untouched. Require
+  // a successful read for this player and event before testing for absence.
+  async function verifyNoPayment() {
+    const payment = await asPlayer("payments/queries:getMyEntryPayment", {
+      publicCode: codes.paid,
+      expectedSubject: player.id,
+    });
+    assert.ok(payment, "Could not read the paid event for the test player");
+    assert.ok(payment.tournamentId === ids.paid, "Unexpected paid event");
+    assert.ok(payment.confirmed === false, "Expected no confirmed seat");
+    assert.ok(payment.order === null, "Expected no payment order");
+    const registration = await asPlayer(
+      "tournaments/registrations:getMyRegistration",
+      {
+        tournamentId: ids.paid,
+      },
+    );
+    assert.ok(registration === null, "Expected no paid event registration");
+    console.log("Paid event has no registration or order for the test player.");
+  }
+  return { env, deckId: ids.deck, verifyPrivateSeat, verifyNoPayment };
 }
 
 // A save can succeed with an unverified list. Check both acceptance
@@ -744,7 +769,8 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const { env, deckId, verifyPrivateSeat } = await seed(player);
+  const { env, deckId, verifyPrivateSeat, verifyNoPayment } =
+    await seed(player);
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,
@@ -759,12 +785,14 @@ async function main() {
     // The camera permission every launch sets (flows/subflows/launch.yaml);
     // the scanner's permission flow overrides it.
     CAMERA_PERMISSION: "allow",
-    WEB_ORIGIN: webOrigin,
+    WEB_ORIGIN: webOrigin.replace(/\/+$/, ""),
+    NATIVE_CHECKOUT: nativeCheckout === "sandbox" ? "sandbox" : "off",
+    METRO_URL: metroUrl,
     DEV_CLIENT_URL: `${DEV_CLIENT_SCHEME}://expo-development-client/?url=${encodeURIComponent(metroUrl)}`,
   };
 
   console.log(
-    `Running Maestro on ${device} (web origin ${webOrigin || "unset"})…`,
+    `Running Maestro on ${device} (web origin ${maestroEnv.WEB_ORIGIN ? "set" : "unset"}, native checkout ${maestroEnv.NATIVE_CHECKOUT})…`,
   );
   const java = javaHome();
   // A signal to this process alone (a wrapper or CI step killing the
@@ -819,6 +847,10 @@ async function main() {
   if (exitCode === 0) {
     const ran = (file) =>
       flows.includes(flowsDir) || flows.includes(path.join(flowsDir, file));
+    if (
+      ["03-paid.yaml", "24-scan-paid.yaml", "25-payment-return.yaml"].some(ran)
+    )
+      await verifyNoPayment();
     if (ran("10-private-invite.yaml")) await verifyPrivateSeat("private");
     if (ran("21-scan-typed.yaml")) await verifyPrivateSeat("scanPrivate");
     if (ran("22-deck.yaml")) await verifyDeckSubmissions(deckId);
