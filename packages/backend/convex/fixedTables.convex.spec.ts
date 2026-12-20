@@ -4,6 +4,7 @@ import { adjudicate } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerReinstate,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -419,9 +420,7 @@ test("departures keep a request for reinstatement or permit private removal", as
   await organizerDrop(staff, id);
   await expect(set(id, 2, 37)).rejects.toThrow(/no longer/);
   await staff.mutation(rounds.rewindLatestRound, event);
-  await staff.mutation(registrations.reinstateRegistration, {
-    registrationId: id,
-  });
+  await organizerReinstate(staff, id);
   const roundId = await staff.mutation(rounds.startTournament, event);
   expect(
     (await pairs(roundId)).find((r) => r.players.some((p) => p.playerId === id))

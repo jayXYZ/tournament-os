@@ -70,6 +70,7 @@ import {
   registrationNameEffect,
   registrationOrganizerLabel,
   registrationReinstateEffect,
+  reinstatementReview,
   requireRegistration,
   searchRegistrationHistory,
 } from "../model/registrations";
@@ -150,6 +151,7 @@ const registrationRow = v.object({
   dropWouldConcede: v.boolean(),
   dropToken: v.union(v.string(), v.null()),
   canReinstate: v.boolean(),
+  reinstateVersion: v.optional(v.number()),
   canReenrollByEmail: v.optional(v.boolean()),
   filingVersion: v.optional(v.number()),
   approveEffect: v.union(
@@ -243,9 +245,7 @@ async function registrationRows(
       : {}),
     dropWouldConcede: concededByDrop.has(registration._id),
     ...(reenrollment?.[index] ? { canReenrollByEmail: true } : {}),
-    canReinstate:
-      registrationReinstateEffect(tournament.lifecycle, registration) ===
-      "reinstate",
+    ...reinstatementReview(tournament.lifecycle, registration),
     // The entry-review actions available on this row (null when
     // unavailable), from the same projections and capacity rule the verbs
     // enforce, so the approve/reject/waitlist menu items and their wording
@@ -692,6 +692,7 @@ export const reinstateRegistration = mutation({
     filingVersion: v.optional(v.number()),
     // A stale drop action must never retake a cancelled seat or open an order.
     expectedEffect: v.optional(v.literal("reinstate")),
+    expectedReinstateVersion: v.optional(v.number()),
   },
   returns: v.id("tournamentRegistrations"),
   handler: async (ctx, args) => {
@@ -716,6 +717,14 @@ export const reinstateRegistration = mutation({
     // A cancelled entry may have re-entered and dropped since review.
     // Check before dispatch so a stale restore cannot undo that drop.
     requireRevision(registration, args.expectedRevision);
+    if (
+      args.expectedReinstateVersion !==
+      reinstatementReview(tournament.lifecycle, registration).reinstateVersion
+    ) {
+      throw userError(
+        "Registration changed. Review the current drop before reinstating.",
+      );
+    }
     if (reinstateEffect === "restore") {
       await restoreEntry(ctx, {
         answers: args.answers,

@@ -4,6 +4,7 @@ import { adjudicate, auditEvents } from "./adjudicationFixtures.runtime";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerReinstate,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -619,7 +620,7 @@ test("a reinstated player outside a no-cut bracket stays dropped until staff rel
   };
   await release();
   expect((await mine())?.registrationStatus).toBe("dropped");
-  await staff.mutation(registrations.reinstateRegistration, { registrationId });
+  await organizerReinstate(staff, registrationId);
   expect((await mine())?.registrationStatus).toBe("dropped");
   await release();
   expect(await mine()).toMatchObject({
