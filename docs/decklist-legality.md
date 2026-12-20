@@ -204,7 +204,10 @@ published cards and mark one declared Companion under its saved catalog
 spelling, included in the sideboard count. Clearing the declaration leaves
 that card in the sideboard unless staff also remove it. A later catalog
 refresh changes live review only. The opponent reader offers no directory
-search or share URL. Disconnecting closes the opponent reader without
+search or share URL. On web, you can also open the reader inside **Report
+result**. Press Escape once to return to the score. Closing the score form
+discards the unsent score. See the [browser rehearsal](pilot-player-decks.md)
+for a repeatable check. Disconnecting closes the opponent reader without
 clearing a pending score for that pairing.
 
 ## Coverage

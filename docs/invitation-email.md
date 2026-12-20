@@ -121,6 +121,9 @@ clear the provider suppression and the exact normalized address from
 
 ## Rehearsal
 
+Run the [standalone roster rehearsal](pilot-roster-rehearsal.md) locally
+to check acceptance, waitlist promotion, private answers and CSV downloads.
+
 1. Use synthetic addresses and `capture`. The organizer sees **Test capture only**.
    The [fixture tests](../packages/backend/convex/invitations.convex.spec.ts)
    inspect both formats at handoff and simulate provider responses and signed

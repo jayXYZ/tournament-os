@@ -146,3 +146,82 @@ snapshots, screen reader speech, real Clerk expiry, access revocation,
 push or hosted services. Reassignment covered stale score clearing.
 Deck policy and deadline changes, real account switches and the broader
 registered-player rehearsal remain separate checks. No deployment is implied.
+
+## Deck drafts and account changes
+
+On December 19, 2026, both devices passed the deck rehearsal on
+`75ba11173836fd4ed235d696ed3cf447f1f7ea3c`. This local integration includes
+`159d5357b826f40b1a6659cc36eb83f32e0b8950` and #163. The iPhone 17 Pro
+simulator ran iOS 26.5 with the existing Layout Audit client (unknown binary
+revision). PaperPairings_API_36 ran Android 16 with the arm64 debug Socket
+Audit APK built at `51d0366b8ecc48959f6cb4f97c2e513e1a1ced1e`, SHA-256
+`e268f8a374b8dc8b9d0b262ca675b7aec3d56ec1f2a1a5bff64843690febaa98`.
+Both ran the fixed JS through Expo 56.0.23 with Convex 1.52 and the local
+backend above. The fix changes only the native editor clock and its tests.
+
+At `51d0366b` the iOS preview initially said a banned card could go to
+staff review after a fresh catalog arrived. The server already classified
+the list as illegal with enforcement on. The device's minute clock still
+preceded the release timestamp. The warning changed at the next minute.
+At `75ba1117` both platforms showed the blocking warning in the release
+minute. The [route tests](../apps/native/tests/player.test.tsx) cover
+publication and nine-day expiry between ticks. Expiry used a simulated
+clock. Neither the deadline nor the server's acceptance rules changed.
+
+### Repeat the deck rehearsal
+
+Follow [the setup and cleanup above](#repeat-the-check) with
+`FIELD_PORT=49901 node scripts/native-reconnect.mjs --deck` and the same
+`FIELD_BACKEND`. Without the flag the match scenario still runs. Start a
+fresh backend for each device. The [deck fixture](../scripts/native-deck.mjs)
+keeps registration open, requires Standard lists and starts with enforcement
+on and no catalog. Each runner command reads both players' lists directly.
+Compare those reads and the relay counts with the visible controls. Enter
+commands one at a time. After each socket cut use `hold`, inspect **checking**,
+then enter `up` and wait for **live**.
+
+1. Open **Deck** as Player1. Revision 1 had 60 Island and a sideboard of
+   one Badgermole Cub and two Forest. Edit and remove the Forest row.
+   With `preflight` armed tap **Resubmit decklist** once. The socket dropped
+   and the read reply waited two seconds. The 60/1 draft stayed local
+   without a submit action through **checking**. After reconnect the
+   disconnect warning appeared and the server still had revision 1.
+2. Arm `loss` and resubmit once. While disconnected, `status` showed
+   revision 2, unverified, with 60 Island and one Cub. After reconnect
+   **Review saved version** showed those boards and staff review because
+   card data was unavailable. Choose **Keep my draft to replace this version**.
+3. Enter `catalog` to publish the shared test fixture. Wait for the banned
+   card warning. Resubmit once. Both devices showed **Submission blocked**
+   and kept the draft. The accepted verdict remained unverified at revision
+   2 while its current check was illegal.
+4. Enter `down`, `correct`, `deadline`, then reconnect through `hold`.
+   The local preview retained the Cub. Once live, resubmission was disabled.
+   **Review latest version** showed the new deadline, a staff correction
+   and the legal revision 3 with 60 Island and two Forest. Explicitly keep
+   the draft to replace that version.
+5. Enter `down`, `relax` and reconnect. The Cub warning remained but the
+   draft could go to staff review. Resubmit once. The saved view and
+   `status` agreed on revision 4, illegal, 60 Island and one Cub.
+6. Edit and remove the Cub. Enter `down`, `close` and reconnect. Moving
+   the deadline into the past froze the 60/0 draft and disabled resubmission.
+   Enter `reopen` to clear the deadline and restore enforcement. The draft
+   became editable again.
+7. Enter `down` and tap **Switch player**. Neither offline nor **checking**
+   showed the first player's draft. After `up`, open **Deck**. Player2 had
+   61 Swamp and no sideboard at revision 1. Switch back and reopen **Deck**.
+   Player1 had the saved 60/1, with no unsaved edit. Enter `verify`, then
+   clean up as above.
+
+On each platform the relay counted four `getMyDecklist` preflights, three
+`submitMyDecklist` POSTs, two accepted writes and zero realtime writes.
+There was no observed replay. These totals exclude setup, staff writes
+and direct server reads. The default match runner also advanced from round
+one to two in a separate command-line smoke check.
+
+The correction used a separate staff HTTP client against the same API.
+Account switches used synthetic hooks and distinct signed tokens on one
+Convex client. This did not exercise the web UI, real account switching,
+radio loss, background recovery or frames between accessibility snapshots.
+Repeat the [physical checks](pilot-device-checks.md#player-workflow) for
+focus, speech, larger text, rotation, keyboard and safe areas. No hosted
+deployment or live card feed was involved.

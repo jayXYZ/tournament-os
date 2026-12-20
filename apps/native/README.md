@@ -366,6 +366,10 @@ See the [recovery checks and gaps](../../docs/native-recovery.md) and
 
 ### Registered player rehearsal
 
+For the [deck reconnect rehearsal](../../docs/native-socket-audit.md#deck-drafts-and-account-changes),
+use the isolated socket runner with `--deck`. It covers step 3 with synthetic
+accounts, a separate staff API client and a local card fixture.
+
 For an offline comparison of missed rounds, double losses and DQs, see the
 [History and Standings replay](../../docs/native-adjudication.md).
 
