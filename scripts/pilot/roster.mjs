@@ -85,7 +85,18 @@ async function invitations(open, env, owner, event, roster) {
     assert.equal(item.acceptedAt, undefined);
     return item;
   }
-  const capture = async (name) => {
+  const capture = async (name, previous) => {
+    // The previous version can still say "Test capture only" during resend.
+    await expect
+      .poll(async () => {
+        const item = await current(name);
+        return (
+          item?.version > previous &&
+          item.status === "pending" &&
+          item.delivery === "captured"
+        );
+      })
+      .toBe(true);
     await expect(row(name)).toContainText("Test capture only");
     const item = await checkPending(name);
     assert.equal(item.delivery, "captured");
@@ -94,6 +105,7 @@ async function invitations(open, env, owner, event, roster) {
     return env.capture({ id: item._id, version: item.version });
   };
   async function send(name, draft = false) {
+    const previous = (await current(name))?.version ?? 0;
     await dialog.getByLabel("Player email").fill(email(name));
     await dialog
       .getByLabel("List name", { exact: true })
@@ -107,7 +119,7 @@ async function invitations(open, env, owner, event, roster) {
       assert.equal((await current(name)).status, "draft");
       await button(row(name), "Send invitation").click();
     } else await button(dialog.locator("form"), "Send invitation").click();
-    return capture(name);
+    return capture(name, previous);
   }
   const visit = (name, reference) => open(name, "/invitation#" + reference);
   const submit = (name, reference) =>
@@ -181,9 +193,10 @@ async function invitations(open, env, owner, event, roster) {
     await refused(await visit(name, original), name, original);
   const preview = await visit("Alpha", original);
   await expect(accept(preview)).toBeVisible();
+  const previous = (await current("Alpha")).version;
   await button(row("Alpha"), "Resend invitation").click();
   await refused(preview, "Alpha", original);
-  const replacement = await capture("Alpha");
+  const replacement = await capture("Alpha", previous);
   assert(original !== replacement);
 
   const withdrawn = await send("Bravo");
@@ -233,6 +246,10 @@ async function download(page, expected) {
     button(page, "Download confirmed roster (CSV)").click(),
   ]);
   try {
+    assert.match(
+      file.suggestedFilename(),
+      /^confirmed-roster-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.csv$/,
+    );
     // Compare every byte, including header, quoting and line endings.
     assert(
       (await readFile(await file.path())).equals(Buffer.from(expected)),
@@ -313,6 +330,11 @@ async function rehearse(open, env) {
   await expect(other.getByRole("dialog")).toHaveCount(0);
   await expect(other.locator("body")).not.toContainText("SYN-Charlie");
   assert.equal(await waiting.shared(reviewer), null);
+  for (const denied of [reviewer, env.actor("Delta")])
+    await assert.rejects(
+      denied.mutation(registrations.exportRoster, event),
+      /Unauthorized/,
+    );
   await expect(summary).toContainText("SYN-Charlie");
   await other.close();
   await roster.keyboard.press("Escape");
