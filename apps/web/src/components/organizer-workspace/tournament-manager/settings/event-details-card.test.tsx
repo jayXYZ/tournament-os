@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, test, vi } from 'vitest'
+import { EventDetailsCard } from './event-details-card'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { MarkdownContent } from '@/components/shared/markdown-content'
+
+const save =
+  vi.fn<
+    (args: { tournamentId: string; detailsMarkdown: string }) => Promise<void>
+  >()
+vi.mock('convex/react', () => ({ useMutation: () => save }))
+
+test('organizer edits and pasted links survive saving, reopening and public rendering', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const url = 'https://example.test/venue'
+
+  async function openDetails(detailsMarkdown: string) {
+    const tournament = {
+      _id: 'event',
+      lifecycle: 'registration',
+      detailsMarkdown,
+    } as Doc<'tournaments'>
+    await act(() => {
+      root.render(<EventDetailsCard tournament={tournament} />)
+    })
+    await act(() => vi.dynamicImportSettled())
+    const textbox = container.querySelector('[role="textbox"]')
+    const label = document.getElementById(
+      textbox?.getAttribute('aria-labelledby') ?? '',
+    )
+    expect(label?.closest('h2')?.textContent).toBe('Event details')
+  }
+
+  function expectDetails() {
+    expect(container.querySelector('h2:has(a)')?.textContent).toBe(
+      'Venue map: North Hall',
+    )
+    expect(container.querySelector('a')?.getAttribute('href')).toBe(url)
+    expect(container.querySelector('strong')?.textContent).toBe('10 am')
+  }
+
+  try {
+    await openDetails('Hall\n\nDoors open at **10 am**.')
+    const editor = container.querySelector<HTMLElement>(
+      '[contenteditable="true"]',
+    )!
+    function paste(text: string, html = '') {
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      const data = new Map([
+        ['text/plain', text],
+        ['text/html', html],
+      ])
+      Object.defineProperty(event, 'clipboardData', {
+        value: { getData: (type: string) => data.get(type) ?? '' },
+      })
+      editor.dispatchEvent(event)
+    }
+    await act(() => paste('Venue map:', `<a href="${url}">Venue map</a>:`))
+    await act(() => paste(' North '))
+    await act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Heading"]')!
+        .click(),
+    )
+    await act(() => container.querySelector('form')!.requestSubmit())
+
+    expect(save).toHaveBeenCalledOnce()
+    const [saved] = save.mock.calls[0]
+    expect(saved.tournamentId).toBe('event')
+    expect(saved.detailsMarkdown).toContain(
+      `## [Venue map](${url}): North Hall`,
+    )
+
+    await act(() => root.render(null))
+    await openDetails(saved.detailsMarkdown)
+    expectDetails()
+
+    await act(() =>
+      root.render(<MarkdownContent markdown={saved.detailsMarkdown} />),
+    )
+    expectDetails()
+  } finally {
+    await act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
