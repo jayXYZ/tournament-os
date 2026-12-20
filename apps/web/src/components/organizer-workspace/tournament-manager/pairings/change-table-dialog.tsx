@@ -167,7 +167,7 @@ function ChangeTableForm({
           }}
         />
         {(refusal || error) && !busy && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-red-11">
             {refusal ?? error}
           </p>
         )}

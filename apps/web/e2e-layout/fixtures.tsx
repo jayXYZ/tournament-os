@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import type { FunctionReference } from 'convex/server'
 import type { PropsWithChildren } from 'react'
@@ -85,12 +86,14 @@ const convention = {
   playerCapacity: 120,
   confirmedRegistrationCount: 24,
 }
+const params = new URLSearchParams(location.search)
+const contrast = params.has('contrast')
 const roster = location.search.includes('roster')
-const timerState = new URLSearchParams(location.search).get('timer')
+const timerState = params.get('timer')
 const clock = {
   roundId: 'r2',
   durationMs: 3000000,
-  startedAt: Date.now() - 600000,
+  startedAt: Date.now() - (timerState === 'overtime' ? 3120000 : 600000),
 }
 const tournament = {
   reviewStandings: location.search.includes('review'),
@@ -100,13 +103,20 @@ const tournament = {
   name: 'Friday Night Championship',
   format: roster ? 'registration only' : 'modern',
   decklistRequired: !roster,
-  lifecycle: roster ? 'registration' : 'in_progress',
+  lifecycle:
+    roster || (contrast && location.pathname.endsWith('/settings'))
+      ? 'registration'
+      : 'in_progress',
   roundTimer:
     timerState === 'idle'
       ? undefined
       : timerState === 'paused'
         ? { ...clock, kind: 'paused', remainingMs: 754000 }
-        : { ...clock, kind: 'running', endsAt: Date.now() + 2400000 },
+        : {
+            ...clock,
+            kind: 'running',
+            endsAt: clock.startedAt + clock.durationMs,
+          },
 }
 const registration = {
   _id: 'reg',
@@ -316,6 +326,7 @@ const answers: Record<string, unknown> = {
     registrationId: 'reg',
     decklist: null,
     revision: 0,
+    enforceDecklistLegality: contrast,
     submissionOpen: !location.search.includes('closed'),
     format: 'modern',
   },
@@ -456,6 +467,7 @@ const pages: Record<string, Array<unknown>> = {
   'tournaments/registrations:listRegistrationPage': [
     {
       registration,
+      canSetFixedTable: contrast && !roster,
       playerName: player.name,
       favorite: true,
       favoriteMembershipId: 'member',
@@ -508,12 +520,37 @@ function advance() {
     if (window.dispatchEvent(request)) resolve()
   })
 }
-export const useMutation = (ref: FunctionReference<'mutation'>) =>
-  getFunctionName(ref) === 'tournaments/rounds:advance' ? advance : write
+export function useMutation(ref: FunctionReference<'mutation'>) {
+  const name = getFunctionName(ref)
+  if (contrast && name === 'tournaments/decklists:submitMyDecklist')
+    return async () => {
+      throw new ConvexError({
+        code: 'DECKLIST_REFUSED',
+        status: 'illegal',
+        rules: ['banned'],
+      })
+    }
+  if (
+    contrast &&
+    (name === 'tournaments/registrations:setFixedTable' ||
+      name === 'tournaments/rounds:pairPlayers')
+  )
+    return async () => {
+      throw new Error('Table unavailable')
+    }
+  return name === 'tournaments/rounds:advance' ? advance : write
+}
 export const useAction = () => write
 export const useConvex = () => ({
-  query: (ref: FunctionReference<'query'>, args: unknown) =>
-    replay && getFunctionName(ref) === 'tournaments/rounds:getStandingsCsv'
+  query: (ref: FunctionReference<'query'>, args: unknown) => {
+    const name = getFunctionName(ref)
+    if (contrast && name === 'tournaments/entrantImport:preview')
+      return Promise.resolve({
+        columns: [],
+        rows: [{ line: 2, status: 'error', detail: 'Invalid email' }],
+      })
+    return replay && name === 'tournaments/rounds:getStandingsCsv'
       ? replay.query(args)
-      : write(),
+      : write()
+  },
 })
