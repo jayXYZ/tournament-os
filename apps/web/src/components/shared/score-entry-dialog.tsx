@@ -7,6 +7,7 @@ import {
   maxGameWinsGiven,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
+import type { ReactNode } from 'react'
 import type { GameScore } from '@paper-pairings/core'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 type Props = {
+  children?: ReactNode
   bestOf: BestOf
   allowDraws: boolean
   firstName: string
@@ -49,6 +51,7 @@ type Props = {
 }
 
 export function ScoreEntryDialog({
+  children,
   bestOf,
   allowDraws,
   firstName,
@@ -118,6 +121,7 @@ export function ScoreEntryDialog({
             )}
           </DialogDescription>
         </DialogHeader>
+        {children}
         <form
           className="grid grid-cols-1 gap-4"
           onSubmit={(event) => {

@@ -146,8 +146,10 @@ The controlled provider test simulates 250 ms per successful request with
 64 push leases. A full field of 2,048 takes eight seconds of virtual time
 and two full fields take 16 seconds. The separate queue test holds all
 email leases while a pairing is dispatched. Neither measures production
-scheduler, database or network latency. See the [local Convex rehearsal](delivery-status.md#timed-outbox-capture)
-for measured capture times. Measure end to end before rollout.
+scheduler, database or network latency. The [pilot rerun through #152](delivery-status.md#timed-capture-through-152)
+records measured handoffs and the command to repeat them on loopback.
+See also the [17 December baseline](delivery-status.md#timed-outbox-capture).
+Measure end to end before rollout.
 Physical iOS and Android permission prompts, revocation,
 background arrival, lock-screen privacy, cold-start/sign-in routing,
 foreground announcements and real APNs/FCM receipts remain unverified.
