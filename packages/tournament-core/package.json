@@ -22,7 +22,7 @@
     "whatwg-fetch": "3.6.20"
   },
   "peerDependencies": {
-    "convex": "^1.42.0",
+    "convex": "catalog:",
     "react": "^19.0.0"
   },
   "devDependencies": {

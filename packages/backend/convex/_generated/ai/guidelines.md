@@ -1,6 +1,9 @@
 # Convex guidelines
 
-These guidelines target Convex `^1.44.0`.
+This repository retains the guidelines generated for Convex `^1.44.0`.
+Convex 1.52 no longer regenerates this file. After reading it, consult
+`node_modules/convex/docs/what-to-use-when.md` at the workspace root and
+the relevant bundled guide for the installed version.
 
 ## Function guidelines
 
