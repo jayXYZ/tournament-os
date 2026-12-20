@@ -14,6 +14,7 @@ import type { Id } from "./_generated/dataModel";
 import { publicPlayerName } from "./model/publicResults";
 import schema from "./schema";
 import {
+  organizerReinstate,
   organizerDrop,
   currentRound,
   organizerIdentity,
@@ -1016,7 +1017,7 @@ test("a prior Swiss cut and a drop before no-cut seeding keep distinct statuses 
       publicCode,
     }))!.standings!.rows;
   const staff = t.withIdentity(organizerIdentity);
-  const { rounds, registrations } = api.tournaments;
+  const { rounds } = api.tournaments;
   await start(t, tournamentId);
   await playOutCurrentRound(t, tournamentId);
   const roundId = await staff.mutation(rounds.generateNextRound, {
@@ -1035,7 +1036,7 @@ test("a prior Swiss cut and a drop before no-cut seeding keep distinct statuses 
   const before = await read();
   await organizerDrop(staff, registrationId);
   await staff.mutation(rounds.generateNextRound, { tournamentId });
-  await staff.mutation(registrations.reinstateRegistration, { registrationId });
+  await organizerReinstate(staff, registrationId);
   expect(await read()).toEqual(before);
 
   // The opener and the final must preserve the same order and reason for exit.

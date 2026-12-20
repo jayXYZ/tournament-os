@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  organizerReinstate,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -472,7 +473,7 @@ test("the field at start stays frozen until rewind and reinstatement requires a 
     frozenAtStart: true,
   });
   await owner.mutation(rounds.rewindLatestRound, args);
-  await owner.mutation(roster.reinstateRegistration, { registrationId });
+  await organizerReinstate(owner, registrationId);
   expect(await summary()).toMatchObject({
     checkedIn: 3,
     awaiting: 1,

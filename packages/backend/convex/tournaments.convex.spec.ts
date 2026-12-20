@@ -12,6 +12,7 @@ import {
 } from "./model/registrations";
 import { generateTestResults } from "./model/testing";
 import {
+  organizerReinstate,
   organizerDrop,
   PUBLIC_CODE_SHAPE,
   insertLinkedParticipant,
@@ -3492,9 +3493,7 @@ test("reinstating a dropped eliminated player restores the elimination, not acti
   // Dropping a cut player then reinstating them must not revive them into
   // the bracket: the elimination survives the drop round-trip.
   await organizerDrop(authed, firstCutPlayer._id);
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: firstCutPlayer._id,
-  });
+  await organizerReinstate(authed, firstCutPlayer._id);
   const reinstated = (await registrationsById()).get(firstCutPlayer._id);
   expect(reinstated?.participationStatus).toBe("eliminated");
   expect(reinstated?.eliminatedByRoundId).toBe(swiss.round._id);
@@ -3516,9 +3515,7 @@ test("reinstating a dropped eliminated player restores the elimination, not acti
   expect(
     afterRewind.get(secondCutPlayer._id)?.eliminatedByRoundId,
   ).toBeUndefined();
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: secondCutPlayer._id,
-  });
+  await organizerReinstate(authed, secondCutPlayer._id);
   expect(
     (await registrationsById()).get(secondCutPlayer._id)?.participationStatus,
   ).toBe("active");
@@ -3606,9 +3603,7 @@ test("re-completing a rewound bracket round re-records a dropped loser's elimina
   expect(afterRecomplete?.eliminatedByRoundId).toBe(quarterfinalId);
 
   // ...so reinstating restores the elimination, not active play.
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: loserId,
-  });
+  await organizerReinstate(authed, loserId);
   expect((await registrationsById()).get(loserId)).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: quarterfinalId,
@@ -3856,9 +3851,7 @@ test("re-running a rewound cutoff re-records a dropped non-qualifier's eliminati
   expect(afterRecut?.eliminatedByRoundId).toBe(finalRound._id);
 
   // ...so reinstating restores the elimination, not active play.
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: cutPlayer._id,
-  });
+  await organizerReinstate(authed, cutPlayer._id);
   expect((await registrationsById()).get(cutPlayer._id)).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: finalRound._id,
@@ -3921,9 +3914,7 @@ test("a cut with no player meeting eliminates dropped players ranked above the b
 
   // So reinstating the dropped non-qualifier restores their elimination
   // instead of adding a ninth wheel to a field they never qualified for.
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: ranked[0],
-  });
+  await organizerReinstate(authed, ranked[0]);
   expect((await registrationsById()).get(ranked[0])).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: finalRound._id,
@@ -3999,9 +3990,7 @@ test("a top-8 cut eliminates a dropped player the standings rank inside the brac
   });
 
   // Reinstating them must not add a ninth player to an eight-slot bracket.
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: ranked[2],
-  });
+  await organizerReinstate(authed, ranked[2]);
   expect((await registrationsById()).get(ranked[2])).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: finalRound._id,
@@ -4051,9 +4040,7 @@ test("a drop preserved by a round-one rewind can be reinstated before play resta
     participationStatus: "dropped",
   });
 
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: droppedPlayer._id,
-  });
+  await organizerReinstate(authed, droppedPlayer._id);
   const reinstated = (await registrationsById()).get(droppedPlayer._id);
   expect(reinstated?.participationStatus).toBe("active");
   expect(reinstated?.eliminatedByRoundId).toBeUndefined();
@@ -4797,9 +4784,7 @@ test("re-completing a rewound walkover round re-records the departed winner's ex
     participationStatus: "dropped",
     eliminatedByRoundId: semifinalId,
   });
-  await authed.mutation(api.tournaments.registrations.reinstateRegistration, {
-    registrationId: departedWinner,
-  });
+  await organizerReinstate(authed, departedWinner);
   expect((await registrationsById()).get(departedWinner)).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: semifinalId,
