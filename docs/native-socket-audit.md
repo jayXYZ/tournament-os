@@ -215,9 +215,8 @@ then enter `up` and wait for **live**.
 On each platform the relay counted four `getMyDecklist` preflights, three
 `submitMyDecklist` POSTs, two accepted writes and zero realtime writes.
 There was no observed replay. These totals exclude setup, staff writes
-and direct server reads. The unrelated control produced two POSTs on iOS
-and three on Android. The default match runner also advanced from round one
-to two in a separate command-line smoke check.
+and direct server reads. The default match runner also advanced from round
+one to two in a separate command-line smoke check.
 
 The correction used a separate staff HTTP client against the same API.
 Account switches used synthetic hooks and distinct signed tokens on one
