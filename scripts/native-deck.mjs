@@ -27,6 +27,8 @@ async function publish(client) {
     ...release,
     updatedAt: Date.now(),
     source: "fixture",
+    // Reuse the synthetic format counts from decklistLegality.convex.spec.ts
+    // to meet the publisher's minimums for this small fixture.
     counts: [5459, 23003, 15371, 32427, 32445, 5375],
     contentHash: createHash("sha256").update(json).digest("hex"),
     gzip: new Uint8Array(gzipSync(json)).buffer,
@@ -95,18 +97,31 @@ export async function seedDeck(client, event, code) {
       });
   }
 
-  function verify([a, b], counts, interruptions, connections) {
+  function verify([a, b], counts, interruptions, connections, requests) {
     assert.ok(
       interruptions[0]?.connections < interruptions[1]?.connections &&
         interruptions[1]?.connections < connections,
     );
+    const readPath = "tournaments/decklists:getMyDecklist";
+    const writePath = "tournaments/decklists:submitMyDecklist";
     assert.deepEqual(
       interruptions.map(({ fault, path, status }) => [fault, path, status]),
       [
-        ["preflight", "tournaments/decklists:getMyDecklist", "success"],
-        ["loss", "tournaments/decklists:submitMyDecklist", "success"],
+        ["preflight", readPath, "success"],
+        ["loss", writePath, "success"],
       ],
     );
+    const preflight = [readPath, "success", undefined];
+    const accepted = [writePath, "success", undefined];
+    assert.deepEqual(requests, [
+      preflight,
+      preflight,
+      accepted,
+      preflight,
+      [writePath, "error", "DECKLIST_REFUSED"],
+      preflight,
+      accepted,
+    ]);
     assert.equal(counts.queries, 4);
     assert.equal(counts.mutations, 3);
     assert.equal(counts.accepted, 2);

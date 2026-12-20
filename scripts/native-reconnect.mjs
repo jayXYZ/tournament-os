@@ -151,6 +151,7 @@ async function audit({ client, url }) {
     control: 0,
   };
   const interruptions = [];
+  const deckRequests = [];
   const sockets = new WebSocketServer({ noServer: true });
   function down() {
     mode = "down";
@@ -202,7 +203,8 @@ async function audit({ client, url }) {
       redirect: "error",
     });
     const data = await response.text();
-    const { status } = JSON.parse(data);
+    const { status, errorData } = JSON.parse(data);
+    if (deck) deckRequests.push([path, status, errorData?.code]);
     console.log("backend", status);
     if (!query && status === "success") counts.accepted++;
     if (fault === (query ? "preflight" : "loss")) {
@@ -286,7 +288,7 @@ async function audit({ client, url }) {
           assert.equal(mode, "up");
           assert.ok(sockets.clients.size > 0);
           assert.equal(fault, undefined);
-          verify(view, counts, interruptions, connections);
+          verify(view, counts, interruptions, connections, deckRequests);
         }
         continue;
       }
