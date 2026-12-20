@@ -272,6 +272,7 @@ async function tabTo(page, from, to) {
 async function exercise(page, session, [path, , role, name, controls], id) {
   const ax = await tree(session)
   ax(role, name)
+  if (path.startsWith(organizer + '/settings')) ax('textbox', 'Event details')
   const key = page.getByRole(role, { name, exact: true })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const ratios = []
