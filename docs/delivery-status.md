@@ -4878,6 +4878,8 @@ and isolated provider checks remain open. No deployment or delivery occurred.
 
 At `d51334a247d9` the [judge handoff](deck-check-rehearsal.md#phone-handoff-and-reconnect-2026-12-19)
 passed in touch-emulated Chromium and WebKit against disposable loopback
-Convex. The unchanged desktop Chromium check and 61 focused backend and
-44 web tests passed too. Physical equipment and venue connectivity remain
-untested.
+Convex. The unchanged desktop Chromium check, 61 focused backend tests
+and 44 focused web tests passed. On the same application code,
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,874 workspace tests and
+six budget tests with the original timeouts. Physical equipment and venue
+connectivity remain untested.

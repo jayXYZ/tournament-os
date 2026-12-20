@@ -93,30 +93,33 @@ At `d51334a247d9` the unchanged desktop check passed again. The phone
 exercise used temporary Playwright variants of the same fixture and routes,
 with separate synthetic sessions, Node 24.24.0 and disposable loopback
 Convex `precompiled-2026-12-17-eff3605`. Chromium 151.0.7922.34 and WebKit
-26.5 ran at 390 × 844 CSS pixels with mobile layout and touch enabled.
+26.5 ran at 390 × 844 CSS pixels. Both handled Playwright taps, though
+WebKit reported zero touch points at page load and Chromium reported one.
 The runner above still covers desktop only. For the focused tests, add
 `decklist-editor` to the web command above (44 web and 61 backend tests).
 
 To repeat the phone exercise, adapt a local copy of the desktop runner.
 Use `isMobile`, `hasTouch`, a device scale factor of 3 and a separate context
-per page. Skip the Chromium permission grant on WebKit. Serve the built
-stylesheet at `/app.css` in the in-memory route handler. WebKit rejected the
-desktop helper's HTML fallback there. Scroll controls into view and tap
-them. Use Playwright for text entry and option selection.
+per page. Skip the Chromium permission grant on WebKit. Remove the desktop
+helper's inline style injection and serve the built stylesheet at `/app.css`
+in the in-memory route handler. WebKit rejected the HTML fallback there.
+Scroll controls into view and tap them. Use Playwright for text entry and
+option selection.
 
-Enable the browser helper’s reconnect hook for signed-in pages too
+Enable the browser helper's reconnect hook for signed-in pages too
 (`open(userId, path, true)`). Take only the affected context offline. Close its
 `/sync` socket and immediately close retries until restoring connectivity.
 Check `window.connected()` before, during and after. Fail if a socket opens
-during the cut. WebKit could reconnect with offline emulation alone. Keep
-the other sessions online and compare with fresh authenticated queries.
+during the cut. Offline emulation alone did not stop WebKit from reconnecting.
+Keep other sessions online and compare with fresh authenticated queries.
 
 1. **Interrupt a private check.** Disconnect the Owner with nine minutes
    drafted at table 1. The check hid the cards and time form and asked
    for a reopen. In a separate Owner session in Registrations, edit Alpha's
-   deck name, go offline and tap **Save correction**. The editor retained
-   its draft and disabled save. While both sessions were offline, Staff
-   switched Alpha from Keruga to Gyruda, removed one Keruga and saved.
+   deck name and enter a **Reason for correction**. Go offline and tap
+   **Save correction**. The editor disabled save while the request was pending.
+   While both sessions were offline, Staff switched Alpha from Keruga to
+   Gyruda, removed one Keruga, entered a correction reason and saved.
 2. **Resolve the conflict.** On reconnect the editor warned that the record
    changed. **Discard draft and reload** restored the original title and
    new declaration. The interrupted check kept the cards hidden until
@@ -132,7 +135,8 @@ the other sessions online and compare with fresh authenticated queries.
    eight, removed it and added five. At each step both players' countdowns
    were within three seconds of the expected time. The table 2 player
    stayed on round time. Results stayed pending.
-4. **Revoke a pending grant.** Queue three minutes offline at table 2.
+4. **Revoke a pending grant.** Enter three minutes and a reason at table 2.
+   Disconnect the visitor and tap **Grant time**.
    Revoke the visitor in Settings and confirm a fresh board read returns
    null. The disconnected phone still showed the player and its own typed
    reason. On return the save failed, the assignment became unavailable
@@ -153,10 +157,19 @@ cached board as unconfirmed. After an interruption, reopen the check, verify
 the players and latest lists, and confirm the current minutes with the
 organizer before retrying. Keep a disconnected screen private.
 
-- **Check reach on equipment.** Both engines reached the second list and
-  the correction, grant, reload and revoke controls. The **Grant time** summary
-  was 20 CSS pixels tall. **Close** and the minus button were 24 × 24.
-  Try them one-handed with the keyboard up, long lists, physical cards and
+Both engines reached the second list and the correction, grant and revoke
+controls. These were the smallest targets by height, in CSS pixels.
+
+| Control                   | Chromium     | WebKit       |
+| ------------------------- | ------------ | ------------ |
+| Grant time (expand form)  | 84 × 20      | 84 × 20      |
+| Declared Companion        | 318 × 38     | 318 × 23     |
+| View decklist             | 150 × 24     | 145 × 24     |
+| Load current              | 87 × 24      | 87 × 24      |
+| Close and sideboard minus | 24 × 24 each | 24 × 24 each |
+
+- **Check reach on equipment.** Try these controls one-handed with the
+  keyboard up. Repeat the handoff with long lists, physical cards and
   paper submissions. Verify current card text independently. The fixture
   catalog cannot establish legality.
 - **Walk the venue.** Test Wi-Fi handoffs, lock and resume, background
