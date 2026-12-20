@@ -98,11 +98,11 @@ if (!clerkSecretKey?.startsWith("sk_test_")) {
 // The deployment comes from packages/backend/.env.local. Every Convex CLI
 // call below runs with CONVEX_DEPLOYMENT set to it, and with each variable
 // the CLI reads as a deployment selector ahead of CONVEX_DEPLOYMENT (a
-// deploy key under either name, or a self-hosted URL and admin key) set to
-// empty. Empty, not unset: the CLI loads packages/backend/.env.local and
-// .env with dotenv, which fills in a variable that is unset but leaves one
-// that is present, and it reads an empty value as no selector (convex
-// 1.42.0, cli/lib/deploymentSelection.js). seed() also refuses, before its
+// deploy key under either name, Vercel OIDC exchange inputs or a self-hosted
+// URL and admin key) set to empty. Convex 1.52 loads .env.local and .env
+// before it can exchange a Vercel token for a deploy key. Empty values
+// block dotenv from restoring those inputs and count as absent selectors
+// (cli/lib/deploymentSelection.js). seed() also refuses, before its
 // first write, a deployment whose Clerk issuer is not a development
 // instance's. Nothing here reads back which deployment the CLI resolved.
 const deployment = backendEnv.CONVEX_DEPLOYMENT?.split("#")[0].trim();
@@ -145,6 +145,8 @@ const convexEnv = {
   CONVEX_DEPLOYMENT: deployment,
   CONVEX_DEPLOY_KEY: "",
   CONVEX_DEPLOYMENT_TOKEN: "",
+  CONVEX_DEPLOY_CONFIG: "",
+  VERCEL_OIDC_TOKEN: "",
   CONVEX_SELF_HOSTED_URL: "",
   CONVEX_SELF_HOSTED_ADMIN_KEY: "",
 };
