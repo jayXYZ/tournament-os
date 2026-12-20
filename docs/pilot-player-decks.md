@@ -32,8 +32,9 @@ Chromium 151.0.7922.34 and the backend above.
   Staff still need to check the starting deck restriction. The Modern record,
   including the original and reason, was unchanged.
 - During a hold Bravo could reload Alpha’s directory link. Match offered no
-  opponent. After release Bravo entered one win and opened the reader by
-  keyboard. Both readers changed to 60 Forests and one undeclared Keruga
+  opponent. After release the score dialog focused the reader button.
+  Bravo tabbed to enter one win and used Shift+Tab and Enter to open the
+  reader. Both readers changed to 60 Forests and one undeclared Keruga
   without exposing the correction reason. Escape returned focus to the
   reader button. Disconnecting the Match tab closed its reader and left
   the separate directory online. The win survived reconnection.
