@@ -523,21 +523,20 @@ function advance() {
 export function useMutation(ref: FunctionReference<'mutation'>) {
   const name = getFunctionName(ref)
   if (contrast && name === 'tournaments/decklists:submitMyDecklist')
-    return async () => {
-      throw new ConvexError({
-        code: 'DECKLIST_REFUSED',
-        status: 'illegal',
-        rules: ['banned'],
-      })
-    }
+    return () =>
+      Promise.reject(
+        new ConvexError({
+          code: 'DECKLIST_REFUSED',
+          status: 'illegal',
+          rules: ['banned'],
+        }),
+      )
   if (
     contrast &&
     (name === 'tournaments/registrations:setFixedTable' ||
       name === 'tournaments/rounds:pairPlayers')
   )
-    return async () => {
-      throw new Error('Table unavailable')
-    }
+    return () => Promise.reject(new Error('Table unavailable'))
   return name === 'tournaments/rounds:advance' ? advance : write
 }
 export const useAction = () => write

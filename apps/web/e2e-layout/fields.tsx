@@ -7,10 +7,10 @@ import {
 } from '@/components/ui/combobox'
 import {
   Select,
-  SelectTrigger,
-  SelectValue,
   SelectContent,
   SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@/components/ui/select'
 import appCss from '@/styles/app.css?url'
 
