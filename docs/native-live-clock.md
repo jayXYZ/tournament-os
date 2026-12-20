@@ -101,6 +101,14 @@ It stubs permission and device binding calls and excludes the notification
 bridge. The [runner](../scripts/native-life.mjs) checks stored preferences
 and reports timer inputs. Compare the visible clock and totals separately.
 
+For a separate check of runner diagnostics, use a fresh fixture. Enter
+`status` before `start` and look for an idle clock with null times. Enter
+`start`, `expire`, then `extend` to grant the first minute in overtime.
+The base stays negative while the player gets a fresh minute. Check that
+`restart` clears the overtime credit and retains the extension. Run
+`node --test scripts/native-life.test.mjs` for the idle and late-grant
+regressions without a device.
+
 Simultaneous taps on a physical phone, full navigation on a merged release
 build and provider delivery remain open. This check used no real accounts,
 permission changes, device enrollment or shared services.

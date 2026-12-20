@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
+import {
+  extendRoundTimer,
+  timerRemainingMs,
+} from "../packages/shared/src/timer-utils.ts";
 import { api } from "../packages/backend/convex/_generated/api.js";
 
 const { lifecycle, registrations, rounds, timer, player } = api.tournaments;
+
+export function clockStatus(base, extension, now) {
+  const adjusted = extendRoundTimer(base, extension);
+  return {
+    clock: base?.kind ?? "idle",
+    baseMs: base ? timerRemainingMs(base, now) : null,
+    extra: extension?.extensionMs ?? 0,
+    overtimeCreditMs: extension?.overtimeCreditMs ?? 0,
+    playerMs: adjusted ? timerRemainingMs(adjusted, now) : null,
+  };
+}
 
 export async function seedLife(client, organizationId, event, code, viewer) {
   const staff = client("Staff");
@@ -62,17 +77,11 @@ export async function seedLife(client, organizationId, event, code, viewer) {
       settings(second.tournamentId),
       viewer.query(api.push.devices, {}),
     ]);
-    const remaining =
-      base?.kind === "paused" ? base.remainingMs : base?.endsAt - Date.now();
-    const extra = seat.timeExtension?.extensionMs ?? 0;
     assert.equal(seat._id, matchId);
     assert.equal(devices.length, 0);
     assert.equal(account.settings.enabled, false);
     console.log({
-      clock: base?.kind,
-      baseMs: remaining,
-      extra,
-      playerMs: remaining + extra,
+      ...clockStatus(base, seat.timeExtension, Date.now()),
       account: account.settings.inApp,
       first: a.effective.inApp,
       second: b.effective.inApp,
