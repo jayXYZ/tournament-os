@@ -7,6 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+// pnpm scripts expose the already running CLI. Reuse it outside the workspace
+// so an isolated HOME cannot cause a Corepack bootstrap.
+const cli = process.env.npm_execpath;
+const [command, ...prefix] =
+  cli && /[/\\]pnpm\.[cm]?js$/.test(cli) ? [process.execPath, cli] : ["pnpm"];
+
 // Reviewed public package names plus exact prereleases and build metadata.
 // Stable version changes do not require a new review.
 const publicInputs = [
@@ -62,7 +68,7 @@ async function inspect(args, options) {
     await once(server, "listening");
     const registry =
       "--registry=http://127.0.0.1:" + server.address().port + "/";
-    await promisify(execFile)("pnpm", [...args, registry], options);
+    await promisify(execFile)(command, [...prefix, ...args, registry], options);
     return fingerprint(JSON.parse(body));
   } catch {
     throw new Error("Could not verify the local pnpm request.");
@@ -80,12 +86,17 @@ export async function audit(lock, offline = false) {
     writeFileSync(join(cwd, "pnpm-lock.yaml"), lock);
     const options = {
       cwd,
-      env: { PATH: process.env.PATH, HOME: cwd, CI: "true" },
+      env: {
+        PATH: process.env.PATH,
+        HOME: cwd,
+        CI: "true",
+        COREPACK_ENABLE_NETWORK: "0",
+      },
       encoding: "utf8",
       timeout: 120_000,
       maxBuffer: 32 * 1024 * 1024,
     };
-    const version = spawnSync("pnpm", ["--version"], options);
+    const version = spawnSync(command, [...prefix, "--version"], options);
     if (version.status !== 0 || version.stdout.trim() !== "11.9.0") {
       throw new Error(
         "Expected pnpm 11.9.0. Review audit behavior before changing versions.",
@@ -101,8 +112,8 @@ export async function audit(lock, offline = false) {
     }
     if (offline) return;
     return spawnSync(
-      "pnpm",
-      [...args, "--registry=https://registry.npmjs.org/"],
+      command,
+      [...prefix, ...args, "--registry=https://registry.npmjs.org/"],
       options,
     );
   } finally {

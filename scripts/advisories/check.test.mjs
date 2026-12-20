@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { audit, fingerprint } from "./inputs.mjs";
-import { evaluate, exceptions } from "./check.mjs";
+import { evaluate, exceptions } from "./policy.mjs";
 
 const sample = {
   ghsa: "GHSA-2345-6789-cfgh",
