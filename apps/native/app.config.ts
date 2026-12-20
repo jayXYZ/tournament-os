@@ -10,6 +10,7 @@ import type { ConfigPlugin } from "expo/config-plugins";
 // module loader, which only resolves TypeScript imports when the `.ts` is
 // explicit.
 import { palette } from "./src/lib/palette.ts";
+import { withConvexMutations } from "./plugins/with-convex-mutations.ts";
 
 // Xcode 27 refuses to build a target whose deployment target is below iOS
 // 15, and several pods still declare older ones on their own targets
@@ -132,4 +133,6 @@ const config: ExpoConfig = {
 // Expo CLI 56 checks app.json directly for explicit web requests. Keep the
 // platform list there and inherit it when resolving the native config.
 export default ({ config: base }: ConfigContext) =>
-  withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config }));
+  withConvexMutations(
+    withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config })),
+  );

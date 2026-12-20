@@ -138,13 +138,26 @@ async function audit({ client, url }) {
   let mode = "up",
     fault,
     connections = 0;
-  const counts = { queries: 0, mutations: 0, realtimeWrites: 0 };
+  const counts = {
+    queries: 0,
+    mutations: 0,
+    accepted: 0,
+    realtimeWrites: 0,
+    control: 0,
+  };
   const sockets = new WebSocketServer({ noServer: true });
   function down() {
     mode = "down";
     for (const socket of sockets.clients) socket.terminate();
   }
   async function handle(req, res) {
+    if (req.method === "POST" && req.url === "/control") {
+      for await (const _ of req) {
+        /* consume the probe */
+      }
+      if (++counts.control === 1) return res.destroy();
+      return res.end("ok");
+    }
     if (req.method === "POST" && req.url === "/fixture") {
       res.setHeader("Cache-Control", "no-store");
       return res.end(JSON.stringify({ code, token: token() }));
@@ -173,7 +186,9 @@ async function audit({ client, url }) {
       redirect: "error",
     });
     const data = await response.text();
-    console.log("backend", JSON.parse(data).status);
+    const { status } = JSON.parse(data);
+    console.log("backend", status);
+    if (!query && status === "success") counts.accepted++;
     if (fault === (query ? "preflight" : "loss")) {
       fault = undefined;
       down();
@@ -224,7 +239,7 @@ async function audit({ client, url }) {
   process.on("SIGINT", stop);
   try {
     console.log(
-      "Ready: down | hold | up | preflight | next | loss | status | quit",
+      "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
     );
     for await (const cmd of lines) {
       if (cmd === "quit") break;
@@ -237,6 +252,17 @@ async function audit({ client, url }) {
       if (cmd === "preflight" || cmd === "loss") fault = cmd;
       if (cmd === "next" && mode === "down") await next();
       const view = await current();
+      if (cmd === "verify") {
+        assert.equal(mode, "up");
+        assert.equal(fault, undefined);
+        assert.equal(view.myRegistrationStatus, "active");
+        assert.equal(view.match.matchStatus, "completed");
+        assert.equal(counts.queries, 2);
+        assert.equal(counts.mutations, 1);
+        assert.equal(counts.accepted, 1);
+        assert.equal(counts.realtimeWrites, 0);
+        console.log("Verified one accepted report without replay");
+      }
       console.log({
         mode,
         fault,

@@ -17,7 +17,14 @@ function AuditEvent() {
   const [code, setCode] = useState<string>();
   const { scope, status } = usePlayerConnection();
   useEffect(() => {
-    void loadFixture().then(({ code }) => setCode(code));
+    void loadFixture().then(async ({ code }) => {
+      // The relay drops the first reply to an unrelated, repeatable POST.
+      // Keep this outside the production transport and its write counts.
+      await fetch(url + "/control", { method: "POST", body: "probe" }).catch(
+        () => null,
+      );
+      setCode(code);
+    });
   }, []);
   return (
     <>
