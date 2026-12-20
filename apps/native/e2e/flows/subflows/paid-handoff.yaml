@@ -1,0 +1,49 @@
+# Only inspect the choices. Neither button is safe to press in this suite.
+appId: com.paperpairings.app
+---
+- extendedWaitUntil:
+    visible: "8 spots left"
+    timeout: 30000
+- assertVisible: "E2E Paid Event"
+# The fee preview's total, with the entry and fees broken out.
+- extendedWaitUntil:
+    visible: "\\$[0-9.,]+ \\(\\$15\\.00 entry \\+ \\$[0-9.,]+ fees\\)"
+    timeout: 30000
+- assertNotVisible: "Register for this event"
+- assertNotVisible: "Request to register"
+- assertNotVisible: "You’re registered|Open the event|Retry payment.*"
+- runFlow:
+    when:
+      true: ${NATIVE_CHECKOUT == 'sandbox'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Pay \\$[0-9.,]+ with Stripe"
+            enabled: true
+          timeout: 30000
+- runFlow:
+    when:
+      true: ${NATIVE_CHECKOUT != 'sandbox'}
+    commands:
+      - assertNotVisible: "Pay .*with Stripe"
+- runFlow:
+    when:
+      true: ${WEB_ORIGIN != ''}
+    commands:
+      - assertVisible: "Pay \\$[0-9.,]+ on the web"
+      - assertVisible: "You’ll sign in again on the web to pay\\."
+- runFlow:
+    when:
+      true: ${WEB_ORIGIN == ''}
+    commands:
+      - assertNotVisible: "Pay .*on the web|You’ll sign in again on the web to pay\\."
+- runFlow:
+    when:
+      true: ${WEB_ORIGIN == '' && NATIVE_CHECKOUT != 'sandbox'}
+    commands:
+      - assertVisible: "Paying isn’t available in the app yet\\. Finish on the web\\."
+- runFlow:
+    when:
+      true: ${WEB_ORIGIN != '' || NATIVE_CHECKOUT == 'sandbox'}
+    commands:
+      - assertNotVisible: "Paying isn’t available in the app yet\\. Finish on the web\\."

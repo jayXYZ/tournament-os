@@ -1,0 +1,39 @@
+appId: com.paperpairings.app
+name: Cold payment returns check the current account with or without a cancellation hint
+---
+# Prime the dev client with this Metro bundle, then start from the link.
+# A warm return without an active attempt is intentionally ignored (24).
+- runFlow: subflows/launch.yaml
+- runFlow: subflows/sign-out.yaml
+- stopApp
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111
+- runFlow:
+    when:
+      true: ${NATIVE_CHECKOUT == 'sandbox'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign in to check your payment"
+          timeout: 120000
+      - assertVisible: "Back to event"
+      - assertNotVisible: "E2E Paid Event|No payment found.*|Payment received.*|.*seat is confirmed.*|Retry payment.*"
+- runFlow:
+    when:
+      true: ${NATIVE_CHECKOUT != 'sandbox'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign in to follow your matches and standings live\\."
+          timeout: 120000
+      - assertNotVisible: "Registration payment|Sign in to check your payment|Back to event"
+# Return to the same screen after signing in. No seat or order exists.
+- runFlow: subflows/sign-in.yaml
+- runFlow: subflows/payment-return.yaml
+# Now cold-start signed in. The hint cannot establish an outcome either.
+- stopApp
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111&cancelled=true
+- runFlow: subflows/payment-return.yaml
