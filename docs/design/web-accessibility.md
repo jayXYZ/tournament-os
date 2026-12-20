@@ -1,8 +1,10 @@
 # Web accessibility checks
 
-The current runner makes **68 page scans and 60 open-popup scans** across
-four theme and viewport combinations. See the [popup and tab follow-up](web-popup-tab-audit.md)
-for the 124 incomplete axe results and the additional browser checks.
+The current Chromium audit runs **120 page scans and 100 popup focus cycles**
+across four theme and viewport combinations. It also samples
+[alert, timer and field contrast](#alert-timer-and-field-contrast).
+The [popup and tab follow-up](web-popup-tab-audit.md) records the earlier
+68 scans, 60 popup cycles and 124 incomplete axe observations at `d64adacc`.
 Start with [the commands](#repeat-locally) and the
 [current matrix and remaining contrast risks](#current-matrix-and-remaining-contrast-risks).
 Earlier runs below describe the code at the named revisions.
@@ -267,29 +269,45 @@ For the wider focused test run, add `unmount-dialog-root.test.tsx`,
 ## Current matrix and remaining contrast risks
 
 Run `pnpm --filter @paper-pairings/web test:accessibility` from the root.
-The [original routes](#initial-coverage-at-c6fb4226) still apply. The
-runner takes 17 scans in each theme at each width. Eleven are initial
-states, including the additional organizer settings routes with
-`?timer=idle` and `?timer=paused`. Six follow interactions.
+The [original routes](#initial-coverage-at-c6fb4226) still apply. For
+each theme and width, the [runner](../../apps/web/e2e-layout/accessibility.mjs)
+scans 15 initial states and 15 interaction states. The original nine initial
+states are joined by idle and paused settings timers, the registration-only
+roster, standings review and public and player schedule conflicts.
 
-| Route                   | Interaction before the extra scan                                  |
-| ----------------------- | ------------------------------------------------------------------ |
-| Organizer registrations | Apply the Confirmed filter.                                        |
-| Organizer settings      | Set Starting table to 0.                                           |
-| Public event            | Choose Standings and expand the first rank.                        |
-| Player view             | Open Standings on mobile and expand the first rank at both widths. |
-| Decklist                | Open Use a previous decklist with an empty history.                |
-| Decklist                | Cancel the picker, open Paste list and enter `0 Island`.           |
+| Route                                 | Interaction before each additional page scan                                    | Scans per combination |
+| ------------------------------------- | ------------------------------------------------------------------------------- | --------------------: |
+| Registrations, competitive and roster | Show favorites, then separately filter by Confirmed.                            |                     4 |
+| Unpaired matches                      | Show favorites.                                                                 |                     1 |
+| Standings review                      | Show favorites. Open favorite and full rank lists, each collapsed and expanded. |                     5 |
+| Settings                              | Enter 0 for Starting table.                                                     |                     1 |
+| Public and player views               | Expand the first rank in Standings.                                             |                     2 |
+| Decklist                              | Open empty history, then separately paste `0 Island`.                           |                     2 |
 
-Three Tab checks go from registration search to the status filter,
-from Deck name to Use a previous decklist, and from that button to
-Paste list. Each checks the outline on both ends and hit-tests the
-destination. A fourth Tab check reaches Clear status filter after
-Escape. It checks the outline and verifies that Enter returns focus.
-The runner also samples the first expanded public and player standings
-buttons. It identifies the player's unnamed atomic status separately
-from named score statuses and checks that pending scores have live
-updates off.
+Each combination also exercises 25 popup cycles with a subtree scan,
+initial focus and return focus. Twenty start on initial pages. Two follow
+registration filtering, two follow invalid Starting table and one opens
+favorite ranks. The two expanded rank dialogs get additional subtree scans
+outside those counts. The [December 18 integration record](../convention-schedules.md#integration-through-144-on-december-18-2026)
+uses the same 120/100 convention. The earlier 68/60 totals predate the
+expanded roster, favorites, standings and convention coverage.
+
+The runner checks keyboard focus through favorites and registration filters,
+including clearing the filter after Escape, and from Deck name through
+Use a previous decklist to Paste list. It checks expanded standings,
+the player's atomic announcer and pending scores with live updates off.
+
+At `e492682b` on 2026-12-19, axe-core 4.14.1 reported no violations.
+The 120 page scans recorded 2,674 passing target checks and 6,994 passing
+contrast checks. **344 observations remained incomplete** across repeated
+states. These comprised 160 closed popup references, 72 tab contrast checks,
+56 focus checks on hidden content and guards, and 56 contrast checks on the
+obscured desktop sidebar. The open subtree scans returned no incomplete
+checks. In 96 tab captures the lowest measured text ratio was 11.87:1 and
+the lowest sampled focus ratio was 6.07:1. These browser checks supplement
+axe. They do not resolve its incomplete results or establish spoken output.
+
+### Earlier standings and focus checks
 
 At `18b5915741c2533d5280309366803c7b9f483da6` the corrected rank markup
 passed all 60 scans, eight standings keyboard cases, 24 focus cases, 24
@@ -341,22 +359,65 @@ Inspect logged targets when controls change. The totals alone could not detect
 one unresolved tab or popup replacing another. The [follow-up](web-popup-tab-audit.md)
 checks controls by name and state and records contrast and focus results.
 
+### Alert, timer and field contrast
+
+On 2026-12-19, Chromium 151.0.7922.34 ran the
+[contrast checks](../../apps/web/e2e-layout/text-contrast.mjs) at 390 × 844
+and 1440 × 900 in both themes. Before values use the product code at
+`8f0bec13` with the new local fixtures. After values use `e492682b`.
+Both widths gave the same ratios. The sampler composites each element's
+computed foreground over its solid background layers, including translucent
+field fills. It compares the unrounded ratios against 4.5:1 for ordinary
+text, including read-only placeholders, and 3:1 for the large timer
+(checked to be at least 24 CSS px). Disabled controls are logged separately
+and have no pass threshold.
+
+| Text and surface                                                                                  | Before, light / dark | After, light / dark |
+| ------------------------------------------------------------------------------------------------- | -------------------- | ------------------- |
+| Deck submission refusal, playoff points warning and fixed-table notice on the page                | 3.91 / 4.82          | 5.21 / 8.96         |
+| Public, player and organizer overtime pills                                                       | 3.91 / 4.82          | 5.21 / 8.96         |
+| Import size alert, correction instruction and row error in the dialog                             | 3.91 / 4.49          | 5.21 / 8.34         |
+| Change-table, fixed-table and pairing errors in dialogs                                           | 3.91 / 4.49          | 5.21 / 8.34         |
+| Large organizer overtime display                                                                  | 3.91 / 4.82          | 3.91 / 4.82         |
+| Invalid Starting table                                                                            | 16.29 / 16.28        | 16.29 / 16.28       |
+| Select placeholder and chip placeholders with and without a chip, including read-only with a chip | 3.79 / 4.43          | 5.92 / 9.23         |
+| Selected format and typed chip input                                                              | 16.29 / 16.86        | 16.29 / 16.86       |
+| Selected opponent in the pairing dialog                                                           | 16.29 / 16.15        | 16.29 / 16.15       |
+| Chip label                                                                                        | 14.30 / 14.53        | 14.30 / 14.53       |
+| Disabled select placeholder                                                                       | 3.75 / 4.39          | 5.79 / 8.67         |
+| Disabled chip placeholder                                                                         | 3.79 / 4.43          | 5.92 / 9.23         |
+
+The sampled ordinary red text now uses red-11 locally. White surfaces in light mode
+become `#111111` on dark pages and `#191919` in dark dialogs. Red-9 narrowly
+missed the threshold on the latter. The large display already passed.
+Select and chip placeholders now use gray-a11. The shared styles also
+affect the disabled samples.
+
+The checks paste a draft and submit it to a local refusal, preview an
+oversize CSV and a synthetic error row, try invalid or unavailable tables,
+and set a points cut before single elimination. They also open running
+overtime clocks. The pairing dialog preselects an opponent, so the
+[isolated field fixture](../../apps/web/e2e-layout/fields.tsx) renders the
+actual primitives on the app background to exercise empty controls.
+The dotted gallery background falls outside the solid-color sampler.
+Of the 96 measurements, all 88 with thresholds passed. The eight disabled
+observations are informational. These measurements are separate from axe scans.
+
+At `e492682b`, Chromium 151 and WebKit 26.5 passed layout for 42 states
+at 11 sizes in both themes (1,848 combinations). The web performance
+budgets passed with Vite's large-chunk warning. The layout matrix covers
+the standard routes. Only the Chromium contrast checks above exercise
+the additional error and field states.
+
 ### Remaining contrast and announcement checks
 
-The [before values](#initial-findings-and-changes) show that some shared
-colors fall below the audit thresholds on the tested backgrounds. Other
-uses remain at risk. Contrast depends on the actual surface and state.
-
-- The default iris-8 ring remains on other button variants and composite
-  controls. Check their full focus perimeters and invalid-field outlines.
-- Destructive red-9 text remains on the deck editor submission alert,
-  overtime timer pill and organizer errors such as entrant import, table
-  changes and phase settings. Check these against their own light and
-  dark backgrounds. The error text fix covered the pasted-list preview.
-- The chip combobox and select still use gray-a10 for placeholders, as
-  do some menu group labels. Check empty, populated, read-only and
-  disabled states for contrast and distinction.
-- With a screen reader, listen for repeated announcements while focusing
-  the changing timer links and navigating pending scores. Confirm that the
-  disabled live updates on those scores work as intended. The broader
-  [manual checks](#exceptions-and-manual-checks) remain open.
+- Check the full focus perimeter of other iris-8 button variants and
+  composite controls, including invalid-field outlines.
+- Inspect menu group labels, patterned surfaces, paused overtime, hover
+  states and the visual distinction between active, read-only and disabled
+  controls. The select has no read-only state in these fixtures.
+- With a screen reader, listen for repeated announcements on changing
+  timer links, the deck refusal inside a polite region and pending scores.
+  Confirm that silent score rows stay silent and that errors are announced
+  at the right time. The [manual checks](#exceptions-and-manual-checks)
+  still require voice control, physical hardware and the pilot build.
