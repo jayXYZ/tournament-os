@@ -33,6 +33,9 @@ export async function local(run, { weekly = false } = {}) {
         name: sub,
         email: sub + "@field.invalid",
         email_verified: true,
+        // The disposable custom JWT provider preserves literal claim names.
+        // Personal invitations check the camel-case identity field.
+        ...(weekly && { emailVerified: true }),
       },
     ]
       .map(encode)
