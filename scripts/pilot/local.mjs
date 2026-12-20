@@ -6,7 +6,7 @@ import { internal } from "../../packages/backend/convex/_generated/api.js";
 const issuer = "https://field.invalid";
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-export async function local(run) {
+export async function local(run, { weekly = false } = {}) {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
@@ -52,6 +52,19 @@ export async function local(run) {
         if (sub) http.setAuth(token(sub));
         return http;
       };
+      if (weekly)
+        return run({
+          actor,
+          url,
+          token,
+          seed: (args) => client("Owner").mutation(internal.fixture.seed, args),
+          activity: () => fixture.query(internal.fixture.activity, {}),
+          beginOrder: (args) =>
+            client("Buyer").mutation(
+              internal.payments.checkout.beginEntryCheckout,
+              args,
+            ),
+        });
       await run({
         actor,
         url,
@@ -63,7 +76,12 @@ export async function local(run) {
     },
     {
       instrument(dir) {
-        copyFileSync("scripts/pilot/fixture.ts", dir + "/fixture.ts");
+        copyFileSync(
+          weekly
+            ? "scripts/pilot/weekly-fixture.ts"
+            : "scripts/pilot/fixture.ts",
+          dir + "/fixture.ts",
+        );
         writeFileSync(
           dir + "/auth.config.ts",
           "export default " +
