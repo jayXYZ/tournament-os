@@ -148,3 +148,19 @@ verification on the resulting lockfile.
   [GHSA-4w7w-5xrc-9h26](https://github.com/advisories/GHSA-4w7w-5xrc-9h26),
   [GHSA-2m5v-pch6-74hx](https://github.com/advisories/GHSA-2m5v-pch6-74hx),
   [GHSA-qrxm-fqhp-jwvm](https://github.com/advisories/GHSA-qrxm-fqhp-jwvm)
+
+## Offline input check and separate Vite fixture
+
+Later on 19 December, checker `5b9cab39` passed all eight fixtures and
+`pnpm check:deps`. It reproduced the original counts and exit 1 above.
+The offline check now compares the package names and nonstandard versions
+in pnpm's local bulk request. Stable numeric version changes alone do not
+change that fingerprint.
+
+For compatibility only, the lockfile from
+`2c83c9b981a5e3c8e73146cc2e36e67b486b6f76` was read with `git show` and
+passed as bytes to the same checker. It adds two public names,
+`@rolldown/binding-android-arm-eabi` and `napi-windows-process-start-time`.
+The input check passed. Its 1,749 package versions returned zero critical,
+73 high, 75 moderate and 13 low records. The audit still failed. This
+separate lockfile was neither installed nor merged for this comparison.
