@@ -32,6 +32,14 @@ overrides:
   "shell-quote@>=1.8.4 <1.11.0": ^1.11.0
   "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
   "proxy-addr@>=1.1.0 <2.0.8": ^2.0.8
+  # Tailwind Typography pins 6.0.10 (GHSA-rj75-hqrm-r3gf).
+  "@tailwindcss/typography@0.5.20>postcss-selector-parser": ^6.1.5
+  # No fixes on glob 13 or minimatch 10 for the ignore and escape issues.
+  # Limit major upgrades to the affected consumers and leave ESLint's
+  # legacy minimatch 3 API alone. Recheck when updating these packages.
+  "@sentry/bundler-plugins@10>glob": ^14.0.6
+  "@expo/fingerprint@0.22.0>minimatch": ^11.0.8
+  "@typescript-eslint/typescript-estree@8>minimatch": ^11.0.8
 # Single declared range per shared dependency; manifests reference these via
 # the catalog: protocol so package versions cannot drift apart again. The
 # react/react-dom/react-native entries are exact and must stay in lockstep
