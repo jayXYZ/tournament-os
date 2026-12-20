@@ -19,6 +19,14 @@ test('organizer edits and pasted links survive saving, reopening and public rend
   document.body.append(container)
   const root = createRoot(container)
   const url = 'https://example.test/venue'
+  // jsdom lacks the Range geometry that ProseMirror reads when scrolling.
+  const createRange = document.createRange.bind(document)
+  const ranges = vi.spyOn(document, 'createRange').mockImplementation(() =>
+    Object.assign(createRange(), {
+      getClientRects: () => [],
+      getBoundingClientRect: () => new DOMRect(),
+    }),
+  )
 
   async function openDetails(detailsMarkdown: string) {
     const tournament = {
@@ -68,6 +76,13 @@ test('organizer edits and pasted links survive saving, reopening and public rend
         .querySelector<HTMLButtonElement>('[aria-label="Heading"]')!
         .click(),
     )
+    // Tiptap focuses and scrolls the selection on the next animation frame.
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      )
+    })
+    expect(document.activeElement).toBe(editor)
     await act(() => container.querySelector('form')!.requestSubmit())
 
     expect(save).toHaveBeenCalledOnce()
@@ -87,6 +102,7 @@ test('organizer edits and pasted links survive saving, reopening and public rend
     expectDetails()
   } finally {
     await act(() => root.unmount())
+    ranges.mockRestore()
     container.remove()
     vi.unstubAllGlobals()
   }

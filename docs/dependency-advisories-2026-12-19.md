@@ -184,3 +184,72 @@ The frozen offline install, `pnpm check:deps`, nine advisory fixtures and six
 budget tests passed. Separate lockfiles from the editor update `ec511b77`
 and combined candidate `d21778ed` passed the offline input check only.
 Neither was installed or sent to the registry for this comparison.
+
+## Pilot tooling update on 19 December 2026 (US Eastern)
+
+The local baseline `647e0cfd` combines `bb0d19ad`, `b7a7e4f7` and
+`9db6f7c8` in that order. On this baseline the editor and Convex CLI
+notices above had already dropped out. The lockfile-only change
+`e8a8d944` reduced the high count from **70 to 2**. Both audits exited 1
+with zero critical findings and no exceptions.
+
+| Revision   | Git blob for pnpm-lock.yaml              | Versions | High | Moderate | Low |
+| ---------- | ---------------------------------------- | -------- | ---- | -------- | --- |
+| `647e0cfd` | 4c08a0098593a618336452f2135f168b22390e9e | 1,750    | 70   | 73       | 13  |
+| `e8a8d944` | afd66e1e589f79e2b6b0bb41d4fc1e73243283a2 | 1,744    | 2    | 21       | 1   |
+
+To reproduce, use Node 24.24.0 and pnpm 11.9.0 at each revision.
+Check `git rev-parse HEAD:pnpm-lock.yaml`, review the diff and run
+`pnpm check:deps` before the [public audit](dependency-advisories.md)
+with `node scripts/advisories/check.mjs`. Both snapshots passed the same
+offline fingerprint. Registry results can change. The table counts pnpm
+records. Expanding by affected version gave 63 production or shared and
+nine dev-only findings before, then two production and zero dev-only.
+
+The update covers both brace-expansion and XML parser lines, jsdom's
+undici, Expo signing and compression, YAML, browser targets, CSS and
+shadcn's MCP and HTTP dependencies. It reuses the existing fixed PostCSS,
+nanoid, source-map-js, Zod 4 and ws 8 versions. The ranges from
+`@base-org/account` and `@coinbase/wallet-sdk` accept viem 2.58.11. It pins
+ws 8.23.1 and keeps ox on 0.14. Metro and React Native use ws 7.5.16.
+No manifest, override or native pin changed.
+
+### Remaining high findings
+
+- [decode-uri-component 0.2.2](https://github.com/advisories/GHSA-qr28-fpjm-wq7f).
+  Expo Router 56.2.21 requires query-string `^7.1.3`. Its latest matching
+  release requires decode-uri-component `^0.2.2`, excluding 0.5.1.
+  Both Hermes exports at `e8a8d944` contain the decoder's `encodedURI`
+  type error and byte order mark patterns. React Navigation calls
+  `queryString.parse`, while Expo's fork reads URL search parameters.
+  Whether incoming app links reach the affected code remains unverified.
+  Upgrade Expo Router and the query parser together, then check malformed
+  links, joins and payment returns on iOS and Android.
+- [Zod 3.25.76](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
+  Expo CLI 56.1.26 requires `^3.25.76` and shadcn 4.10.0 requires `^3.24.1`.
+  Neither accepts 4.6.6. The installed CLI uses Zod for development
+  plugin schemas and shadcn resolves it for MCP tooling. The web app
+  imports shadcn CSS. The production label alone does not establish an
+  exposed service. Use trusted tooling inputs pending a 3.x fix or parent
+  upgrades, then retest plugin and MCP validation and rerun the audit.
+
+### Local verification at `e8a8d944`
+
+A clean `pnpm install --offline --frozen-lockfile` passed after fetching
+public releases. The regular frozen install passed too. The full check with
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,878 workspace tests and 15
+offline advisory and budget tests with the original timeouts. Targeted
+runs passed 26 web, 95 native and 20 core tests. Local fixtures exercised
+both plist readers, YAML, ASN.1, in-memory MCP, compressed form handling
+and both WebSocket lines over loopback. No real signing or provider calls
+were tested.
+
+`pnpm peers check` still reports the existing Expo and ESLint conflicts
+and ws 7's optional utf-8-validate `^5.0.2` peer against 6.0.6. The five
+`import/first` warnings in the native join-event test also reproduced
+on the baseline. No lint or install policy changed.
+
+`pnpm check:performance` passed the web build, seven offline SSR routes
+and both native export budgets. Hermes bundles measured 9,770,729 bytes
+on iOS and 9,958,852 on Android. These checks covered local exports only.
+Native compilation, device behavior and deployed builds remain unverified.
