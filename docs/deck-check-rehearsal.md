@@ -85,18 +85,101 @@ and Convex `precompiled-2026-12-17-eff3605`. The focused suites passed
    rejected a save using that form's version, and reloading the assignment
    still showed it as unavailable. The Owner's check stayed open.
 
+This run covered connected desktop Chromium only.
+
+## Phone handoff and reconnect (2026-12-19)
+
+At `d51334a247d9` the unchanged desktop check passed again. The phone
+exercise used temporary Playwright variants of the same fixture and routes,
+with separate synthetic sessions, Node 24.24.0 and disposable loopback
+Convex `precompiled-2026-12-17-eff3605`. Chromium 151.0.7922.34 and WebKit
+26.5 ran at 390 × 844 CSS pixels. Both handled Playwright taps, though
+WebKit reported zero touch points at page load and Chromium reported one.
+The runner above still covers desktop only. For the focused tests, add
+`decklist-editor` to the web command above (44 web and 61 backend tests).
+
+To repeat the phone exercise, adapt a local copy of the desktop runner.
+Use `isMobile`, `hasTouch`, a device scale factor of 3 and a separate context
+per page. Skip the Chromium permission grant on WebKit. Remove the desktop
+helper's inline style injection and serve the built stylesheet at `/app.css`
+in the in-memory route handler. WebKit rejected the HTML fallback there.
+Scroll controls into view and tap them. Use Playwright for text entry and
+option selection.
+
+Enable the browser helper's reconnect hook for signed-in pages too
+(`open(userId, path, true)`). Take only the affected context offline. Close its
+`/sync` socket and immediately close retries until restoring connectivity.
+Check `window.connected()` before, during and after. Fail if a socket opens
+during the cut. Offline emulation alone did not stop WebKit from reconnecting.
+Keep other sessions online and compare with fresh authenticated queries.
+
+1. **Interrupt a private check.** Disconnect the Owner with nine minutes
+   drafted at table 1. The check hid the cards and time form and asked
+   for a reopen. In a separate Owner session in Registrations, edit Alpha's
+   deck name and enter a **Reason for correction**. Go offline and tap
+   **Save correction**. The editor disabled save while the request was pending.
+   While both sessions were offline, Staff switched Alpha from Keruga to
+   Gyruda, removed one Keruga, entered a correction reason and saved.
+2. **Resolve the conflict.** On reconnect the editor warned that the record
+   changed. **Discard draft and reload** restored the original title and
+   new declaration. The interrupted check kept the cards hidden until
+   dismissed and reopened. Revision 2 showed one of each sideboard card,
+   the manual prompt and no old restriction. A fresh time form started at
+   five. The server refused a nine-minute grant using the old list revisions.
+3. **Grant once.** Search for Alpha as the visitor, disconnect and submit
+   seven minutes with a reason. The button was disabled while pending.
+   A fresh read showed no grant. On return it appeared once and survived
+   another disconnect and reload. Replaying the original form version failed.
+   After the grant, the Owner's competing save was disabled until
+   **Load current** showed seven and the reason. The Owner changed it to
+   eight, removed it and added five. At each step both players' countdowns
+   were within three seconds of the expected time. The table 2 player
+   stayed on round time. Results stayed pending.
+4. **Revoke a pending grant.** Enter three minutes and a reason at table 2.
+   Disconnect the visitor and tap **Grant time**.
+   Revoke the visitor in Settings and confirm a fresh board read returns
+   null. The disconnected phone still showed the player and its own typed
+   reason. On return the save failed, the assignment became unavailable
+   and the form disappeared. Reload and direct retry did not restore
+   access. Table 2 had no extension. The journal showed one judge grant
+   and three organizer changes, all at table 1.
+
+The visitor had no organizer view, private lists, reason readback or edit.
+Direct deck checks returned null for the visitor and all three players.
+The two submitters saw their own titles under **More**. Neither the
+visitor board nor player match responses exposed private list data or notes.
+
 ## Before a floor pilot
 
-The connected web workflow covered finding a table, inspecting lists,
-handing off time and correcting it. A native screen alone would give a
-visiting judge no further right to read lists. Keep private review with an
-organization member and test the handoff on venue Wi-Fi with physical
-cards and paper lists. Verify current card text independently. The sample
-catalog cannot establish deck legality.
+Use the web handoff for table lookup, member-only inspection and correction,
+the visitor's first grant and organizer follow-up. Treat a pending save or
+cached board as unconfirmed. After an interruption, reopen the check, verify
+the players and latest lists, and confirm the current minutes with the
+organizer before retrying. Keep a disconnected screen private.
 
-Try phone-sized controls, walking between tables, lock and resume, and
-loss of connectivity during a correction or revocation. Check for stale
-cards and duplicate grants on return. Record which tasks still need native
-support. Evaluate judge-call assignment and a featured-match queue
-separately with floor staff. This run covered desktop Chromium only and
-skipped hosted sign-in, SSR, real devices, offline recovery and deployment.
+Both engines reached the second list and the correction, grant and revoke
+controls. These were the smallest targets by height, in CSS pixels.
+
+| Control                   | Chromium     | WebKit       |
+| ------------------------- | ------------ | ------------ |
+| Grant time (expand form)  | 84 × 20      | 84 × 20      |
+| Declared Companion        | 318 × 38     | 318 × 23     |
+| View decklist             | 150 × 24     | 145 × 24     |
+| Load current              | 87 × 24      | 87 × 24      |
+| Close and sideboard minus | 24 × 24 each | 24 × 24 each |
+
+- **Check reach on equipment.** Try these controls one-handed with the
+  keyboard up. Repeat the handoff with long lists, physical cards and
+  paper submissions. Verify current card text independently. The fixture
+  catalog cannot establish legality.
+- **Walk the venue.** Test Wi-Fi handoffs, lock and resume, background
+  suspension and a lost acknowledgement after a save. Check whether staff
+  can confirm the result before leaving the table. Tabs stayed open during
+  outages. We did not test durable offline storage, hosted sign-in,
+  SSR, real devices or a deployment.
+- **Decide with staff.** Ask separately who claims and hands off judge
+  calls, and who orders and updates featured matches. A shared workspace
+  may help if people lose track of ownership or order. Test whether missed
+  alerts while locked or repeated recovery delays justify native support.
+  This rehearsal identified no step that required a native client. It
+  included no floor staff feedback. Changing clients grants no extra access.
