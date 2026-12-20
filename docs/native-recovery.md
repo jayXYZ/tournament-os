@@ -18,6 +18,10 @@ native controls in [the native tests](../apps/native/tests). Run them with
 | Deck                  | Pending, no submission, unavailable seat, draft retention on failed reads, pending saves and shared list revocation. A failed previous list lookup leaves the current deck usable.                                  | `player`                                 |
 | Notifications         | Failed, pending and empty device lists leave account edits intact. Lost registration clears event edits.                                                                                                            | `offline-actions`                        |
 
+The [native socket audit](native-socket-audit.md) separately checks real
+WebSocket interruptions, delayed replies and lost report responses on an
+iOS simulator and Android emulator with synthetic identities.
+
 ## Remaining checks
 
 Verify on isolated iOS and Android builds that large text, screen readers,
@@ -25,7 +29,7 @@ keyboard movement, safe areas, camera permissions and stack dismissal work
 together. Check Continue and Scan instead with the keyboard open on a short
 screen, and Retry above Android’s floating tabs. Return from Join and from
 Settings to check the camera permission refresh. Exercise Clerk’s native
-sign-in and iOS profile sheets, real socket timing and notification links on
+sign-in and iOS profile sheets, physical network loss and notification links on
 those builds. React error boundaries can handle render failures but cannot
 recover from a native process crash.
 The [sandbox and hardware checkout checks](pilot-device-checks.md#native-tournament-checkout)
