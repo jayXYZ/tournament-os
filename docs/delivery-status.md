@@ -4139,6 +4139,12 @@ include variable local load. No hosted capacity, real authentication,
 payments, external delivery, browser rendering, failed cleanup or normal
 scheduling at scale was tested.
 
+**Follow-up, 2026-12-19.** At `6fc12c9e`, the
+[concurrent bracket checks](concurrent-drops.md) ran 1,024 self-drops
+in waves of eight at 2,048 players in each publication mode. Both
+passed on loopback without exhausting retries. The earlier conflicts
+remain unexplained.
+
 ## Scheduled Scryfall refresh, 2026-12-17
 
 **Passed on the pilot** `dev:perceptive-guanaco-394`
