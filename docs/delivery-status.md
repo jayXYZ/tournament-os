@@ -251,6 +251,13 @@ passed `VITEST_MAX_WORKERS=2 pnpm check` with 2,617 tests. A follow-up at
 for Claim counts, the unfiltered CSV comparison, keyboard and contrast
 checks. Synthetic data only. No deployment or external delivery.
 
+## Standalone roster and personal invitations, 2026-12-19
+
+The [F15, F19, F23 and F29 rehearsal](pilot-roster-rehearsal.md) passed
+in local Chromium at `bf602d0e` and again at `fff0296a` with the weekly
+fixture integrated. Synthetic accounts, loopback Convex and capture only.
+No deployment or external delivery.
+
 ## Organizer favorites with registration-only through #141, 2026-12-18
 
 Local merge `c78d0ef2` preserves reviewed favorites `16f0c71c` and
@@ -3162,6 +3169,15 @@ the round after rewind. Reporting the replacement result ended match
 access and left the directory available. No shared deployment, external
 delivery, real sign-in, browser or physical device was exercised.
 [Device checks](pilot-device-checks.md#player-workflow) remain open.
+
+## F25, F27 and F28 in local Chromium, 2026-12-19
+
+The [player decklist rehearsal](pilot-player-decks.md) passed again at
+`6da96cd7059cda6c6dcc9164becedb82d94eb819` with Chromium 151.0.7922.34
+and disposable loopback Convex. Synthetic players verified private reuse,
+live corrections, revoked access and score retention on the same pairing.
+`VITEST_MAX_WORKERS=2 pnpm check` and `pnpm perf:web` passed there.
+Hosted authentication and physical device checks remain open.
 
 ## Cross-client pilot rehearsal, 2026-12-12
 
