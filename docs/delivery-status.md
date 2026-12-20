@@ -19,6 +19,126 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Milestone 3 and A5 through #152, 2026-12-19
+
+The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on
+pilot dev `43f92ad6d33215a3f0c0e608c93e35c9b855eda9`. The
+[local runner](../scripts/outbox/run.mjs) and
+[fixture](../scripts/outbox/fixture.ts) at `900f55a4` add measurement
+tools only. Both checks used synthetic accounts on macOS 27.2.1 arm64
+with Node 24.24.0 and pnpm 11.9.0. I put the cached Node 24 bin
+directory first on `PATH` and verified `pnpm exec node -v` before testing.
+
+### Hold, retry and rewind
+
+The [backend scenario](../packages/backend/convex/deliveryRehearsal.convex.spec.ts)
+passed with fetch blocked, an offline catalog and a simulated clock starting
+17 December at 15:00 UTC. The test advanced the queue by hand.
+
+- D alone received one captured invitation in each scenario. E could not
+  use the grant. No pairing or automatic registration mail appeared.
+  Staff could read the held print data and Admin saw the same two tables.
+  A–D saw pending assignments, with no table or opponent. Only A's
+  preferred installation and B got generic start notices.
+- Publishing twice produced one assignment each for A and B. After a
+  temporary refusal B had no retry at 9.999 seconds and succeeded at 10.
+  A's fresh read agreed. All four players could read their matches while
+  the spectator and E could not. Only A and B got reminders, at 15:13
+  after their five-minute extension. Reporting cleared both actions.
+  Replaying the check produced no extra handoff.
+- The next hold preserved round-one standings and history. After release
+  A's link worked for A alone. Rewinding after B's refusal suppressed
+  B's retry for `assignment`. Replaying the old work sent nothing.
+  The link returned null and the stale report failed. Round one reopened
+  without completed standings. The corrected result appeared during the
+  replacement hold. New matches had fresh IDs and no empty flags. A and B
+  got new assignments only on release. The old link stayed invalid.
+- Across the completed event, 11 push handoffs included two temporary
+  refusals and nine simulated acceptances, with no duplicate acceptance.
+  A could replace a list before play. During the hold only staff could
+  correct it. The list directory and known code stayed private through
+  round completion. Finishing exposed three lists including the correction,
+  excluded D's paper exception and kept pairings restricted.
+- In the separate cancellation case A's permanent refusal retired only
+  the selected installation. Cancellation suppressed the operator retry
+  for `access` and left matches and lists hidden. B's uncertain handoff
+  parked. Applying the same simulated confirmation twice left one
+  confirmed acceptance and one handoff.
+
+The [same focused commands as 17 December](#publication-and-delivery-logic)
+passed 135 backend, 19 web and 64 native tests with
+`VITEST_MAX_WORKERS=2`. Client tests used mocks. Live subscriptions,
+screens on a release build and physical printing were outside this run.
+
+### Timed capture through #152
+
+Run from the repository root with Node 24 first on `PATH`, a cached
+Convex backend (`precompiled-2026-12-17-eff3605` here) and two free
+loopback ports. Add `--smoke` for just the single 17-player control.
+
+```sh
+pnpm exec node -v
+FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend" \
+  FIELD_PORT=49871 pnpm exec node scripts/outbox/run.mjs
+```
+
+The fixture resolves its imports only in the copy. I also ran
+`pnpm exec tsc -p "$scratch/tsconfig.json"` in the worktree with
+a temporary backend copy under `node_modules`, the fixture in its
+`convex` directory and the backend dependencies symlinked. The temporary
+config extended `./convex/tsconfig.json` and included only
+`./convex/fixture.ts`. This separate check passed.
+
+Each row used a fresh SQLite backend at `http://127.0.0.1:49871` with
+site port 49872. Each account registered before timing and had one
+synthetic capture route. Four staff invitations were sending and a fifth
+queued when the fixture started one or two tournaments in one transaction
+with automatic publication. Only the disposable copy enabled capture mail,
+restored the 15-second outbox sweep and delayed the adapters by 10 seconds
+per uncertain invitation and 250 ms per accepted push batch. The normal
+scheduler, fan-out, leases and eligibility checks ran locally.
+
+As in the [17 December measurement](#timed-outbox-capture), seconds run
+from each publication's `occurredAt` to each delivery's first
+`deliveryAttempts.handoffAt` by `eventId`, in event creation order.
+Overlap counts push handoffs while all four mail handoffs were in
+progress. Peak counts simultaneous push leases from
+`startedAt`. Both intervals exclude `finishedAt`.
+
+| Players per event | First handoff | Last handoff    | Overlap | Peak push leases |
+| ----------------- | ------------- | --------------- | ------- | ---------------- |
+| 17                | 0.057         | 0.057           | 17      | 17               |
+| 17 × 2            | 0.068 / 0.068 | 0.116 / 0.116   | 34      | 34               |
+| 128               | 0.080         | 0.759           | 128     | 64               |
+| 128 × 2           | 0.117 / 0.117 | 1.322 / 1.492   | 256     | 64               |
+| 512               | 0.135         | 3.345           | 512     | 64               |
+| 512 × 2           | 0.211 / 0.211 | 6.574 / 6.400   | 1,024   | 64               |
+| 2,048             | 0.618         | 14.464          | 1,328   | 64               |
+| 2,048 × 2         | 1.551 / 2.356 | 34.304 / 35.204 | 832     | 64               |
+
+- **Push.** Every one of 8,115 expected registrations had one attempt,
+  handoff and simulated acceptance. Zero missing, duplicate or expired
+  alerts in every field. Scheduled dispatch arguments showed 507 batches
+  of 16, one of two and one of one.
+- **Mail.** All 40 simulated timeouts parked, with one handoff apiece.
+  The fifth invitation in each row waited for a mail slot. The two
+  largest runs continued past the roughly ten seconds when all four
+  mail slots were busy, so only part of each field counted toward overlap.
+- **Receipts.** Zero confirmations in the timed runs. The simulated
+  confirmation replay above was separate. No provider was contacted.
+- **Cleanup.** All eight runs reported cleanup. The runner removed the
+  disposable projects, databases and socket directories. Both ports were
+  free afterward. Sampled disk use peaked at 196,040 KiB.
+
+Each row ran once between 19:07 and 19:12 Eastern, excluding an earlier
+17-player control. The slowest handoff left **24.796 seconds** of the
+one-minute lifetime. A single local sample cannot establish a performance
+trend or a safe field size. Keep posted pairings authoritative. Repeat
+A5 on the release deployment before enabling external messages. Live
+installation selection, both Clerk token paths, provider throttling,
+controlled inboxes, signed receipts, bounces and physical iOS and Android
+delivery remain unverified here.
+
 ## Combined local rehearsal through #148, 2026-12-19
 
 **Passed locally on pilot dev.** Web, backend and the unchanged
