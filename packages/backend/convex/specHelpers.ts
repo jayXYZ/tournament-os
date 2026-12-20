@@ -407,7 +407,7 @@ export async function currentRound(
 }
 
 // Read the organizer's actual roster projection before sending the command.
-export async function reviewOrganizerDrop(
+async function reviewRosterRow(
   organizer: Pick<TestConvex<typeof schema>, "query">,
   registrationId: Id<"tournamentRegistrations">,
 ) {
@@ -425,19 +425,53 @@ export async function reviewOrganizerDrop(
     const row = page.page.find(
       (entry) => entry.registration._id === registrationId,
     );
-    if (row?.dropToken) {
-      const args = { registrationId, expectedDropToken: row.dropToken };
-      if (row.dropEffect === "drop") return args;
-      const review = await organizer.query(
-        api.tournaments.registrations.getDropCancellationReview,
-        args,
-      );
-      if (!review) throw new Error("Organizer cancellation unavailable");
-      return { registrationId, expectedDropToken: review.dropToken };
-    }
-    if (row || page.isDone) break;
+    if (row) return row;
+    if (page.isDone) break;
     cursor = page.continueCursor;
   } while (cursor);
+  throw new Error("Registration unavailable");
+}
+
+export async function reviewReinstatement(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (!row.canReinstate || row.reinstateVersion === undefined)
+    throw new Error("Reinstatement unavailable");
+  return {
+    registrationId,
+    expectedRevision: row.registration.admissionRevision,
+    expectedEffect: "reinstate" as const,
+    expectedReinstateVersion: row.reinstateVersion,
+  };
+}
+
+export async function organizerReinstate(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.reinstateRegistration,
+    await reviewReinstatement(organizer, registrationId),
+  );
+}
+
+export async function reviewOrganizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (row.dropToken) {
+    const args = { registrationId, expectedDropToken: row.dropToken };
+    if (row.dropEffect === "drop") return args;
+    const review = await organizer.query(
+      api.tournaments.registrations.getDropCancellationReview,
+      args,
+    );
+    if (!review) throw new Error("Organizer cancellation unavailable");
+    return { registrationId, expectedDropToken: review.dropToken };
+  }
   throw new Error("Organizer drop unavailable");
 }
 

@@ -42,6 +42,49 @@ search cutoff or partial result to flag. A failed generation rolls back
 the round and publication together. This guarantee applies to the
 generated draw with its original field and history. See the [local checks and limits](delivery-status.md#swiss-rematch-avoidance-2026-12-17).
 
+## Repeated competitive drops
+
+In **Registrations**, choose **Reinstate player** only after checking the
+player's latest decision. If the dialog closes or the entry changes,
+check again with the player before reopening it. A competitive drop keeps
+the seat. Reinstating preserves results, missed rounds and any elimination.
+A withdrawal releases the seat and follows the admission rules instead.
+
+Rehearse between Swiss rounds with two organization members and a player.
+Have the player drop. Leave the first organizer's confirmation open while
+the second reinstates the player. Have the player drop again. The original
+confirmation should close even if the first organizer reconnects after
+both changes. A queued confirmation from the first drop must fail. Check
+that the player stays dropped, the journal shows only one reinstatement
+and the next draw excludes them. With the player's agreement, open a fresh
+confirmation and check eligibility for the following round.
+
+Deploy the web and backend changes together. Older clients must reload
+before they can confirm a competitive reinstatement.
+
+### Local evidence for repeated drops, 2026-12-19
+
+On `dev/pilot-readiness` at `d351bf02d2ec3be4011dd69440e9d21446ac5aa0`,
+the stale request succeeded with both a running and a fixed clock. The
+web dialog stayed open across consecutive dropped snapshots of one admission.
+
+On `8a0061321c6a5acb0b43ef8943cc94b2702d8540` with Node 24.22.3,
+490 tests in 20 backend suites and all 22 organizer drop dialog tests
+passed. The backend rejected stale and missing reviews, preserved the
+confirmed seat and dropped count, and recorded only successful decisions.
+It excluded the player from the next draw and included them after a fresh
+reinstatement. With an unchanged clock and pairing, old staff and player
+drop requests also failed after reinstatement. The web test dismissed the
+old dialog without a write and submitted the latest version after reopening.
+
+The first workspace check exposed an overview test still submitting only
+the registration ID. After updating that fixture on `52cebf3f`, 42 tests in
+the overview, drop and waitlist suites passed.
+
+These checks used synthetic data in convex-test and the real roster
+component in jsdom with mocked Convex hooks. They did not exercise a live
+browser connection, deployment, device or payment provider.
+
 ## Standings review
 
 1. Before play, open **Settings → Publication → Release standings**, choose
