@@ -43,6 +43,11 @@ on the tested revision with unchanged timeouts (2,879 workspace tests and
 six budget tests). The focused native run passed all 61 tests across
 `life-tracker.test.tsx`, `offline-actions.test.tsx` and `android-tabs.test.tsx`.
 
+After integrating the deck rehearsal at `55eb0d44`, the scoped patch was
+unchanged. All 149 focused native tests passed across those three files,
+`player.test.tsx` and `player-connection.test.tsx`. The device readings
+above remain tied to `f002c631`.
+
 ## Repeat the check
 
 Use Node 24, pnpm, locked dependencies and a clean worktree. Follow the
@@ -74,7 +79,8 @@ NODE_OPTIONS=--dns-result-order=ipv4first EXPO_NO_METRO_LAZY=1 \
 2. Enter `extend`, then `pause`, observing each change before continuing.
    Compare the displayed time with `playerMs` rounded up to seconds.
    Tap the paused clock and check the time and totals again. Enter `resume`
-   and watch the countdown, then `restart` and check the fresh two minutes.
+   and watch the countdown. Enter `restart`. The new one-minute clock plus
+   the retained minute should show 2:00.
    Enter `expire`. Staff move the base deadline 65 seconds into the past,
    putting the extended match five seconds into overtime. Watch it count up.
 3. Choose **Player 2 settings → Return to app**. Compare Match with **Life**
@@ -104,7 +110,8 @@ and reports timer inputs. Compare the visible clock and totals separately.
 For a separate check of runner diagnostics, use a fresh fixture. Enter
 `status` before `start` and look for an idle clock with null times. Enter
 `start`, `expire`, then `extend` to grant the first minute in overtime.
-The base stays negative while the player gets a fresh minute. Check that
+The base stays negative while the player gets a fresh minute. While paused,
+`expire` should leave the clock unchanged and ask you to resume. Check that
 `restart` clears the overtime credit and retains the extension. Run
 `node --test scripts/native-life.test.mjs` for the idle and late-grant
 regressions without a device.

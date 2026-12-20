@@ -18,6 +18,10 @@ export function clockStatus(base, extension, now) {
   };
 }
 
+export function expireDelta(base, now) {
+  return base?.kind === "running" ? now - base.endsAt - 65000 : null;
+}
+
 export async function seedLife(client, organizationId, event, code, viewer) {
   const staff = client("Staff");
   const second = {
@@ -63,11 +67,12 @@ export async function seedLife(client, organizationId, event, code, viewer) {
     if (cmd === "pause") await staff.mutation(timer.pauseTimer, event);
     if (cmd === "resume") await staff.mutation(timer.resumeTimer, event);
     if (cmd === "expire") {
-      const { endsAt } = await clock();
-      await staff.mutation(timer.adjustTimer, {
-        ...event,
-        deltaMs: Date.now() - endsAt - 65000,
-      });
+      const deltaMs = expireDelta(await clock(), Date.now());
+      if (deltaMs === null) {
+        console.log("Start or resume the clock before using expire.");
+      } else if (deltaMs !== 0) {
+        await staff.mutation(timer.adjustTimer, { ...event, deltaMs });
+      }
     }
     const [base, seat, account, a, b, devices] = await Promise.all([
       clock(),
