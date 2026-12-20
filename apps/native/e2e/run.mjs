@@ -779,6 +779,7 @@ async function main() {
     CAMERA_PERMISSION: "allow",
     WEB_ORIGIN: webOrigin.replace(/\/+$/, ""),
     NATIVE_CHECKOUT: nativeCheckout === "sandbox" ? "sandbox" : "off",
+    METRO_URL: metroUrl,
     DEV_CLIENT_URL: `${DEV_CLIENT_SCHEME}://expo-development-client/?url=${encodeURIComponent(metroUrl)}`,
   };
 

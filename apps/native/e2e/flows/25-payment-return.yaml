@@ -5,9 +5,8 @@ name: Cold payment returns check the current account with or without a cancellat
 # A warm return without an active attempt is intentionally ignored (24).
 - runFlow: subflows/launch.yaml
 - runFlow: subflows/sign-out.yaml
-- stopApp
 - runFlow:
-    file: subflows/open-link.yaml
+    file: subflows/cold-payment-link.yaml
     env:
       LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111
 - runFlow:
@@ -31,9 +30,8 @@ name: Cold payment returns check the current account with or without a cancellat
 - runFlow: subflows/sign-in.yaml
 - runFlow: subflows/payment-return.yaml
 # Now cold-start signed in. The hint cannot establish an outcome either.
-- stopApp
 - runFlow:
-    file: subflows/open-link.yaml
+    file: subflows/cold-payment-link.yaml
     env:
       LINK: paperpairings://tournaments/${CODE_PAID}/payment?attempt=bbbbbbbb-2222-4444-8888-111111111111&cancelled=true
 - runFlow: subflows/payment-return.yaml

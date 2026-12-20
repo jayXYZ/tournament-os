@@ -339,13 +339,14 @@ open checkout, ordinary and cancellation links must leave Join on top.
 Back returns to the scanner and Close returns home.
 
 Flow 25 stops the app before each link so the development client must
-reopen the same Metro bundle. With checkout off, both links lead home.
+reopen the same Metro bundle. If Expo shows its launcher, the flow taps
+the configured Metro URL to preserve the pending link. Make sure this URL
+matches the project in the launcher. With checkout off, both links lead home.
 With the app switch on, the ordinary link prompts for sign-in. After the
 session link, expect **No payment found** for the fresh paid event.
 The signed-in cold launch with `cancelled=true` must show the same result.
 Each time, **Back to event** leads to the paid event and one native Back
-leads home. If the launcher opens instead, check Metro and rerun from
-the beginning. Replaying the link in a running app tests a different path.
+leads home. Replaying the link in a running app tests a different path.
 
 After a successful run selecting 03, 24 or 25, the runner checks the
 player's payment query for the seeded event ID, no confirmed seat and
