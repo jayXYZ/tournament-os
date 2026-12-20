@@ -144,6 +144,9 @@ export function ManageMatchMenu({
         <DropdownMenuContent
           align="end"
           className="w-max"
+          // Release the menu's pointer lock before the dialog can close.
+          // Otherwise a quick Escape during the menu exit can freeze Pairings.
+          style={dialog ? { animationName: 'none' } : undefined}
           onCloseAutoFocus={(event) => {
             if (dialog) event.preventDefault()
           }}
