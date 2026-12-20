@@ -1,4 +1,5 @@
 import { useReportResult } from '@paper-pairings/core'
+import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import { ScoreEntryDialog } from '@/components/shared/score-entry-dialog'
@@ -14,6 +15,7 @@ export function ReportResultDialog({
   onOpenChange,
   onCloseAutoFocus,
   onSubmitted,
+  children,
 }: {
   tournamentId: Id<'tournaments'>
   registrationId: Id<'tournamentRegistrations'>
@@ -25,6 +27,7 @@ export function ReportResultDialog({
   onCloseAutoFocus?: (event: Event) => void
   onOpenChange: (open: boolean) => void
   onSubmitted: () => void
+  children?: ReactNode
 }) {
   const reportResult = useReportResult({ tournamentId, registrationId })
   if (!open) return null
@@ -46,6 +49,8 @@ export function ReportResultDialog({
         })
         onSubmitted()
       }}
-    />
+    >
+      {children}
+    </ScoreEntryDialog>
   )
 }

@@ -9,7 +9,8 @@ Leave any untested combinations open.
 ## Player workflow
 
 Repeat on an iPhone and Android phone. Start at normal text size, then
-increase text size and use VoiceOver or TalkBack.
+increase text size and use VoiceOver or TalkBack. For the web comparison,
+see the [player decklist rehearsal](pilot-player-decks.md).
 
 - [ ] Open a Standard event collecting decklists. Enter 60 Forests and one
       sideboard Island. Check that each name and quantity has a spoken

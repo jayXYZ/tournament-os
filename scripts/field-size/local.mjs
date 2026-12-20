@@ -23,7 +23,7 @@ const issuer = "https://field.invalid";
 
 // No deployment selector, project env files, or shared database. The temporary
 // project lives under the repo so the bundler can resolve workspace dependencies.
-export async function isolated(run, { instrument } = {}) {
+export async function isolated(run, { instrument, captureMail = false } = {}) {
   const binary =
     process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
   if (!binary)
@@ -199,11 +199,15 @@ export async function isolated(run, { instrument } = {}) {
       return result.stdout;
     }
     cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
+    if (captureMail) {
+      cli("env", "set", "INVITATION_MAIL_MODE", "capture");
+      cli("env", "set", "WEB_APP_ORIGIN", "https://field.invalid");
+    }
     cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
     const client = (subject, name = subject) => {
       const http = new ConvexHttpClient(url, {
         logger:
-          !!instrument ||
+          (!!instrument && !captureMail) ||
           (subject === "Staff" && process.argv.includes("--metrics")),
         fetch: (input, init) => {
           if (killed || backend.exitCode !== null || backend.signalCode)

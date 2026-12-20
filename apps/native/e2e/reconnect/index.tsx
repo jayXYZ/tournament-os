@@ -1,0 +1,54 @@
+import { xhrFetch as xhr } from "../../../../packages/tournament-core/src/xhr-fetch";
+import { registerRootComponent } from "expo";
+import { ConvexReactClient } from "convex/react";
+import { ConvexClerkAuthProvider } from "@paper-pairings/core";
+import { useEffect, useState } from "react";
+import { Text } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { EventScreen } from "../../src/app/(tabs)/(home)/tournaments/[code]";
+import {
+  PlayerConnectionProvider,
+  usePlayerConnection,
+} from "../../src/lib/player-connection";
+import { loadFixture, url, useAuth } from "./fixture";
+
+const client = new ConvexReactClient(url, { unsavedChangesWarning: false });
+
+function AuditEvent() {
+  const [code, setCode] = useState<string>();
+  const { scope, status } = usePlayerConnection();
+  useEffect(() => {
+    void loadFixture().then(async ({ code }) => {
+      // Warm the XHR pool. Only the second unrelated POST loses its reply.
+      const control = () =>
+        xhr(url + "/control", { method: "POST", body: "probe" });
+      await control();
+      await control().catch(() => null);
+      setCode(code);
+    });
+  }, []);
+  return (
+    <>
+      <Text style={{ color: "white" }}>Socket audit · {status}</Text>
+      {scope && code && <EventScreen key={scope} code={code} />}
+    </>
+  );
+}
+
+function Audit() {
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={["top"]}
+        style={{ flex: 1, backgroundColor: "black" }}
+      >
+        <ConvexClerkAuthProvider client={client} useAuth={useAuth}>
+          <PlayerConnectionProvider>
+            <AuditEvent />
+          </PlayerConnectionProvider>
+        </ConvexClerkAuthProvider>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+registerRootComponent(Audit);
