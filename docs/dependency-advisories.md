@@ -16,12 +16,14 @@ node --test scripts/advisories/check.test.mjs
 node scripts/advisories/check.mjs
 ```
 
-The tests use offline fixtures. The second command runs
+The tests use offline fixtures and also run in `pnpm test`. The second command runs
 [`pnpm audit`](https://pnpm.io/cli/audit) in an isolated directory on the
 reviewed lockfile without installing the project. pnpm 11.9.0 sends the
 resolved registry package names and versions to the public npm bulk advisory
 endpoint. Workspace links stay local. No credentials, workspace audit ignores
-or environment lockfile are needed.
+or environment lockfile are needed. The checker disables Corepack downloads.
+If a shim cannot find pnpm with an isolated home, use the pinned pnpm
+executable directly on PATH.
 
 ## Reading the result
 
@@ -54,8 +56,9 @@ public registry or applies time-dependent exception rules. The scheduled
 check repeats this step before allowing the public audit.
 
 Changes to stable numeric versions of reviewed package names and unrelated
-lockfile metadata need no fingerprint update. A changed name set, prerelease
-or build identifier stops the check. Review the lockfile diff, including
+lockfile metadata need no fingerprint update. Even a stable update needs
+review if it adds or removes a transitive package name. A changed name set,
+prerelease or build identifier stops the check. Review the lockfile diff, including
 transitive dependencies, aliases and resolution sources. Internal packages
 must remain workspace links. If anything could be private, stop and separate
 it before auditing. Never use a private fork under a public name and numeric
@@ -81,7 +84,8 @@ per exact finding in the array. Include all fields below.
 - `expires` is a calendar date in `YYYY-MM-DD` format. The exception fails
   from midnight UTC at the start of that date, even if the finding disappears.
 
-Remove exceptions with the fix. Any extension requires a fresh review of the
+The job lists unused exceptions for removal. Remove them with the fix.
+Any extension requires a fresh review of the
 reason and date. Excepted findings stay visible in the log. Do not add global
 ignores or skip registry errors.
 

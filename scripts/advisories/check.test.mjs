@@ -73,6 +73,10 @@ test("a live exception remains visible and only covers the exact finding", () =>
   const result = check(report("high"), [sample]);
   assert.equal(result.failed, false);
   assert.match(result.lines[0], /Excepted until 2030-02-01/);
+  assert.equal(result.lines.length, 1);
+  const unused = check(report(), [sample]);
+  assert.equal(unused.failed, false);
+  assert.match(unused.lines[0], /Unused exception/);
   for (const change of [
     { name: "other" },
     { ghsa: "GHSA-2345-6789-cfgj" },

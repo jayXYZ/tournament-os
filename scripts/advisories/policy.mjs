@@ -71,6 +71,7 @@ export function evaluate({ status, stdout, error, signal }, allowed) {
   }
   const counts = Object.fromEntries(levels.map((level) => [level, 0]));
   const lines = [];
+  const unused = new Set(allowed.keys());
   let failed = false;
   for (const [id, advisory] of Object.entries(advisories)) {
     const {
@@ -103,6 +104,7 @@ export function evaluate({ status, stdout, error, signal }, allowed) {
       });
       if (!blocks(severity)) continue;
       const expiry = allowed.get(match);
+      unused.delete(match);
       if (!expiry) failed = true;
       lines.push((expiry ? "Excepted until " + expiry : "Open") + " " + match);
     }
@@ -112,5 +114,7 @@ export function evaluate({ status, stdout, error, signal }, allowed) {
   ) {
     throw new Error("Advisory counts disagree with pnpm metadata.");
   }
+  for (const id of unused)
+    lines.push("Unused exception, review for removal " + id);
   return { failed, lines, counts, total: metadata.totalDependencies };
 }
