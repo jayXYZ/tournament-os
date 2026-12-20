@@ -39,7 +39,8 @@ export function exceptions(
       );
     }
     const id = key(entry);
-    if (entry.expires <= today) throw new Error("Expired exception for " + id);
+    if (today !== null && entry.expires <= today)
+      throw new Error("Expired exception for " + id);
     if (allowed.has(id)) throw new Error("Duplicate exception for " + id);
     allowed.set(id, entry.expires);
   }

@@ -51,8 +51,8 @@ React Native renderer pins and the Clerk native patch in
 The existing `pnpm check:deps` command also runs
 `node scripts/advisories/check.mjs --offline`. This deterministic step uses
 a temporary loopback listener to inspect pnpm's bulk request for the same
-isolated lockfile. It checks only the public inputs. It never contacts the
-public registry or applies time-dependent exception rules. The scheduled
+isolated lockfile. It checks the public inputs and exception format without
+contacting the public registry or applying expiry dates. The scheduled
 check repeats this step before allowing the public audit.
 
 Changes to stable numeric versions of reviewed package names and unrelated

@@ -99,6 +99,7 @@ test("invalid or expired exceptions fail even on a clean graph", () => {
     { expires: "2029-12-31" },
     { expires: "2030-02-30" },
     { expires: "2030-02-01T12:00Z" },
+    { severity: "moderate" },
     { owner: " " },
     { reason: null },
     { ghsa: "*" },
@@ -110,6 +111,14 @@ test("invalid or expired exceptions fail even on a clean graph", () => {
   }
   assert.throws(() => check(report(), [sample, sample]));
   assert.throws(() => check(report(), {}));
+});
+
+test("offline exception checks enforce the schema without consulting today's date", () => {
+  const past = { ...sample, expires: "2001-01-01" };
+  assert.equal(exceptions([past], null).size, 1);
+  assert.throws(() => exceptions([past, past], null));
+  assert.throws(() => exceptions([{ ...past, owner: "" }], null));
+  assert.throws(() => exceptions([{ ...past, expires: "2001-02-29" }], null));
 });
 
 test("inconsistent counts, exit status and malformed findings cannot pass", () => {

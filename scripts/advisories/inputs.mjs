@@ -47,12 +47,17 @@ export function fingerprint(request) {
 // Capture its actual request on loopback without contacting a registry.
 async function inspect(args, options) {
   let body;
+  let unexpected = false;
   const server = createServer((req, res) => {
     if (
       body !== undefined ||
+      req.headers.authorization !== undefined ||
+      req.headers.cookie !== undefined ||
+      req.headers["content-encoding"] !== undefined ||
       req.method !== "POST" ||
       req.url !== "/-/npm/v1/security/advisories/bulk"
     ) {
+      unexpected = true;
       res.writeHead(400).end();
       return;
     }
@@ -69,6 +74,7 @@ async function inspect(args, options) {
     const registry =
       "--registry=http://127.0.0.1:" + server.address().port + "/";
     await promisify(execFile)(command, [...prefix, ...args, registry], options);
+    if (unexpected || !body) throw new Error("Unexpected pnpm request.");
     return fingerprint(JSON.parse(body));
   } catch {
     throw new Error("Could not verify the local pnpm request.");
