@@ -12,6 +12,7 @@ import { eliminateNonQualifiers } from "./model/participation";
 import { compareStandingRows } from "./model/standings";
 import schema from "./schema";
 import {
+  organizerReinstate,
   organizerDrop,
   currentRound,
   matchForPlayer,
@@ -968,10 +969,7 @@ test("standings track a drop and a reinstate made between rounds", async () => {
   );
 
   // ...and the reinstate has to travel the same way back.
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: droppedId },
-  );
+  await organizerReinstate(organizer, droppedId);
   standings = await viewer.query(api.tournaments.player.getLatestStandings, {
     tournamentId,
   });

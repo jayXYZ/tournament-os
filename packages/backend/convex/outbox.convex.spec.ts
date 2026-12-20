@@ -4,6 +4,7 @@ import { capture } from "./outbox";
 import { deliverySlots, retryAt } from "./model/delivery";
 import { recordFact } from "./model/outbox";
 import {
+  organizerReinstate,
   organizerDrop,
   organizerIdentity,
   playerIdentity,
@@ -645,10 +646,7 @@ test.each([true, false])(
     await organizer.mutation(rounds.publishPairings, { roundId });
     if (!beforeFanOut)
       await t.mutation(jobs.fanOut, { id: (await pages())[0]._id });
-    await organizer.mutation(
-      api.tournaments.registrations.reinstateRegistration,
-      { registrationId },
-    );
+    await organizerReinstate(organizer, registrationId);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     if (beforeFanOut) expect(await deliveries()).toEqual([]);
     else
