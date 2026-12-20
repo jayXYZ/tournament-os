@@ -4873,3 +4873,11 @@ the comparison value appeared in the return links.
 These checks used local fixtures, simulated navigation and payment doubles.
 Native checkout remains off by default. Device, wallet, Android app switch
 and isolated provider checks remain open. No deployment or delivery occurred.
+
+## F24 phone handoff, local rehearsal (2026-12-19)
+
+At `d51334a247d9` the [judge handoff](deck-check-rehearsal.md#phone-handoff-and-reconnect-2026-12-19)
+passed in touch-emulated Chromium and WebKit against disposable loopback
+Convex. The unchanged desktop Chromium check and 61 focused backend and
+44 web tests passed too. Physical equipment and venue connectivity remain
+untested.
