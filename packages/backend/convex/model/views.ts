@@ -13,7 +13,7 @@ import {
   releasedStanding,
 } from "../validators";
 
-// Convex 1.42 has no schema.doc(). Only project object tables here.
+// Only object tables expose the fields used here. The deliveries validator is a union.
 type Tables = typeof schema.tables;
 export function storedDoc<Table extends Exclude<keyof Tables, "deliveries">>(
   table: Table,

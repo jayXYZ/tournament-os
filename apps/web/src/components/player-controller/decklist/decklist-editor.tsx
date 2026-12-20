@@ -342,7 +342,7 @@ export function DecklistEditor({
           </>
         ) : null}
         {refused?.draft === draft && refused.policy === policyKey ? (
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="text-red-11">
             {refused.message} Your draft is still here.
           </p>
         ) : null}
