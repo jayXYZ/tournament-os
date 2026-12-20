@@ -6,7 +6,8 @@ import { internal } from "../../packages/backend/convex/_generated/api.js";
 const issuer = "https://field.invalid";
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
-export async function local(run, { roster = false } = {}) {
+export async function local(run, { weekly = false, roster = false } = {}) {
+  if (weekly && roster) throw Error("Choose one pilot fixture");
   const { publicKey, privateKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
@@ -36,7 +37,7 @@ export async function local(run, { roster = false } = {}) {
         email_verified: !unverified,
         // The disposable custom JWT provider preserves literal claim names.
         // Personal invitations check the camel-case identity field.
-        ...(roster && { emailVerified: !unverified }),
+        ...((weekly || roster) && { emailVerified: !unverified }),
       },
     ]
       .map(encode)
@@ -56,6 +57,19 @@ export async function local(run, { roster = false } = {}) {
         if (sub) http.setAuth(token(sub));
         return http;
       };
+      if (weekly)
+        return run({
+          actor,
+          url,
+          token,
+          seed: (args) => client("Owner").mutation(internal.fixture.seed, args),
+          activity: () => fixture.query(internal.fixture.activity, {}),
+          beginOrder: (args) =>
+            client("Buyer").mutation(
+              internal.payments.checkout.beginEntryCheckout,
+              args,
+            ),
+        });
       if (roster)
         return run({
           actor,
@@ -81,7 +95,9 @@ export async function local(run, { roster = false } = {}) {
         copyFileSync(
           roster
             ? "scripts/pilot/roster-fixture.ts"
-            : "scripts/pilot/fixture.ts",
+            : weekly
+              ? "scripts/pilot/weekly-fixture.ts"
+              : "scripts/pilot/fixture.ts",
           dir + "/fixture.ts",
         );
         writeFileSync(
