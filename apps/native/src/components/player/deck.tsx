@@ -2,8 +2,12 @@ import { BackToTournaments } from "@/components/event-recovery";
 import { MountedRead } from "@/lib/mounted-read";
 import { usePlayerConnection } from "@/lib/player-connection";
 import { formatEventDate } from "@/lib/format";
+import { api } from "@paper-pairings/backend/convex/_generated/api";
+import { useQuery } from "convex/react";
+import { reviewAfter } from "@paper-pairings/shared/decklist-coverage";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import {
+  CLIENT_CLOCK_RESOLUTION_MS,
   addCard,
   beginDeckEntry,
   deckRows,
@@ -21,7 +25,7 @@ import {
   MAX_CARD_NAME_LENGTH,
   MAX_DECK_NAME_LENGTH,
 } from "@paper-pairings/shared/decklist-limits";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   Keyboard,
   Platform,
@@ -132,9 +136,36 @@ type DeckContentProps = Seat & {
   submit: ReturnType<typeof useSubmitMyDecklist>;
 };
 
+// Deadlines fall on minute boundaries. Catalog publication and expiry can
+// land between ticks. Use the same boundary for the saved read and preview
+// without advancing the deadline or resubscribing on every edit.
+function useDeckClock() {
+  const minute = useClientClock();
+  const release = useQuery(api.cardCatalog.latest, {})?.updatedAt;
+  const boundary =
+    release === undefined
+      ? undefined
+      : [release, release + reviewAfter].find(
+          (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
+        );
+  const subscribe = useCallback(
+    (refresh: () => void) => {
+      if (boundary === undefined) return () => {};
+      const remaining = boundary - Date.now();
+      if (remaining <= 0) return () => {};
+      const timer = setTimeout(refresh, remaining + 1);
+      return () => clearTimeout(timer);
+    },
+    [boundary],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    boundary !== undefined && Date.now() >= boundary ? boundary : minute,
+  );
+}
+
 function DeckContent(props: DeckContentProps) {
   const { live } = usePlayerConnection();
-  const now = useClientClock();
+  const now = useDeckClock();
   const saved = useMyDecklist(props.tournamentId, now);
   return (
     <MountedRead
