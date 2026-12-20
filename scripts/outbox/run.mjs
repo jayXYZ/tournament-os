@@ -146,7 +146,14 @@ async function run({ client }, size, count) {
     const hands = attempts.filter((a) => a.handoffAt !== undefined);
     const seen = new Set(hands.map((a) => recipients.get(a.deliveryId)));
     assert(!seen.has(undefined));
-    const times = hands.map((a) => a.handoffAt - event.occurredAt);
+    // A late retry counts again above, but must not move the first handoff.
+    const first = new Map();
+    for (const { deliveryId, handoffAt } of hands)
+      first.set(
+        deliveryId,
+        Math.min(first.get(deliveryId) ?? Infinity, handoffAt),
+      );
+    const times = Array.from(first.values(), (at) => at - event.occurredAt);
     results.push({
       firstMs: times.length ? Math.min(...times) : null,
       lastMs: times.length ? Math.max(...times) : null,
@@ -164,6 +171,7 @@ async function run({ client }, size, count) {
   }
   const overlap = pushes.filter(
     (a) =>
+      a.handoffAt !== undefined &&
       mail.attempts.filter(
         (m) => m.handoffAt <= a.handoffAt && a.handoffAt < m.finishedAt,
       ).length === 4,
@@ -186,23 +194,40 @@ async function run({ client }, size, count) {
   console.log(
     JSON.stringify({ size, count, results, overlap, peak, histogram, parked }),
   );
-  assert.equal(mail.deliveries.length, 5);
-  assert.equal(parked, 5);
-  assert.equal(mail.attempts.length, 5);
-  assert(
-    mail.attempts.every(
+  if (
+    mail.deliveries.length !== 5 ||
+    parked !== 5 ||
+    mail.attempts.length !== 5 ||
+    !mail.attempts.every(
       (m) =>
         m.outcome === "uncertain" &&
         m.finishedAt - m.handoffAt >= 10000 &&
         !m.confirmation,
-    ),
-  );
-  assert(peak <= 64 && overlap > 0);
-  assert(batches.every((n) => n > 0 && n <= 16));
-  assert.equal(
-    batches.reduce((a, b) => a + b, 0),
-    pushes.length,
-  );
+    )
+  ) {
+    console.error("Unexpected mail outcomes", {
+      size,
+      count,
+      parked,
+      attempts: mail.attempts.length,
+    });
+    process.exitCode = 1;
+  }
+  if (
+    peak > 64 ||
+    overlap === 0 ||
+    !batches.every((n) => n > 0 && n <= 16) ||
+    batches.reduce((a, b) => a + b, 0) !== pushes.length
+  ) {
+    console.error("Unexpected push leases or batches", {
+      size,
+      count,
+      peak,
+      overlap,
+      histogram,
+    });
+    process.exitCode = 1;
+  }
   for (const r of results)
     if (
       r.missing ||
@@ -215,10 +240,13 @@ async function run({ client }, size, count) {
       r.receipts ||
       r.firstMs < 0 ||
       r.lastMs >= 60000
-    )
+    ) {
+      console.error("Unexpected capture results", { size, count, result: r });
       process.exitCode = 1;
+    }
 }
 
+console.log("Node", process.version);
 const smoke = process.argv.includes("--smoke");
 for (const size of smoke ? [17] : [17, 128, 512, 2048]) {
   for (const count of smoke ? [1] : [1, 2]) {

@@ -26,7 +26,8 @@ pilot dev `43f92ad6d33215a3f0c0e608c93e35c9b855eda9`. The
 [local runner](../scripts/outbox/run.mjs) and
 [fixture](../scripts/outbox/fixture.ts) at `900f55a4` add measurement
 tools only. Both checks used synthetic accounts on macOS 27.2.1 arm64
-with Node 24.24.0 and pnpm 11.9.0.
+with Node 24.24.0 and pnpm 11.9.0. I put the cached Node 24 bin
+directory first on `PATH` and verified `pnpm exec node -v` before testing.
 
 ### Hold, retry and rewind
 
@@ -71,13 +72,22 @@ screens on a release build and physical printing were outside this run.
 
 ### Timed capture through #152
 
-Run from the repository root with a cached local backend and two free
+Run from the repository root with Node 24 first on `PATH`, a cached
+Convex backend (`precompiled-2026-12-17-eff3605` here) and two free
 loopback ports. Add `--smoke` for just the single 17-player control.
 
 ```sh
+pnpm exec node -v
 FIELD_BACKEND="$HOME/.cache/convex/binaries/precompiled-2026-12-17-eff3605/convex-local-backend" \
   FIELD_PORT=49871 pnpm exec node scripts/outbox/run.mjs
 ```
+
+The fixture resolves its imports only in the copy. I also ran
+`pnpm exec tsc -p "$scratch/tsconfig.json"` in the worktree with
+a temporary backend copy under `node_modules`, the fixture in its
+`convex` directory and the backend dependencies symlinked. The temporary
+config extended `./convex/tsconfig.json` and included only
+`./convex/fixture.ts`. This separate check passed.
 
 Each row used a fresh SQLite backend at `http://127.0.0.1:49871` with
 site port 49872. Each account registered before timing and had one
@@ -89,9 +99,10 @@ per uncertain invitation and 250 ms per accepted push batch. The normal
 scheduler, fan-out, leases and eligibility checks ran locally.
 
 As in the [17 December measurement](#timed-outbox-capture), seconds run
-from each publication's `occurredAt` to `deliveryAttempts.handoffAt` by
-`eventId`, in event creation order. Overlap counts push handoffs inside
-four mail handoff intervals. Peak counts simultaneous push leases from
+from each publication's `occurredAt` to each delivery's first
+`deliveryAttempts.handoffAt` by `eventId`, in event creation order.
+Overlap counts push handoffs while all four mail handoffs were in
+progress. Peak counts simultaneous push leases from
 `startedAt`. Both intervals exclude `finishedAt`.
 
 | Players per event | First handoff | Last handoff    | Overlap | Peak push leases |
@@ -110,7 +121,9 @@ four mail handoff intervals. Peak counts simultaneous push leases from
   alerts in every field. Scheduled dispatch arguments showed 507 batches
   of 16, one of two and one of one.
 - **Mail.** All 40 simulated timeouts parked, with one handoff apiece.
-  The fifth invitation in each row waited for a mail slot.
+  The fifth invitation in each row waited for a mail slot. The two
+  largest runs continued past the roughly ten seconds when all four
+  mail slots were busy, so only part of each field counted toward overlap.
 - **Receipts.** Zero confirmations in the timed runs. The simulated
   confirmation replay above was separate. No provider was contacted.
 - **Cleanup.** All eight runs reported cleanup. The runner removed the

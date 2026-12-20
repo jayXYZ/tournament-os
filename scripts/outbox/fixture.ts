@@ -63,15 +63,16 @@ export const report = internalQuery({
         q.eq("stream", ownerId).eq("fact.kind", "pairings_published"),
       )
       .take(2);
+    // Include two attempts per full-field registration plus a truncation check.
     const attempts = await ctx.db
       .query("deliveryAttempts")
       .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
-      .take(4096);
+      .take(4097);
     const rows = await ctx.db
       .query("deliveries")
       .withIndex("by_ownerId", (q) => q.eq("ownerId", ownerId))
       .take(4096);
-    if (rows.length === 4096 || attempts.length === 4096)
+    if (rows.length === 4096 || attempts.length === 4097)
       throw Error("Truncated report");
     const deliveries = rows.map((d) => {
       if (
