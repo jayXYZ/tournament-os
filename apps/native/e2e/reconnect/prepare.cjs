@@ -1,6 +1,16 @@
 /* global __dirname */
 const { writeFileSync } = require("node:fs");
+const life = process.argv.includes("--life");
 const modules = [
+  ...(life
+    ? [
+        "expo-file-system",
+        "expo-keep-awake",
+        "expo-font",
+        "expo-symbols",
+        "react-native-gesture-handler",
+      ]
+    : []),
   "expo",
   "react",
   "react-native",
@@ -16,7 +26,7 @@ writeFileSync(
       name: "socket-audit",
       private: true,
       version: "1.0.0",
-      main: "index.tsx",
+      main: life ? "life.tsx" : "index.tsx",
       dependencies: Object.fromEntries(
         modules.map((n) => [
           n,

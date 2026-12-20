@@ -3,7 +3,14 @@ const { getDefaultConfig } = require("expo/metro-config");
 
 const config = getDefaultConfig(__dirname);
 config.resolver.resolveRequest = (context, name, platform) => {
-  if (["@clerk/expo", "@clerk/expo/native", "expo-router"].includes(name)) {
+  if (
+    [
+      "@clerk/expo",
+      "@clerk/expo/native",
+      "expo-router",
+      "@/lib/notification-device",
+    ].includes(name)
+  ) {
     return { type: "sourceFile", filePath: path.join(__dirname, "fixture.ts") };
   }
   if (name.startsWith("@/"))

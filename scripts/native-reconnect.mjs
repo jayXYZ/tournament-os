@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../packages/backend/convex/_generated/api.js";
 import { instrumentDeck, seedDeck, deckStatus } from "./native-deck.mjs";
+import { seedLife } from "./native-life.mjs";
 import { isolated } from "./field-size/local.mjs";
 
 // Use the WebSocket implementation installed with the Convex client.
@@ -19,6 +20,8 @@ const { WebSocket, WebSocketServer } = createRequire(require.resolve("convex"))(
 assert.equal(process.env.FIELD_PORT, "49901");
 const { lifecycle, registrations, rounds, player } = api.tournaments;
 const deck = process.argv.includes("--deck");
+const life = process.argv.includes("--life");
+assert.ok(!life || !deck);
 const subject = "Player1";
 const issuer = "https://field.invalid";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -109,6 +112,7 @@ async function seed(client, url) {
     await viewer.query(api.users.viewerSubject, { observation: 1 }),
     subject,
   );
+  if (life) return seedLife(client, organizationId, event, code, viewer);
   const current = () => viewer.query(player.getMyCurrentMatch, event);
   const initial = await current();
   assert.equal(initial.kind, "match");
@@ -139,7 +143,10 @@ async function seed(client, url) {
 }
 
 async function audit({ client, url }) {
-  const { code, current, next, command, verify } = await seed(client, url);
+  const { code, secondCode, current, next, command, verify } = await seed(
+    client,
+    url,
+  );
   let mode = "up",
     fault,
     connections = 0;
@@ -172,6 +179,7 @@ async function audit({ client, url }) {
       return res.end(
         JSON.stringify({
           code,
+          secondCode,
           deck,
           token: token(req.url === "/fixture/2" ? "Player2" : subject),
         }),
@@ -261,12 +269,19 @@ async function audit({ client, url }) {
   process.on("SIGINT", stop);
   try {
     console.log(
-      deck
-        ? "Ready: down | hold | up | preflight | loss | catalog | correct | deadline | relax | close | reopen | status | verify | quit"
-        : "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
+      life
+        ? "Ready: start | extend | pause | resume | restart | expire | status | override | defaults | verify | quit"
+        : deck
+          ? "Ready: down | hold | up | preflight | loss | catalog | correct | deadline | relax | close | reopen | status | verify | quit"
+          : "Ready: down | hold | up | preflight | next | loss | status | verify | quit",
     );
     for await (const cmd of lines) {
       if (cmd === "quit") break;
+      if (life) {
+        assert.ok(sockets.clients.size > 0);
+        await command(cmd, counts);
+        continue;
+      }
       if (cmd === "down") down();
       if (cmd === "hold" && mode === "down") mode = "hold";
       if (cmd === "up") {
