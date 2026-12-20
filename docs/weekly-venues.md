@@ -46,12 +46,13 @@ at 9:30 pm Pacific on March 3, 2030.
 
 ## Local evidence on December 19, 2026
 
-At `39cc65c1cb60b2400418f741dabe53965b9e6e2e`, the command passed with
+At `cd5b2f96282e2863bd4c09b5fc0ba0571bb66c3c`, the command passed with
 Node 24.24.0, pnpm 11.9.0, Chromium 151.0.7922.34 and the binary above.
 The New York browser saved a Los Angeles venue on a standalone tournament,
 reused it on a convention and accepted the inherited child defaults.
 Both real copy dialogs kept 10:30 pm local and suggested 9:30 pm for lists.
-Both required fresh review after edits and saved 9:45 pm. The paid child
+Changing the date reset a custom deadline. Both required fresh review
+after edits and saved 9:45 pm. The paid child
 kept its 8:30 pm refund cutoff.
 
 | Venue Sundays in 2030    | Rejected decklist time | Copied start in UTC |
@@ -67,7 +68,13 @@ sources. Each unpublished draft had a fresh public code, no invite link,
 an empty field and an unresolved dynamic phase. Both kept the required
 qualifier fields, table 31 and standings review. Old and new shared links
 resolved separately. Neither the new shared link nor the original personal
-invitation admitted the buyer to the invite-only copy.
+invitation admitted the buyer to the invite-only copy through registration or the
+paid order mutation. The same buyer could still open the original invitation.
+
+The disposable custom JWT provider preserved the literal `email_verified`
+claim. The weekly fixture also supplies `emailVerified` so the synthetic
+buyer meets the verified-email requirement. Check the
+[hosted identity path](invitation-email.md#rehearsal) separately.
 
 Signed-out pages showed the address, local start, deadlines and empty
 standings. The unpublished parent stayed hidden. With a November 4 date
