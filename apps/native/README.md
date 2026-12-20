@@ -163,6 +163,10 @@ Reset starts a new game at 20–20 and archives the previous game if it had
 life changes or an imported score. Use the arrows in Life history to review
 previous games. Games stay on this device and work offline without signing in.
 
+Use the [live round rehearsal](../../docs/native-live-clock.md) to check
+the tracker clock, retained totals and notification preferences across two
+local events on iOS and Android.
+
 ## Headless sign-in for test runs
 
 Sign-in is Google OAuth through Clerk's native `AuthView`, which a test runner
