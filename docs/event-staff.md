@@ -62,6 +62,8 @@ A visiting judge needs active organization membership to use
 [Check decklists](decklist-legality.md#check-a-table-on-the-web).
 Ask an organization member to inspect private lists. Granting organization
 membership gives access to every event in the organization.
+See the [web deck-check rehearsal](deck-check-rehearsal.md) for the handoff,
+live corrections and revocation checks.
 
 Owners, Admins and Staff retain their organization-wide event powers.
 Only Owners and Admins can manage assignments. Existing active members
