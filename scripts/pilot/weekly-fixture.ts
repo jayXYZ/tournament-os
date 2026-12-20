@@ -6,7 +6,7 @@ import { v } from "convex/values";
 export const seed = internalMutation({
   args: { tournamentId: v.id("tournaments") },
   handler: async (ctx, { tournamentId }) => {
-    const source = await ctx.db.get(tournamentId);
+    const source = await ctx.db.get("tournaments", tournamentId);
     if (!source?.venueId) throw Error("Expected a saved venue");
     const { organizationId, createdBy, venueId, startDate } = source;
     await ctx.db.insert("organizationStripeAccounts", {
@@ -42,7 +42,9 @@ export const seed = internalMutation({
         decklistRequired: false,
         phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
       });
-      await ctx.db.patch(event.tournamentId, { lifecycle: "registration" });
+      await ctx.db.patch("tournaments", event.tournamentId, {
+        lifecycle: "registration",
+      });
     }
     return reference;
   },

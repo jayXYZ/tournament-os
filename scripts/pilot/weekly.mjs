@@ -175,6 +175,7 @@ async function copy(page, source, week) {
   await expect(date).toHaveValue(week.next);
   await expect(deck).toHaveValue(week.next + "T21:30");
   await expect(submit).toBeDisabled();
+  await deck.fill(week.next + "T20:55");
   await review.click();
   await expect(submit).toBeEnabled();
   await date.fill(week.date);
@@ -293,6 +294,7 @@ async function checkDraft(
     name: week.name,
     lifecycle: "setup",
     visibility: "public",
+    isTestEvent: false,
     format: "standard",
     venue: venue.address,
     venueId: venue._id,
@@ -333,7 +335,7 @@ async function checkDraft(
 }
 
 async function publishAndCheck(
-  { owner, actor, open, page },
+  { owner, actor, open, page, beginOrder },
   week,
   tournament,
   { before, originalLink, personalInvitation },
@@ -376,19 +378,26 @@ async function publishAndCheck(
   if (week.paid) {
     await expect(body).toContainText(time("8:30"));
     await expect(body).not.toContainText("Autumn Convention");
-    const register = (args) =>
-      actor("Buyer").mutation(registrations.registerSelf, {
-        ...target,
-        answers,
-        ...args,
-      });
-    await assert.rejects(
-      register({ inviteCode: fresh }),
-      /Use your personal invitation/,
+    for (const [grant, refusal] of [
+      [{ inviteCode: fresh }, /Use your personal invitation/],
+      [{ personalInvitation }, /invitation is unavailable/],
+    ]) {
+      const attempt = { ...target, answers, ...grant };
+      await assert.rejects(
+        actor("Buyer").mutation(registrations.registerSelf, attempt),
+        refusal,
+      );
+      await assert.rejects(beginOrder(attempt), refusal);
+    }
+    const original = await actor("Buyer").mutation(
+      lifecycle.openPersonalInvitation,
+      {
+        reference: personalInvitation,
+      },
     );
-    await assert.rejects(
-      register({ personalInvitation }),
-      /invitation is unavailable/,
+    assert.equal(
+      original?.event.tournament.publicCode,
+      before.tournament.publicCode,
     );
     const buyer = await open("Buyer", "/tournaments/" + publicCode);
     await expect(

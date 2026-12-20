@@ -41,7 +41,8 @@ unset. The browser uses the in-memory page origin and synthetic sign-in.
 Convex runs locally without crons. The fixture supplies payout readiness,
 a personal invitation without mail and schedule controls. The pending
 order stops at the internal mutation before any gateway action.
-The fixed upcoming search requires running before November 4, 2030.
+Run the fixed scenario before the spring source closes decklist submissions
+at 9:30 pm Pacific on March 3, 2030.
 
 ## Local evidence on December 19, 2026
 
