@@ -2,6 +2,7 @@ import type { Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { binding, tableSelection } from "../../broadcastValues";
+import { resultFor, type Official } from "./results";
 import { userError, UserError } from "../errors";
 import { requireTableNumber, tableHasResult } from "../fixedTables";
 import { currentPhaseOrNull } from "../phases";
@@ -13,7 +14,7 @@ import {
 } from "../tournaments";
 
 export type Selection = Infer<typeof tableSelection>;
-type Binding = Infer<typeof binding>;
+export type Binding = Infer<typeof binding>;
 type Tournament = Doc<"tournaments">;
 type Production = Doc<"broadcastProductions">;
 export type Assignment = Doc<"broadcastAssignments">;
@@ -25,6 +26,7 @@ export type Table = {
   b: Doc<"tournamentMatchPlayers">;
   binding: Binding;
   trackable: boolean;
+  official: Official | null;
 };
 
 export async function roundForPicker(ctx: QueryCtx, tournament: Tournament) {
@@ -115,13 +117,18 @@ async function tableAt(
     rewindRevision: selection.rewindRevision,
     tableStatusRevision: match.tableStatusRevision ?? 0,
   };
+  const hasResult = tableHasResult(match);
+  const official = hasResult
+    ? await resultFor(ctx, match, binding, phase)
+    : null;
+  if (hasResult && !official) return null;
   const trackable =
     tournament.lifecycle === "in_progress" &&
     phase.phaseStatus === "in_progress" &&
     phase.phaseCurrentRound === round._id &&
     round.roundStatus === "in_progress" &&
-    !tableHasResult(match);
-  return { match, round, phase, a, b, binding, trackable };
+    !hasResult;
+  return { match, round, phase, a, b, binding, trackable, official };
 }
 
 function sameSeats(current: Binding, reviewed: Binding) {
@@ -300,6 +307,13 @@ export function assignmentView({ assignment, table }: Bound) {
     observed,
     bestOf: table.phase.bestOf,
     trackable: table.trackable,
+    presentation: assignment.presentation,
+    official: table.official,
+    discrepancy:
+      table.official?.kind === "played" &&
+      (table.official.winsA !== observed.winsA ||
+        table.official.winsB !== observed.winsB ||
+        table.official.draws !== observed.draws),
     ...labels(table),
   };
 }

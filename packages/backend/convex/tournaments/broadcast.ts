@@ -1,6 +1,11 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import {
+  assignmentView,
   command,
   acknowledgement,
   controllerContext,
@@ -29,6 +34,12 @@ export const console = query({
   args: event,
   returns: consoleView,
   handler: production.consoleView,
+});
+
+export const reviewedTables = query({
+  args: { ...event, paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(assignmentView),
+  handler: production.reviewedTables,
 });
 
 export const source = query({

@@ -41,6 +41,11 @@ treated as a scarcity gate because any account can mint its own organization.
 | `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
 
+The broadcast budget applies when issuing a new source key. Operators
+can still Clear, disable, withdraw permission or revoke control when that
+budget is exhausted. Access, revision and writer checks run on each edit.
+The phone combines rapid life taps before sending its next command.
+
 CSV confirmation rechecks the preview first to determine the exact number of
 admissions. It debits the enrollment bucket once per ready row in a single
 call before taking any seats. Preview and skipped duplicates cost no tokens.

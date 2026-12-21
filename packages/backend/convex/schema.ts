@@ -951,6 +951,7 @@ export default defineSchema({
     ),
   })
     .index("by_productionId_and_matchId", ["productionId", "matchId"])
+    .index("by_productionId_and_generation", ["productionId", "generation"])
     .index("by_tournamentId", ["tournamentId"]),
 
   eventStaff: defineTable({

@@ -27,6 +27,30 @@ export function describeAuditEvent(row: AuditEventRow): string {
       ? ` · ${event.voidedAttendance === 'override' ? 'Override' : 'Check-in'} cleared`
       : ''
   switch (event.type) {
+    case 'broadcast_changed': {
+      const action = {
+        enabled: 'Enabled broadcast graphics',
+        disabled: 'Disabled broadcast graphics',
+        rotated: 'Replaced the OBS source URL',
+        granted: 'Assigned a Coverage operator',
+        revoked: 'Revoked table control',
+        takeover: 'Took control at the desk',
+        approved: 'Approved player appearance or name display',
+        withdrawn: 'Withdrew player appearance or name permission',
+        corrected: 'Corrected the observed score',
+        take_test: 'Put the test pattern on air',
+        take_match: 'Put a feature match on air',
+        take_result: 'Put the official result on air',
+        cleared: 'Cleared the on-air graphic',
+      }[event.action]
+      return [
+        action,
+        event.roundName,
+        event.tableNumber ? 'Table ' + event.tableNumber : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
     case 'event_staff_changed':
       return event.action === 'assigned'
         ? `Assigned ${event.staffName} as ${event.role}`

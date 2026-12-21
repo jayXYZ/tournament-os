@@ -677,6 +677,27 @@ export const tournamentActorRole = v.union(
 
 export const tournamentAuditEventValidator = v.union(
   v.object({
+    type: v.literal("broadcast_changed"),
+    action: v.union(
+      v.literal("enabled"),
+      v.literal("disabled"),
+      v.literal("rotated"),
+      v.literal("granted"),
+      v.literal("revoked"),
+      v.literal("takeover"),
+      v.literal("approved"),
+      v.literal("withdrawn"),
+      v.literal("corrected"),
+      v.literal("take_test"),
+      v.literal("take_match"),
+      v.literal("take_result"),
+      v.literal("cleared"),
+    ),
+    roundId: v.optional(v.id("tournamentRounds")),
+    tableNumber: v.optional(v.number()),
+    roundName: v.optional(v.string()),
+  }),
+  v.object({
     type: v.literal("event_staff_changed"),
     action: v.union(v.literal("assigned"), v.literal("revoked")),
     role: eventStaffRole,

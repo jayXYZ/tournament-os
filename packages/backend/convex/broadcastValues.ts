@@ -173,9 +173,27 @@ export const presentation = v.object({
 const design = presentation.extend({
   assignmentId: v.id("broadcastAssignments"),
 });
+const resultPin = {
+  kind: v.literal("result"),
+  resultRevisionId: v.id("matchResultRevisions"),
+};
+export const officialResult = v.union(
+  v.object({
+    kind: v.literal("played"),
+    resultRevisionId: resultPin.resultRevisionId,
+    winsA: v.number(),
+    winsB: v.number(),
+    draws: v.number(),
+  }),
+  v.object({
+    kind: v.literal("complete"),
+    resultRevisionId: resultPin.resultRevisionId,
+  }),
+);
 export const staging = v.union(
   v.object({ kind: v.literal("test") }),
   design.extend({ kind: v.literal("match") }),
+  design.extend(resultPin),
 );
 
 const approved = design.extend({
@@ -188,6 +206,7 @@ export const broadcastChoice = v.union(
   v.object({ kind: v.literal("blank") }),
   v.object({ kind: v.literal("test") }),
   approved.extend({ kind: v.literal("match") }),
+  approved.extend(resultPin),
 );
 
 export const configurationVersion = v.union(
@@ -217,6 +236,9 @@ export const assignmentView = v.object({
   bestOf: tournamentPhaseBestOfValidator,
   observed,
   trackable: v.boolean(),
+  presentation,
+  official: v.union(v.null(), officialResult),
+  discrepancy: v.boolean(),
 });
 
 export const deskGraphic = v.object({

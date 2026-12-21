@@ -117,6 +117,36 @@ export async function project(
     theme: { palette: choice.palette, ...(logoUrl ? { logoUrl } : {}) },
   };
   const first = choice.cameraLeft === seatA;
+  if (choice.kind === "result") {
+    const { official } = table;
+    if (!official || official.resultRevisionId !== choice.resultRevisionId)
+      return invalid("The official result changed. Review it again.");
+    const graphic: BroadcastGraphic = {
+      kind: "result",
+      ...base,
+      left: first ? labelA : labelB,
+      right: first ? labelB : labelA,
+      outcome:
+        official.kind === "complete"
+          ? { kind: "complete" }
+          : {
+              kind: "played",
+              leftWins: first ? official.winsA : official.winsB,
+              rightWins: first ? official.winsB : official.winsA,
+              draws: official.draws,
+            },
+    };
+    return { graphic, issue: null, bound };
+  }
+  if (!table.trackable && !table.official)
+    return invalid("This match is no longer available.");
+  const timer = tournament.roundTimer;
+  const clock =
+    table.trackable && timer?.roundId === table.round._id
+      ? timer.kind === "running"
+        ? { kind: timer.kind, endsAt: timer.endsAt }
+        : { kind: timer.kind, remainingMs: timer.remainingMs }
+      : undefined;
   const a = { name: labelA, life: observed.lifeA, wins: observed.winsA };
   const b = { name: labelB, life: observed.lifeB, wins: observed.winsB };
   const graphic: BroadcastGraphic = {
@@ -124,6 +154,7 @@ export async function project(
     ...base,
     bestOf: table.phase.bestOf,
     draws: observed.draws,
+    ...(clock ? { clock } : {}),
     left: first ? a : b,
     right: first ? b : a,
   };

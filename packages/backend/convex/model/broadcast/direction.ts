@@ -13,6 +13,7 @@ import {
   stageAssignment,
   type Selection,
 } from "./assignments";
+import { recordDecision } from "./audit";
 import { released } from "./control";
 import { project, references } from "./projection";
 
@@ -99,7 +100,10 @@ type Review = Edit & {
 };
 
 export async function reviewAppearance(ctx: MutationCtx, args: Review) {
-  const { production, source, tournament } = await currentProducer(ctx, args);
+  const { user, production, source, tournament } = await currentProducer(
+    ctx,
+    args,
+  );
   const { assignmentId, permissionA, permissionB } = args;
   const draft = production.draft;
   const previewed = references(draft, assignmentId);
@@ -192,6 +196,13 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
       },
     });
   }
+  await recordDecision(
+    ctx,
+    user,
+    args.tournamentId,
+    withdrawn ? "withdrawn" : "approved",
+    assignment,
+  );
   return { appearanceRevision };
 }
 
@@ -211,8 +222,18 @@ export async function stageGraphic(
       production,
       choice.assignmentId,
     );
-    if (!bound || !bound.table.trackable || !cleared(bound.assignment))
+    if (!bound)
+      throw userError("This pairing changed. Review a released table.");
+    if (
+      choice.kind === "match" &&
+      (!bound.table.trackable || !cleared(bound.assignment))
+    )
       throw userError("Select an open, approved match.");
+    if (
+      choice.kind === "result" &&
+      bound.table.official?.resultRevisionId !== choice.resultRevisionId
+    )
+      throw userError("The official result changed. Review it again.");
     const { assignment, table } = bound;
     if (
       choice.cameraLeft !== assignment.seatA &&
@@ -283,6 +304,17 @@ export async function take(
     program: production.draft,
     programRevision,
   });
+  await recordDecision(
+    ctx,
+    scope.user,
+    args.tournamentId,
+    draft.kind === "test"
+      ? "take_test"
+      : draft.kind === "result"
+        ? "take_result"
+        : "take_match",
+    bound?.assignment,
+  );
   return { programRevision };
 }
 
@@ -296,6 +328,14 @@ async function blankProgram(ctx: MutationCtx, source: Doc<"broadcastSources">) {
 }
 
 export async function clear(ctx: MutationCtx, args: SourceArgs) {
-  const { source } = await currentProducer(ctx, args, { emergency: true });
-  return await blankProgram(ctx, source);
+  const { source, user } = await currentProducer(ctx, args, {
+    emergency: true,
+  });
+  const previous =
+    "assignmentId" in source.program
+      ? await ctx.db.get(source.program.assignmentId)
+      : null;
+  const cleared = await blankProgram(ctx, source);
+  await recordDecision(ctx, user, args.tournamentId, "cleared", previous);
+  return cleared;
 }

@@ -8,6 +8,7 @@ import type { MutationCtx } from "../../_generated/server";
 import type { command } from "../../broadcastValues";
 import { userError } from "../errors";
 import type { Assignment } from "./assignments";
+import { recordDecision } from "./audit";
 import { controllerAccess } from "./control";
 
 type Command = Infer<typeof command>;
@@ -154,5 +155,13 @@ export async function observe(ctx: MutationCtx, args: Command) {
       acknowledgement,
     },
   });
+  if (operation.kind === "correct")
+    await recordDecision(
+      ctx,
+      access.user,
+      assignment.tournamentId,
+      "corrected",
+      assignment,
+    );
   return acknowledgement;
 }

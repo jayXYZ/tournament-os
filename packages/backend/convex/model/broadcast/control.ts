@@ -25,6 +25,7 @@ import {
   type Assignment,
   type Bound,
 } from "./assignments";
+import { recordDecision } from "./audit";
 import { references } from "./projection";
 
 type Production = Doc<"broadcastProductions">;
@@ -116,14 +117,18 @@ export async function grantOperator(
   ctx: MutationCtx,
   args: SelectControl & { staffId: Id<"eventStaff"> },
 ) {
-  const { production, assignment } = await selection(ctx, args, true);
+  const { user, production, assignment } = await selection(ctx, args, true);
   const helper = await coverageHelper(ctx, args.tournamentId, args.staffId);
   if (!helper) throw userError("Choose a current visiting Coverage helper.");
-  return await replace(ctx, production, assignment, { staffId: args.staffId });
+  const granted = await replace(ctx, production, assignment, {
+    staffId: args.staffId,
+  });
+  await recordDecision(ctx, user, args.tournamentId, "granted", assignment);
+  return granted;
 }
 
 export async function revokeOperator(ctx: MutationCtx, args: Target) {
-  const { production } = await currentProducer(ctx, args, {
+  const { production, user } = await currentProducer(ctx, args, {
     admin: true,
     emergency: true,
   });
@@ -140,7 +145,9 @@ export async function revokeOperator(ctx: MutationCtx, args: Target) {
     assignment.tournamentId !== args.tournamentId
   )
     changed();
-  return await replace(ctx, production, assignment, null);
+  const revoked = await replace(ctx, production, assignment, null);
+  await recordDecision(ctx, user, args.tournamentId, "revoked", assignment);
+  return revoked;
 }
 
 export async function takeOver(ctx: MutationCtx, args: SelectControl) {
@@ -159,6 +166,7 @@ export async function takeOver(ctx: MutationCtx, args: SelectControl) {
       token: writerToken,
     },
   });
+  await recordDecision(ctx, user, args.tournamentId, "takeover", assignment);
   return { ...version, writerToken };
 }
 

@@ -1,10 +1,18 @@
+import type { PaginationOptions } from "convex/server";
+import { requirePageSize } from "../pagination";
+import { recordDecision } from "./audit";
 import { controlStatus } from "./control";
 import { retire } from "./retirement";
 import type { Infer } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { configurationVersion } from "../../broadcastValues";
-import { candidateView, roundForPicker } from "./assignments";
+import {
+  assignmentView,
+  resolveAssignment,
+  candidateView,
+  roundForPicker,
+} from "./assignments";
 import { deskGraphic } from "./projection";
 import { enforceRateLimit } from "../../rateLimits";
 import { mintUniqueCode } from "../codes";
@@ -102,7 +110,7 @@ export async function enable(
     expected,
   }: EventArgs & { expected: Infer<typeof configurationVersion> },
 ) {
-  const { canConfigure, production, source, unavailable, archiveEpoch } =
+  const { user, canConfigure, production, source, unavailable, archiveEpoch } =
     await producer(ctx, tournamentId);
   if (!canConfigure) throw new Error("Unauthorized");
   if (unavailable) throw userError(unavailable);
@@ -130,23 +138,68 @@ export async function enable(
     if (stale) await ctx.db.delete(stale._id);
     await ctx.db.replace(productionId, values);
   }
-  return await issue(ctx, tournamentId, productionId);
+  const issued = await issue(ctx, tournamentId, productionId);
+  await recordDecision(ctx, user, tournamentId, "enabled");
+  return issued;
 }
 
 export async function rotateSource(ctx: MutationCtx, args: SourceArgs) {
-  const { production, source } = await currentProducer(ctx, args, {
+  const { user, production, source } = await currentProducer(ctx, args, {
     admin: true,
   });
   const next = await issue(ctx, args.tournamentId, production._id);
   await ctx.db.delete(source._id);
+  await recordDecision(ctx, user, args.tournamentId, "rotated");
   return next;
 }
 
 export async function disable(ctx: MutationCtx, args: SourceArgs) {
-  const { production } = await currentProducer(ctx, args, {
+  const { user, production } = await currentProducer(ctx, args, {
     admin: true,
     emergency: true,
   });
   await retire(ctx, production);
+  await recordDecision(ctx, user, args.tournamentId, "disabled");
   return null;
+}
+
+// Load earlier selections only on request. The live desk and OBS never
+// subscribe to an entire event's history just to show a score.
+export async function reviewedTables(
+  ctx: QueryCtx,
+  {
+    tournamentId,
+    paginationOpts,
+  }: EventArgs & { paginationOpts: PaginationOptions },
+) {
+  const { tournament, production, source, unavailable } = await producer(
+    ctx,
+    tournamentId,
+  );
+  requirePageSize(paginationOpts.numItems, 12);
+  if (!production || unavailable || !source)
+    return { page: [], isDone: true, continueCursor: "" };
+  const result = await ctx.db
+    .query("broadcastAssignments")
+    .withIndex("by_productionId_and_generation", (q) =>
+      q
+        .eq("productionId", production._id)
+        .eq("generation", production.generation),
+    )
+    .order("desc")
+    // Subscriptions can span more rows than numItems when an end cursor
+    // is supplied. Bound the subsequent per-assignment pairing checks too.
+    .paginate({ ...paginationOpts, maximumRowsRead: 24 });
+  const tables = await Promise.all(
+    result.page.map(async (row) => {
+      const bound = await resolveAssignment(
+        ctx,
+        tournament,
+        production,
+        row._id,
+      );
+      return bound ? assignmentView(bound) : null;
+    }),
+  );
+  return { ...result, page: tables.filter((row) => row !== null) };
 }
