@@ -41,14 +41,19 @@ export function CoverageAction({ row }: { row: PairingRow }) {
   )
     return null
   const marked = marker.marked === match._id
-  const { sourceId, draftRevision, roundId, pairingRevision, rewindRevision } =
-    marker
+  const {
+    sourceId,
+    candidateRevision,
+    roundId,
+    pairingRevision,
+    rewindRevision,
+  } = marker
   async function save() {
     try {
       await mark({
         tournamentId: match.tournamentId,
         sourceId,
-        draftRevision,
+        candidateRevision,
         selection: {
           roundId,
           pairingRevision,
@@ -58,7 +63,7 @@ export function CoverageAction({ row }: { row: PairingRow }) {
         },
       })
       toast.success('Table ' + table + ' marked for coverage.', {
-        description: 'Review it in Broadcast after publishing pairings.',
+        description: 'Review it in Broadcast.',
       })
     } catch (error) {
       toast.error(mutationErrorMessage(error, 'Could not mark this pairing.'))

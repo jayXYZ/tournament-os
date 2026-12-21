@@ -14,7 +14,7 @@ test("a held mark cannot release a draw, follow a table move, or send anything t
   const { visitor, link } = await f.visit();
   const first = await f.selection();
   const other = await f.selection(1);
-  const args = { ...(await edit()), selection: first };
+  const args = { ...(await f.markArgs()), selection: first };
   await organizer.mutation(b.markCandidate, args);
   expect(await organizer.query(b.marker, f.event)).toMatchObject({
     marked: first.matchId,
@@ -46,14 +46,14 @@ test("a held mark cannot release a draw, follow a table move, or send anything t
   expect((await organizer.query(b.marker, f.event))?.marked).toBeNull();
   await expect(
     organizer.mutation(b.markCandidate, {
-      ...(await edit()),
+      ...(await f.markArgs()),
       selection: first,
     }),
   ).rejects.toThrow();
   const changed = await f.selection(1);
   expect(changed.matchId).toBe(first.matchId);
   await organizer.mutation(b.markCandidate, {
-    ...(await edit()),
+    ...(await f.markArgs()),
     selection: changed,
   });
   await organizer.mutation(rounds.publishPairings, { roundId });
@@ -130,12 +130,16 @@ test("Preview can change labels, orientation and palette without changing the li
     left: { name: row.labelB },
     right: { name: "Player A" },
   });
+  await f.stage();
+  expect((await f.desk()).preview.graphic).toStrictEqual(state.preview.graphic);
   expect(state.program.graphic).toStrictEqual(live);
   expect(await f.read()).toStrictEqual(live);
   await f.take();
   expect(await f.read()).toStrictEqual(state.preview.graphic);
   await f.stage(1);
   expect(await f.read()).toStrictEqual(state.preview.graphic);
+  await f.stage();
+  expect((await f.desk()).preview.graphic).toStrictEqual(state.preview.graphic);
   await f.organizer.mutation(b.stageGraphic, {
     ...(await f.edit()),
     choice: { kind: "test" },
@@ -183,13 +187,22 @@ test("stale editors, two Takes, Clear in either order, and an old source cannot 
   const { organizer, target } = f;
   const edit = await f.edit();
   const mark = await f.selection();
-  await organizer.mutation(b.markCandidate, { ...edit, selection: mark });
+  const marking = { ...(await f.markArgs()), selection: mark };
+  await organizer.mutation(b.markCandidate, marking);
+  await expect(organizer.mutation(b.markCandidate, marking)).rejects.toThrow(
+    "candidate changed",
+  );
+  await f.stage(1);
   await expect(
     organizer.mutation(b.stageMatch, { ...edit, selection: mark }),
   ).rejects.toThrow("Preview changed");
   await f.stage();
   await f.approve();
   const request = await f.takeArgs();
+  await organizer.mutation(b.markCandidate, {
+    ...(await f.markArgs()),
+    selection: await f.selection(1),
+  });
   const responses = await Promise.allSettled([
     organizer.mutation(b.take, request),
     organizer.mutation(b.take, request),
@@ -265,7 +278,7 @@ test("a fixed table can't be displaced by a coverage request", async () => {
   const first = await f.selection();
   const other = await f.selection(1);
   await f.organizer.mutation(b.markCandidate, {
-    ...(await f.edit()),
+    ...(await f.markArgs()),
     selection: first,
   });
   await f.organizer.mutation(api.tournaments.registrations.setFixedTable, {
@@ -465,5 +478,56 @@ test("a new production cannot reuse an approval, assignment, or camera orientati
   expect(staged.assignmentId).not.toBe(a.assignmentId);
   expect((await f.desk()).preview.assignment?.permissionA).toStrictEqual(no);
   expect(await next.read()).toStrictEqual({ kind: "blank" });
+  expect(await f.read()).toStrictEqual({ kind: "blank" });
+});
+
+test("permissions may be reduced off-screen but never expanded until the table is staged again", async () => {
+  const f = await pairedBroadcast();
+  await f.stage();
+  const approved = await f.approve();
+  const args = {
+    ...(await f.edit()),
+    assignmentId: approved.assignmentId,
+    appearanceRevision: approved.appearanceRevision,
+  };
+  const next = await f.stage(1);
+  const removed = await f.organizer.mutation(b.reviewAppearance, {
+    ...args,
+    permissionA: no,
+    permissionB: yes,
+  });
+  await expect(
+    f.organizer.mutation(b.reviewAppearance, {
+      ...args,
+      ...removed,
+      permissionA: yes,
+      permissionB: yes,
+    }),
+  ).rejects.toThrow("Stage the match");
+  expect((await f.desk()).preview.assignment).toStrictEqual(next);
+  expect((await f.stage()).permissionA).toStrictEqual(no);
+  await expect(f.take()).rejects.toThrow("both players");
+});
+
+test("a finished match blocks both a new match preview and a delayed Take", async () => {
+  const f = await pairedBroadcast();
+  const selection = await f.selection();
+  await f.stage();
+  await f.approve();
+  const take = await f.takeArgs();
+  const { players } = (await f.rows()).find(
+    (row) => row.match._id === selection.matchId,
+  )!;
+  await f.organizer.mutation(rounds.recordMatchResult, {
+    matchId: selection.matchId,
+    playerOneRegistrationId: players[0].playerId,
+    playerTwoRegistrationId: players[1].playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 0,
+  });
+  await expect(f.organizer.mutation(b.take, take)).rejects.toThrow("finished");
+  await expect(
+    f.organizer.mutation(b.stageMatch, { ...(await f.edit()), selection }),
+  ).rejects.toThrow();
   expect(await f.read()).toStrictEqual({ kind: "blank" });
 });

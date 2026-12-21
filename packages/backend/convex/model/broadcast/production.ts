@@ -112,6 +112,7 @@ export async function enable(
     tournamentId,
     archiveEpoch,
     generation: (production?.generation ?? 0) + 1,
+    candidateRevision: (production?.candidateRevision ?? 0) + 1,
     draft: { kind: "blank" as const },
     draftRevision: (production?.draftRevision ?? 0) + 1,
     controlRevision: (production?.controlRevision ?? 0) + 1,

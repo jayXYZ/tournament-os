@@ -57,7 +57,7 @@ export const marker = query({
     v.null(),
     v.object({
       sourceId: v.id("broadcastSources"),
-      draftRevision: v.number(),
+      candidateRevision: v.number(),
       roundId: v.id("tournamentRounds"),
       pairingRevision: v.number(),
       rewindRevision: v.number(),
@@ -67,8 +67,12 @@ export const marker = query({
   handler: direction.marker,
 });
 export const markCandidate = mutation({
-  args: { ...edit, selection: tableSelection },
-  returns: draftVersion,
+  args: {
+    ...current,
+    candidateRevision: v.number(),
+    selection: tableSelection,
+  },
+  returns: v.object({ candidateRevision: v.number() }),
   handler: direction.markCandidate,
 });
 export const stageMatch = mutation({

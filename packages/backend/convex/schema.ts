@@ -901,6 +901,7 @@ export default defineSchema({
     archiveEpoch: v.number(),
     sourceId: v.optional(v.id("broadcastSources")),
     candidate: v.optional(binding),
+    candidateRevision: v.number(),
     draft: broadcastChoice,
     draftRevision: v.number(),
     controlRevision: v.number(),

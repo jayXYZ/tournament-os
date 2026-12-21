@@ -35,7 +35,7 @@ export async function marker(
   const candidate = await candidateView(ctx, tournament, production.candidate);
   return {
     sourceId: source._id,
-    draftRevision: production.draftRevision,
+    candidateRevision: production.candidateRevision,
     roundId: round.roundId,
     pairingRevision: round.pairingRevision,
     rewindRevision: round.rewindRevision,
@@ -54,33 +54,48 @@ async function editing(ctx: MutationCtx, args: Edit) {
   return scope;
 }
 
-export async function markCandidate(ctx: MutationCtx, args: Pick) {
-  const { tournament, production } = await editing(ctx, args);
+export async function markCandidate(
+  ctx: MutationCtx,
+  args: SourceArgs & { selection: Selection; candidateRevision: number },
+) {
+  const { tournament, production } = await currentProducer(ctx, args);
+  if (production.candidateRevision !== args.candidateRevision)
+    throw userError("The coverage candidate changed. Review it again.");
   const table = await selectTable(ctx, tournament, args.selection, true);
-  const draftRevision = production.draftRevision + 1;
+  const candidateRevision = production.candidateRevision + 1;
   await ctx.db.patch(production._id, {
     candidate: table.binding,
-    draftRevision,
+    candidateRevision,
   });
-  return { draftRevision };
+  return { candidateRevision };
 }
 
 export async function stageMatch(ctx: MutationCtx, args: Pick) {
-  const { tournament, production } = await editing(ctx, args);
+  const { tournament, production, source } = await editing(ctx, args);
   const table = await selectTable(ctx, tournament, args.selection, false);
   const assignment = await stageAssignment(ctx, production, table);
   const draftRevision = production.draftRevision + 1;
   const assignmentId = assignment._id;
+  const previous = [production.draft, source.program].find((choice) =>
+    references(choice, assignmentId),
+  );
+  const design =
+    previous &&
+    "assignmentId" in previous &&
+    previous.appearanceRevision === assignment.appearanceRevision
+      ? previous
+      : undefined;
   await ctx.db.patch(production._id, {
     draftRevision,
     draft: {
       kind: "match",
       assignmentId,
       appearanceRevision: assignment.appearanceRevision,
-      nameA: assignment.permissionA.showName,
-      nameB: assignment.permissionB.showName,
-      cameraLeft: assignment.seatA,
-      palette: "mint",
+      nameA: design?.nameA ?? assignment.permissionA.showName,
+      nameB: design?.nameB ?? assignment.permissionB.showName,
+      cameraLeft: design?.cameraLeft ?? assignment.seatA,
+      palette: design?.palette ?? "mint",
+      ...(design?.logoId ? { logoId: design.logoId } : {}),
       event: tournament.name,
       round: table.round.roundName,
     },
@@ -108,8 +123,7 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
     production,
     assignmentId,
   );
-  if (!bound || (!previewed && !live && !controlled))
-    throw userError("This match is no longer selected.");
+  if (!bound) throw userError("This match is no longer selected.");
   const { assignment } = bound;
   if (args.appearanceRevision !== assignment.appearanceRevision)
     throw userError("The players’ permissions changed. Review them again.");

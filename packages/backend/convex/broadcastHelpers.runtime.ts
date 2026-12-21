@@ -79,6 +79,10 @@ export async function pairedBroadcast(
   async function edit() {
     return { ...target, draftRevision: (await desk()).draftRevision };
   }
+  async function markArgs() {
+    const marker = await organizer.query(broadcast.marker, event);
+    return { ...target, candidateRevision: marker!.candidateRevision };
+  }
   async function selection(index = 0) {
     const current = (await desk()).round!;
     const row = (await rows(current.roundId)).filter(
@@ -129,6 +133,7 @@ export async function pairedBroadcast(
     roundId,
     rows,
     edit,
+    markArgs,
     selection,
     stage,
     approve,

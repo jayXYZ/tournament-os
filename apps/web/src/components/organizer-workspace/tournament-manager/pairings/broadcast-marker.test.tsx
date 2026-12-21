@@ -31,7 +31,7 @@ const row = {
 const marker = {
   sourceId,
   roundId,
-  draftRevision: 7,
+  candidateRevision: 7,
   pairingRevision: 3,
   rewindRevision: 0,
   marked: null as typeof matchId | null,
@@ -52,7 +52,7 @@ beforeEach(() => {
   node = document.createElement('div')
   document.body.append(node)
   root = createRoot(node)
-  save.mockReset().mockResolvedValue({ draftRevision: 8 })
+  save.mockReset().mockResolvedValue({ candidateRevision: 8 })
 })
 
 afterEach(async () => {
@@ -97,7 +97,7 @@ test('a held table saves only the reviewed pairing and source versions', async (
   expect(save).toHaveBeenCalledExactlyOnceWith({
     tournamentId: 'event',
     sourceId,
-    draftRevision: 7,
+    candidateRevision: 7,
     selection: {
       table: 12,
       matchId,
