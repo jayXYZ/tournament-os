@@ -32,6 +32,13 @@ import { requireIdentity } from "./auth";
 // surface relies on bounded reads, clamped page sizes, and viewer gating
 // instead. The full policy lives in docs/rate-limiting.md.
 const limits = {
+  // New source keys only. Never throttle emergency clear, disable or revoke.
+  broadcastSource: {
+    kind: "token bucket",
+    rate: 30,
+    period: HOUR,
+    capacity: 10,
+  },
   // Runs on every sign-in; each browser E2E test signs in afresh.
   upsertMe: { kind: "token bucket", rate: 120, period: HOUR, capacity: 60 },
   // Devices refresh on every resume and token rotation. Keep preference

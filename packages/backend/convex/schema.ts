@@ -1,3 +1,4 @@
+import { broadcastChoice } from "./broadcastValues";
 import { registrationAnswers, registrationFields } from "./registrationValues";
 import * as push from "./pushValues";
 import {
@@ -311,6 +312,8 @@ export default defineSchema({
     // Restoring an archived workspace for payment recovery must not
     // resurrect invitations or their pending email.
     invitationEpoch: v.optional(v.number()),
+    // A payment-driven restoration may restore staff memberships, never a source.
+    broadcastEpoch: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_slug", ["slug"]),
 
@@ -884,6 +887,46 @@ export default defineSchema({
   })
     .index("by_code", ["code"])
     .index("by_userId", ["userId"]),
+
+  // Exactly one row per configured event. A live pointer to a source is
+  // the enable switch. Re-enabling never reuses an earlier generation.
+  broadcastProductions: defineTable({
+    tournamentId: v.id("tournaments"),
+    generation: v.number(),
+    archiveEpoch: v.number(),
+    sourceId: v.optional(v.id("broadcastSources")),
+    draft: broadcastChoice,
+    draftRevision: v.number(),
+    controlRevision: v.number(),
+    controlledId: v.optional(v.id("broadcastAssignments")),
+  }).index("by_tournamentId", ["tournamentId"]),
+
+  broadcastSources: defineTable({
+    tournamentId: v.id("tournaments"),
+    productionId: v.id("broadcastProductions"),
+    sourceKey: v.string(),
+    programRevision: v.number(),
+    program: broadcastChoice,
+  })
+    .index("by_sourceKey", ["sourceKey"])
+    .index("by_tournamentId", ["tournamentId"]),
+
+  broadcastAssignments: defineTable({
+    tournamentId: v.id("tournaments"),
+    productionId: v.id("broadcastProductions"),
+    generation: v.number(),
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    seatA: v.id("tournamentMatchPlayers"),
+    seatB: v.id("tournamentMatchPlayers"),
+    table: v.number(),
+    pairingRevision: v.number(),
+    pairingsPublishedAt: v.number(),
+    tableStatusRevision: v.number(),
+    rewindRevision: v.number(),
+  })
+    .index("by_productionId_and_matchId", ["productionId", "matchId"])
+    .index("by_tournamentId", ["tournamentId"]),
 
   eventStaff: defineTable({
     tournamentId: v.id("tournaments"),

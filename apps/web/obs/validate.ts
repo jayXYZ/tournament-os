@@ -34,5 +34,15 @@ function matches(rule: GenericValidator, value: unknown): boolean {
 }
 
 export function validFrame(value: unknown): value is Graphic {
-  return matches(broadcastGraphic, value)
+  if (!matches(broadcastGraphic, value)) return false
+  const frame = value as Graphic
+  if (frame.kind === 'blank' || frame.kind === 'test') return true
+  if (frame.table < 1) return false
+  if (frame.kind === 'match')
+    return frame.left.wins >= 0 && frame.right.wins >= 0 && frame.draws >= 0
+  const score = frame.outcome
+  return (
+    score.kind === 'complete' ||
+    (score.leftWins >= 0 && score.rightWins >= 0 && score.draws >= 0)
+  )
 }

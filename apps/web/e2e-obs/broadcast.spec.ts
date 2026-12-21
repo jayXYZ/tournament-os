@@ -37,6 +37,8 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
       const msg = JSON.parse(String(raw))
       if (msg.type === 'Connect' || msg.type === 'Event') return
       expect(msg.type).toBe('ModifyQuerySet')
+      if (!msg.modifications.length || msg.modifications[0].type === 'Remove')
+        return
       expect(msg.modifications).toHaveLength(1)
       const query = msg.modifications[0]
       expect(query.udfPath).toBe('tournaments/broadcast:source')
@@ -151,9 +153,30 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
     })
     await expect(output).toContainText('Match complete')
     await expect(output).not.toContainText('999')
+    send!({
+      kind: 'result',
+      ...common,
+      left: 'Player A',
+      right: 'Player B',
+      outcome: { kind: 'played', leftWins: 1, rightWins: 2, draws: 2 },
+    })
+    await expect(output).toContainText('Final • 2 draws')
+    expect(
+      await output
+        .locator('.pp-bug-center')
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0)
   }
   const player = { name: 'Private', life: 12, wins: 1 }
   for (const invalid of [
+    {
+      kind: 'match',
+      ...common,
+      left: player,
+      right: player,
+      bestOf: 3,
+      draws: -1,
+    },
     {
       kind: 'result',
       ...common,

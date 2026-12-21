@@ -504,6 +504,7 @@ export const archiveOrganization = mutation({
     await ctx.db.patch(args.organizationId, {
       status: "archived",
       invitationEpoch: (organization.invitationEpoch ?? 0) + 1,
+      broadcastEpoch: (organization.broadcastEpoch ?? 0) + 1,
       updatedAt: Date.now(),
     });
 

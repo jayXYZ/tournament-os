@@ -1,3 +1,4 @@
+import { retireBroadcast } from "../model/broadcast/production";
 import { registrationFields } from "../registrationValues";
 import { eraseAnswers } from "../model/registrationFields";
 import {
@@ -560,6 +561,8 @@ export const updateTournamentSetup = mutation({
       requireRefundDeadline(effectiveRefundDeadline, effectiveStartDate);
     }
 
+    if (patch.pairingsAudience === "registered")
+      await retireBroadcast(ctx, args.tournamentId);
     await ctx.db.patch(args.tournamentId, patch);
     return args.tournamentId;
   },
@@ -714,6 +717,8 @@ export const updateTournamentVisibility = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     await requireOrganizerAccess(ctx, args.tournamentId);
+    if (args.visibility !== "public")
+      await retireBroadcast(ctx, args.tournamentId);
     await ctx.db.patch(args.tournamentId, {
       visibility: args.visibility,
       updatedAt: Date.now(),

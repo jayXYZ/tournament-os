@@ -32,6 +32,7 @@ const managedReads = new Set([
   "./organizations.ts:listMine",
   "./personalInvitations.ts:list",
   "./tournaments/auditLog.ts:listAuditEvents",
+  "./tournaments/broadcast.ts:console",
   "./tournaments/entrantImport.ts:preview",
   "./tournaments/lifecycle.ts:getManagedTournament",
   "./tournaments/lifecycle.ts:getTournamentSetup",
@@ -42,6 +43,8 @@ const managedReads = new Set([
   "./tournaments/rounds.ts:listRoundStandings",
 ]);
 const privateFields = new Set([
+  "sourceKey",
+  "writerToken",
   "intakeChecked",
   "staffFilingToken",
   "publisherId",

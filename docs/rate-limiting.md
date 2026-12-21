@@ -29,6 +29,7 @@ treated as a scarcity gate because any account can mint its own organization.
 | `assignEventStaff`                    | `tournaments.eventStaff.assign` (32 burst, 120/hour)                     |
 | `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations       |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                          |
+| `broadcastSource`                     | Enable coverage or rotate an OBS source (30 per hour, burst of 10)       |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |

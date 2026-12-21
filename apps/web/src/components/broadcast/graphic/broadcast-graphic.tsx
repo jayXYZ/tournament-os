@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { formatTimer } from '@paper-pairings/shared/timer-utils'
-import type { BroadcastGraphic } from '@paper-pairings/backend/convex/broadcastValues'
+import type { FunctionReturnType } from 'convex/server'
+import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import '@fontsource-variable/geist'
 import './broadcast.css'
 
-export type Graphic = BroadcastGraphic
+export type Graphic = FunctionReturnType<
+  typeof api.tournaments.broadcast.source
+>
 type Match = Extract<Graphic, { kind: 'match' }>
 type Result = Extract<Graphic, { kind: 'result' }>
 

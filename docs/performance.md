@@ -35,6 +35,15 @@ uses synthetic frames and a local socket substitute. It needs no accounts,
 keys or deployment. The renderer requires CSS container units. Verify the
 test signal in the actual OBS installation before use.
 
+The OBS entry builds once when `pnpm dev` starts. After changing graphic
+code or running the fixture build (`perf:web` or development `test:obs`),
+restore the local deployment URL and refresh OBS. Restarting `pnpm dev`
+also rebuilds the entry.
+
+```sh
+pnpm --filter @paper-pairings/web build:obs --mode development
+```
+
 ## Local baseline on 2026-12-17
 
 Revision `9f79a2489d274bf2c76337085f8caea30dff69e0`, macOS 27.2.1 arm64,

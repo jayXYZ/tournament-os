@@ -1,3 +1,4 @@
+import { retireBroadcast } from "./broadcast/production";
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
@@ -1442,6 +1443,7 @@ export async function cancelTournament(
     }
   }
   await recordTimerClear(ctx, tournament);
+  await retireBroadcast(ctx, tournament._id);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {

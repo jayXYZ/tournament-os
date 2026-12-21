@@ -54,3 +54,30 @@ export const broadcastGraphic = v.union(
   }),
 );
 export type BroadcastGraphic = Infer<typeof broadcastGraphic>;
+
+export const broadcastChoice = v.union(
+  v.object({ kind: v.literal("blank") }),
+  v.object({ kind: v.literal("test") }),
+);
+
+export const configurationVersion = v.union(
+  v.null(),
+  v.object({
+    productionId: v.id("broadcastProductions"),
+    generation: v.number(),
+  }),
+);
+
+export const sourceVersion = v.object({
+  sourceId: v.id("broadcastSources"),
+  programRevision: v.number(),
+});
+
+export const consoleView = v.object({
+  canConfigure: v.boolean(),
+  unavailable: v.union(v.string(), v.null()),
+  configuration: configurationVersion,
+  draftRevision: v.number(),
+  controlRevision: v.number(),
+  source: v.union(v.null(), sourceVersion.extend({ sourceKey: v.string() })),
+});
