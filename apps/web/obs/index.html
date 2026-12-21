@@ -20,6 +20,10 @@
         display: grid;
         place-items: center;
       }
+      /* Missing CSS or a browser without container units stays transparent. */
+      .pp-bug {
+        display: none;
+      }
       #output > div {
         width: min(100vw, 177.7778vh);
       }

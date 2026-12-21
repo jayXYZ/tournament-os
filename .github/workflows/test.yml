@@ -69,6 +69,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm perf:web
+      - run: pnpm --filter @paper-pairings/web exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @paper-pairings/web test:obs
+        env:
+          PP_OBS_PRODUCTION: "1"
 
   # The test job runs the native Vitest suite through `pnpm test`. This job
   # checks that Expo can export the iOS and Android bundles. The separate

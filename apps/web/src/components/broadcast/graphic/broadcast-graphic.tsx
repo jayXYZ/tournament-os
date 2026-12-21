@@ -75,7 +75,7 @@ function Middle({ frame }: { frame: Match | Result }) {
     )
   }
   return frame.clock ? (
-    <Clock clock={frame.clock} />
+    <Clock key={frame.clock.kind} clock={frame.clock} />
   ) : (
     <>
       <div className="pp-bug-label">Table</div>
@@ -107,7 +107,9 @@ function Seat({
       {playing && (
         <strong
           className="pp-bug-life"
-          data-digits={String(player.life).length}
+          style={{
+            fontSize: Math.min(4.65, 11.4 / String(player.life).length) + 'cqw',
+          }}
           aria-label={player.life + ' life'}
         >
           {player.life}

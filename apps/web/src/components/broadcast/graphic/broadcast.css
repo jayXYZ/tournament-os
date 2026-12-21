@@ -1,3 +1,8 @@
+@supports (width: 1cqw) {
+  .pp-bug {
+    display: block;
+  }
+}
 .pp-bug {
   --pp-left: #64f5d3;
   --pp-right: #b3acff;
@@ -125,12 +130,6 @@
   font-weight: 800;
   background-color: var(--accent);
   color: #10131f;
-}
-.pp-bug-life[data-digits='3'] {
-  font-size: 3.75cqw;
-}
-.pp-bug-life[data-digits='4'] {
-  font-size: 3.05cqw;
 }
 .pp-bug-center {
   height: 6.5cqw;

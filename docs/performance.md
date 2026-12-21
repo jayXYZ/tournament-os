@@ -18,6 +18,23 @@ ignores app dotenv files, disables Sentry uploads and isolates Metro's
 transform cache. Omitting the URL lets Vite remove most routes. A reused
 Metro transform can also retain a previous build's environment.
 
+## OBS browser source
+
+The static OBS entry ships outside the route manifest. The web build checks
+for application imports and `pnpm perf:web` verifies relative asset paths
+and limits the entire graphic bundle, including fonts, to 435,000 bytes,
+190,000 gzipped and 10 files. After that build, run the same isolated
+browser check as CI with Chromium installed.
+
+```sh
+PP_OBS_PRODUCTION=1 pnpm --filter @paper-pairings/web test:obs
+```
+
+Omit the environment variable to exercise development serving. Playwright
+uses synthetic frames and a local socket substitute. It needs no accounts,
+keys or deployment. The renderer requires CSS container units. Verify the
+test signal in the actual OBS installation before use.
+
 ## Local baseline on 2026-12-17
 
 Revision `9f79a2489d274bf2c76337085f8caea30dff69e0`, macOS 27.2.1 arm64,

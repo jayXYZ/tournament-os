@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { Profiler, act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BroadcastGraphicView } from './broadcast-graphic'
@@ -104,4 +104,22 @@ test('official result replaces life and clock and never infers an award score', 
     'Match complete',
   )
   expect(node.textContent).not.toContain('1 – 2')
+})
+
+test('a paused test pattern cannot lend its old timestamp to the first live frame', () => {
+  const frames: Array<string | null> = []
+  function capture(graphic: Graphic) {
+    act(() =>
+      root.render(
+        <Profiler id="clock" onRender={() => frames.push(node.textContent)}>
+          <BroadcastGraphicView graphic={graphic} />
+        </Profiler>,
+      ),
+    )
+  }
+  capture({ kind: 'test' })
+  frames.length = 0
+  vi.setSystemTime(Date.now() + 600_000)
+  capture({ ...match, clock: { kind: 'running', endsAt: Date.now() + 60_000 } })
+  expect(frames[0]).toContain('Round time1:00')
 })

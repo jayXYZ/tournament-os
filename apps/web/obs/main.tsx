@@ -3,6 +3,7 @@ import { makeFunctionReference } from 'convex/server'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { BroadcastGraphicView } from '../src/components/broadcast/graphic/broadcast-graphic'
+import { validFrame } from './validate'
 import type { Graphic } from '../src/components/broadcast/graphic/broadcast-graphic'
 
 const source = makeFunctionReference<
@@ -25,6 +26,9 @@ function paint(graphic: Graphic) {
   })
 }
 
+// Warm local fonts while blank. A failed font must not block a score.
+void document.fonts.load('700 1em "Geist Variable"', 'AÅŁ').catch(() => {})
+
 const url = import.meta.env.VITE_CONVEX_URL
 let client: ConvexClient | undefined
 let epoch = 0
@@ -41,7 +45,7 @@ function mount() {
     source,
     { sourceKey, nonce: crypto.randomUUID() },
     (frame) => {
-      if (current === epoch) paint(frame)
+      if (current === epoch) paint(validFrame(frame) ? frame : blank)
     },
     () => {
       if (current === epoch) paint(blank)

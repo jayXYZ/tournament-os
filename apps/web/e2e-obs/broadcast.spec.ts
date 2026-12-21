@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import type { Graphic } from '../src/components/broadcast/graphic/broadcast-graphic'
 
 const path = '/build/obs/index.html'
 const sourceKey = 'X'.repeat(32)
@@ -8,9 +7,12 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
   page,
   baseURL,
 }) => {
+  let warmed = false
   const blocked: Array<string> = []
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url())
+    if (url.pathname.endsWith('.woff2')) warmed = true
+    if (url.pathname === '/build/obs/missing.png') return route.abort()
     if (
       url.origin === baseURL &&
       url.pathname.startsWith('/build/obs/') &&
@@ -24,7 +26,7 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
   // Exercise the shipped Convex client. Substitute only the remote socket
   // so neither the fixture data nor a bypass can appear in the deployed page.
   let subscriptions = 0
-  let send: ((value: Graphic) => void) | undefined
+  let send: ((value: unknown) => void) | undefined
   await page.routeWebSocket(/.*/, (ws) => {
     let version = { querySet: 0, ts: 'AAAAAAAAAAA=', identity: 0 }
     let tick = 0
@@ -72,18 +74,17 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
     'background-color',
     'rgba(0, 0, 0, 0)',
   )
+  await expect.poll(() => warmed).toBe(true)
   expect(subscriptions).toBe(0)
   await page.goto(path + '#' + sourceKey)
   await expect.poll(() => subscriptions).toBe(1)
   await expect(output).toBeEmpty()
   send!({ kind: 'test' })
   await expect(output).toContainText('Test signal')
-  await page
-    .locator('.pp-bug-bar')
-    .screenshot({
-      path: test.info().outputPath('test.png'),
-      omitBackground: true,
-    })
+  await page.locator('.pp-bug-bar').screenshot({
+    path: test.info().outputPath('test.png'),
+    omitBackground: true,
+  })
   await page.reload()
   await expect.poll(() => subscriptions).toBe(2)
   await expect(output).toBeEmpty()
@@ -107,19 +108,37 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
     })
     await expect(output).toContainText('+1:03:06')
     await page.evaluate(() => document.fonts.ready)
-    await page
-      .locator('.pp-bug-bar')
-      .screenshot({
-        path: test.info().outputPath(width + '.png'),
-        omitBackground: true,
-      })
+    await page.locator('.pp-bug-bar').screenshot({
+      path: test.info().outputPath(width + '.png'),
+      omitBackground: true,
+    })
     expect(
       await page
-        .locator('.pp-bug-board, .pp-bug-side, .pp-bug-life, .pp-bug-center')
+        .locator(
+          '.pp-bug-banner, .pp-bug-board, .pp-bug-side, .pp-bug-life, .pp-bug-center',
+        )
         .evaluateAll((nodes) =>
           nodes.map((node) => node.scrollWidth - node.clientWidth),
         ),
-    ).toEqual([0, 0, 0, 0, 0, 0])
+    ).toEqual([0, 0, 0, 0, 0, 0, 0])
+    send!({
+      kind: 'match',
+      ...common,
+      theme: { palette: 'sunset', logoUrl: './missing.png' },
+      left: { name: 'Player A', life: -10_000, wins: 0 },
+      right: { name: 'Player B', life: 20, wins: 0 },
+      bestOf: 3,
+      draws: 0,
+    })
+    await expect(output).toContainText('Player A')
+    await expect(output.locator('img')).toHaveCount(1)
+    await expect(output.locator('img')).toBeHidden()
+    expect(
+      await output
+        .locator('.pp-bug-life')
+        .first()
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0)
     send!({
       kind: 'result',
       ...common,
@@ -130,9 +149,38 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
     await expect(output).toContainText('Match complete')
     await expect(output).not.toContainText('999')
   }
+  const player = { name: 'Private', life: 12, wins: 1 }
+  for (const invalid of [
+    {
+      kind: 'result',
+      ...common,
+      left: player,
+      right: player,
+      outcome: { kind: 'complete' },
+    },
+    { kind: 'mystery', ...common, left: player, right: player },
+    {
+      kind: 'result',
+      ...common,
+      left: 'Lee',
+      right: 'Sam',
+      outcome: { kind: 'complete', note: 'internal' },
+    },
+  ]) {
+    send!({ kind: 'test' })
+    await expect(output).toContainText('Test signal')
+    send!(invalid)
+    await expect(output).toBeEmpty()
+  }
   send!({ kind: 'blank' })
   await expect(output).toBeEmpty()
   expect(blocked).toEqual([])
-  expect(subscriptions).toBe(2)
+  await page.route('**/*.css', (route) => route.abort())
+  await page.reload()
+  await expect.poll(() => subscriptions).toBe(3)
+  send!({ kind: 'test' })
+  await expect(output).toContainText('Test signal')
+  await expect(output.locator('.pp-bug')).toBeHidden()
+  expect(subscriptions).toBe(3)
   expect(await page.context().cookies()).toEqual([])
 })
