@@ -9,6 +9,7 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as broadcastValues from "../broadcastValues.js";
 import type * as cardCatalog from "../cardCatalog.js";
 import type * as catalogRefresh from "../catalogRefresh.js";
 import type * as conductValues from "../conductValues.js";
@@ -141,6 +142,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  broadcastValues: typeof broadcastValues;
   cardCatalog: typeof cardCatalog;
   catalogRefresh: typeof catalogRefresh;
   conductValues: typeof conductValues;

@@ -7,13 +7,15 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build && tsc --noEmit",
+    "dev": "pnpm build:obs --mode development && vite dev",
+    "build:obs": "vite build --config vite.obs.config.ts",
+    "build": "pnpm build:obs && vite build && tsc --noEmit",
     "start": "srvx --prod --static=../client dist/server/server.js",
     "format": "prettier --write .",
     "lint": "tsc && eslint .  --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:obs": "playwright test --config playwright.obs.config.ts",
     "test:motion": "node e2e-layout/run.mjs --motion",
     "test:layout": "node e2e-layout/run.mjs",
     "test:accessibility": "node e2e-layout/accessibility.mjs",

@@ -6,6 +6,7 @@ import test from "node:test";
 import { gzipSync } from "node:zlib";
 import {
   checkNative,
+  checkObs,
   checkShell,
   checkWeb,
   graph,
@@ -164,4 +165,18 @@ test("both platform exports must exist, with separate Hermes and shared asset li
   assert.throws(check, /ios assets bytes .*\nandroid assets bytes/);
   rmSync(join(dir, fileMetadata.ios.bundle));
   assert.throws(check, /ENOENT/);
+});
+
+test("OBS ships relative JavaScript and CSS outside the app manifest", (t) => {
+  const dir = fixture(t);
+  mkdirSync(join(dir, "assets"));
+  writeFileSync(join(dir, "assets/output.js"), "client");
+  const html =
+    '<script src="./assets/output.js"></script><link rel="stylesheet" href="./assets/output.css">';
+  writeFileSync(join(dir, "index.html"), html);
+  assert.throws(() => checkObs(dir), /Missing relative OBS css/);
+  writeFileSync(join(dir, "assets/output.css"), "styles");
+  checkObs(dir);
+  writeFileSync(join(dir, "index.html"), html.replace("./assets", "/assets"));
+  assert.throws(() => checkObs(dir), /Missing relative OBS js/);
 });

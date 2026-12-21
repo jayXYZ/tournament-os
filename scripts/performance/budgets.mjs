@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -75,6 +75,26 @@ export function graph(manifest, roots) {
     for (const child of chunk.imports ?? []) keys.add(child);
   }
   return files;
+}
+
+// OBS is compiled separately into the public tree, outside the router's manifest.
+export function checkObs(dir) {
+  const html = readFileSync(join(dir, "index.html"), "utf8");
+  const assets = new Set(
+    readdirSync(join(dir, "assets")).map((name) => "assets/" + name),
+  );
+  for (const extension of ["js", "css"]) {
+    const refs = [...html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+)"/g)]
+      .map((match) => match[1])
+      .filter((name) => name.endsWith("." + extension));
+    assert(
+      refs.length > 0 && refs.every((name) => assets.has(name)),
+      "Missing relative OBS " + extension,
+    );
+  }
+  const { check, finish } = measure(dir);
+  check("OBS including fonts", assets, 435000, 190000, 10);
+  finish();
 }
 
 export function checkWeb(dir) {

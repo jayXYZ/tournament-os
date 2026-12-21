@@ -5,5 +5,11 @@ import convexPlugin from '@convex-dev/eslint-plugin'
 export default defineConfig([
   ...tanstackConfig,
   ...convexPlugin.configs.recommended,
-  globalIgnores(['convex/_generated', '.output', '.nitro', '.vercel']),
+  globalIgnores([
+    'convex/_generated',
+    'public/build',
+    '.output',
+    '.nitro',
+    '.vercel',
+  ]),
 ])

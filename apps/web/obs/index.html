@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paper Pairings · Broadcast</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body,
+      #output {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #output {
+        display: grid;
+        place-items: center;
+      }
+      #output > div {
+        width: min(100vw, 177.7778vh);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="output"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

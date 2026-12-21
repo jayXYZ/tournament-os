@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkNative, checkShell, checkWeb } from "./budgets.mjs";
+import { checkNative, checkObs, checkShell, checkWeb } from "./budgets.mjs";
 
 const target = process.argv[2];
 if (!["web", "native"].includes(target))
@@ -50,6 +50,7 @@ if (target === "native") {
   ]);
 } else {
   execFileSync("pnpm", ["run", "build:web"], { cwd: root, stdio: "inherit" });
+  checkObs(join(root, "apps/web/dist/client/build/obs"));
   const routes = checkWeb(join(root, "apps/web/dist/client"));
   process.env.NODE_ENV = "production";
   process.env.CLERK_SECRET_KEY = "sk_test_placeholder";
