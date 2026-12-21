@@ -116,7 +116,12 @@ test('the reviewed match is visibly marked and cannot be submitted twice', async
       .querySelector('[data-slot="badge"]')
       ?.classList.contains('print:hidden'),
   ).toBe(true)
-  expect(document.body.textContent).toContain('Marked for coverage')
+  const marked = Array.from(
+    document.querySelectorAll<HTMLElement>('[role=menuitem]'),
+  ).find((el) => el.textContent === 'Marked for coverage')!
+  expect(marked.getAttribute('aria-disabled')).toBe('true')
+  await act(() => marked.click())
+  expect(save).not.toHaveBeenCalled()
 })
 
 test.each(['disabled', 'bye', 'ghost'])(
