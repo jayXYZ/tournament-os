@@ -1,5 +1,6 @@
 import {
   broadcastChoice,
+  presentation,
   binding,
   permission,
   observed,
@@ -927,6 +928,7 @@ export default defineSchema({
     permissionA: permission,
     permissionB: permission,
     appearanceRevision: v.number(),
+    presentation,
     observed,
   })
     .index("by_productionId_and_matchId", ["productionId", "matchId"])

@@ -147,6 +147,9 @@ test("Preview can change labels, orientation and palette without changing the li
   expect(await f.read()).toStrictEqual(state.preview.graphic);
   await f.take();
   expect(await f.read()).toStrictEqual({ kind: "test" });
+  await f.stage();
+  expect((await f.desk()).preview.graphic).toStrictEqual(state.preview.graphic);
+  expect(await f.read()).toStrictEqual({ kind: "test" });
 });
 
 test("withdrawal blanks the live assignment even after another preview, and reapproval needs a fresh Take", async () => {
@@ -584,4 +587,25 @@ test("a Ghost Match cannot be marked or staged", async () => {
   await expect(
     f.organizer.mutation(b.stageMatch, { ...(await f.edit()), selection }),
   ).rejects.toThrow();
+});
+
+test("a broader name permission leaves the live anonymous graphic unchanged until Take", async () => {
+  const f = await pairedBroadcast();
+  const row = await f.stage();
+  await f.approve(anonymous, yes);
+  await f.take();
+  const live = await f.read();
+  expect(live).toMatchObject({ left: { name: "Player A" } });
+  await f.approve();
+  expect(await f.read()).toStrictEqual(live);
+  expect((await f.desk()).preview.graphic).toMatchObject({
+    left: { name: row.labelA },
+  });
+  await f.take();
+  expect(await f.read()).toMatchObject({ left: { name: row.labelA } });
+  await f.approve(anonymous, yes);
+  expect(await f.read()).toStrictEqual({ kind: "blank" });
+  await f.stage(1);
+  await f.stage();
+  expect((await f.desk()).preview.graphic).toStrictEqual(live);
 });

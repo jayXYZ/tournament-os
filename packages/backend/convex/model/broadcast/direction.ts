@@ -71,31 +71,18 @@ export async function markCandidate(
 }
 
 export async function stageMatch(ctx: MutationCtx, args: Pick) {
-  const { tournament, production, source } = await editing(ctx, args);
+  const { tournament, production } = await editing(ctx, args);
   const table = await selectTable(ctx, tournament, args.selection, false);
   const assignment = await stageAssignment(ctx, production, table);
   const draftRevision = production.draftRevision + 1;
   const assignmentId = assignment._id;
-  const previous = [production.draft, source.program].find((choice) =>
-    references(choice, assignmentId),
-  );
-  const design =
-    previous &&
-    "assignmentId" in previous &&
-    previous.appearanceRevision === assignment.appearanceRevision
-      ? previous
-      : undefined;
   await ctx.db.patch(production._id, {
     draftRevision,
     draft: {
       kind: "match",
       assignmentId,
       appearanceRevision: assignment.appearanceRevision,
-      nameA: design?.nameA ?? assignment.permissionA.showName,
-      nameB: design?.nameB ?? assignment.permissionB.showName,
-      cameraLeft: design?.cameraLeft ?? assignment.seatA,
-      palette: design?.palette ?? "mint",
-      ...(design?.logoId ? { logoId: design.logoId } : {}),
+      ...assignment.presentation,
       event: tournament.name,
       round: table.round.roundName,
     },
@@ -156,16 +143,37 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
     checkDraft(production, args);
   }
   const appearanceRevision = assignment.appearanceRevision + 1;
+  // Keep intentional name omissions when the other player's consent changes.
+  const presentation = {
+    ...assignment.presentation,
+    nameA:
+      permissionA.showName &&
+      (!assignment.permissionA.showName || assignment.presentation.nameA),
+    nameB:
+      permissionB.showName &&
+      (!assignment.permissionB.showName || assignment.presentation.nameB),
+  };
   await ctx.db.patch(assignmentId, {
+    presentation,
     permissionA,
     permissionB,
     appearanceRevision,
   });
-  if (live) await blankProgram(ctx, source);
   const withdrawn = changes.some(
     ({ before, after }) =>
       (before.appear && !after.appear) || (before.showName && !after.showName),
   );
+  if (live && "assignmentId" in source.program) {
+    if (withdrawn) await blankProgram(ctx, source);
+    else {
+      // A broader clearance permits the current, more restrictive frame to
+      // stay up. Only Take may put the newly approved name on air.
+      await ctx.db.patch(source._id, {
+        program: { ...source.program, appearanceRevision },
+        programRevision: source.programRevision + 1,
+      });
+    }
+  }
   if (controlled && withdrawn)
     await ctx.db.patch(production._id, {
       controlledId: undefined,
@@ -177,14 +185,7 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
       draft: {
         ...draft,
         appearanceRevision,
-        // An unrelated permission change must not undo an explicit
-        // decision to withhold an otherwise approved name in Preview.
-        nameA:
-          permissionA.showName &&
-          (!assignment.permissionA.showName || draft.nameA),
-        nameB:
-          permissionB.showName &&
-          (!assignment.permissionB.showName || draft.nameB),
+        ...presentation,
       },
     });
   }
@@ -222,6 +223,10 @@ export async function stageGraphic(
       throw userError("Name display has not been approved.");
     if (choice.logoId && choice.logoId !== organization.profileImageStorageId)
       throw userError("The organization image changed. Review it again.");
+    const { cameraLeft, palette, logoId, nameA, nameB } = choice;
+    await ctx.db.patch(assignment._id, {
+      presentation: { cameraLeft, palette, logoId, nameA, nameB },
+    });
     draft = {
       ...choice,
       event: tournament.name,

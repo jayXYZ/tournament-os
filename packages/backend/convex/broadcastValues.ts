@@ -82,8 +82,7 @@ export const observed = v.object({
   winsB: v.number(),
   draws: v.number(),
 });
-export const design = v.object({
-  assignmentId: v.id("broadcastAssignments"),
+export const presentation = v.object({
   cameraLeft: v.id("tournamentMatchPlayers"),
   palette,
   logoId: v.optional(v.id("_storage")),
@@ -91,6 +90,9 @@ export const design = v.object({
   nameB: v.boolean(),
 });
 
+const design = presentation.extend({
+  assignmentId: v.id("broadcastAssignments"),
+});
 export const staging = v.union(
   v.object({ kind: v.literal("test") }),
   design.extend({ kind: v.literal("match") }),

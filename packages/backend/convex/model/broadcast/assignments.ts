@@ -254,6 +254,12 @@ export async function stageAssignment(
     tournamentId: production.tournamentId,
     productionId: production._id,
     generation: production.generation,
+    presentation: {
+      cameraLeft: current.seatA,
+      palette: "mint",
+      nameA: false,
+      nameB: false,
+    },
     pairingsPublishedAt,
     permissionA: { appear: false, showName: false },
     permissionB: { appear: false, showName: false },
