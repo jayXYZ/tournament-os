@@ -101,8 +101,9 @@ export async function enable(
 }
 
 export async function rotateSource(ctx: MutationCtx, args: SourceArgs) {
-  const { canConfigure, production, source } = await currentProducer(ctx, args);
-  if (!canConfigure) throw new Error("Unauthorized");
+  const { production, source } = await currentProducer(ctx, args, {
+    admin: true,
+  });
   const next = await issue(ctx, args.tournamentId, production._id);
   await ctx.db.delete(source._id);
   return next;
@@ -134,8 +135,10 @@ export async function retireBroadcast(
 }
 
 export async function disable(ctx: MutationCtx, args: SourceArgs) {
-  const { canConfigure, production } = await currentProducer(ctx, args, true);
-  if (!canConfigure) throw new Error("Unauthorized");
+  const { production } = await currentProducer(ctx, args, {
+    admin: true,
+    emergency: true,
+  });
   await retire(ctx, production);
   return null;
 }

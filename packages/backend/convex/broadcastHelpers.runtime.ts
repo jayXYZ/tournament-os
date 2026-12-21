@@ -1,5 +1,9 @@
 import { api } from "./_generated/api";
-import { organizerIdentity, seedTournamentWithPlayers } from "./specHelpers";
+import {
+  organizerIdentity,
+  playerIdentity,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
 
 export const broadcast = api.tournaments.broadcast;
@@ -27,5 +31,31 @@ export async function broadcastFixture(
     const read = () => t.query(broadcast.source, input);
     return { target: { tournamentId, sourceId }, sourceId, input, read };
   }
-  return { t, organizer, registrationIds, tournamentId, event, desk, enable };
+  async function visit(
+    role: "coverage" | "judge" | "scorekeeper" = "coverage",
+    number = 99,
+  ) {
+    const visitor = t.withIdentity(playerIdentity(number));
+    const userId = await visitor.mutation(api.users.upsertMe, {});
+    const code = await visitor.mutation(
+      api.tournaments.eventStaff.issueCode,
+      {},
+    );
+    const staffId = await organizer.mutation(
+      api.tournaments.eventStaff.assign,
+      { ...event, code, role },
+    );
+    const link = (await t.run((ctx) => ctx.db.get(staffId)))!.link;
+    return { visitor, userId, staffId, link };
+  }
+  return {
+    t,
+    organizer,
+    registrationIds,
+    tournamentId,
+    event,
+    desk,
+    enable,
+    visit,
+  };
 }

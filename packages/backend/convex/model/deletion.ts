@@ -178,6 +178,23 @@ export async function deleteTournamentOperationalDataBatch(
   if (!purged.done) return false;
   pass.budget -= purged.count;
 
+  // Pending cleanup already suppresses every read. Retire the URL before
+  // rebuilding a test roster, and cap pages of assignments with undo history.
+  for (const table of [
+    "broadcastSources",
+    "broadcastProductions",
+    "broadcastAssignments",
+  ] as const) {
+    if (pass.budget < 1) return false;
+    const limit = Math.min(pass.budget, 64);
+    const page = await ctx.db
+      .query(table)
+      .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+      .take(limit);
+    if (!(await drainPage(ctx, pass, page, limit)) || page.length === limit)
+      return false;
+  }
+
   const phases = await ctx.db
     .query("tournamentPhases")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))

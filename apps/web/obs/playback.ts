@@ -18,7 +18,9 @@ export function play(
   let unsubscribe: (() => void) | undefined
   let hide: number | undefined
   let lastTick = Date.now()
-  let offline = !navigator.onLine
+  // Browser connectivity is advisory. A new Convex connection is stronger
+  // evidence than a stale OS network flag, especially on multi-homed LANs.
+  let offlineAt: number | undefined
   let suspended = false
 
   function retire() {
@@ -37,7 +39,11 @@ export function play(
 
   function sync(force = false) {
     const state = client.connectionState()
-    if (suspended || offline || !state.isWebSocketConnected) {
+    if (
+      suspended ||
+      offlineAt === state.connectionCount ||
+      !state.isWebSocketConnected
+    ) {
       if (connection !== undefined) {
         retire()
         fade(true)
@@ -56,7 +62,10 @@ export function play(
       api.tournaments.broadcast.source,
       { sourceKey, nonce },
       (value) => {
-        if (generation === current) paint(validFrame(value) ? value : blank)
+        if (generation !== current) return
+        // A queued update can beat the first watchdog tick after sleep.
+        if (missedTicks(Date.now())) return wake()
+        paint(validFrame(value) ? value : blank)
       },
       () => {
         if (generation === current) clear()
@@ -64,10 +73,16 @@ export function play(
     )
   }
 
+  function missedTicks(now: number) {
+    return (
+      document.visibilityState === 'visible' &&
+      (now - lastTick > 4000 || now < lastTick)
+    )
+  }
   function wake() {
     lastTick = Date.now()
     suspended = false
-    offline = !navigator.onLine
+    offlineAt = undefined
     sync(true)
   }
   function visibility() {
@@ -81,7 +96,7 @@ export function play(
     sync(true)
   }
   function lost() {
-    offline = true
+    offlineAt = client.connectionState().connectionCount
     sync()
   }
 
@@ -94,7 +109,7 @@ export function play(
   // A computer can sleep without hiding its foreground browser source.
   const watch = window.setInterval(() => {
     const now = Date.now()
-    if (!suspended && (now - lastTick > 4000 || now < lastTick)) wake()
+    if (!suspended && missedTicks(now)) wake()
     lastTick = now
   }, 1000)
   sync()

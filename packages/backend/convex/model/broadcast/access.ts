@@ -76,14 +76,16 @@ export type SourceArgs = {
 export async function currentProducer(
   ctx: QueryCtx,
   args: SourceArgs,
-  emergency = false,
+  options: { emergency?: boolean; admin?: boolean } = {},
 ) {
   const access = await producer(ctx, args.tournamentId);
+  if (options.admin && !access.canConfigure) throw new Error("Unauthorized");
   const { source, production } = access;
   if (!production || !source || source._id !== args.sourceId)
     throw userError(
       "The broadcast source changed. Refresh and review it again.",
     );
-  if (!emergency && access.unavailable) throw userError(access.unavailable);
+  if (!options.emergency && access.unavailable)
+    throw userError(access.unavailable);
   return { ...access, production, source };
 }

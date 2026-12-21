@@ -63,6 +63,7 @@ test('the local OBS contract accepts all four projections and rejects malformed 
 
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -170,4 +171,60 @@ test('quick reconnect, browser restoration and suspended timers require a fresh 
   }
   queries.at(-1)!.next(played)
   expect(paint).toHaveBeenLastCalledWith({ kind: 'blank' })
+})
+
+test('a queued reply delivered before the first wake tick cannot flash on air', () => {
+  const { queries, paint, stop } = playback()
+  try {
+    queries[0].next(played)
+    vi.setSystemTime(Date.now() + 10_000)
+    paint.mockClear()
+    queries[0].next({ kind: 'test' })
+    expect(paint.mock.calls).toEqual([[{ kind: 'blank' }]])
+    expect(queries).toHaveLength(2)
+    vi.advanceTimersByTime(1000)
+    queries[1].next(played)
+    expect(paint).toHaveBeenLastCalledWith(played)
+  } finally {
+    stop()
+  }
+})
+
+test('a new socket is sufficient to recover even when the OS still reports offline', () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  const { queries, paint, update, stop } = playback()
+  try {
+    queries[0].next(played)
+    window.dispatchEvent(new Event('offline'))
+    update(false, 1)
+    vi.advanceTimersByTime(2000)
+    expect(paint).toHaveBeenLastCalledWith({ kind: 'blank' })
+    update(true, 2)
+    expect(queries).toHaveLength(2)
+    queries[1].next(played)
+    expect(paint).toHaveBeenLastCalledWith(played)
+    window.dispatchEvent(new Event('online'))
+    expect(paint).toHaveBeenLastCalledWith({ kind: 'blank' })
+    queries[2].next({ kind: 'test' })
+    expect(paint).toHaveBeenLastCalledWith({ kind: 'test' })
+  } finally {
+    stop()
+  }
+})
+
+test('throttled timers in a hidden browser wait for visibility before resubscribing', () => {
+  const state = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockReturnValue('hidden')
+  const { queries, stop } = playback()
+  try {
+    vi.setSystemTime(Date.now() + 60_000)
+    vi.advanceTimersByTime(1000)
+    expect(queries).toHaveLength(1)
+    state.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(queries).toHaveLength(2)
+  } finally {
+    stop()
+  }
 })

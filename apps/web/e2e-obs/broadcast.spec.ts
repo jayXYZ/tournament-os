@@ -29,10 +29,13 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
   // Exercise the shipped Convex client. Substitute only the remote socket
   // so neither the fixture data nor a bypass can appear in the deployed page.
   let subscriptions = 0
+  let disconnect: () => Promise<void>
+  const nonces = new Set<string>()
   let send: ((value: unknown) => void) | undefined
   await page.routeWebSocket(/.*/, (ws) => {
     let version = { querySet: 0, ts: 'AAAAAAAAAAA=', identity: 0 }
     let tick = 0
+    disconnect = () => ws.close({ code: 1011, reason: 'fixture' })
     ws.onMessage((raw) => {
       const msg = JSON.parse(String(raw))
       if (msg.type === 'Connect' || msg.type === 'Event') return
@@ -43,6 +46,7 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
       const query = msg.modifications[0]
       expect(query.udfPath).toBe('tournaments/broadcast:source')
       expect(query.args).toEqual([{ sourceKey, nonce: expect.any(String) }])
+      nonces.add(query.args[0].nonce)
       subscriptions++
       send = (value) => {
         const ts = Buffer.alloc(8)
@@ -201,12 +205,20 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
   send!({ kind: 'blank' })
   await expect(output).toBeEmpty()
   expect(blocked).toEqual([])
+  send!({ kind: 'test' })
+  await expect(output).toContainText('Test signal')
+  await disconnect!()
+  await expect.poll(() => subscriptions).toBe(3)
+  await expect(output).toBeEmpty()
+  expect(nonces.size).toBe(3)
+  send!({ kind: 'test' })
+  await expect(output).toContainText('Test signal')
   await page.route('**/*.css', (route) => route.abort())
   await page.reload()
-  await expect.poll(() => subscriptions).toBe(3)
+  await expect.poll(() => subscriptions).toBe(4)
   send!({ kind: 'test' })
   await expect(output).toContainText('Test signal')
   await expect(output.locator('.pp-bug')).toBeHidden()
-  expect(subscriptions).toBe(3)
+  expect(subscriptions).toBe(4)
   expect(await page.context().cookies()).toEqual([])
 })

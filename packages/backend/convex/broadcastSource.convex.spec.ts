@@ -1,7 +1,7 @@
 import { api } from "./_generated/api";
 import { expect, test } from "vitest";
 import { broadcast, broadcastFixture } from "./broadcastHelpers.runtime";
-import { playerIdentity } from "./specHelpers";
+import { playerIdentity, playOutCurrentRound } from "./specHelpers";
 import type { Doc } from "./_generated/dataModel";
 
 test("the entire anonymous payload is a graphic, regardless of who follows the URL", async () => {
@@ -131,3 +131,78 @@ test.each(["visibility", "audience"])(
     expect(await read()).toStrictEqual({ kind: "blank" });
   },
 );
+
+test("cancellation deletes the source immediately", async () => {
+  const { t, enable, organizer, event, desk } = await broadcastFixture();
+  const { target, read } = await enable();
+  await t.run((ctx) =>
+    ctx.db.patch(target.sourceId, { program: { kind: "test" } }),
+  );
+  await organizer.mutation(api.tournaments.lifecycle.cancelTournament, event);
+  expect((await desk()).source).toBeNull();
+  expect(await t.run((ctx) => ctx.db.get(target.sourceId))).toBeNull();
+  expect(await read()).toStrictEqual({ kind: "blank" });
+});
+
+test("archiving a finished tournament's workspace retires the signal across payment restoration", async () => {
+  const { t, organizer, event, enable, desk } = await broadcastFixture({
+    phases: [{ phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 1 }],
+  });
+  const { target, read } = await enable();
+  await organizer.mutation(api.tournaments.rounds.startTournament, event);
+  await playOutCurrentRound(t, event.tournamentId);
+  await organizer.mutation(api.tournaments.lifecycle.completeTournament, event);
+  const organizationId = await t.run(async (ctx) => {
+    await ctx.db.patch(target.sourceId, { program: { kind: "test" } });
+    return (await ctx.db.get(event.tournamentId))!.organizationId;
+  });
+  expect(await read()).toStrictEqual({ kind: "test" });
+  await organizer.mutation(api.organizations.archiveOrganization, {
+    organizationId,
+    confirmationName: "Test Org",
+  });
+  expect(await read()).toStrictEqual({ kind: "blank" });
+  await t.run((ctx) => ctx.db.patch(organizationId, { status: "active" }));
+  expect((await desk()).source).toBeNull();
+  expect(await read()).toStrictEqual({ kind: "blank" });
+});
+
+test("test reset and republish cannot resurrect a URL", async () => {
+  const { t, organizer, tournamentId: main } = await broadcastFixture();
+  const organizationId = await t.run(
+    async (ctx) => (await ctx.db.get(main))!.organizationId,
+  );
+  const { lifecycle, testing } = api.tournaments;
+  const tournamentId = await organizer.mutation(testing.createTestTournament, {
+    organizationId,
+    dummyPlayerCount: 4,
+    autoStart: true,
+  });
+  const event = { tournamentId };
+  await expect(
+    organizer.mutation(broadcast.enable, { ...event, expected: null }),
+  ).rejects.toThrow("public tournaments");
+  await organizer.mutation(lifecycle.updateTournamentVisibility, {
+    ...event,
+    visibility: "public",
+  });
+  const { sourceId } = await organizer.mutation(broadcast.enable, {
+    ...event,
+    expected: null,
+  });
+  const { source } = await organizer.query(broadcast.console, event);
+  const input = { sourceKey: source!.sourceKey, nonce: "reset" };
+  await t.run((ctx) => ctx.db.patch(sourceId, { program: { kind: "test" } }));
+  expect(await t.query(broadcast.source, input)).toStrictEqual({
+    kind: "test",
+  });
+  await organizer.mutation(testing.resetTestTournament, event);
+  await organizer.mutation(lifecycle.publishTournament, event);
+  expect(
+    (await organizer.query(broadcast.console, event)).configuration,
+  ).toBeNull();
+  expect(await t.query(broadcast.source, input)).toStrictEqual({
+    kind: "blank",
+  });
+  expect(await t.run((ctx) => ctx.db.get(sourceId))).toBeNull();
+});

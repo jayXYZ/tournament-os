@@ -51,6 +51,12 @@ test("only active members can retrieve the source and only Owner and Admin can c
   );
   await organizer.mutation(broadcast.disable, target);
   expect((await desk()).source).toBeNull();
+  await t.run((ctx) => ctx.db.patch(membership, { role: "staff" }));
+  await expect(enable()).rejects.toThrow("Unauthorized");
+  await expect(organizer.mutation(broadcast.disable, target)).rejects.toThrow(
+    "Unauthorized",
+  );
+  await t.run((ctx) => ctx.db.patch(membership, { role: "admin" }));
   await enable();
 });
 
@@ -120,3 +126,24 @@ test("key throttling cannot block emergency shutdown", async () => {
   await organizer.mutation(broadcast.disable, target);
   expect((await desk()).source).toBeNull();
 });
+
+test.each(["judge", "scorekeeper", "coverage"] as const)(
+  "visiting %s has no production privileges",
+  async (role) => {
+    const { visit, enable, event } = await broadcastFixture();
+    const { visitor } = await visit(role);
+    await expect(visitor.query(broadcast.console, event)).rejects.toThrow(
+      "Unauthorized",
+    );
+    await expect(
+      visitor.mutation(broadcast.enable, { ...event, expected: null }),
+    ).rejects.toThrow("Unauthorized");
+    const { target } = await enable();
+    await expect(
+      visitor.mutation(broadcast.rotateSource, target),
+    ).rejects.toThrow("Unauthorized");
+    await expect(visitor.mutation(broadcast.disable, target)).rejects.toThrow(
+      "Unauthorized",
+    );
+  },
+);
