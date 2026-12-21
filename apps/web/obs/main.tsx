@@ -43,7 +43,7 @@ function mount() {
   client ??= new ConvexClient(url, { logger: false })
   stop = client.onUpdate(
     source,
-    { sourceKey, nonce: crypto.randomUUID() },
+    { sourceKey, nonce: crypto.getRandomValues(new Uint32Array(4)).join('-') },
     (frame) => {
       if (current === epoch) paint(validFrame(frame) ? frame : blank)
     },

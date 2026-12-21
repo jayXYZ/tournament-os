@@ -15,7 +15,7 @@ export default defineConfig({
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== 'chunk') continue
           for (const id of chunk.moduleIds) {
-            if (/\/@(clerk|sentry|tiptap|tanstack)\//.test(id)) {
+            if (/\/(?:@(clerk|sentry|tiptap|tanstack)|sonner)\//.test(id)) {
               this.error('Unexpected application dependency in OBS: ' + id)
             }
           }

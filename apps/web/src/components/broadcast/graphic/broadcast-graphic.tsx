@@ -38,7 +38,10 @@ function Clock({ clock }: { clock: NonNullable<Match['clock']> }) {
   return (
     <>
       <div className="pp-bug-label">
-        Round time{clock.kind === 'paused' && ' Ⅱ'}
+        Round time
+        {clock.kind === 'paused' && (
+          <span className="pp-bug-pause" role="img" aria-label="Paused" />
+        )}
       </div>
       <div className="pp-bug-time" data-overtime={ms < 0}>
         {formatTimer(ms)}

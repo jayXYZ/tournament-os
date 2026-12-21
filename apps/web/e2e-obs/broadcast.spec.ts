@@ -8,6 +8,9 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
   baseURL,
 }) => {
   let warmed = false
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined })
+  })
   const blocked: Array<string> = []
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url())
