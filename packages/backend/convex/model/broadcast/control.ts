@@ -289,6 +289,7 @@ export async function controller(
     seatB,
     observed,
     canUndo: assignment.undo.length > 0,
+    undoKind: assignment.undo.at(-1)?.kind,
     cameraLeft:
       program.kind === "match" && program.assignmentId === assignment._id
         ? program.cameraLeft
@@ -342,7 +343,17 @@ export async function controlStatus(
     bound?.table.trackable && cleared(bound.assignment)
       ? await currentOperator(ctx, tournament, bound)
       : null;
-  const { staffId, writer, proposedLeft } = bound?.assignment ?? {};
+  // A stale pairing no longer resolves, but the producer still needs to
+  // identify the grant they are about to revoke.
+  const row = bound?.assignment ?? (await ctx.db.get(assignmentId));
+  if (
+    !row ||
+    row.tournamentId !== tournament._id ||
+    row.productionId !== production._id ||
+    row.generation !== production.generation
+  )
+    return null;
+  const { staffId, writer, proposedLeft } = row;
   return {
     assignmentId,
     assignment: bound ? assignmentView(bound) : null,

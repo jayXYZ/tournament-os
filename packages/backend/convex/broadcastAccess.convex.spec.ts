@@ -3,6 +3,7 @@ import {
   broadcast,
   broadcastFixture,
   pairedBroadcast,
+  startBroadcast,
 } from "./broadcastHelpers.runtime";
 import { playerIdentity } from "./specHelpers";
 import { api } from "./_generated/api";
@@ -267,41 +268,75 @@ test("a helper identified as a confirmed entrant cannot continue or receive a ne
   await expect(p.grant()).rejects.toThrow("Coverage");
 });
 
-test("a visiting staff assignment is not portable between simultaneous tournaments of the same organization", async () => {
-  const f = await pairedBroadcast();
-  const p = await f.phone();
-  await f.stage();
-  await f.approve();
-  const organizationId = await f.t.run(
-    async (ctx) => (await ctx.db.get(f.tournamentId))!.organizationId,
-  );
-  const tournamentId = await f.organizer.mutation(
-    api.tournaments.testing.createTestTournament,
-    { organizationId, autoStart: true },
-  );
-  const code = await p.visitor.mutation(
-    api.tournaments.eventStaff.issueCode,
-    {},
-  );
-  const staffId = await f.organizer.mutation(
-    api.tournaments.eventStaff.assign,
-    { tournamentId, code, role: "coverage" },
-  );
-  await expect(
-    f.organizer.mutation(broadcast.grantOperator, {
-      ...(await f.controlArgs()),
-      staffId,
-    }),
-  ).rejects.toThrow("Coverage");
-  const link = await f.t.run(async (ctx) => (await ctx.db.get(staffId))!.link);
-  await p.grant();
-  const session = await p.claim();
-  const context = { kind: "staff" as const, link };
-  expect(
-    await p.visitor.query(broadcast.controller, { context, nonce: "other" }),
-  ).toBeNull();
-  const cmd = await session.command({ kind: "draw" });
-  await expect(
-    p.visitor.mutation(broadcast.observe, { ...cmd, context }),
-  ).rejects.toThrow("active");
-});
+test.each([true, false])(
+  "a visiting assignment never transfers across two events in one organization (convention siblings %s)",
+  async (siblings) => {
+    const fixture = await broadcastFixture();
+    const { t, organizer } = fixture;
+    const { organizationId, startDate } = (await t.run((ctx) =>
+      ctx.db.get(fixture.tournamentId),
+    ))!;
+    const tournamentId = await organizer.mutation(
+      api.tournaments.lifecycle.createTournamentWithPhases,
+      {
+        organizationId,
+        name: "Second stage",
+        playerCapacity: 16,
+        startDate,
+        format: "standard",
+        phases: [
+          { phaseOrder: 1, phaseRoundMode: "fixed", phaseTotalRounds: 3 },
+        ],
+      },
+    );
+    if (siblings) {
+      const conventionId = await organizer.mutation(
+        api.conventions.lifecycle.createConvention,
+        {
+          organizationId,
+          name: "Summer festival",
+          startDate,
+          endDate: startDate + 86400000,
+          playerCapacity: 100,
+        },
+      );
+      for (const child of [fixture.tournamentId, tournamentId]) {
+        await organizer.mutation(api.conventions.events.attachTournament, {
+          conventionId,
+          tournamentId: child,
+        });
+      }
+    }
+    const f = await startBroadcast(fixture);
+    const p = await f.phone();
+    await f.stage();
+    await f.approve();
+    const code = await p.visitor.mutation(
+      api.tournaments.eventStaff.issueCode,
+      {},
+    );
+    const staffId = await f.organizer.mutation(
+      api.tournaments.eventStaff.assign,
+      { tournamentId, code, role: "coverage" },
+    );
+    await expect(
+      f.organizer.mutation(broadcast.grantOperator, {
+        ...(await f.controlArgs()),
+        staffId,
+      }),
+    ).rejects.toThrow("Coverage");
+    const link = await f.t.run(
+      async (ctx) => (await ctx.db.get(staffId))!.link,
+    );
+    await p.grant();
+    const session = await p.claim();
+    const context = { kind: "staff" as const, link };
+    expect(
+      await p.visitor.query(broadcast.controller, { context, nonce: "other" }),
+    ).toBeNull();
+    const cmd = await session.command({ kind: "draw" });
+    await expect(
+      p.visitor.mutation(broadcast.observe, { ...cmd, context }),
+    ).rejects.toThrow("active");
+  },
+);

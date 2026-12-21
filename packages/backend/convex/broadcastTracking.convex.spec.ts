@@ -435,3 +435,83 @@ test("new name consent retains the phone and the anonymous program, withdrawal r
   expect(await p.view()).toBeNull();
   expect(await f.read()).toStrictEqual({ kind: "blank" });
 });
+
+test("a first Take preserves a conflicting proposal and only a real swap retires it", async () => {
+  const f = await pairedBroadcast();
+  const row = await f.stage();
+  await f.approve();
+  const p = await f.phone();
+  await p.grant();
+  const writer = await p.claim();
+  await writer.send({
+    kind: "orient",
+    seatId: row.seatB,
+    orientationRevision: 0,
+  });
+  await f.take();
+  expect(await p.view()).toMatchObject({
+    proposedLeft: row.seatB,
+    cameraLeft: row.seatA,
+  });
+  await f.organizer.mutation(api.tournaments.rounds.setTableEmpty, {
+    matchId: (await f.selection()).matchId,
+    roundId: f.roundId,
+    expectedRevision: 0,
+    empty: true,
+  });
+  expect(await p.view()).toBeNull();
+  expect((await f.desk()).control).toMatchObject({
+    role: "coverage",
+    staffId: p.staffId,
+    status: "unavailable",
+    assignment: null,
+  });
+});
+
+test("rotation keeps the writer and undo history, disabling and re-enabling never revives them", async () => {
+  const f = await ready();
+  const desk = await f.takeOver();
+  await desk.send({ kind: "correct", values: { ...start, winsA: 1 } });
+  const p = await f.phone();
+  await p.grant();
+  const writer = await p.claim();
+  expect(await writer.view()).toMatchObject({ undoKind: "correct" });
+  const rotated = await f.organizer.mutation(b.rotateSource, f.target);
+  expect(await f.read()).toStrictEqual({ kind: "blank" });
+  await writer.send({ kind: "life", seatId: f.a, delta: 39 });
+  expect(await p.view()).toMatchObject({
+    observed: { lifeA: 59, winsA: 1 },
+    undoKind: "life",
+  });
+  const old = await writer.command({ kind: "draw" });
+  await f.organizer.mutation(b.disable, {
+    ...f.event,
+    sourceId: rotated.sourceId,
+  });
+  expect(await p.view()).toBeNull();
+  await f.enable();
+  await expect(writer.actor.mutation(b.observe, old)).rejects.toThrow("active");
+  expect(await p.view()).toBeNull();
+});
+
+test("life up to the exact integer limit remains reversible, overflow is refused", async () => {
+  const f = await ready();
+  const desk = await f.takeOver();
+  await desk.send({
+    kind: "correct",
+    values: {
+      ...start,
+      lifeA: Number.MAX_SAFE_INTEGER,
+      lifeB: Number.MIN_SAFE_INTEGER,
+    },
+  });
+  expect(await f.read()).toMatchObject({
+    left: { life: Number.MAX_SAFE_INTEGER },
+    right: { life: Number.MIN_SAFE_INTEGER },
+  });
+  await expect(
+    desk.send({ kind: "life", seatId: f.a, delta: 1 }),
+  ).rejects.toThrow("in range");
+  await desk.send({ kind: "undo" });
+  expect((await desk.view())?.observed).toStrictEqual(start);
+});

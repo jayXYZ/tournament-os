@@ -5,6 +5,7 @@ import {
   permission,
   observed,
   writer,
+  undoKind,
   acknowledgement,
   observationVersion,
 } from "./broadcastValues";
@@ -940,7 +941,7 @@ export default defineSchema({
     orientationRevision: v.number(),
     proposedLeft: v.optional(v.id("tournamentMatchPlayers")),
     presentedLeft: v.optional(v.id("tournamentMatchPlayers")),
-    undo: v.array(v.object({ before: observed, boundary: v.boolean() })),
+    undo: v.array(v.object({ before: observed, kind: undoKind })),
     last: v.optional(
       v.object({
         acknowledgement,

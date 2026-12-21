@@ -63,7 +63,7 @@ function apply(assignment: Assignment, op: Operation, bestOf: BestOf) {
     return {
       undo: undo.slice(0, -1),
       observed: group.before,
-      gameGeneration: gameGeneration + Number(group.boundary),
+      gameGeneration: gameGeneration + Number(group.kind !== "life"),
     };
   }
   const boundary = op.kind !== "life";
@@ -90,7 +90,7 @@ function apply(assignment: Assignment, op: Operation, bestOf: BestOf) {
   verify(after, bestOf);
   return {
     observed: after,
-    undo: [...undo.slice(-19), { before, boundary }],
+    undo: [...undo.slice(-19), { before, kind: op.kind }],
     gameGeneration: gameGeneration + Number(boundary),
   };
 }

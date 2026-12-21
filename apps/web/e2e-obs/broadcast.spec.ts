@@ -149,6 +149,22 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
         .evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBe(0)
     send!({
+      kind: 'match',
+      ...common,
+      bestOf: 3,
+      draws: 0,
+      left: { name: 'Player A', life: Number.MIN_SAFE_INTEGER, wins: 0 },
+      right: { name: 'Player B', life: Number.MAX_SAFE_INTEGER, wins: 0 },
+    })
+    await expect(output).toContainText(String(Number.MIN_SAFE_INTEGER))
+    expect(
+      await output
+        .locator('.pp-bug-life')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.scrollWidth - node.clientWidth),
+        ),
+    ).toEqual([0, 0])
+    send!({
       kind: 'result',
       ...common,
       left: 'Player A',

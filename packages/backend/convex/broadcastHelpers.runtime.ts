@@ -81,7 +81,12 @@ export async function broadcastFixture(
 export async function pairedBroadcast(
   options: Parameters<typeof broadcastFixture>[0] = {},
 ) {
-  const fixture = await broadcastFixture(options);
+  return await startBroadcast(await broadcastFixture(options));
+}
+
+export async function startBroadcast(
+  fixture: Awaited<ReturnType<typeof broadcastFixture>>,
+) {
   const { organizer, event, desk } = fixture;
   const enabled = await fixture.enable();
   const { target } = enabled;

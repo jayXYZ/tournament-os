@@ -136,6 +136,12 @@ export const command = claim.extend({
   operation,
   context: controllerContext,
 });
+export const undoKind = v.union(
+  v.literal("life"),
+  v.literal("win"),
+  v.literal("draw"),
+  v.literal("correct"),
+);
 export const controllerView = controlVersion.extend({
   ...observationVersion.fields,
   event: v.string(),
@@ -148,6 +154,7 @@ export const controllerView = controlVersion.extend({
   labelB: v.string(),
   observed,
   canUndo: v.boolean(),
+  undoKind: v.optional(undoKind),
   claimed: v.boolean(),
   orientationRevision: v.number(),
   cameraLeft: v.optional(seat),

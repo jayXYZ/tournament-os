@@ -264,7 +264,11 @@ export async function take(
   ) {
     await ctx.db.patch(bound.assignment._id, {
       presentedLeft: draft.cameraLeft,
-      proposedLeft: undefined,
+      proposedLeft:
+        bound.assignment.presentedLeft === undefined &&
+        bound.assignment.proposedLeft !== draft.cameraLeft
+          ? bound.assignment.proposedLeft
+          : undefined,
       orientationRevision: bound.assignment.orientationRevision + 1,
     });
   }
