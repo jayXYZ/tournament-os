@@ -609,3 +609,42 @@ test("a broader name permission leaves the live anonymous graphic unchanged unti
   await f.stage();
   expect((await f.desk()).preview.graphic).toStrictEqual(live);
 });
+
+test.each(["clear", "withdraw"])(
+  "returning after %s retains the camera side, theme and intentionally hidden name",
+  async (action) => {
+    const f = await pairedBroadcast();
+    await f.stage();
+    const a = await f.approve();
+    await f.organizer.mutation(b.stageGraphic, {
+      ...(await f.edit()),
+      choice: {
+        kind: "match",
+        assignmentId: a.assignmentId,
+        cameraLeft: a.seatB,
+        nameA: false,
+        nameB: true,
+        palette: "sunset",
+      },
+    });
+    await f.take();
+    await f.stage(1);
+    if (action === "clear") await f.organizer.mutation(b.clear, f.target);
+    else
+      await f.organizer.mutation(b.reviewAppearance, {
+        ...(await f.edit()),
+        assignmentId: a.assignmentId,
+        appearanceRevision: a.appearanceRevision,
+        permissionA: yes,
+        permissionB: anonymous,
+      });
+    expect(await f.read()).toStrictEqual({ kind: "blank" });
+    await f.stage();
+    await f.take();
+    expect(await f.read()).toMatchObject({
+      left: { name: action === "clear" ? a.labelB : "Player B" },
+      right: { name: "Player A" },
+      theme: { palette: "sunset" },
+    });
+  },
+);
