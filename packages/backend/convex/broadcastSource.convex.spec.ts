@@ -127,6 +127,20 @@ test.each(["visibility", "audience"])(
       expect(await read()).toStrictEqual({ kind: "blank" });
       expect((await desk()).source).toBeNull();
     }
+    const { page } = await organizer.query(
+      api.tournaments.auditLog.listAuditEvents,
+      {
+        ...event,
+        paginationOpts: { cursor: null, numItems: 10 },
+      },
+    );
+    expect(
+      page.filter(
+        (row) =>
+          row.event.type === "broadcast_changed" &&
+          row.event.action === "disabled",
+      ),
+    ).toHaveLength(1);
     await enable();
     expect(await read()).toStrictEqual({ kind: "blank" });
   },

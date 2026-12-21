@@ -429,7 +429,10 @@ test("the event journal records desk decisions once, without private links, toke
     choice: { kind: "test" },
   });
   await f.take();
-  await f.organizer.mutation(b.clear, f.target);
+  const first = await f.organizer.mutation(b.clear, f.target);
+  expect(await f.organizer.mutation(b.clear, f.target)).toStrictEqual({
+    programRevision: first.programRevision + 1,
+  });
   const rotated = await f.organizer.mutation(b.rotateSource, f.target);
   const newKey = (await f.desk()).source!.sourceKey;
   await f.organizer.mutation(b.disable, {

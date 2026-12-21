@@ -1,5 +1,5 @@
 import type { PaginationOptions } from "convex/server";
-import { requirePageSize } from "../pagination";
+import { clampPageSize, requirePageSize } from "../pagination";
 import { recordDecision } from "./audit";
 import { controlStatus } from "./control";
 import { retire } from "./retirement";
@@ -158,8 +158,7 @@ export async function disable(ctx: MutationCtx, args: SourceArgs) {
     admin: true,
     emergency: true,
   });
-  await retire(ctx, production);
-  await recordDecision(ctx, user, args.tournamentId, "disabled");
+  await retire(ctx, production, user);
   return null;
 }
 
@@ -189,7 +188,10 @@ export async function reviewedTables(
     .order("desc")
     // Subscriptions can span more rows than numItems when an end cursor
     // is supplied. Bound the subsequent per-assignment pairing checks too.
-    .paginate({ ...paginationOpts, maximumRowsRead: 24 });
+    .paginate({
+      ...paginationOpts,
+      maximumRowsRead: clampPageSize(paginationOpts.maximumRowsRead ?? 24, 24),
+    });
   const tables = await Promise.all(
     result.page.map(async (row) => {
       const bound = await resolveAssignment(

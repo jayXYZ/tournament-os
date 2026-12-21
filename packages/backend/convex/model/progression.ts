@@ -1443,7 +1443,7 @@ export async function cancelTournament(
     }
   }
   await recordTimerClear(ctx, tournament);
-  await retireBroadcast(ctx, tournament._id);
+  await retireBroadcast(ctx, tournament._id, user);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
   await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {

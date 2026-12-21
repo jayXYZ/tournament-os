@@ -336,6 +336,8 @@ export async function clear(ctx: MutationCtx, args: SourceArgs) {
       ? await ctx.db.get(source.program.assignmentId)
       : null;
   const cleared = await blankProgram(ctx, source);
-  await recordDecision(ctx, user, args.tournamentId, "cleared", previous);
+  // A blank Clear still fences a racing Take. Only transitions belong in Activity.
+  if (source.program.kind !== "blank")
+    await recordDecision(ctx, user, args.tournamentId, "cleared", previous);
   return cleared;
 }

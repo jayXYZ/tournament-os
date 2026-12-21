@@ -562,7 +562,7 @@ export const updateTournamentSetup = mutation({
     }
 
     if (patch.pairingsAudience === "registered")
-      await retireBroadcast(ctx, args.tournamentId);
+      await retireBroadcast(ctx, args.tournamentId, user);
     await ctx.db.patch(args.tournamentId, patch);
     return args.tournamentId;
   },
@@ -716,9 +716,9 @@ export const updateTournamentVisibility = mutation({
   },
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
-    await requireOrganizerAccess(ctx, args.tournamentId);
+    const { user } = await requireOrganizerAccess(ctx, args.tournamentId);
     if (args.visibility !== "public")
-      await retireBroadcast(ctx, args.tournamentId);
+      await retireBroadcast(ctx, args.tournamentId, user);
     await ctx.db.patch(args.tournamentId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
