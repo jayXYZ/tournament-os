@@ -1,4 +1,4 @@
-import { retireBroadcast } from "./broadcast/production";
+import { retireBroadcast } from "./broadcast/retirement";
 import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";

@@ -17,6 +17,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import { ConductDialog, ConductItems } from '../conduct/conduct-dialog'
 import { AdjudicationDialog } from '../adjudication-dialog'
+import { CoverageAction } from './broadcast-marker'
 import { DeckCheckDialog } from './deck-check-dialog'
 import { EnterResultDialog } from './enter-result-dialog'
 import { TableStatusDialog } from './table-status-dialog'
@@ -186,6 +187,7 @@ export function ManageMatchMenu({
                 {extensionActionLabel}
               </DropdownMenuItem>
             ) : null}
+            {canEnterResults && <CoverageAction row={row} />}
             <ConductItems live={canEnterResults} open={setDialog} />
             {canChangeStatus && (
               <DropdownMenuItem onSelect={() => setDialog('status')}>

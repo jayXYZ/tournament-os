@@ -228,3 +228,17 @@ test('throttled timers in a hidden browser wait for visibility before resubscrib
     stop()
   }
 })
+
+test('a reconnect before the first wake tick accepts its own fresh result', () => {
+  const { queries, update, paint, stop } = playback()
+  try {
+    update(false, 1)
+    vi.setSystemTime(Date.now() + 20_000)
+    update(true, 2)
+    queries[1].next(played)
+    expect(queries).toHaveLength(2)
+    expect(paint).toHaveBeenLastCalledWith(played)
+  } finally {
+    stop()
+  }
+})

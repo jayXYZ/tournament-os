@@ -1,4 +1,9 @@
-import { broadcastChoice } from "./broadcastValues";
+import {
+  broadcastChoice,
+  binding,
+  permission,
+  observed,
+} from "./broadcastValues";
 import { registrationAnswers, registrationFields } from "./registrationValues";
 import * as push from "./pushValues";
 import {
@@ -895,6 +900,7 @@ export default defineSchema({
     generation: v.number(),
     archiveEpoch: v.number(),
     sourceId: v.optional(v.id("broadcastSources")),
+    candidate: v.optional(binding),
     draft: broadcastChoice,
     draftRevision: v.number(),
     controlRevision: v.number(),
@@ -915,15 +921,12 @@ export default defineSchema({
     tournamentId: v.id("tournaments"),
     productionId: v.id("broadcastProductions"),
     generation: v.number(),
-    roundId: v.id("tournamentRounds"),
-    matchId: v.id("tournamentMatches"),
-    seatA: v.id("tournamentMatchPlayers"),
-    seatB: v.id("tournamentMatchPlayers"),
-    table: v.number(),
-    pairingRevision: v.number(),
+    ...binding.fields,
     pairingsPublishedAt: v.number(),
-    tableStatusRevision: v.number(),
-    rewindRevision: v.number(),
+    permissionA: permission,
+    permissionB: permission,
+    appearanceRevision: v.number(),
+    observed,
   })
     .index("by_productionId_and_matchId", ["productionId", "matchId"])
     .index("by_tournamentId", ["tournamentId"]),

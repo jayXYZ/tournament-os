@@ -7,6 +7,7 @@ import { RoundPrintDialog } from '../printing/round-print-dialog'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
 import { ReminderOffset, TableClock } from './table-details'
+import { CoverageMarker } from './broadcast-marker'
 import { PairingsTable } from './pairings-table'
 import { UnpairedPlayersPanel } from './unpaired-players-panel'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
@@ -24,6 +25,7 @@ export function PairingsView({
   roundSelection: RoundSelection
   onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
+  const marker = useQuery(api.tournaments.broadcast.marker, { tournamentId })
   const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
   })
@@ -99,19 +101,30 @@ export function PairingsView({
                       : undefined
                   }
                 >
-                  <PairingsTable
-                    roundId={selectedRound._id}
-                    bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
-                    allowDraws={allowDraws}
-                    heldRevision={
-                      canEnterResults && !isPublishedLiveRound
-                        ? (selectedRound.pairingRevision ?? 0)
-                        : undefined
+                  <CoverageMarker
+                    value={
+                      marker &&
+                      marker.roundId === selectedRound._id &&
+                      marker.pairingRevision ===
+                        (selectedRound.pairingRevision ?? 0)
+                        ? marker
+                        : null
                     }
-                    canEditPairings={canEditPairings}
-                    canEnterResults={canEnterResults}
-                    isPublishedLiveRound={isPublishedLiveRound}
-                  />
+                  >
+                    <PairingsTable
+                      roundId={selectedRound._id}
+                      bestOf={activePhase?.bestOf ?? DEFAULT_BEST_OF}
+                      allowDraws={allowDraws}
+                      heldRevision={
+                        canEnterResults && !isPublishedLiveRound
+                          ? (selectedRound.pairingRevision ?? 0)
+                          : undefined
+                      }
+                      canEditPairings={canEditPairings}
+                      canEnterResults={canEnterResults}
+                      isPublishedLiveRound={isPublishedLiveRound}
+                    />
+                  </CoverageMarker>
                 </TableClock>
               </ReminderOffset>
             </>

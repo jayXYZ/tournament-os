@@ -55,9 +55,57 @@ export const broadcastGraphic = v.union(
 );
 export type BroadcastGraphic = Infer<typeof broadcastGraphic>;
 
+export const tableSelection = v.object({
+  roundId: v.id("tournamentRounds"),
+  matchId: v.id("tournamentMatches"),
+  table: v.number(),
+  pairingRevision: v.number(),
+  rewindRevision: v.number(),
+});
+export const binding = tableSelection.extend({
+  phaseId: v.id("tournamentPhases"),
+  seatA: v.id("tournamentMatchPlayers"),
+  seatB: v.id("tournamentMatchPlayers"),
+  registrationA: v.id("tournamentRegistrations"),
+  registrationB: v.id("tournamentRegistrations"),
+  tableStatusRevision: v.number(),
+});
+
+export const permission = v.object({
+  appear: v.boolean(),
+  showName: v.boolean(),
+});
+export const observed = v.object({
+  lifeA: v.number(),
+  lifeB: v.number(),
+  winsA: v.number(),
+  winsB: v.number(),
+  draws: v.number(),
+});
+export const design = v.object({
+  assignmentId: v.id("broadcastAssignments"),
+  cameraLeft: v.id("tournamentMatchPlayers"),
+  palette,
+  logoId: v.optional(v.id("_storage")),
+  nameA: v.boolean(),
+  nameB: v.boolean(),
+});
+
+export const staging = v.union(
+  v.object({ kind: v.literal("test") }),
+  design.extend({ kind: v.literal("match") }),
+);
+
+const approved = design.extend({
+  appearanceRevision: v.number(),
+  event: v.string(),
+  round: v.string(),
+});
+
 export const broadcastChoice = v.union(
   v.object({ kind: v.literal("blank") }),
   v.object({ kind: v.literal("test") }),
+  approved.extend({ kind: v.literal("match") }),
 );
 
 export const configurationVersion = v.union(
@@ -73,7 +121,52 @@ export const sourceVersion = v.object({
   programRevision: v.number(),
 });
 
+export const assignmentView = v.object({
+  assignmentId: v.id("broadcastAssignments"),
+  table: v.number(),
+  round: v.string(),
+  seatA: v.id("tournamentMatchPlayers"),
+  seatB: v.id("tournamentMatchPlayers"),
+  labelA: v.string(),
+  labelB: v.string(),
+  permissionA: permission,
+  permissionB: permission,
+  appearanceRevision: v.number(),
+  bestOf: tournamentPhaseBestOfValidator,
+  observed,
+  trackable: v.boolean(),
+});
+
+export const deskGraphic = v.object({
+  choice: broadcastChoice,
+  graphic: broadcastGraphic,
+  assignment: v.union(v.null(), assignmentView),
+  issue: v.union(v.null(), v.string()),
+});
+
 export const consoleView = v.object({
+  logoId: v.optional(v.id("_storage")),
+  round: v.union(
+    v.null(),
+    v.object({
+      roundId: v.id("tournamentRounds"),
+      label: v.string(),
+      published: v.boolean(),
+      pairingRevision: v.number(),
+      rewindRevision: v.number(),
+    }),
+  ),
+  candidate: v.union(
+    v.null(),
+    v.object({
+      selection: tableSelection,
+      valid: v.boolean(),
+      labelA: v.string(),
+      labelB: v.string(),
+    }),
+  ),
+  preview: deskGraphic,
+  program: deskGraphic,
   canConfigure: v.boolean(),
   unavailable: v.union(v.string(), v.null()),
   configuration: configurationVersion,

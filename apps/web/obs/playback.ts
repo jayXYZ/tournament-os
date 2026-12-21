@@ -56,6 +56,7 @@ export function play(
     retire()
     clear()
     connection = state.connectionCount
+    lastTick = Date.now()
     const current = generation
     const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-')
     unsubscribe = client.onUpdate(

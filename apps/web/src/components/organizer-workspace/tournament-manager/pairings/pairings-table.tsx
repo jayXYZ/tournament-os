@@ -11,6 +11,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from '../favorites'
+import { CoverageBadge } from './broadcast-marker'
 import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
@@ -84,6 +85,7 @@ function buildPairingColumns(
             )}
           />
           <TableDetails match={row.original.match} />
+          <CoverageBadge row={row.original} />
         </>
       ),
     },

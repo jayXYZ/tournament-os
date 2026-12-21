@@ -1,4 +1,4 @@
-import { retireBroadcast } from "../model/broadcast/production";
+import { retireBroadcast } from "../model/broadcast/retirement";
 import { registrationFields } from "../registrationValues";
 import { eraseAnswers } from "../model/registrationFields";
 import {

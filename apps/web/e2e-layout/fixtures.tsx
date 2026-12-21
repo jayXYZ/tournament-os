@@ -371,6 +371,7 @@ const answers: Record<string, unknown> = {
       reason: manualPairing ? '2 unpaired players' : 'Matches pending',
     },
   },
+  'tournaments/broadcast:marker': null,
   'tournaments/rounds:listRoundPairings': [{ match, players }],
   'tournaments/publicResults:getPublicStandings': {
     standings: {

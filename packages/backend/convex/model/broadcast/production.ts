@@ -1,13 +1,15 @@
+import { retire } from "./retirement";
 import type { Infer } from "convex/values";
-import type { Doc, Id } from "../../_generated/dataModel";
+import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { configurationVersion } from "../../broadcastValues";
+import { candidateView, roundForPicker } from "./assignments";
+import { deskGraphic } from "./projection";
 import { enforceRateLimit } from "../../rateLimits";
 import { mintUniqueCode } from "../codes";
 import { userError } from "../errors";
 import {
   currentProducer,
-  forTournament,
   producer,
   sourceFor,
   type SourceArgs,
@@ -16,11 +18,36 @@ import {
 type EventArgs = { tournamentId: Id<"tournaments"> };
 
 export async function consoleView(ctx: QueryCtx, { tournamentId }: EventArgs) {
-  const { canConfigure, unavailable, production, source } = await producer(
-    ctx,
-    tournamentId,
-  );
+  const access = await producer(ctx, tournamentId);
+  const {
+    canConfigure,
+    unavailable,
+    production,
+    source,
+    tournament,
+    organization,
+  } = access;
+  const empty = {
+    choice: { kind: "blank" as const },
+    graphic: { kind: "blank" as const },
+    issue: null,
+    assignment: null,
+  };
+  const scope =
+    source && production && !unavailable
+      ? { tournament, organization, production }
+      : null;
   return {
+    logoId: scope ? organization.profileImageStorageId : undefined,
+    round: scope ? await roundForPicker(ctx, tournament) : null,
+    candidate: scope
+      ? await candidateView(ctx, tournament, scope.production.candidate)
+      : null,
+    preview: scope
+      ? await deskGraphic(ctx, scope, scope.production.draft)
+      : empty,
+    program:
+      scope && source ? await deskGraphic(ctx, scope, source.program) : empty,
     canConfigure,
     unavailable,
     configuration: production
@@ -107,31 +134,6 @@ export async function rotateSource(ctx: MutationCtx, args: SourceArgs) {
   const next = await issue(ctx, args.tournamentId, production._id);
   await ctx.db.delete(source._id);
   return next;
-}
-
-async function retire(
-  ctx: MutationCtx,
-  production: Doc<"broadcastProductions">,
-) {
-  const source = await sourceFor(ctx, production);
-  if (source) await ctx.db.delete(source._id);
-  await ctx.db.patch(production._id, {
-    sourceId: undefined,
-    draft: { kind: "blank" },
-    draftRevision: production.draftRevision + 1,
-    controlledId: undefined,
-    controlRevision: production.controlRevision + 1,
-  });
-}
-
-// Called in the same transaction as the event change. A later restoration
-// of public visibility or pairing access cannot reactivate an old URL.
-export async function retireBroadcast(
-  ctx: MutationCtx,
-  tournamentId: Id<"tournaments">,
-) {
-  const production = await forTournament(ctx, tournamentId);
-  if (production?.sourceId) await retire(ctx, production);
 }
 
 export async function disable(ctx: MutationCtx, args: SourceArgs) {

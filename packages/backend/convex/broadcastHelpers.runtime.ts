@@ -59,3 +59,80 @@ export async function broadcastFixture(
     visit,
   };
 }
+
+export async function pairedBroadcast(
+  options: Parameters<typeof broadcastFixture>[0] = {},
+) {
+  const fixture = await broadcastFixture(options);
+  const { organizer, event, desk } = fixture;
+  const enabled = await fixture.enable();
+  const { target } = enabled;
+  const roundId = await organizer.mutation(
+    api.tournaments.rounds.startTournament,
+    event,
+  );
+  async function rows(id = roundId) {
+    return await organizer.query(api.tournaments.rounds.listRoundPairings, {
+      roundId: id,
+    });
+  }
+  async function edit() {
+    return { ...target, draftRevision: (await desk()).draftRevision };
+  }
+  async function selection(index = 0) {
+    const current = (await desk()).round!;
+    const row = (await rows(current.roundId)).filter(
+      (row) => row.match.tableNumber !== undefined,
+    )[index];
+    return {
+      matchId: row.match._id,
+      roundId: current.roundId,
+      table: row.match.tableNumber!,
+      pairingRevision: current.pairingRevision,
+      rewindRevision: current.rewindRevision,
+    };
+  }
+  async function stage(index = 0) {
+    const pick = await selection(index);
+    await organizer.mutation(broadcast.stageMatch, {
+      ...(await edit()),
+      selection: pick,
+    });
+    return (await desk()).preview.assignment!;
+  }
+  const yes = { appear: true, showName: true };
+  async function approve(permissionA = yes, permissionB = yes) {
+    const preview = (await desk()).preview.assignment!;
+    await organizer.mutation(broadcast.reviewAppearance, {
+      ...(await edit()),
+      assignmentId: preview.assignmentId,
+      appearanceRevision: preview.appearanceRevision,
+      permissionA,
+      permissionB,
+    });
+    return (await desk()).preview.assignment!;
+  }
+  async function takeArgs() {
+    const state = await desk();
+    return {
+      ...target,
+      draftRevision: state.draftRevision,
+      programRevision: state.source!.programRevision,
+    };
+  }
+  async function take() {
+    return await organizer.mutation(broadcast.take, await takeArgs());
+  }
+  return {
+    ...fixture,
+    ...enabled,
+    roundId,
+    rows,
+    edit,
+    selection,
+    stage,
+    approve,
+    take,
+    takeArgs,
+  };
+}
