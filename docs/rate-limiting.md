@@ -20,20 +20,29 @@ treated as a scarcity gate because any account can mint its own organization.
 | `notifications`                       | `push.save` and `push.override`                                          |
 | `updateProfileSettings`               | `users.updateMyProfileSettings`                                          |
 | `registerSelf` / `cancelRegistration` | Tournament entries and convention badges share these two budgets         |
+| `shareRegistration`                   | New sharing grants only. Revocation and erasure stay available.          |
 | `dropSelf`                            | `tournaments.player.dropSelf`                                            |
 | `reportResult`                        | `tournaments.player.reportMyMatchResult`                                 |
 | `submitDecklist`                      | `tournaments.decklists.submitMyDecklist`                                 |
 | `createOrganization`                  | `organizations.createOrganizerOrganization` (strictest: 3 burst, 12/day) |
+| `eventStaffCode`                      | `tournaments.eventStaff.issueCode` (10 burst, 30/hour)                   |
+| `assignEventStaff`                    | `tournaments.eventStaff.assign` (32 burst, 120/hour)                     |
 | `inviteMember`                        | All sends and resends, plus staff invitation edits and revocations       |
 | `profileImageUpload`                  | upload-URL minting + image swap (storage abuse)                          |
 | `createTournament`                    | `createTournament`, `createTournamentWithPhases`, `createTestTournament` |
 | `createConvention`                    | `conventions.lifecycle.createConvention`                                 |
 | `seedTestPlayers`                     | guest participant/registration row growth                                |
-| `enrollPlayer`                        | `enrollPlayer`, `addGuest` and `admitLatePlayer`                         |
+| `enrollPlayer`                        | `enrollPlayer`, `addGuest`, `admitLatePlayer`, `entrantImport.confirm`   |
+| `exportRoster`                        | Standalone roster downloads (20 burst, 60/hour)                          |
 | `stripeOnboarding`                    | Stripe Connect onboarding-link minting (strict: 8 burst, 24/day)         |
 | `refreshStripeStatus`                 | manual Stripe account-status refresh                                     |
 | `createCheckout`                      | Tournament and badge Checkout sessions share this budget                 |
+| `checkChargeFee`                      | Owner or Admin fee check (40 burst, 120/hour, up to two GETs)            |
 | `checkRefundStatus`                   | Owner or Admin refund check (one Stripe refunds list per call)           |
+
+CSV confirmation rechecks the preview first to determine the exact number of
+admissions. It debits the enrollment bucket once per ready row in a single
+call before taking any seats. Preview and skipped duplicates cost no tokens.
 
 The `invitationRecipient` bucket also limits enabled staff and player sends
 and resends across organizers within one organization. It uses a digest
@@ -41,8 +50,8 @@ of the organization ID and normalized address, allows a burst of two and
 refills at three per hour. Treat these digests as pseudonymous data.
 It is debited when a new email delivery is queued.
 
-The four Stripe buckets are debited inside `internalMutation`s fronted by
-public **actions** (`payments/connect.ts`, `payments/checkout.ts`, and
+The Stripe buckets are debited inside `internalMutation`s fronted by
+public **actions** (`payments/connect.ts`, `payments/checkout.ts`, `payments/fees.ts`, and
 `payments/refunds.ts` explain why), a deliberate exception to the "first
 line of the mutation handler" pattern above. The refund status check debits
 once per check, in the mutation that also authorizes it; the check's later
@@ -63,6 +72,10 @@ See [Testing](#testing) for repeat Stripe sandbox runs.
 - **Organizer event-day operations** (pairing, timers, result entry, round
   completion, roster changes other than the enrollment operations above): they run in bursts on event day and their
   blast radius is confined to the organizer's own events.
+- **Visiting staff operations.** Each successful `eventStaff.revoke` consumes
+  a previously metered assignment. Organizers can always remove access.
+  `eventStaff.grantTime` and `eventStaff.recordScore` each succeed at most
+  once per match, even across assignments.
 - **Invite-link management** (`createInviteLink`, `regenerateInviteLink`,
   `disableInviteLink`): organizer-gated and bounded at one `tournamentInvites`
   row per tournament (creating returns the existing row, regenerating

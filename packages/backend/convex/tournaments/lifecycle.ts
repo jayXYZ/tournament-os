@@ -1,3 +1,18 @@
+import { registrationFields } from "../registrationValues";
+import { eraseAnswers } from "../model/registrationFields";
+import {
+  configureAdmission,
+  queueBusy,
+  requestPromotion,
+} from "../model/waitlist";
+import {
+  cloneArgs,
+  clonePreview,
+  cloneTournament as cloneTournamentModel,
+  previewClone,
+} from "../model/cloneTournament";
+import { scheduleWarningValidator, venueChoice } from "../validators";
+import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -18,6 +33,7 @@ import {
   organizationTournaments,
 } from "../model/discovery";
 import { eventConventionDetails } from "../model/conventions";
+import { guestJoinAccess, requiresEmailReview } from "../model/roster";
 import { resolvePersonal } from "../model/personalInvitations";
 import {
   eventPublication,
@@ -25,39 +41,45 @@ import {
   publicationView,
 } from "../model/publication";
 import { decklistSettingsPatch } from "../model/decklists";
-import { deleteTournamentOperationalDataBatch } from "../model/deletion";
+import {
+  deleteTournamentOperationalDataBatch,
+  eraseRosterEmails,
+} from "../model/deletion";
+import { setStartingTable as setStartingTableModel } from "../model/fixedTables";
 import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
   eventPaymentHold,
   requireEventPaymentsSettled,
-  requirePayoutsReadyOrganization,
-  requireValidEntryFee,
+  requireTournamentFee,
+  requireRefundDeadline,
 } from "../model/payments";
 import { syncRegistrationStartDatesBatch } from "../model/registrations";
 import {
+  closeRegistration as closeRegistrationTransition,
   cancelTournament as cancelTournamentTransition,
   completeTournament as completeTournamentTransition,
   publishTournament as publishTournamentTransition,
 } from "../model/progression";
 import { enforceRateLimit } from "../rateLimits";
 import {
+  requireCompetition,
   cleanListingName,
   createTournament as createTournamentModel,
   requireOrganizerAccess,
   requirePreStartEditable,
+  requireSetupEditable,
   requireTournamentDeletable,
   tournamentByPublicCode,
   validCapacity,
   validDetailsMarkdown,
   validStartDate,
-  validTimeZone,
 } from "../model/tournaments";
 import {
   publicationSettings,
   tournamentCreationArgs,
-  tournamentFormatValidator,
+  competitiveFormatValidator,
   tournamentLifecycleValidator,
   tournamentPhaseBestOfValidator,
   tournamentPhaseCutoffValidator,
@@ -100,6 +122,7 @@ const parentConvention = v.union(
     name: v.string(),
     publicCode: v.string(),
     myBadgeCompsThisEvent: v.boolean(),
+    scheduleWarning: scheduleWarningValidator,
   }),
 );
 
@@ -108,6 +131,11 @@ const tournamentPageView = v.object({
   publication: publicationView,
   ...eventSummaryFields,
   convention: parentConvention,
+  joinAccess: v.object({
+    invited: v.boolean(),
+    canClaim: v.boolean(),
+    cancelledGuestFiling: v.optional(v.string()),
+  }),
   badgeGate: v.union(v.null(), v.literal("missing"), v.literal("wrong_day")),
 });
 
@@ -131,6 +159,7 @@ export const openPersonalInvitation = mutation({
     if (!match) return null;
     const access = await publicationForViewer(ctx, match.tournament, {
       viewer: null,
+      invited: true,
     });
     return {
       event: await tournamentDetails(ctx, access),
@@ -148,11 +177,20 @@ async function tournamentDetails(
   const organization = await ctx.db.get(tournament.organizationId);
 
   return {
-    tournament: publicTournamentView(tournament, publication.pairings),
+    tournament: {
+      ...publicTournamentView(tournament, publication.pairings),
+      ...(tournament.automaticWaitlist
+        ? { queueBusy: await queueBusy(ctx, tournament) }
+        : {}),
+    },
     publication,
     organizationName: organization?.name ?? null,
     registeredCount: tournament.confirmedRegistrationCount,
-    ...(await eventConventionDetails(ctx, tournament, access.viewer)),
+    joinAccess: {
+      invited: access.invited,
+      ...(await guestJoinAccess(ctx, tournament, access.viewer)),
+    },
+    ...(await eventConventionDetails(ctx, tournament, access.viewer, "viewer")),
   };
 }
 
@@ -204,14 +242,67 @@ export const getTournamentSetup = query({
   },
 });
 
+export const createRegistrationEvent = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    ...v
+      .object(tournamentCreationArgs)
+      .pick("name", "startDate", "timeZone", "venue", "playerCapacity").fields,
+  },
+  returns: v.id("tournaments"),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "createTournament");
+    const { tournamentId } = await createTournamentModel(ctx, {
+      ...args,
+      format: "registration only",
+      isTestEvent: false,
+      decklistRequired: false,
+      phases: [],
+    });
+    return tournamentId;
+  },
+});
+
+export const closeRegistration = mutation({
+  args: { tournamentId: v.id("tournaments"), expectedCount: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { tournamentId, expectedCount }) => {
+    await closeRegistrationTransition(
+      ctx,
+      await requireOrganizerAccess(ctx, tournamentId),
+      expectedCount,
+    );
+    return null;
+  },
+});
+
+export const previewTournamentCopy = query({
+  args: { tournamentId: v.id("tournaments") },
+  returns: clonePreview,
+  handler: previewClone,
+});
+
+export const cloneTournament = mutation({
+  args: cloneArgs.fields,
+  returns: v.object({
+    tournamentId: v.id("tournaments"),
+    publicCode: v.string(),
+  }),
+  handler: async (ctx, args) => {
+    await enforceRateLimit(ctx, "createTournament");
+    return cloneTournamentModel(ctx, args);
+  },
+});
+
 export const createTournament = mutation({
   args: {
     organizationId: v.id("organizations"),
     name: v.string(),
     startDate: v.number(),
     timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     playerCapacity: v.number(),
-    format: tournamentFormatValidator,
+    format: competitiveFormatValidator,
     decklistRequired: v.optional(v.boolean()),
     enforceDecklistLegality: v.optional(v.boolean()),
   },
@@ -223,6 +314,7 @@ export const createTournament = mutation({
       name: args.name,
       startDate: args.startDate,
       timeZone: args.timeZone,
+      venue: args.venue,
       isTestEvent: false,
       playerCapacity: args.playerCapacity,
       format: args.format,
@@ -248,6 +340,7 @@ export const createTournamentWithPhases = mutation({
       name: args.name,
       startDate: args.startDate,
       timeZone: args.timeZone,
+      venue: args.venue,
       playerCapacity: args.playerCapacity,
       format: args.format,
       isTestEvent: args.isTestEvent ?? false,
@@ -265,13 +358,22 @@ export const updateTournamentSetup = mutation({
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
     timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     playerCapacity: v.optional(v.number()),
-    format: v.optional(tournamentFormatValidator),
+    format: v.optional(competitiveFormatValidator),
     decklistRequired: v.optional(v.boolean()),
     enforceDecklistLegality: v.optional(v.boolean()),
     ...publicationSettings.fields,
     decklistDeadline: v.optional(v.union(v.number(), v.null())),
+    registrationFields: v.optional(
+      v.object({
+        expected: v.union(v.null(), registrationFields),
+        next: registrationFields,
+      }),
+    ),
     registrationRequiresApproval: v.optional(v.boolean()),
+    inviteOnly: v.optional(v.boolean()),
+    automaticWaitlist: v.optional(v.boolean()),
     // 0 clears the fee (a free event); a positive value sets it. The refund
     // deadline pairs with the fee: null clears it, a timestamp sets it.
     entryFeeCents: v.optional(v.number()),
@@ -284,14 +386,34 @@ export const updateTournamentSetup = mutation({
       args.tournamentId,
     );
     requirePreStartEditable(tournament);
+    if (
+      args.format !== undefined ||
+      args.decklistRequired !== undefined ||
+      args.enforceDecklistLegality !== undefined ||
+      args.decklistDeadline !== undefined ||
+      args.pairingsAudience !== undefined ||
+      args.standingsAudience !== undefined ||
+      args.reviewStandings !== undefined ||
+      args.decklistAudience !== undefined ||
+      args.decklistPublication !== undefined ||
+      args.entryFeeCents !== undefined ||
+      args.refundDeadline !== undefined
+    ) {
+      requireCompetition(tournament);
+    }
 
     const now = Date.now();
     const patch: Partial<Doc<"tournaments">> = { updatedAt: now };
+    Object.assign(patch, await configureAdmission(ctx, tournament, args));
+    if (args.venue !== undefined || args.timeZone !== undefined)
+      Object.assign(
+        patch,
+        await venuePatch(ctx, tournament.organizationId, args, tournament),
+      );
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Tournament name");
     }
-    if (args.timeZone !== undefined)
-      patch.timeZone = validTimeZone(args.timeZone);
+
     if (args.startDate !== undefined) {
       // Validated before the unchanged-date comparison below: NaN !== NaN, so
       // an unvalidated non-finite value would always look "changed" and reach
@@ -330,6 +452,8 @@ export const updateTournamentSetup = mutation({
         );
       }
       patch.playerCapacity = playerCapacity;
+      if (playerCapacity > tournament.playerCapacity)
+        await requestPromotion(ctx, tournament);
     }
     if (args.format !== undefined) {
       patch.format = args.format;
@@ -340,6 +464,8 @@ export const updateTournamentSetup = mutation({
     );
     if (args.pairingsAudience !== undefined)
       patch.pairingsAudience = args.pairingsAudience;
+    if (args.reviewStandings !== undefined)
+      patch.reviewStandings = args.reviewStandings;
     if (args.standingsAudience !== undefined)
       patch.standingsAudience = args.standingsAudience;
     if (
@@ -355,6 +481,28 @@ export const updateTournamentSetup = mutation({
         patch.decklistAudience = args.decklistAudience;
       if (args.decklistPublication !== undefined)
         patch.decklistPublication = args.decklistPublication;
+    }
+    if (args.registrationFields) {
+      requireSetupEditable(tournament);
+      const { expected, next } = args.registrationFields;
+      if (
+        expected?.publisher !== tournament.registrationFields?.publisher ||
+        expected?.eligibility !== tournament.registrationFields?.eligibility
+      )
+        throw userError("Registration fields changed. Reload the settings.");
+      if (
+        await ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_tournamentStartDate", (q) =>
+            q.eq("tournamentId", tournament._id),
+          )
+          .first()
+      )
+        throw userError("Configure registration fields before adding players.");
+      patch.registrationFields =
+        next.publisher === "off" && next.eligibility === "off"
+          ? undefined
+          : next;
     }
     if (args.registrationRequiresApproval !== undefined) {
       // Turning approval off never auto-confirms already-filed applications:
@@ -385,11 +533,7 @@ export const updateTournamentSetup = mutation({
         patch.entryFeeCents = undefined;
         patch.refundDeadline = undefined;
       } else {
-        if (tournament.isTestEvent) {
-          throw userError("Test events cannot charge an entry fee");
-        }
-        requireValidEntryFee(args.entryFeeCents);
-        await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
+        await requireTournamentFee(ctx, tournament, args.entryFeeCents);
         patch.entryFeeCents = args.entryFeeCents;
       }
     }
@@ -413,14 +557,7 @@ export const updateTournamentSetup = mutation({
         : tournament.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
       const effectiveStartDate = patch.startDate ?? tournament.startDate;
-      if (!Number.isFinite(effectiveRefundDeadline)) {
-        throw userError("Enter a valid refund deadline");
-      }
-      if (effectiveRefundDeadline > effectiveStartDate) {
-        throw userError(
-          "Refund deadline must be at or before the tournament start date",
-        );
-      }
+      requireRefundDeadline(effectiveRefundDeadline, effectiveStartDate);
     }
 
     await ctx.db.patch(args.tournamentId, patch);
@@ -456,6 +593,20 @@ export const continueRegistrationStartDateSync = internalMutation({
   },
 });
 
+export const setStartingTable = mutation({
+  args: {
+    tournamentId: v.id("tournaments"),
+    table: v.number(),
+    expectedTable: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    await setStartingTableModel(ctx, tournament, args);
+    return null;
+  },
+});
+
 // This preference remains editable while play is underway because it only
 // controls rounds generated after the change. Already generated rounds keep
 // their explicit publication state.
@@ -467,6 +618,7 @@ export const updatePairingsAutoPublish = mutation({
   returns: v.id("tournaments"),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     if (
       tournament.lifecycle === "completed" ||
       tournament.lifecycle === "cancelled"
@@ -527,6 +679,7 @@ export const updateTournamentPhases = mutation({
     requirePreStartEditable(tournament);
 
     const now = Date.now();
+    requireCompetition(tournament);
     const orderedPhaseIds = await writePhases(
       ctx,
       args.tournamentId,
@@ -684,9 +837,17 @@ export const archiveEntries = internalMutation({
       )
       .take(batchSize);
     for (const entry of entries) {
-      await ctx.db.patch(entry._id, { tournamentEnded: true });
+      if (entry.intakeChecked) await eraseAnswers(ctx, entry._id);
+      await ctx.db.patch(entry._id, {
+        tournamentEnded: true,
+        intakeChecked: undefined,
+        staffFilingToken: undefined,
+      });
     }
-    if (entries.length === batchSize) {
+    const erased = requiresEmailReview(tournament)
+      ? await eraseRosterEmails(ctx, tournamentId, batchSize)
+      : 0;
+    if (entries.length === batchSize || erased === batchSize) {
       await ctx.scheduler.runAfter(
         0,
         internal.tournaments.lifecycle.archiveEntries,

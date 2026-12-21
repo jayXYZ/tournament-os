@@ -6,7 +6,7 @@ import type { FunctionArgs } from "convex/server";
 
 import { requiredGameWins } from "@paper-pairings/shared/match-structure";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { nextUserPublicCode } from "./model/users";
@@ -406,6 +406,85 @@ export async function currentRound(
   });
 }
 
+// Read the organizer's actual roster projection before sending the command.
+async function reviewRosterRow(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const tournamentId = await organizer.query(
+    async (ctx) => (await ctx.db.get(registrationId))!.tournamentId,
+  );
+  const readPage = (cursor: string | null) =>
+    organizer.query(api.tournaments.registrations.listRegistrationPage, {
+      tournamentId,
+      paginationOpts: { cursor, numItems: 100 },
+    });
+  let cursor: string | null = null;
+  do {
+    const page = await readPage(cursor);
+    const row = page.page.find(
+      (entry) => entry.registration._id === registrationId,
+    );
+    if (row) return row;
+    if (page.isDone) break;
+    cursor = page.continueCursor;
+  } while (cursor);
+  throw new Error("Registration unavailable");
+}
+
+export async function reviewReinstatement(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (!row.canReinstate || row.reinstateVersion === undefined)
+    throw new Error("Reinstatement unavailable");
+  return {
+    registrationId,
+    expectedRevision: row.registration.admissionRevision,
+    expectedEffect: "reinstate" as const,
+    expectedReinstateVersion: row.reinstateVersion,
+  };
+}
+
+export async function organizerReinstate(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.reinstateRegistration,
+    await reviewReinstatement(organizer, registrationId),
+  );
+}
+
+export async function reviewOrganizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  const row = await reviewRosterRow(organizer, registrationId);
+  if (row.dropToken) {
+    const args = { registrationId, expectedDropToken: row.dropToken };
+    if (row.dropEffect === "drop") return args;
+    const review = await organizer.query(
+      api.tournaments.registrations.getDropCancellationReview,
+      args,
+    );
+    if (!review) throw new Error("Organizer cancellation unavailable");
+    return { registrationId, expectedDropToken: review.dropToken };
+  }
+  throw new Error("Organizer drop unavailable");
+}
+
+export async function organizerDrop(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  registrationId: Id<"tournamentRegistrations">,
+) {
+  return organizer.mutation(
+    api.tournaments.registrations.dropRegistration,
+    await reviewOrganizerDrop(organizer, registrationId),
+  );
+}
+
 export async function reviewAndDrop(
   player: Pick<TestConvex<typeof schema>, "query" | "mutation">,
   tournamentId: Id<"tournaments">,
@@ -429,10 +508,15 @@ export async function cancelRegistrationAsPlayer(
     tournamentId,
     now: Date.now(),
   });
+  const entry = await player.query(
+    api.tournaments.registrations.getMyRegistration,
+    { tournamentId },
+  );
   return await player.mutation(
     api.tournaments.registrations.cancelMyRegistration,
     {
       tournamentId,
+      expectedRevision: entry?.admissionRevision,
       expectedCancellation: order?.cancelOutcome
         ? { orderId: order.orderId, outcome: order.cancelOutcome }
         : undefined,
@@ -453,5 +537,82 @@ export async function cancelBadgeAsPlayer(
     expectedCancellation: order?.cancelOutcome
       ? { orderId: order.orderId, outcome: order.cancelOutcome }
       : undefined,
+  });
+}
+
+type PaymentEvent =
+  | { tournamentId: Id<"tournaments"> }
+  | { conventionId: Id<"conventions"> };
+
+// Read the return page as the payer, including the public event lookup.
+// A stored order alone doesn't prove that the page can display it.
+export async function paymentReturnForPlayer(
+  player: ReturnType<TestConvex<typeof schema>["withIdentity"]>,
+  event: PaymentEvent,
+) {
+  const id = "tournamentId" in event ? event.tournamentId : event.conventionId;
+  const publicCode = await player.run(
+    async (ctx) => (await ctx.db.get(id))!.publicCode,
+  );
+  const now = Date.now();
+  if ("tournamentId" in event) {
+    const page = await player.query(
+      api.tournaments.lifecycle.getPublicTournament,
+      { publicCode },
+    );
+    if (page?.tournament._id !== id) throw new Error("Tournament unavailable");
+    return {
+      entry: await player.query(
+        api.tournaments.registrations.getMyRegistration,
+        event,
+      ),
+      order: await player.query(api.payments.queries.getMyEntryOrder, {
+        ...event,
+        now,
+      }),
+    };
+  }
+  const page = await player.query(
+    api.conventions.lifecycle.getPublicConvention,
+    { publicCode },
+  );
+  if (page?.convention._id !== id) throw new Error("Convention unavailable");
+  return {
+    entry: await player.query(api.conventions.registrations.getMyBadge, event),
+    order: await player.query(api.payments.queries.getMyBadgeOrder, {
+      ...event,
+      now,
+    }),
+  };
+}
+
+// With the scheduler paused after a repeat cancellation, run the event's
+// cancellation sweep and settle just the fee remainder through the mock.
+export async function refundFeesFirst(
+  t: TestConvex<typeof schema>,
+  event: PaymentEvent,
+  orderId: Id<"paymentOrders">,
+) {
+  const owner = t.withIdentity(organizerIdentity);
+  if ("tournamentId" in event) {
+    await owner.mutation(api.tournaments.lifecycle.cancelTournament, event);
+  } else {
+    await owner.mutation(api.conventions.lifecycle.cancelConvention, event);
+  }
+  await t.mutation(internal.payments.refunds.cancelEventPaymentsSweep, event);
+  const rows = await t.run((ctx) =>
+    ctx.db
+      .query("paymentRefunds")
+      .withIndex("by_orderId", (q) => q.eq("orderId", orderId))
+      .take(4),
+  );
+  const fees = rows.find(
+    (row) =>
+      row.reason === "tournament_cancelled" ||
+      row.reason === "convention_cancelled",
+  );
+  if (!fees) throw new Error("No fee remainder queued");
+  await t.action(internal.payments.refunds.executeRefund, {
+    refundId: fees._id,
   });
 }

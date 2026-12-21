@@ -1,7 +1,8 @@
 import {
   constructedFormats,
+  companionFlag,
   isConstructed,
-  reviewAfter,
+  isCatalogDelayed,
   type Catalog,
 } from "./decklist-coverage";
 import { boardCardCount, cardNameKey, type Boards } from "./decklist";
@@ -14,6 +15,8 @@ export type DecklistPolicy = {
 export type CheckStatus = "legal" | "illegal" | "unverified";
 export type DecklistIssue = {
   rule:
+    | "companion"
+    | "notCompanion"
     | "minimum"
     | "sideboard"
     | "copies"
@@ -27,6 +30,7 @@ export type DecklistIssue = {
   main: number;
   side: number;
   card?: string;
+  restriction?: string;
   limit?: number;
 };
 export type DecklistCheck = DecklistPolicy & {
@@ -35,14 +39,6 @@ export type DecklistCheck = DecklistPolicy & {
   status: CheckStatus;
   issues: DecklistIssue[];
 };
-
-function delayed(catalog: Catalog, now: number) {
-  return (
-    !!catalog.delayed ||
-    now < catalog.updatedAt ||
-    now - catalog.updatedAt >= reviewAfter
-  );
-}
 
 // A refusal describes the conditions at submit time. A feed failure or
 // age boundary can change enforcement without changing the source version.
@@ -57,7 +53,7 @@ export function decklistPolicyKey(
     policy.dataVersion,
     policy.revision,
     catalog && catalog.version === policy.dataVersion
-      ? delayed(catalog, now)
+      ? isCatalogDelayed(catalog, now)
       : "unavailable",
   ].join("/");
 }
@@ -81,25 +77,53 @@ export function checkDecklist(
   const { issues } = result;
   const main = boardCardCount(boards.maindeck);
   const side = boardCardCount(boards.sideboard);
-  const minimum = isConstructed(format) ? 60 : 40;
+  const declared = boards.companion;
+  const constructed = isConstructed(format);
+  const minimum = constructed ? 60 : 40;
   if (main < minimum)
     issues.push({ rule: "minimum", main, side, limit: minimum });
-  if (!isConstructed(format)) {
-    if (issues.length) result.status = "illegal";
-    issues.push({ rule: "pool", main, side });
-    return result;
-  }
-  if (side > 15) issues.push({ rule: "sideboard", main, side });
+  if (constructed && side > 15) issues.push({ rule: "sideboard", main, side });
   const sizeViolation = issues.length > 0;
   if (sizeViolation) result.status = "illegal";
-  if (
-    !catalog ||
-    (policy.dataVersion !== undefined && policy.dataVersion !== catalog.version)
-  ) {
-    issues.push({ rule: "unavailable", main, side });
-    return result;
+  const available =
+    catalog &&
+    (policy.dataVersion === undefined ||
+      policy.dataVersion === catalog.version);
+  if (declared) {
+    const row = available
+      ? catalog.cards.get(cardNameKey(declared))
+      : undefined;
+    issues.push({
+      rule: row && companionFlag(row) === "-" ? "notCompanion" : "companion",
+      card: row?.[3] ?? row?.[0] ?? declared,
+      restriction: row?.[4],
+      main,
+      side,
+    });
   }
-  const position = constructedFormats.indexOf(format);
+  if (!constructed) issues.push({ rule: "pool", main, side });
+  else if (!available) issues.push({ rule: "unavailable", main, side });
+  else checkCards(boards, constructedFormats.indexOf(format), catalog, issues);
+
+  if (!issues.length) result.status = "legal";
+  if (sizeViolation || !available) return result;
+
+  const cardIssues = issues.filter(
+    (issue) => issue.rule !== "companion" && issue.rule !== "pool",
+  );
+  if (cardIssues.length && isCatalogDelayed(catalog, now))
+    issues.unshift({ rule: "delayed", main, side });
+  else if (cardIssues.some((issue) => issue.rule !== "unknown"))
+    result.status = "illegal";
+  return result;
+}
+
+function checkCards(
+  boards: Boards,
+  position: number,
+  catalog: Catalog,
+  issues: DecklistIssue[],
+) {
   const counts = new Map<
     string,
     {
@@ -137,17 +161,24 @@ export function checkDecklist(
     else if (limit > 0 && total > limit)
       issues.push({ ...count, rule: "copies", limit });
   }
-  if (!issues.length) result.status = "legal";
-  else if (!sizeViolation && delayed(catalog, now))
-    issues.unshift({ rule: "delayed", main, side });
-  else if (issues.some((issue) => issue.rule !== "unknown"))
-    result.status = "illegal";
-  return result;
 }
 
-export function issueText({ rule, card, main, side, limit }: DecklistIssue) {
+export function issueText({
+  rule,
+  card,
+  main,
+  side,
+  limit,
+  restriction,
+}: DecklistIssue) {
   const copies = `${card} (${main} main, ${side} side)`;
   switch (rule) {
+    case "companion":
+      if (restriction)
+        return `Declared Companion · ${card}. Staff must verify this starting deck restriction. ${restriction}`;
+      return `Declared Companion · ${card}. Staff must verify the ability and its restriction against the starting deck.`;
+    case "notCompanion":
+      return `${card} does not have the Companion ability. Clear the declaration or choose another sideboard card.`;
     case "minimum":
       return `Maindeck has ${main} ${main === 1 ? "card" : "cards"}. Add ${(limit ?? 60) - main} to reach ${limit ?? 60}.`;
     case "sideboard":

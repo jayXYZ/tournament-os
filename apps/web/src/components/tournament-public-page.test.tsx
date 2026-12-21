@@ -48,7 +48,12 @@ const state = vi.hoisted(() => {
   }
   return {
     answers,
+    connection: vi.fn(),
+    subject: vi.fn(),
+    resolveJoinCode: vi.fn(),
     registerSelf: vi.fn(),
+    mine: vi.fn(),
+    decide: vi.fn(),
     cancelMyRegistration: vi.fn(),
     createEntryCheckout: vi.fn(),
     refreshAuth: vi.fn(),
@@ -58,12 +63,31 @@ const state = vi.hoisted(() => {
 })
 
 vi.mock('convex/react', () => ({
+  useConvexConnectionState: state.connection,
+  useQuery_experimental: ({
+    query,
+    args,
+  }: {
+    query: FunctionReference<'query'>
+    args: unknown
+  }) => {
+    expect(getFunctionName(query)).toBe('users:viewerSubject')
+    const data = args === 'skip' ? undefined : state.subject(args)
+    if (data instanceof Error) return { status: 'error', error: data }
+    return data === undefined
+      ? { status: 'pending' }
+      : { status: 'success', data }
+  },
   useQuery: (query: FunctionReference<'query'>, args: unknown) => {
     if (args === 'skip') return undefined
     const name = getFunctionName(query)
     if (name === 'tournaments/lifecycle:getPublicTournament') {
       return state.answers.event
     }
+    if (name === 'tournaments/invites:resolveJoinCode') {
+      return state.resolveJoinCode(args)
+    }
+    if (name === 'tournaments/registrationFields:mine') return state.mine()
     if (name === 'payments/queries:getFeePreview')
       return state.answers.feePreview
     // The results section below the panel (tournament-public-results.test.tsx
@@ -73,6 +97,7 @@ vi.mock('convex/react', () => ({
   },
   useMutation: (mutation: FunctionReference<'mutation'>) => {
     const name = getFunctionName(mutation)
+    if (name === 'tournaments/registrationFields:decide') return state.decide
     if (name === 'tournaments/registrations:registerSelf') {
       return state.registerSelf
     }
@@ -101,6 +126,7 @@ vi.mock('@/hooks/use-my-order', () => ({
 
 vi.mock('@/lib/use-app-auth', () => ({
   useAppAuth: () => ({
+    userId: state.answers.viewer === 'signedOut' ? undefined : 'player',
     user:
       state.answers.viewer === 'signedOut' ? null : { email: 'p@example.com' },
     loading: state.answers.viewer === 'pending',
@@ -152,7 +178,7 @@ const feePreview = {
 type Lifecycle = Doc<'tournaments'>['lifecycle']
 type Row = Pick<
   Doc<'tournamentRegistrations'>,
-  'entryStatus' | 'participationStatus' | 'awaitingReview'
+  'entryStatus' | 'participationStatus' | 'awaitingReview' | 'admissionRevision'
 >
 type Order = {
   orderId: string
@@ -168,10 +194,16 @@ type Convention = {
 type BadgeGate = 'missing' | 'wrong_day' | null
 
 type Scenario = {
+  registrationOnly?: boolean
+  fields?: Doc<'tournaments'>['registrationFields']
+  visibility?: Doc<'tournaments'>['visibility']
+  joinAccess?: Core.PlayerTournamentEvent['joinAccess']
   publication?: Core.PlayerTournamentEvent['publication']
   lifecycle?: Lifecycle
   paid?: boolean
   approval?: boolean
+  automaticWaitlist?: boolean
+  inviteOnly?: boolean
   spotsLeft?: number
   viewer?: Gate
   registration?: Row | null | undefined
@@ -190,17 +222,20 @@ function tournament(scenario: Scenario): Doc<'tournaments'> {
     publicCode,
     organizationId: 'organization' as Id<'organizations'>,
     createdBy: 'user' as Id<'users'>,
-    visibility: 'public',
+    visibility: scenario.visibility ?? 'public',
     lifecycle: scenario.lifecycle ?? 'registration',
     startDate: 0,
     timeZone: 'America/New_York',
     playerCapacity: capacity,
-    format: 'standard',
+    format: scenario.registrationOnly ? 'registration only' : 'standard',
     isTestEvent: false,
     autoPublishPairings: false,
     decklistRequired: false,
     enforceDecklistLegality: true,
+    registrationFields: scenario.fields,
     registrationRequiresApproval: scenario.approval ?? false,
+    automaticWaitlist: scenario.automaticWaitlist,
+    inviteOnly: scenario.inviteOnly,
     entryFeeCents: scenario.paid ? 1500 : undefined,
     confirmedRegistrationCount: 0,
     seed: 1,
@@ -219,6 +254,7 @@ function setScenario(scenario: Scenario) {
     registeredCount: capacity - (scenario.spotsLeft ?? 10),
     convention: scenario.convention ?? null,
     badgeGate: scenario.badgeGate ?? null,
+    joinAccess: scenario.joinAccess ?? { invited: false, canClaim: false },
   }
   state.answers.viewer = scenario.viewer ?? 'ready'
   state.answers.registration =
@@ -275,6 +311,13 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
+  state.connection.mockReturnValue({
+    isWebSocketConnected: true,
+    connectionCount: 1,
+  })
+  state.subject.mockImplementation(() =>
+    state.answers.viewer === 'signedOut' ? null : 'player',
+  )
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   container = document.createElement('div')
   document.body.append(container)
@@ -346,6 +389,196 @@ async function click(label: string) {
   })
 }
 
+describe('Open in the app', () => {
+  const appLink = () => container.querySelector('a[href^="paperpairings:"]')
+
+  function show(code: string, invite?: string) {
+    act(() =>
+      root.render(
+        <TournamentPublicPageContent
+          publicCode={publicCode}
+          joinCode={code}
+          inviteCode={invite}
+        />,
+      ),
+    )
+  }
+
+  test('a registration-only join keeps the app link and web admission without a player view', async () => {
+    setScenario({
+      registrationOnly: true,
+      publication: { pairings: false, standings: false },
+    })
+    state.resolveJoinCode.mockReturnValue({ publicCode })
+    show(publicCode)
+    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/7K3M9Q')
+    await click('Register for this event')
+    expect(state.registerSelf).toHaveBeenCalledWith(
+      expect.objectContaining({ tournamentId }),
+    )
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    expect(container.textContent).not.toMatch(
+      /pairings|standings|decklists|player view/i,
+    )
+  })
+
+  test('a private invite handoff keeps Claim available on a full paid event', async () => {
+    setScenario({
+      paid: true,
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: true },
+      spotsLeft: 0,
+    })
+    state.registerSelf.mockResolvedValue('registration-1')
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(appLink()?.getAttribute('href')).toBe(
+      'paperpairings://join/ABCDEFGHJK',
+    )
+    await click('Claim your seat')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+      claimOnly: true,
+    })
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+  })
+
+  test.each([false, true])(
+    'a private link keeps only the invite and discards draft answers on Claim (registration only %s)',
+    async (registrationOnly) => {
+      const available = {
+        registrationOnly,
+        visibility: 'private',
+        fields: { publisher: 'required', eligibility: 'required' },
+        joinAccess: { invited: true, canClaim: false },
+      } as const
+      state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+      setScenario(available)
+      show(inviteCode, inviteCode)
+      const publisher = () =>
+        container.querySelector<HTMLInputElement>('input[autocomplete="off"]')
+      const input = publisher()!
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, 'SYN-DRAFT')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(publisher()?.value).toBe('SYN-DRAFT')
+      setScenario({
+        ...available,
+        joinAccess: { invited: true, canClaim: true },
+      })
+      show(inviteCode, inviteCode)
+      expect(publisher()).toBeNull()
+      expect(container.querySelector('input[type=checkbox]')).toBeNull()
+      expect(appLink()?.getAttribute('href')).toBe(
+        'paperpairings://join/ABCDEFGHJK',
+      )
+      await click('Claim your seat')
+      expect(state.registerSelf.mock.calls).toEqual([
+        [
+          {
+            tournamentId,
+            inviteCode,
+            personalInvitation: undefined,
+            claimOnly: true,
+          },
+        ],
+      ])
+      expect(state.decide).not.toHaveBeenCalled()
+      setScenario(available)
+      show(inviteCode, inviteCode)
+      expect(publisher()?.value).toBe('')
+      const registration = { ...confirmed('active'), _id: 'registration' }
+      state.mine.mockReturnValue({
+        answerId: 'filing',
+        revision: 0,
+        shared: false,
+        answers: { publisherId: 'SYN-STAFF', eligible: true },
+      })
+      setScenario({ ...available, registration })
+      show(inviteCode, inviteCode)
+      expect(publisher()).toBeNull()
+      expect(container.textContent).toContain(
+        'My registration details · Private',
+      )
+      expect(container.textContent).toContain('SYN-STAFF')
+      expect(container.textContent).not.toContain('SYN-DRAFT')
+      expect(state.decide).not.toHaveBeenCalled()
+      state.mine.mockReturnValue(null)
+    },
+  )
+
+  test('a signed-out public join keeps web sign-in', async () => {
+    setScenario({ viewer: 'signedOut' })
+    state.resolveJoinCode.mockReturnValue({ publicCode })
+    show(publicCode)
+    expect(appLink()?.getAttribute('href')).toBe('paperpairings://join/7K3M9Q')
+    expect(clean(appLink()!.textContent)).toBe('Open in the app')
+    await click('Sign in to register')
+    expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
+  })
+
+  test('a live invite opens the same code and still registers on the web', async () => {
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: false },
+    })
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(state.resolveJoinCode).toHaveBeenCalledWith({ code: inviteCode })
+    expect(appLink()?.getAttribute('href')).toBe(
+      'paperpairings://join/ABCDEFGHJK',
+    )
+    await click('Register for this event')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+    })
+  })
+
+  test('rotation removes both the handoff and first admission for staff who can still view the page', () => {
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: false },
+    })
+    state.resolveJoinCode.mockReturnValue({ publicCode, inviteCode })
+    show(inviteCode, inviteCode)
+    expect(appLink()).not.toBeNull()
+    expect(button('Register for this event').disabled).toBe(false)
+
+    setScenario({
+      visibility: 'private',
+      joinAccess: { invited: false, canClaim: false },
+    })
+    state.resolveJoinCode.mockReturnValue(null)
+    show(inviteCode, inviteCode)
+    expect(appLink()).toBeNull()
+    expect(panel()).toEqual([
+      'note: Invite required to register for this private event.',
+    ])
+  })
+
+  test('an invite search parameter alone never triggers an app link', () => {
+    render({})
+    expect(state.resolveJoinCode).not.toHaveBeenCalled()
+    expect(appLink()).toBeNull()
+  })
+
+  test.each([undefined, { publicCode }, { publicCode: '123456', inviteCode }])(
+    'no handoff for a pending or mismatched resolution %j',
+    (resolution) => {
+      setScenario({})
+      state.resolveJoinCode.mockReturnValue(resolution)
+      show(inviteCode, inviteCode)
+      expect(appLink()).toBeNull()
+    },
+  )
+})
+
 const checking = ['button(disabled): Checking your registration']
 const closedNote = 'note: Registration is closed for this event.'
 const finishedNote = 'note: The event has finished, so registration is closed.'
@@ -378,6 +611,8 @@ const hiddenMissingNotice =
   'note: This event requires a confirmed convention badge.'
 const missingBadgeButton = 'button(disabled): Convention badge required'
 const wrongDayButton = 'button(disabled): Your badge does not cover this date'
+const repeatCancellationNote =
+  'note: If you pay and cancel again by the refund deadline, only the entry cost is refundable.'
 const fullRefundNote = 'note: Cancelling refunds your payment in full.'
 const entryOnlyNote =
   'note: Cancelling refunds the entry cost only — fees are not refunded on a repeat drop.'
@@ -642,6 +877,22 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [approvedBadge, 'button: Complete payment — $16.52', withdraw],
   ],
   [
+    'an approved application with a repeat cancellation warning',
+    {
+      registration: pending(),
+      approval: true,
+      paid: true,
+      order: order('requires_payment', 'post_approval'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      approvedBadge,
+      'button: Complete payment — $16.52',
+      withdraw,
+      repeatCancellationNote,
+    ],
+  ],
+  [
     'an approved application owing payment, fee preview loading',
     {
       registration: pending(),
@@ -670,6 +921,21 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       order: order('awaiting_payment', 'registration'),
     },
     [directDueBadge, 'button: Complete payment — $16.52', withdraw],
+  ],
+  [
+    'an unfinished direct checkout with a repeat cancellation warning',
+    {
+      registration: pending(),
+      paid: true,
+      order: order('awaiting_payment', 'registration'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      directDueBadge,
+      'button: Complete payment — $16.52',
+      withdraw,
+      repeatCancellationNote,
+    ],
   ],
   [
     'an approved application owing payment after registration closed',
@@ -711,6 +977,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
       approval: true,
       paid: true,
       order: order('requires_payment', 'post_approval'),
+      refundFlag: { repeatDropFeesKept: true },
       spotsLeft: 0,
     },
     [approvedBadge, 'button(disabled): Tournament is full', withdraw],
@@ -848,12 +1115,26 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     ['button: Register for this event', spots],
   ],
   [
-    'a paid event after an earlier full refund',
+    'a paid event with the repeat cancellation flag',
     { paid: true, refundFlag: { repeatDropFeesKept: true } },
     [
       'button: Register — $16.52',
       'note: 10 spots left · $15.00 entry + $1.52 fees',
-      'note: You previously received a refund for this event — if you cancel again after paying, only the entry cost is refunded.',
+      repeatCancellationNote,
+    ],
+  ],
+  [
+    'a cancelled paid entry while the full refund is pending',
+    {
+      paid: true,
+      registration: status('cancelled'),
+      order: order('paid', 'registration'),
+      refundFlag: { repeatDropFeesKept: true },
+    },
+    [
+      'button: Register — $16.52',
+      'note: 10 spots left · $15.00 entry + $1.52 fees',
+      repeatCancellationNote,
     ],
   ],
   [
@@ -875,7 +1156,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
     [
       'button: Register — $16.52',
       'note: 10 spots left · $15.00 entry + $1.52 fees',
-      'note: You previously received a refund for this event — if you cancel again after paying, only the entry cost is refunded.',
+      repeatCancellationNote,
     ],
   ],
   [
@@ -901,7 +1182,7 @@ const rows: Array<[string, Scenario, Array<string>]> = [
   ],
   [
     'a paid event the badge comps',
-    { paid: true, ...compingBadge },
+    { paid: true, ...compingBadge, refundFlag: { repeatDropFeesKept: true } },
     [
       'button: Register for this event',
       'note: 10 spots left · included with your convention badge',
@@ -1053,6 +1334,39 @@ describe('an event the lookup answers null', () => {
 })
 
 describe('RegistrationPanel actions', () => {
+  test.each([{ spotsLeft: 0 }, noBadge, { lifecycle: 'in_progress' as const }])(
+    'claims an enrolled paid seat before admission gates %o',
+    async (gate) => {
+      state.registerSelf.mockResolvedValue('registration-1')
+      render({
+        ...gate,
+        paid: true,
+        approval: true,
+        joinAccess: { invited: false, canClaim: true },
+      })
+      expect(panel()).toEqual(['button: Claim your seat'])
+      await click('Claim your seat')
+      expect(state.registerSelf).toHaveBeenCalledWith({
+        tournamentId,
+        inviteCode,
+        claimOnly: true,
+      })
+      expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    },
+  )
+
+  test('a private page and a supplied code do not establish an invitation', () => {
+    render({ visibility: 'private' })
+    expect(panel()).toEqual([
+      'note: Invite required to register for this private event.',
+    ])
+    render({
+      visibility: 'private',
+      joinAccess: { invited: true, canClaim: false },
+    })
+    expect(button('Register for this event').disabled).toBe(false)
+  })
+
   test('signing in asks for a sign-in', async () => {
     render({ viewer: 'signedOut' })
     await click('Sign in to register')
@@ -1062,7 +1376,12 @@ describe('RegistrationPanel actions', () => {
   test.each([true, false])(
     'a personal invitation follows the normal payment decision (paid %s)',
     async (paid) => {
-      setScenario({ paid })
+      setScenario({
+        paid,
+        refundFlag: { repeatDropFeesKept: true },
+        visibility: 'private',
+        joinAccess: { invited: true, canClaim: false },
+      })
       state.registerSelf.mockResolvedValue('registration-1')
       state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
       act(() =>
@@ -1076,7 +1395,12 @@ describe('RegistrationPanel actions', () => {
           />,
         ),
       )
-      await click(paid ? 'Register — $16.52' : 'Register for this event')
+      expect(panel().includes(repeatCancellationNote)).toBe(paid)
+      await click(
+        paid
+          ? 'Accept invitation and pay — $16.52'
+          : 'Accept invitation · Register for this event',
+      )
       expect(
         paid ? state.createEntryCheckout : state.registerSelf,
       ).toHaveBeenCalledWith({
@@ -1086,6 +1410,34 @@ describe('RegistrationPanel actions', () => {
       })
     },
   )
+
+  test.each([0, 10])(
+    'a paid queue with %i spots warns before joining',
+    (spotsLeft) => {
+      render({
+        automaticWaitlist: true,
+        paid: true,
+        spotsLeft,
+        refundFlag: { repeatDropFeesKept: true },
+      })
+      expect(panel()).toContain(repeatCancellationNote)
+      expect(container.textContent).not.toContain('received a refund')
+    },
+  )
+
+  test('invite only keeps shared access read-only and a full paid queue requests no checkout', async () => {
+    render({ inviteOnly: true, paid: true })
+    expect(container.textContent).toContain('Open your personal invitation')
+    expect(container.textContent).not.toContain('Register —')
+    render({ automaticWaitlist: true, paid: true, spotsLeft: 0 })
+    await click('Join waitlist')
+    expect(state.registerSelf).toHaveBeenCalledWith({
+      tournamentId,
+      inviteCode,
+    })
+    expect(state.createEntryCheckout).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('24 hours')
+  })
 
   test('a free registration calls registerSelf with the invite code', async () => {
     state.registerSelf.mockResolvedValue('registration-1')
@@ -1401,3 +1753,270 @@ test('a private decklist selection waits for authorization and disappears with a
     'This decklist is unavailable to you.',
   )
 })
+
+test('registration-only event offers admission and withdrawal without results or a player view', async () => {
+  const scenario = {
+    registrationOnly: true,
+    publication: { pairings: false, standings: false },
+  }
+  render({ ...scenario, spotsLeft: 0 })
+  expect(panel()).toEqual(['button(disabled): Event is full'])
+  render(scenario)
+  await click('Register for this event')
+  expect(state.registerSelf).toHaveBeenCalledWith(
+    expect.objectContaining({ tournamentId }),
+  )
+  render({ ...scenario, registration: confirmed('active') })
+  expect(panel()).toEqual([registered, cancel])
+  render({
+    ...scenario,
+    registration: confirmed('active'),
+    lifecycle: 'completed',
+  })
+  expect(container.textContent).toContain('Registration is closed')
+  expect(container.textContent).not.toMatch(
+    /pairings|standings|match history|cancel registration|player view/i,
+  )
+  expect(state.createEntryCheckout).not.toHaveBeenCalled()
+})
+
+test('a closed roster offers sign-in to check an existing seat without advertising admission', async () => {
+  render({
+    registrationOnly: true,
+    lifecycle: 'completed',
+    viewer: 'signedOut',
+  })
+  expect(panel()).toEqual(['button: Sign in to check your registration'])
+  await click('Sign in to check your registration')
+  expect(state.refreshAuth).toHaveBeenCalledWith({ ensureSignedIn: true })
+  expect(state.registerSelf).not.toHaveBeenCalled()
+})
+
+test.each(['pending', 'waitlisted'] as const)(
+  'cancelling a roster ends the %s notice immediately',
+  (entryStatus) => {
+    render({
+      registrationOnly: true,
+      lifecycle: 'cancelled',
+      registration: status(entryStatus),
+    })
+    expect(container.textContent).toContain('This event was cancelled.')
+    expect(panel()).toEqual([closedNote])
+  },
+)
+
+describe('qualifier registration', () => {
+  const fields = { publisher: 'required', eligibility: 'optional' } as const
+  test.each([true, false])(
+    'collects private answers without inferring consent, paid %s',
+    async (paid) => {
+      state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+      render({ fields, paid })
+      const input = container.querySelector<HTMLInputElement>(
+        'input[autocomplete="off"]',
+      )!
+      expect(input.required).toBe(true)
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, 'SYN-123')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      act(() =>
+        container
+          .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+          .click(),
+      )
+      await click(paid ? 'Register — $16.52' : 'Register for this event')
+      expect(
+        paid ? state.createEntryCheckout : state.registerSelf,
+      ).toHaveBeenCalledWith({
+        tournamentId,
+        inviteCode,
+        answers: { publisherId: 'SYN-123', eligible: true },
+      })
+      expect(window.location.href).not.toContain('SYN-123')
+    },
+  )
+  test.each([true, false])(
+    'personal qualifier re-entry forwards the current revision and answers, queue %s',
+    async (automaticWaitlist) => {
+      setScenario({
+        fields: { publisher: 'off', eligibility: 'required' },
+        paid: true,
+        inviteOnly: true,
+        visibility: 'private',
+        joinAccess: { invited: true, canClaim: false },
+        automaticWaitlist,
+        spotsLeft: automaticWaitlist ? 0 : 1,
+        registration: {
+          entryStatus: 'cancelled',
+          admissionRevision: 'current',
+        },
+      })
+      state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+      act(() =>
+        root.render(
+          <TournamentPublicPageContent
+            publicCode={publicCode}
+            invitation={{
+              reference: 'link',
+              event: state.answers.event as Core.PlayerTournamentEvent,
+            }}
+          />,
+        ),
+      )
+      act(() =>
+        container
+          .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+          .click(),
+      )
+      await click(
+        automaticWaitlist
+          ? 'Accept invitation · Join waitlist'
+          : 'Accept invitation and pay — $16.52',
+      )
+      expect(
+        automaticWaitlist ? state.registerSelf : state.createEntryCheckout,
+      ).toHaveBeenCalledWith({
+        tournamentId,
+        personalInvitation: 'link',
+        expectedRevision: 'current',
+        answers: { eligible: true },
+      })
+      expect(
+        automaticWaitlist ? state.createEntryCheckout : state.registerSelf,
+      ).not.toHaveBeenCalled()
+    },
+  )
+  test('sharing controls follow the live answer version and disappear on deletion', async () => {
+    const registration = { ...pending(true), _id: 'registration' }
+    const record = {
+      answerId: 'answer',
+      answers: { publisherId: 'SYN-123' },
+      shared: false,
+      revision: 0,
+    }
+    state.mine.mockReturnValue(record)
+    render({ fields, registration })
+    expect(container.querySelector('input')).toBeNull()
+    await click('Share with organization owners')
+    expect(state.decide).toHaveBeenCalledWith({
+      registrationId: 'registration',
+      answerId: 'answer',
+      revision: 0,
+      decision: 'share',
+    })
+    state.mine.mockReturnValue({ ...record, shared: true, revision: 1 })
+    render({ fields, registration })
+    await click('Stop sharing')
+    expect(state.decide).toHaveBeenLastCalledWith({
+      registrationId: 'registration',
+      answerId: 'answer',
+      revision: 1,
+      decision: 'withdraw',
+    })
+    state.mine.mockReturnValue(null)
+    render({ fields, registration })
+    expect(container.textContent).not.toContain('SYN-123')
+  })
+})
+
+describe('personal convention warnings', () => {
+  const convention = { ...summerCon, scheduleWarning: 'same_start' } as const
+  test.each([
+    ['Register for this event', {}],
+    ['Request to register', { approval: true, paid: true }],
+    ['Register — $16.52', { paid: true }],
+    [
+      'Complete payment — $16.52',
+      {
+        paid: true,
+        approval: true,
+        registration: pending(),
+        order: order('requires_payment', 'post_approval'),
+      },
+    ],
+  ] as const)('keeps %s available', (label, scenario) => {
+    render({ ...scenario, convention })
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'starts at the same time',
+    )
+    expect(button(label).disabled).toBe(false)
+  })
+  test('hides cached parent details and warnings until the current socket and viewer agree', () => {
+    render({ convention })
+    expect(container.textContent).toContain('Summer Con')
+    state.connection.mockReturnValue({
+      isWebSocketConnected: false,
+      connectionCount: 1,
+    })
+    render({ convention })
+    expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+    state.connection.mockReturnValue({
+      isWebSocketConnected: true,
+      connectionCount: 2,
+    })
+    for (const subject of [
+      undefined,
+      'previous-account',
+      null,
+      new Error('offline'),
+    ]) {
+      state.subject.mockReturnValue(subject)
+      render({ convention })
+      expect(state.subject).toHaveBeenLastCalledWith({ observation: 2 })
+      expect(button('Register for this event').disabled).toBe(false)
+      expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+      expect(
+        container.querySelector('a[href="/conventions/SUMCON"]'),
+      ).toBeNull()
+    }
+    state.subject.mockReturnValue('player')
+    render({ convention: null })
+    expect(container.textContent).not.toMatch(/Summer Con|Schedule conflict/)
+    render({ convention })
+    expect(container.textContent).toContain('Schedule conflict')
+  })
+  test('clears the warning across sign-out and schedule updates', () => {
+    render({ convention, registration: confirmed('active') })
+    expect(container.textContent).toContain('Schedule conflict')
+    render({ convention, viewer: 'signedOut' })
+    expect(container.textContent).not.toMatch(/Schedule conflict|Summer Con/)
+    render({ convention: summerCon })
+    expect(container.textContent).not.toContain('Schedule conflict')
+  })
+})
+
+test.each([true, false])(
+  'a replacement withdrawal clears the draft and submits only reviewed answers, paid %s',
+  async (paid) => {
+    const fields = { publisher: 'off', eligibility: 'required' } as const
+    const show = (cancelledGuestFiling: string) =>
+      render({
+        paid,
+        fields,
+        joinAccess: { invited: false, canClaim: false, cancelledGuestFiling },
+      })
+    const checkbox = () =>
+      container.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    state.createEntryCheckout.mockResolvedValue({ kind: 'registered' })
+    show('first')
+    act(() => checkbox().click())
+    show('first')
+    expect(checkbox().checked).toBe(true)
+    show('second')
+    expect(checkbox().checked).toBe(false)
+    act(() => checkbox().click())
+    await click(paid ? 'Register — $16.52' : 'Register for this event')
+    expect(
+      paid ? state.createEntryCheckout : state.registerSelf,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedCancelledFiling: 'second',
+        answers: { eligible: true },
+      }),
+    )
+  },
+)

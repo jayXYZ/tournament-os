@@ -1,0 +1,15 @@
+appId: com.paperpairings.app
+---
+- stopApp
+- runFlow: open-link.yaml
+# Both development clients can hold the incoming link at the launcher.
+# Select the server in the UI. Sending DEV_CLIENT_URL would replace the link.
+- extendedWaitUntil:
+    visible: "DEVELOPMENT SERVERS|RECENTLY OPENED|Registration payment|Your tournaments|Sign in to follow your matches and standings live\\."
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS|RECENTLY OPENED"
+    commands:
+      - tapOn: ".*\\Q${METRO_URL}\\E/?"

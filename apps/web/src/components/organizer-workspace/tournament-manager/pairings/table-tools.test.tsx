@@ -2,13 +2,18 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { ConvexError } from 'convex/values'
+import { toast } from 'sonner'
+import { PairingsPublicationCard } from '../settings/pairings-publication-card'
 import { OverviewLedger } from '../overview-ledger'
 import { PairingsTable } from './pairings-table'
 import { ReminderOffset, TableClock, TableDetails } from './table-details'
 import { TableStatusDialog } from './table-status-dialog'
+import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { ReactNode } from 'react'
 import type { RoundTimerState } from '@paper-pairings/shared/timer-utils'
 import type { PairingRow } from './pairing-row'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const db = vi.hoisted(() => ({
   rows: [] as Array<PairingRow>,
@@ -50,7 +55,7 @@ beforeEach(() => {
   root = createRoot(container)
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.useRealTimers()
   container.remove()
   vi.unstubAllGlobals()
@@ -107,7 +112,7 @@ test('search covers the whole round and preserves page and filter across live up
   await input(search, 'north')
   await act(() =>
     Array.from(container.querySelectorAll('button'))
-      .find((button) => button.textContent === 'Next')!
+      .find((node) => node.textContent === 'Next')!
       .click(),
   )
   const changed = pairing(27)
@@ -303,4 +308,125 @@ test('reminder preview follows the adjusted live clock only', async () => {
   row.match.tableEmpty = true
   await show()
   expect(container.textContent).not.toContain('Reminder')
+})
+
+function button(label: string) {
+  return Array.from(document.querySelectorAll('button')).find(
+    (node) => node.textContent.trim() === label,
+  )!
+}
+
+test('staff save the next starting number and cannot change it after cancellation', async () => {
+  const render = (lifecycle: string, startingTable?: number) =>
+    act(() =>
+      root.render(
+        <PairingsPublicationCard
+          tournament={
+            {
+              _id: 'event',
+              lifecycle,
+              startingTable,
+              autoPublishPairings: false,
+            } as Doc<'tournaments'>
+          }
+        />,
+      ),
+    )
+  await render('in_progress')
+  const number = container.querySelector<HTMLInputElement>('#starting-table')!
+  expect(number.value).toBe('1')
+  await input(number, '0')
+  expect(button('Save starting table').disabled).toBe(true)
+  await input(number, '101')
+  await act(() => button('Save starting table').click())
+  expect(db.save).toHaveBeenCalledExactlyOnceWith({
+    tournamentId: 'event',
+    table: 101,
+    expectedTable: 1,
+  })
+  await render('cancelled', 101)
+  expect(
+    container.querySelector<HTMLInputElement>('#starting-table')!.disabled,
+  ).toBe(true)
+})
+
+function held(revision: number, swiss = true) {
+  return act(() =>
+    root.render(
+      <PairingsTable
+        roundId={roundId}
+        bestOf={3}
+        allowDraws={swiss}
+        canEditPairings={swiss}
+        canEnterResults
+        isPublishedLiveRound={false}
+        heldRevision={revision}
+      />,
+    ),
+  )
+}
+
+test('review both tables across filters and swap a held bracket without editing seats', async () => {
+  db.rows = [pairing(101), pairing(222)]
+  await held(4, false)
+  await input(container.querySelector('input')!, '#101')
+  expect(container.textContent).not.toContain('North 222')
+  await act(() => button('Change table').click())
+  const dialog = document.querySelector('[role=dialog]')!
+  const [from, to] = dialog.querySelectorAll('input')
+  await input(from, '101')
+  await input(to, '222')
+  expect(dialog.textContent).toContain('North 101 vs South 101')
+  expect(dialog.textContent).toContain('North 222 vs South 222')
+  await act(() => button('Swap tables').click())
+  expect(db.save).toHaveBeenCalledExactlyOnceWith({
+    roundId,
+    matchId: 'match-101',
+    from: 101,
+    to: 222,
+    expectedOccupant: 'match-222',
+    expectedRevision: 4,
+  })
+  expect(toast.success).toHaveBeenCalledWith(
+    expect.stringContaining('Swapped'),
+    expect.objectContaining({
+      description: expect.stringContaining('Replace printed'),
+    }),
+  )
+  await renderTables(null)
+  expect(container.textContent).toContain('Released tables are locked')
+  expect(button('Change table')).toBeUndefined()
+})
+
+test('held moves show award and fixed refusals and cannot silently retarget a stale form', async () => {
+  const scored = pairing(2)
+  scored.match.matchStatus = 'completed'
+  db.rows = [pairing(1), scored]
+  await held(0)
+  await act(() => button('Change table').click())
+  const dialog = document.querySelector('[role=dialog]')!
+  const [from, to] = dialog.querySelectorAll('input')
+  await input(from, '1')
+  await input(to, '2')
+  expect(dialog.textContent).toContain('result or award')
+  expect(button('Swap tables').disabled).toBe(true)
+  await input(to, '55')
+  expect(dialog.textContent).toContain('Free in this round')
+  db.save.mockRejectedValueOnce(
+    new ConvexError('Table 1 is fixed. Review the request in Registrations.'),
+  )
+  await act(() => button('Move match').click())
+  expect(db.save).toHaveBeenCalledExactlyOnceWith({
+    roundId,
+    matchId: 'match-1',
+    from: 1,
+    to: 55,
+    expectedRevision: 0,
+    expectedOccupant: null,
+  })
+  expect(dialog.querySelector('[role=alert]')?.textContent).toContain('fixed')
+  await input(to, '57')
+  await held(1)
+  expect(dialog.textContent).toContain('Pairings changed')
+  expect(button('Move match').disabled).toBe(true)
 })

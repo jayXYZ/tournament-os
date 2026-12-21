@@ -27,6 +27,12 @@ const workspace = vi.hoisted(() => ({
   mutate: vi.fn(),
   refresh: vi.fn(),
   read: vi.fn(),
+  fees: [] as Array<unknown>,
+  exceptions: new Map<string, Array<unknown>>(),
+  more: vi.fn(),
+  next: '',
+  stripeConfigured: true,
+  action: vi.fn(),
   blocker: null as 'convention' | 'tournament' | null,
 }))
 
@@ -95,8 +101,36 @@ vi.mock('./organization-context', () => ({
 }))
 
 vi.mock('convex/react', () => ({
-  useAction: () => workspace.refresh,
-  usePaginatedQuery: (query: FunctionReference<'query'>) => {
+  useAction: (query: FunctionReference<'action'>) => {
+    const name = getFunctionName(query)
+    return name === 'payments/fees:checkChargeFee' ||
+      name === 'payments/refunds:checkRefundStatus' ||
+      name === 'payments/payouts:retryPayout'
+      ? (args: unknown) => workspace.action(name, args)
+      : workspace.refresh
+  },
+  usePaginatedQuery: (
+    query: FunctionReference<'query'>,
+    args: { organizationId: string; section: string },
+  ) => {
+    if (getFunctionName(query) === 'payments/fees:listChargeFees') {
+      workspace.read(getFunctionName(query), args)
+      return {
+        status: 'CanLoadMore',
+        results: workspace.fees,
+        loadMore: workspace.more,
+      }
+    }
+    if (getFunctionName(query) === 'payments/queries:listPaymentExceptions') {
+      workspace.read(getFunctionName(query), args)
+      return {
+        status: workspace.next === args.section ? 'CanLoadMore' : 'Exhausted',
+        results:
+          workspace.exceptions.get(args.organizationId + ':' + args.section) ??
+          [],
+        loadMore: workspace.more,
+      }
+    }
     workspace.read(getFunctionName(query))
     if (getFunctionName(query) === 'organizations:listMembers')
       return { status: 'Exhausted', results: [] }
@@ -130,7 +164,11 @@ vi.mock('convex/react', () => ({
       )
     }
     if (name === 'payments/connect:getOrganizationPaymentSettings') {
-      return { canManage: true, stripeConfigured: true, connection: null }
+      return {
+        canManage: true,
+        stripeConfigured: workspace.stripeConfigured,
+        connection: null,
+      }
     }
     throw new Error(`Unexpected query ${name}`)
   },
@@ -432,6 +470,263 @@ test('a payment link opened in a fresh tab selects only the authorized event wor
     workspace.removed = false
     workspace.role = 'owner'
     await act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+test('the payment queue keeps checks, whole-payout retries and operator cases separate across role and workspace changes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = () => act(() => root.render(<OrganizationProfileView />))
+  const buttons = (label: string) =>
+    Array.from(container.querySelectorAll('button')).filter(
+      (button) => button.textContent === label,
+    )
+  const cup = {
+    name: 'Spring Cup',
+    publicCode: 'ABCDEF',
+    event: { tournamentId: 'cup' },
+    updatedAt: 42,
+  }
+  const con = {
+    name: 'Expo',
+    publicCode: '123456',
+    event: { conventionId: 'expo' },
+    updatedAt: 84,
+  }
+  const refund = {
+    kind: 'refund',
+    refundId: 'parked',
+    orderId: 'entry',
+    amountCents: 2000,
+    canCheck: true,
+  }
+  const payout = {
+    kind: 'payout',
+    payoutId: 'blocked',
+    waitingForRefunds: true,
+  }
+  workspace.organizationId = 'organization-a'
+  workspace.role = 'admin'
+  workspace.exceptions.set('organization-a:parkedRefund', [
+    { ...cup, details: refund },
+  ])
+  workspace.exceptions.set('organization-a:failedRefund', [
+    { ...con, details: { ...refund, refundId: 'debt', canCheck: false } },
+  ])
+  workspace.exceptions.set('organization-a:blockedPayout', [
+    { ...cup, details: payout },
+  ])
+  workspace.exceptions.set('organization-a:failedPayout', [
+    {
+      ...con,
+      details: { ...payout, payoutId: 'failed', waitingForRefunds: false },
+    },
+  ])
+  workspace.exceptions.set('organization-a:disputed', [
+    {
+      ...con,
+      details: {
+        kind: 'dispute',
+        orderId: 'badge',
+        amountCents: 1000,
+        transferStatus: 'sent',
+      },
+    },
+  ])
+  workspace.exceptions.set('organization-a:parkedTransfer', [
+    {
+      ...con,
+      details: {
+        kind: 'transfer',
+        orderId: 'badge',
+        transferId: 'unconfirmed',
+        amountCents: 900,
+        outcomeUnknown: true,
+        payoutStatus: 'blocked',
+      },
+    },
+  ])
+  workspace.next = 'processingRefund'
+  try {
+    await render()
+    expect(
+      container.querySelector('a[href="/admin/tournaments/ABCDEF/settings"]')
+        ?.textContent,
+    ).toContain('Spring Cup')
+    expect(
+      container.querySelector('a[href="/admin/conventions/123456/settings"]')
+        ?.textContent,
+    ).toContain('Expo')
+    expect(container.textContent).toContain('Never send a replacement')
+    expect(container.textContent).toContain('The transfer went through')
+    expect(container.textContent).toContain('No money returned')
+    expect(container.textContent).toContain('Wait for refunds')
+    expect(buttons('Check refund status')).toHaveLength(1)
+    expect(buttons('Retry payout')).toHaveLength(1)
+    expect(container.textContent).toContain('No open cases on this page')
+    await act(() => buttons('Load more processing refunds')[0].click())
+    expect(workspace.more).toHaveBeenCalledWith(8)
+    let finish!: () => void
+    workspace.action.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ result: 'unresolved' })
+      }),
+    )
+    await act(() => buttons('Check refund status')[0].click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/refunds:checkRefundStatus',
+      { refundId: 'parked' },
+    )
+    expect(buttons('Retry payout')[0].disabled).toBe(true)
+    expect(buttons('Check refund status')[0].disabled).toBe(true)
+    await act(() => finish())
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'operator with reference parked',
+    )
+    await act(() => buttons('Retry payout')[0].click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/payouts:retryPayout',
+      { conventionId: 'expo' },
+    )
+    expect(workspace.action).toHaveBeenCalledTimes(2)
+    workspace.action.mockResolvedValueOnce({
+      result: 'settled',
+      status: 'failed',
+    })
+    await act(() => buttons('Check refund status')[0].click())
+    workspace.exceptions.delete('organization-a:parkedRefund')
+    await render()
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      'operator with reference parked',
+    )
+    workspace.exceptions.set('organization-a:parkedRefund', [
+      { ...cup, details: refund },
+    ])
+    workspace.stripeConfigured = false
+    await render()
+    expect(buttons('Check refund status')).toHaveLength(0)
+    expect(buttons('Retry payout')).toHaveLength(0)
+    expect(container.textContent).toContain('Stripe is unavailable here')
+    expect(container.textContent).not.toContain('Check the existing refund')
+    workspace.stripeConfigured = true
+    workspace.next = ''
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(container.textContent).toContain('No payment exceptions')
+    expect(container.textContent).not.toContain(
+      'operator with reference parked',
+    )
+    expect(container.textContent).not.toContain('Spring Cup')
+    workspace.organizationId = 'organization-a'
+    workspace.role = 'staff'
+    workspace.read.mockClear()
+    await render()
+    expect(workspace.read).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('Payment exceptions')
+  } finally {
+    await act(() => root.unmount())
+    workspace.role = 'owner'
+    workspace.next = ''
+    workspace.stripeConfigured = true
+    workspace.exceptions.clear()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('processing fees load on request, identify the order, and stay within the selected organization', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  workspace.organizationId = 'organization-a'
+  workspace.role = 'admin'
+  workspace.read.mockClear()
+  workspace.action.mockClear()
+  const entry = {
+    orderId: 'entry',
+    name: 'Cup',
+    kind: 'tournament',
+    estimatedCents: 85,
+    verified: null,
+  }
+  workspace.fees = [
+    entry,
+    {
+      orderId: 'pass',
+      name: 'Expo',
+      kind: 'convention',
+      estimatedCents: 95,
+      verified: { actualCents: 90, varianceCents: -5, checkedAt: 42 },
+    },
+  ]
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = () => act(() => root.render(<OrganizationProfileView />))
+  const button = (text: string) =>
+    Array.from(container.querySelectorAll('button')).find(
+      (el) => el.textContent === text,
+    )
+  try {
+    await render()
+    expect(workspace.read).not.toHaveBeenCalledWith(
+      'payments/fees:listChargeFees',
+      expect.anything(),
+    )
+    await act(() => button('Review processing fees')!.click())
+    expect(workspace.read).toHaveBeenCalledWith(
+      'payments/fees:listChargeFees',
+      { organizationId: 'organization-a' },
+    )
+    expect(container.textContent).toContain('Expo · Badge')
+    expect(container.textContent).toContain(
+      'Actual $0.90 · $0.05 below estimate',
+    )
+    expect(button('Check fee')?.getAttribute('aria-label')).toBe(
+      'Check fee for Cup, order entry',
+    )
+    workspace.action.mockResolvedValueOnce('pending')
+    await act(() => button('Check fee')!.click())
+    expect(workspace.action).toHaveBeenCalledWith(
+      'payments/fees:checkChargeFee',
+      { organizationId: 'organization-a', orderId: 'entry' },
+    )
+    expect(container.textContent).toContain('Check again later')
+    await act(() => button('Load more charges')!.click())
+    expect(workspace.more).toHaveBeenCalledWith(8)
+    workspace.action.mockResolvedValueOnce('recorded')
+    await act(() => button('Check fee')!.click())
+    const recorded = {
+      ...entry,
+      verified: { actualCents: 97, varianceCents: 12, checkedAt: 42 },
+    }
+    workspace.fees = [recorded]
+    await render()
+    expect(button('Check fee')).toBeUndefined()
+    expect(container.textContent).toContain('$0.12 above estimate')
+    expect(container.textContent).toContain('Fee recorded')
+    workspace.fees = [{ ...entry, estimatedCents: null }]
+    await render()
+    expect(container.textContent).toContain('Unable to verify the order')
+    expect(container.textContent).not.toContain('Fee recorded')
+    workspace.fees = [entry]
+    await render()
+    workspace.action.mockResolvedValueOnce('mismatch')
+    await act(() => button('Check fee')!.click())
+    workspace.fees = [recorded]
+    await render()
+    expect(container.textContent).toContain('Stripe records disagree')
+    workspace.organizationId = 'organization-b'
+    await render()
+    expect(container.textContent).not.toContain('above estimate')
+    expect(container.textContent).not.toContain('Stripe records disagree')
+    expect(container.textContent).not.toContain('Fee recorded')
+    workspace.role = 'staff'
+    await render()
+    expect(button('Review processing fees')).toBeUndefined()
+  } finally {
+    await act(() => root.unmount())
+    workspace.role = 'owner'
+    workspace.fees = []
+    workspace.organizationId = 'organization-a'
     vi.unstubAllGlobals()
   }
 })

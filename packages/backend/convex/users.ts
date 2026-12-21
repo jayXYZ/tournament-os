@@ -2,6 +2,7 @@ import {
   paginationOptsValidator,
   paginationResultValidator,
 } from "convex/server";
+import { venueAddress } from "./validators";
 import { v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
@@ -15,7 +16,7 @@ import {
   canViewHistory,
   decodeProfileResultsCursor,
   encodeProfileResultsCursor,
-  finalStandingForRegistration,
+  profileStanding,
   matchLogForRegistration,
   profileReader,
   qualifyingCompletedTournament,
@@ -29,12 +30,15 @@ import {
 } from "./model/participants";
 import { publicPlayerName } from "./model/publicResults";
 import { registrationForUser } from "./model/registrations";
-import { ensureCurrentUser, userByTokenIdentifier } from "./model/users";
+import {
+  claimEmail,
+  ensureCurrentUser,
+  userByTokenIdentifier,
+} from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
   tournamentFormatValidator,
   tournamentParticipationStatusValidator,
-  presentText,
   userProfileVisibilityValidator,
 } from "./validators";
 import { project, publicHistoryRow, storedDoc } from "./model/views";
@@ -83,9 +87,7 @@ export const hasUnclaimedGuest = query({
   args: {},
   returns: v.boolean(),
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (identity?.emailVerified === false) return false;
-    const email = presentText(identity?.email);
+    const email = claimEmail(await ctx.auth.getUserIdentity());
     if (email === undefined) {
       return false;
     }
@@ -165,6 +167,7 @@ const profileEvent = v.object({
   tournamentName: v.string(),
   startDate: v.number(),
   timeZone: v.string(),
+  venue: v.optional(venueAddress),
   format: tournamentFormatValidator,
 });
 
@@ -203,11 +206,13 @@ export const getPublicPlayerResults = query({
     v.union(
       profileEvent.extend({
         registrationStatus: v.null(),
-        matchesVisible: v.literal(true),
+        matchesVisible: v.boolean(),
+        standingsPending: v.optional(v.literal(true)),
       }),
       profileEvent.extend({
         matchesVisible: v.boolean(),
         registrationStatus: tournamentParticipationStatusValidator,
+        provisionalRound: v.optional(v.number()),
         finalRank: v.union(v.number(), v.null()),
         matchPoints: v.number(),
         matchWins: v.number(),
@@ -326,6 +331,7 @@ export const getPublicPlayerResults = query({
               tournamentName: tournament.name,
               startDate: tournament.startDate,
               timeZone: tournament.timeZone,
+              venue: tournament.venue,
               format: tournament.format,
             };
             if (!audience.standings) {
@@ -335,15 +341,28 @@ export const getPublicPlayerResults = query({
                 matchesVisible: true as const,
               };
             }
-            const standing = await finalStandingForRegistration(
+            const standing = await profileStanding(
               ctx,
-              tournament._id,
+              tournament,
               registration._id,
             );
+            if (tournament.reviewStandings && !standing)
+              return {
+                ...event,
+                registrationStatus: null,
+                matchesVisible: audience.pairings,
+                standingsPending: true as const,
+              };
             return {
               ...event,
               matchesVisible: audience.pairings,
-              registrationStatus: registration.participationStatus ?? "active",
+              ...(standing?.provisionalRound && {
+                provisionalRound: standing.provisionalRound,
+              }),
+              registrationStatus:
+                standing?.registrationStatus ??
+                registration.participationStatus ??
+                "active",
               finalRank: standing?.rank ?? null,
               matchPoints: standing?.matchPoints ?? 0,
               matchWins: standing?.matchWins ?? 0,
@@ -428,4 +447,13 @@ export const continueGuestClaimWalk = internalMutation({
     await continueGuestClaimWalkModel(ctx, args);
     return null;
   },
+});
+
+// A new observation forces a server transition on the subscription socket.
+// Echo only the caller's own subject, including before their user row exists.
+// No authorization decision depends on the client counter.
+export const viewerSubject = query({
+  args: { observation: v.number() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx) => (await ctx.auth.getUserIdentity())?.subject ?? null,
 });

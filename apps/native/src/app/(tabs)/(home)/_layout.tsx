@@ -27,9 +27,18 @@ export default function HomeStack() {
         options={{
           headerShown: true,
           title: "Tournament",
+          headerBackButtonDisplayMode: "minimal",
           contentStyle: { paddingBottom: tabClearance },
           headerStyle: { backgroundColor: palette.background },
           headerTintColor: palette.foreground,
+        }}
+      />
+      <Stack.Screen
+        name="tournaments/[code]/payment"
+        options={{
+          headerShown: true,
+          title: "Registration payment",
+          contentStyle: { paddingBottom: tabClearance },
         }}
       />
       {/* Keep the scanner on the stack so a scanned join screen gets

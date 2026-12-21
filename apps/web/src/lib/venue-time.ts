@@ -20,3 +20,18 @@ export function venueTimestamp(value: string, timeZone: string) {
     )
   }
 }
+
+// Keep the stored instant (including seconds and the side of a DST fold)
+// when an edit hasn't changed the displayed wall time or zone.
+export function editedTimestamp(
+  value: string,
+  zone: string,
+  saved?: number,
+  savedZone = zone,
+) {
+  return saved !== undefined &&
+    zone === savedZone &&
+    value === venueInput(saved, zone)
+    ? saved
+    : venueTimestamp(value, zone)
+}

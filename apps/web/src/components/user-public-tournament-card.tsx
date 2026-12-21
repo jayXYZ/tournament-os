@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ChevronDown, ChevronUp, Trophy } from 'lucide-react'
@@ -54,17 +55,30 @@ export function UserPublicTournamentCard({
             </Link>
             <p className="mt-1 text-sm text-muted-foreground">
               {formatTournamentDateShort(result.startDate, result.timeZone)}
+              {result.venue && (
+                <span className="block">{formatVenue(result.venue)}</span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="capitalize">
               {result.format}
             </Badge>
+            {'standingsPending' in result && (
+              <span className="text-sm text-muted-foreground">
+                No standings released for this player yet.
+              </span>
+            )}
             {result.registrationStatus !== null && (
               <>
                 {result.registrationStatus === 'dropped' ? (
                   <Badge variant="secondary">Dropped</Badge>
                 ) : null}
+                {result.provisionalRound && (
+                  <span className="text-sm text-muted-foreground">
+                    After round {result.provisionalRound}
+                  </span>
+                )}
                 <Badge variant="secondary">
                   <Trophy aria-hidden="true" />
                   {result.finalRank !== null

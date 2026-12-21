@@ -1,6 +1,7 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useConvexConnectionState } from 'convex/react'
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   describeHeaderBadge,
   myMatchTimeExtension,
@@ -26,6 +27,8 @@ import type { ReactNode } from 'react'
 import type { MyCurrentMatch, RoundTimer } from '@paper-pairings/core'
 import type { MatchTimeExtension } from '@paper-pairings/shared/timer-utils'
 import type { PlayerTournamentEvent } from './use-player-tournament-access'
+import { ScheduleWarning } from '@/components/tournaments/schedule-warning'
+import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { PublicDecklists } from '@/components/public-decklists'
 import { RoundTimerPill } from '@/components/shared/round-timer-indicator'
 import { SectionStack } from '@/components/shared/section-stack'
@@ -33,6 +36,7 @@ import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { WorkspacePageHeader } from '@/components/shared/workspace-page-header'
 import { decklistWindow } from '@/components/shared/decklist-window'
 import { useClientClock } from '@/hooks/use-client-clock'
+import { useLiveConvention } from '@/hooks/use-live-convention'
 import { useIsDesktop } from '@/hooks/use-desktop'
 
 import { Button } from '@/components/ui/button'
@@ -43,6 +47,17 @@ type ControllerTab = 'match' | 'standings' | 'more'
 
 export function PlayerController({ publicCode }: { publicCode: string }) {
   const access = usePlayerTournamentAccess(publicCode)
+  if (
+    access.state !== 'notFound' &&
+    access.event?.tournament.format === 'registration only'
+  )
+    return (
+      <Navigate
+        to="/tournaments/$tournamentId"
+        params={{ tournamentId: publicCode }}
+        replace
+      />
+    )
 
   // publicCode comes synchronously from the route, so the header's
   // event-page link can render from the very first paint instead of popping
@@ -111,6 +126,7 @@ function ControllerReady({
   registrationId: MyCurrentMatch['myRegistrationId']
   eventPageAction: ReactNode
 }) {
+  const convention = useLiveConvention(event.convention, 'ready')
   const typedTournamentId = event.tournament._id
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
   const view = useMyCurrentMatch(
@@ -262,7 +278,7 @@ function ControllerReady({
           <div
             onMouseEnter={() => setHovered(true)}
             onMouseLeave={() => setHovered(false)}
-            className="fixed inset-x-4 bottom-20 z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
+            className="fixed left-[calc(var(--safe-left)+1rem)] right-[calc(var(--safe-right)+1rem)] bottom-[calc(var(--bottom-clearance)+1rem)] z-20 mx-auto flex max-w-sm flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2 text-sm font-semibold text-popover-foreground shadow-lg"
           >
             <span aria-hidden="true">{alert.text}</span>
             <Button
@@ -292,7 +308,10 @@ function ControllerReady({
             is what collapses the strip (rule and all) whenever the timer is
             idle and there is no badge, the same conditions that blank the app
             bar's status slot on phones. */}
-        <div className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background py-2 lg:flex lg:empty:hidden">
+        <div
+          data-site-sticky
+          className="sticky top-0 z-10 mt-6 hidden items-center justify-end gap-2 border-b border-border bg-background pt-[calc(var(--safe-top)+0.5rem)] pb-2 lg:flex lg:empty:hidden"
+        >
           {liveStatus}
         </div>
 
@@ -308,6 +327,7 @@ function ControllerReady({
             {showDecklistCallout ? (
               <DecklistCallout
                 deadline={myDecklist.deadline}
+                timeZone={myDecklist.timeZone}
                 publicCode={publicCode}
                 className="lg:hidden"
               />
@@ -315,15 +335,35 @@ function ControllerReady({
             {panelMounted('match') ? (
               <section
                 ref={matchPanel}
+                tabIndex={-1}
                 aria-label="Current match"
                 className={cn(
                   tab === 'match' ? 'grid gap-4' : 'hidden lg:grid',
                   'lg:gap-6',
                 )}
               >
+                {event.tournament.lifecycle === 'registration' && (
+                  <div className="text-sm text-muted-foreground">
+                    <p>
+                      Starts ·{' '}
+                      {formatTournamentDateLong(
+                        event.tournament.startDate,
+                        event.tournament.timeZone,
+                      )}
+                    </p>
+                    {event.tournament.venue && (
+                      <p>{formatVenue(event.tournament.venue)}</p>
+                    )}
+                  </div>
+                )}
+                {view?.myRegistrationId === registrationId && (
+                  <ScheduleWarning convention={convention} />
+                )}
                 <CurrentMatchCard
+                  fallbackFocusRef={matchPanel}
                   tournamentId={typedTournamentId}
                   currentMatch={currentMatch}
+                  live={isWebSocketConnected && view !== undefined}
                 />
               </section>
             ) : null}
@@ -413,11 +453,13 @@ function LiveTimerPill() {
 // would be noise.
 function DecklistCallout({
   deadline,
+  timeZone,
   publicCode,
   className,
 }: {
   publicCode: string
   deadline?: number
+  timeZone: string
   className?: string
 }) {
   return (
@@ -433,7 +475,7 @@ function DecklistCallout({
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">Submit your decklist</span>
         <span className="block text-xs text-muted-foreground">
-          {decklistWindow(deadline)}
+          {decklistWindow(deadline, timeZone)}
         </span>
       </span>
       <ChevronRight

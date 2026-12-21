@@ -1,11 +1,9 @@
+import { playerSeatHistory } from "./tournaments";
+import { planTables } from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { materializeAwardedByeMatch } from "./matchResults";
-import {
-  MAX_MATCHES_PER_PLAYER,
-  requireResolvedPhaseTotalRounds,
-  roundNumberInPhase,
-} from "./phases";
+import { requireResolvedPhaseTotalRounds, roundNumberInPhase } from "./phases";
 import { createSeededRandom, pairingSeed, seededShuffle } from "./random";
 import {
   compareStandingRows,
@@ -81,7 +79,7 @@ export function firstPhaseBracketSeedOrder(
 // the field (CONTEXT.md "Bracket"). A field that doesn't fill it exactly
 // leaves its lowest seats empty, and each empty seat's scheduled opponent —
 // by construction the highest seeds — takes a first-round bye. Keeping
-// matches in this table order makes later rounds a simple adjacent-winner
+// matches in this seat order makes later rounds a simple adjacent-winner
 // pairing without a reseed, preserving the halves of the bracket through the
 // final.
 export function buildSingleEliminationPairings(
@@ -141,12 +139,13 @@ export async function createSingleEliminationRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: args.roundName,
+    startingTable: args.tournament.startingTable,
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
   });
 
-  let tableNumber = 1;
+  const tables = planTables(args.pairings, args.tournament.startingTable);
   for (const [seatIndex, pairing] of args.pairings.entries()) {
     if (pairing.isBye || !pairing.playerTwo) {
       await materializeAwardedByeMatch(ctx, {
@@ -165,11 +164,10 @@ export async function createSingleEliminationRoundWithPairings(
       roundId,
       playerOne: pairing.playerOne,
       playerTwo: pairing.playerTwo,
-      tableNumber,
+      tableNumber: tables[seatIndex]!,
       bracketSeat: pairing.bracketSeat ?? seatIndex + 1,
       now,
     });
-    tableNumber += 1;
   }
   return roundId;
 }
@@ -202,6 +200,7 @@ export async function insertPairedMatch(
     updatedAt: args.now,
   });
   await ctx.db.insert("tournamentMatchPlayers", {
+    tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,
     playerId: args.playerOne._id,
     playerName: args.playerOne.playerName,
@@ -210,6 +209,7 @@ export async function insertPairedMatch(
     updatedAt: args.now,
   });
   await ctx.db.insert("tournamentMatchPlayers", {
+    tournamentRoundId: args.roundId,
     tournamentMatchId: matchId,
     playerId: args.playerTwo._id,
     playerName: args.playerTwo.playerName,
@@ -250,6 +250,10 @@ export async function createRoundWithPairings(
     tournamentPhaseId: args.phase._id,
     roundNumber: args.roundNumber,
     roundName: `Round ${args.roundNumber}`,
+    nextManualTable:
+      Math.floor(args.registrations.length / 2) +
+      (args.tournament.startingTable ?? 1),
+    startingTable: args.tournament.startingTable,
     roundStatus: "in_progress",
     pairingsPublishedAt: args.tournament.autoPublishPairings ? now : undefined,
     updatedAt: now,
@@ -265,8 +269,8 @@ export async function createRoundWithPairings(
     powerPairFinalRound: args.phase.powerPairFinalRound ?? true,
   });
 
-  let tableNumber = 1;
-  for (const pairing of pairings) {
+  const tables = planTables(pairings, args.tournament.startingTable);
+  for (const [seatIndex, pairing] of pairings.entries()) {
     if (pairing.isBye) {
       await materializeAwardedByeMatch(ctx, {
         tournament: args.tournament,
@@ -286,10 +290,9 @@ export async function createRoundWithPairings(
       roundId,
       playerOne: pairing.playerOne,
       playerTwo: pairing.playerTwo,
-      tableNumber,
+      tableNumber: tables[seatIndex]!,
       now,
     });
-    tableNumber += 1;
   }
 
   return roundId;
@@ -332,7 +335,7 @@ export async function rankedRegistrationsForPairing(
             opponentIds: new Set(standing.opponentIds ?? []),
             byeCount: standing.byeCount ?? 0,
           }
-        : await playerPairingHistory(ctx, registration._id);
+        : await playerPairingHistory(ctx, registration);
 
     ranked.push({
       registration,
@@ -597,15 +600,18 @@ function augment(
 // phase cap (MAX_MATCHES_PER_PLAYER).
 async function playerPairingHistory(
   ctx: QueryCtx,
-  playerId: Id<"tournamentRegistrations">,
+  registration: Doc<"tournamentRegistrations">,
 ) {
-  const rows = await ctx.db
-    .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
-    .take(MAX_MATCHES_PER_PLAYER);
+  const rows = await playerSeatHistory(
+    ctx,
+    registration.tournamentId,
+    registration._id,
+  );
 
   const opponentIds = new Set<Id<"tournamentRegistrations">>();
-  for (const row of rows) {
+  let byeCount = 0;
+  for (const { playerRow: row } of rows) {
+    if (row.isBye) byeCount++;
     if (row.opponentPlayerId) {
       opponentIds.add(row.opponentPlayerId);
     }
@@ -613,6 +619,6 @@ async function playerPairingHistory(
 
   return {
     opponentIds,
-    byeCount: rows.filter((row) => row.isBye).length,
+    byeCount,
   };
 }

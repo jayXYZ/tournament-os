@@ -8,6 +8,8 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
 import {
+  organizerReinstate,
+  organizerDrop,
   insertLinkedParticipant,
   organizerIdentity,
   playOutCurrentRound,
@@ -193,9 +195,7 @@ test("drops during the meeting strike the seat, keep it on reinstate, and shrink
     phaseId,
   });
 
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[3],
-  });
+  await organizerDrop(organizer, registrationIds[3]);
   let seating = await organizer.query(
     api.tournaments.playerMeeting.listPlayerMeetingSeats,
     { phaseId },
@@ -224,9 +224,7 @@ test("drops during the meeting strike the seat, keep it on reinstate, and shrink
   expect(reinstatedSeat?.tableNumber).toBe(droppedTable);
 
   // Drop again; the no-show must not be paired into round 1.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: registrationIds[3],
-  });
+  await organizerDrop(organizer, registrationIds[3]);
   await organizer.mutation(api.tournaments.rounds.startTournament, {
     tournamentId,
   });
@@ -431,10 +429,7 @@ test.each(["drop", "dq"])(
         registrationId: removedQualifierId,
         reason: "Test",
       });
-    else
-      await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-        registrationId: removedQualifierId,
-      });
+    else await organizerDrop(organizer, removedQualifierId);
     await organizer.mutation(api.tournaments.rounds.generateNextRound, {
       tournamentId,
     });
@@ -496,12 +491,8 @@ test("a cutoff meeting's seats draw the boundary for dropped-player eliminations
 
   // The two top-ranked players drop before the meeting, so the seated entry
   // field is ranks 3-5.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[0],
-  });
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[1],
-  });
+  await organizerDrop(organizer, ranked[0]);
+  await organizerDrop(organizer, ranked[1]);
   await organizer.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
     phaseId: phaseTwoId,
   });
@@ -515,13 +506,8 @@ test("a cutoff meeting's seats draw the boundary for dropped-player eliminations
 
   // During the meeting the rank-1 player is reinstated (active again, but
   // unseated) and the seated rank-5 player drops.
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: ranked[0] },
-  );
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[4],
-  });
+  await organizerReinstate(organizer, ranked[0]);
+  await organizerDrop(organizer, ranked[4]);
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
@@ -566,10 +552,7 @@ test("a cutoff meeting's seats draw the boundary for dropped-player eliminations
     participationStatus: "dropped",
     eliminatedByRoundId: finalRoundId,
   });
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: ranked[1] },
-  );
+  await organizerReinstate(organizer, ranked[1]);
   expect((await registrationsById()).get(ranked[1])).toMatchObject({
     participationStatus: "eliminated",
     eliminatedByRoundId: finalRoundId,
@@ -582,10 +565,7 @@ test("a cutoff meeting's seats draw the boundary for dropped-player eliminations
   const seatedDropped = (await registrationsById()).get(ranked[4]);
   expect(seatedDropped?.participationStatus).toBe("dropped");
   expect(seatedDropped?.eliminatedByRoundId).toBeUndefined();
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: ranked[4] },
-  );
+  await organizerReinstate(organizer, ranked[4]);
   expect((await registrationsById()).get(ranked[4])).toMatchObject({
     participationStatus: "active",
   });
@@ -634,9 +614,7 @@ test("a rewound next phase still cuts against its meeting seats when re-paired",
   // A seated player drops during the meeting, then the freshly paired
   // (result-free) first round of phase two is rewound.
   const droppedSeatedId = seatedIds[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedSeatedId,
-  });
+  await organizerDrop(organizer, droppedSeatedId);
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
@@ -698,10 +676,7 @@ test("a rewound next phase still cuts against its meeting seats when re-paired",
   expect(
     registrationsById.get(droppedSeatedId)?.eliminatedByRoundId,
   ).toBeUndefined();
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: droppedSeatedId },
-  );
+  await organizerReinstate(organizer, droppedSeatedId);
   const reinstated = await t.run(
     async (ctx) => await ctx.db.get(droppedSeatedId),
   );
@@ -993,9 +968,7 @@ test("a re-drawn cut still protects a seated player's drop", async () => {
   );
   // A seated player who neither gained nor lost by the correction drops.
   const droppedSeatedId = seatedIds.find((id) => id !== demotedId)!;
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedSeatedId,
-  });
+  await organizerDrop(organizer, droppedSeatedId);
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
@@ -1039,10 +1012,7 @@ test("a re-drawn cut still protects a seated player's drop", async () => {
   const dropped = (await registrationsById()).get(droppedSeatedId);
   expect(dropped?.participationStatus).toBe("dropped");
   expect(dropped?.eliminatedByRoundId).toBeUndefined();
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: droppedSeatedId },
-  );
+  await organizerReinstate(organizer, droppedSeatedId);
   expect((await registrationsById()).get(droppedSeatedId)).toMatchObject({
     participationStatus: "active",
   });
@@ -1114,9 +1084,7 @@ async function reDrawCutAfterSeatedDemotionAndDrop(
   expect(seatedIds).not.toContain(promotedId);
 
   // The demoted seat holder ITSELF drops before the cut is re-drawn.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: demotedId,
-  });
+  await organizerDrop(organizer, demotedId);
   await organizer.mutation(api.tournaments.rounds.generateNextRound, {
     tournamentId,
   });
@@ -1193,10 +1161,7 @@ test("a seated player demoted below a top-X boundary who drops is still cut", as
   expect(dropped?.participationStatus).toBe("dropped");
   expect(dropped?.eliminatedByRoundId).toBe(finalRoundId);
 
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: demotedId },
-  );
+  await organizerReinstate(organizer, demotedId);
   const afterReinstate = await registrations();
   expect(
     afterReinstate.find((registration) => registration._id === demotedId)
@@ -1238,10 +1203,7 @@ test("a seated player demoted below a points bar who drops is still cut", async 
   // Without the stamp a reinstate would return them to "active", and
   // continuePhaseWithNextRound pairs active registrations tournament-wide —
   // pairing a player whose record misses the bar into the phase they missed.
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: demotedId },
-  );
+  await organizerReinstate(organizer, demotedId);
   const afterReinstate = await registrations();
   expect(
     afterReinstate.find((registration) => registration._id === demotedId)
@@ -1285,9 +1247,7 @@ test("a cutoff meeting can complete when its seated field drops below two", asyn
     api.tournaments.playerMeeting.listPlayerMeetingSeats,
     { phaseId: phaseTwoId },
   );
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: seating.seats[0].registrationId,
-  });
+  await organizerDrop(organizer, seating.seats[0].registrationId);
 
   board = await organizer.query(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
@@ -1379,9 +1339,7 @@ async function supersededCutWithHeldPlaceBelowTwo(
   // One of the two seat holders drops. Their rank still clears the top-2
   // boundary, so the granted entry holds their place instead of freeing it.
   const droppedSeatedId = seatedIds[0];
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: droppedSeatedId,
-  });
+  await organizerDrop(organizer, droppedSeatedId);
 
   return {
     organizer,
@@ -1430,10 +1388,7 @@ test("a superseded cut short of two qualifiers names its recovery, and reinstati
   const dropped = await t.run(async (ctx) => ctx.db.get(droppedSeatedId));
   expect(dropped?.participationStatus).toBe("dropped");
   expect(dropped?.eliminatedByRoundId).toBeUndefined();
-  await organizer.mutation(
-    api.tournaments.registrations.reinstateRegistration,
-    { registrationId: droppedSeatedId },
-  );
+  await organizerReinstate(organizer, droppedSeatedId);
 
   // ...and the next phase pairs with exactly the two seat holders: the held
   // place was never backfilled while it stood empty.
@@ -1655,9 +1610,7 @@ test("a meeting cut stamps only its own tournament's drops", async () => {
 
   // The last-ranked player drops before the meeting, so they are unseated
   // and the cut must record their elimination.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId: ranked[4],
-  });
+  await organizerDrop(organizer, ranked[4]);
   await organizer.mutation(api.tournaments.playerMeeting.startPlayerMeeting, {
     phaseId: phaseTwoId,
   });

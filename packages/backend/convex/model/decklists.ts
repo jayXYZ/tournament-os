@@ -19,7 +19,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditPlayerRef, logAuditEvent } from "./auditLog";
 import { decklistCardEntryValidator, decklistVerdict } from "../validators";
 import { mintUniqueCode } from "./codes";
-import { requireParticipant } from "./participants";
+import { currentUserOrNull } from "./access";
+import { participantForUser, requireParticipant } from "./participants";
 import {
   activeRegistrations,
   registrationOrganizerLabel,
@@ -35,6 +36,7 @@ const decklistFields = [
   "tournamentId",
   "updatedAt",
   "deckName",
+  "companion",
   "rawText",
   "verdict",
 ] as const;
@@ -45,11 +47,20 @@ const boards = {
 export const submittedDecklist = storedDoc("tournamentDecklists")
   .pick(...decklistFields, "corrected")
   .extend(boards);
+// Reuse only the current player-visible title, cards and declaration.
+// The correction flag labels the choice and is never submitted with the copy.
+export const reusableDecklist = submittedDecklist.pick(
+  "deckName",
+  "maindeck",
+  "sideboard",
+  "companion",
+  "corrected",
+);
 export const originalDecklist = storedDoc("tournamentDecklistOriginals")
   .pick(...decklistFields)
   .extend(boards);
 
-function projectedBoards(
+export function projectedBoards(
   list: Pick<Doc<"tournamentDecklists">, "maindeck" | "sideboard">,
 ) {
   return {
@@ -124,6 +135,95 @@ function submissionOpen(
   );
 }
 
+// Both reads bind the picker to the current player's open destination.
+// A source need only be readable by its owner, even after play has ended.
+async function reuseDestination(
+  ctx: QueryCtx,
+  id: Registration["_id"],
+  now: number,
+) {
+  const user = await currentUserOrNull(ctx);
+  const participant = user && (await participantForUser(ctx, user._id));
+  if (!participant) return null;
+  const entry = await ctx.db.get(id);
+  if (entry?.participantId !== participant._id) return null;
+  const event = await ctx.db.get(entry.tournamentId);
+  return event &&
+    event.format !== "registration only" &&
+    submissionOpen(event, entry, now)
+    ? entry
+    : null;
+}
+
+function reusableSource(destination: Registration, source: Registration) {
+  return (
+    source.participantId === destination.participantId &&
+    source.tournamentId !== destination.tournamentId &&
+    source.entryStatus === "confirmed" &&
+    !!source.decklistId
+  );
+}
+
+export async function previousDecklists(
+  ctx: QueryCtx,
+  destinationId: Registration["_id"],
+  now: number,
+  paginationOpts: PaginationOptions,
+) {
+  requirePageSize(paginationOpts.numItems, 25);
+  const destination = await reuseDestination(ctx, destinationId, now);
+  if (!destination) return { page: [], isDone: true, continueCursor: "" };
+  // Page lightweight roster stamps. Fetch boards only for a selected entry.
+  const result = await ctx.db
+    .query("tournamentRegistrations")
+    .withIndex(
+      "by_participantId_and_entryStatus_and_tournamentStartDate",
+      (q) =>
+        q
+          .eq("participantId", destination.participantId)
+          .eq("entryStatus", "confirmed"),
+    )
+    .order("desc")
+    .paginate(paginationOpts);
+  const page = [];
+  for (const source of result.page) {
+    if (!reusableSource(destination, source)) continue;
+    const event = await ctx.db.get(source.tournamentId);
+    if (!event || event.format === "registration only") continue;
+    page.push({
+      registrationId: source._id,
+      deckName: source.deckName,
+      tournamentName: event.name,
+      format: event.format,
+      startDate: event.startDate,
+      timeZone: event.timeZone,
+    });
+  }
+  return { ...result, page };
+}
+
+export async function previousDecklist(
+  ctx: QueryCtx,
+  destinationId: Registration["_id"],
+  now: number,
+  sourceId: Registration["_id"],
+) {
+  const destination = await reuseDestination(ctx, destinationId, now);
+  if (!destination) return null;
+  const source = await ctx.db.get(sourceId);
+  if (!source || !reusableSource(destination, source)) return null;
+  const event = await ctx.db.get(source.tournamentId);
+  if (!event || event.format === "registration only") return null;
+  const list = await decklistForRegistration(ctx, sourceId);
+  if (
+    !list ||
+    list._id !== source.decklistId ||
+    list.tournamentId !== source.tournamentId
+  )
+    return null;
+  return { ...project(reusableDecklist, list), ...projectedBoards(list) };
+}
+
 function staffEditable(tournament: Tournament, registration: Registration) {
   return (
     tournament.decklistRequired &&
@@ -150,10 +250,10 @@ async function decklistView(
   now: number,
   list: Doc<"tournamentDecklists"> | null,
 ) {
-  // Limited checks use the board size and pool review only.
+  // Limited checks only need card data for a declaration.
   const catalog = await catalogFor(
     ctx,
-    list && isConstructed(tournament.format) ? [list] : [],
+    list && (isConstructed(tournament.format) || list.companion) ? [list] : [],
   );
   return {
     registrationId: registration._id,
@@ -170,6 +270,7 @@ async function decklistView(
     revision: registration.decklistRevision ?? 0,
     exception: registration.decklistException,
     deadline: tournament.decklistDeadline,
+    timeZone: tournament.timeZone,
     submissionOpen: submissionOpen(tournament, registration, now),
   };
 }
@@ -241,9 +342,12 @@ export async function reviewDecklists(
     .query("tournamentDecklists")
     .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournament._id))
     .paginate(paginationOpts);
-  const catalog = isConstructed(tournament.format)
-    ? await catalogFor(ctx, result.page)
-    : null;
+  const catalog = await catalogFor(
+    ctx,
+    isConstructed(tournament.format)
+      ? result.page
+      : result.page.filter((list) => list.companion),
+  );
   const page = [];
   for (const list of result.page) {
     const { status } = checkDecklist(
@@ -265,6 +369,7 @@ export async function reviewDecklists(
         playerName: registrationOrganizerLabel(registration),
         status,
         acceptedStatus: list.verdict.status,
+        companion: list.companion,
       });
     }
   }
@@ -339,6 +444,7 @@ export async function submitDecklist(
     deckName?: string;
     maindeck: DecklistCardEntry[];
     sideboard: DecklistCardEntry[];
+    companion?: string;
     rawText?: string;
   },
   correction?: { reason: string },
@@ -366,6 +472,13 @@ export async function submitDecklist(
     throw userError("Maindeck cannot be empty");
   }
   const sideboard = canonicalBoard("Sideboard", args.sideboard);
+  const requested = args.companion?.trim().toLowerCase();
+  const companion = sideboard.find(
+    (entry) => entry.name.toLowerCase() === requested,
+  )?.name;
+  if (args.companion !== undefined && !companion)
+    throw userError("Declare one copy of a sideboard card as Companion.");
+  const submitted = { maindeck, sideboard, companion };
   // An all-whitespace deck name reads as "left blank", not as a name.
   const deckName = args.deckName?.trim() || undefined;
   if (deckName !== undefined && deckName.length > MAX_DECK_NAME_LENGTH) {
@@ -375,16 +488,22 @@ export async function submitDecklist(
     throw userError("Decklist text is too long");
   }
 
-  const catalog = await catalogFor(ctx, [{ maindeck, sideboard }]);
+  // An imported Companion header may use a different alias from its
+  // sideboard row. Load that spelling too before checking provenance.
+  const header =
+    args.rawText && companion
+      ? parseDecklist(args.rawText).companion
+      : undefined;
+  const catalog = await catalogFor(ctx, [submitted], header);
   if (args.rawText !== undefined) {
     const parsed = parseDecklist(args.rawText, catalog?.cards);
-    if (parsed.errors.length || !boardsEqual(parsed, { maindeck, sideboard }))
+    if (parsed.errors.length || !boardsEqual(parsed, submitted))
       throw userError(
         "Pasted text does not match the submitted cards. Preview it again.",
       );
   }
   const check = checkDecklist(
-    { maindeck, sideboard },
+    submitted,
     tournament,
     args.expectedRevision + 1,
     Date.now(),
@@ -421,6 +540,7 @@ export async function submitDecklist(
       registrationId,
       deckName,
       ...projectedBoards(existing),
+      companion: existing.companion,
       rawText,
       verdict: originalVerdict,
       updatedAt,
@@ -445,6 +565,7 @@ export async function submitDecklist(
     deckName,
     maindeck: maindeck.map(savedCard),
     sideboard: sideboard.map(savedCard),
+    companion,
     rawText: args.rawText,
     updatedAt: Date.now(),
   };

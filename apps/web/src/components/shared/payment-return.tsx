@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ConvexError } from 'convex/values'
 import { toast } from 'sonner'
-import { useViewerAuthGate } from '@paper-pairings/core'
+import { paymentReturnState, useViewerAuthGate } from '@paper-pairings/core'
 import {
   BadgeCheck,
   Clock,
@@ -60,6 +60,17 @@ export type PaymentReturnCopy = {
   partialRefundTitle: string
   partialRefundDescription: string
   notCompletedDescription: string
+}
+
+// The flag includes pending refunds. It describes the next cancellation,
+// not whether the player received money for the previous one.
+export function RepeatCancellationNote({ cost }: { cost: 'entry' | 'badge' }) {
+  return (
+    <p className="w-full text-sm text-muted-foreground">
+      If you pay and cancel again by the refund deadline, only the {cost} cost
+      is refundable.
+    </p>
+  )
 }
 
 // The server-computed consequence of cancelling right now (see
@@ -233,7 +244,13 @@ export function PaymentUnverifiedCard() {
 // viewerAuthGate). A signed-out visitor gets the sign-in card, and a Clerk
 // user Convex could not verify gets the recovery card, instead of a spinner
 // that would never resolve.
-export function PaymentReturnAuthGate({ children }: { children: ReactNode }) {
+export function PaymentReturnAuthGate({
+  children,
+  signedOut,
+}: {
+  children: ReactNode
+  signedOut?: ReactNode
+}) {
   const { user, loading, refreshAuth } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
 
@@ -241,6 +258,7 @@ export function PaymentReturnAuthGate({ children }: { children: ReactNode }) {
     return <PaymentPendingCard title="Checking your account" />
   }
   if (viewer === 'signedOut') {
+    if (signedOut !== undefined) return signedOut
     return (
       <PaymentSignInCard
         onSignIn={() => void refreshAuth({ ensureSignedIn: true })}
@@ -292,10 +310,11 @@ export function PaymentReturnOutcome({
   copy: PaymentReturnCopy
   backLink: ReactNode
 }) {
-  if (order === undefined || entryConfirmed === undefined) {
+  const state = paymentReturnState(order, entryConfirmed)
+  if (state === 'loading') {
     return <PaymentPendingCard title="Checking your payment" />
   }
-  if (order === null) {
+  if (state === 'missing') {
     return (
       <PaymentOutcomeCard
         icon={<ReceiptText aria-hidden="true" />}
@@ -306,28 +325,26 @@ export function PaymentReturnOutcome({
     )
   }
 
-  switch (order.status) {
-    case 'awaiting_payment':
+  switch (state) {
+    case 'awaiting':
       return (
         <PaymentPendingCard title="Confirming your payment">
           This usually takes a few seconds — the page updates by itself once
           Stripe confirms the payment.
         </PaymentPendingCard>
       )
-    case 'paid':
-      if (entryConfirmed) {
-        return (
-          <PaymentOutcomeCard
-            icon={<BadgeCheck aria-hidden="true" />}
-            title="You're registered!"
-            description={copy.paidConfirmedDescription}
-            backLink={backLink}
-          />
-        )
-      }
-      // Paid but not seated: the seat re-check refused the payment and the
-      // automatic refund is on its way. The page can't tell the exact cause
-      // from the order alone, so the copy names the refund, not a cause.
+    case 'confirmed':
+      return (
+        <PaymentOutcomeCard
+          icon={<BadgeCheck aria-hidden="true" />}
+          title="You're registered!"
+          description={copy.paidConfirmedDescription}
+          backLink={backLink}
+        />
+      )
+    case 'unconfirmed':
+      // A failed seat check with a queued refund and a late cancellation
+      // without a refund can both leave a paid order and no confirmed entry.
       return (
         <PaymentOutcomeCard
           icon={<ReceiptText aria-hidden="true" />}
@@ -354,10 +371,16 @@ export function PaymentReturnOutcome({
           backLink={backLink}
         />
       )
-    case 'requires_payment':
-    case 'expired':
-    case 'failed':
-    case 'canceled':
+    case 'required':
+      return (
+        <PaymentOutcomeCard
+          icon={<Clock aria-hidden="true" />}
+          title="Payment not yet confirmed"
+          description="If you just paid, don’t pay again. Confirmation may still arrive, and this page updates automatically. If you’re unsure, contact the organizer. If you haven’t paid, go back to review your payment options."
+          backLink={backLink}
+        />
+      )
+    case 'incomplete':
       return (
         <PaymentOutcomeCard
           icon={<Clock aria-hidden="true" />}

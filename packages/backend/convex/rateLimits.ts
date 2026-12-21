@@ -21,7 +21,7 @@ import { requireIdentity } from "./auth";
 // devSeed.prepareStripeE2E restores low balances before a test worker starts.
 //
 // Organizer event-day operations (pairing, timers, result entry, round
-// completion, roster management) intentionally carry no limits: they run in
+// completion, roster decisions) intentionally carry no limits: they run in
 // bursts on event day and their blast radius is confined to the organizer's
 // own events.
 //
@@ -59,6 +59,13 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Only new sharing grants consume tokens. A player can always revoke or erase.
+  shareRegistration: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
   dropSelf: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
   // A real player reports at most once a round.
   reportResult: { kind: "token bucket", rate: 120, period: HOUR, capacity: 40 },
@@ -77,6 +84,20 @@ const limits = {
     rate: 12,
     period: DAY,
     capacity: 3,
+  },
+  // An organizer can fill a full event in one burst. Revocation remains
+  // available even at zero balance, and consumes an existing grant.
+  eventStaffCode: {
+    kind: "token bucket",
+    rate: 30,
+    period: HOUR,
+    capacity: 10,
+  },
+  assignEventStaff: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 32,
   },
   // Shared staff and tournament invitation budget, including resends.
   invitationRecipient: {
@@ -125,6 +146,13 @@ const limits = {
     period: HOUR,
     capacity: 20,
   },
+  // Each download scans the confirmed roster and writes an audit event.
+  exportRoster: {
+    kind: "token bucket",
+    rate: 60,
+    period: HOUR,
+    capacity: 20,
+  },
   // Organizer enrollment — enrollPlayer (by email) and addGuest (by name)
   // share this bucket — can mint a guest participant row per call (plus the
   // registration and its audit row), so unlike the rest of roster
@@ -166,6 +194,13 @@ const limits = {
     period: HOUR,
     capacity: 40,
   },
+  // One SDK lookup. A closed connection can trigger a second GET.
+  checkChargeFee: {
+    kind: "token bucket",
+    rate: 120,
+    period: HOUR,
+    capacity: 40,
+  },
   // One single-use Express Dashboard login link per call; same shape as the
   // status refresh — cheap, but minted under our key.
   stripeDashboardLink: {
@@ -189,15 +224,20 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, limits);
 
 export type RateLimitName = keyof typeof limits;
 
-// Debits one token from the named bucket for the calling identity, throwing
+// Debits the calling identity once per operation (per entrant for CSV), throwing
 // the component's RateLimited ConvexError when the bucket is empty. Keyed by
 // tokenIdentifier rather than the users row so it works before the row exists
-// (upsertMe) and never needs a database read. Callers place this first in the
+// (upsertMe) and never needs a database read. Single-seat callers place this first in the
 // handler: unauthenticated calls fail here with the same "Not authenticated"
 // they would get from the handler's own auth resolution.
-export async function enforceRateLimit(ctx: MutationCtx, name: RateLimitName) {
+export async function enforceRateLimit(
+  ctx: MutationCtx,
+  name: RateLimitName,
+  count = 1,
+) {
   const identity = await requireIdentity(ctx);
   await rateLimiter.limit(ctx, name, {
+    count,
     key: identity.tokenIdentifier,
     throws: true,
   });

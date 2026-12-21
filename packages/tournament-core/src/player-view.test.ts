@@ -100,7 +100,7 @@ test("between rounds copy sends the final round to standings", () => {
     }),
   );
   expect(final).toMatchObject({
-    body: "That was the final round. Check the standings tab for the final results.",
+    body: "That was the final round. Check Standings for released results.",
   });
 });
 
@@ -125,7 +125,7 @@ test("a player who missed the cut can see why they have no match", () => {
     ),
   ).toMatchObject({
     kind: "status",
-    body: "You have been eliminated. Standings show cuts only after pairings are published.",
+    body: "You have been eliminated. Standings show the cut once it is released.",
   });
 });
 

@@ -5,6 +5,7 @@ import { expect, test, vi } from 'vitest'
 import { PlayerController } from './player-controller'
 import type * as Core from '@paper-pairings/core'
 import type * as Convex from 'convex/react'
+import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 const mocks = vi.hoisted(() => ({
@@ -13,9 +14,16 @@ const mocks = vi.hoisted(() => ({
   connection: vi.fn(),
   desktop: vi.fn(() => false),
 }))
+vi.mock('@/lib/use-app-auth', () => ({
+  useAppAuth: () => ({ userId: 'player' }),
+}))
 vi.mock('convex/react', async (original) => ({
   ...(await original<typeof Convex>()),
   useConvexConnectionState: mocks.connection,
+  useQuery_experimental: ({ args }: { args: unknown }) =>
+    args === 'skip'
+      ? { status: 'pending' }
+      : { status: 'success', data: 'player' },
 }))
 vi.mock('@paper-pairings/core', async (original) => ({
   ...(await original<typeof Core>()),
@@ -94,6 +102,7 @@ test('held release announces once without stealing focus and the live tab remain
   const hasToast = () => container.textContent.includes('View match')
   try {
     render(held)
+    expect(container.textContent).not.toContain('Table 7')
     click('Standings')
     const input = container.querySelector('input')!
     input.focus()
@@ -127,15 +136,44 @@ test('held release announces once without stealing focus and the live tab remain
     render(match)
     expect(container.querySelector('[aria-label="Score draft"]')).toBe(draft)
     expect(draft.value).toBe('2–1')
+    mocks.access.mockReturnValue({
+      ...ready,
+      event: { ...ready.event, convention: { scheduleWarning: 'both_live' } },
+    })
+    render(match)
+    expect(container.textContent).toContain('two events underway')
+    expect(container.querySelector('[aria-label="Score draft"]')).toBe(draft)
+    mocks.access.mockReturnValue(ready)
+    render(match)
+    expect(container.textContent).not.toContain('Schedule conflict')
     expect(status()).toBe('')
     click('Standings')
     render({ ...match })
     expect(hasToast()).toBe(false)
+    const following = {
+      ...match,
+      round: { roundNumber: 5, roundName: 'Round 5' },
+      match: { ...match.match, _id: 'following' },
+    }
+    render({ ...following, kind: 'pairings_pending' })
+    render(following)
+    expect(status()).toBe('Round 5 · Table 7')
+    expect(container.textContent).not.toMatch(
+      /fixed table|accessible|reservation/i,
+    )
     const next = {
       ...match,
       match: { ...match.match, _id: 'next', tableNumber: 12 },
     }
+    render({
+      ...next,
+      kind: 'pairings_pending',
+      match: { ...next.match, tableNumber: 101 },
+    })
+    expect(container.textContent).not.toContain('Table 101')
+    expect(hasToast()).toBe(false)
     render(next)
+    expect(status()).toBe('Round 4 · Table 12')
     expect(container.querySelector('[aria-label="Score draft"]')).toBeNull()
     click('View match')
     expect(container.querySelector('[aria-current=page]')?.textContent).toBe(
@@ -209,5 +247,34 @@ test('held release announces once without stealing focus and the live tab remain
     container.remove()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  }
+})
+
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof Router>()),
+  Navigate: ({ to }: { to: string }) => <span>Redirect {to}</span>,
+}))
+
+test('a direct play or decklist link to a registration event returns to the event page', async () => {
+  const { DecklistPage } = await import('./decklist/decklist-page')
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  mocks.current.mockClear()
+  mocks.access.mockReturnValue({
+    state: 'ready',
+    registration: { _id: 'reg' },
+    event: { tournament: { format: 'registration only' } },
+  })
+  try {
+    for (const Page of [PlayerController, DecklistPage]) {
+      act(() => root.render(<Page publicCode="ABC123" />))
+      expect(container.textContent).toBe('Redirect /tournaments/$tournamentId')
+    }
+    expect(mocks.current).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
   }
 })

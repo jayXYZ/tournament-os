@@ -46,14 +46,14 @@ export function RoundTimerPill({
       className={cn(
         'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium tabular-nums',
         overtime
-          ? 'border-destructive/40 text-destructive'
+          ? 'border-destructive/40 text-red-11'
           : 'border-border text-foreground',
         className,
       )}
     >
       <Timer className="size-3.5 shrink-0" aria-hidden="true" />
       {phase === 'paused' ? (
-        <span className="font-normal text-muted-foreground">Paused</span>
+        <span className="font-normal text-muted-foreground">Paused </span>
       ) : null}
       {formatted}
       {extensionMs !== null ? (

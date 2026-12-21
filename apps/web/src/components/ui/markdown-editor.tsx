@@ -34,12 +34,15 @@ import { cn } from '@/lib/utils'
 // Underline is disabled because markdown has no syntax for it, and headings
 // are capped at h2/h3 so authored sections sit below the page title.
 export function MarkdownEditor({
+  labelledBy,
   value,
   onChange,
   disabled = false,
   placeholder,
   className,
 }: {
+  /** ID of the visible label for the editable textbox. */
+  labelledBy: string
   /** Initial markdown; the editor owns the text after mount. */
   value: string
   onChange: (markdown: string) => void
@@ -68,6 +71,7 @@ export function MarkdownEditor({
     },
     editorProps: {
       attributes: {
+        'aria-labelledby': labelledBy,
         class: cn(markdownProseClasses, 'min-h-40 px-3 py-2 outline-none'),
       },
     },
@@ -82,7 +86,7 @@ export function MarkdownEditor({
       className={cn(
         // The Textarea's surface and hairline, with the focus outline lifted
         // to the frame so the toolbar sits inside it.
-        'rounded-(--radius-2) bg-surface ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-100 focus-within:focus-ring',
+        'rounded-(--radius-2) bg-surface ring-1 ring-gray-a7 ring-inset transition-[box-shadow,background-color] duration-(--motion-fast) focus-within:focus-ring',
         disabled && 'pointer-events-none field-wash text-gray-a11 ring-gray-a6',
         className,
       )}
@@ -326,12 +330,15 @@ function LinkPopoverButton({
           title="Link"
           aria-pressed={active}
           disabled={disabled}
-          className={cn(active && 'bg-gray-a4')}
+          className={cn(
+            'focus-visible:outline-iris-11',
+            active && 'bg-gray-a4',
+          )}
         >
           <LinkIcon />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent aria-label="Edit link" align="start" className="w-80">
         {/* Rendered in a portal, so this form never nests inside the page's
             settings form. */}
         <form onSubmit={handleSubmit} className="flex items-center gap-2">

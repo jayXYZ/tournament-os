@@ -24,6 +24,9 @@ const view = storedDoc("personalInvitations").pick(
   "version",
   "status",
   "expiresAt",
+  "listName",
+  "inviteeName",
+  "acceptedAt",
 );
 
 // The list may have no rows, so expose availability independently of pages.
@@ -41,14 +44,27 @@ export const canSend = query({
 });
 
 export const list = query({
-  args: { tournamentId, paginationOpts: paginationOptsValidator },
+  args: {
+    tournamentId,
+    listName: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+  },
   returns: paginationResultValidator(view.extend({ delivery: mailStatus })),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
     requirePageSize(args.paginationOpts.numItems, ORGANIZER_LIST_PAGE_SIZE);
-    const result = await ctx.db
-      .query("personalInvitations")
-      .withIndex("by_ownerId", (q) => q.eq("ownerId", args.tournamentId))
+    const rows = ctx.db.query("personalInvitations");
+    const result = await (
+      args.listName
+        ? rows.withIndex("by_ownerId_and_listName", (q) =>
+            q
+              .eq("ownerId", args.tournamentId)
+              .eq("listName", args.listName?.trim()),
+          )
+        : rows.withIndex("by_ownerId", (q) =>
+            q.eq("ownerId", args.tournamentId),
+          )
+    )
       .order("desc")
       .paginate(args.paginationOpts);
     const boundary = await lastStart(ctx, tournament._id);
@@ -69,11 +85,25 @@ export const list = query({
 });
 
 export const send = mutation({
-  args: { tournamentId, email: v.string() },
+  args: {
+    tournamentId,
+    email: v.string(),
+    listName: v.optional(v.string()),
+    inviteeName: v.optional(v.string()),
+    draft: v.optional(v.boolean()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "inviteMember");
-    await invitePlayer(ctx, args.tournamentId, args.email);
+    await invitePlayer(ctx, args.tournamentId, args.email, args);
+  },
+});
+export const sendDraft = mutation({
+  args: revision,
+  returns: v.null(),
+  handler: async (ctx, { id, version }) => {
+    await enforceRateLimit(ctx, "inviteMember");
+    await changeInvitation(ctx, id, version, "send");
   },
 });
 export const resend = mutation({
@@ -110,7 +140,11 @@ export const resolve = query({
   returns: v.union(
     v.null(),
     v.object({ kind: v.literal("entry"), publicCode: v.string() }),
-    v.object({ kind: v.literal("check"), revision: v.string() }),
+    v.object({
+      kind: v.literal("check"),
+      revision: v.string(),
+      formRevision: v.string(),
+    }),
   ),
   handler: (ctx, { reference }) => invitationState(ctx, reference),
 });

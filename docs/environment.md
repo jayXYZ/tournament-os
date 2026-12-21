@@ -31,10 +31,41 @@ must serve the same events. Omit paths, credentials, query strings and
 fragments. A missing or invalid origin disables sharing and QR printing.
 Only a loopback development server can use its own address when unset.
 
-Tournament documents now require an IANA `timeZone`. Reset and reseed
-pre-production databases containing tournaments without this field before
-applying the schema. API callers supplying just an instant default to UTC.
-The web editor defaults to the browser zone and lets staff select the venue.
+Tournaments and conventions require an IANA `timeZone`. Reset and reseed
+pre-production databases containing either kind of event without that
+field before applying this schema. No migration is provided.
+
+In event creation or settings, choose a saved venue or **Add a new venue**.
+Saving the event adds the new address and zone to the organization's list.
+For a correction, add a new venue and select it on each affected event.
+Earlier events retain their snapshots. A child starts with the convention's
+venue. Select **No venue** to use just a time zone. The browser zone is the
+initial choice for a standalone event. API calls without a venue or zone
+default to UTC on standalone creation. For a new child, omit `venue` to
+inherit or send `null` to opt out. A saved venue supplies its own zone.
+For a new child address or no venue, omitting `timeZone` uses the convention
+zone. Always pair wall times with their zone
+before submitting epoch milliseconds.
+
+To repeat a tournament, open its organizer overview and choose **Copy
+event**. The date defaults to one week later. A warning flags past starts
+in the event zone and still allows a draft. Choose a different day
+if the local start would be skipped or repeated. Changing the date resets
+deadline suggestions. Review, edit or clear each one before choosing
+**Create draft**. A blank decklist deadline accepts submissions until play
+starts. A blank refund deadline uses the normal start cutoff. If the source
+settings change during review, reopen the dialog.
+
+Check the new draft's details for old dates or pasted links before
+publishing. Use the new public code and generate a new invite link when
+needed. Paid copies require an organization ready for payouts. A child
+copy keeps its convention and its own venue. A closed convention cannot
+accept a new child.
+
+Use **City** on the schedule with format and start date. Enter the entire
+city name. A location search includes places with the same city name across
+regions. Check the full address before travelling. Continue through short
+or empty pages while **Load more events** is available.
 
 ## Native app (`apps/native`)
 
@@ -47,6 +78,7 @@ Release builds: set in the EAS build environment.
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`                 | yes      | Publishable key from the same Clerk app as web.                                                                                                                         |
 | `EXPO_PUBLIC_SENTRY_DSN`                            | no       | Enables native error reporting; see [error-monitoring.md](./error-monitoring.md).                                                                                       |
 | `EXPO_PUBLIC_WEB_ORIGIN`                            | no       | Web app origin (e.g. `https://example.com`) for the pages the app hands off to the web: paying an entry fee and a convention's page. Unset, those buttons are left out. |
+| `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT`                 | no       | Leave unset. Only `sandbox` shows the [native tournament checkout](payments.md#native-tournament-checkout) in iOS and Android builds.                                   |
 | `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | no       | Build-time source-map/dSYM upload via the Sentry Expo plugin. Org/project are the Sentry URL slugs (not the DSN or token).                                              |
 
 ## Convex deployment (`packages/backend`)
@@ -62,10 +94,11 @@ and functions read them through the typed `env` object from
 | ------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CLERK_JWT_ISSUER_DOMAIN`       | yes        | Clerk JWT issuer URL (e.g. `https://<slug>.clerk.accounts.dev`), consumed by `convex/auth.config.ts`. Without it, every request is anonymous.                                                                                                                                                                                                                                                                  |
 | `PROFILE_RESULTS_CURSOR_KEY`    | production | Secret encrypting profile-results pagination cursors. Dev/test deployments fall back to a source-baked constant (`convex/model/playerResults.ts`); production must set a real random secret.                                                                                                                                                                                                                   |
-| `STRIPE_SECRET_KEY`             | payments   | Stripe API key for the platform account — use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys) (`rk_…`) scoped to Connect accounts, Checkout Sessions, PaymentIntents (read), Refunds, and Transfers. Payment functions refuse with "Payments are not configured" when unset.                                                                                                              |
+| `STRIPE_SECRET_KEY`             | payments   | Stripe API key for the platform account — use a [restricted key](https://docs.stripe.com/keys/restricted-api-keys) (`rk_…`) scoped to Connect accounts, Checkout Sessions, PaymentIntents (read), Charges and Refunds, and Transfers. Verify [charge fee expansion](payments.md#provider-rehearsal-still-required). Payment functions refuse with "Payments are not configured" when unset.                    |
 | `STRIPE_WEBHOOK_SECRET`         | payments   | Signing secret for the Stripe snapshot webhook endpoint (`<deployment>.convex.site/stripe/events`). Dev: from `stripe listen --forward-to <dev-deployment>.convex.site/stripe/events`. Production: from the endpoint registered in the Stripe dashboard, subscribed to the snapshot events listed in [payments.md](./payments.md) (`refund.created` included; see [refund-recovery.md](./refund-recovery.md)). |
 | `STRIPE_ACCOUNT_WEBHOOK_SECRET` | no         | Signing secret for the v2 thin-event destination (`<deployment>.convex.site/stripe/account-events`) that pushes connected-account capability changes. Dev: from `stripe listen --events … --forward-to …`. Unset, the capability snapshot refreshes only on onboarding return and manual refresh.                                                                                                              |
 | `WEB_APP_ORIGIN`                | as needed  | Required for payments and invitations. Web app origin (e.g. `https://example.com`) used to build invitation links and Stripe redirect URLs — Connect onboarding return/refresh and Checkout success/cancel. Stripe requires HTTPS for Account Link URLs even in test mode, so local onboarding needs an HTTPS tunnel or a deployed preview.                                                                    |
+| `NATIVE_ENTRY_CHECKOUT`         | no         | Leave unset. Only `sandbox` accepts app returns with test keys. This is independent of the native build switch.                                                                                                                                                                                                                                                                                                |
 | `PLATFORM_FEE_PERCENT`          | no         | Platform's cut as a percentage of the entry fee (default `5`). Feeds the fee math in `@paper-pairings/shared/payment-fees`; orders snapshot their breakdown at creation, so changes never reprice open orders.                                                                                                                                                                                                 |
 | `STRIPE_FEE_PERCENT`            | no         | Estimated Stripe processing fee as a percentage (default `2.9`); part of the same snapshotted fee math.                                                                                                                                                                                                                                                                                                        |
 | `STRIPE_FEE_FIXED_CENTS`        | no         | Estimated Stripe fixed fee per charge, in cents (default `30`); part of the same snapshotted fee math.                                                                                                                                                                                                                                                                                                         |
@@ -124,7 +157,7 @@ Convex deployments for development and release.
 | Convex only   | `PUSH_ENVIRONMENT`             | Enable only the matching native environment                                         |
 | Convex only   | `EXPO_ACCESS_TOKEN`            | Bearer token for Expo's enhanced push security. Keep it out of app config and logs. |
 
-Follow [Expo SDK 56 notifications](https://docs.expo.dev/versions/v56.0.0/sdk/notifications/)
+Follow [Expo SDK 58 notifications](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)
 and [credential setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
 Enable push for the iOS App ID, provision APNs and rebuild with the push
 entitlement. The notifications plugin uses the build's push environment

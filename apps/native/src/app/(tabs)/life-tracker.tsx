@@ -1,3 +1,4 @@
+import { usePlayerConnection } from "@/lib/player-connection";
 import { useKeepAwake } from "expo-keep-awake";
 import { useIsFocused } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -50,6 +51,7 @@ export default function LifeTrackerScreen() {
 
 function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
   const code = useTabTournament();
+  const { live, scope } = usePlayerConnection();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const totals = useMemo(() => ledger(current).at(-1)!.totals, [current]);
@@ -106,8 +108,8 @@ function Tracker({ current, saved }: { current: LifeGame; saved: boolean }) {
           </View>
         ))}
         <View pointerEvents="box-none" style={styles.status}>
-          {focused && (
-            <RetryBoundary hideFallback key={code}>
+          {focused && live && (
+            <RetryBoundary hideFallback key={scope + ":" + code}>
               {code ? <EventTimer codes={[code]} /> : <ActiveEventTimer />}
             </RetryBoundary>
           )}
@@ -198,7 +200,9 @@ function LifePanel({
           key={amount}
           exclusive={false}
           accessible={false}
-          onPress={() => changeLife(side, amount)}
+          onPress={(pointerInside) => {
+            if (pointerInside) changeLife(side, amount);
+          }}
           style={{ flex: 1 }}
         >
           {/* On iOS the native button and its wrapper both expose the

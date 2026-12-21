@@ -74,12 +74,8 @@ export function LiveStatusBand({
           to="/admin/tournaments/$tournamentId/timer"
           params={{ tournamentId: publicCode }}
           className="group -m-1 block rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={
-            timer.phase === 'idle'
-              ? 'Round timer not started: open timer controls'
-              : `Round timer ${timer.formatted}: open timer controls`
-          }
         >
+          <span className="sr-only">Round timer: open timer controls. </span>
           {timer.phase === 'idle' ? (
             <BandFigure value="Not started" small />
           ) : (
@@ -131,7 +127,11 @@ export function LiveStatusBand({
       )
     }
     cells.push(
-      <BandCell key="results" label="Results in" className="lg:flex-[1.5]">
+      <BandCell
+        key="results"
+        label="Results in"
+        className="@2xl/band:flex-[1.5]"
+      >
         <BandFigure
           value={String(liveRound.resultsIn)}
           unit={`of ${liveRound.tableCount}`}
@@ -194,13 +194,14 @@ export function LiveStatusBand({
   return (
     <section
       aria-label="Live status"
-      className="flex flex-col overflow-hidden rounded-lg border border-border bg-card lg:flex-row"
+      className="flex flex-col overflow-hidden rounded-lg border border-border bg-card @2xl/band:flex-row"
     >
       {cells}
-      <div className="flex flex-col items-start gap-2 bg-background p-4 lg:min-w-64 lg:items-end lg:justify-center">
+      {/* Leave the round, timer and results at least 25rem together. */}
+      <div className="flex flex-col items-start gap-2 bg-background p-4 @2xl/band:min-w-64 @2xl/band:max-w-[calc(100%-25rem)] @2xl/band:items-end @2xl/band:justify-center">
         {action}
         {description.hint ? (
-          <p className="max-w-64 text-xs text-muted-foreground lg:text-right">
+          <p className="max-w-64 text-xs text-muted-foreground @2xl/band:text-right">
             {description.hint}
           </p>
         ) : null}
@@ -237,7 +238,7 @@ function BandCell({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 flex-col gap-1 border-b border-border p-4 lg:border-b-0 lg:border-r',
+        'flex min-w-0 flex-1 flex-col gap-1 border-b border-border p-4 @2xl/band:border-b-0 @2xl/band:border-r',
         className,
       )}
     >

@@ -1,19 +1,33 @@
+import {
+  EventBoundary,
+  EventMessage,
+  BackToTournaments,
+} from "@/components/event-recovery";
+import { EventAccess } from "@/components/event-access";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { RegistrationPrivacy } from "@/components/registration-fields";
+import { formatVenue } from "@paper-pairings/shared";
+import { formatEventDate } from "@/lib/format";
 import { observePlayerView } from "@/lib/foreground";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 import { useConvexConnectionState } from "convex/react";
 import { useAuth } from "@clerk/expo";
 import {
   decklistSharingLabel,
+  scheduleWarningText,
   describeCurrentMatch,
   myMatchTimeExtension,
+  opponentDecklistLink,
   reportAction,
   useMatchDuringReconnect,
   useMyCurrentMatch,
   usePairingAlert,
-  usePlayerTournamentAccess,
 } from "@paper-pairings/core";
 import type {
+  PlayerTournamentAccess,
   CurrentMatchDescription,
+  OpponentDecklistLink,
   PlayerTournamentEvent,
 } from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useIsFocused } from "expo-router";
@@ -32,7 +46,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { PublicDecklists } from "@/components/public-decklists";
+import {
+  PublicDecklists,
+  OpponentDecklist,
+} from "@/components/public-decklists";
 import { Badge } from "@/components/badge";
 import { JoinEventView } from "@/components/join-event-view";
 import {
@@ -42,7 +59,6 @@ import {
 } from "@/components/report-result-scoreboard";
 import { RoundTimerPill } from "@/components/round-timer-pill";
 import { SignInButton } from "@/components/sign-in-button";
-import { Toast, useToast } from "@/components/toast";
 import { UnverifiedViewerShell } from "@/components/unverified-viewer-shell";
 import { palette } from "@/lib/palette";
 import { usePublishTabTournament } from "@/lib/tab-tournament";
@@ -58,14 +74,24 @@ export default function TournamentScreen() {
     decklist?: string;
   }>();
   const { userId } = useAuth();
+  const { scope } = usePlayerConnection();
+  if (!scope)
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   return (
-    <RetryBoundary key={userId}>
+    <EventBoundary
+      message="Couldn’t load this tournament. Check your connection and try again."
+      key={JSON.stringify([scope, userId, code, invite])}
+    >
       <EventScreen
         code={code}
         inviteCode={typeof invite === "string" ? invite : undefined}
         decklist={typeof decklist === "string" ? decklist : undefined}
       />
-    </RetryBoundary>
+    </EventBoundary>
   );
 }
 
@@ -73,18 +99,29 @@ type Focus = { expectedMatch?: Id<"tournamentMatches">; round?: number };
 type EventLinks = { decklist?: string; inviteCode?: string };
 export function EventScreen({
   code,
+  ...props
+}: Focus & EventLinks & { code: string }) {
+  return (
+    <EventAccess code={code ?? ""} inviteCode={props.inviteCode}>
+      {(access) => <EventBody {...props} access={access} />}
+    </EventAccess>
+  );
+}
+
+function EventBody({
+  access,
   inviteCode,
   decklist,
   ...focus
-}: Focus & EventLinks & { code: string }) {
-  // The shared access ladder needs the app's own auth signal; Convex
-  // readiness alone cannot distinguish "signed out" from "token still
-  // propagating" (see @paper-pairings/core player-access.ts).
+}: Focus & EventLinks & { access: PlayerTournamentAccess }) {
+  const { live } = usePlayerConnection();
   const appAuth = useAppAuth();
-  const access = usePlayerTournamentAccess(code ?? "", appAuth, inviteCode);
 
   usePublishTabTournament(
-    access.state === "ready" ? access.event.tournament.publicCode : undefined,
+    access.state === "ready" &&
+      access.event.tournament.format !== "registration only"
+      ? access.event.tournament.publicCode
+      : undefined,
   );
 
   // Update the header title once the event resolves. Done via setOptions
@@ -93,7 +130,7 @@ export function EventScreen({
   // broken back navigation, and white seams during transitions.
   const navigation = useNavigation();
   const tournamentName =
-    access.state === "notFound" || access.event === null
+    !live || access.state === "notFound" || access.event === null
       ? undefined
       : access.event.tournament.name;
   useEffect(() => {
@@ -101,44 +138,61 @@ export function EventScreen({
     return () => navigation.setOptions({ title: "Tournament" });
   }, [navigation, tournamentName]);
 
+  if (
+    !live &&
+    access.state !== "ready" &&
+    !(
+      access.state === "notRegistered" &&
+      access.event.tournament.registrationFields
+    )
+  )
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   if (access.state === "loading") {
     return (
-      <SafeAreaView style={styles.container} edges={["bottom"]}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={palette.mutedForeground} />
-        </View>
-      </SafeAreaView>
+      <EventMessage>
+        <ActivityIndicator color={palette.mutedForeground} />
+        <Text accessibilityLiveRegion="polite" style={ui.muted}>
+          Checking tournament access…
+        </Text>
+      </EventMessage>
     );
   }
 
   if (access.state === "notFound") {
-    // A private event and a missing event give the same answer until
-    // sign-in. Keep the route mounted so the original link can resolve.
-    if (decklist && !appAuth.user) {
-      return (
-        <SafeAreaView style={styles.container} edges={["bottom"]}>
-          <View style={styles.signedOut}>
-            <Text style={styles.signedOutTitle}>
-              Sign in to check this decklist
-            </Text>
-            <Text style={styles.muted}>This event may be private.</Text>
-            <SignInButton style={styles.signInButton} />
-          </View>
-        </SafeAreaView>
-      );
-    }
+    // Keep the link mounted through sign-in. Missing and private events
+    // share a prompt until the server verifies access.
     return (
-      <SafeAreaView style={styles.container} edges={["bottom"]}>
-        <View style={styles.content}>
-          <Text style={styles.muted}>Tournament not found.</Text>
-        </View>
-      </SafeAreaView>
+      <EventMessage>
+        {!appAuth.user ? (
+          <>
+            <Text accessibilityRole="header" style={ui.title}>
+              {decklist
+                ? "Sign in to check this decklist"
+                : "Sign in to view this event"}
+            </Text>
+            <Text style={ui.muted}>This event may be private.</Text>
+            <SignInButton />
+          </>
+        ) : (
+          <Text accessibilityRole="alert" style={ui.text}>
+            Tournament not found. Check which account you’re using or ask the
+            organizer for a new link.
+          </Text>
+        )}
+      </EventMessage>
     );
   }
 
   // Signed out (a deep link can land here without a session).
   if (access.state === "signedOut") {
-    if (access.event.publication.decklists?.canView) {
+    if (
+      access.event.tournament.format === "registration only" ||
+      access.event.publication.decklists?.canView
+    ) {
       return (
         <JoinEventView
           event={access.event}
@@ -150,15 +204,15 @@ export function EventScreen({
       );
     }
     return (
-      <SafeAreaView style={styles.container} edges={["bottom"]}>
-        <View style={styles.signedOut}>
-          <Text style={styles.signedOutTitle}>Sign in to view this event</Text>
-          <Text style={styles.muted}>
-            Sign in to see your pairings and standings for this tournament.
-          </Text>
-          <SignInButton style={styles.signInButton} />
-        </View>
-      </SafeAreaView>
+      <EventMessage>
+        <Text accessibilityRole="header" style={ui.title}>
+          Sign in to view this event
+        </Text>
+        <Text style={ui.muted}>
+          Sign in to see your pairings and standings for this tournament.
+        </Text>
+        <SignInButton />
+      </EventMessage>
     );
   }
 
@@ -170,7 +224,10 @@ export function EventScreen({
 
   // The join panel keeps any invite from a direct event link. A confirmed
   // registration moves the access ladder to ready and opens Player View.
-  if (access.state === "notRegistered") {
+  if (
+    access.state === "notRegistered" ||
+    access.event.tournament.format === "registration only"
+  ) {
     return (
       <JoinEventView
         event={access.event}
@@ -214,6 +271,7 @@ function TournamentContent({
     event: PlayerTournamentEvent;
     registrationId: Id<"tournamentRegistrations">;
   }) {
+  const { live } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   // Query retries and tab changes may unmount the action surfaces. Keep
   // drafts and in-flight decisions until this registration is replaced.
@@ -228,8 +286,11 @@ function TournamentContent({
   const tabs: Tab[] = ["Match", "Standings", "History"];
   if (collects || hasDeckRecord || visitedDeck) tabs.push("Deck");
 
+  // Remeasure native labels after a live type change. Let wider labels
+  // claim more room before wrapping, keeping the active panel mounted.
   const tabBar = (
     <View
+      key={fontScale}
       accessibilityRole="tablist"
       style={{
         flexDirection: "row",
@@ -253,7 +314,7 @@ function TournamentContent({
             {
               paddingHorizontal: 3,
               flexGrow: 1,
-              flexBasis: width / fontScale < 375 ? "45%" : 0,
+              flexBasis: width / fontScale < 375 ? "45%" : "auto",
             },
             tab === name && ui.selected,
           ]}
@@ -268,7 +329,16 @@ function TournamentContent({
 
   const panels = (
     <View style={ui.fill}>
-      <RetryBoundary hideFallback={tab !== "Match" && tab !== "History"}>
+      <RetryBoundary
+        scrollable
+        onFailure={() =>
+          dropReview[1]((review) =>
+            review?.status === "confirming" ? null : review,
+          )
+        }
+        message="Couldn’t load your pairing. Check it before reporting or dropping."
+        hideFallback={tab !== "Match" && tab !== "History"}
+      >
         <Play
           round={round}
           expectedMatch={expectedMatch}
@@ -283,8 +353,8 @@ function TournamentContent({
           }}
         />
       </RetryBoundary>
-      {tab === "Standings" && (
-        <RetryBoundary>
+      {live && tab === "Standings" && (
+        <RetryBoundary scrollable message="Couldn’t load standings.">
           <Standings tournamentId={tournamentId} />
         </RetryBoundary>
       )}
@@ -309,8 +379,9 @@ function TournamentContent({
 
   return (
     <SafeAreaView style={styles.container} edges={["left", "right", "bottom"]}>
+      {!live && <ConnectionStatus />}
       {tabBar}
-      {(event.publication.decklists?.canView || decklist) && (
+      {live && (event.publication.decklists?.canView || decklist) && (
         <View style={{ paddingHorizontal: 8, paddingTop: 4 }}>
           <PublicDecklists
             canView={!!event.publication.decklists?.canView}
@@ -397,18 +468,35 @@ function Play({
   entry: ReturnType<typeof useScoreEntry>;
   dropReview: ReturnType<typeof useDropReview>;
 }) {
+  const { live } = usePlayerConnection();
   const tournamentId = event.tournament._id;
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState();
   const view = useMyCurrentMatch(tournamentId, Math.max(1, connectionCount));
+  const warning = scheduleWarningText(event.convention);
   const current = useMatchDuringReconnect(
     view,
     registrationId,
     connectionCount,
+    !live,
   );
-  const { toast, show, dismiss } = useToast();
   const [score, setScore] = entry;
   const [review, setReview] = dropReview;
+  const changedSeat = view && view.myRegistrationId !== registrationId;
+  const changedPairing =
+    expectedMatch &&
+    view &&
+    (view.kind !== "match" || view.match._id !== expectedMatch);
   useEffect(() => {
+    if (
+      !live ||
+      !isWebSocketConnected ||
+      !view ||
+      changedSeat ||
+      changedPairing
+    ) {
+      if (review?.status === "confirming") setReview(null);
+      return;
+    }
     if (!current) return;
     const action = reportAction(current);
     if (score && (!action || score.key !== scoreKey(action))) {
@@ -428,13 +516,63 @@ function Play({
             },
       );
     }
-  }, [current, score, setScore, review, setReview]);
-  if (view && view.myRegistrationId !== registrationId) return null;
-  if (
-    expectedMatch &&
-    (!view || view.kind !== "match" || view.match._id !== expectedMatch)
-  )
-    return <Text style={ui.muted}>Checking this pairing…</Text>;
+  }, [
+    current,
+    score,
+    setScore,
+    review,
+    setReview,
+    live,
+    isWebSocketConnected,
+    view,
+    changedSeat,
+    changedPairing,
+  ]);
+  if (!live || !isWebSocketConnected) {
+    // Never carry opponent names, results, timers or access links across a gap.
+    return tab === "Match" &&
+      current?.kind === "match" &&
+      (!expectedMatch || current.match._id === expectedMatch) &&
+      current.myRegistrationStatus === "active" &&
+      current.match.matchStatus === "upcoming" &&
+      current.match.tableNumber != null ? (
+      <Text style={[ui.content, ui.muted]}>
+        Last seen · {current.round.roundName} · Table{" "}
+        {current.match.tableNumber}. Check again before playing.
+      </Text>
+    ) : null;
+  }
+  if (changedSeat || changedPairing || (expectedMatch && !view)) {
+    if (tab !== "Match" && tab !== "History") return null;
+    // An obsolete notification doesn't revoke access to the match log.
+    // Keep drop actions unavailable until the player reopens the event.
+    if (tab === "History" && !changedSeat && view)
+      return (
+        <History
+          round={round}
+          reporting={!!score?.busy}
+          dropReview={dropReview}
+          tournamentId={tournamentId}
+          current={undefined}
+        />
+      );
+    if (!view)
+      return (
+        <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
+          Checking this pairing…
+        </Text>
+      );
+    return (
+      <ScrollView contentContainerStyle={ui.content}>
+        <Text accessibilityRole="alert" style={ui.text}>
+          {changedSeat
+            ? "Your registration changed. Reopen the tournament to check your seat."
+            : "This pairing is no longer available. Reopen the tournament to check your current pairing."}
+        </Text>
+        <BackToTournaments />
+      </ScrollView>
+    );
+  }
   return (
     <>
       <PairingAlert
@@ -448,21 +586,56 @@ function Play({
       >
         <View style={tab === "Match" ? ui.fill : styles.hidden}>
           <ScrollView contentContainerStyle={styles.content}>
+            {event.tournament.lifecycle === "registration" && (
+              <View>
+                <Text style={ui.muted}>
+                  Starts ·{" "}
+                  {formatEventDate(
+                    event.tournament.startDate,
+                    event.tournament.timeZone,
+                  )}
+                </Text>
+                {event.tournament.venue && (
+                  <Text style={ui.muted}>
+                    {formatVenue(event.tournament.venue)}
+                  </Text>
+                )}
+              </View>
+            )}
+            {view && tab === "Match" && warning && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.cardSubtitle}
+              >
+                {warning}
+              </Text>
+            )}
+            {view && tab === "Match" && event.tournament.registrationFields && (
+              <RegistrationPrivacy
+                key={registrationId}
+                registrationId={registrationId}
+              />
+            )}
             <RoundTimerPill
-              timer={current === undefined ? null : event.tournament.roundTimer}
+              timer={view === undefined ? null : event.tournament.roundTimer}
               extension={myMatchTimeExtension(current)}
             />
-            {current?.myRegistrationStatus === "dropped" && (
+            {view?.myRegistrationStatus === "dropped" && (
               <Text style={ui.muted}>You dropped from this event.</Text>
             )}
-            {current?.myRegistrationStatus === "disqualified" &&
-              (current.kind === "match" ||
-                current.tournament.lifecycle === "completed" ||
-                current.tournament.lifecycle === "cancelled") && (
+            {view?.myRegistrationStatus === "disqualified" &&
+              (view.kind === "match" ||
+                view.tournament.lifecycle === "completed" ||
+                view.tournament.lifecycle === "cancelled") && (
                 <Text style={ui.muted}>
                   You were disqualified from this event.
                 </Text>
               )}
+            {!view && current && (
+              <Text accessibilityLiveRegion="polite" style={ui.text}>
+                Refreshing pairing. Previous score entry only.
+              </Text>
+            )}
             {review?.status === "pending" || review?.status === "submitted" ? (
               <Text accessibilityLiveRegion="polite" style={ui.muted}>
                 Dropping from event…
@@ -470,15 +643,21 @@ function Play({
             ) : (
               <CurrentMatch
                 entry={entry}
-                visible={tab === "Match"}
-                current={current}
+                refreshing={!view}
+                visible={!!view && tab === "Match"}
+                decklist={opponentDecklistLink(
+                  view,
+                  isWebSocketConnected && tab === "Match",
+                )}
+                current={
+                  view ??
+                  (current && reportAction(current) ? current : undefined)
+                }
                 tournamentId={tournamentId}
                 registrationId={registrationId}
-                onReported={() => show("Result reported.")}
               />
             )}
           </ScrollView>
-          <Toast toast={toast} onDismiss={dismiss} />
         </View>
         {tab === "History" && (
           <History
@@ -486,7 +665,7 @@ function Play({
             reporting={!!score?.busy}
             dropReview={dropReview}
             tournamentId={tournamentId}
-            current={current}
+            current={view}
           />
         )}
       </View>
@@ -502,19 +681,21 @@ function Play({
 // the result lands the query flips to completed and the card returns with
 // the scoreline and its provenance badge.
 function CurrentMatch({
+  decklist,
   entry,
   visible,
+  refreshing,
   current,
   tournamentId,
   registrationId,
-  onReported,
 }: {
   tournamentId: Id<"tournaments">;
   registrationId: Id<"tournamentRegistrations">;
   entry: ReturnType<typeof useScoreEntry>;
   visible: boolean;
+  refreshing: boolean;
+  decklist?: OpponentDecklistLink;
   current: ReturnType<typeof useMyCurrentMatch>;
-  onReported: () => void;
 }) {
   const description = describeCurrentMatch(current);
 
@@ -534,14 +715,16 @@ function CurrentMatch({
         key={scoreKey(action)}
         entry={entry}
         visible={visible}
-        action={action}
+        action={refreshing ? { ...action, opponentName: "Opponent" } : action}
         tournamentId={tournamentId}
         registrationId={registrationId}
-        label={description.label}
-        title={description.title}
-        subtitle={description.subtitle}
-        body={description.body}
-        onReported={onReported}
+        label={refreshing ? "Previous score entry" : description.label}
+        title={refreshing ? "Checking access…" : description.title}
+        subtitle={refreshing ? null : description.subtitle}
+        opponentAction={
+          decklist && <OpponentDecklist key={decklist.token} link={decklist} />
+        }
+        body={refreshing ? null : description.body}
       />
     );
   }
@@ -618,19 +801,6 @@ const styles = StyleSheet.create({
   hidden: { display: "none" },
   container: { flex: 1, backgroundColor: palette.background },
   content: { padding: 20, gap: 12 },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center" },
-  signedOut: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 12,
-  },
-  signedOutTitle: {
-    color: palette.foreground,
-    fontSize: 22,
-    fontWeight: "700",
-  },
-  signInButton: { marginTop: 12 },
   muted: { color: palette.mutedForeground, fontSize: 15 },
   card: {
     backgroundColor: palette.card,

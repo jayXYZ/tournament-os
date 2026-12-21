@@ -5,7 +5,7 @@ import {
   scanIntake,
 } from "@paper-pairings/shared/scan-intake";
 import type { ScanInput } from "@paper-pairings/shared/scan-intake";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { Camera, CameraView } from "expo-camera";
 import type {
   BarcodeScanningResult,
   BarcodeSettings,
@@ -13,7 +13,7 @@ import type {
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { ControlSymbol } from "@/components/control-symbol";
 import {
   useCallback,
   useEffect,
@@ -27,6 +27,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -34,6 +35,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RetryBoundary } from "@/components/player/controls";
 import { Button } from "@/components/button";
 import { Toast, useToast } from "@/components/toast";
 import { palette } from "@/lib/palette";
@@ -66,8 +68,9 @@ export default function ScanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { toast, show, dismiss } = useToast();
-  const [permission, requestPermission, refreshPermission] =
-    useCameraPermissions();
+  const [permission, setPermission] = useState<
+    PermissionResponse | "failed" | null
+  >(null);
 
   // The scan lock and repeat window (scan-intake.ts). The state lives in a
   // ref because the camera reports a code on every frame it is in view;
@@ -92,8 +95,37 @@ export default function ScanScreen() {
   // in front, as Expo's camera docs require.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeToAppState, appIsActive);
-  const granted = permission?.granted === true;
-  const cameraLive = granted && focused && appActive;
+  const active = focused && appActive;
+  const cameraLive =
+    active && permission !== "failed" && permission?.granted === true;
+
+  // Own the initial check too. The permission hook's automatic read has
+  // no rejection handler. Ignore a late reply after leaving the scanner.
+  if (!active && permission !== null) setPermission(null);
+  const attempt = useRef(0);
+  const checkCamera = useCallback((request: boolean) => {
+    const id = ++attempt.current;
+    const check = request
+      ? Camera.requestCameraPermissionsAsync()
+      : Camera.getCameraPermissionsAsync();
+    void check.then(
+      (result) => {
+        if (id === attempt.current) setPermission(result);
+      },
+      () => {
+        if (id === attempt.current) setPermission("failed");
+      },
+    );
+  }, []);
+  useEffect(() => {
+    if (active) checkCamera(false);
+    else attempt.current++;
+  }, [active, checkCamera]);
+
+  function retryCamera(request: boolean) {
+    setPermission(null);
+    checkCamera(request);
+  }
 
   // The torch goes off whenever the camera does, on blur or in the
   // background, rather than coming back on with it.
@@ -101,15 +133,6 @@ export default function ScanScreen() {
   if (torchOn && !cameraLive) {
     setTorchOn(false);
   }
-  const [cameraFailed, setCameraFailed] = useState(false);
-
-  // Camera access granted in Settings takes effect when the player returns.
-  useEffect(() => {
-    if (appActive) {
-      void refreshPermission();
-    }
-  }, [appActive, refreshPermission]);
-
   const intake = useCallback(
     (input: ScanInput) => {
       const { state, outcome } = scanIntake(scan.current, input, Date.now());
@@ -152,36 +175,84 @@ export default function ScanScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    // Use the screen frame for keyboard avoidance. A growing code panel
+    // would otherwise change the frame used to calculate its own padding.
+    <KeyboardAvoidingView
+      style={[
+        styles.screen,
+        { paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+      behavior="padding"
+      keyboardVerticalOffset={-insets.bottom}
+    >
       {cameraLive ? (
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={QR_ONLY}
-          onBarcodeScanned={locked ? undefined : onBarcodeScanned}
-          enableTorch={torchOn}
-          onCameraReady={() => {
-            setCameraFailed(false);
-            scan.current = restartScanWindow(scan.current, Date.now());
-          }}
-          onMountError={() => setCameraFailed(true)}
-        />
+        <RetryBoundary hideFallback onFailure={() => setPermission("failed")}>
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={QR_ONLY}
+            onBarcodeScanned={locked ? undefined : onBarcodeScanned}
+            enableTorch={torchOn}
+            onCameraReady={() => {
+              scan.current = restartScanWindow(scan.current, Date.now());
+            }}
+            onMountError={() => setPermission("failed")}
+          />
+        </RetryBoundary>
       ) : null}
 
-      <View style={[styles.body, { paddingTop: insets.top + 64 }]}>
-        {permission === null ? (
-          <ActivityIndicator color={palette.mutedForeground} />
-        ) : granted ? (
-          <Viewfinder failed={cameraFailed} />
+      <ScrollView
+        style={{ flex: 1, marginTop: insets.top + 64 }}
+        contentContainerStyle={styles.body}
+        alwaysBounceVertical={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {permission === "failed" ? (
+          <View style={styles.prompt}>
+            <Text accessibilityRole="alert" style={styles.promptTitle}>
+              The camera couldn’t start. Type the code instead.
+            </Text>
+            <Button label="Retry camera" onPress={() => retryCamera(false)} />
+          </View>
+        ) : permission === null ? (
+          <ActivityIndicator
+            accessibilityLabel="Checking camera access"
+            color={palette.mutedForeground}
+          />
+        ) : permission.granted ? (
+          <Viewfinder />
         ) : (
           <PermissionPrompt
             permission={permission}
-            onRequest={() => void requestPermission()}
+            onRequest={() => retryCamera(true)}
+            onSettings={() =>
+              void Linking.openSettings().catch(() =>
+                show(
+                  "Couldn’t open Settings. Type the code instead.",
+                  "destructive",
+                ),
+              )
+            }
           />
         )}
-      </View>
-
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      </ScrollView>
+      <ScrollView
+        style={{ flexGrow: 0, marginBottom: insets.bottom }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.panel}
+      >
+        <TypedCode onSubmit={(text) => intake({ source: "typed", text })} />
+      </ScrollView>
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + 8,
+            left: insets.left,
+            right: insets.right,
+          },
+        ]}
+      >
         <IconButton
           label="Close"
           ios="xmark"
@@ -189,7 +260,7 @@ export default function ScanScreen() {
           fallback="Close"
           onPress={close}
         />
-        {cameraLive && !cameraFailed ? (
+        {cameraLive ? (
           <IconButton
             label={torchOn ? "Turn off flashlight" : "Turn on flashlight"}
             ios={torchOn ? "flashlight.on.fill" : "flashlight.off.fill"}
@@ -201,34 +272,17 @@ export default function ScanScreen() {
         ) : null}
       </View>
 
-      {/* "padding" on Android too: the app draws edge to edge, so the
-          window is not resized for the keyboard (adjustResize) and the
-          typed-code field would sit under it. The field keeps TypedCode's
-          bottom-inset padding above the keyboard as well (inset + 16
-          rather than 16). Taking the inset back out with
-          keyboardVerticalOffset={-insets.bottom} was tried while Maestro's
-          typed-code flow was failing for an unrelated reason (its tap on
-          the field landed on the rising keyboard) and has not been
-          retested since that flow was fixed, so the wider gap stays for
-          now. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.bottom}>
-        <TypedCode
-          bottomInset={insets.bottom}
-          onSubmit={(text) => intake({ source: "typed", text })}
-        />
-      </KeyboardAvoidingView>
-
       <View
         pointerEvents="box-none"
         style={[styles.toastArea, { top: insets.top + 56 }]}
       >
         <Toast toast={toast} onDismiss={dismiss} />
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
-function Viewfinder({ failed }: { failed: boolean }) {
+function Viewfinder() {
   return (
     <View style={styles.viewfinderArea}>
       <View style={styles.viewfinder}>
@@ -238,9 +292,7 @@ function Viewfinder({ failed }: { failed: boolean }) {
         <View style={[styles.corner, styles.bottomRight]} />
       </View>
       <Text style={styles.caption}>
-        {failed
-          ? "The camera couldn’t start. Type the code instead."
-          : "Point the camera at the event’s QR code"}
+        Point the camera at the event’s QR code
       </Text>
     </View>
   );
@@ -251,9 +303,11 @@ function Viewfinder({ failed }: { failed: boolean }) {
 function PermissionPrompt({
   permission,
   onRequest,
+  onSettings,
 }: {
   permission: PermissionResponse;
   onRequest: () => void;
+  onSettings: () => void;
 }) {
   const blocked = !permission.canAskAgain;
   return (
@@ -268,7 +322,7 @@ function PermissionPrompt({
       </Text>
       <Button
         label={blocked ? "Open Settings" : "Allow camera"}
-        onPress={blocked ? () => void Linking.openSettings() : onRequest}
+        onPress={blocked ? onSettings : onRequest}
         style={styles.promptButton}
       />
     </View>
@@ -278,13 +332,7 @@ function PermissionPrompt({
 // "Type a code instead": the code off a poster, a dashed invite code, or a
 // pasted join link. The text goes through the same intake as a scan, and
 // the server's normalizer has the last word on the code.
-function TypedCode({
-  bottomInset,
-  onSubmit,
-}: {
-  bottomInset: number;
-  onSubmit: (text: string) => boolean;
-}) {
+function TypedCode({ onSubmit }: { onSubmit: (text: string) => boolean }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
 
@@ -301,17 +349,15 @@ function TypedCode({
 
   if (!open) {
     return (
-      <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
-        <Button
-          label="Type a code instead"
-          variant="outline"
-          onPress={() => setOpen(true)}
-        />
-      </View>
+      <Button
+        label="Type a code instead"
+        variant="outline"
+        onPress={() => setOpen(true)}
+      />
     );
   }
   return (
-    <View style={[styles.panel, { paddingBottom: bottomInset + 16 }]}>
+    <>
       <TextInput
         testID="scan-code-input"
         accessibilityLabel="Event code"
@@ -328,7 +374,7 @@ function TypedCode({
         spellCheck={false}
         returnKeyType="go"
       />
-      <Button label="Continue" onPress={submit} />
+      <Button label="Continue" disabled={!text.trim()} onPress={submit} />
       <Pressable
         accessibilityRole="button"
         onPress={() => {
@@ -339,7 +385,7 @@ function TypedCode({
       >
         <Text style={styles.textButtonLabel}>Scan instead</Text>
       </Pressable>
-    </View>
+    </>
   );
 }
 
@@ -371,7 +417,7 @@ function IconButton({
         pressed && styles.pressed,
       ]}
     >
-      <SymbolView
+      <ControlSymbol
         name={{ ios, android }}
         size={20}
         tintColor={selected ? palette.primaryForeground : palette.foreground}
@@ -385,13 +431,10 @@ const CORNER = 28;
 const CORNER_WIDTH = 4;
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000" },
+  screen: { flex: 1, backgroundColor: palette.background },
   body: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    flexGrow: 1,
+    paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -406,9 +449,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0, 0, 0, 0.55)",
@@ -416,7 +459,7 @@ const styles = StyleSheet.create({
   iconButtonSelected: { backgroundColor: palette.primary },
   iconFallback: { color: palette.foreground, fontSize: 12, fontWeight: "600" },
   pressed: { opacity: 0.8 },
-  viewfinderArea: { alignItems: "center", gap: 24, marginBottom: 120 },
+  viewfinderArea: { alignItems: "center", gap: 24 },
   viewfinder: { width: 248, height: 248 },
   corner: {
     position: "absolute",
@@ -460,14 +503,13 @@ const styles = StyleSheet.create({
     textShadowColor: "rgba(0, 0, 0, 0.6)",
     textShadowRadius: 6,
   },
-  prompt: { alignSelf: "stretch", gap: 12, marginBottom: 120 },
+  prompt: { alignSelf: "stretch", gap: 12 },
   promptTitle: { color: palette.foreground, fontSize: 22, fontWeight: "700" },
   promptBody: { color: palette.mutedForeground, fontSize: 15 },
   promptButton: { marginTop: 8 },
-  bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   panel: {
     gap: 12,
-    paddingTop: 16,
+    paddingVertical: 16,
     paddingHorizontal: 20,
     backgroundColor: "rgba(0, 0, 0, 0.55)",
   },
@@ -482,7 +524,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
-  textButton: { alignSelf: "center", paddingVertical: 6 },
-  textButtonLabel: { color: palette.mutedForeground, fontSize: 15 },
+  textButton: {
+    alignSelf: "center",
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  textButtonLabel: {
+    color: palette.mutedForeground,
+    fontSize: 15,
+    textAlign: "center",
+  },
   toastArea: { position: "absolute", left: 0, right: 0, bottom: 0 },
 });

@@ -1,3 +1,7 @@
+import {
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { v } from "convex/values";
 
 import {
@@ -7,15 +11,26 @@ import {
 
 import { query, type QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
-import { badgeForUser } from "../model/conventions";
+import { badgeForUser, eventConventionDetails } from "../model/conventions";
+import {
+  exceptionSection,
+  paymentException,
+  paymentExceptionsPage,
+} from "../model/paymentExceptions";
 import type { AnyEntryRegistration, PaidEventRef } from "../model/payments";
 import {
   cancellationOutcome,
   hasPriorPlayerCancelFullRefund,
-  latestOrderForRegistration,
-  seatOrder,
+  playerEntryOrder,
+  isOpenOrderStatus,
+  paymentRetryBlock,
+  retryBlock,
   paidEntryCancelOutcome,
 } from "../model/payments";
+import {
+  tournamentByPublicCode,
+  tournamentViewAccess,
+} from "../model/tournaments";
 import { registrationForUser } from "../model/registrations";
 import { feeConfigFromEnv } from "../stripe/config";
 import { project } from "../model/views";
@@ -23,6 +38,7 @@ import {
   orderAmountBreakdownValidator,
   paymentOrderPurposeValidator,
   paymentOrderStatusValidator,
+  scheduleWarningValidator,
 } from "../validators";
 
 const priceBreakdown = orderAmountBreakdownValidator.pick(
@@ -39,6 +55,8 @@ const entryOrder = v.union(
     purpose: paymentOrderPurposeValidator,
     amountBreakdown: priceBreakdown,
     orderId: v.id("paymentOrders"),
+    offerExpiresAt: v.optional(v.number()),
+    offerRetired: v.optional(v.literal(true)),
     cancelOutcome: v.union(cancellationOutcome, v.null()),
   }),
 );
@@ -76,15 +94,19 @@ async function entryOrderView(
   registration: AnyEntryRegistration,
   now: number,
 ) {
-  const order =
-    registration.entryStatus === "confirmed"
-      ? await seatOrder(ctx, registration)
-      : await latestOrderForRegistration(ctx, registration._id);
+  const order = await playerEntryOrder(ctx, registration);
   if (!order) {
     return null;
   }
   return {
     orderId: order._id,
+    offerExpiresAt: order.offerExpiresAt,
+    ...(owner.kind === "tournament" &&
+    owner.event.automaticWaitlist &&
+    isOpenOrderStatus(order.status) &&
+    order.offerGeneration !== (owner.event.offerGeneration ?? 0)
+      ? { offerRetired: true as const }
+      : {}),
     status: order.status,
     purpose: order.purpose,
     amountBreakdown: project(priceBreakdown, order.amountBreakdown),
@@ -134,6 +156,85 @@ export const getMyEntryOrder = query({
   },
 });
 
+// One snapshot for the native return screen. Include the expected viewer in
+// the subscription key so a cached result cannot cross account changes.
+// The supplied subject never selects a user or grants access.
+export const getMyEntryPayment = query({
+  args: {
+    publicCode: v.string(),
+    expectedSubject: v.string(),
+    // Force a fresh subscription after a reconnect or browser return.
+    observation: v.optional(v.string()),
+  },
+  returns: v.union(
+    v.null(),
+    v.object({
+      tournamentId: v.id("tournaments"),
+      name: v.string(),
+      confirmed: v.boolean(),
+      admissionRevision: v.optional(v.string()),
+      retryBlocked: retryBlock,
+      scheduleWarning: scheduleWarningValidator,
+      repeatDropFeesKept: v.optional(v.boolean()),
+      order: v.union(
+        v.null(),
+        v.object({
+          orderId: v.id("paymentOrders"),
+          status: paymentOrderStatusValidator,
+          totalCents: v.number(),
+          offerExpiresAt: v.optional(v.number()),
+        }),
+      ),
+    }),
+  ),
+  handler: async (ctx, { publicCode, expectedSubject }) => {
+    if ((await ctx.auth.getUserIdentity())?.subject !== expectedSubject)
+      return null;
+    const tournament = await tournamentByPublicCode(ctx, publicCode);
+    if (!tournament) return null;
+    const access = await tournamentViewAccess(ctx, tournament, undefined);
+    if (!access.allowed || tournament.format === "registration only")
+      return null;
+    const user = access.viewer ?? (await currentUserOrNull(ctx));
+    const registration =
+      user && (await registrationForUser(ctx, tournament._id, user._id));
+    const confirmed = registration?.entryStatus === "confirmed";
+    const order = registration && (await playerEntryOrder(ctx, registration));
+    const payable = order && isOpenOrderStatus(order.status);
+    const details =
+      payable && tournament.conventionId
+        ? await eventConventionDetails(ctx, tournament, user, "viewer")
+        : null;
+    return {
+      tournamentId: tournament._id,
+      name: tournament.name,
+      confirmed,
+      retryBlocked:
+        payable && registration
+          ? paymentRetryBlock(tournament, registration, order, details)
+          : undefined,
+      admissionRevision: registration?.admissionRevision,
+      scheduleWarning: details?.convention?.scheduleWarning,
+      repeatDropFeesKept:
+        payable && registration
+          ? await hasPriorPlayerCancelFullRefund(
+              ctx,
+              { kind: "tournament", event: tournament },
+              registration.participantId,
+            )
+          : undefined,
+      order: order
+        ? {
+            orderId: order._id,
+            status: order.status,
+            totalCents: order.amountBreakdown.totalCents,
+            offerExpiresAt: order.offerExpiresAt,
+          }
+        : null,
+    };
+  },
+});
+
 // The badge twin of getMyEntryOrder: the caller's latest badge order for a
 // convention — what the badge panel and the payment return page render.
 export const getMyBadgeOrder = query({
@@ -158,9 +259,8 @@ export const getMyBadgeOrder = query({
   },
 });
 
-// Whether the caller already took an automatic full refund for cancelling
-// out of this tournament — the repeat-drop warning shown before they pay
-// again ("drop again and only the entry cost is refunded").
+// Warn before the player pays again. A full player cancellation refund
+// counts even while unsettled, so this flag cannot confirm receipt.
 export const getMyRefundFlag = query({
   args: { tournamentId: v.id("tournaments") },
   returns: refundFlag,
@@ -213,4 +313,14 @@ export const getMyBadgeRefundFlag = query({
       ),
     };
   },
+});
+
+export const listPaymentExceptions = query({
+  args: {
+    organizationId: v.id("organizations"),
+    section: exceptionSection,
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(paymentException),
+  handler: paymentExceptionsPage,
 });

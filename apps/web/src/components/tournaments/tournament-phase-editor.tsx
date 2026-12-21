@@ -113,10 +113,12 @@ function TournamentPhaseField({
     )
 
   return (
-    <Field className="rounded-md border border-border p-3">
-      <div className="grid gap-3 md:grid-cols-[180px_140px_minmax(0,1fr)_auto] md:items-end">
+    <Field className="@container/phase rounded-md border border-border p-3">
+      <div className="grid gap-3 @3xl/phase:grid-cols-[180px_140px_minmax(0,1fr)_auto] @3xl/phase:items-end">
         <Field data-disabled={disabled || undefined}>
-          <FieldLabel>Phase {index + 1}</FieldLabel>
+          <FieldLabel htmlFor={`${phase.id}-type`}>
+            Phase {index + 1}
+          </FieldLabel>
           <Select
             value={phase.phaseType}
             onValueChange={(phaseType) =>
@@ -130,7 +132,7 @@ function TournamentPhaseField({
             }
             disabled={disabled}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id={`${phase.id}-type`} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -148,13 +150,18 @@ function TournamentPhaseField({
         </Field>
 
         <Field data-disabled={disabled || undefined}>
-          <FieldLabel>Match structure</FieldLabel>
+          <FieldLabel htmlFor={`${phase.id}-match-structure`}>
+            Match structure
+          </FieldLabel>
           <Select
             value={phase.bestOf}
             onValueChange={(bestOf) => patchPhase({ bestOf })}
             disabled={disabled}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${phase.id}-match-structure`}
+              className="w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -234,7 +241,9 @@ function TournamentPhaseField({
       {cutoffConfigurable ? (
         <FieldGroup className="grid gap-3 md:grid-cols-[180px_120px]">
           <Field data-disabled={disabled || undefined}>
-            <FieldLabel>Cut after this phase</FieldLabel>
+            <FieldLabel htmlFor={`${phase.id}-cutoff-kind`}>
+              Cut after this phase
+            </FieldLabel>
             <Select
               value={phase.phaseCutoffKind}
               onValueChange={(phaseCutoffKind) =>
@@ -245,7 +254,7 @@ function TournamentPhaseField({
               }
               disabled={disabled}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id={`${phase.id}-cutoff-kind`} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -264,7 +273,7 @@ function TournamentPhaseField({
             </FieldDescription>
             {cutoffFeedsPlayoff ? (
               phase.phaseCutoffKind === 'X_points_or_more' ? (
-                <FieldDescription className="text-destructive">
+                <FieldDescription className="text-red-11">
                   A points bar makes the playoff field unpredictable — the top
                   seeds get first-round byes when it falls short of a bracket,
                   and if fewer than two players clear the bar the tournament

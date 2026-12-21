@@ -15,21 +15,37 @@ records use these labels.
 
 The [glossary](../../CONTEXT.md) defines Public Code, Invite Link and Join QR.
 See the [roadmap](../../TODO.md#8-event-day-outputs-and-client-parity) for
-open work, including guest claims and private-event grants. The proposals
-below still need implementation and verification.
+merge status. The proposals below still need implementation and verification.
+
+## Claim and private entry checks
+
+On both clients, check that a signed-in player with an unmerged confirmed
+Guest seat can use **Claim your seat** when registration is full, closed
+or requires a badge. The existing seat should appear without checkout.
+For a private event, open the public code as staff with no entry. Expect
+**Invite required**. Follow a live Invite Link to see the usual registration
+options. Rotate the link and check that the old code no longer grants entry.
 
 ## Open in the app
 
-Until universal links are available, offer a link to
-`paperpairings://join/<code>` on mobile web after a visitor follows `/join`
-(stage PR 2c). Require an explicit tap and keep web entry available.
-Consider a Smart App Banner after store release.
+Stage PR 2c adds **Open in the app** below the event title at widths
+under 768 px. Follow `/join/<code>` and check that only a tap opens
+`paperpairings://join/<code>`. The link uses the normalized Public Code
+or Invite Link code that opened the event. A revoked invite loses the
+button even if the viewer still has access.
+
+The join redirect marks the browser history entry. Decklist selection
+preserves it. A copied event URL or a fresh navigation after sign-in can
+lack that marker and still works on the web. The existing `?invite`
+parameter carries the grant through sign-in and registration. Keep the
+browser open to register without the app.
 
 ## Native payment return
 
-Stage PR 4 would let a player complete or cancel Checkout and return to the
-app. Keep the [current web handoff](../payments.md) available until this
-flow works on both platforms.
+Stage PR 4 has an isolated, disabled-by-default implementation. See
+[configuration and behavior](../payments.md#native-tournament-checkout)
+and [physical verification](../pilot-device-checks.md#native-tournament-checkout).
+Keep the current web handoff available. The release criteria remain open.
 
 - Verify browser behavior and wallet availability in test mode. Let
   `createEntryCheckout` accept an optional `returnTo: 'app'` and build both

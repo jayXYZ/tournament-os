@@ -1,3 +1,4 @@
+import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
 import {
@@ -10,6 +11,7 @@ import type { PaginationOptions, WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { feeConfigFromEnv } from "../stripe/config";
+import type { AuditActorRole } from "./auditLog";
 import { userError } from "./errors";
 import type { MoneyRowOwner } from "./paidEventOwner";
 import {
@@ -22,6 +24,9 @@ import {
   ownerRefundsQuery,
   ownerRefundsWithStripeIdQuery,
 } from "./paidEventOwner";
+import type { eventConventionDetails } from "./conventions";
+import { intakeComplete } from "./registrationFields";
+import { hasCapacityAvailable } from "./registrations";
 import { stripeAccountForOrganization } from "./stripeAccounts";
 
 // Paid-event domain rules. Everything money-shaped hangs off order records
@@ -82,6 +87,29 @@ export function requireValidEntryFee(entryFeeCents: number) {
   return entryFeeCents;
 }
 
+export async function requireTournamentFee(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  entryFeeCents: number,
+) {
+  if (tournament.isTestEvent) {
+    throw userError("Test events cannot charge an entry fee");
+  }
+  requireValidEntryFee(entryFeeCents);
+  await requirePayoutsReadyOrganization(ctx, tournament.organizationId);
+}
+
+export function requireRefundDeadline(deadline: number, startDate: number) {
+  if (!Number.isFinite(new Date(deadline).getTime())) {
+    throw userError("Enter a valid refund deadline");
+  }
+  if (deadline > startDate) {
+    throw userError(
+      "Refund deadline must be at or before the tournament start date",
+    );
+  }
+}
+
 // Charging players is only allowed once the organization can actually be
 // paid out, so a paid event can never strand funds on the platform behind an
 // unfinished onboarding.
@@ -120,6 +148,39 @@ export const OPEN_ORDER_STATUSES = [
 
 export function isOpenOrderStatus(status: Doc<"paymentOrders">["status"]) {
   return (OPEN_ORDER_STATUSES as readonly string[]).includes(status);
+}
+
+export const retryBlock = v.optional(
+  v.union(
+    v.literal("full"),
+    v.literal("closed"),
+    v.literal("badge"),
+    v.literal("included"),
+    v.literal("review"),
+  ),
+);
+
+// An open order can outlive the conditions that allowed it. These are
+// display hints only. Checkout checks the current admission transactionally.
+export function paymentRetryBlock(
+  event: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  order: Doc<"paymentOrders">,
+  details: Awaited<ReturnType<typeof eventConventionDetails>> | null,
+): Infer<typeof retryBlock> {
+  if (event.lifecycle !== "registration") return "closed";
+  if (!hasCapacityAvailable(event)) return "full";
+  if (details?.badgeGate) return "badge";
+  if (details?.convention?.myBadgeCompsThisEvent) return "included";
+  if (
+    registration.entryStatus !== "pending" ||
+    !intakeComplete(event, registration) ||
+    (event.automaticWaitlist &&
+      (!order.offerExpiresAt ||
+        order.offerGeneration !== (event.offerGeneration ?? 0)))
+  )
+    return "review";
+  return undefined;
 }
 
 export async function ordersForRegistration(
@@ -171,6 +232,25 @@ export async function patchOrder(
   await syncRegistrationPaymentStatus(ctx, order);
   if (patch.status !== undefined) {
     await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
+    if (
+      order.tournamentId &&
+      order.offerExpiresAt &&
+      isOpenOrderStatus(order.status) &&
+      !isOpenOrderStatus(patch.status)
+    ) {
+      const t = await ctx.db.get(order.tournamentId);
+      if (t?.automaticWaitlist) {
+        await ctx.db.patch(t._id, {
+          openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
+        });
+        if (t.lifecycle === "registration")
+          await ctx.scheduler.runAfter(
+            0,
+            internal.tournaments.registrations.advanceWaitlist,
+            { tournamentId: t._id },
+          );
+      }
+    }
   }
 }
 
@@ -253,6 +333,36 @@ export async function refundsReturningForOrder(
     (refund) =>
       refund.status !== "failed" && refund.stripeChargeId === undefined,
   );
+}
+
+// Reviews and settlement must agree even when a prior purchase remains
+// paid on a reused registration and the newest order has expired.
+export async function refundableOrdersOnExit(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+  actorRole: AuditActorRole,
+) {
+  // Callers pass the registration as it stood before releasing the seat.
+  // A player only confirmed the current seat purchase. Organizer removal
+  // still covers all outstanding payments on the registration.
+  const orders =
+    actorRole === "player"
+      ? [await seatOrder(ctx, registration)]
+      : await ordersForRegistration(ctx, registration._id);
+  const refundable: Doc<"paymentOrders">[] = [];
+  for (const order of orders) {
+    if (order?.status !== "paid") {
+      continue;
+    }
+    // An order stays "paid" until its refund settles, so a second exit on
+    // the same registration (a player cancel followed by an organizer bar)
+    // must not queue another refund against money already coming back.
+    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
+      continue;
+    }
+    refundable.push(order);
+  }
+  return refundable;
 }
 
 // The purchase that can restore a registration: an order in "paid"
@@ -343,6 +453,17 @@ export async function seatOrder(
   if (!order || order.registrationId !== registration._id)
     throw new Error("Seat order and registration disagree");
   return order;
+}
+
+// A confirmed seat belongs to its recorded purchase. Otherwise the latest
+// order is the player's checkout history, including a withdrawn admission.
+export function playerEntryOrder(
+  ctx: QueryCtx,
+  registration: AnyEntryRegistration,
+) {
+  return registration.entryStatus === "confirmed"
+    ? seatOrder(ctx, registration)
+    : latestOrderForRegistration(ctx, registration._id);
 }
 
 // The query's clock is advisory. Re-evaluate against the transaction clock
@@ -681,7 +802,14 @@ export async function createEntryOrder(
     throw new Error("Guest entries cannot pay an entry fee");
   }
   const now = Date.now();
+  const waitlist =
+    args.owner.kind === "tournament" && args.owner.event.automaticWaitlist
+      ? args.owner.event
+      : null;
+  const offerExpiresAt = waitlist ? now + 24 * 60 * 60 * 1000 : undefined;
   const orderId = await ctx.db.insert("paymentOrders", {
+    offerExpiresAt,
+    offerGeneration: waitlist ? (waitlist.offerGeneration ?? 0) : undefined,
     ...paidEventOwnerColumns(args.owner),
     organizationId: args.owner.event.organizationId,
     registrationId: args.registration._id,
@@ -693,6 +821,16 @@ export async function createEntryOrder(
     status: "requires_payment",
     updatedAt: now,
   });
+  if (waitlist && offerExpiresAt) {
+    await ctx.db.patch(waitlist._id, {
+      openOffers: (waitlist.openOffers ?? 0) + 1,
+    });
+    await ctx.scheduler.runAt(
+      offerExpiresAt,
+      internal.tournaments.registrations.expireOffer,
+      { orderId },
+    );
+  }
   await recordFact(ctx, registrationEventId, {
     kind: "payment_requested",
     registrationId: args.registration._id,

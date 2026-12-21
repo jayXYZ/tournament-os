@@ -13,6 +13,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const { mutate, query, paginate } = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -25,7 +26,11 @@ vi.mock('convex/react', () => ({
   usePaginatedQuery: paginate,
 }))
 vi.mock('./settings/publish-tournament-button', () => ({
-  PublishTournamentButton: () => null,
+  PublishTournamentButton: () => (
+    <button type="button" data-publish>
+      Publish
+    </button>
+  ),
 }))
 vi.mock('./settings/visibility-select', () => ({
   VisibilitySelect: () => null,
@@ -62,14 +67,56 @@ beforeEach(() => {
   )
   mutate.mockReset()
   query.mockReset()
+  paginate.mockReturnValue({ results: [], status: 'Exhausted' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   container.remove()
   vi.unstubAllGlobals()
+})
+
+test('publication waits for qualifier fields to save', async () => {
+  const setup = {
+    ...tournament,
+    lifecycle: 'setup' as const,
+    confirmedRegistrationCount: 0,
+  }
+  act(() => root.render(<TournamentSettingsCard tournament={setup} />))
+  expect(container.querySelector('[data-publish]')).not.toBeNull()
+  const select = container.querySelector<HTMLSelectElement>(
+    '#registration-publisher + select',
+  )!
+  act(() => {
+    select.value = 'required'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(container.textContent).toContain(
+    'Save registration fields before publishing',
+  )
+  expect(container.querySelector('[data-publish]')).toBeNull()
+  let finish!: () => void
+  const saving = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  mutate.mockReturnValueOnce(saving)
+  act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(container.querySelector('[data-publish]')).toBeNull()
+  expect(mutate.mock.calls[0][0].registrationFields).toEqual({
+    expected: null,
+    next: { publisher: 'required', eligibility: 'off' },
+  })
+  await act(async () => {
+    finish()
+    await saving
+  })
+  expect(container.querySelector('[data-publish]')).not.toBeNull()
 })
 
 test('editing the venue zone keeps the wall time and saves the corresponding instant', async () => {
@@ -312,4 +359,96 @@ test('publication defaults, private lists, collection off and a locked event', (
     'decklist-audience',
   ])
     expect(field(name)?.disabled).toBe(true)
+})
+
+test('choosing a saved venue locks the zone and saves its local start', async () => {
+  paginate.mockReturnValue({
+    results: [
+      {
+        _id: 'hall',
+        timeZone: 'America/Los_Angeles',
+        address: {
+          name: 'Games Hall',
+          street: '1 Pine',
+          city: 'Oakland',
+          region: 'CA',
+          country: 'US',
+          postalCode: '',
+        },
+      },
+    ],
+  })
+  act(() => root.render(<TournamentSettingsCard tournament={tournament} />))
+  expect(container.querySelectorAll('#settings-venue')).toHaveLength(1)
+  const venue = container.querySelector<HTMLSelectElement>(
+    'select#settings-venue',
+  )!
+  expect(venue.disabled).toBe(false)
+  act(() => {
+    venue.value = 'hall'
+    venue.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.disabled,
+  ).toBe(true)
+  expect(container.textContent).toContain('Games Hall, 1 Pine, Oakland, CA, US')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'hall',
+    timeZone: 'America/Los_Angeles',
+    startDate: Date.UTC(2027, 0, 2, 3),
+  })
+})
+
+test('a same-zone venue draft saves the start shown after another organizer moves the event across zones', async () => {
+  const venue = {
+    name: 'East Hall',
+    street: '4 Elm',
+    city: 'Rye',
+    region: 'NY',
+    postalCode: '',
+    country: 'US',
+  }
+  paginate.mockReturnValue({
+    results: [{ _id: 'east', timeZone: 'America/New_York', address: venue }],
+  })
+  const render = (timeZone: string, hour: number) =>
+    act(() =>
+      root.render(
+        <TournamentSettingsCard
+          tournament={{
+            ...tournament,
+            timeZone,
+            startDate: Date.UTC(2027, 0, 2, hour),
+          }}
+        />,
+      ),
+    )
+  render('America/New_York', 15)
+  const select = container.querySelector<HTMLSelectElement>('#settings-venue')!
+  act(() => {
+    select.value = 'east'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  render('America/Los_Angeles', 18)
+  expect(
+    container.querySelector<HTMLInputElement>('#settings-start')!.value,
+  ).toBe('2027-01-02T10:00')
+  expect(
+    container.querySelector<HTMLSelectElement>('#settings-zone')!.value,
+  ).toBe('America/New_York')
+  await act(() => {
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(mutate.mock.calls[0][0]).toMatchObject({
+    venue: 'east',
+    timeZone: 'America/New_York',
+    startDate: Date.UTC(2027, 0, 2, 15),
+  })
 })

@@ -108,6 +108,7 @@ async function payoutSourceEvent(
   const tournament = await ctx.db.get(owner.tournamentId);
   if (
     !tournament ||
+    tournament.format === "registration only" ||
     tournament.lifecycle !== "completed" ||
     (tournament.entryFeeCents ?? 0) <= 0
   ) {
@@ -397,6 +398,7 @@ export const enumeratePayoutBatch = internalMutation({
         // Unreachable for a paid order (the webhook records the charge), but
         // a row without one cannot transfer; skip it visibly.
         await ctx.db.insert("payoutTransfers", {
+          organizationId: payout.organizationId,
           payoutId: payout._id,
           ...moneyRowOwnerColumns(owner),
           orderId: order._id,
@@ -416,6 +418,7 @@ export const enumeratePayoutBatch = internalMutation({
       remainingDeductionCents -= deduction;
       totalEntryCents += entryCents;
       await ctx.db.insert("payoutTransfers", {
+        organizationId: payout.organizationId,
         payoutId: payout._id,
         ...moneyRowOwnerColumns(owner),
         orderId: order._id,

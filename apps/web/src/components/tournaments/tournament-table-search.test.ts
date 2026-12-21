@@ -51,6 +51,7 @@ describe('parseTournamentTableSearch', () => {
     // omitted key would keep the very value the parser rejected.
     expect(Object.keys(parseTournamentTableSearch({ from: 1e20 }))).toEqual([
       'q',
+      'city',
       'status',
       'format',
       'from',

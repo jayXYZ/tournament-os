@@ -1,4 +1,5 @@
 import {
+  Navigate,
   Outlet,
   createFileRoute,
   useChildMatches,
@@ -7,6 +8,7 @@ import { useQuery } from 'convex/react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { AdminViewsLayout } from '@/components/organizer-workspace/admin-views-layout'
+import { FixedTableNotices } from '@/components/organizer-workspace/tournament-manager/fixed-table-notices'
 import { PrintedRounds } from '@/components/organizer-workspace/tournament-manager/printing/printed-rounds'
 import { ManagedTournamentProvider } from '@/components/organizer-workspace/tournament-manager/tournament-manager-context'
 import { TournamentManagerSubnav } from '@/components/organizer-workspace/tournament-manager/tournament-manager-subnav'
@@ -28,6 +30,17 @@ function TournamentManagerLayout() {
   // compact strip here so the timeline stays the round selector everywhere.
   // Asked of the router's matched route tree rather than the URL text, so a
   // trailing slash, base path, or param encoding cannot show both at once.
+  const registrationOnly = managed?.tournament.format === 'registration only'
+  const competitionRoute = useChildMatches({
+    select: (matches) =>
+      matches.some((match) =>
+        [
+          '/admin/tournaments/$tournamentId/pairings',
+          '/admin/tournaments/$tournamentId/timer',
+          '/admin/tournaments/$tournamentId/standings',
+        ].includes(match.routeId),
+      ),
+  })
   const isOverview = useChildMatches({
     select: (matches) =>
       matches.some(
@@ -39,40 +52,57 @@ function TournamentManagerLayout() {
     <div className="flex min-h-0 flex-1 flex-col">
       {managed && (
         <TournamentManagerSubnav
+          registrationOnly={registrationOnly}
           publicCode={publicCode}
           tournamentId={managed.tournament._id}
         />
       )}
 
-      {managed && !isOverview ? (
-        <TournamentProgressBar
-          tournamentId={managed.tournament._id}
-          publicCode={publicCode}
-        />
-      ) : null}
+      <FixedTableNotices key={managed?.tournament._id}>
+        {managed && !registrationOnly && !isOverview ? (
+          <TournamentProgressBar
+            tournamentId={managed.tournament._id}
+            publicCode={publicCode}
+          />
+        ) : null}
 
-      <AdminViewsLayout>
-        {managed === undefined ? (
-          <Skeleton className="h-72" />
-        ) : managed === null ? (
-          <p className="text-sm text-muted-foreground">Tournament not found.</p>
-        ) : (
-          <ManagedTournamentProvider
-            value={{
-              publicCode,
-              tournamentId: managed.tournament._id,
-              tournament: managed.tournament,
-            }}
-          >
-            <PrintedRounds
-              key={managed.tournament._id}
-              tournamentId={managed.tournament._id}
+        <AdminViewsLayout>
+          {managed === undefined ? (
+            <Skeleton className="h-72" />
+          ) : managed === null ? (
+            <p className="text-sm text-muted-foreground">
+              Tournament not found.
+            </p>
+          ) : (
+            <ManagedTournamentProvider
+              value={{
+                publicCode,
+                tournamentId: managed.tournament._id,
+                tournament: managed.tournament,
+              }}
             >
-              <Outlet />
-            </PrintedRounds>
-          </ManagedTournamentProvider>
-        )}
-      </AdminViewsLayout>
+              {registrationOnly ? (
+                competitionRoute ? (
+                  <Navigate
+                    to="/admin/tournaments/$tournamentId"
+                    params={{ tournamentId: publicCode }}
+                    replace
+                  />
+                ) : (
+                  <Outlet />
+                )
+              ) : (
+                <PrintedRounds
+                  key={managed.tournament._id}
+                  tournamentId={managed.tournament._id}
+                >
+                  <Outlet />
+                </PrintedRounds>
+              )}
+            </ManagedTournamentProvider>
+          )}
+        </AdminViewsLayout>
+      </FixedTableNotices>
     </div>
   )
 }

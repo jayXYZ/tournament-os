@@ -1,7 +1,14 @@
 import { BlurTargetView, BlurView } from "expo-blur";
+import { usePathname } from "expo-router";
 import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
-import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { ControlSymbol } from "@/components/control-symbol";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from "react";
 import {
   Keyboard,
   Platform,
@@ -31,9 +38,9 @@ const tabs = [
 export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
   // Each stack stays mounted. Sample only the active one and keep the
   // floating bar outside the targets so it never blurs itself.
-  const home = useRef<View>(null);
-  const settings = useRef<View>(null);
-  const tracker = useRef<View>(null);
+  const home = useRef<ComponentRef<typeof View>>(null);
+  const settings = useRef<ComponentRef<typeof View>>(null);
+  const tracker = useRef<ComponentRef<typeof View>>(null);
   function target(name: string) {
     if (name === "life-tracker") return tracker;
     return name === "(settings)" ? settings : home;
@@ -74,10 +81,14 @@ export function PlayerTabs({ hidden, trackerListeners }: PlayerTabsProps) {
 
 function GlassBar({
   state,
-  navigation,
+  emitter,
+  navigateToTab,
   insets,
   target,
-}: BottomTabBarProps & { target: RefObject<View | null> }) {
+}: BottomTabBarProps & {
+  target: RefObject<ComponentRef<typeof View> | null>;
+}) {
+  const path = usePathname();
   const { width } = useWindowDimensions();
   const [typing, setTyping] = useState(() => Keyboard.isVisible());
   useEffect(() => {
@@ -154,22 +165,17 @@ function GlassBar({
               onPress={() => {
                 // A repeated tabPress pops the nested stack. Only Back should
                 // leave an open tournament and return to the list.
-                if (
-                  selected &&
-                  route.name === "(home)" &&
-                  (route.state?.index ?? 0) > 0
-                )
-                  return;
-                const event = navigation.emit({
+                if (selected && route.name === "(home)" && path !== "/") return;
+                const event = emitter.emit({
                   type: "tabPress",
                   target: route.key,
                   canPreventDefault: true,
                 });
                 if (!selected && !event.defaultPrevented)
-                  navigation.navigate(route.name);
+                  navigateToTab(route.key);
               }}
               onLongPress={() =>
-                navigation.emit({ type: "tabLongPress", target: route.key })
+                emitter.emit({ type: "tabLongPress", target: route.key })
               }
               style={({ pressed }) => [
                 styles.item,
@@ -177,7 +183,7 @@ function GlassBar({
                 pressed && styles.pressed,
               ]}
             >
-              <SymbolView
+              <ControlSymbol
                 name={{ android: icon }}
                 size={27}
                 tintColor={color}

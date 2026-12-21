@@ -19,6 +19,7 @@ import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { mutationErrorMessage } from '@paper-pairings/core'
+import { useFixedTableNotices } from './fixed-table-notices'
 import { AwaitingLink } from './attendance'
 import { describeNextStep } from './next-step'
 import { LiveStatusBand } from './live-status-band'
@@ -162,7 +163,7 @@ export function TournamentProgressBar({
         <div
           className={cn(
             pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
+            'flex items-center justify-between gap-3 py-2.5 sm:gap-6',
           )}
         >
           <div className="flex items-center gap-3">
@@ -192,7 +193,7 @@ export function TournamentProgressBar({
   const onAdvanced = () => void navigate({ to: '.', search: {}, replace: true })
 
   const timeline = (
-    <div className="-m-1 flex min-w-0 items-end gap-6 overflow-x-auto p-1">
+    <div className="-m-1 flex min-w-16 items-end gap-6 overflow-x-auto p-1 @lg/progress:flex-1">
       {board.phases.map((phaseBoard, phaseIndex) => (
         <PhaseSection
           key={phaseBoard.phase._id}
@@ -219,7 +220,7 @@ export function TournamentProgressBar({
   if (density === 'expanded') {
     return (
       <TooltipProvider>
-        <div className="flex flex-col gap-4">
+        <div className="@container/band flex flex-col gap-4">
           <LiveStatusBand
             board={board}
             publicCode={publicCode}
@@ -243,16 +244,16 @@ export function TournamentProgressBar({
     <TooltipProvider>
       <nav
         aria-label="Tournament progress"
-        className="shrink-0 border-b border-border bg-background"
+        className="@container/progress shrink-0 border-b border-border bg-background"
       >
         <div
           className={cn(
             pageColumnClasses,
-            'flex items-center justify-between gap-6 py-2.5',
+            'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 @lg/progress:flex @lg/progress:justify-between @lg/progress:gap-6',
           )}
         >
           {timeline}
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="contents @lg/progress:flex @lg/progress:min-w-0 @lg/progress:items-center @lg/progress:gap-3 [&>:last-child]:col-span-full [&>:last-child]:justify-self-end">
             <RoundTimerChip board={board} publicCode={publicCode} />
             <AdvanceStepButton
               board={board}
@@ -283,6 +284,7 @@ function AdvanceStepButton({
   density: ProgressBarDensity
   onAdvanced: () => void
 }) {
+  const notices = useFixedTableNotices()
   const advance = useMutation(api.tournaments.rounds.advance)
   const terminalStatus = useRef<HTMLSpanElement>(null)
   const action = advanceAction(board, density)
@@ -322,25 +324,36 @@ function AdvanceStepButton({
   const StepIcon = icons[step.kind]
   const { resetsRoundSelection } = action
 
-  // The hold button confirms success on its own face; errors still toast.
+  // Keep a refused draw visible across tabs so staff can resolve conflicts.
   // Rethrow so the button skips its success state on failure.
   async function handleAdvance() {
     try {
       await advance({ tournamentId, expectedTarget: board.advanceTarget })
+      notices?.report(null)
       if (resetsRoundSelection) {
         onAdvanced()
       }
     } catch (error) {
-      toast.error(
-        mutationErrorMessage(error, 'Could not advance the tournament.'),
+      const message = mutationErrorMessage(
+        error,
+        'Could not advance the tournament.',
       )
+      if (
+        notices &&
+        (step.kind === 'startTournament' || step.kind === 'generateNextRound')
+      ) {
+        notices.report(message)
+      } else toast.error(message)
       throw error
     }
   }
 
   return (
     <div
-      className={cn('shrink-0', step.ready && 'advance-step-attention')}
+      className={cn(
+        'min-w-0 max-w-full',
+        step.ready && 'advance-step-attention',
+      )}
       data-attention={step.ready || undefined}
     >
       <HoldButton
@@ -349,11 +362,18 @@ function AdvanceStepButton({
         targetLabel={[
           board.tournament.name,
           context,
+          step.kind === 'startTournament' || step.kind === 'generateNextRound'
+            ? `Starting table ${board.tournament.startingTable ?? 1}`
+            : null,
           describeNextStep(board).hint,
         ]
           .filter(Boolean)
           .join(' · ')}
         holdTarget={board.advanceTarget}
+        className={cn(
+          'h-auto max-w-full whitespace-normal',
+          density === 'expanded' ? 'min-h-10 py-2' : 'min-h-8 py-1.5',
+        )}
         variant="brand"
         disabled={!step.ready}
         onConfirm={handleAdvance}
@@ -446,7 +466,7 @@ function PhaseSection({
                 >
                   <span
                     className={cn(
-                      'block h-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                      'block h-full bg-primary transition-[width] duration-(--motion-slow) ease-out motion-reduce:transition-none',
                       isBetweenRoundTarget
                         ? 'w-1/2'
                         : filled
@@ -480,7 +500,7 @@ function PhaseSection({
 }
 
 const nodeClassName =
-  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-300 ease-out motion-reduce:transition-none'
+  'flex h-6 min-w-6 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums transition-[color,background-color,border-color,box-shadow,transform] duration-(--motion-slow) ease-out motion-reduce:transition-none'
 
 const nodeEntranceClassName =
   'animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none'
@@ -547,7 +567,7 @@ function PlayerMeetingNode({
             'px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             completed
               ? completedNodeClassName
-              : 'border-accent-brand bg-accent-brand/10 text-accent-brand ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
+              : 'border-accent-brand bg-accent-brand/10 text-iris-11 hover:text-iris-12 ring-2 ring-accent-brand/20 hover:bg-accent-brand/20',
             isCurrent && viewingNodeClassName,
           )}
         >
@@ -709,21 +729,21 @@ function InertNode({
     <Tooltip>
       <TooltipTrigger asChild>
         <span
-          aria-label={tooltip.replaceAll(' · ', ', ')}
           aria-current={isBetweenRounds ? 'step' : undefined}
           className={cn(
             nodeClassName,
             upcomingNodeClassName,
             dashed && 'border-dashed',
             pill && 'px-2',
-            isBetweenRounds && 'relative',
+            'relative',
           )}
         >
-          {label}
+          <span aria-hidden>{label}</span>
+          <span className="sr-only">{tooltip.replaceAll(' · ', ', ')}</span>
           {isBetweenRounds ? (
             <span
               aria-hidden
-              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-200 ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
+              className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-round-between ring-2 ring-background duration-(--motion-panel) ease-out animate-in fade-in-0 zoom-in-50 motion-reduce:animate-none"
             />
           ) : null}
         </span>

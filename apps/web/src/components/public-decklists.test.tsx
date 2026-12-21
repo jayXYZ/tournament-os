@@ -1,18 +1,24 @@
 // @vitest-environment jsdom
+import { getFunctionName } from 'convex/server'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CurrentMatchCard } from './player-controller/current-match-card'
 import { DecklistPage } from './player-controller/decklist/decklist-page'
 import { PublicDecklists } from './public-decklists'
+import type { MyActiveMatch } from '@paper-pairings/core'
+import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type * as Convex from 'convex/react'
 import type * as Router from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
-const { query, access, saved, mutate } = vi.hoisted(() => ({
+const { query, access, saved, mutate, previous } = vi.hoisted(() => ({
   query: vi.fn(),
   access: vi.fn(),
   saved: vi.fn(),
   mutate: vi.fn(),
+  previous: vi.fn(),
 }))
 vi.mock('./player-controller/use-player-tournament-access', () => ({
   usePlayerTournamentAccess: access,
@@ -21,6 +27,7 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   ...(await original()),
   useMyDecklist: saved,
   useCardCatalog: () => null,
+  usePreviousDecklists: previous,
 }))
 vi.mock('@/components/shared/site-shell', () => ({
   SiteShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -79,13 +86,14 @@ beforeEach(() => {
           { name: 'Island', quantity: 58 },
           { name: 'Forest', quantity: 2 },
         ],
-        sideboard: [{ name: 'Mountain', quantity: 1 }],
+        sideboard: [{ name: 'Keruga, the Macrosage', quantity: 1 }],
+        companion: 'Keruga, the Macrosage',
       }
     return [{ code: 'key', name: 'Alex' }]
   })
 })
-afterEach(() => {
-  act(() => root.unmount())
+afterEach(async () => {
+  await unmountDialogRoot(root)
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -120,6 +128,9 @@ test('search and detail retain the invite, announce totals and restore search fo
   expect(document.querySelector('[role=status]')?.textContent).toBe('Alex')
   expect(document.body.textContent).toContain('Maindeck 60')
   expect(document.body.textContent).toContain('Sideboard 1')
+  expect(document.body.textContent).toContain(
+    'Keruga, the Macrosage · 1 declared Companion',
+  )
   expect(document.querySelector('a')?.href).toContain('decklist=key')
   click('All players')
   expect(document.querySelector('input')?.value).toBe('Alex')
@@ -164,10 +175,53 @@ test('the event page clears the direct selection on return and close, and replac
   expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
+test('changing seats clears a copied draft and hides stale subscription results', () => {
+  previous.mockReturnValue({
+    selected: { id: 'older', label: 'Earlier Cup' },
+    source: {
+      deckName: 'Private title',
+      maindeck: [{ name: 'Swamp', quantity: 60 }],
+      sideboard: [],
+    },
+  })
+  function render(seat: string, resultSeat: string) {
+    access.mockReturnValue({
+      state: 'ready',
+      registration: { _id: seat },
+      event: {
+        tournament: { _id: 'event', name: 'Cup', decklistRequired: true },
+        publication: {},
+      },
+    })
+    saved.mockReturnValue({
+      registrationId: resultSeat,
+      revision: 0,
+      format: 'standard',
+      enforceDecklistLegality: true,
+      dataVersion: 'unavailable',
+      check: null,
+      submissionOpen: true,
+      decklist: null,
+    })
+    act(() => root.render(<DecklistPage publicCode={event.publicCode} />))
+  }
+  render('first', 'first')
+  click('Use a previous decklist')
+  click('Copy to draft')
+  expect(document.body.textContent).toContain('Swamp')
+  render('second', 'first')
+  expect(document.body.textContent).not.toContain('Swamp')
+  render('second', 'second')
+  expect(document.body.textContent).not.toContain('Swamp')
+  expect(document.querySelector('input')?.value).toBe('')
+  expect(mutate).not.toHaveBeenCalled()
+})
+
 test('the web editor preserves a private draft while reading another list and through rewind', () => {
   function render(started: boolean) {
     access.mockReturnValue({
       state: 'ready',
+      registration: { _id: 'registration' },
       event: {
         tournament: {
           _id: 'event',
@@ -208,4 +262,85 @@ test('the web editor preserves a private draft while reading another list and th
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(document.body.textContent).toContain('61')
   expect(mutate).not.toHaveBeenCalled()
+})
+
+test('the current match opens only the opponent subscription and discards replaced or revoked data', () => {
+  const label = 'View opponent’s decklist'
+  function render(id: string, token?: string, live = true) {
+    const current = {
+      kind: 'match',
+      tournament: { lifecycle: 'in_progress' },
+      myRegistrationId: 'me',
+      myRegistrationStatus: 'active',
+      round: { roundName: 'Round 1' },
+      match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
+      me: { isBye: false },
+      opponent: {
+        name: 'Alex',
+        decklist: token ? { matchId: id, token } : undefined,
+      },
+    } as MyActiveMatch
+    act(() =>
+      root.render(
+        <CurrentMatchCard
+          live={live}
+          tournamentId={'event' as Id<'tournaments'>}
+          currentMatch={current}
+        />,
+      ),
+    )
+  }
+  const companion = 'Keruga, the Macrosage'
+  const deck = (name: string, declared = false) => ({
+    name: 'Alex',
+    maindeck: [{ name, quantity: 60 }],
+    sideboard: [{ name: companion, quantity: 2 }],
+    companion: declared ? companion : undefined,
+  })
+  query.mockReturnValue(deck('Island', true))
+  render('m')
+  expect(document.body.textContent).not.toContain(label)
+  render('m', 'first')
+  expect(query).not.toHaveBeenCalled()
+  click(label)
+  expect(
+    query.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]),
+  ).toEqual([
+    [
+      'tournaments/player:getOpponentDecklist',
+      { matchId: 'm', token: 'first' },
+    ],
+  ])
+  expect(document.body.textContent).toContain('Island')
+  expect(document.body.textContent).toContain(companion)
+  expect(document.body.textContent.match(/1 declared Companion/g)).toHaveLength(
+    1,
+  )
+  expect(document.body.textContent).toContain('Sideboard 2')
+  expect(document.body.textContent).not.toContain('All players')
+  expect(document.querySelector('a')).toBeNull()
+  query.mockReturnValue(deck('Forest'))
+  render('m', 'first')
+  expect(document.body.textContent).toContain('Forest')
+  expect(document.body.textContent).toContain(companion)
+  expect(document.body.textContent).not.toContain('declared Companion')
+  expect(document.body.textContent).not.toContain('Island')
+  query.mockReturnValue(null)
+  render('m', 'first')
+  expect(document.body.textContent).toContain('This decklist is unavailable.')
+  expect(document.body.textContent).not.toContain(companion)
+  expect(document.body.textContent).not.toContain('Forest')
+  render('replacement', 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  query.mockReturnValue(deck('Forest'))
+  click(label)
+  render('replacement', 'second', false)
+  expect(document.body.textContent).not.toContain('Forest')
+  expect(document.body.textContent).not.toContain(label)
+  render('replacement', 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  click(label)
+  render('replacement')
+  expect(document.body.textContent).not.toContain('Forest')
+  expect(document.body.textContent).toContain('Report result')
 })

@@ -1,3 +1,4 @@
+import { heldTablesValid } from "./fixedTables";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
@@ -14,7 +15,7 @@ import {
 import { project, storedDoc } from "./views";
 
 const player = v.object({ name: v.string(), number: v.number() });
-const scores = storedDoc("roundStandings").pick(
+export const scores = storedDoc("roundStandings").pick(
   "rank",
   "matchPoints",
   "matchWins",
@@ -51,7 +52,7 @@ export const roundPrint = v.union(
 // Keep the whole event's numbering, including departures and players outside
 // a later cut. The index groups by participation status, so restore creation
 // order before numbering. Only the selected round supplies display names.
-function numberPlayers(registrations: Doc<"tournamentRegistrations">[]) {
+export function numberPlayers(registrations: Doc<"tournamentRegistrations">[]) {
   const numbers = new Map(
     [...registrations]
       .sort(
@@ -73,6 +74,18 @@ function numberPlayers(registrations: Doc<"tournamentRegistrations">[]) {
       name: publicPlayerName(row.playerName)?.trim() || "Unnamed player",
     };
   };
+}
+
+export function rankedForPrint(
+  field: Doc<"tournamentRegistrations">[],
+  rows: Doc<"roundStandings">[],
+) {
+  const disqualified = new Set(
+    field
+      .filter((r) => r.participationStatus === "disqualified")
+      .map((r) => r._id),
+  );
+  return rankedRows(rows, (id) => disqualified.has(id));
 }
 
 export async function readRoundPrint(
@@ -109,14 +122,9 @@ export async function readRoundPrint(
   const field = await participantRegistrations(ctx, tournament._id);
   const printedPlayer = numberPlayers(field);
   if (kind === "standings") {
-    const disqualified = new Set(
-      field
-        .filter((r) => r.participationStatus === "disqualified")
-        .map((r) => r._id),
-    );
-    const standings = rankedRows(
+    const standings = rankedForPrint(
+      field,
       await standingsInRankOrder(ctx, round._id),
-      (id) => disqualified.has(id),
     );
     return {
       ...header,
@@ -131,6 +139,7 @@ export async function readRoundPrint(
   // The table index already supplies numeric order. Results, timer state and
   // notes have no bearing on the sheets, even for a fully reported round.
   const matches = await roundMatchesWithPlayers(ctx, round._id);
+  if (held && !heldTablesValid(matches, field)) return null;
   // As at publication, only held Swiss tables can need manual pairing.
   // Reinstatement never fills a bracket seat after a walkover.
   if (

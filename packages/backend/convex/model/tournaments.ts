@@ -1,4 +1,5 @@
-import moment from "moment-timezone";
+import { venuePatch, type VenueSelection } from "./venues";
+
 import { recordFact } from "./outbox";
 import type { TournamentFormat } from "@paper-pairings/shared/tournament-creation-utils";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -9,11 +10,12 @@ import {
   requireActiveMembership,
   requireCurrentUser,
 } from "./access";
-import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "./batching";
 import { logAuditEvent } from "./auditLog";
 import { userError } from "./errors";
 import {
   MAX_MATCHES_PER_PLAYER,
+  MAX_ROUNDS,
+  phasesInOrder,
   requireCurrentPhase,
   type TournamentPhaseInput,
   writePhases,
@@ -193,11 +195,23 @@ export async function setTableEmpty(
   return match._id;
 }
 
+// Only byes can outlive their round. Rewind deletes every other match
+// in the same transaction. Extend this guard if more deletes are deferred.
+async function liveMatch(ctx: QueryCtx, matchId: Id<"tournamentMatches">) {
+  const match = await ctx.db.get(matchId);
+  if (
+    match?.currentResultKind === "bye" &&
+    !(await ctx.db.get(match.tournamentRoundId))
+  )
+    return null;
+  return match;
+}
+
 export async function requireMatch(
   ctx: QueryCtx,
   matchId: Id<"tournamentMatches">,
 ) {
-  const match = await ctx.db.get(matchId);
+  const match = await liveMatch(ctx, matchId);
   if (!match) {
     throw new Error("Match not found");
   }
@@ -216,6 +230,7 @@ export async function requireRegisteredPlayer(
   if (!registration || registration.entryStatus !== "confirmed") {
     throw userError("Not registered for this tournament");
   }
+  requireCompetition(tournament);
   return { tournament, user, registration };
 }
 
@@ -244,6 +259,20 @@ export async function matchPlayers(
     .take(3);
 }
 
+export function isTwoPlayerTable(
+  match: Doc<"tournamentMatches">,
+  players: Doc<"tournamentMatchPlayers">[],
+) {
+  return (
+    players.length === 2 &&
+    players[0].playerId !== players[1].playerId &&
+    match.tableNumber !== undefined &&
+    players.every(
+      (p, i) => !p.isBye && p.opponentPlayerId === players[1 - i].playerId,
+    )
+  );
+}
+
 // Shared by result awards and empty-table observations. Late-entry losses
 // never occupy a table, even if a stale or malformed seat points at one.
 export async function tableRegistrations(
@@ -251,14 +280,7 @@ export async function tableRegistrations(
   match: Doc<"tournamentMatches">,
   players: Doc<"tournamentMatchPlayers">[],
 ) {
-  if (
-    players.length !== 2 ||
-    players[0].playerId === players[1].playerId ||
-    match.tableNumber === undefined ||
-    players.some(
-      (p, i) => p.isBye || p.opponentPlayerId !== players[1 - i].playerId,
-    )
-  ) {
+  if (!isTwoPlayerTable(match, players)) {
     throw userError("Select a table with two distinct players.");
   }
   return Promise.all(
@@ -285,32 +307,100 @@ export async function playerMatchInRound(
   registrationId: Id<"tournamentRegistrations">,
   roundId: Id<"tournamentRounds">,
 ) {
-  const playerRows = await ctx.db
+  const myRow = await seatInRound(ctx, registrationId, roundId);
+  if (!myRow) return null;
+  const match = await liveMatch(ctx, myRow.tournamentMatchId);
+  return match?.tournamentRoundId === roundId ? { match, myRow } : null;
+}
+
+function seatInRound(
+  ctx: QueryCtx,
+  playerId: Id<"tournamentRegistrations">,
+  roundId: Id<"tournamentRounds">,
+) {
+  return ctx.db
     .query("tournamentMatchPlayers")
-    .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
-    .take(MAX_MATCHES_PER_PLAYER);
-  for (const myRow of playerRows) {
-    const match = await ctx.db.get(myRow.tournamentMatchId);
-    if (match && match.tournamentRoundId === roundId) {
-      return { match, myRow };
+    .withIndex("by_playerId_and_tournamentRoundId", (q) =>
+      q.eq("playerId", playerId).eq("tournamentRoundId", roundId),
+    )
+    .unique();
+}
+
+// Seats waiting for cleanup can fill the history range. On overflow
+// seek only surviving rounds.
+async function candidateSeats(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .take(MAX_MATCHES_PER_PLAYER + 1);
+  if (rows.length <= MAX_MATCHES_PER_PLAYER) return rows;
+  const live: typeof rows = [];
+  for (const phase of await phasesInOrder(ctx, tournamentId)) {
+    const rounds = await ctx.db
+      .query("tournamentRounds")
+      .withIndex("by_tournamentPhaseId_and_roundNumber", (q) =>
+        q.eq("tournamentPhaseId", phase._id),
+      )
+      .take(MAX_ROUNDS);
+    for (const round of rounds) {
+      const seat = await seatInRound(ctx, playerId, round._id);
+      if (seat) live.push(seat);
     }
   }
-  return null;
+  return live;
+}
+
+// Resolve seats against their parent here so every history consumer sees
+// the removal immediately, even when all cleanup jobs are still pending.
+export async function playerSeatHistory(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  playerId: Id<"tournamentRegistrations">,
+) {
+  const seats = await candidateSeats(ctx, tournamentId, playerId);
+  const rows = await Promise.all(
+    seats.map(async (playerRow) => {
+      const match = await liveMatch(ctx, playerRow.tournamentMatchId);
+      if (
+        match?.tournamentId !== tournamentId ||
+        match.tournamentRoundId !== playerRow.tournamentRoundId
+      )
+        return null;
+      return { playerRow, match };
+    }),
+  );
+  return rows.filter((row) => row !== null);
 }
 
 export async function roundMatchesWithPlayers(
   ctx: QueryCtx,
   roundId: Id<"tournamentRounds">,
 ) {
+  // One range for the whole round. Keep the same player-id order within
+  // each table as matchPlayers. Never silently truncate a malformed field.
   const matches = await roundMatches(ctx, roundId);
-  return await mapAsyncInBatches(
-    matches,
-    DATABASE_IO_BATCH_SIZE,
-    async (match) => ({
-      match,
-      players: await matchPlayers(ctx, match._id),
-    }),
-  );
+  const rows = await ctx.db
+    .query("tournamentMatchPlayers")
+    .withIndex("by_tournamentRoundId_and_tournamentMatchId_and_playerId", (q) =>
+      q.eq("tournamentRoundId", roundId),
+    )
+    .take(MAX_TOURNAMENT_PLAYERS + 1);
+  if (rows.length > MAX_TOURNAMENT_PLAYERS)
+    throw new Error("Too many players in round");
+  const byMatch = new Map<Id<"tournamentMatches">, typeof rows>();
+  for (const row of rows) {
+    const group = byMatch.get(row.tournamentMatchId);
+    if (group) group.push(row);
+    else byMatch.set(row.tournamentMatchId, [row]);
+  }
+  return matches.map((match) => ({
+    match,
+    players: byMatch.get(match._id) ?? [],
+  }));
 }
 
 export const PAIRINGS_REWIND_RECORDED_RESULT_REASON =
@@ -356,6 +446,7 @@ export function tournamentSummary(tournament: Doc<"tournaments">) {
     lifecycle: tournament.lifecycle,
     startDate: tournament.startDate,
     timeZone: tournament.timeZone,
+    venue: tournament.venue,
     playerCapacity: tournament.playerCapacity,
     isTestEvent: tournament.isTestEvent,
   };
@@ -375,11 +466,10 @@ export function publicTournamentListing(
 
 export async function createTournament(
   ctx: MutationCtx,
-  args: {
+  args: VenueSelection & {
     organizationId: Id<"organizations">;
     name: string;
     startDate: number;
-    timeZone?: string;
     playerCapacity: number;
     format: TournamentFormat;
     isTestEvent: boolean;
@@ -396,12 +486,12 @@ export async function createTournament(
   const tournamentId = await ctx.db.insert("tournaments", {
     name: cleanListingName(args.name, "Tournament name"),
     publicCode,
+    ...(await venuePatch(ctx, args.organizationId, args)),
     organizationId: args.organizationId,
     createdBy: user._id,
     visibility: args.visibility ?? "public",
     lifecycle: "setup",
     startDate: validStartDate(args.startDate),
-    timeZone: validTimeZone(args.timeZone ?? "UTC"),
     playerCapacity: validCapacity(args.playerCapacity),
     format: args.format,
     isTestEvent: args.isTestEvent,
@@ -426,8 +516,15 @@ export async function createTournament(
       },
     });
   }
+  if (args.format === "registration only")
+    return { tournamentId, phaseIds: [] };
   const phaseIds = await writePhases(ctx, tournamentId, args.phases, now);
   return { tournamentId, phaseIds };
+}
+
+export function requireCompetition(tournament: Doc<"tournaments">) {
+  if (tournament.format === "registration only")
+    throw userError("This event is for registration only.");
 }
 
 export function requireSetupEditable(tournament: Doc<"tournaments">) {
@@ -536,17 +633,18 @@ export async function tournamentViewAccess(
   allowed: boolean;
   viewer: Doc<"users"> | null;
   confirmed?: boolean;
+  invited?: boolean;
 }> {
   // Private events normally admit invite holders and registered players.
   // A deletion hides the event even while those rows await their batch.
   if (tournament.pendingCleanup === "delete") {
     return { allowed: false, viewer: null };
   }
-  if (
-    isPubliclyViewable(tournament) ||
-    (await inviteCodeGrantsAccess(ctx, tournament, inviteCode))
-  ) {
+  if (isPubliclyViewable(tournament)) {
     return { allowed: true, viewer: null };
+  }
+  if (await inviteCodeGrantsAccess(ctx, tournament, inviteCode)) {
+    return { allowed: true, viewer: null, invited: true };
   }
   const viewer = await currentUserOrNull(ctx);
   if (!viewer) {
@@ -631,12 +729,6 @@ export function cleanName(value: string, label: string) {
   return trimmed;
 }
 
-export function validTimeZone(zone: string) {
-  if (zone.length > 80 || !moment.tz.names().includes(zone))
-    throw userError("Choose an IANA time zone, such as America/New_York.");
-  return zone;
-}
-
 // Convex's v.number() validator accepts every IEEE-754 double, including NaN
 // and the infinities (see model/pagination.ts for the same hole on page
 // sizes). startDate is denormalized onto every registration and drives an
@@ -644,7 +736,7 @@ export function validTimeZone(zone: string) {
 // tournamentStartDate), so a non-finite value must never reach the tournament
 // document or the fan-out that copies it there.
 export function validStartDate(value: number) {
-  if (!Number.isFinite(value)) {
+  if (!Number.isFinite(new Date(value).getTime())) {
     throw userError("Tournament start date must be a valid date");
   }
   return value;

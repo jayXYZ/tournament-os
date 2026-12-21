@@ -5,18 +5,38 @@ Convex backend (`@paper-pairings/backend`) and platform-agnostic player hooks
 (`@paper-pairings/core`) with the web app, and authenticates against the same
 Clerk instance.
 
+## Supported platforms
+
+Expo targets iOS and Android only. For a browser, run `pnpm dev:frontend`
+from the repository root to start [apps/web](../web) on port 3000.
+Use `pnpm build:web` for its production build. Native tests still use
+`react-native-web` and `react-dom` to render components in jsdom.
+
+Keep `platforms` in [app.json](app.json) and inherit it in
+[app.config.ts](app.config.ts). Expo CLI 58 rejects an explicit
+`expo export --platform web` before bundling.
+
 ## Stack
 
-- **Expo SDK 56** + **expo-router** (file-based routing, `src/app`)
+- **Expo SDK 58** + **expo-router** (file-based routing, `src/app`)
 - **Clerk** (`@clerk/expo`) for auth, using the **prebuilt native components**
   (`<AuthView />` and, on iOS, `<UserProfileView />`) and a `SecureStore` token cache
 - **Convex** (`ConvexProviderWithClerk`) for realtime data
 - **Sentry** wired into the app (`_layout.tsx`) and Metro (`getSentryExpoConfig`)
 - Shared workspace packages: `@paper-pairings/backend`, `@paper-pairings/core`
 
-> ⚠️ `@clerk/expo` is pinned **exactly** at `3.4.6` behind a Swift 6 pnpm patch
-> (`patches/@clerk__expo.patch`, version-qualified in `pnpm-workspace.yaml` so a
-> bump fails loudly). Don't bump it without redoing the patch.
+Clerk Expo 4 loads the prebuilt views from `@clerk/expo-native-components`.
+Keep both packages installed and use the `@clerk/expo/native-components`
+entry point. The `@clerk/expo` config plugin applies the native plugin.
+The old Swift 6 patch for 3.4.6 is obsolete.
+
+Rebuild both development clients when upgrading from SDK 56 or 57.
+Use a clean checkout or back up local native edits before regenerating
+the ignored projects. Clerk sets the iOS app deployment target to 17.0.
+Before signing, check that the App ID and provisioning profile support
+the Sign in with Apple entitlement enabled by Clerk's config plugin.
+Android needs JDK 17, SDK Platform 37.0, Build Tools 37.0.0 and 36.0.0
+and NDK 27.1.12297006. Set the Convex origin described below first.
 
 ## ⚠️ Requires a development build (not Expo Go)
 
@@ -61,8 +81,14 @@ Xcode 27 refuses pod targets below iOS 15, so `app.config.ts` lifts them to
    - `EXPO_PUBLIC_CONVEX_URL` — same as `apps/web`'s `VITE_CONVEX_URL`
    - `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` — same Clerk app as the web app
 
-> Clerk must have a JWT template named `convex` (the web app already relies on
-> it) for authenticated Convex queries to work.
+> Configure the Clerk session token with `convex` in its audience or provide
+> a JWT template named `convex`. Native, web and server rendering use the
+> session token when its audience includes `convex` and the template otherwise.
+
+Android prebuild requires `EXPO_PUBLIC_CONVEX_URL`. Use the same origin without
+a trailing slash for the binary and JS. Regenerate the Android project and
+rebuild when changing origins, including for development clients. A JS update alone cannot move
+the [mutation retry guard](../../docs/native-socket-audit.md) to another host.
 
 ## Layout
 
@@ -116,6 +142,19 @@ Tournament opens the home list until the player selects an event. Switching
 tabs and returning to Tournament keeps the event and its selected page open.
 Tapping Tournament again stays in the event. Use Back to return to the list.
 
+The app keeps its black background under both system appearances. Wider
+labels such as Standings get more room in the event tabs. At larger text
+sizes the tabs can wrap into two rows. Match shows the opponent's
+full name above the score, even when the column label is shortened. Tap the
+upper or lower half of a score to change it. The oversized counters keep their
+display size while the result preview scales with system text. After changing
+text size, check the preview again before submitting.
+
+When checking a build, try changing text size with an unsent score and with
+a Deck draft. Check that you can still read the focused field above the
+keyboard, switch to History and return to the same draft. Scroll to the last
+control on each page and check that it clears the tab bar.
+
 ## Life history
 
 Choose **Life history** from either player's gear menu. The ledger opens on
@@ -130,6 +169,10 @@ starting total within that window leaves no entry in the ledger.
 Reset starts a new game at 20–20 and archives the previous game if it had
 life changes or an imported score. Use the arrows in Life history to review
 previous games. Games stay on this device and work offline without signing in.
+
+Use the [live round rehearsal](../../docs/native-live-clock.md) to check
+the tracker clock, retained totals and notification preferences across two
+local events on iOS and Android.
 
 ## Headless sign-in for test runs
 
@@ -148,16 +191,61 @@ does: `POST https://api.clerk.com/v1/sign_in_tokens` with `{ "user_id": … }`.
 Tickets are single-use credentials: the route never logs, stores, or shows
 one. A release build (`__DEV__` false) sends either link home and does nothing.
 
+## Local preview restart
+
+Use an idle simulator or emulator with the Paper Pairings development client
+already installed. The [standalone Expo project](e2e/preview-restart/index.tsx)
+loads the production `nativePreview` adapter and core without mounting the
+player app, signing in or contacting a backend. It redirects `Paths.cache`
+within its own JS runtime to a fresh subdirectory of the real Expo cache.
+The synthetic gzip file stays there until the OS evicts it.
+
+From the repository root after `pnpm install`, start a separate Metro server.
+Keep this process running through both launches. The UUID selects the same
+test directory on each launch. IPv4 first keeps Metro reachable at the
+link's `127.0.0.1` address if localhost also resolves to `::1`.
+Disabling lazy bundling avoids resolving the
+dynamic filesystem import relative to the nested project.
+
+```sh
+NODE_OPTIONS=--dns-result-order=ipv4first PREVIEW_RUN=$(uuidgen) \
+  EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 EXPO_NO_METRO_LAZY=1 CI=1 \
+  pnpm --filter @paper-pairings/native exec expo start e2e/preview-restart \
+  --localhost --dev-client --scheme exp+paper-pairings-native --port 8097
+```
+
+1. On Android only, check `adb -s <serial> reverse --list` for conflicts,
+   then run `adb -s <serial> reverse tcp:8097 tcp:8097`.
+2. Open the development client with
+   `exp+paper-pairings-native://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8097`.
+   Record the app PID, UUID and SHA-256. Require **PASS cold**, file absent
+   before loading, one pull and 48 matching bytes afterward.
+3. Quit the app from the iOS app switcher or force stop it in Android's
+   app settings. Open the same link again. Check for a different process ID
+   with `ps -A -o pid,comm | grep '[P]aperPairings.app/PaperPairings$'`
+   on the simulator host (match the simulator UUID in the path) or
+   `adb -s <serial> shell pidof com.paperpairings.app` on Android.
+   A JS reload does not qualify. Require **PASS warm** with the same UUID,
+   hash, 48 matching bytes and card, file present before loading and zero
+   pulls. A warm pull returns null so a fallback cannot supply the card.
+4. Stop Metro, remove only the reverse you added with
+   `adb -s <serial> reverse --remove tcp:8097` and shut down any devices
+   you started. Restart Metro with a new UUID for another pair of launches.
+
 ## Device E2E (Maestro)
 
 The join, scanner and player flows run on an iOS simulator or Android
 emulator with [Maestro](https://maestro.dev). The runner in `e2e/run.mjs`
-drives one flow per scenario in `e2e/flows/`.
+drives one flow per scenario in `e2e/flows/`. Use a dedicated test device
+with no personal session. Session links sign out the current account.
+Keep Maestro output and artifacts private. They can include sign-in links
+and invite codes.
 
 ```sh
 pnpm dev:native                                  # Metro, in its own terminal
 pnpm --filter @paper-pairings/native e2e:ios     # every flow
 pnpm --filter @paper-pairings/native e2e:ios 05-comped.yaml 14-signed-out-then-sign-in.yaml
+pnpm --filter @paper-pairings/native e2e:ios 10-private-invite.yaml 21-scan-typed.yaml
 
 # Android example with an installed development build and Metro on port 8081
 adb -s emulator-5554 reverse tcp:8081 tcp:8081
@@ -171,9 +259,9 @@ Each run:
    scanner flows can reach home's empty state);
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
-   deployment, pins the Convex CLI to it over any deploy key in the shell
-   or env files, and refuses one whose Clerk issuer is not a development
-   instance), through the public mutations called with
+   deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
+   exchange inputs, and requires a Clerk development issuer), through
+   the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
    off a Clerk development instance or with a live Stripe key;
@@ -186,6 +274,22 @@ Each run:
 4. runs `maestro test` against the selected device, with the camera
    permission allowed on every launch unless a flow sets
    `CAMERA_PERMISSION` (`deny` or `unset`; `flows/subflows/launch.yaml`).
+   On iOS, the test launch hides Expo’s floating Tools button, which can
+   cover the scanner button on a fresh install.
+
+Before requesting a ticket, the shared setup waits for signed-out home,
+signing out first if needed. This keeps the previous account’s home from
+satisfying the next sign-in wait. Flows 10 and 14 sign in over a join screen
+and wait for the same code to resolve again.
+
+Flows 10 and 21 each register the player in a different fresh private event.
+Flow 10 checks the Public Code signed out and as a signed-in stranger before
+joining by Invite Link. Flow 21 types a dashed invite in the scanner, joins,
+returns home and types that event’s Public Code to use “Open the event”.
+Both scanner paths must return home with one Back action. After a successful
+run the runner checks each selected private seat for confirmed entry and
+active participation. The Public Code must then admit that player and stay
+hidden from anonymous viewers.
 
 Prerequisites:
 
@@ -202,8 +306,8 @@ Prerequisites:
   Release any active UI automation session first. Maestro needs exclusive
   access to Android's UI automation service.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).
-  The paid flows read `EXPO_PUBLIC_WEB_ORIGIN` the way Metro does (shell,
-  then `.env.local`); start Metro and the runner with the same value.
+  Start Metro and the runner with the same `EXPO_PUBLIC_WEB_ORIGIN` and
+  `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT` (shell, then native `.env.local`).
 - Maestro, installed per user, never into the repo:
   `curl -Ls "https://get.maestro.mobile.dev" | bash` (puts it under
   `~/.maestro`; set `MAESTRO_BIN` to use another). Maestro needs Java 17+;
@@ -218,19 +322,57 @@ deployment; `pnpm db:wipe` clears them. Seeded paid events use a stand-in
 Stripe account (`devSeed:markOrganizationPayoutsReady`). Checkout charges
 the platform account, so with the deployment's test-mode key they can take
 a test payment; only a payout to the stand-in fails, and the seed refuses a
-deployment with a live key. The flows stop at the join screen's hand-off
-regardless. The scanner flows cover its entry points, the
+deployment with a live key. No flow taps a payment or retry button.
+The scanner flows cover its entry points, the
 permission explainer and refused state, and typed codes. Scanning a real
 QR code, the scan lock and re-arm, haptics and the torch still need a
 physical phone. The Stripe round trip is separate. Results are recorded in
 [delivery status](../../docs/delivery-status.md).
 
+### Synthetic payment returns
+
+Use the dedicated development setup above. The runner still seeds events
+and signs in test players. For a focused run, select
+`03-paid.yaml 04-paid-approval.yaml 05-comped.yaml 24-scan-paid.yaml 25-payment-return.yaml`.
+Keep the backend switch `NATIVE_ENTRY_CHECKOUT` unset throughout.
+
+- Leave the app switch unset for the default run. With a web origin,
+  expect web payment only. Without one, expect the unavailable message.
+- For the opt-in run, set only the app switch
+  `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT=sandbox` in both terminals.
+  Restart Metro with a fresh cache (`pnpm --filter @paper-pairings/native exec expo start --clear`)
+  whenever the switch changes, including when you unset it afterward.
+  Expect the priced Stripe button alongside any configured web handoff.
+  Approval and badge-included entry must still offer no payment.
+
+Flow 24 types the paid Public Code with camera access denied. Without an
+open checkout, ordinary and cancellation links must leave Join on top.
+Back returns to the scanner and Close returns home.
+
+Flow 25 stops the app before each link so the development client must
+reopen the same Metro bundle. If Expo shows its launcher, the flow taps
+the configured Metro URL to preserve the pending link. If the client reuses
+a cached server, set `E2E_METRO_URL` to the URL shown in the launcher before
+running the suite. With checkout off, both links lead home. Home alone
+cannot distinguish a dropped link from a redirect, so run both modes.
+With the app switch on, the ordinary link prompts for sign-in. After the
+session link, expect **No payment found** for the fresh paid event.
+The signed-in cold launch with `cancelled=true` must show the same result.
+Each time, **Back to event** leads to the paid event and one native Back
+leads home. Replaying the link in a running app tests a different path.
+
+After a successful run selecting 03, 24 or 25, the runner verifies the
+seeded event ID and checks that the player has no registration or payment
+order. These links do not exercise a matching browser session, Stripe
+redirects, wallets or settlement. See the separate
+[native sandbox checklist](../../docs/payments.md#native-tournament-checkout).
+
 ## Monorepo notes
 
 - The repo uses `nodeLinker: hoisted` (set in `pnpm-workspace.yaml`) —
   Expo/Metro's recommended pnpm layout.
-- `metro.config.js` just wraps `getSentryExpoConfig`; Expo's default config
-  detects the monorepo on its own.
+- `metro.config.js` uses `getSentryExpoConfig` with browser replay and
+  feedback excluded from native bundles. Expo detects the monorepo.
 
 ## Delivery and next steps
 
@@ -239,7 +381,43 @@ round. History includes unreported matches and the drop action. Deck appears
 for events collecting lists. Drafts live in memory for this registration
 until the screen closes or access changes.
 
+### Recovering from a failed read
+
+Use **Retry** to reload a failed panel. After an interrupted submission,
+check the current registration, result or saved deck before submitting again.
+**Retry account setup** runs the sign-in check and can claim an enrollment.
+If you dismiss that warning, switch away from the app and return to see
+the retry option again. A failed enrollment lookup or a server refusal
+needs an explicit retry. If a connection failure interrupted automatic
+sign-in, the app can try setup again after a new socket verifies the same
+session and the enrollment lookup finishes.
+
+**Back to tournaments** leaves the event and any scanner
+under it. Leaving an editor can discard local changes.
+
+**Check saved answers** reloads private registration details with sharing
+and deletion controls closed. If previous decklists fail to load, cancel the
+picker to keep working with the current list.
+
+On a [sandbox checkout return](../../docs/payments.md#native-tournament-checkout),
+**Check event** retries the event lookup. A visible registration-only event
+opens its roster screen. A hidden or missing event gives signed-out players
+the same sign-in prompt. **Check payment status** refreshes the order
+without starting checkout. Wait for confirmation if you just paid.
+**Retry payment** starts another checkout attempt for the current order.
+
+See the [recovery checks and gaps](../../docs/native-recovery.md) and
+[offline behavior](../../docs/native-reconnect.md).
+
 ### Registered player rehearsal
+
+For the [deck reconnect rehearsal](../../docs/native-socket-audit.md#deck-drafts-and-account-changes),
+use the isolated socket runner with `--deck`. It checks the deck portion of
+step 3 with synthetic accounts, a separate staff API client and a local card
+fixture. Rehearse the web UI and score entry separately.
+
+For an offline comparison of missed rounds, double losses and DQs, see the
+[History and Standings replay](../../docs/native-adjudication.md).
 
 Run `pnpm --filter @paper-pairings/native test` for isolated route tests
 with mocked providers and React Native Web primitives. On an isolated dev
@@ -276,8 +454,9 @@ with an organizer and the same account on web.
 
 The [iOS simulators](../../docs/delivery-status.md#ios-and-web) and
 [Android emulator](../../docs/delivery-status.md#android-and-web-2026-12-13)
-passed the cross-client checks. All 23 Maestro flows passed on iOS and
-across runs on Android. Both platforms were sampled at large text sizes.
+passed the cross-client checks. The 23 Maestro flows at those revisions
+passed on iOS and across runs on Android. Those runs predate the synthetic
+payment returns. Both platforms were sampled at large text sizes.
 Use the [physical-device checklist](../../docs/pilot-device-checks.md)
 for the remaining accessibility, keyboard and hardware checks.
 
@@ -285,10 +464,12 @@ Free/approval joining at `/join/<code>`, the web payment hand-off
 (`EXPO_PUBLIC_WEB_ORIGIN`), and the QR scanner (`/scan`, opened from home)
 merged in PR #51. The [iOS simulator](../../docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04)
 and [Android emulator](../../docs/delivery-status.md#android-font-changes-and-maestro)
-exercised scanner flows. Physical camera checks remain open, as do the
-[native payment return flow and universal links](../../docs/plans/qr-join.md).
+exercised scanner flows. Physical camera checks and universal links remain
+open. [Native tournament Checkout](../../docs/payments.md#native-tournament-checkout)
+is disabled by default. Keep the web handoff configured. Native returns
+still need sandbox, wallet and physical device verification.
 
-The native build script and CI export iOS and Android bundles only. The web
-target remains an open fix-or-remove task. Exporting bundles does not verify
-device behavior or Sentry capture; record those checks in
+Run `pnpm build:native` from the repository root to export the same iOS
+and Android bundles as CI. Verify device behavior and Sentry capture
+separately and record those checks in
 [delivery status](../../docs/delivery-status.md).

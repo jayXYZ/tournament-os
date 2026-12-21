@@ -1,3 +1,4 @@
+import { registrationAnswers, registrationFields } from "./registrationValues";
 import * as push from "./pushValues";
 import {
   ownerId,
@@ -13,10 +14,14 @@ import { subject, change } from "./conductValues";
 
 import {
   publicationSettings,
+  releasedStanding,
+  venueAddress,
   missedRoundsValidator,
   attendanceDecisionValidator,
   attendanceTotalsValidator,
   auditActorRoleValidator,
+  eventStaffRole,
+  tournamentActorRole,
   conventionAuditEventValidator,
   conventionLifecycleValidator,
   eventPayoutStatusValidator,
@@ -74,6 +79,8 @@ const decklistContents = {
   // holds the rest of the pool. Size rules are per-format submission-time
   // validation, not schema shape.
   sideboard: v.array(decklistCardEntryValidator),
+  // Submitted spelling of the sideboard row containing the declared copy.
+  companion: v.optional(v.string()),
   // The submission exactly as the player typed or pasted it (ordering,
   // set codes, comments), so the editor round-trips their input and
   // disputes can reference the original text. Absent when the list was
@@ -94,7 +101,28 @@ const deliveryFields = {
   confirmation: v.optional(confirmation),
 };
 
+const eventVenue = {
+  venueId: v.optional(v.id("venues")),
+  venue: v.optional(venueAddress),
+  cityKey: v.optional(v.string()),
+  timeZone: v.string(),
+};
+
 export default defineSchema({
+  venues: defineTable({
+    organizationId: v.id("organizations"),
+    address: venueAddress,
+    timeZone: v.string(),
+  }).index("by_organizationId", ["organizationId"]),
+  organizerFavorites: defineTable({
+    organizationId: v.id("organizations"),
+    userId: v.id("users"),
+    participantId: v.id("participants"),
+  }).index("by_organizationId_and_userId_and_participantId", [
+    "organizationId",
+    "userId",
+    "participantId",
+  ]),
   notificationSettings: defineTable({
     userId: v.id("users"),
     preferences: push.preferences,
@@ -313,10 +341,15 @@ export default defineSchema({
     .index("by_userId_and_status", ["userId", "status"]),
 
   personalInvitations: defineTable({
+    listName: v.optional(v.string()),
+    inviteeName: v.optional(v.string()),
+    acceptedAt: v.optional(v.number()),
+    acceptedBy: v.optional(v.id("users")),
     ownerId: v.id("tournaments"),
     email: v.string(),
     reference: v.string(),
     status: v.union(
+      v.literal("draft"),
       v.literal("pending"),
       v.literal("expired"),
       v.literal("revoked"),
@@ -328,6 +361,7 @@ export default defineSchema({
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_ownerId_and_email", ["ownerId", "email"])
+    .index("by_ownerId_and_listName", ["ownerId", "listName"])
     .index("by_reference", ["reference"]),
 
   invitationSuppressions: defineTable({ email: v.string() }).index("by_email", [
@@ -398,6 +432,8 @@ export default defineSchema({
   // decodes the pair through model/paidEventOwner.ts, the one validated
   // parser.
   paymentOrders: defineTable({
+    offerExpiresAt: v.optional(v.number()),
+    offerGeneration: v.optional(v.number()),
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
     organizationId: v.id("organizations"),
@@ -433,11 +469,33 @@ export default defineSchema({
     stripePaymentIntentId: v.optional(v.string()),
     // source_transaction for the payout transfer (phase E).
     stripeChargeId: v.optional(v.string()),
+    // Reporting only. Settlement always uses the original amountBreakdown.
+    chargeFee: v.optional(
+      v.object({
+        chargeId: v.string(),
+        paymentIntentId: v.string(),
+        balanceTransactionId: v.string(),
+        totalCents: v.number(),
+        estimatedCents: v.number(),
+        actualCents: v.number(),
+        checkedAt: v.number(),
+      }),
+    ),
     paidAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_paidAt", ["organizationId", "paidAt"])
+    .index("by_chargeFee_balanceTransactionId", [
+      "chargeFee.balanceTransactionId",
+    ])
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_registrationId", ["registrationId"])
     .index("by_tournamentId_and_status", ["tournamentId", "status"])
+    .index("by_tournamentId_and_status_and_offerGeneration", [
+      "tournamentId",
+      "status",
+      "offerGeneration",
+    ])
     .index("by_conventionId_and_status", ["conventionId", "status"])
     // The per-type price freeze and delete guard read this.
     .index("by_ticketTypeId", ["ticketTypeId"])
@@ -453,6 +511,7 @@ export default defineSchema({
   // tournamentId/conventionId is set, copied from the refunded order by
   // queueRefund (payments/refunds.ts), the single insertion point.
   paymentRefunds: defineTable({
+    organizationId: v.id("organizations"),
     orderId: v.id("paymentOrders"),
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
@@ -488,6 +547,11 @@ export default defineSchema({
     initiatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_stripeRefundId", [
+      "organizationId",
+      "status",
+      "stripeRefundId",
+    ])
     .index("by_orderId", ["orderId"])
     .index("by_outstandingSeatRefundFor", ["outstandingSeatRefundFor"])
     .index("by_tournamentId_and_participantId", [
@@ -553,6 +617,7 @@ export default defineSchema({
     error: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status", ["organizationId", "status"])
     .index("by_tournamentId", ["tournamentId"])
     .index("by_conventionId", ["conventionId"]),
 
@@ -561,9 +626,10 @@ export default defineSchema({
   // payment. amountCents is the entry fee minus this row's share of the
   // absorbed-fee deduction.
   payoutTransfers: defineTable({
+    organizationId: v.id("organizations"),
     payoutId: v.id("eventPayouts"),
-    // Provenance copy of the payout's owner pair (exactly one set); never
-    // queried by owner — reads go through by_payoutId_and_status/by_orderId.
+    // The queue rechecks the payout's owner pair (exactly one set)
+    // against the organization, order and payout before showing a transfer.
     tournamentId: v.optional(v.id("tournaments")),
     conventionId: v.optional(v.id("conventions")),
     orderId: v.id("paymentOrders"),
@@ -588,6 +654,11 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     updatedAt: v.number(),
   })
+    .index("by_organizationId_and_status_and_outcomeUnknown", [
+      "organizationId",
+      "status",
+      "outcomeUnknown",
+    ])
     .index("by_payoutId_and_status", ["payoutId", "status"])
     .index("by_payoutId_and_status_and_attemptCount", [
       "payoutId",
@@ -629,6 +700,7 @@ export default defineSchema({
     // the first entity to carry one. startDate keeps the tournament field
     // name so refund-window and discovery code reads it structurally.
     startDate: v.number(),
+    ...eventVenue,
     endDate: v.number(),
     // Badge capacity. Same required shape as the tournament field so
     // capacity guards generalize structurally; confirmed badges occupy it.
@@ -662,9 +734,32 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_publicCode", ["publicCode"])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_cityKey_and_startDate", [
+      "organizationId",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
     .index("by_visibility_and_lifecycle_and_startDate", [
       "visibility",
       "lifecycle",
+      "startDate",
+    ])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_endDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "endDate",
+    ])
+    .index("by_organizationId_and_cityKey_and_startDate", [
+      "organizationId",
+      "cityKey",
       "startDate",
     ])
     .index("by_visibility_and_lifecycle_and_endDate", [
@@ -782,6 +877,24 @@ export default defineSchema({
     event: conventionAuditEventValidator,
   }).index("by_conventionId", ["conventionId"]),
 
+  eventStaffCodes: defineTable({
+    userId: v.id("users"),
+    code: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_userId", ["userId"]),
+
+  eventStaff: defineTable({
+    tournamentId: v.id("tournaments"),
+    userId: v.id("users"),
+    role: eventStaffRole,
+    link: v.string(),
+  })
+    .index("by_tournamentId_and_userId", ["tournamentId", "userId"])
+    .index("by_userId", ["userId"])
+    .index("by_link", ["link"]),
+
   tournaments: defineTable({
     name: v.string(),
     // Random URL identity (CONTEXT.md "Public Code", model/publicCodes.ts):
@@ -799,7 +912,7 @@ export default defineSchema({
     visibility: tournamentVisibilityValidator,
     lifecycle: tournamentLifecycleValidator,
     startDate: v.number(),
-    timeZone: v.string(),
+    ...eventVenue,
     playerCapacity: v.number(),
     format: tournamentFormatValidator,
     isTestEvent: v.boolean(),
@@ -816,7 +929,11 @@ export default defineSchema({
     // surfaces. Disabled by default so organizers can review pairings first.
     // Distinguish a return to the same step after a rewind or timer reset.
     progressionRevision: v.optional(v.number()),
+    // Revoke reviews of a promoted round without binding them to the clock.
+    standingsRewindRevision: v.optional(v.number()),
     autoPublishPairings: v.boolean(),
+    // First ordinary table for future draws. Fixed requests are absolute.
+    startingTable: v.optional(v.number()),
     // Unset audiences follow event access. Collected lists default to completion.
     ...publicationSettings.fields,
     checkInEnabled: v.optional(v.boolean()),
@@ -838,6 +955,13 @@ export default defineSchema({
     // registrations directly but leaves already-filed applications awaiting
     // review.
     registrationRequiresApproval: v.boolean(),
+    inviteOnly: v.optional(v.boolean()),
+    automaticWaitlist: v.optional(v.boolean()),
+    lastTicket: v.optional(v.number()),
+    closedThrough: v.optional(v.number()),
+    openOffers: v.optional(v.number()),
+    offerGeneration: v.optional(v.number()),
+    registrationFields: v.optional(registrationFields),
     // Entry fee in integer USD cents; absent means the event is free and the
     // whole paid-registration flow keys off its presence. Setting it requires
     // the organization's Stripe account to be payouts-ready, and it freezes
@@ -883,6 +1007,18 @@ export default defineSchema({
   })
     .index("by_organizationId", ["organizationId"])
     .index("by_publicCode", ["publicCode"])
+    .index("by_visibility_and_lifecycle_and_cityKey_and_startDate", [
+      "visibility",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
+    .index("by_organizationId_and_lifecycle_and_cityKey_and_startDate", [
+      "organizationId",
+      "lifecycle",
+      "cityKey",
+      "startDate",
+    ])
     .index("by_visibility_and_lifecycle_and_startDate", [
       "visibility",
       "lifecycle",
@@ -962,7 +1098,37 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
+  // An open roster can see several staff enrollment addresses
+  // for one seat. Keep each replay check until closure or cancellation.
+  rosterEnrollmentEmails: defineTable({
+    tournamentId: v.id("tournaments"),
+    registrationId: v.id("tournamentRegistrations"),
+    emailKey: v.string(),
+  })
+    .index("by_tournamentId_and_emailKey", ["tournamentId", "emailKey"])
+    .index("by_registrationId", ["registrationId"]),
+
+  registrationAnswers: defineTable({
+    registrationId: v.id("tournamentRegistrations"),
+    tournamentId: v.id("tournaments"),
+    answers: registrationAnswers,
+    staffFiled: v.boolean(),
+    shared: v.boolean(),
+    revision: v.number(),
+  })
+    .index("by_registrationId", ["registrationId"])
+    .index("by_tournamentId", ["tournamentId"]),
+
   tournamentRegistrations: defineTable({
+    waitlistTicket: v.optional(v.number()),
+    admissionRevision: v.optional(v.string()),
+    intakeChecked: v.optional(v.literal(true)),
+    // Independent of whether staff supplied answers or a player erased them.
+    staffFilingToken: v.optional(v.string()),
+    // Last domain event on this entry's stream. No facts yet means zero.
+    factVersion: v.optional(v.number()),
+    // Staff-only request. Player and paper views use the actual match table.
+    fixedTable: v.optional(v.number()),
     // Only the purchase that seated this entry. The row may be reused
     // for a new checkout, a free pass or a comp while old orders stay paid.
     seatOrderId: v.optional(v.id("paymentOrders")),
@@ -999,7 +1165,7 @@ export default defineSchema({
     // players without reviving voluntary drops or disqualifications.
     eliminatedByRoundId: v.optional(v.id("tournamentRounds")),
     // The player-safe display name (user.name or an organizer-typed name —
-    // never an email) stamped at registration time and copied onto standings
+    // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
     // row. Absent when the entry has no usable name yet — an account with no
@@ -1064,6 +1230,14 @@ export default defineSchema({
     // start charging. A player's own re-entry (registerSelf, checkout)
     // clears it: they come back in under the event's ordinary terms.
     entryFeeExempt: v.optional(v.literal(true)),
+    // Only a confirmed seat moved from a Guest. A retry after sign-in
+    // returns it just like a Claim in the same transaction. An organizer
+    // can also exempt an already linked player, so fee treatment alone
+    // cannot establish this. Cleared when the seat is released.
+    claimedGuestSeat: v.optional(v.literal(true)),
+    // Event-scoped digest for CSV replay after a claim and address change.
+    // Never used to associate a player with an account.
+    csvEmailKey: v.optional(v.string()),
     createdAt: v.number(),
     // The player's fixed random tiebreaker for this tournament, breaking
     // otherwise-perfect standings ties. Derived at registration time from
@@ -1077,6 +1251,10 @@ export default defineSchema({
     // startDate column exists so a reschedule's sync batches can range-read
     // only rows whose denormalized copy is stale (see
     // syncRegistrationStartDatesBatch).
+    .index("by_tournamentId_and_waitlistTicket", [
+      "tournamentId",
+      "waitlistTicket",
+    ])
     .index("by_tournamentId_and_tournamentStartDate", [
       "tournamentId",
       "tournamentStartDate",
@@ -1139,6 +1317,7 @@ export default defineSchema({
     .searchIndex("search_organizerLabel", {
       searchField: "organizerLabel",
       filterFields: [
+        "participantId",
         "tournamentId",
         "entryStatus",
         "participationStatus",
@@ -1245,6 +1424,11 @@ export default defineSchema({
     ]),
 
   tournamentRounds: defineTable({
+    // Large cuts stamp this bounded set once instead of patching every
+    // standings row. Only active stamps are overridden.
+    cutEliminations: v.optional(v.array(v.id("tournamentRegistrations"))),
+    // Invalidated rows awaiting replacement at recompletion.
+    retainedStandings: v.optional(v.literal(true)),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     roundNumber: v.number(),
@@ -1253,9 +1437,17 @@ export default defineSchema({
     // Absent while generated pairings are organizer-only. Setting this makes
     // the round visible to players through their subscribed queries.
     pairingsPublishedAt: v.optional(v.number()),
+    // Manual standings releases only. Reopening retires this approval.
+    standingsRelease: v.optional(
+      v.object({ revision: v.number(), final: v.boolean() }),
+    ),
     // Set on the first manual edit. Release, results and clock changes leave
     // the generated pairing sheet valid.
     pairingRevision: v.optional(v.number()),
+    // Swiss manual edits number new tables independently of sparse requests.
+    nextManualTable: v.optional(v.number()),
+    // Keep held edits in the original range if staff change the next draw.
+    startingTable: v.optional(v.number()),
     clockStarted: v.optional(v.literal(true)),
     // Completion permanently retires publication alerts, even after rewind.
     alertsRetired: v.optional(v.literal(true)),
@@ -1267,6 +1459,8 @@ export default defineSchema({
       "roundNumber",
     ]),
 
+  // A rewound bye can outlive its round until scheduled cleanup. Read by
+  // ID through requireMatch (see liveMatch) or verify the round is live.
   tournamentMatches: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
@@ -1324,8 +1518,9 @@ export default defineSchema({
   // entry or override — the adjudication record behind the denormalized
   // current-result fields on tournamentMatchPlayers, which stay the hot read
   // model for standings and pairings. Rows are immutable (no updatedAt;
-  // _creationTime is the entry timestamp). Removing a match drains its
-  // revisions first, across scheduled batches for long histories.
+  // _creationTime is the entry timestamp). Tournament deletion drains revisions first.
+  // Large rewinds retire the round immediately and schedule removal
+  // of automatic revisions, seats and excess bye matches by immutable ID.
   matchResultRevisions: defineTable({
     tournamentId: v.id("tournaments"),
     tournamentMatchId: v.id("tournamentMatches"),
@@ -1335,13 +1530,14 @@ export default defineSchema({
     // Who entered the result. Absent for system-written revisions: byes at
     // pairing time and seeded test simulation.
     actorUserId: v.optional(v.id("users")),
-    actorRole: v.optional(auditActorRoleValidator),
+    actorRole: v.optional(tournamentActorRole),
     // Optional organizer note explaining a correction, for dispute context
     // beyond what the audit log records.
     note: v.optional(v.string()),
   }).index("by_tournamentMatchId", ["tournamentMatchId"]),
 
   tournamentMatchPlayers: defineTable({
+    tournamentRoundId: v.id("tournamentRounds"),
     tournamentMatchId: v.id("tournamentMatches"),
     playerId: v.id("tournamentRegistrations"),
     // Denormalized from the registration at pairing time so the pairings list
@@ -1360,13 +1556,24 @@ export default defineSchema({
     isBye: v.boolean(),
     updatedAt: v.number(),
   })
+    .index("by_tournamentRoundId_and_tournamentMatchId_and_playerId", [
+      "tournamentRoundId",
+      "tournamentMatchId",
+      "playerId",
+    ])
     .index("by_tournamentMatchId_and_playerId", [
       "tournamentMatchId",
       "playerId",
     ])
+    .index("by_playerId_and_tournamentRoundId", [
+      "playerId",
+      "tournamentRoundId",
+    ])
     .index("by_playerId", ["playerId"]),
 
   roundStandings: defineTable({
+    // Competition values at staff approval. Names still follow the account.
+    released: v.optional(releasedStanding),
     tournamentId: v.id("tournaments"),
     tournamentPhaseId: v.id("tournamentPhases"),
     tournamentRoundId: v.id("tournamentRounds"),
@@ -1374,8 +1581,8 @@ export default defineSchema({
     // The player-safe name, copied from the registration when the standings
     // row is written so the standings list query renders names without a
     // per-row user join, and re-stamped on the latest completed round's row
-    // when the account's name changes (syncRegistrationNameStamps). Absent
-    // only when the registration had no player-safe name as the row was
+    // after a rename (syncRegistrationNameStamps) or when rewind promotes
+    // that round. Absent only if the registration had no name as the row was
     // written — an entry enrolled by email that nobody named, which the
     // start and meeting gates keep out of play; both standings queries treat
     // the stamp as final (no read-through).
@@ -1402,7 +1609,8 @@ export default defineSchema({
     opponentGameWinPct: v.number(),
     // Swiss standings use "not_started". Once single elimination begins,
     // this snapshots whether the player is still advancing, was eliminated
-    // in a played round, or missed the playoff cut.
+    // or missed a cut. Only a bracket seat has an elimination round.
+    // A drop before no-cut seeding is eliminated without a round number.
     playoffStatus: v.union(
       v.literal("not_started"),
       v.literal("active"),
@@ -1413,13 +1621,9 @@ export default defineSchema({
     // Frozen at round completion, before the next cut. A held cut changes
     // participationStatus, but must not hide an earlier elimination.
     eliminatedBeforeRound: v.boolean(),
-    // The player's live participation status, denormalized so the standings
-    // query every player in the event subscribes to never reads a registration
-    // document (see getLatestStandings). Absent means "active" — the common
-    // case, and what a legacy row without the field must read as. Written when
-    // the row is created and written through by the participation module
-    // (model/participation.ts) whenever the status changes afterwards, so the
-    // copy on the tournament's latest completed round is always the live value.
+    // The live stamp for the latest completed round. Large cuts store
+    // eliminations once on that round. standingsForDisplay combines both
+    // without a registration scan per subscriber. Absent means active.
     participationStatus: v.optional(tournamentParticipationStatusValidator),
     sortKey: v.number(),
     updatedAt: v.number(),
@@ -1429,9 +1633,8 @@ export default defineSchema({
       "playerId",
     ])
     .index("by_tournamentRoundId_and_rank", ["tournamentRoundId", "rank"])
-    // Ordered descending, this finds a player's row in the tournament's latest
-    // completed round in one read: rows are only ever created in
-    // round-completion batches, so their newest row is that round's.
+    // The newest row is the latest completed one unless a rewind
+    // invalidated it. In that case the second newest is current.
     .index("by_playerId", ["playerId"]),
 
   // One index entry per registration with formal history. A Claim moves
@@ -1496,7 +1699,7 @@ export default defineSchema({
     // Denormalized at write time so the log renders without per-row user
     // joins and reflects the actor's name as of the action.
     actorName: v.union(v.string(), v.null()),
-    actorRole: auditActorRoleValidator,
+    actorRole: tournamentActorRole,
     event: tournamentAuditEventValidator,
   })
     .index("by_tournamentId", ["tournamentId"])

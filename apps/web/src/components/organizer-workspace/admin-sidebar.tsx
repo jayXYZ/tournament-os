@@ -82,7 +82,7 @@ export function AdminSidebar() {
         */}
         <Link
           to="/admin"
-          className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-(--radius-2) outline-none transition-[opacity,visibility] duration-200 ease-out delay-75 focus-visible:focus-ring-outset group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-100"
+          className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-(--radius-2) outline-none transition-[opacity,visibility] duration-(--motion-panel) ease-out motion-safe:delay-75 focus-visible:focus-ring-outset group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-(--motion-fast)"
         >
           <BrandMark className="size-6 shrink-0" />
           <span className="text-sm font-semibold">Paper Pairings</span>
@@ -128,7 +128,7 @@ export function AdminHeader() {
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         {/* Below md the sidebar is a sheet with no header of its own, so the
             toggle lives here. */}
         <SidebarTrigger className="-ml-2 md:hidden" />

@@ -1,4 +1,4 @@
-import type { ExpoConfig } from "expo/config";
+import type { ConfigContext, ExpoConfig } from "expo/config";
 import {
   AndroidConfig,
   withAndroidManifest,
@@ -10,6 +10,7 @@ import type { ConfigPlugin } from "expo/config-plugins";
 // module loader, which only resolves TypeScript imports when the `.ts` is
 // explicit.
 import { palette } from "./src/lib/palette.ts";
+import { withConvexMutations } from "./plugins/with-convex-mutations.ts";
 
 // Xcode 27 refuses to build a target whose deployment target is below iOS
 // 15, and several pods still declare older ones on their own targets
@@ -85,10 +86,6 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
   },
-  web: {
-    output: "static",
-    favicon: "./assets/images/favicon.png",
-  },
   plugins: [
     "expo-router",
     [
@@ -133,4 +130,8 @@ const config: ExpoConfig = {
   },
 };
 
-export default withAndroidFontScale(withPodDeploymentFloor(config));
+// Inherit the iOS and Android platform list from app.json.
+export default ({ config: base }: ConfigContext) =>
+  withConvexMutations(
+    withAndroidFontScale(withPodDeploymentFloor({ ...base, ...config })),
+  );

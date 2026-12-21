@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CurrentMatchCard } from '../player-controller/current-match-card'
 import { ReportResultDialog } from '../player-controller/report-result-dialog'
 import { OverviewLedger } from '../organizer-workspace/tournament-manager/overview-ledger'
 import { EnterResultDialog } from '../organizer-workspace/tournament-manager/pairings/enter-result-dialog'
+import type { RefObject } from 'react'
+import type * as Router from '@tanstack/react-router'
+import type { MyActiveMatch } from '@paper-pairings/core'
 import type { PairingRow } from '../organizer-workspace/tournament-manager/pairings/pairing-row'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const save = vi.hoisted(() => vi.fn())
 const pairings = vi.hoisted(() => vi.fn())
@@ -16,7 +21,10 @@ vi.mock(import('@paper-pairings/core'), async (original) => ({
   useReportResult: () => save,
 }))
 vi.mock('convex/react', () => ({ useMutation: () => save, useQuery: pairings }))
-vi.mock('@tanstack/react-router', () => ({ Link: () => null }))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof Router>()),
+  Link: () => null,
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const intentional = 'Submit intentional draw (0–0–3)'
 const matchId = 'match' as Id<'tournamentMatches'>
@@ -28,7 +36,7 @@ beforeEach(() => {
   save.mockReset()
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   vi.unstubAllGlobals()
 })
 
@@ -138,6 +146,7 @@ for (const surface of ['staff', 'player']) {
             playerOneRegistrationId: 'Pat',
             playerTwoRegistrationId: 'Lee',
             expectedResultRevisionId: null,
+            expectedTable: 7,
             playerOneGameWins: 0,
             playerTwoGameWins: 0,
             gameDraws: 3,
@@ -344,3 +353,110 @@ test('correction explains that a no-show drop stands even if the award arrived w
   )
   expect(save).not.toHaveBeenCalled()
 })
+
+test('a held move blocks the score draft for the old slip', async () => {
+  await act(() => root.render(staff()))
+  await fill(0, '2')
+  const row = pairing()
+  row.match.tableNumber = 104
+  await act(() =>
+    root.render(
+      <EnterResultDialog
+        open
+        row={row}
+        bestOf={3}
+        allowDraws
+        onOpenChange={vi.fn()}
+      />,
+    ),
+  )
+  expect(document.body.textContent).toContain('This match moved')
+  expect(button('Save result').disabled).toBe(true)
+  expect(save).not.toHaveBeenCalled()
+})
+
+function renderMatch(
+  id: string,
+  panel: RefObject<HTMLElement | null>,
+  token?: string,
+) {
+  const currentMatch = {
+    kind: 'match',
+    tournament: { lifecycle: 'in_progress' },
+    myRegistrationId: 'me',
+    myRegistrationStatus: 'active',
+    round: { roundName: 'Round 1' },
+    match: { _id: id, matchStatus: 'upcoming', tableNumber: 2, bestOf: 3 },
+    me: { isBye: false },
+    opponent: {
+      name: 'Lee',
+      decklist: token ? { matchId: id, token } : undefined,
+    },
+  } as MyActiveMatch
+  return act(() =>
+    root.render(
+      <section ref={panel} tabIndex={-1} aria-label="Current match">
+        <CurrentMatchCard
+          fallbackFocusRef={panel}
+          live
+          tournamentId={'event' as Id<'tournaments'>}
+          currentMatch={currentMatch}
+        />
+      </section>,
+    ),
+  )
+}
+
+test('a retired reader closes without losing the score or following a new pairing', async () => {
+  const panel = createRef<HTMLElement>()
+  pairings.mockReturnValueOnce({
+    name: 'Lee',
+    maindeck: [{ name: 'Island', quantity: 60 }],
+    sideboard: [],
+  })
+  await renderMatch(matchId, panel, 'first')
+  await click('Report result')
+  await click('More game wins for You')
+  const score = document.querySelector('[role=dialog]')!
+  const trigger = Array.from(score.querySelectorAll('button')).find(
+    (node) => node.textContent.trim() === 'View opponent’s decklist',
+  )!
+  await act(() => trigger.click())
+  expect(document.body.textContent).toContain('Island')
+  await renderMatch(matchId, panel)
+  expect(document.body.textContent).not.toContain('Island')
+  expect(document.querySelector('[role=dialog]')).toBe(score)
+  expect(button('Fewer game wins for You').disabled).toBe(false)
+  await renderMatch('next', panel, 'second')
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  await click('Report result')
+  expect(button('Fewer game wins for You').disabled).toBe(true)
+  expect(save).not.toHaveBeenCalled()
+})
+
+test.each(['submission', 'replacement'])(
+  'report focus falls back to Current match after %s',
+  async (change) => {
+    const panel = createRef<HTMLElement>()
+    await renderMatch(matchId, panel)
+    await click('Report result')
+    await click('More game wins for You')
+    await click('More game wins for You')
+    if (change === 'submission') {
+      await click('Submit result')
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        matchId,
+        myGameWins: 2,
+        opponentGameWins: 0,
+        gameDraws: 0,
+      })
+      expect(button('Result submitted').disabled).toBe(true)
+    } else {
+      await renderMatch('next', panel)
+      expect(save).not.toHaveBeenCalled()
+      expect(button('Report result').disabled).toBe(false)
+    }
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    await vi.waitFor(() => expect(document.activeElement).toBe(panel.current))
+  },
+)

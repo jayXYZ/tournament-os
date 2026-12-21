@@ -7,6 +7,7 @@ import { PrintedRounds } from './printed-rounds'
 import { RoundPrintDialog } from './round-print-dialog'
 import type { RoundPrint } from './round-sheet'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
@@ -110,7 +111,7 @@ beforeEach(async () => {
   await render()
 })
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -122,6 +123,10 @@ test('held preview orders the full field by surname and stable number, then prin
   expect(dialog().textContent).toContain('Post the sheets')
   expect(dialog().textContent).toContain('17 players · 8 tables')
   expect(rows()).toHaveLength(17)
+  for (const row of rows()) {
+    expect(row.firstElementChild?.matches('th[scope="row"]')).toBe(true)
+    expect(row.lastElementChild?.tagName).toBe('TD')
+  }
   const players = rows().map((row) => row.firstElementChild?.textContent)
   expect(players.slice(0, 4)).toEqual([
     'Adams, Pat #2',
@@ -401,4 +406,43 @@ test('an empty round cannot send a blank page to the printer', async () => {
   }
   expect(mocks.query).not.toHaveBeenCalled()
   expect(mocks.print).not.toHaveBeenCalled()
+})
+
+test.each([true, false])(
+  'sparse table numbers survive every sheet format (held %s)',
+  async (held) => {
+    const sheet = field(2)
+    sheet.held = held
+    sheet.tables[1].table = 37
+    live = sheet
+    await open()
+    expect(
+      rows().find((row) => row.textContent.includes('#3'))?.lastElementChild
+        ?.textContent,
+    ).toBe('37')
+    await choose(1)
+    expect(rows()[1].firstElementChild?.textContent).toBe('37')
+    await choose(2)
+    expect(rows()[1].textContent).toContain('Table 37')
+    expect(rows()[1].textContent).toContain('#3')
+    expect(dialog().textContent).not.toMatch(/fixed|accessible|reservation/i)
+  },
+)
+
+test('a held swap retires the slip preview even when table numbers and count stay the same', async () => {
+  await open()
+  await choose(2)
+  const sheet = field()
+  const [one, two] = sheet.tables
+  sheet.tables[0] = { ...two, table: 1 }
+  sheet.tables[1] = { ...one, table: 2 }
+  live = { ...sheet, revision: 1 }
+  await render()
+  expect(dialog().textContent).toContain('Replace any printed copies')
+  expect(button(dialog(), 'Print')).toBeUndefined()
+  await act(() => button(dialog(), 'Close').click())
+  await open()
+  await choose(2)
+  expect(rows()[0].textContent).toContain('#3')
+  expect(rows()[1].textContent).toContain('#1')
 })

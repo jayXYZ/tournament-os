@@ -66,7 +66,7 @@ export function MissingDecklists({
             ? 'Opens with registration.'
             : closed
               ? 'Player submissions closed.'
-              : decklistWindow(deadline)}
+              : decklistWindow(deadline, tournament.timeZone)}
         </span>
       </summary>
       <p className="my-2 text-muted-foreground">
@@ -140,7 +140,7 @@ export function DecklistReview({
           </DialogTitle>
           <DialogDescription>
             {data?.submissionOpen
-              ? decklistWindow(data.deadline)
+              ? decklistWindow(data.deadline, data.timeZone)
               : data
                 ? 'Player submissions closed.'
                 : 'Loading decklist…'}
@@ -181,6 +181,12 @@ export function DecklistReview({
                         {data.original.verdict.status}
                       </p>
                       <p>{data.original.deckName}</p>
+                      {data.original.companion && (
+                        <p className="wrap-anywhere">
+                          Declared Companion · {data.original.companion}{' '}
+                          (included in sideboard)
+                        </p>
+                      )}
                       {(['maindeck', 'sideboard'] as const).map((board) => (
                         <div key={board} className="mt-2">
                           <p className="font-medium capitalize">{board}</p>
@@ -295,6 +301,11 @@ export function FlaggedDecklists({
             >
               {entryLabel(row.playerName, row.registrationId)} · Now{' '}
               {row.status} · At save {row.acceptedStatus}
+              {row.companion && (
+                <span className="wrap-anywhere">
+                  Companion · {row.companion}
+                </span>
+              )}
               <Button
                 size="sm"
                 variant="outline"

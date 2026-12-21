@@ -17,6 +17,7 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 // The two enrollments and the naming follow-up each ask for exactly one
 // thing and send exactly that: "Enroll player" an email, "Add guest" a name,
@@ -80,7 +81,7 @@ function mount(element: React.ReactElement) {
 }
 
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   container.remove()
   document.body.innerHTML = ''
   mutations.calls.length = 0
@@ -371,6 +372,29 @@ test('Invite by email explains enrollment separately and targets the displayed v
   ])
 })
 
+test('a named invitation draft saves the recipient privately without sending', async () => {
+  await mount(<InviteByEmail tournamentId={openTournament._id} />)
+  await act(() => triggerButton('Invite by email').click())
+  const [address, list, name] = dialogInputs()
+  await typeInto(address, 'new@example.test')
+  await typeInto(list, 'Finalists')
+  await typeInto(name, 'River')
+  await act(() =>
+    dialogForm()
+      .querySelector<HTMLButtonElement>('button[value="draft"]')!
+      .click(),
+  )
+  expect(mutations.calls).toEqual([
+    {
+      tournamentId: 'tournament-1',
+      email: 'new@example.test',
+      listName: 'Finalists',
+      inviteeName: 'River',
+      draft: true,
+    },
+  ])
+})
+
 test('mail off explains unavailability before entry and keeps revoke available', async () => {
   mutations.canSend = false
   try {
@@ -395,3 +419,65 @@ test('mail off explains unavailability before entry and keeps revoke available',
     mutations.canSend = true
   }
 })
+
+test.each(['Enroll player', 'Add guest'])(
+  'registration only explains the roster download for %s',
+  async (label) => {
+    const tournament = {
+      ...openTournament,
+      format: 'registration only' as const,
+    }
+    await mount(
+      <>
+        <EnrollPlayerDialog tournament={tournament} />
+        <AddGuestDialog tournament={tournament} />
+      </>,
+    )
+    await act(() => triggerButton(label).click())
+    expect(document.body.textContent).toContain('roster download')
+    expect(document.body.textContent).not.toMatch(
+      /play can't start|pairings|standings|fee/i,
+    )
+  },
+)
+
+test.each(['Enroll player', 'Add guest', 'Admit late player'])(
+  '%s discards private answers on every identity edit',
+  async (label) => {
+    const fields = { publisher: 'optional', eligibility: 'optional' } as const
+    const tournament = { ...openTournament, registrationFields: fields }
+    const late = label === 'Admit late player'
+    await mount(
+      late ? (
+        <LateEntryDialog
+          fields={fields}
+          tournamentId={tournament._id}
+          onAdmitted={vi.fn()}
+        />
+      ) : label === 'Enroll player' ? (
+        <EnrollPlayerDialog tournament={tournament} />
+      ) : (
+        <AddGuestDialog tournament={tournament} />
+      ),
+    )
+    await act(() => triggerButton(label).click())
+    const inputs = dialogInputs()
+    const publisher = inputs.at(-2)!
+    const eligible = inputs.at(-1)!
+    for (const identity of inputs.slice(0, -2)) {
+      await typeInto(identity, 'first@example.test')
+      await typeInto(publisher, 'SYN-FIRST')
+      await act(() => eligible.click())
+      await typeInto(identity, 'second@example.test')
+      expect(publisher.value).toBe('')
+      expect(eligible.checked).toBe(false)
+    }
+    if (late) mutations.preview.mockResolvedValueOnce(firstPreview)
+    await act(() => dialogForm().requestSubmit())
+    const submission = late
+      ? mutations.preview.mock.lastCall![1].player
+      : mutations.calls[0]
+    expect(submission).toBeDefined()
+    expect(submission.answers).toBeUndefined()
+  },
+)

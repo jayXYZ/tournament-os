@@ -57,12 +57,12 @@ function Ranking({ row }: { row: StandingRow }) {
 export function Standings({ tournamentId }: EventProps) {
   const data = useLatestStandings(tournamentId);
   const [mine, setMine] = useState(false);
-  if (!data || !data.rows.length)
+  if (!data)
     return (
-      <Text style={[ui.content, ui.muted]}>
+      <Text accessibilityLiveRegion="polite" style={[ui.content, ui.muted]}>
         {data === undefined
           ? "Loading standings…"
-          : "No standings yet. Check back after the first round is complete."}
+          : "No standings yet. Check back when results are released."}
       </Text>
     );
   const me = data.rows.find((row) => row.isMe);
@@ -75,7 +75,11 @@ export function Standings({ tournamentId }: EventProps) {
           <Text accessibilityRole="header" style={ui.title}>
             After round {data.roundNumber}
           </Text>
-          <Text style={ui.muted}>Wins – losses – draws</Text>
+          <Text style={ui.muted}>
+            {data.rows.length
+              ? "Wins – losses – draws"
+              : "No players hold a placement."}
+          </Text>
           {me && (
             <Action
               label={filtered ? "Show all players" : "Find my row"}
@@ -108,7 +112,7 @@ export function History({
       <Text accessibilityRole="header" style={ui.title}>
         Match history
       </Text>
-      <RetryBoundary>
+      <RetryBoundary message="Couldn’t load match history.">
         <MatchLog tournamentId={tournamentId} round={round} />
       </RetryBoundary>
       {current?.myRegistrationStatus === "dropped" && (
@@ -145,7 +149,7 @@ function MatchLog({ tournamentId, round }: EventProps & { round?: number }) {
   const history = useMyMatchHistory(tournamentId);
   if (!history?.length)
     return (
-      <Text style={ui.muted}>
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
         {history === undefined
           ? "Loading history…"
           : "No released matches yet."}

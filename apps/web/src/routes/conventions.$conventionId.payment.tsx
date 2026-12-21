@@ -31,10 +31,10 @@ const copy: PaymentReturnCopy = {
     'Payment received and your convention badge is confirmed. See you there.',
   paidUnconfirmedTitle: 'Payment received — badge not confirmed',
   paidUnconfirmedDescription:
-    'Your badge could not be confirmed when the payment landed — badges may have sold out, or registration may have closed during checkout — so the payment is being refunded in full automatically.',
-  partialRefundTitle: 'Badge cost refunded',
+    'We can’t tell whether you’ll get a refund. If you expected a badge or have questions about the charge, contact the organizer.',
+  partialRefundTitle: 'Partial refund',
   partialRefundDescription:
-    'Your badge cost was refunded; the platform and payment processing fees are not refunded on a repeat cancellation.',
+    'Part of your badge payment was refunded. Contact the organizer if you have questions about the amount.',
   notCompletedDescription:
     "This checkout didn't finish. You can start again from the convention page.",
 }

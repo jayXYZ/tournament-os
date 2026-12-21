@@ -1,6 +1,6 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Animated, Easing } from "react-native";
+import { Animated, Easing, Platform } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ledger } from "@/lib/life-history";
@@ -15,7 +15,12 @@ import LifeTrackerScreen from "@/app/(tabs)/life-tracker";
 import SettingsScreen from "@/app/(tabs)/(settings)/settings";
 import NotificationsScreen from "@/app/(tabs)/(settings)/notifications";
 
+vi.mock("@/lib/player-connection", () => ({
+  usePlayerConnection: () => mocks.network(),
+}));
 const mocks = vi.hoisted(() => ({
+  pointerInside: vi.fn(() => true),
+  network: vi.fn(),
   archives: new Map<string, string>(),
   backup: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
   file: { exists: false, create: vi.fn(), textSync: vi.fn(), write: vi.fn() },
@@ -29,7 +34,9 @@ const mocks = vi.hoisted(() => ({
   reset: vi.fn(),
   setParams: vi.fn(),
   navigate: vi.fn(),
+  push: vi.fn(),
   user: vi.fn(),
+  signOut: vi.fn(),
   viewer: vi.fn(),
   tournaments: vi.fn(),
   access: vi.fn(),
@@ -76,10 +83,11 @@ vi.mock("expo-router", async () => {
       back: mocks.back,
       setParams: mocks.setParams,
       navigate: mocks.navigate,
+      push: mocks.push,
     }),
   };
 });
-vi.mock("expo-router/unstable-native-tabs", () => {
+vi.mock("expo-router/native-tabs", () => {
   const Trigger = Object.assign(
     ({
       name,
@@ -131,22 +139,35 @@ vi.mock("expo-constants", () => ({
 vi.mock("@clerk/expo", () => ({
   useAuth: () => ({ userId: mocks.user()?.id }),
   useUser: () => ({ user: mocks.user() }),
-  useClerk: () => ({ signOut: vi.fn() }),
+  useClerk: () => ({ signOut: mocks.signOut }),
 }));
 vi.mock("@/lib/notification-device", () => ({}));
-vi.mock("@clerk/expo/native", () => ({
-  UserProfileView: () => null,
+vi.mock("@clerk/expo/native-components", () => ({
+  AuthView: () => <input aria-label="Clerk sign-in" />,
+  UserProfileView: () => <input aria-label="Clerk verification" />,
 }));
 vi.mock("expo-symbols", () => ({ SymbolView: () => null }));
 vi.mock("@/components/brand-mark", () => ({ BrandMark: () => null }));
-vi.mock("@/components/sign-in-button", () => ({ SignInButton: () => null }));
 vi.mock("@/components/unverified-viewer-actions", () => ({
   UnverifiedViewerActions: () => null,
 }));
 vi.mock("expo-keep-awake", () => ({ useKeepAwake: vi.fn() }));
 vi.mock("react-native-gesture-handler", async () => {
   const { Pressable, View } = await import("react-native");
-  return { GestureHandlerRootView: View, RectButton: Pressable };
+  return {
+    GestureHandlerRootView: View,
+    RectButton: ({
+      children,
+      onPress,
+    }: {
+      children: ReactNode;
+      onPress: (inside: boolean) => void;
+    }) => (
+      <Pressable onPress={() => onPress(mocks.pointerInside())}>
+        {children}
+      </Pressable>
+    ),
+  };
 });
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaView: (await import("react-native")).View,
@@ -203,6 +224,12 @@ function openHistory(player: 1 | 2) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetAllMocks();
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "test-session",
+    subject: "a",
+    status: "live",
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.archives.clear();
@@ -268,6 +295,118 @@ test.each(["/life-tracker", "/scan", "/join/ABC123"])(
   },
 );
 
+test("an open iOS profile survives a same-session refresh and closes on disconnection", () => {
+  const original = Platform.OS;
+  Object.assign(Platform, { OS: "ios" });
+  try {
+    mocks.viewer.mockReturnValue("ready");
+    mocks.user.mockReturnValue({ id: "a", fullName: "Alice" });
+    const show = () => act(() => root.render(<SettingsScreen />));
+    const profile = () =>
+      document.querySelector('[aria-label="Clerk verification"]');
+    show();
+    act(() => button("Manage account, Alice").click());
+    const sheet = profile();
+    expect(sheet).toBeTruthy();
+    mocks.network.mockReturnValue({
+      live: false,
+      scope: "test-session",
+      subject: "a",
+      status: "checking",
+    });
+    mocks.viewer.mockReturnValue("unverified");
+    show();
+    expect(profile()).toBe(sheet);
+    expect(document.body.textContent).toContain(
+      "Checking connection and access",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /Manage account|couldn’t verify your account/,
+    );
+    mocks.viewer.mockReturnValue("ready");
+    mocks.network.mockReturnValue({
+      live: true,
+      scope: "test-session",
+      subject: "a",
+      status: "live",
+    });
+    show();
+    expect(profile()).toBe(sheet);
+    mocks.network.mockReturnValue({
+      live: false,
+      scope: "test-session",
+      subject: "a",
+      status: "offline",
+    });
+    show();
+    expect(profile()).toBeNull();
+    expect(document.body.textContent).not.toContain("Alice");
+  } finally {
+    Object.assign(Platform, { OS: original });
+  }
+});
+
+test("Android account details close on disconnect, account replacement and sign-out", () => {
+  const original = Platform.OS;
+  Object.assign(Platform, { OS: "android" });
+  try {
+    const show = () => act(() => root.render(<SettingsScreen />));
+    const account = (id: string) => {
+      mocks.user.mockReturnValue({
+        id,
+        fullName: id,
+        primaryEmailAddress: { emailAddress: id + "@example.test" },
+      });
+      mocks.network.mockReturnValue({
+        live: true,
+        scope: id,
+        subject: id,
+        status: "live",
+      });
+      show();
+    };
+    const open = (id: string) => {
+      act(() => button("Account details, " + id).click());
+      expect(document.body.textContent).toContain(id + "@example.test");
+    };
+    mocks.viewer.mockReturnValue("ready");
+    account("Alice");
+    open("Alice");
+    mocks.network.mockReturnValue({
+      live: false,
+      scope: "Alice",
+      subject: "Alice",
+      status: "offline",
+    });
+    show();
+    expect(document.body.textContent).not.toMatch(/Alice|Sign out/);
+    account("Alice");
+    expect(document.body.textContent).not.toContain("@example.test");
+    open("Alice");
+    account("Bob");
+    expect(document.body.textContent).not.toMatch(
+      /Alice|@example.test|Sign out/,
+    );
+    open("Bob");
+    mocks.signOut.mockResolvedValue(undefined);
+    act(() => button("Sign out").click());
+    expect(mocks.signOut).toHaveBeenCalledOnce();
+    expect(document.body.textContent).not.toContain("@example.test");
+    open("Bob");
+    mocks.viewer.mockReturnValue("signedOut");
+    mocks.network.mockReturnValue({
+      live: true,
+      scope: "public",
+      subject: null,
+      status: "live",
+    });
+    show();
+    expect(document.body.textContent).not.toMatch(/Bob|@example.test|Sign out/);
+  } finally {
+    Object.assign(Platform, { OS: original });
+  }
+});
+
 test("Settings opens account notifications even with a tournament open", () => {
   mocks.viewer.mockReturnValue("ready");
   mocks.user.mockReturnValue({ id: "player", fullName: "Test Player" });
@@ -290,7 +429,7 @@ test("Settings opens account notifications even with a tournament open", () => {
   mocks.access.mockReturnValue({ state: "loading" });
   mocks.setParams.mockClear();
   act(() => root.render(<NotificationsScreen />));
-  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {}, undefined);
   expect(mocks.setParams).not.toHaveBeenCalled();
 });
 
@@ -300,11 +439,17 @@ test("Notifications opens the selected tournament on an event link", () => {
   mocks.params.mockReturnValue({ code: "ABC123" });
   mocks.access.mockReturnValue({ state: "loading" });
   act(() => root.render(<NotificationsScreen />));
-  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {}, undefined);
 });
 
 test("Settings and Notifications stay available to a signed-out player", () => {
   mocks.viewer.mockReturnValue("signedOut");
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "public",
+    subject: null,
+    status: "live",
+  });
   act(() => root.render(<SettingsScreen />));
   act(() => button("Notifications").click());
   expect(mocks.navigate).toHaveBeenCalledOnce();
@@ -313,6 +458,39 @@ test("Settings and Notifications stay available to a signed-out player", () => {
     "Sign in to manage notifications.",
   );
 });
+
+test.each([
+  { name: "Notifications", Screen: NotificationsScreen },
+  { name: "Notice", Screen: Notice },
+])(
+  "$name closes an open sign-in sheet offline and offers a fresh sign-in on return",
+  ({ Screen }) => {
+    mocks.viewer.mockReturnValue("signedOut");
+    // A pending Clerk task can have a user before sign-in completes.
+    mocks.user.mockReturnValue({ id: "pending" });
+    function show(live: boolean) {
+      mocks.network.mockReturnValue({
+        live,
+        scope: "public",
+        subject: null,
+        status: live ? "live" : "offline",
+      });
+      act(() => root.render(<Screen />));
+    }
+    const sheet = () => document.querySelector('[aria-label="Clerk sign-in"]');
+    show(true);
+    act(() => button("Sign in").click());
+    expect(sheet()).not.toBeNull();
+    show(false);
+    expect(sheet()).toBeNull();
+    expect(document.body.textContent).toContain("Offline");
+    expect(document.body.textContent).not.toContain("Sign in");
+    show(true);
+    expect(sheet()).toBeNull();
+    act(() => button("Sign in").click());
+    expect(sheet()).not.toBeNull();
+  },
+);
 
 test.each([1, 2])(
   "Player %i can open and dismiss settings without changing the game",
@@ -404,6 +582,39 @@ test("cold links show the requested event before navigation is ready to consume 
   expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
 });
 
+test("a focused cold tracker link waits for identity before consuming its tournament code", () => {
+  mocks.params.mockReturnValue({ code: "ABC123" });
+  mocks.access.mockReturnValue({ state: "loading" });
+  mocks.network.mockReturnValue({
+    live: false,
+    scope: null,
+    status: "checking",
+  });
+  const show = () =>
+    act(() =>
+      root.render(
+        <TabTournamentProvider>
+          <LifeTrackerScreen />
+        </TabTournamentProvider>,
+      ),
+    );
+  show();
+  expect(mocks.setParams).not.toHaveBeenCalled();
+  expect(mocks.access).not.toHaveBeenCalled();
+  mocks.network.mockReturnValue({
+    live: true,
+    scope: "verified",
+    status: "live",
+  });
+  show();
+  expect(mocks.setParams).toHaveBeenCalledWith({ code: undefined });
+  mocks.params.mockReturnValue({});
+  mocks.access.mockClear();
+  show();
+  expect(mocks.access).toHaveBeenCalledWith("ABC123", {});
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+});
+
 test("the tracker uses the open tournament until the list regains focus", () => {
   function Event() {
     usePublishTabTournament("ABC123");
@@ -441,6 +652,19 @@ test("the tracker uses the open tournament until the list regains focus", () => 
   expect(mocks.tournaments).toHaveBeenCalledWith({
     lifecycles: ["in_progress"],
   });
+});
+
+test("releasing outside a life button leaves both totals and history untouched", () => {
+  render();
+  mocks.pointerInside.mockReturnValueOnce(false).mockReturnValueOnce(false);
+  act(() => button("Decrease top life").click());
+  act(() => button("Increase bottom life").click());
+  expect(mocks.file.write).not.toHaveBeenCalled();
+  expect(mocks.backup.write).not.toHaveBeenCalled();
+
+  act(() => button("Increase bottom life").click());
+  expect(savedTotals()).toEqual({ top: 20, bottom: 21 });
+  expect(savedGame().changes).toHaveLength(1);
 });
 
 test("without an event, both sides count rapid taps, save locally and resume", () => {
@@ -993,4 +1217,104 @@ test("a silently truncated archive stays pending until the file is verified", ()
   expect(
     document.querySelector('[aria-label*="Player 1 at 19, Player 2 at 20"]'),
   ).toBeTruthy();
+});
+
+test("a cold offline launch keeps life totals available without a roster, timer or private settings", () => {
+  mocks.network.mockReturnValue({
+    live: false,
+    status: "offline",
+    scope: null,
+  });
+  mocks.viewer.mockReturnValue("ready");
+  mocks.user.mockReturnValue({ id: "player", fullName: "Private Player" });
+  act(() => root.render(<HomeScreen />));
+  expect(document.body.textContent).toContain("Reconnecting automatically");
+  expect(document.body.textContent).not.toContain("No active tournaments");
+  act(() => root.render(<SettingsScreen />));
+  expect(document.body.textContent).not.toContain("Private Player");
+  act(() => root.render(<NotificationsScreen />));
+  expect(document.body.textContent).toContain("Offline");
+  render();
+  expect(button("Player 1 settings")).toBeTruthy();
+  expect(mocks.tournaments).not.toHaveBeenCalled();
+  expect(mocks.current).not.toHaveBeenCalled();
+});
+
+test("Home keeps scanning available after a failed list read and waits for exhaustion before declaring it empty", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    mocks.viewer.mockReturnValue("ready");
+    mocks.tournaments.mockImplementation(() => {
+      throw new Error("private list diagnostic");
+    });
+    const home = () => act(() => root.render(<HomeScreen />));
+    home();
+    expect(document.body.textContent).toContain(
+      "Couldn’t load your tournaments",
+    );
+    expect(document.body.textContent).not.toMatch(
+      /private list diagnostic|No active tournaments/,
+    );
+    act(() => button("Scan a QR code").click());
+    expect(mocks.navigate).toHaveBeenCalledWith("/scan");
+    const loadMore = vi.fn();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingFirstPage",
+      results: [],
+      loadMore,
+    });
+    act(() => button("Retry").click());
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "CanLoadMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("Load more to keep looking");
+    act(() => button("Load more tournaments").click());
+    expect(loadMore).toHaveBeenCalledOnce();
+    mocks.tournaments.mockReturnValue({
+      status: "LoadingMore",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).not.toContain("No active tournaments");
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [],
+      loadMore,
+    });
+    home();
+    expect(document.body.textContent).toContain("No active tournaments");
+    expect(button("Scan a QR code to join")).toBeTruthy();
+    mocks.tournaments.mockReturnValue({
+      status: "Exhausted",
+      results: [
+        {
+          tournament: {
+            _id: "fixture",
+            name: "Local Cup",
+            publicCode: "ABC123",
+            startDate: 0,
+            timeZone: "UTC",
+            lifecycle: "registration",
+          },
+        },
+      ],
+    });
+    home();
+    const card = [
+      ...document.querySelectorAll<HTMLElement>('[role="button"]'),
+    ].find((el) => el.textContent?.includes("Local Cup"));
+    expect(card).toBeDefined();
+    act(() => card!.click());
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/tournaments/[code]",
+      params: { code: "ABC123" },
+    });
+  } finally {
+    quiet.mockRestore();
+  }
 });

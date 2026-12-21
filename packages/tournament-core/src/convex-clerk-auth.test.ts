@@ -64,3 +64,72 @@ test("a direct Clerk account switch never renders the previous Convex verdict fo
     vi.unstubAllGlobals();
   }
 });
+
+test("late session claims restart Convex with the same token selection as player writes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const getToken = vi.fn(
+    async ({ template }: { template?: string }) => template ?? "session",
+  );
+  let aud: unknown;
+  const useAuth = () => ({
+    userId: "player",
+    isLoaded: true,
+    isSignedIn: true,
+    getToken,
+    orgId: null,
+    orgRole: null,
+    sessionClaims: aud ? { aud } : null,
+  });
+  const client = {
+    setAuth: vi.fn(
+      (
+        _fetch: (options: {
+          forceRefreshToken: boolean;
+        }) => Promise<string | null>,
+      ) => {},
+    ),
+    clearAuth: vi.fn(),
+  };
+  let playerToken!: () => Promise<string | null>;
+  function Probe() {
+    playerToken = usePlayerToken();
+    return null;
+  }
+  const render = () =>
+    act(() =>
+      root.render(
+        createElement(ConvexClerkAuthProvider, {
+          client,
+          useAuth,
+          children: createElement(Probe),
+        }),
+      ),
+    );
+  const fetchToken = () =>
+    client.setAuth.mock.calls.at(-1)![0]({ forceRefreshToken: true });
+  try {
+    render();
+    expect(await fetchToken()).toBe("convex");
+    expect(await playerToken()).toBe("convex");
+    aud = "convex";
+    render();
+    expect(await fetchToken()).toBe("session");
+    expect(getToken).toHaveBeenLastCalledWith({ skipCache: true });
+    expect(await playerToken()).toBe("session");
+    aud = ["other", "convex"];
+    render();
+    expect(await fetchToken()).toBe("session");
+    expect(client.setAuth).toHaveBeenCalledTimes(2);
+    aud = "other";
+    render();
+    expect(await fetchToken()).toBe("convex");
+    expect(getToken).toHaveBeenLastCalledWith({
+      template: "convex",
+      skipCache: true,
+    });
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

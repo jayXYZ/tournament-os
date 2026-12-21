@@ -79,8 +79,7 @@ export function TournamentPublicResults({
         icon={Swords}
         title="Pairings and standings"
         description={
-          restriction ??
-          'They appear here once the event begins, and update live as results come in.'
+          restriction ?? 'Pairings and standings appear here when released.'
         }
         className="min-h-40"
       />
@@ -159,8 +158,8 @@ function PublicStandingsView({
         description={
           // A cancelled event will never post any, so it must not promise them.
           cancelled
-            ? 'The event was cancelled before a round was completed.'
-            : 'Standings appear after the first round is completed.'
+            ? 'No standings were released before cancellation.'
+            : 'Standings appear when released.'
         }
         className="min-h-48"
       />
@@ -170,7 +169,9 @@ function PublicStandingsView({
   return (
     <div className="flex flex-col gap-3">
       <SectionHeader
-        title={final ? 'Final standings' : 'Standings'}
+        title={
+          final && standings.final !== false ? 'Final standings' : 'Standings'
+        }
         description={`After ${standings.roundName}`}
       />
       <StandingsRows rows={standings.rows} />

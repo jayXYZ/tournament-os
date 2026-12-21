@@ -6,7 +6,9 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   cancelRegistrationAsPlayer,
   organizerIdentity,
+  paymentReturnForPlayer,
   rawSeed,
+  refundFeesFirst,
   seedOrganizer,
 } from "./specHelpers";
 import { createConvexTest } from "./specHelpers.runtime";
@@ -326,6 +328,43 @@ test("cancelling a paid tournament refunds everyone, including a repeat-dropper'
   });
   expect((await orderById(t, repeatOrderId)).status).toBe("refunded");
   await archive();
+});
+
+test("a tournament fee refund can settle before the entry cost", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const player = t.withIdentity(playerIdentity(1));
+  await payAsPlayer(t, tournamentId, 1);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+  await drainScheduler(t);
+  const orderId = await payAsPlayer(t, tournamentId, 1);
+  await cancelRegistrationAsPlayer(player, tournamentId);
+
+  await refundFeesFirst(t, { tournamentId }, orderId);
+  expect(gatewayState.refunds.map((r) => r.amountCents)).toEqual([2194, 194]);
+  expect(await paymentReturnForPlayer(player, { tournamentId })).toMatchObject({
+    entry: { entryStatus: "cancelled" },
+    order: { orderId, status: "partially_refunded" },
+  });
+  const publicCode = await t.run(
+    async (ctx) => (await ctx.db.get(tournamentId))!.publicCode,
+  );
+  const nativeReturn = () =>
+    player.query(api.payments.queries.getMyEntryPayment, {
+      publicCode,
+      expectedSubject: playerIdentity(1).subject,
+    });
+  expect(await nativeReturn()).toMatchObject({
+    confirmed: false,
+    order: { orderId, status: "partially_refunded" },
+  });
+  await drainScheduler(t);
+  expect(await nativeReturn()).toMatchObject({
+    confirmed: false,
+    order: { orderId, status: "refunded" },
+  });
+  expect((await orderById(t, orderId)).status).toBe("refunded");
 });
 
 test("the cancel sweep counts refunds already in flight instead of double-refunding", async () => {

@@ -11,8 +11,8 @@ import {
   MAX_GAME_DRAWS,
   maxGameWinsGiven,
 } from "@paper-pairings/shared/match-structure";
-import type { Ref } from "react";
-import { useRef, useState } from "react";
+import type { ComponentRef, Ref, ReactNode } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -23,6 +23,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -59,6 +60,7 @@ export function ReportResultScoreboard({
   label,
   title,
   subtitle,
+  opponentAction,
   body,
   onReported,
 }: {
@@ -73,10 +75,12 @@ export function ReportResultScoreboard({
   title: string;
   /** The presenter's card subtitle, e.g. "vs Alice". */
   subtitle: string | null;
+  opponentAction?: ReactNode;
   /** The presenter's card body: what to do before reporting. */
   body: string | null;
-  onReported: () => void;
+  onReported?: () => void;
 }) {
+  const { fontScale } = useWindowDimensions();
   const { matchId, bestOf, allowDraws, opponentName } = action;
   const reportResult = useReportResult({ tournamentId, registrationId });
   const [saved, setScore] = routeEntry;
@@ -105,8 +109,8 @@ export function ReportResultScoreboard({
   const numeralFont = useNumeralFont();
   const myMaxGameWins = maxGameWinsGiven(bestOf, opponentGameWins);
   const opponentMaxGameWins = maxGameWinsGiven(bestOf, myGameWins);
-  const drawSubmit = useRef<View>(null);
-  const drawCount = useRef<View>(null);
+  const drawSubmit = useRef<ComponentRef<typeof View>>(null);
+  const drawCount = useRef<ComponentRef<typeof View>>(null);
   const awaitingIOSDismissal = useRef(false);
   const focusAfterClose = useRef<"draws" | "submit" | null>(null);
 
@@ -134,7 +138,7 @@ export function ReportResultScoreboard({
     setScore((active) => (active?.busy ? active : attempt));
     try {
       await reportResult({ matchId, myGameWins, opponentGameWins, gameDraws });
-      onReported();
+      onReported?.();
     } catch (error) {
       if (myGameWins === opponentGameWins) {
         focusAfterClose.current = "submit";
@@ -167,44 +171,66 @@ export function ReportResultScoreboard({
     );
 
   return (
+    // Dynamic Type can redraw into stale line boxes. On either platform,
+    // refresh the controls and disarm any hold. Keep the opponent reader and
+    // draw dialog mounted.
     <View style={styles.root}>
       {/* Round over table, stacked and centred: the step header from the
           design with the round taking the place of the best-of line. */}
       <View style={styles.stepHeader}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-        {body ? <Text style={styles.body}>{body}</Text> : null}
+        <Fragment key={fontScale}>
+          <Text style={styles.label}>{label}</Text>
+          <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        </Fragment>
+        {opponentAction}
+        {body ? (
+          <Text key={`body-${fontScale}`} style={styles.body}>
+            {body}
+          </Text>
+        ) : null}
       </View>
 
-      <View style={styles.scoreboard}>
-        <View style={styles.columns}>
-          <ScoreColumn
-            label="You"
-            value={myGameWins}
-            max={myMaxGameWins}
-            tone={myTone}
-            disabled={busy}
-            onChange={entry.setFirst}
-          />
-          <View style={styles.divider}>
-            <Text style={[styles.dash, numeralFont]}>–</Text>
+      <View key={`scores-${fontScale}`} style={styles.scoreboard}>
+        <View style={styles.scores}>
+          {/* Each adjustable control already announces the full name. */}
+          <View {...hiddenFromReader} style={styles.labels}>
+            <Text style={styles.columnLabel} numberOfLines={1}>
+              You
+            </Text>
+            <Text style={styles.columnLabel} numberOfLines={1}>
+              {opponentName}
+            </Text>
           </View>
-          <ScoreColumn
-            label={opponentName}
-            value={opponentGameWins}
-            max={opponentMaxGameWins}
-            tone={opponentTone}
-            disabled={busy}
-            onChange={entry.setSecond}
-          />
+          <View style={styles.columns}>
+            <ScoreColumn
+              label="You"
+              value={myGameWins}
+              max={myMaxGameWins}
+              tone={myTone}
+              disabled={!visible || busy}
+              onChange={entry.setFirst}
+            />
+            <View style={styles.divider}>
+              <Text allowFontScaling={false} style={[styles.dash, numeralFont]}>
+                –
+              </Text>
+            </View>
+            <ScoreColumn
+              label={opponentName}
+              value={opponentGameWins}
+              max={opponentMaxGameWins}
+              tone={opponentTone}
+              disabled={!visible || busy}
+              onChange={entry.setSecond}
+            />
+          </View>
         </View>
-
         {!entry.intentional && (
           <DrawsStepper
             ref={drawCount}
             value={gameDraws}
-            disabled={busy}
+            disabled={!visible || busy}
             onChange={entry.setDraws}
           />
         )}
@@ -216,8 +242,8 @@ export function ReportResultScoreboard({
         {entry.canChooseIntentional && (
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
-            accessibilityState={{ disabled: busy }}
+            disabled={!visible || busy}
+            accessibilityState={{ disabled: !visible || busy }}
             onPress={() => {
               entry.chooseIntentional();
               focusAfterClose.current = "submit";
@@ -233,13 +259,18 @@ export function ReportResultScoreboard({
         )}
       </View>
 
-      <View style={styles.footer}>
+      <View key={`footer-${fontScale}`} style={styles.footer}>
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.preview, entry.error !== null && styles.previewMuted]}
         >
           {preview}
         </Text>
+        {busy && (
+          <Text accessibilityLiveRegion="polite" style={styles.body}>
+            Waiting for the latest result…
+          </Text>
+        )}
         {!!errorMessage && (
           <Text
             accessibilityRole="alert"
@@ -361,85 +392,83 @@ function ScoreColumn({
     if (canDecrement) onChange(value - 1);
   };
   return (
-    <View style={styles.column}>
-      <Text style={styles.columnLabel} numberOfLines={1}>
-        {label}
-      </Text>
-      <View
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={`Game wins for ${label}`}
-        accessibilityValue={{ min: 0, max, now: value, text: String(value) }}
-        accessibilityState={{ disabled }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={(event) => {
-          const { actionName } = event.nativeEvent;
-          if (actionName === "increment") increment();
-          else if (actionName === "decrement") decrement();
-        }}
-        // `accessible` folds the glyphs, numeral and hit areas into this one
-        // element, so there is a single focus stop per player and nothing
-        // stray to swipe to; the children opt out explicitly as well below.
-        style={styles.stepper}
-      >
-        {/* Painted first so they sit behind the glyphs and the numeral;
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={`Game wins for ${label}`}
+      accessibilityValue={{ min: 0, max, now: value, text: String(value) }}
+      accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        const { actionName } = event.nativeEvent;
+        if (actionName === "increment") increment();
+        else if (actionName === "decrement") decrement();
+      }}
+      // `accessible` folds the glyphs, numeral and hit areas into this one
+      // element, so there is a single focus stop per player and nothing
+      // stray to swipe to; the children opt out explicitly as well below.
+      style={styles.stepper}
+    >
+      {/* Painted first so they sit behind the glyphs and the numeral;
             absolute children stack in source order. The hit areas below
             stay transparent and only route touches. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.tint, styles.upperHalf, { opacity: upperTint }]}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.tint, styles.lowerHalf, { opacity: lowerTint }]}
-        />
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.glyph,
-            numeralFont,
-            !canIncrement && styles.glyphDisabled,
-            held === "upper" && styles.glyphHeld,
-          ]}
-        >
-          +
-        </Text>
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.numeral,
-            numeralFont,
-            tone === "trailing" && styles.numeralTrailing,
-          ]}
-        >
-          {value}
-        </Text>
-        <Text
-          {...hiddenFromReader}
-          style={[
-            styles.glyph,
-            numeralFont,
-            !canDecrement && styles.glyphDisabled,
-            held === "lower" && styles.glyphHeld,
-          ]}
-        >
-          −
-        </Text>
-        <HitArea
-          half="upper"
-          tint={upperTint}
-          disabled={!canIncrement}
-          onPress={increment}
-          onHeldChange={(isHeld) => setHeld(isHeld ? "upper" : null)}
-        />
-        <HitArea
-          half="lower"
-          tint={lowerTint}
-          disabled={!canDecrement}
-          onPress={decrement}
-          onHeldChange={(isHeld) => setHeld(isHeld ? "lower" : null)}
-        />
-      </View>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.tint, styles.upperHalf, { opacity: upperTint }]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.tint, styles.lowerHalf, { opacity: lowerTint }]}
+      />
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.glyph,
+          numeralFont,
+          !canIncrement && styles.glyphDisabled,
+          held === "upper" && styles.glyphHeld,
+        ]}
+      >
+        +
+      </Text>
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.numeral,
+          numeralFont,
+          tone === "trailing" && styles.numeralTrailing,
+        ]}
+      >
+        {value}
+      </Text>
+      <Text
+        {...hiddenFromReader}
+        allowFontScaling={false}
+        style={[
+          styles.glyph,
+          numeralFont,
+          !canDecrement && styles.glyphDisabled,
+          held === "lower" && styles.glyphHeld,
+        ]}
+      >
+        −
+      </Text>
+      <HitArea
+        half="upper"
+        tint={upperTint}
+        disabled={!canIncrement}
+        onPress={increment}
+        onHeldChange={(isHeld) => setHeld(isHeld ? "upper" : null)}
+      />
+      <HitArea
+        half="lower"
+        tint={lowerTint}
+        disabled={!canDecrement}
+        onPress={decrement}
+        onHeldChange={(isHeld) => setHeld(isHeld ? "lower" : null)}
+      />
     </View>
   );
 }
@@ -507,7 +536,7 @@ function DrawsStepper({
   disabled,
   onChange,
 }: {
-  ref?: Ref<View>;
+  ref?: Ref<ComponentRef<typeof View>>;
   value: number;
   disabled: boolean;
   onChange: (value: number) => void;
@@ -570,18 +599,21 @@ function StepButton({
       {...hiddenFromReader}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={6}
       style={({ pressed }) => [
         styles.stepButton,
         disabled && styles.stepButtonDisabled,
         pressed && styles.pressedTint,
       ]}
     >
-      <Text style={styles.stepButtonGlyph}>{glyph}</Text>
+      <Text allowFontScaling={false} style={styles.stepButtonGlyph}>
+        {glyph}
+      </Text>
     </Pressable>
   );
 }
 
+// Like Life Tracker, keep the oversized digits and signs at display size.
+// The names, adjustable values and result preview remain available at full scale.
 // Fixed line boxes so the layout is predictable without measuring. Every
 // Geist line height here is above the font's natural height: below it, iOS
 // clamps the line and crops the ascent upward (the digit rides into the "+"
@@ -589,8 +621,7 @@ function StepButton({
 // both platforms centre the glyph in the box. The stack is kept symmetric —
 // glyph, numeral, glyph, with the numeral overlapping both rows equally — so
 // the block's midpoint, where the two touch halves meet, is the digit's.
-const LABEL_HEIGHT = 20;
-const COLUMN_GAP = 8;
+const DIVIDER_WIDTH = 48;
 const GLYPH_SIZE = 36;
 const GLYPH_HEIGHT = 40;
 const NUMERAL_SIZE = 128;
@@ -603,16 +634,6 @@ const DASH_HEIGHT = 96;
 // An en dash sits at x-height, a little under the centre of its line box,
 // where the digits' cap height lands; nudge it up to meet them.
 const DASH_OPTICAL_NUDGE = 6;
-// Dash top = label + gap + glyph row − overlap + half the numeral box, minus
-// half the dash box.
-const DASH_OFFSET =
-  LABEL_HEIGHT +
-  COLUMN_GAP +
-  GLYPH_HEIGHT -
-  NUMERAL_OVERLAP +
-  (NUMERAL_HEIGHT - DASH_HEIGHT) / 2 -
-  DASH_OPTICAL_NUDGE;
-
 const styles = StyleSheet.create({
   root: { gap: 24 },
   backdrop: {
@@ -656,15 +677,18 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   scoreboard: { gap: 12 },
-  columns: { flexDirection: "row", alignItems: "flex-start" },
-  column: { flex: 1, alignItems: "center", gap: COLUMN_GAP },
+  scores: { gap: 8 },
+  labels: { flexDirection: "row", gap: DIVIDER_WIDTH },
+  columns: { flexDirection: "row", alignItems: "center" },
   columnLabel: {
     color: palette.foreground,
     fontSize: 14,
     fontWeight: "500",
-    lineHeight: LABEL_HEIGHT,
+    flex: 1,
+    textAlign: "center",
+    lineHeight: 20,
   },
-  stepper: { alignSelf: "stretch", alignItems: "center" },
+  stepper: { flex: 1, alignItems: "center" },
   glyph: {
     fontSize: GLYPH_SIZE,
     lineHeight: GLYPH_HEIGHT,
@@ -706,7 +730,11 @@ const styles = StyleSheet.create({
   },
   // Press feedback for the ordinary controls (draw prompt, draw steppers).
   pressedTint: { backgroundColor: palette.secondary },
-  divider: { width: 48, paddingTop: DASH_OFFSET, alignItems: "center" },
+  divider: {
+    width: DIVIDER_WIDTH,
+    transform: [{ translateY: -DASH_OPTICAL_NUDGE }],
+    alignItems: "center",
+  },
   dash: {
     fontSize: DASH_SIZE,
     lineHeight: DASH_HEIGHT,
@@ -715,18 +743,20 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   drawsPrompt: {
-    height: 44,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 8,
   },
   drawsPromptText: {
+    textAlign: "center",
     color: palette.mutedForeground,
     fontSize: 14,
     lineHeight: 20,
     textDecorationLine: "underline",
   },
   drawsRow: {
+    flexWrap: "wrap",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -748,13 +778,13 @@ const styles = StyleSheet.create({
     color: palette.foreground,
     fontSize: 18,
     fontWeight: "600",
-    width: 28,
+    minWidth: 28,
     textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
   stepButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: palette.border,
@@ -762,7 +792,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepButtonDisabled: { opacity: 0.4 },
-  stepButtonGlyph: { color: palette.foreground, fontSize: 18, lineHeight: 22 },
+  stepButtonGlyph: { color: palette.foreground, fontSize: 24, lineHeight: 30 },
   footer: { gap: 16 },
   preview: {
     color: palette.foreground,

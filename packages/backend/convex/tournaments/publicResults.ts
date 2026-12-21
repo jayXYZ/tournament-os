@@ -4,6 +4,7 @@ import { query } from "../_generated/server";
 import {
   publicDecklists,
   publicDecklist,
+  publishedDecklistValidator,
   publicRoundMatches,
   publicMatchesValidator,
   publicStandings,
@@ -24,6 +25,7 @@ export const getPublicStandings = query({
         v.object({
           roundNumber: v.number(),
           roundName: v.string(),
+          final: v.optional(v.boolean()),
           rows: v.array(publicStanding),
         }),
       ),
@@ -71,17 +73,9 @@ export const listPublicDecklists = query({
   },
 });
 
-const publicCard = v.object({ name: v.string(), quantity: v.number() });
 export const getPublicDecklist = query({
   args: { ...eventArgs, code: v.string() },
-  returns: v.union(
-    v.null(),
-    v.object({
-      name: v.string(),
-      maindeck: v.array(publicCard),
-      sideboard: v.array(publicCard),
-    }),
-  ),
+  returns: publishedDecklistValidator,
   handler: async (ctx, args) => {
     const access = await eventPublication(ctx, args);
     if (!access?.publication.decklists?.canView) return null;

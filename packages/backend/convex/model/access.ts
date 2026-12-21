@@ -169,7 +169,12 @@ export async function organizationArchiveBlocker(
         kind: "tournament" as const,
         publicCode: tournament.publicCode,
         name: tournament.name,
-        message: `Finish or cancel the tournament “${tournament.name}” before archiving this organization.`,
+        message:
+          tournament.format === "registration only"
+            ? lifecycle === "setup"
+              ? `Delete the unpublished draft “${tournament.name}” before archiving this organization.`
+              : `Close registration or cancel “${tournament.name}” before archiving this organization.`
+            : `Finish or cancel the tournament “${tournament.name}” before archiving this organization.`,
       };
     }
   }

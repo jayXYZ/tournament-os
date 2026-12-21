@@ -24,6 +24,21 @@ import { participantForUser } from "./participants";
 // rather than reading through per row.
 export const MAX_TOURNAMENT_PLAYERS = 2048;
 
+// Every withdrawal has a new fact version, even for a staff seat that
+// never held a payment order. This is a comparison value, not a grant.
+export async function cancelledFiling(
+  registration: Doc<"tournamentRegistrations"> | null,
+) {
+  if (registration?.entryStatus !== "cancelled") return undefined;
+  // A matching Guest may still belong to an unmerged participant.
+  // Its registration ID must not be exposed by the Claim preview.
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([registration._id, registration.factVersion ?? 0]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
 // Registration and badge rows one re-stamp rewrites when an account's name
 // changes (syncRegistrationNameStamps): one prefix range per table over the
 // participant's rows. Far above any real player's history; a history past
@@ -243,6 +258,39 @@ export function registrationDropEffect(
     : "drop";
 }
 
+// Compare the organizer's review with the write transaction. An entry can
+// be claimed or re-entered under the same id. A replacement held match can
+// carry the same warning. Keep names, emails and order ids out of the token.
+export async function organizerDropToken(
+  tournament: Doc<"tournaments">,
+  registration: Doc<"tournamentRegistrations">,
+  concessionMatchId?: Id<"tournamentMatches">,
+  refundOrderIds?: Id<"paymentOrders">[],
+) {
+  const effect = registrationDropEffect(tournament.lifecycle, registration);
+  if (!effect) return null;
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      registration._id,
+      registration.participantId,
+      registration.updatedAt,
+      registration.factVersion,
+      registration.admissionRevision,
+      registration.playerName,
+      registration.organizerLabel,
+      registration.participationStatus,
+      effect,
+      effect === "cancel" ? tournament.entryFeeCents : null,
+      effect === "cancel" ? registration.paymentStatus : null,
+      effect === "cancel" ? registration.seatOrderId : null,
+      concessionMatchId,
+      refundOrderIds,
+    ]),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+
 // What the organizer "disqualify" action would do to a registration right
 // now, or null when the action is unavailable. A disqualification exists
 // only while the tournament is live (CONTEXT.md "Disqualification (DQ)"),
@@ -286,6 +334,17 @@ export function registrationReinstateEffect(
     return "reinstate";
   }
   return null;
+}
+
+// Repeated drops keep the admission and can share a timestamp. The
+// registration stream advances on each competitive status transition.
+export function reinstatementReview(
+  lifecycle: Doc<"tournaments">["lifecycle"],
+  registration: Doc<"tournamentRegistrations">,
+) {
+  return registrationReinstateEffect(lifecycle, registration) === "reinstate"
+    ? { canReinstate: true, reinstateVersion: registration.factVersion ?? 0 }
+    : { canReinstate: false };
 }
 
 // What cancelling would do to a registration right now, or null when the
@@ -392,6 +451,19 @@ export function registrationWaitlistEffect(
     : null;
 }
 
+// Converting an existing offer to a badge-covered seat consumes no
+// additional place. Approval rechecks its order, deadline and generation.
+export function holdsPaymentOffer(
+  registration: Doc<"tournamentRegistrations">,
+) {
+  return (
+    registration.entryStatus === "pending" &&
+    !registration.awaitingReview &&
+    (registration.paymentStatus === "requires_payment" ||
+      registration.paymentStatus === "awaiting_payment")
+  );
+}
+
 // The entry-review actions available on a registration row right now, as the
 // organizer roster ships them to the client: the same projections the verbs
 // enforce, with the approve arm additionally composed with the capacity rule
@@ -402,6 +474,7 @@ export function registrationWaitlistEffect(
 export function entryReviewActions(
   tournament: Doc<"tournaments">,
   registration: Doc<"tournamentRegistrations">,
+  busy = false,
 ) {
   const approveEffect = registrationApproveEffect(
     tournament.lifecycle,
@@ -409,14 +482,17 @@ export function entryReviewActions(
   );
   return {
     approveEffect:
-      approveEffect !== null && hasCapacityAvailable(tournament)
+      approveEffect !== null &&
+      hasCapacityAvailable(tournament) &&
+      (!busy || holdsPaymentOffer(registration)) &&
+      !registration.waitlistTicket
         ? approveEffect
         : null,
     rejectEffect: registrationRejectEffect(tournament.lifecycle, registration),
-    waitlistEffect: registrationWaitlistEffect(
-      tournament.lifecycle,
-      registration,
-    ),
+    waitlistEffect:
+      tournament.automaticWaitlist && (!busy || !registration.awaitingReview)
+        ? null
+        : registrationWaitlistEffect(tournament.lifecycle, registration),
   };
 }
 
@@ -614,8 +690,17 @@ export async function paginateRegistrationHistory(
   filter: RegistrationFilter | undefined,
   paginationOpts: PaginationOptions,
   payment?: ReadonlyArray<PaymentOrderStatus>,
+  automaticWaitlist = false,
 ) {
-  const walk = registrationHistoryWalk(ctx, tournamentId, filter);
+  const walk =
+    automaticWaitlist && filter === "waitlisted"
+      ? ctx.db
+          .query("tournamentRegistrations")
+          .withIndex("by_tournamentId_and_waitlistTicket", (q) =>
+            q.eq("tournamentId", tournamentId).gt("waitlistTicket", 0),
+          )
+          .order("asc")
+      : registrationHistoryWalk(ctx, tournamentId, filter);
   if (payment === undefined || payment.length === 0) {
     return await walk.paginate(paginationOpts);
   }
@@ -721,6 +806,13 @@ export async function pendingReviewCount(
   };
 }
 
+export function registrationSearchTag(search: string) {
+  return search
+    .trim()
+    .match(/^#\s*([a-z0-9]{8})$/i)?.[1]
+    .toLowerCase();
+}
+
 // Name search across the full registration history. The search index
 // prefix-matches the last term, which suits name-as-you-type, and results
 // are relevance-ordered and bounded to one page — the caller never has to
@@ -742,13 +834,13 @@ export async function searchRegistrationHistory(
 ) {
   // The roster's short registration tag also distinguishes duplicate names.
   // Only confirmed seats have tags. This walk is bounded by event capacity.
-  const tag = search.trim().match(/^#\s*([a-z0-9]{8})$/i)?.[1];
+  const tag = registrationSearchTag(search);
   if (tag) {
     const field = await participantRegistrations(ctx, tournamentId);
     return field
       .filter(
         (row) =>
-          row._id.slice(0, 8).toLowerCase() === tag.toLowerCase() &&
+          row._id.slice(0, 8).toLowerCase() === tag &&
           (!filter ||
             filter === "confirmed" ||
             filter === row.participationStatus ||

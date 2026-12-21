@@ -23,6 +23,11 @@ export type RegistrationAction =
   // in for every lifecycle.
   | { kind: "unverified" }
   | { kind: "signIn" }
+  | { kind: "signInToCheck" }
+  | { kind: "personalInvitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
+  | { kind: "claim" }
+  | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for. That
   // includes a pending entry owing payment the badge started comping since;
@@ -33,9 +38,8 @@ export type RegistrationAction =
   // registerSelf files an application for the Review Queue.
   | { kind: "requestToRegister"; comped: boolean }
   // createEntryCheckout: a paid event with no approval step.
-  // `repeatDropFeesKept`: the viewer already had a full refund for this
-  // event, so cancelling again after paying refunds the entry cost only
-  // (getMyRefundFlag). False while the flag loads.
+  // A repeat cancellation by the deadline refunds only the entry cost.
+  // getMyRefundFlag counts unsettled refunds too. False while loading.
   | { kind: "pay"; repeatDropFeesKept: boolean }
   // A pending entry with a payable order: an approved application
   // (`post_approval`) or the viewer's own unfinished checkout
@@ -112,6 +116,11 @@ export type JoinAction =
   // Something the decision depends on is still loading.
   | { kind: "loading" }
   | { kind: "signIn" }
+  | { kind: "signInToCheck" }
+  | { kind: "personalInvitationRequired" }
+  | { kind: "joinQueue"; waiting: boolean; payable: boolean; comped: boolean }
+  | { kind: "claim" }
+  | { kind: "inviteRequired" }
   // registerSelf takes a seat. `comped`: a paid event the viewer's
   // convention badge covers (ADR 0004), so no payment is asked for;
   // `canWithdraw` when the viewer already holds the pending entry this
@@ -165,9 +174,20 @@ export type BadgeGate = PlayerTournamentEvent["badgeGate"];
 export type RegistrationActionInput = {
   tournament: Pick<
     PlayerTournamentEvent["tournament"],
-    "lifecycle" | "entryFeeCents" | "registrationRequiresApproval"
+    | "format"
+    | "visibility"
+    | "lifecycle"
+    | "entryFeeCents"
+    | "registrationRequiresApproval"
+    | "inviteOnly"
+    | "automaticWaitlist"
+    | "queueBusy"
   >;
   viewer: ViewerAuthGate;
+  personalInvitation?: string;
+  // The server checks for an existing Guest seat and a private-event
+  // invitation independently. Staff page access alone grants neither.
+  joinAccess: PlayerTournamentEvent["joinAccess"];
   // The viewer's row from getMyRegistration: undefined while it loads,
   // null when there is none. Ignored unless the viewer is ready.
   registration:
@@ -225,8 +245,7 @@ export function deriveJoinAction({
   signedIn,
   ...input
 }: JoinActionInput): JoinAction {
-  // The join screen shows neither a confirmed seat's cancel note nor the
-  // repeat-drop warning, so the refund flag plays no part here.
+  // The native join screen reads the repeat cancellation flag separately.
   const action = deriveForViewer({ ...input, refundFlag: undefined }, signedIn);
   switch (action.kind) {
     case "registered":
@@ -265,19 +284,25 @@ export function deriveJoinAction({
 function deriveForViewer(
   {
     tournament,
+    joinAccess,
     registration,
     order,
     refundFlag,
     badgeGate,
     badgeCompsThisEvent,
     spotsLeft,
+    personalInvitation,
   }: Omit<RegistrationActionInput, "viewer">,
   signedIn: boolean,
 ): Exclude<RegistrationAction, { kind: "unverified" }> {
   const open = tournament.lifecycle === "registration";
+  const standalone = tournament.format === "registration only";
   const isPaid = (tournament.entryFeeCents ?? 0) > 0;
 
   if (!signedIn) {
+    // A closed roster still allows a participant to check or Claim a seat.
+    if (standalone && tournament.lifecycle === "completed")
+      return { kind: "signInToCheck" };
     return open ? { kind: "signIn" } : { kind: "closed" };
   }
   if (registration === undefined) {
@@ -285,6 +310,14 @@ function deriveForViewer(
   }
 
   const entryStatus = registration?.entryStatus;
+  // Cancellation ends review immediately. A manual waitlist row can remain
+  // on file, and scheduled ticket retirement may not have run yet.
+  if (
+    standalone &&
+    tournament.lifecycle === "cancelled" &&
+    (entryStatus === "pending" || entryStatus === "waitlisted")
+  )
+    return { kind: "closed" };
   switch (entryStatus) {
     case "confirmed": {
       const participation = registration?.participationStatus ?? "active";
@@ -358,14 +391,22 @@ function deriveForViewer(
       );
   }
 
+  // A Claim links a seat the organizer already admitted. No account
+  // row may be overwritten, even a cancelled one.
+  if (registration === null && joinAccess.canClaim) return { kind: "claim" };
   if (!open) {
     return { kind: "closed" };
   }
-  // registerSelf and the checkout both refuse a full event, applications
-  // included (registrations.ts requireCapacityAvailable).
-  if (spotsLeft === 0) {
-    return { kind: "full" };
+  if (tournament.inviteOnly && !personalInvitation)
+    return { kind: "personalInvitationRequired" };
+  if (
+    registration === null &&
+    tournament.visibility === "private" &&
+    !joinAccess.invited
+  ) {
+    return { kind: "inviteRequired" };
   }
+  if (spotsLeft === 0 && !tournament.automaticWaitlist) return { kind: "full" };
   if (badgeGate !== null) {
     return { kind: "badgeBlocked", reason: badgeGate };
   }
@@ -375,6 +416,13 @@ function deriveForViewer(
   if (tournament.registrationRequiresApproval) {
     return { kind: "requestToRegister", comped };
   }
+  if (tournament.automaticWaitlist)
+    return {
+      kind: "joinQueue",
+      waiting: spotsLeft === 0 || !!tournament.queueBusy,
+      payable: isPaid && !comped,
+      comped,
+    };
   if (isPaid && !comped) {
     return {
       kind: "pay",

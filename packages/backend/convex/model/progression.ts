@@ -1,3 +1,6 @@
+import { closeWaiting } from "./waitlist";
+import { expireStaff } from "./eventStaff";
+import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
 import { recordFact, recordPairing } from "./outbox";
 import { closeConductHistory } from "./conductRetention";
@@ -15,7 +18,7 @@ import {
   cutoffPartitionForNextPhase,
   cutoffQualifiers,
 } from "./cutoffs";
-import { filterUnpaired, unpairedActiveRegistrations } from "./manualPairing";
+import { filterUnpaired } from "./manualPairing";
 import { type PairingsNextStep, pairingsNextStep } from "./nextStep";
 import {
   buildSingleEliminationPairings,
@@ -47,9 +50,11 @@ import {
 } from "./phases";
 import {
   eliminateNonQualifiers,
+  eliminatePlayers,
   restoreEliminationsForRewind,
 } from "./participation";
 import {
+  MAX_TOURNAMENT_PLAYERS,
   activeRegistrations,
   comparePlayersAlphabetically,
   participantRegistrations,
@@ -59,7 +64,6 @@ import {
 } from "./registrations";
 import {
   allSeatWinnersDeparted,
-  eliminateSingleEliminationLosers,
   planSingleEliminationPairings,
   singleEliminationRoundName,
   singleEliminationSeatWinners,
@@ -67,6 +71,7 @@ import {
 } from "./singleElimination";
 import {
   type RoundMatchWithPlayers,
+  standingsInRankOrder,
   replaceStandingsForRound,
 } from "./standings";
 import {
@@ -74,6 +79,7 @@ import {
   PAIRINGS_REWIND_RECORDED_RESULT_REASON,
   isPairingsVisibleToPlayers,
   requireRound,
+  requireCompetition,
   requireSetupEditable,
   requireTournament,
   roundHasRecordedResult,
@@ -162,7 +168,7 @@ export type ProgressionFacts = {
   // cannot be seated — while any remain: every entrant included in play
   // must have a name other players can see.
   playersAwaitingDetails: Doc<"tournamentRegistrations">[] | null;
-  // The completed bracket round's seat winners in table order (departed
+  // The completed bracket round's winners in bracket seat order (departed
   // winners included — their seats advance and the walkover materializes at
   // pairing; see model/singleElimination.ts). Loaded only between bracket
   // rounds, where the next-round verdict and mutation need them; null
@@ -261,6 +267,7 @@ export async function analyzeProgression(
   tournament: Doc<"tournaments">,
   prefetched?: { phaseBoards?: PhaseBoard[] },
 ): Promise<ProgressionAnalysis> {
+  requireCompetition(tournament);
   const phaseBoards =
     prefetched?.phaseBoards ?? (await loadPhaseBoards(ctx, tournament._id));
   const phases = phaseBoards.map(({ phase }) => phase);
@@ -724,8 +731,13 @@ export function advanceTarget({
     generate.mode === "startNextPhase"
       ? generate.nextPhase._id
       : null,
+    // Future numbering belongs to the draw review only. The shared
+    // progression revision also protects live score and judge forms.
     nextStep.kind === "startTournament" || nextStep.kind === "generateNextRound"
-      ? facts.tournament.autoPublishPairings
+      ? [
+          facts.tournament.autoPublishPairings,
+          facts.tournament.startingTable ?? 1,
+        ]
       : null,
     nextStep.kind === "startTimer" ? facts.tournament.roundDurationMs : null,
   ]);
@@ -790,14 +802,61 @@ export async function advanceReviewedStep(
   }
 }
 
-// Publishing opens registration: the draft leaves setup with its phases in
-// place, and the audit trail starts.
+// Closing a standalone roster is terminal but never runs competitive completion or a payout sweep.
+export async function closeRegistration(
+  ctx: MutationCtx,
+  { tournament, user }: ProgressionActor,
+  expectedCount: number,
+) {
+  if (
+    tournament.format !== "registration only" ||
+    tournament.lifecycle !== "registration"
+  ) {
+    throw userError("Only an open registration-only event can be closed.");
+  }
+  if (expectedCount !== tournament.confirmedRegistrationCount)
+    throw userError(
+      "The confirmed count changed. Review the roster before closing registration.",
+    );
+  for (const status of ["pending", "waitlisted"] as const) {
+    const unresolved = await ctx.db
+      .query("tournamentRegistrations")
+      .withIndex(
+        "by_tournamentId_and_entryStatus_and_participationStatus",
+        (q) => q.eq("tournamentId", tournament._id).eq("entryStatus", status),
+      )
+      .first();
+    if (unresolved)
+      throw userError(
+        "Resolve all pending and waitlisted entries before closing registration.",
+      );
+  }
+  await closeWaiting(ctx, tournament);
+  await ctx.db.patch(tournament._id, {
+    lifecycle: "completed",
+    updatedAt: Date.now(),
+  });
+  await recordFact(ctx, tournament._id, { kind: "registration_closed" });
+  await ctx.scheduler.runAfter(
+    0,
+    internal.tournaments.lifecycle.archiveEntries,
+    { tournamentId: tournament._id },
+  );
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: user,
+    actorRole: "organizer",
+    event: { type: "registration_closed" },
+  });
+}
+
 export async function publishTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
   requireSetupEditable(tournament);
-  await requireCurrentPhase(ctx, tournament._id);
+  if (tournament.format !== "registration only")
+    await requireCurrentPhase(ctx, tournament._id);
   await ctx.db.patch(tournament._id, {
     lifecycle: "registration",
     updatedAt: Date.now(),
@@ -853,7 +912,12 @@ async function executeStartTournament(
     await ctx.scheduler.runAfter(
       0,
       internal.payments.refunds.closeOpenOrdersSweep,
-      { tournamentId: tournament._id },
+      {
+        tournamentId: tournament._id,
+        offerGeneration: tournament.automaticWaitlist
+          ? (tournament.offerGeneration ?? 0)
+          : undefined,
+      },
     );
   }
   return roundId;
@@ -900,6 +964,7 @@ export async function pairFirstRoundOfTournament(
           roundNumber: 1,
           registrations,
         });
+  await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {
     lifecycle: "in_progress",
     checkInLocked: true,
@@ -941,16 +1006,18 @@ export async function publishPairings(
   if (tournament.lifecycle !== "in_progress") {
     throw userError(TOURNAMENT_NOT_IN_PROGRESS);
   }
-  // Match the board and completion gate. A fixed bracket cannot
-  // acquire a new pairing through reinstatement after a walkover.
-  if (phase.phaseType === SWISS_FORMAT) {
-    const unpaired = await unpairedActiveRegistrations(
-      ctx,
-      tournament._id,
-      round._id,
-    );
-    if (unpaired.length > 0) throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
-  }
+  const matches = await roundMatchesWithPlayers(ctx, roundId);
+  const field = await participantRegistrations(ctx, tournament._id);
+  if (!heldTablesValid(matches, field)) throw userError(TABLE_CONFLICT);
+  if (
+    phase.phaseType === SWISS_FORMAT &&
+    filterUnpaired(
+      field.filter((row) => row.participationStatus === "active"),
+      matches,
+      roundId,
+    ).length
+  )
+    throw userError(ALL_PLAYERS_MUST_BE_PAIRED);
   const now = Date.now();
   await ctx.db.patch(round._id, {
     pairingsPublishedAt: now,
@@ -1012,6 +1079,9 @@ async function recordTimerClear(
     });
 }
 
+const TABLE_CONFLICT =
+  "Check fixed tables in Registrations before releasing pairings.";
+
 async function executeCompleteRound(
   ctx: MutationCtx,
   tournament: Doc<"tournaments">,
@@ -1024,7 +1094,16 @@ async function executeCompleteRound(
   },
 ): Promise<Id<"tournamentRounds">> {
   const { phase, round, matchesWithPlayers, roundInPhase } = step;
-  const participants = await replaceStandingsForRound(
+  if (
+    !isPairingsVisibleToPlayers(round) &&
+    !heldTablesValid(
+      matchesWithPlayers,
+      await participantRegistrations(ctx, tournament._id),
+    )
+  ) {
+    throw userError(TABLE_CONFLICT);
+  }
+  const departures = await replaceStandingsForRound(
     ctx,
     tournament,
     phase,
@@ -1032,14 +1111,7 @@ async function executeCompleteRound(
     matchesWithPlayers,
   );
   if (phase.phaseType === SINGLE_ELIMINATION_FORMAT) {
-    // The rewrite above just made this the latest completed round, which is
-    // where the elimination batch lands its standings-status repair.
-    await eliminateSingleEliminationLosers(
-      ctx,
-      round,
-      matchesWithPlayers,
-      participants,
-    );
+    await eliminatePlayers(ctx, { ...departures, byRoundId: round._id });
   }
   const now = Date.now();
   await ctx.db.patch(round._id, {
@@ -1305,6 +1377,7 @@ async function executeCompleteTournament(
     updatedAt: Date.now(),
   });
   await recordFact(ctx, tournament._id, { kind: "tournament_completed" });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1341,6 +1414,12 @@ export async function cancelTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournaments">> {
+  // A cancelled event is discoverable. A draft must stay unpublished.
+  if (
+    tournament.format === "registration only" &&
+    tournament.lifecycle === "setup"
+  )
+    throw userError("Delete the unpublished draft instead of cancelling it.");
   if (tournament.lifecycle === "completed") {
     throw userError("Completed tournaments cannot be cancelled");
   }
@@ -1364,11 +1443,13 @@ export async function cancelTournament(
   }
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, { kind: "tournament_cancelled" });
+  await closeWaiting(ctx, tournament);
   await ctx.db.patch(tournament._id, {
     lifecycle: "cancelled",
     roundTimer: undefined,
     updatedAt: Date.now(),
   });
+  await expireStaff(ctx, tournament._id);
   await closeConductHistory(ctx, tournament._id);
   await ctx.scheduler.runAfter(
     0,
@@ -1475,6 +1556,21 @@ export async function advance(
   };
 }
 
+export async function cleanupRewoundRows(
+  ctx: MutationCtx,
+  args: {
+    seats: Id<"tournamentMatchPlayers">[];
+    automatic: Id<"tournamentMatches">[];
+    byes: Id<"tournamentMatches">[];
+    standings: Id<"roundStandings">[];
+  },
+) {
+  for (const id of args.standings) await ctx.db.delete(id);
+  for (const id of args.seats) await ctx.db.delete(id);
+  for (const id of args.automatic) await deleteResultRevisionsForMatch(ctx, id);
+  for (const id of args.byes) await ctx.db.delete(id);
+}
+
 export async function rewindLatestRound(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
@@ -1498,13 +1594,12 @@ export async function rewindLatestRound(
   const matchesWithPlayers = facts.matchesWithPlayers ?? [];
   const previousRound = facts.previousRound;
   const now = Date.now();
+  // Reuse the confirmed field for late misses, elimination repair and names.
+  const field = await participantRegistrations(ctx, tournament._id);
   // A miss belongs to one generated round. The reopened round keeps its
   // loss, but the replacement pairs the entrant with the rest of the field.
   if (phase.phaseOrder === 1 && phase.phaseType === SWISS_FORMAT) {
-    for (const registration of await participantRegistrations(
-      ctx,
-      tournament._id,
-    )) {
+    for (const registration of field) {
       const late = registration.lateEntry;
       if (late?.roundIds.at(-1) !== round._id) continue;
       await ctx.db.patch(registration._id, {
@@ -1516,21 +1611,61 @@ export async function rewindLatestRound(
     }
   }
   // One operation owns the whole participation unwind — restoring the
-  // eliminations these rounds recorded, deleting the reopened round's
+  // eliminations these rounds recorded, invalidating the reopened round's
   // standings, and repairing the round that promotes to latest completed —
   // so no ordering constraint between those steps leaks out here.
-  await restoreEliminationsForRewind(ctx, tournament, {
+  await restoreEliminationsForRewind(ctx, tournament, field, {
     removedRound: round,
     reopenedRound: previousRound,
   });
 
-  for (const { match, players } of matchesWithPlayers) {
-    for (const player of players) {
-      await ctx.db.delete(player._id);
-    }
-    await deleteResultRevisionsForMatch(ctx, match._id);
-    await ctx.db.delete(match._id);
+  // In either format a full draw costs 3,072 deletes before automatic
+  // revisions, retained standings or repairs to the promoted snapshot.
+  // Even 1,024 players can exhaust the budget with concessions.
+  const deferred =
+    tournament.confirmedRegistrationCount > MAX_TOURNAMENT_PLAYERS / 4;
+  // Only manual Swiss byes can push a draw past 1,024 matches. Keep
+  // synchronous match deletes within that bound even when a late entry
+  // forces a full standings rebuild. Removing the round retires these
+  // byes immediately (see liveMatch). All two-player matches go now.
+  const deferByes = matchesWithPlayers.length > MAX_TOURNAMENT_PLAYERS / 2;
+  const byes: Id<"tournamentMatches">[] = [];
+  for (const { match } of matchesWithPlayers) {
+    if (deferByes && match.currentResultKind === "bye") byes.push(match._id);
+    else await ctx.db.delete(match._id);
   }
+  const seats = matchesWithPlayers.flatMap(({ players }) =>
+    players.map((p) => p._id),
+  );
+  const automatic = matchesWithPlayers
+    .filter(({ match }) => match.currentResultRevisionId)
+    .map(({ match }) => match._id);
+  const standings = round.retainedStandings
+    ? (await standingsInRankOrder(ctx, round._id)).map((row) => row._id)
+    : [];
+  if (deferred) {
+    // At most 512 each of seats, standings, byes and automatic revisions.
+    // Each revision also takes one unique read. Only immutable IDs
+    // cross the scheduling boundary, never reusable round numbers.
+    const batch = 512;
+    for (
+      let i = 0;
+      i <
+      Math.max(seats.length, automatic.length, byes.length, standings.length);
+      i += batch
+    ) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.tournaments.rounds.cleanupRewoundRows,
+        {
+          seats: seats.slice(i, i + batch),
+          automatic: automatic.slice(i, i + batch),
+          byes: byes.slice(i, i + batch),
+          standings: standings.slice(i, i + batch),
+        },
+      );
+    }
+  } else await cleanupRewoundRows(ctx, { seats, automatic, byes, standings });
   await recordTimerClear(ctx, tournament);
   await recordFact(ctx, tournament._id, {
     kind: "round_rewound",
@@ -1546,6 +1681,8 @@ export async function rewindLatestRound(
     );
     await ctx.db.patch(previousRound._id, {
       roundStatus: "in_progress",
+      standingsRelease: undefined,
+      cutEliminations: undefined,
       updatedAt: now,
     });
     await reopenPhaseAtRound(ctx, previousPhase._id, previousRound._id);
@@ -1566,6 +1703,8 @@ export async function rewindLatestRound(
     }),
     roundTimer: undefined,
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
+    // Revoke CSV previews in both release modes, including identical replays.
+    standingsRewindRevision: (tournament.standingsRewindRevision ?? 0) + 1,
     updatedAt: now,
   });
 

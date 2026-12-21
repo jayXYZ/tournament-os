@@ -16,6 +16,9 @@ import { createConvexTest } from "./specHelpers.runtime";
 // organizer reads may expose operational fields, including nested fields
 // and optional properties absent from fixtures.
 const managedReads = new Set([
+  "./tournaments/registrationFields.ts:mine",
+  "./tournaments/registrationFields.ts:shared",
+  "./venues.ts:list",
   "./conventions/auditLog.ts:listAuditEvents",
   "./conventions/events.ts:listAttachableTournaments",
   "./conventions/events.ts:listChildEvents",
@@ -29,6 +32,7 @@ const managedReads = new Set([
   "./organizations.ts:listMine",
   "./personalInvitations.ts:list",
   "./tournaments/auditLog.ts:listAuditEvents",
+  "./tournaments/entrantImport.ts:preview",
   "./tournaments/lifecycle.ts:getManagedTournament",
   "./tournaments/lifecycle.ts:getTournamentSetup",
   "./tournaments/registrations.ts:getAttendance",
@@ -38,8 +42,18 @@ const managedReads = new Set([
   "./tournaments/rounds.ts:listRoundStandings",
 ]);
 const privateFields = new Set([
+  "intakeChecked",
+  "staffFilingToken",
+  "publisherId",
+  "eligible",
+  "venueId",
+  "cityKey",
   "attendance",
   "attendanceRevision",
+  "favorite",
+  "favoriteMembershipId",
+  "fixedTable",
+  "canSetFixedTable",
   "attendanceAtStart",
   "awaitingCheckIn",
   "checkInEnabled",
@@ -56,6 +70,8 @@ const privateFields = new Set([
   "sortKey",
   "tokenIdentifier",
   "contactEmail",
+  "csvEmailKey",
+  "claimedGuestSeat",
   "organizerLabel",
   "organizerNamed",
   "seed",
@@ -73,6 +89,7 @@ test("every public Convex export validates arguments and returns without v.any()
   const modules = import.meta.glob<Record<string, unknown>>([
     "./**/*.{ts,js}",
     "!./**/*.spec.ts",
+    "!./**/*.bench.ts",
     "!./_generated/**",
     "!./**/*.config.ts",
   ]);

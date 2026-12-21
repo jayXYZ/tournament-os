@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useState } from 'react'
 import {
   mutationErrorMessage,
@@ -17,14 +18,22 @@ import { toast } from 'sonner'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { formatTournamentDateLong } from '@/components/tournaments/tournament-display'
 import { Notifications } from '@/components/settings/notifications'
-import { formatConventionDateRange } from '@/components/conventions/convention-display'
+import {
+  formatAdmissionWindow,
+  formatConventionDateRange,
+  formatSaleWindow,
+} from '@/components/conventions/convention-display'
 import { DetailLine } from '@/components/shared/detail-line'
 import { LoadMoreButton } from '@/components/shared/load-more-button'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { MarkdownContent } from '@/components/shared/markdown-content'
 import { PageNotFound } from '@/components/shared/page-not-found'
-import { CancelRegistrationButton } from '@/components/shared/payment-return'
+import {
+  CancelRegistrationButton,
+  RepeatCancellationNote,
+} from '@/components/shared/payment-return'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import {
   TournamentLifecycleBadge,
@@ -148,6 +157,22 @@ function ConventionDetails({
               value={formatConventionDateRange(
                 convention.startDate,
                 convention.endDate,
+                convention.timeZone,
+              )}
+            />
+            {convention.venue && (
+              <DetailLine
+                label="Venue"
+                icon={Building2}
+                value={formatVenue(convention.venue)}
+              />
+            )}
+            <DetailLine
+              label="Full-refund deadline for paid badges"
+              icon={CalendarDays}
+              value={formatTournamentDateLong(
+                convention.refundDeadline ?? convention.startDate,
+                convention.timeZone,
               )}
             />
             <DetailLine
@@ -382,6 +407,9 @@ function BadgePanel({
         ) : (
           closedNote
         )}
+        {paymentDue && registrationOpen && refundFlag?.repeatDropFeesKept ? (
+          <RepeatCancellationNote cost="badge" />
+        ) : null}
       </div>
     )
   }
@@ -427,11 +455,11 @@ function BadgePanel({
         ))}
       </div>
       {badgesLeftNote}
-      {refundFlag?.repeatDropFeesKept ? (
-        <p className="text-sm text-muted-foreground">
-          You previously received a refund for this convention — if you cancel
-          again after paying, only the badge cost is refunded.
-        </p>
+      {refundFlag?.repeatDropFeesKept &&
+      ticketTypes.some(
+        (ticket) => ticket.priceCents > 0 && ticket.onSale && !ticket.soldOut,
+      ) ? (
+        <RepeatCancellationNote cost="badge" />
       ) : null}
     </div>
   )
@@ -477,18 +505,22 @@ function TicketTypeRow({
             {ticketType.description}
           </p>
         ) : null}
-        {ticketType.admissionStartDate !== null ||
-        ticketType.admissionEndDate !== null ? (
-          <p className="text-sm text-muted-foreground">
-            Admits{' '}
-            {formatConventionDateRange(
-              // An unset bound is open-ended, matching the server gate: it
-              // admits from the convention's start / through its end.
-              ticketType.admissionStartDate ?? convention.startDate,
-              ticketType.admissionEndDate ?? convention.endDate,
-            )}
-          </p>
-        ) : null}
+        <p className="text-sm text-muted-foreground">
+          Admission ·{' '}
+          {formatAdmissionWindow(
+            ticketType.admissionStartDate,
+            ticketType.admissionEndDate,
+            convention.timeZone,
+          )}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Sales ·{' '}
+          {formatSaleWindow(
+            ticketType.saleStartDate,
+            ticketType.saleEndDate,
+            convention.timeZone,
+          )}
+        </p>
         {ticketType.totalWithFeesCents !== null ? (
           <p className="text-sm text-muted-foreground">
             {formatCents(ticketType.totalWithFeesCents)} total with fees

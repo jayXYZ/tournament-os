@@ -45,10 +45,9 @@ async function recordFirstDelivery(
 
 // Resolves the order a session event targets, or null when the event does
 // not match: an unknown/foreign order id, or a session this order no longer
-// owns. Checkout (payments/checkout.ts) proves a session dead — expired, and
-// never paid — before replacing it, and never leaves an unattached session
-// payable, so a mismatched session id should always be a dead session's late
-// event; handleCheckoutCompleted still refunds rather than trusts that.
+// owns. A retry detaches the current session before attempting to expire
+// it. Only that session can still settle during the gap. An approval
+// between attempts with neither ID cannot accept a stale success.
 async function orderForSessionEvent(
   ctx: MutationCtx,
   rawOrderId: string,
@@ -62,13 +61,8 @@ async function orderForSessionEvent(
   if (!order) {
     return null;
   }
-  if (
-    order.stripeCheckoutSessionId !== undefined &&
-    order.stripeCheckoutSessionId !== sessionId
-  ) {
-    return null;
-  }
-  return order;
+  const owned = order.stripeCheckoutSessionId ?? order.supersededSessionId;
+  return owned === sessionId ? order : null;
 }
 
 // The invariant-violation backstop: a successful charge on a session the
@@ -159,6 +153,7 @@ export const handleCheckoutCompleted = internalMutation({
     await patchOrder(ctx, order, {
       status: "paid",
       stripeCheckoutSessionId: args.sessionId,
+      supersededSessionId: undefined,
       stripePaymentIntentId: args.stripePaymentIntentId ?? undefined,
       stripeChargeId: args.stripeChargeId ?? undefined,
       paidAt: now,
@@ -186,7 +181,14 @@ export const handleCheckoutCompleted = internalMutation({
     // check is not a hold, so two payers can race past it and the loser is
     // made whole here instead of overfilling the field (a badge's ticket
     // type selling out counts the same as the whole convention).
-    if (!lateSuccess && (await isEntrySeatable(ctx, owner, entry))) {
+    if (
+      !lateSuccess &&
+      (order.offerExpiresAt === undefined ||
+        (order.offerExpiresAt > now &&
+          owner.kind === "tournament" &&
+          order.offerGeneration === (owner.event.offerGeneration ?? 0))) &&
+      (await isEntrySeatable(ctx, owner, entry))
+    ) {
       const payer = await ctx.db.get(order.userId);
       await confirmPaidEntry(ctx, {
         owner,
@@ -234,21 +236,34 @@ async function closeUnpaidSession(
     return;
   }
   const order = await orderForSessionEvent(ctx, args.orderId, args.sessionId);
-  if (!order || order.status !== "awaiting_payment") {
-    return;
-  }
+  if (!order) return;
+  // Expiry of a detached session is expected during replacement. Only a
+  // matching async failure settles a completed session parked by a retry.
+  const attached =
+    order.status === "awaiting_payment" &&
+    order.stripeCheckoutSessionId === args.sessionId;
+  const detachedFailure =
+    args.closedStatus === "failed" &&
+    order.status === "requires_payment" &&
+    order.stripeCheckoutSessionId === undefined &&
+    order.supersededSessionId === args.sessionId;
+  if (!attached && !detachedFailure) return;
 
   const now = Date.now();
   const entry = await registrationForOrder(ctx, order);
-  if (order.purpose === "post_approval") {
+  if (order.purpose === "post_approval" && !order.offerExpiresAt) {
     await patchOrder(ctx, order, {
       status: "requires_payment",
       stripeCheckoutSessionId: undefined,
+      supersededSessionId: undefined,
       updatedAt: now,
     });
   } else {
     await patchOrder(ctx, order, {
       status: args.closedStatus,
+      // Keep the failed session on the closed order for late-success refunds.
+      stripeCheckoutSessionId: args.sessionId,
+      supersededSessionId: undefined,
       updatedAt: now,
     });
     if (entry) {

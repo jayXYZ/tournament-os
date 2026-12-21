@@ -4,6 +4,14 @@ import { Swords } from 'lucide-react'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { displayPlayerName } from '@paper-pairings/core'
+import {
+  FavoriteMark,
+  FavoritesFilter,
+  NoFavorites,
+  RoundFavoritesProvider,
+  useRoundFavorites,
+} from '../favorites'
+import { ChangeTableDialog } from './change-table-dialog'
 import { ManageMatchMenu } from './manage-match-menu'
 import { MatchResultCell } from './match-result-cell'
 import { TableDetails } from './table-details'
@@ -69,7 +77,12 @@ function buildPairingColumns(
       },
       cell: ({ row }) => (
         <>
-          <ScoreSlipPlayers row={toScoreSlip(row.original)} />
+          <ScoreSlipPlayers
+            row={toScoreSlip(row.original)}
+            beforeName={(index) => (
+              <FavoriteMark seat={row.original.players[index]?.playerId} />
+            )}
+          />
           <TableDetails match={row.original.match} />
         </>
       ),
@@ -105,6 +118,7 @@ function buildPairingColumns(
 
 export function PairingsTable({
   roundId,
+  heldRevision,
   bestOf,
   allowDraws,
   canEditPairings,
@@ -112,6 +126,7 @@ export function PairingsTable({
   isPublishedLiveRound,
 }: {
   roundId: Id<'tournamentRounds'>
+  heldRevision?: number
   bestOf: BestOf
   allowDraws: boolean
   canEditPairings: boolean
@@ -139,6 +154,8 @@ export function PairingsTable({
     ],
   )
 
+  const favorites = useRoundFavorites(roundId)
+
   if (pairings === undefined) {
     return <TableLoadingSkeleton />
   }
@@ -156,20 +173,62 @@ export function PairingsTable({
   // On narrow screens the result sits below the players so the table
   // number and the Manage button both stay in reach.
   return (
-    <DataTable
-      columns={columns}
-      data={pairings}
-      getRowId={(row) => row.match._id}
-      className="sm:min-w-[640px] max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[5rem_minmax(0,1fr)_4.5rem] max-sm:[&_td[colspan]]:col-span-full max-sm:[&_th]:flex max-sm:[&_th]:items-center max-sm:[&_th:last-child]:justify-end max-sm:[&_td]:h-auto"
-      noResultsLabel="No matches match your search."
-      toolbar={(table) => (
-        <DataTableToolbar
-          search={columnSearch(
-            table.getColumn('players'),
-            'Search players or table number',
-          )}
-        />
-      )}
-    />
+    <RoundFavoritesProvider value={favorites.seats}>
+      <DataTable
+        columns={columns}
+        data={
+          favorites.only
+            ? pairings.filter((row) =>
+                row.players.some((player) =>
+                  favorites.seats.has(player.playerId),
+                ),
+              )
+            : pairings
+        }
+        getRowId={(row) => row.match._id}
+        className="sm:min-w-[640px] max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[5rem_minmax(0,1fr)_4.5rem] max-sm:[&_td[colspan]]:col-span-full max-sm:[&_th]:flex max-sm:[&_th]:items-center max-sm:[&_th:last-child]:justify-end max-sm:[&_td]:h-auto"
+        noResultsLabel={
+          favorites.only ? (
+            favorites.loading ? (
+              'Loading favorites…'
+            ) : (
+              <NoFavorites />
+            )
+          ) : (
+            'No matches match your search.'
+          )
+        }
+        toolbar={(table) => (
+          <DataTableToolbar
+            actions={
+              heldRevision !== undefined ? (
+                <ChangeTableDialog
+                  key={roundId}
+                  roundId={roundId}
+                  revision={heldRevision}
+                  pairings={pairings}
+                />
+              ) : isPublishedLiveRound ? (
+                <span className="text-xs text-muted-foreground">
+                  Released tables are locked
+                </span>
+              ) : null
+            }
+            search={columnSearch(
+              table.getColumn('players'),
+              'Search players or table number',
+            )}
+          >
+            <FavoritesFilter
+              active={favorites.only}
+              onChange={(next) => {
+                table.setPageIndex(0)
+                favorites.setOnly(next)
+              }}
+            />
+          </DataTableToolbar>
+        )}
+      />
+    </RoundFavoritesProvider>
   )
 }

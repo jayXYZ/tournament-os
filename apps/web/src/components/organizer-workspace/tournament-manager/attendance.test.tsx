@@ -9,11 +9,13 @@ import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const mutate = vi.hoisted(() => vi.fn().mockResolvedValue(null))
 const loadMore = vi.hoisted(() => vi.fn())
 vi.mock('convex/react', () => ({
   useMutation: () => mutate,
+  useConvex: () => ({}),
   usePaginatedQuery: () => ({ status: 'CanLoadMore', results: [], loadMore }),
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(ref).endsWith('getAttendance')
@@ -45,7 +47,7 @@ async function mount(element: React.ReactElement) {
   await act(() => root.render(element))
 }
 afterEach(async () => {
-  await act(() => root.unmount())
+  await unmountDialogRoot(root)
   document.body.innerHTML = ''
   document.documentElement.classList.remove('dark')
   mutate.mockClear()
@@ -164,7 +166,13 @@ test('an empty live page advances, and the count clears an unrelated search', as
   const setFilter = vi.fn()
   await mount(
     <RegistrationsView
-      tournamentId={tournamentId}
+      tournament={
+        {
+          _id: tournamentId,
+          format: 'standard',
+          lifecycle: 'registration',
+        } as Doc<'tournaments'>
+      }
       filter="awaiting_check_in"
       setFilter={setFilter}
     />,

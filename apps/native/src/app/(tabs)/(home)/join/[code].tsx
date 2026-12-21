@@ -1,9 +1,19 @@
-import { useJoinCode, usePlayerTournamentAccess } from "@paper-pairings/core";
-import type { AppAuthSnapshot, PlayerRegistration } from "@paper-pairings/core";
+import { MountedRead } from "@/lib/mounted-read";
+import { EventAccess } from "@/components/event-access";
+import { usePlayerConnection } from "@/lib/player-connection";
+import { ConnectionStatus } from "@/components/connection-status";
+import { EventBoundary, EventMessage } from "@/components/event-recovery";
+import { ui } from "@/components/player/controls";
+import { useAuth } from "@clerk/expo";
+import { useJoinCode } from "@paper-pairings/core";
+import type {
+  JoinCodeResolution,
+  PlayerTournamentAccess,
+  PlayerRegistration,
+} from "@paper-pairings/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, Text } from "react-native";
 
 import { JoinEventView } from "@/components/join-event-view";
 import { SignInButton } from "@/components/sign-in-button";
@@ -18,12 +28,50 @@ import { useAppAuth } from "@/lib/use-app-auth";
 // server tells them apart; this screen never says which kind a bad code was.
 export default function JoinScreen() {
   const { code } = useLocalSearchParams<{ code: string }>();
+  const { scope } = usePlayerConnection();
+  return scope ? (
+    <EventBoundary
+      key={JSON.stringify([scope, code])}
+      message="Couldn’t check this event code. Check your connection and try again."
+    >
+      <ResolveJoin code={code} />
+    </EventBoundary>
+  ) : (
+    <EventMessage>
+      <ConnectionStatus />
+    </EventMessage>
+  );
+}
+
+function ResolveJoin({ code }: { code: string }) {
   // The app's identity signal (lib/use-app-auth.ts): a session with pending
   // tasks reads as signed out here too, so the join panel offers the
   // sign-in that completes them.
-  const appAuth = useAppAuth();
-  const resolution = useJoinCode(code ?? "", appAuth);
+  const { live } = usePlayerConnection();
+  const resolution = useJoinCode(code ?? "", useAppAuth());
+  return (
+    <MountedRead
+      value={resolution}
+      pending={
+        resolution.state === "loading" ||
+        (!live && resolution.state === "unverified")
+      }
+    >
+      {(read) => <ResolvedJoin resolution={read} />}
+    </MountedRead>
+  );
+}
 
+function ResolvedJoin({ resolution }: { resolution: JoinCodeResolution }) {
+  const { userId } = useAuth();
+  const { live } = usePlayerConnection();
+
+  if (!live && resolution.state !== "resolved")
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   if (resolution.state === "loading") {
     return <Loading />;
   }
@@ -40,37 +88,44 @@ export default function JoinScreen() {
     return <SignInToView />;
   }
   return (
-    <JoinEvent
-      // A new code in the same screen instance starts over.
-      key={`${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
-      publicCode={resolution.publicCode}
+    <EventAccess
+      code={resolution.publicCode}
+      key={`${userId}:${resolution.publicCode}:${resolution.inviteCode ?? ""}`}
       inviteCode={resolution.inviteCode}
-      appAuth={appAuth}
-    />
+    >
+      {(access) => (
+        <JoinEvent
+          publicCode={resolution.publicCode}
+          inviteCode={resolution.inviteCode}
+          access={access}
+        />
+      )}
+    </EventAccess>
   );
 }
 
 function JoinEvent({
   publicCode,
   inviteCode,
-  appAuth,
+  access,
 }: {
   publicCode: string;
   inviteCode?: string;
-  appAuth: AppAuthSnapshot;
+  access: PlayerTournamentAccess;
 }) {
+  const { live } = usePlayerConnection();
   const router = useRouter();
-  const access = usePlayerTournamentAccess(publicCode, appAuth, inviteCode);
 
   // As on the event page: setOptions, never a <Stack.Screen> inside the
   // route (see tournaments/[code].tsx).
   const navigation = useNavigation();
   const eventName =
-    access.state === "notFound" ? undefined : access.event?.tournament.name;
+    !live || access.state === "notFound"
+      ? undefined
+      : access.event?.tournament.name;
   useEffect(() => {
-    if (eventName) {
-      navigation.setOptions({ title: eventName });
-    }
+    navigation.setOptions({ title: eventName ?? "Join event" });
+    return () => navigation.setOptions({ title: "Join event" });
   }, [navigation, eventName]);
 
   // Back from the event page goes home, never to this join screen (it has
@@ -106,6 +161,12 @@ function JoinEvent({
       />
     );
 
+  if (!live && access.state !== "notRegistered" && access.state !== "ready")
+    return (
+      <EventMessage>
+        <ConnectionStatus />
+      </EventMessage>
+    );
   switch (access.state) {
     case "notFound":
       return <CodeNotFound />;
@@ -131,56 +192,40 @@ function JoinEvent({
 
 function Loading() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.centered}>
-        <ActivityIndicator color={palette.mutedForeground} />
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <ActivityIndicator color={palette.mutedForeground} />
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
+        Checking event code…
+      </Text>
+    </EventMessage>
   );
 }
 
-// A signed-out viewer whose code opened nothing (useJoinCode). Once signed
-// in, the screen resolves the code again by itself.
 function SignInToView() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.message}>
-        <Text style={styles.title}>Sign in to view this event</Text>
-        <Text style={styles.muted}>
-          This may be a private event. Sign in to see it, or check the code with
-          the organizer.
-        </Text>
-        <SignInButton />
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <Text accessibilityRole="header" style={ui.title}>
+        Sign in to view this event
+      </Text>
+      <Text style={ui.muted}>
+        This may be a private event. Sign in to see it, or check the code with
+        the organizer.
+      </Text>
+      <SignInButton />
+    </EventMessage>
   );
 }
 
-// One message for every code that opens nothing for a signed-in viewer
-// (unknown, mistyped, replaced, not published yet, or an event that has
-// since gone private), as the server answers them all alike.
+// Unknown, unpublished and revoked codes must give the same answer.
 function CodeNotFound() {
   return (
-    <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={styles.message}>
-        <Text style={styles.title}>Code not found</Text>
-        <Text style={styles.muted}>
-          This code doesn’t open an event. Check it with the organizer.
-        </Text>
-      </View>
-    </SafeAreaView>
+    <EventMessage>
+      <Text accessibilityRole="alert" style={ui.title}>
+        Code not found
+      </Text>
+      <Text style={ui.muted}>
+        This code doesn’t open an event. Check it with the organizer.
+      </Text>
+    </EventMessage>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: palette.background },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center" },
-  message: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 12,
-  },
-  title: { color: palette.foreground, fontSize: 22, fontWeight: "700" },
-  muted: { color: palette.mutedForeground, fontSize: 15 },
-});

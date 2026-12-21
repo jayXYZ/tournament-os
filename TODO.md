@@ -1,6 +1,6 @@
 # Paper Pairings roadmap
 
-Priorities reviewed against `main` at `80f162cb` on 2026-12-17. A1–A8
+Priorities reviewed against `main` at `c380ff41` on 2026-12-17. A1–A8
 refer to the [17 December audit](docs/repository-audit-2026-12-17.md#findings).
 All eleven fixes from the
 [12 December audit](https://github.com/jayXYZ/tournament-os/blob/0d7e775b3c06445a068f9fd9ae995383b04317a5/docs/repository-audit-2026-12-12.md)
@@ -11,6 +11,301 @@ A checked implementation item means merged on `main`. Historical exercises
 apply only to their recorded builds. Record new environment, revision, date
 and outcome in [delivery status](docs/delivery-status.md). The app remains
 pre-production.
+
+### Integrated on `dev/pilot-readiness`
+
+The [20 December pilot report](docs/pilot-readiness-2026-12-20.md) covers
+the dev branch through `85972dbc` (#172). All nine PRs from #164 to #172
+passed four checks each. The merged files match the isolated checkout at
+`65628783` (tree `cfb48f57`). On Node 24.24.0, `VITEST_MAX_WORKERS=2 pnpm check`
+passed 2,881 workspace tests and 15 Node tests. All seven web routes and
+both native exports passed `pnpm check:performance`. The next step is a
+hosted rehearsal with the pilot equipment. Keep the live event on hold
+until the [pilot checks](#before-the-pilot) pass.
+
+Earlier verification through `3f49b5ad` (#163) used a separate checkout.
+On 2026-12-19, the isolated checkout at `7310ea72` matched the merge
+tree `cd657daa`. With Node 24.24.0, `VITEST_MAX_WORKERS=2 pnpm check`
+passed 2,878 workspace tests and six budget tests. All seven web routes
+and both offline native exports passed `pnpm check:performance`.
+
+Earlier verification through `a7d6829c` (#151) used a separate checkout.
+On 2026-12-19, local `VITEST_MAX_WORKERS=2 pnpm check` passed 2,867
+workspace tests and six budget tests with Node 24.24.0. The web budgets
+and both offline native exports passed `pnpm check:performance`. The
+isolated checkout at `3f012903` and the merge share Git tree `c9c0b57c`.
+Keep implementation boxes open until merge to `main` and release checks
+open until they pass on the intended build and equipment.
+
+- [Authenticated adjudication and 17-player rehearsal](docs/delivery-status.md#organizer-adjudication-and-standard-rehearsal-2026-12-17)
+  (#94). The journal, roster, standings and PDFs matched. The card catalog
+  was unavailable during the event. Access revocation used isolated fixtures.
+- [Milestone 3 delivery capture](docs/delivery-status.md#milestone-3-capture-and-a5-rerun-2026-12-17)
+  (#95). All 8,115 synthetic alerts reached local capture once. The slowest
+  concurrent handoff took 48.776 seconds. Provider and device checks remain open.
+- [Swiss verification](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
+  (#96). Cross-phase history, byes and deterministic rewinds passed.
+  Local runs reached 2,048 players with individual result entry. At that
+  size the bulk test scorer exceeded its transaction read limit.
+- [F17 reusable venues](docs/delivery-status.md#f17-local-venue-checks-2026-12-17)
+  (#97). Events retain their own venue and time zone. City filters combine
+  with date and format. Check physical phones and a printed poster before
+  the pilot.
+- [Payout audit references](docs/audit-policy.md) and native CI guidance
+  (#98). The [SDK 58 build](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
+  compiled without the Clerk Swift patch. Verify sign-in on release devices.
+- [F20a fixed tables](docs/delivery-status.md#f20a-fixed-tables-isolated-branch-checks-2026-12-17)
+  (#99). Check live clients, accessible seating at the venue and physical
+  printouts before relying on the assignment at an event.
+- [Free approval-mode registration](docs/delivery-status.md#free-approval-mode-registration-in-chromium-2026-12-17)
+  (#100). Chromium covered approval, waitlisting, promotion and rejection
+  on the development deployment using the Settings publish dialog.
+- [Bracket standings](CONTEXT.md) (#101). A player reinstated after seeding
+  who missed the bracket without a cut now appears as **Eliminated**.
+  Their placement stays the same.
+- [Chromium restart and Standard checks](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+  (#102). After a manual catalog refresh, Chromium reused the cached preview
+  across restarts. Two new events passed legality and correction checks.
+  The earlier rehearsal's saved verdicts remain unverified.
+- [F25 declared Companions](docs/delivery-status.md#f25-local-companion-checks-2026-12-17)
+  (#103). Players can designate a sideboard copy on web and native.
+  Staff must still check the starting deck against the Companion restriction.
+- [Expo platform checks](docs/delivery-status.md#expo-platform-checks-2026-12-18)
+  (#104). Expo exports iOS and Android bundles. Use `apps/web` for browsers.
+- [Payment exceptions](docs/delivery-status.md#payment-exceptions-isolated-branch-checks-2026-12-17)
+  (#105). Owners and Admins can review unresolved payments across events.
+  Reset and reseed pre-production databases with older refund or transfer
+  records before applying the schema. Provider verification remains open.
+- [F21 event cloning](docs/delivery-status.md#f21-local-tournament-copy-checks-2026-12-17)
+  (#106). Review the new venue-local date and deadlines before publishing.
+- [Ownership transfer and offboarding plan](docs/plans/ownership-offboarding.md)
+  (#107). The proposal describes how to keep an active Owner during handover.
+  The transfer workflow remains unimplemented.
+- [Organizer drop confirmation](docs/delivery-status.md#organizer-drop-confirmation-2026-12-17)
+  (#108). Changes to eligibility or refundable orders invalidate the
+  confirmation. Deploy the web and backend changes together.
+- [F22 visiting staff](docs/event-staff.md) (#109). Judges, scorekeepers and
+  coverage staff can work one event. Private decklists remain restricted to
+  organization members.
+- [F27 opponent decklists](docs/delivery-status.md#f27-with-declared-companions-isolated-branch-checks-2026-12-18)
+  (#110). Eligible lists open from a released match awaiting a result.
+  Check focus and announcements on physical devices when access ends.
+- [Native preview restart](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+  (#111). The iOS simulator and Android emulator reused a synthetic catalog
+  after a process restart. Physical devices and cache eviction remain untested.
+- [Mobile web join handoff](docs/delivery-status.md#mobile-web-join-handoff-2026-12-18)
+  (#112). After a valid join, visitors can tap **Open in the app** or stay
+  on the web. Verify live sign-in redirects and phone behavior with and
+  without the app installed.
+- [F24 table deck checks](docs/delivery-status.md#f24-with-event-staff-isolated-tests-2026-12-18)
+  (#113). Organization members can inspect both lists and grant time from
+  the pairing. A visiting judge can grant an initial extension. The visiting
+  role alone gives no access to private lists.
+- [Web safe areas](docs/design/web-safe-areas.md) (#114). Browser checks
+  covered portrait and landscape in both themes. Check actual screen
+  insets, menus and fixed bars on physical devices before the pilot.
+- [F20b shared halls and table changes](docs/delivery-status.md#f20b-with-f21-and-f22-2026-12-18)
+  (#115). Organizers can set the starting number and move or swap held
+  tables. Released assignments stay locked. At `51c974eb`, 53 backend and
+  29 web tests passed across table controls, staffing and deck checks.
+  Chromium and WebKit passed 1,760 layout cases with simulated insets.
+- [F18 entrant CSV import](docs/entrant-import.md) (#116). Preview up to
+  100 rows per file. [Isolated checks](docs/delivery-status.md#f18-tournament-csv-import-isolated-checks-on-2026-12-17-and-2026-12-18)
+  covered invalid rows, duplicate replay and stale confirmations. Test an
+  organizer's own file before the handoff.
+- [Full-field cuts and rewinds](docs/delivery-status.md#milestone-4-field-sizes-2026-12-18)
+  (#117). Paced local runs reached 2,048 players, including a regenerated
+  Top 8 and bracket recompletion. See #131 for later Swiss rewind checks.
+  Hosted capacity remains unverified. Reset and
+  reseed older pre-production databases for seat round IDs and
+  registration version counters before deploying.
+- [F28 private deck reuse](docs/delivery-status.md#f28-with-companion-and-opponent-access-2026-12-18)
+  (#118). Web and native players can copy an earlier list into a private
+  draft. Submission checks the destination event's rules. Verify with
+  signed-in players on the intended devices.
+- [Checkout return messages](docs/payments.md#web-checkout-return) (#119).
+  Tournament and badge pages avoid promising a refund when the order and
+  registration cannot establish one. A partial refund does not identify
+  which fees or entry costs were returned.
+- [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
+  (#120). Three installs and six relaunches reached the scanner with
+  simulated sign-out and no live backend. The intermittent crash remains
+  open. Check the normal startup path on release hardware.
+- [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
+  (#121). Escape returned focus after closing the organizer sidebar or
+  player report dialog in 24 Chromium and WebKit cases. Verify on devices.
+- [Guest claims and private joins](docs/delivery-status.md#guest-claim-and-private-join-checks-2026-12-17)
+  (#122). Register and checkout reuse a seat claimed at sign-in. Web and
+  native check private invitations separately from organizer access.
+  Reseed earlier claims before testing. Verify both Clerk token paths.
+- [Web dialog test cleanup](docs/delivery-status.md#web-dialog-cleanup-local-checks-2026-12-18)
+  (#123). Dialog tests wait for focus restoration before closing the test
+  page. The initial venue checks caught a pending focus event in six runs.
+  All six passed after the fix.
+- [Milestone 2 rehearsal](docs/delivery-status.md#milestone-2-on-the-merged-pilot-branch-2026-12-18)
+  (#124). On the build through #116, removing Staff access cleared the
+  private view and pending confirmation. All 40 ranked rows matched the
+  independent calculation. The first live table swap timed out.
+- [Private registration and scanner navigation](docs/delivery-status.md#private-registration-and-scanner-on-ios-2026-12-18)
+  (#125). Three flows passed together on an iOS simulator, including both
+  private seat checks. The cause of the intermittent sign-in failure
+  remains unknown. Repeat the full suite on both platforms.
+- [Standings names after rewind](docs/delivery-status.md#standings-names-and-match-player-reads-local-checks-2026-12-18)
+  (#126). Restored standings use current registration names. Pairings keep
+  the original names. Replace printed copies after a rename.
+- [Reduced motion on the web](docs/delivery-status.md#local-web-motion-checks-2026-12-18)
+  (#127). Chromium and WebKit covered switching preferences as dialogs
+  close, focus return and hover movement. Verify gestures and spoken
+  announcements on physical devices.
+- [Processing fee checks](docs/payments.md#processing-fee-checks) (#128).
+  Owners and Admins can compare a charge's processing fee with the original
+  estimate without changing prices, refunds or payouts. Rehearse with a
+  named Stripe sandbox before relying on provider results.
+- [Standings keyboard navigation](docs/delivery-status.md#standings-focus-during-a-live-cut-2026-12-18)
+  (#129). At `87cf31a0`, Chromium passed eight cases across player and
+  public views, both themes and fields of 17 and 2,048. Check spoken
+  labels and navigation with a screen reader on the intended equipment.
+- [First-round table swaps](docs/delivery-status.md#first-pairing-release-on-loopback-2026-12-18)
+  (#130). At `f2105e5f`, eight swaps and four controls updated the open
+  player view without reloading. The table and opponent stayed hidden
+  until release. The original timeout in #124 remains unexplained.
+- [Full-field Swiss recovery](docs/delivery-status.md#full-field-swiss-recovery-2026-12-18)
+  (#131). At 2,048 players, local rewinds after a disqualification or
+  late entry and consecutive rewinds after concessions stayed within the
+  query limit. Three registrations needed serial retries, so two runs
+  exited with errors. Check manual byes and elimination separately.
+- [Web accessibility](docs/design/web-accessibility.md) (#132). At
+  `5a0687e0`, 68 automated scans and eight standings keyboard cases
+  passed. The scanner left 60 popup references and 64 tab contrast
+  checks unresolved. Repeat with assistive technology on pilot equipment.
+- [Popup references and tab contrast](docs/design/web-popup-tab-audit.md)
+  (#133). Chromium checks accounted for the 60 closed popup references
+  and 64 contrast samples from #132. Verify with voice input and screen readers.
+- [Standings review](docs/rehearsals.md#standings-review) (#135) and
+  [prize sheets](docs/rehearsals.md#standings-csv) (#138). Staff can hold
+  standings independently of pairings. The scorekeeper CSV uses a released
+  snapshot and includes all placements even when a filter hides rows.
+  Six synthetic downloads matched the expected bytes in Chromium and WebKit.
+- [Combined local rehearsal](docs/delivery-status.md#combined-local-rehearsal-2026-12-18)
+  (#136). The run through #133 matched all 128 independently calculated
+  rows after disqualification and all seven PDFs. Repeat on the release
+  build with pilot equipment and physical printouts.
+- [Native layout](docs/delivery-status.md#native-layout-2026-12-18) (#137)
+  and [screen recovery](docs/native-recovery.md) (#134). Check large text,
+  scanner permissions, focus, revoked access and interrupted payment returns
+  on both platforms. The recovery tests simulated navigation.
+- [Bracket and manual-bye rewinds](docs/rehearsals.md#bracket-concessions-and-manual-swiss-byes)
+  (#139). Both 2,048-player cases fit the local query limit. Concurrent
+  drops needed retries. On databases already using the #117 schema,
+  let earlier rewind jobs finish before deploying the new cleanup arguments.
+- [Qualifier fields](docs/registration-fields.md) (#140),
+  [invitations and waitlists](docs/invitation-email.md) (#141) and
+  [standalone rosters](docs/registration-only.md) (#142). Check expiry,
+  access revocation and scheduled deletion on the intended environment.
+  Close or cancel abandoned rosters to trigger address cleanup.
+- [Organizer favorites](docs/organizer-favorites.md) (#143) and
+  [convention scheduling](docs/convention-schedules.md) (#145). Favorites
+  are private to the organizer. Schedule warnings are advisory and the
+  search for conflicting entries is bounded.
+- [Native reconnect](docs/native-reconnect.md) (#144). Deploy
+  `users.viewerSubject` before the native build. Test interrupted reads,
+  draft retention and access checks with real connections on both platforms.
+- [Native tournament Checkout](docs/payments.md#native-tournament-checkout)
+  (#146) stays off by default. Verify app returns, wallets and Android
+  authentication switching in a sandbox.
+  [Repeat cancellation warnings](docs/payments.md#repeat-cancellation-warnings)
+  (#147) describe the next refund without claiming an earlier one arrived.
+- [Bundle budgets](docs/performance.md) (#148). The Linux build jobs passed
+  on `bf5bc2d8`. Local `pnpm check:performance` passed on `cf7e3f50` with
+  Node 24.24.0 on 2026-12-19 across seven routes and both offline native
+  exports. Pairings used 111,150 of 112,000 bytes, leaving 850 bytes.
+  Measure startup separately on pilot devices.
+- [Web Checkout returns](docs/payments.md#web-checkout-return) (#149).
+  Both entry and badge pages tell players who just paid to wait for
+  confirmation. Expired, failed and cancelled orders retain retry guidance.
+- [Delayed settlement](docs/payments.md#delayed-checkout-settlement) (#150).
+  A confirmed failure can now close a pending entry or allow a fresh
+  attempt after a retry detached the session. Local tests used mocked
+  payments. Keep delayed methods disabled pending sandbox checks.
+- [Combined Standard and Milestone 2 rehearsal](docs/delivery-status.md#combined-local-rehearsal-through-148-2026-12-19)
+  (#151). At `2aaedaa9`, the two-staff checks passed and all seven PDFs
+  and 128 independently calculated standings rows matched. A fresh local
+  instance reproduced 47 matches and eight standings tables. This used
+  automatic standings release. Repeat on the release candidate with
+  hosted sign-in and pilot equipment.
+- [Fixed tables and shared halls](docs/pilot-hall-rehearsal.md) (#152).
+  On the combined #155 tree, the assigned player stayed at table 140
+  through the final. All 54 Letter and A4 PDFs matched. Check signs,
+  seating routes, cut slips and actual printer margins at the venue.
+- [Repeated competitive drops](docs/rehearsals.md#repeated-competitive-drops)
+  (#153). An old confirmation cannot reverse a later drop on the same
+  admission. Ship the backend and web client together.
+- [Visiting judges and deck checks](docs/deck-check-rehearsal.md) (#154).
+  Closing a check restores focus and lets staff open another table.
+  Chromium verified private list access, Companion corrections, competing
+  time grants and revocation. Rehearse with physical cards on venue Wi-Fi.
+- [Adjudication history](docs/native-adjudication.md) (#155). Web now
+  labels both sides of a DQ award. At `7d820f18`, 36 views on each of
+  the iOS simulator and Android emulator agreed with the corrected web
+  output. The devices rendered captured results without live subscriptions.
+- [Concurrent drops](docs/concurrent-drops.md) (#156). At `6fc12c9e`,
+  1,024 players dropped in groups of eight in each 2,048-player event.
+  Both publication modes passed rewind and cleanup. The earlier retry
+  failures did not recur and their cause remains unknown.
+- [Qualifier import and prize sheets](docs/pilot-qualifier-rehearsal.md)
+  (#157). Chromium verified the agreed 13 columns, private field exclusion
+  and all four ranks across six downloads and eight PDFs. Stale previews
+  failed even after identical standings were approved again.
+- [Weekly events](docs/weekly-venues.md) (#158). Browser checks covered
+  both clock changes, venue-local times, combined filters across pages
+  and invitation isolation. The original invitation still worked.
+- [Pairing alert capture](docs/delivery-status.md#milestone-3-and-a5-through-152-2026-12-19)
+  (#159). With application code through #152, all 8,115 simulated alerts
+  reached capture once. The slowest handoff took 35.204 seconds. Verify
+  hosted throughput, provider receipts and actual device delivery before
+  relying on the one-minute window.
+- [Player decklists in Chromium](docs/pilot-player-decks.md) (#160).
+  Copying a private deck created an unsent draft. The score survived
+  a disconnect, and a rewind closed the opponent reader. The replacement
+  match started at zero and rejected the old link.
+- [Vite and Rolldown](docs/delivery-status.md#vite-844-local-maintenance-checks-2026-12-19)
+  (#161). The workspace uses Vite 8.4.4 and Rolldown 1.5.1. At
+  `4af65a0d`, all seven web routes and both offline native exports stayed
+  within budget. Review the native Vitest configuration before switching
+  to Vite’s planned native configuration loader.
+- [Standalone roster rehearsal](docs/pilot-roster-rehearsal.md) (#162).
+  Chromium verified invitation replacement, private answers, promotion in
+  application order and deletion after closure. Three downloaded rosters
+  matched the expected two columns. Mail stayed in local capture.
+- [Native reconnect rehearsal](docs/native-socket-audit.md) (#163).
+  After a lost response, the original Android client sent a second
+  request. The server rejected it. At `d7c1866f`, the rebuilt Android
+  emulator client and iOS simulator each sent one report. Rebuild Android
+  from a clean prebuild with the same `EXPO_PUBLIC_CONVEX_URL` origin at
+  prebuild and bundle time. Verify on physical devices before the pilot.
+- [Phone-sized judge handoff](docs/deck-check-rehearsal.md) (#164).
+  Chromium and WebKit covered interruptions and revoked access. Check the
+  smallest controls with physical cards, a phone keyboard and venue Wi-Fi.
+- [Dependency checks](docs/dependency-advisories.md) (#165) and
+  [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
+  (#171). The [local Expo 58 upgrade](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
+  cleared both high findings. The [follow-up audit](docs/delivery-status.md#remaining-moderate-findings-resolved)
+  at `455ffb1e` found no remaining advisories. Recheck after integration
+  and verify the weekly job on the default branch.
+- [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
+  The event editor now uses its visible heading as its accessible name. The contrast
+  checks cover errors, overtime and placeholders. #171 also exercises the
+  editor's delayed focus in jsdom. Repeat with assistive technology.
+- [Convex 1.52](docs/convex-pilot-checks.md) (#168). Both E2E runners guard
+  the selected development deployment. Recheck sign-in and recovery on
+  the hosted build.
+- [Life Tracker and preferences](docs/native-live-clock.md) (#169) and
+  [deck reconnect](docs/native-socket-audit.md#deck-drafts-and-account-changes)
+  (#170). The native warning now follows catalog changes between minute
+  ticks. Check web timing separately and repeat on physical phones.
+- [Synthetic payment returns](apps/native/README.md#synthetic-payment-returns)
+  (#172). Run the paid scanner and cold-link flows on both platforms.
+  Keep native Checkout disabled for the free pilot.
 
 ## Next priorities
 
@@ -49,9 +344,9 @@ ranking fix. Physical printing and the broader device checks remain open.
 - [ ] A1, A6 · Repeat the [two-staff development check](docs/delivery-status.md#two-staff-confirmations-2026-12-17)
       on the pilot build. Check voice control and screen reader activation
       on the intended equipment ([§10](#10-design-system-and-platform-polish)).
-- [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation). Until the fix is proven,
-      hold every Swiss round for a scorekeeper to check and resolve
-      avoidable repeats before release. Record the review.
+- [ ] A2 · Verify [Swiss rematch avoidance](#1-result-and-adjudication-foundation)
+      on the pilot build. Until then, have a scorekeeper review every held
+      Swiss round, resolve avoidable repeats and record the review before release.
 - [ ] Repeat the 17-player Standard event and the [Milestone 2 rehearsal](docs/rehearsals.md#milestone-2-rehearsal)
       on one release candidate. Include the last opportunity to correct
       a result before later play blocks rewind. Compare ranks with an
@@ -158,10 +453,10 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] F22 · Assign staff to one event before inviting visiting judges,
       scorekeepers or coverage staff (§5).
 - [ ] F18 · Import an entrant CSV with preview, duplicate detection and
-      row-level errors (§3). Test alongside F2 with an organizer’s files.
-- [ ] F2 · Export Swiss, phase and final standings for the first organizer
-      who needs a prize or reporting handoff (§8). The free pilot can
-      proceed without an export.
+      row-level errors (§3). Test alongside F2 with synthetic files.
+- [ ] F2 · Export released Swiss, phase and final standings for a
+      scorekeeper’s prize sheet (§8). The free pilot can proceed without
+      an export.
 - [ ] F23 · Collect required publisher IDs, eligibility information and
       sharing choices for qualifiers that need them. Map them in F18 (§3).
 - [ ] F24 · Let a judge open both submitted lists and grant time from a
@@ -232,11 +527,11 @@ across formats unless a separate decision reopens them.
       verified-email contract before relying on automatic claims (§3).
 - [ ] Complete [Milestone 3](#milestone-3--publication-and-communications)
       delivery checks, including A5, before enabling external messages.
-- [ ] Keep real-money registration and paid passes closed pending A3 and A4
-      regression tests, settlement and recovery exercises, charge-level
+- [ ] Keep real-money registration and paid passes closed pending
+      settlement and recovery exercises, charge-level
       reconciliation, an exception queue for Owners and Admins and live
       configuration verification (§9). Prioritize these over new markets.
-- [ ] A8 · Retain convention admission history, including free badges (§4).
+- [x] A8 · Retain convention admission history, including free badges (#91, §4).
 
 ## 0. Delivery guardrails
 
@@ -245,9 +540,9 @@ The open work separates missing coverage from deployment verification.
 
 - [x] Add [organizer browser scenarios](apps/web/e2e/organizer-adjudication.spec.ts)
       for a forfeit, a no-show followed by a correction, and a DQ (#75).
-- [ ] Run both scenarios against an authenticated deployment. Playwright
-      [discovered the tests](docs/delivery-status.md#f9-adjudication-local-integration-checks-2026-12-13)
-      locally. Verify the live journal, roster and final standings.
+- [ ] Repeat both [authenticated adjudication scenarios](docs/delivery-status.md#authenticated-adjudication)
+      on the release candidate before play. The live journal, roster and
+      final standings passed on the development deployment (#94).
 - [ ] Verify web browser/SSR and native Sentry capture, with readable source
       locations, in the intended deployments/builds. Wiring is merged and a
       setup-script run was previously reported; event receipt and source-map
@@ -265,11 +560,14 @@ The open work separates missing coverage from deployment verification.
 - [ ] Configure and verify the custom domain, including DNS, TLS, auth
       origins, and payment redirects. Account-side setup remains unverified;
       universal links in section 8 depend on a stable domain.
-  - [ ] A7 · Use `VITE_WEB_APP_ORIGIN` for shared links and QR codes.
+  - [x] A7 · Use `VITE_WEB_APP_ORIGIN` for shared join links and QR codes (#91).
   - [ ] Verify a poster printed from a preview after the preview expires.
 - [x] Cover invite rotation and disabling, obsolete links, QR sharing and
       signed-out private-event access in the browser suite (#51, `66d4cd72`).
-- [ ] Extend browser coverage for approval, waitlist, rejection and paid entry.
+- [x] Cover paid entry and approval before payment in the opt-in
+      [Stripe sandbox suite](apps/web/e2e/README.md#stripe-sandbox) (#92).
+- [ ] Cover free approval, waitlisting and rejection in the browser
+      suite (#100 on the dev branch).
 - [ ] Repeat web and native join checks against the release candidate,
       including guest claims, payment handoff and scanning on physical devices (§8).
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
@@ -282,10 +580,11 @@ The open work separates missing coverage from deployment verification.
 - [ ] Restore an isolated copy of the hosted deployment. Verify users,
       competitive records, decklists, journal and queued work with external
       delivery disabled. Document the procedure and time to recover.
-- [ ] On the next relevant maintenance pass, update the payout function
-      names in [audit policy](docs/audit-policy.md) and the native test
-      comment in [CI](.github/workflows/test.yml). Verify a native compile
-      when upgrading the patched Clerk Swift dependency.
+- [ ] Correct the payout function names in the [audit policy](docs/audit-policy.md)
+      and the native test comment in [CI](.github/workflows/test.yml)
+      (#98 on the dev branch).
+- [ ] Repeat native builds and verify Clerk sign-in and account recovery on
+      the release candidate. The SDK 58 branch retires the old Swift patch.
 - [ ] Before refactoring progression, roster, refund or payout logic,
       test the affected state transitions. Keep admission decisions shared
       across clients as new registration modes are added.
@@ -349,16 +648,16 @@ Staff make participation decisions separately from score corrections (§5).
       immediately. Staff must review a newer report before overriding it (#67).
 - [x] Show staff invitations as pending until sign-in with the invited
       address. Track email delivery separately in §7 (#67, #82).
-- [ ] A2 · Enforce [Rematch Avoidance](CONTEXT.md) across Swiss phases.
-      The bounded search at `80f162cb` can repeat opponents despite a
-      clean pairing. Minimize repeats before applying score-group and
-      power-pairing preferences. Keep the bye rule and deterministic output.
-  - [ ] Add the 16-player round 8 and 20-player round 10 counterexamples.
-        In each, the lower half have all met each other, the upper half
-        played opponents who dropped and the halves have never met. A
-        cross-group pairing has zero repeats. Compare small fields with
-        exhaustive minimums, including unavoidable repeats. Benchmark larger
-        fields and flag any unproven result for review before release.
+- [x] A2 · Minimize repeats across Swiss phases after assigning the bye
+      and before applying score-group and power-pairing preferences.
+      See [Rematch Avoidance](CONTEXT.md) (#89).
+  - [x] Cover the 16-player round 8 and 20-player round 10 counterexamples
+        and compare small fields with exhaustive minimums, including
+        unavoidable repeats (#89).
+  - [ ] Verify multi-phase history, byes and deterministic output on the
+        pilot build and record the [scorekeeper review](docs/rehearsals.md#swiss-pairing-review).
+        The [local checks and larger-field benchmarks](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
+        passed on the dev branch (#96).
 - [ ] Decide whether to expose final-round power pairing as a pre-start
       option and how to explain structure-relative bye scores to players.
       Preserve the current [engine rules](CONTEXT.md) pending that decision.
@@ -819,9 +1118,9 @@ registration, the organizer convention workspace, and the public landing page.
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant
-- [ ] A8 · Preserve non-test conventions with any badge or order, including
+- [x] A8 · Preserve non-test conventions with any badge or order, including
       cancelled badges. Cover free and settled paid badges, a detached child
-      and organizer journal access.
+      and organizer journal access (#91).
 - [ ] F29 · Let organizers collect a standalone roster, close registration
       and export authorized fields without a convention, round, results or
       final standings. Define who may download the roster and when.
@@ -920,9 +1219,10 @@ Keep event discovery separate from what visitors can see on the event page.
         concession information. Organizers can see held pairings (#59, M1).
   - [x] Project schedule, detail, child-event and personal reads explicitly.
         Keep private ranking inputs out of public results (#59, #61).
-- [ ] Check email-shaped names in registered standings separately from
-      public redaction. Check rename behavior after rewind and measure
-      match-player read costs at capacity.
+- [x] Check email-shaped names in registered standings separately from
+      public redaction. [Local checks at 2,048 players](docs/delivery-status.md#standings-names-and-match-player-reads-local-checks-2026-12-18)
+      measured match-player reads and verified one rename through rewind
+      (#126). Hosted capacity and simultaneous renames remain unverified.
 - [x] Page schedule, organizer history and player entries beyond previous
       caps. Distinguish upcoming events from open registration, including
       convention door sales (#62, M4).
@@ -930,8 +1230,8 @@ Keep event discovery separate from what visitors can see on the event page.
   - [ ] Store name, structured address, IANA time zone and optional
         normalized place or coordinates. Show venue and labeled local time
         on public and player-facing screens.
-  - [ ] A7 · Store a tournament venue zone and test remote scheduling and
-        daylight saving transitions on web and native.
+  - [x] A7 · Store a tournament venue zone. Test remote scheduling on web
+        and daylight saving transitions on web and native (#91).
   - [ ] Check venue times on physical phones and a printed poster.
   - [ ] Extend zone labels to native decklist deadlines and convention
         schedules, ticket windows and refund deadlines.
@@ -981,9 +1281,10 @@ Keep event discovery separate from what visitors can see on the event page.
         show only eligible current submissions, including staff corrections.
         Exclude disqualified players, exceptions, missing or illegal lists
         and unresolved card names. Keep originals and correction reasons private.
-- [ ] Verify [preview cache reuse](docs/delivery-status.md#card-preview-storage-2026-12-12)
-      after a browser or app restart. The recorded restart tests used
-      simulated storage.
+- [x] Verify preview cache reuse across process restarts.
+      [Chromium](docs/delivery-status.md#chromium-restart-and-standard-follow-up-2026-12-18-utc)
+      used the development catalog (#102). The [iOS simulator and Android emulator](docs/delivery-status.md#local-native-preview-restart-2026-12-18-utc)
+      used an isolated fixture with the native storage adapter (#111).
 - [ ] F25 · Record a declared Companion separately from ordinary sideboard
       cards. Route its deck restriction to staff until the checker can
       verify it. Test legal, illegal and unresolved cases on import, edit,
@@ -1049,9 +1350,9 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
         and rewind invalidate previews. Publication alone keeps sheets valid.
 - [ ] Verify the system print dialog and physical output on Letter and A4.
       Isolated Chromium and WebKit rendering covered all four formats (#66).
-- [ ] [F2 · Standings CSV](docs/plans/features/F2-standings-csv.md) · Confirm
-      the recipient and required columns for the first Milestone 4 handoff.
-      Test F18 import through Swiss cut and final export. Compare complete
+- [ ] [F2 · Standings CSV](docs/plans/features/F2-standings-csv.md) · Use
+      the proposed prize-sheet header and column order for the scorekeeper.
+      Test synthetic F18 files through Swiss cut and final export. Compare complete
       released snapshots with printed rankings, reject stale selections after
       rewind and exclude private identifiers. Printing and recovery remain
       independent of CSV.
@@ -1124,10 +1425,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [ ] Complete the visual/design pass
   - [ ] Add robust error and empty states across every workflow
   - [ ] Define and implement offline/read-cache tolerance
-  - [ ] Fix or drop the native app's web target: `expo export --platform web`
-        fails in the router's static render (`requireNativeComponent` is not
-        a function), so the native build script and the CI smoke check export
-        ios+android only
+  - [ ] Retire the unsupported Expo web target (#104 on the dev branch).
+        Keep iOS and Android exports in CI and browser development in `apps/web`.
 - [ ] Finish [native join and payment follow-ups](docs/plans/qr-join.md)
   - [x] Support free entry and approval requests at `/join/<code>`. Paid
         entry opens the web event page when `EXPO_PUBLIC_WEB_ORIGIN` is set (#51).
@@ -1150,7 +1449,7 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
   - [x] Share [registration decisions](packages/tournament-core/src/join-action.ts)
         across web and native (#51). See the [web registration checks](docs/delivery-status.md#web-registration-panel-on-the-shared-derivation-2026-11-04).
   - [ ] Offer "Open in the app" on the mobile web event page reached
-        through `/join`, until universal links exist
+        through `/join`, until universal links exist (#112 on the dev branch).
   - [ ] Pay in the app: Stripe Checkout in `expo-web-browser`, returning
         through a `paperpairings://` deep link, with the payment-status
         dispatch shared from core
@@ -1284,17 +1583,31 @@ organizer's share is the entry cost per paid seat before absorbed refund fees.
       when safe, reconcile fee deductions and recover interrupted payout
       batches. Uncertain transfers require reconciliation before retry
       (#56, #57, H3–H4). See [payments](docs/payments.md).
-- [ ] A3 · Require a loaded refund outcome before cancelling a paid entry
+- [x] A3 · Require a loaded refund outcome before cancelling a paid entry
       or badge. Bind confirmation to the order and quoted outcome. Recheck
       at cancellation and require fresh consent if the outcome worsens,
       keeping the seat or badge intact. Test loading, stale clocks, clicks
-      at and just after the deadline, and repeat cancellation on both paths.
-- [ ] A4 · Retry every eligible transfer before finalizing a payout. Test
+      at and just after the deadline, and repeat cancellation on both paths (#89).
+- [x] A4 · Retry every eligible transfer before finalizing a payout. Test
       511, 512, 513 and multiple pages of exhausted failures with eligible
       transfers at the start, middle and end. Preserve safeguards for
-      uncertain outcomes and verify that no transfer is sent twice.
+      uncertain outcomes and verify that no transfer is sent twice (#89).
 - [ ] Give Owners and Admins a consolidated exception queue for unresolved transfers,
       disputes and refunds with a recovery path for each state.
+- [ ] Distinguish `requires_payment` from a failed Checkout on the tournament
+      and badge return pages. If a player just paid, explain that confirmation
+      may still arrive before suggesting another payment. Test a delayed
+      webhook followed by confirmation and a genuinely expired session
+      in the sandbox. Both routes passed simulated updates on dev (#149).
+- [ ] Before enabling delayed payment methods, repeat the [settlement
+      checks](docs/payments.md#delayed-checkout-settlement) for entries
+      and badges in the sandbox. Retry a completed Checkout before
+      settlement. Verify a matching `checkout.session.async_payment_failed`
+      permits a fresh attempt subject to admission rules, a pending or
+      successful payment prevents a second charge, and duplicate or stale
+      events leave newer sessions intact. The fix on dev (#150) does not
+      replay failures already recorded. [Review older orders](docs/payments.md#reviewing-older-pre-production-orders)
+      separately.
 - [ ] Verify the current release against a named Stripe sandbox and deployed
       SHA. Cover direct and approval-mode tournament entry, convention ticket
       purchase, both webhook endpoints, cancel/refund, parked-refund recovery,
@@ -1375,7 +1688,9 @@ in [the design guide](docs/design/README.md).
         audits across organizer and player workflows in both themes
   - [ ] Verify responsive layouts and record viewport/theme coverage against
         the release revision; web safe-area work remains in section 8
-- [ ] Add bundle budgets and performance regression checks
+- [ ] Merge [bundle budgets and performance regression checks](docs/performance.md)
+      from the pilot branch (#148) into `main`. Run `pnpm check:performance`
+      with Node 24 on the release candidate and record the remaining capacity.
 
 ## Completed foundations
 

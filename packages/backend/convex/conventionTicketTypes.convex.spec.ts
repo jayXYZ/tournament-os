@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   seedOrganizer,
@@ -537,9 +538,7 @@ test("approval and restore seat a comped participant free and audit the comp", a
   expect(await noOrders()).toBeNull();
 
   // A cancel-then-reinstate reseats the comped entry free the same way.
-  await organizer.mutation(api.tournaments.registrations.dropRegistration, {
-    registrationId,
-  });
+  await organizerDrop(organizer, registrationId);
   await organizer.mutation(
     api.tournaments.registrations.reinstateRegistration,
     {
@@ -993,4 +992,50 @@ test("the public pass listing keeps unpublished and detached child ids private",
     tournamentId,
   });
   await checkListings();
+});
+
+test("a pass without an admission end still covers a child beyond a shortened convention", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const { conventionId, startDate, endDate } = await seedLiveConvention(
+    t,
+    organizationId,
+  );
+  const organizer = t.withIdentity(organizerIdentity);
+  const ticketTypeId = await createTicketTypePreStart(t, startDate, {
+    conventionId,
+    name: "Open end",
+    priceCents: 0,
+    admissionStartDate: startDate,
+  });
+  const tournamentId = await organizer.mutation(
+    api.conventions.events.createTournamentForConvention,
+    {
+      conventionId,
+      startDate: endDate,
+      name: "Late event",
+      format: "modern",
+      playerCapacity: 8,
+      phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
+    },
+  );
+  await organizer.mutation(api.tournaments.lifecycle.publishTournament, {
+    tournamentId,
+  });
+  await organizer.mutation(api.conventions.lifecycle.updateConventionSetup, {
+    conventionId,
+    endDate: endDate - 60_000,
+    badgeRequiredForChildEvents: true,
+  });
+  await insertPlayerUser(t, 1);
+  const player = t.withIdentity(playerIdentity(1));
+  await player.mutation(
+    api.conventions.registrations.registerSelfForConvention,
+    { conventionId, ticketTypeId },
+  );
+  await expect(
+    player.mutation(api.tournaments.registrations.registerSelf, {
+      tournamentId,
+    }),
+  ).resolves.toBeDefined();
 });

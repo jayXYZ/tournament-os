@@ -3,9 +3,8 @@ name: Scanner opens from the empty home's call to action
 ---
 # The newcomer is never registered for anything, so home shows its empty
 # state (run.mjs).
-- runFlow: subflows/launch.yaml
 - runFlow:
-    file: subflows/sign-in.yaml
+    file: subflows/signed-in.yaml
     env:
       TICKET_URL: ${NEWCOMER_TICKET_URL}
 - extendedWaitUntil:

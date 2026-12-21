@@ -294,17 +294,14 @@ function HoldButton({
         <span
           aria-hidden="true"
           className={cn(
-            'absolute inset-0 flex items-center justify-center gap-[inherit] whitespace-nowrap',
+            'hold-fill absolute inset-0 flex items-center justify-center gap-[inherit] [white-space:inherit] [padding-inline:inherit]',
             overlayStyles[variant],
           )}
-          style={{
-            clipPath: 'inset(0 calc((1 - var(--hold-progress, 0)) * 100%) 0 0)',
-          }}
         >
           <span
             className={cn(
               'flex items-center gap-[inherit]',
-              phase === 'pending' && 'hold-pending-pulse',
+              phase === 'pending' && 'hold-pending-pulse motion-reduce:hidden',
             )}
           >
             {phase === 'success' ? (
@@ -316,6 +313,9 @@ function HoldButton({
               children
             )}
           </span>
+          {phase === 'pending' && (
+            <span className="motion-safe:hidden">Working…</span>
+          )}
         </span>
       </button>
       <span

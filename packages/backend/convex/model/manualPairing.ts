@@ -1,3 +1,9 @@
+import {
+  LAST_TABLE,
+  requireTableNumber,
+  seatHeldRound,
+  tableHasResult,
+} from "./fixedTables";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { auditMatchPlayerRef, auditPlayerRef, logAuditEvent } from "./auditLog";
@@ -14,18 +20,20 @@ import {
   matchHasEnteredResult,
   matchPlayers,
   playerMatchInRound,
+  requireCompetition,
   requireRound,
   roundMatches,
   roundMatchesWithPlayers,
+  tableRegistrations,
 } from "./tournaments";
 
 // Organizer pairing edits: breaking a generated pairing and re-pairing the
 // freed players by hand (against each other or as a Bye). Only possible in
 // the window where pairings are still organizer-only — once a round's
 // pairings are published to players they are the round's record, and the
-// only way back is a Rewind (CONTEXT.md "Rewind"). Bracket rounds are
-// excluded entirely: their pairings are structural (seeds and seat winners,
-// CONTEXT.md "Bracket"), so editing one would corrupt the advancement plan.
+// only way back is a Rewind (CONTEXT.md "Rewind"). Bracket opponents
+// are structural (seeds and seat winners, CONTEXT.md "Bracket"), so only
+// the physical table of a held match can change.
 
 export const PAIRINGS_LOCKED_AFTER_PUBLISH =
   "Pairings can no longer be edited after they are published to players";
@@ -38,17 +46,14 @@ const MATCH_HAS_RECORDED_RESULT =
 const PLAYER_ALREADY_PAIRED = "Player is already paired in this round";
 const PLAYER_NOT_ACTIVE = "Player is not active in this tournament";
 
-// The one statement of when a round's pairings are organizer-editable; the
-// mutations enforce it and the organizer pairings surface mirrors it. The
-// published check is the feature's defining gate; the current-round and
-// in-progress checks are defensive (an unpublished round is always the
-// phase's current in-progress round), and the Swiss check keeps bracket
-// structure out of reach.
-async function requireEditablePairings(
+// A held bracket allows physical table changes only. The Swiss gate below
+// additionally protects every edit to opponents or seats.
+async function requireHeldRound(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   round: Doc<"tournamentRounds">,
 ) {
+  requireCompetition(tournament);
   const phase = await requirePhase(ctx, round.tournamentPhaseId);
   if (isPairingsVisibleToPlayers(round)) {
     throw userError(PAIRINGS_LOCKED_AFTER_PUBLISH);
@@ -62,6 +67,15 @@ async function requireEditablePairings(
   ) {
     throw userError(PAIRINGS_EDITABLE_ONLY_IN_ACTIVE_ROUND);
   }
+  return phase;
+}
+
+async function requireEditablePairings(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  round: Doc<"tournamentRounds">,
+) {
+  const phase = await requireHeldRound(ctx, tournament, round);
   if (phase.phaseType !== SWISS_FORMAT) {
     throw userError(BRACKET_PAIRINGS_NOT_EDITABLE);
   }
@@ -156,7 +170,8 @@ export async function pairPlayersManually(
     args.playerTwoRegistrationId,
   );
 
-  const tableNumber = await nextFreeTableNumber(ctx, round._id);
+  const fixed = playerOne.fixedTable ?? playerTwo.fixedTable;
+  const tableNumber = fixed ?? (await nextFreeTableNumber(ctx, round));
   const matchId = await insertPairedMatch(ctx, {
     tournament,
     phase,
@@ -166,6 +181,14 @@ export async function pairPlayersManually(
     tableNumber,
     now: Date.now(),
   });
+  if (fixed !== undefined) {
+    // Resolve any other occupant of the requested table in this transaction.
+    await seatHeldRound(ctx, round);
+  } else {
+    await ctx.db.patch("tournamentRounds", round._id, {
+      nextManualTable: tableNumber + 1,
+    });
+  }
   await markPairingsEdited(ctx, round);
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
@@ -289,19 +312,107 @@ async function requireUnpairedActivePlayer(
   return registration;
 }
 
-// One past the round's highest assigned table. Broken pairings leave their
-// table numbers unreused, so a manual pairing can never collide with a table
-// players may already be walking toward.
+// Start after the ordinary Swiss draw, skipping occupied numbers. A high
+// fixed table must not push unrelated manual pairings out of the hall.
 async function nextFreeTableNumber(
   ctx: QueryCtx,
-  roundId: Id<"tournamentRounds">,
+  round: Doc<"tournamentRounds">,
 ): Promise<number> {
-  const matches = await roundMatches(ctx, roundId);
-  let highest = 0;
-  for (const match of matches) {
-    if (match.tableNumber !== undefined && match.tableNumber > highest) {
-      highest = match.tableNumber;
-    }
+  const matches = await roundMatches(ctx, round._id);
+  const used = new Set(matches.map((match) => match.tableNumber));
+  const start = round.startingTable ?? 1;
+  let next = round.nextManualTable ?? start;
+  while (used.has(next)) next++;
+  // Near 9999 a break can leave the only available table behind the cursor.
+  if (next > LAST_TABLE) {
+    next = start;
+    while (used.has(next)) next++;
+    if (next > LAST_TABLE)
+      throw userError(
+        "No free tables through 9999. Move a held match to free a table in the round’s range.",
+      );
   }
-  return highest + 1;
+  return next;
+}
+
+// Move a whole contest, never its individual seats. Pin both occupants and
+// the sheet the organizer reviewed, including the absence of a destination.
+export async function changeTable(
+  ctx: MutationCtx,
+  args: {
+    tournament: Doc<"tournaments">;
+    user: Doc<"users">;
+    round: Doc<"tournamentRounds">;
+    matchId: Id<"tournamentMatches">;
+    from: number;
+    to: number;
+    expectedOccupant: Id<"tournamentMatches"> | null;
+    expectedRevision: number;
+  },
+) {
+  const { tournament, round, from, to } = args;
+  await requireHeldRound(ctx, tournament, round);
+  requireTableNumber(from);
+  requireTableNumber(to);
+  if (from === to) throw userError("Choose a different destination table.");
+
+  const at = (table: number) =>
+    ctx.db
+      .query("tournamentMatches")
+      .withIndex("by_tournamentRoundId_and_tableNumber", (q) =>
+        q.eq("tournamentRoundId", round._id).eq("tableNumber", table),
+      )
+      .unique();
+  const [source, destination] = await Promise.all([at(from), at(to)]);
+  if (
+    (round.pairingRevision ?? 0) !== args.expectedRevision ||
+    source?._id !== args.matchId ||
+    (destination?._id ?? null) !== args.expectedOccupant
+  )
+    throw userError(
+      "Pairings changed. Review both tables before trying again.",
+    );
+
+  const now = Date.now();
+  async function move(match: Doc<"tournamentMatches">, tableNumber: number) {
+    if (
+      match.tournamentId !== tournament._id ||
+      match.tournamentPhaseId !== round.tournamentPhaseId
+    )
+      throw userError("Choose two tables in this round.");
+    if (tableHasResult(match))
+      throw userError(
+        `Table ${match.tableNumber} has a result or award. Only unscored matches can move.`,
+      );
+    const players = await tableRegistrations(
+      ctx,
+      match,
+      await matchPlayers(ctx, match._id),
+    );
+    if (players.some((p) => p.fixedTable !== undefined))
+      throw userError(
+        `Table ${match.tableNumber} is fixed. Review the request in Registrations before moving this match.`,
+      );
+    await ctx.db.patch("tournamentMatches", match._id, {
+      tableNumber,
+      updatedAt: now,
+    });
+  }
+  await move(source, to);
+  if (destination) await move(destination, from);
+  await markPairingsEdited(ctx, round);
+  await logAuditEvent(ctx, {
+    tournamentId: tournament._id,
+    actor: args.user,
+    actorRole: "organizer",
+    event: {
+      type: "table_changed",
+      roundId: round._id,
+      roundNumber: round.roundNumber,
+      matchId: source._id,
+      from,
+      to,
+      swappedMatchId: destination?._id ?? null,
+    },
+  });
 }

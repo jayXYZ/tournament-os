@@ -5,6 +5,8 @@ export {
 export { usePairingAlert, useMatchDuringReconnect } from "./pairing-alert";
 export { createPreviewCache } from "./card-preview";
 export {
+  useLiveEntryCheckout,
+  useLivePlayerWrite,
   useDropSelf,
   useReportResult,
   useSubmitMyDecklist,
@@ -17,6 +19,7 @@ export {
   useMyBadgeRefundFlag,
   useMyCurrentMatch,
   useMyDecklist,
+  usePreviousDecklists,
   useCardCatalog,
   useCatalogClock,
   useStaffDecklist,
@@ -42,6 +45,7 @@ export type {
 } from "./auth-readiness";
 export {
   ConvexClerkAuthProvider,
+  convexTokenOptions,
   useRestartConvexAuth,
 } from "./convex-clerk-auth";
 export type { ClerkUseAuth } from "./convex-clerk-auth";
@@ -57,6 +61,7 @@ export {
 export type { ClientClockOptions, SubscribeToWake } from "./client-clock";
 export {
   decklistSharingLabel,
+  scheduleWarningText,
   displayPlayerName,
   formatGameScoreline,
   formatPercent,
@@ -118,9 +123,23 @@ export {
   type ScoreDraft,
   type GameScore,
 } from "./score-entry";
-export { beginDeckEntry, addCard, editCard, reviewBoard } from "./deck-entry";
+export {
+  beginDeckEntry,
+  deckRows,
+  addCard,
+  editCard,
+  reviewBoard,
+} from "./deck-entry";
 export type { DeckEntry, Board, CardInput, PlayerDeck } from "./deck-entry";
 export {
   usePublicDecklists,
+  useOpponentDecklist,
+  opponentDecklistLink,
+  type OpponentDecklistLink,
   type DecklistReaderProps,
 } from "./public-decklists";
+export {
+  paymentReturnState,
+  unconfirmedEntryPayment,
+  paymentAppLink,
+} from "./payment-return";

@@ -5,7 +5,7 @@ Monorepo for Paper Pairings — organizer workspaces and event operations for Ma
 ## Workspaces
 
 - `apps/web` — TanStack Start web app (Clerk auth, Convex data). The primary app.
-- `apps/native` — Expo (React Native) mobile app for players. Requires a dev build; see its README.
+- `apps/native` — Expo player app for iOS and Android only. See the [development build guide](apps/native/README.md).
 - `packages/backend` — Convex backend (schema, functions, generated API) shared by web and mobile.
 - `packages/tournament-core` — framework-agnostic tournament/organizer domain logic shared across apps.
 - `packages/shared` — pure utilities shared by the backend and clients (match structure, fees, formatting).
@@ -42,6 +42,7 @@ pnpm dev:native     # apps/native (Metro dev server; needs a dev build first)
 - `pnpm test` — run every workspace's unit/integration tests
 - `pnpm test:e2e` — Playwright browser tests (see `apps/web/e2e/README.md`)
 - `pnpm build` — build the web app and export the native bundles
+- `pnpm check:performance` — rebuild and check [bundle budgets and signed-out routes](docs/performance.md)
 - `pnpm start` — serve the built web app (`apps/web/dist` via srvx on :3000)
 - `pnpm lint` — eslint over web, native, and backend
 - `pnpm typecheck` — run workspace typecheck scripts; web/native TypeScript
@@ -58,18 +59,28 @@ Use the [pilot checklist](docs/pilot-device-checks.md) for hardware checks
 and [event rehearsals](docs/rehearsals.md) for competitive operations and
 communications.
 
-CI adds a production web build and an iOS/Android bundle export to the checks
-in `pnpm check`. Browser E2E runs separately against the configured development
-backend. Neither builds nor unit tests establish deployment readiness.
+CI runs the performance checks in the production web build and iOS/Android
+export jobs alongside `pnpm check`. Browser E2E runs separately against the
+configured development backend. Neither builds nor unit tests establish
+deployment readiness.
 
 ## Reference
 
+- [Native player connectivity and offline limits](docs/native-reconnect.md)
+- [Schedule convention events](docs/convention-schedules.md)
+- [Private organizer favorites](docs/organizer-favorites.md)
+- [Import entrants from CSV](docs/entrant-import.md)
+- [Export standings for prizes](docs/rehearsals.md#standings-csv)
 - [Competitive rules and vocabulary](CONTEXT.md), [decklist checks](docs/decklist-legality.md)
   and [audit policy](docs/audit-policy.md)
+- [Dependency advisories and exceptions](docs/dependency-advisories.md)
 - [Environment](docs/environment.md), [monitoring](docs/error-monitoring.md),
   [rate limits](docs/rate-limiting.md) and [user-facing errors](docs/user-facing-errors.md)
+- [Registration-only events and roster downloads](docs/registration-only.md)
 - [Payments](docs/payments.md), [refund recovery](docs/refund-recovery.md)
   and [organization archival](docs/organization-archive.md)
+- [Qualifier registration fields and deletion](docs/registration-fields.md)
+- [Visiting tournament staff](docs/event-staff.md)
 - [Pairing alerts and delivery capture](docs/outbox.md) and [invitation email](docs/invitation-email.md)
 - [Web design conventions](docs/design/README.md), [architecture decisions](docs/adr/)
   and [refactor records](docs/refactors/README.md)

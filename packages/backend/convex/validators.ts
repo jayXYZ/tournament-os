@@ -44,6 +44,7 @@ export const publicationSettings = v
   .object({
     pairingsAudience: publicationAudience,
     standingsAudience: publicationAudience,
+    reviewStandings: v.boolean(),
     decklistAudience: publicationAudience,
     decklistPublication,
   })
@@ -95,7 +96,7 @@ export const stripeTransfersCapabilityStatusValidator = v.union(
   v.literal("unsupported"),
 );
 
-export const tournamentFormatValidator = v.union(
+export const competitiveFormatValidator = v.union(
   v.literal(tournamentFormats[0]),
   v.literal(tournamentFormats[1]),
   v.literal(tournamentFormats[2]),
@@ -104,6 +105,11 @@ export const tournamentFormatValidator = v.union(
   v.literal(tournamentFormats[5]),
   v.literal(tournamentFormats[6]),
   v.literal(tournamentFormats[7]),
+);
+
+export const tournamentFormatValidator = v.union(
+  competitiveFormatValidator,
+  v.literal("registration only"),
 );
 
 // Who can see the tournament. Independent of lifecycle: "public" events appear
@@ -187,6 +193,27 @@ export const tournamentParticipationStatusValidator = v.union(
   v.literal("eliminated"),
   v.literal("disqualified"),
 );
+
+export const releasedStanding = v.object({
+  rank: v.number(),
+  matchPoints: v.number(),
+  matchWins: v.number(),
+  matchLosses: v.number(),
+  matchDraws: v.number(),
+  opponentMatchWinPct: v.number(),
+  gameWinPct: v.number(),
+  opponentGameWinPct: v.number(),
+  playoffStatus: v.union(
+    v.literal("not_started"),
+    v.literal("active"),
+    v.literal("eliminated"),
+    v.literal("cut"),
+    v.literal("champion"),
+    v.null(),
+  ),
+  eliminatedInRoundNumber: v.union(v.number(), v.null()),
+  registrationStatus: tournamentParticipationStatusValidator,
+});
 
 export const attendanceTotalsValidator = v.object({
   checkedIn: v.number(),
@@ -283,6 +310,24 @@ export const tournamentPhaseCutoffValidator = v.union(
   v.null(),
 );
 
+export const venueAddress = v.object({
+  name: v.string(),
+  street: v.string(),
+  city: v.string(),
+  region: v.string(),
+  postalCode: v.string(),
+  country: v.string(),
+});
+export const venueChoice = v.union(v.id("venues"), venueAddress, v.null());
+
+export const scheduleWarningValidator = v.optional(
+  v.union(
+    v.literal("same_start"),
+    v.literal("both_live"),
+    v.literal("incomplete"),
+  ),
+);
+
 // The creation-shape args shared by the standalone create mutation
 // (tournaments/lifecycle.ts createTournamentWithPhases) and the
 // convention-child one (conventions/events.ts createTournamentForConvention)
@@ -291,8 +336,9 @@ export const tournamentCreationArgs = {
   name: v.string(),
   startDate: v.number(),
   timeZone: v.optional(v.string()),
+  venue: v.optional(venueChoice),
   playerCapacity: v.number(),
-  format: tournamentFormatValidator,
+  format: competitiveFormatValidator,
   decklistRequired: v.optional(v.boolean()),
   enforceDecklistLegality: v.optional(v.boolean()),
   phases: v.array(
@@ -366,6 +412,8 @@ export const decklistCheck = decklistVerdict.extend({
       rule: v.union(
         v.literal("minimum"),
         v.literal("sideboard"),
+        v.literal("companion"),
+        v.literal("notCompanion"),
         v.literal("copies"),
         v.literal("banned"),
         v.literal("ineligible"),
@@ -376,6 +424,7 @@ export const decklistCheck = decklistVerdict.extend({
         v.literal("unavailable"),
       ),
       card: v.optional(v.string()),
+      restriction: v.optional(v.string()),
       limit: v.optional(v.number()),
       main: v.number(),
       side: v.number(),
@@ -615,7 +664,26 @@ const awardAuditFields = {
 // with full type safety. Events carry enough denormalized context (names,
 // round/table numbers, prior results) to reconstruct a dispute without
 // joining back to rows that may since have changed.
+export const eventStaffRole = v.union(
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+  v.literal("coverage"),
+);
+export const tournamentActorRole = v.union(
+  auditActorRoleValidator,
+  v.literal("judge"),
+  v.literal("scorekeeper"),
+);
+
 export const tournamentAuditEventValidator = v.union(
+  v.object({
+    type: v.literal("event_staff_changed"),
+    action: v.union(v.literal("assigned"), v.literal("revoked")),
+    role: eventStaffRole,
+    staffId: v.id("users"),
+    staffName: v.string(),
+    assignmentId: v.id("eventStaff"),
+  }),
   v.object({
     type: v.literal("conduct_updated"),
     entryId: v.id("conductEntries"),
@@ -897,6 +965,15 @@ export const tournamentAuditEventValidator = v.union(
     timer: v.union(tournamentRoundTimerValidator, v.null()),
   }),
   v.object({
+    type: v.literal("table_changed"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    swappedMatchId: v.union(v.id("tournamentMatches"), v.null()),
+  }),
+  v.object({
     type: v.literal("table_status_changed"),
     matchId: v.id("tournamentMatches"),
     roundId: v.id("tournamentRounds"),
@@ -942,6 +1019,12 @@ export const tournamentAuditEventValidator = v.union(
     isBye: v.boolean(),
   }),
   v.object({
+    type: v.literal("standings_released"),
+    roundId: v.id("tournamentRounds"),
+    roundNumber: v.number(),
+    final: v.boolean(),
+  }),
+  v.object({
     type: v.literal("round_completed"),
     roundId: v.id("tournamentRounds"),
     roundNumber: v.number(),
@@ -953,6 +1036,8 @@ export const tournamentAuditEventValidator = v.union(
     reopenedRoundId: v.union(v.id("tournamentRounds"), v.null()),
     reopenedRoundNumber: v.union(v.number(), v.null()),
   }),
+  v.object({ type: v.literal("registration_closed") }),
+  v.object({ type: v.literal("roster_exported"), count: v.number() }),
   v.object({ type: v.literal("tournament_completed") }),
   v.object({ type: v.literal("tournament_cancelled") }),
   v.object({

@@ -1,3 +1,5 @@
+import type { Infer } from "convex/values";
+import { checkDeckPairing, type expectedDeckCheck } from "./deckChecks";
 import { recordFact } from "./outbox";
 import {
   DEFAULT_ROUND_DURATION_MS,
@@ -20,6 +22,7 @@ import {
 } from "./auditLog";
 import { userError } from "./errors";
 import {
+  requireCompetition,
   type TournamentAccess,
   matchPlayers,
   requirePublishedCurrentRound,
@@ -85,6 +88,7 @@ export async function setRoundDuration(
   args: { durationMs: number },
 ) {
   const { tournament, user } = access;
+  requireCompetition(tournament);
   if (tournament.lifecycle === "cancelled") {
     throw userError("Tournament has been cancelled");
   }
@@ -285,6 +289,15 @@ export function isMatchFinished(match: Doc<"tournamentMatches">) {
   return match.matchStatus === "completed" || match.matchStatus === "cancelled";
 }
 
+type ExtensionReview = {
+  expectedRevision?: number;
+  expectedDeckCheck?: Infer<typeof expectedDeckCheck>;
+};
+
+type ExtensionAccess =
+  | TournamentAccess
+  | (Pick<TournamentAccess, "user" | "tournament"> & { actorRole: "judge" });
+
 // Grants or changes one match's Match Time Extension (see CONTEXT.md). Only
 // a match of the live, published round still awaiting its result can be
 // extended: the extension rides the round timer, which exists for that round
@@ -292,9 +305,9 @@ export function isMatchFinished(match: Doc<"tournamentMatches">) {
 // minutes and reason is a no-op that writes and logs nothing.
 export async function setMatchTimeExtension(
   ctx: MutationCtx,
-  access: TournamentAccess,
+  access: ExtensionAccess,
   match: Doc<"tournamentMatches">,
-  args: { minutes: number; reason?: string; expectedRevision?: number },
+  args: ExtensionReview & { minutes: number; reason?: string },
 ) {
   if (!isValidMatchTimeExtensionMinutes(args.minutes)) {
     throw userError(
@@ -306,6 +319,7 @@ export async function setMatchTimeExtension(
     ctx,
     access.tournament,
     match,
+    args.expectedDeckCheck,
   );
   if (isMatchFinished(match)) {
     throw userError("This match is already finished");
@@ -348,12 +362,13 @@ export async function clearMatchTimeExtension(
   ctx: MutationCtx,
   access: TournamentAccess,
   match: Doc<"tournamentMatches">,
-  args: { expectedRevision?: number } = {},
+  args: ExtensionReview = {},
 ) {
   const { round, players } = await requireExtendableMatch(
     ctx,
     access.tournament,
     match,
+    args.expectedDeckCheck,
   );
   requireUnchangedExtension(match, args.expectedRevision);
   const previous = match.timeExtension;
@@ -377,6 +392,7 @@ async function requireExtendableMatch(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   match: Doc<"tournamentMatches">,
+  review?: Infer<typeof expectedDeckCheck>,
 ) {
   if (match.tournamentId !== tournament._id) {
     throw new Error("Match does not belong to this tournament");
@@ -389,6 +405,7 @@ async function requireExtendableMatch(
   if (players.length < 2 || players.some((player) => player.isBye)) {
     throw userError("A bye has no match time to extend");
   }
+  if (review) await checkDeckPairing(ctx, match, round, players, review);
   return { round, players };
 }
 
@@ -417,7 +434,7 @@ function requireUnchangedExtension(
 
 async function logExtensionChange(
   ctx: MutationCtx,
-  { tournament, user }: TournamentAccess,
+  access: ExtensionAccess,
   round: Doc<"tournamentRounds">,
   match: Doc<"tournamentMatches">,
   players: Doc<"tournamentMatchPlayers">[],
@@ -427,6 +444,7 @@ async function logExtensionChange(
     reason: string | null;
   },
 ) {
+  const { tournament, user } = access;
   await recordFact(ctx, tournament._id, {
     kind: "extension_changed",
     roundId: round._id,
@@ -436,7 +454,7 @@ async function logExtensionChange(
   await logAuditEvent(ctx, {
     tournamentId: tournament._id,
     actor: user,
-    actorRole: "organizer",
+    actorRole: "actorRole" in access ? access.actorRole : "organizer",
     event: {
       type: "match_time_extension_changed",
       roundId: round._id,

@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -257,6 +258,59 @@ test.each(["staff", "admin"] as const)(
   },
 );
 
+test("revoked event staff keep their player match and unrelated Staff role only", async () => {
+  const { t, owner, event, subject, organizationId } = await setup();
+  const identity = playerIdentity(2);
+  const member = t.withIdentity(identity);
+  const other = await owner.mutation(
+    api.organizations.createOrganizerOrganization,
+    {
+      name: "Other",
+    },
+  );
+  for (const id of [organizationId, other.organizationId]) {
+    await owner.mutation(api.organizations.inviteMember, {
+      organizationId: id,
+      email: identity.email,
+      role: "staff",
+    });
+  }
+  await member.mutation(api.users.upsertMe, {});
+  const { membership } = await member.query(api.organizations.getById, {
+    organizationId,
+  });
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get(event.tournamentId),
+  ))!;
+  const managed = () =>
+    member.query(lifecycle.getManagedTournament, { publicCode });
+  const myMatch = () => member.query(player.getMyCurrentMatch, event);
+  const before = await myMatch();
+  expect(before.kind).toBe("match");
+  expect(await managed()).not.toBeNull();
+  const record = () => member.mutation(conduct.record, { ...subject, facts });
+  await record();
+  const read = () =>
+    member.mutation(conduct.history, { ...subject, paginationOpts });
+  expect((await read()).page).toHaveLength(1);
+
+  await rawSeed(t, "No active membership revocation API", (ctx) =>
+    ctx.db.delete(membership._id),
+  );
+  expect(
+    (
+      await member.query(api.organizations.getById, {
+        organizationId: other.organizationId,
+      })
+    ).membership.role,
+  ).toBe("staff");
+  expect(await managed()).toBeNull();
+  expect(await member.query(conduct.session, subject)).toBeNull();
+  await expect(read()).rejects.toThrow();
+  await expect(record()).rejects.toThrow();
+  expect(await myMatch()).toEqual(before);
+});
+
 test("Claim carries a guest's history once within the owning organization, including convention children", async () => {
   const { t, owner, event, startRound, organizationId } = await setup(false);
   const identity = playerIdentity(15);
@@ -289,9 +343,7 @@ test("Claim carries a guest's history once within the owning organization, inclu
   await account.mutation(api.users.upsertMe, {});
   // A prior tournament remains searchable after a rewind and cancellation.
   await owner.mutation(rounds.rewindLatestRound, event);
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: guest,
-  });
+  await organizerDrop(owner, guest);
   const other = await owner.mutation(
     api.organizations.createOrganizerOrganization,
     { name: "Other" },
@@ -794,9 +846,7 @@ test("after rewind and entry cancellation staff can correct this event without o
     facts,
   });
   await owner.mutation(rounds.rewindLatestRound, event);
-  await owner.mutation(registrations.dropRegistration, {
-    registrationId: subject.registrationId,
-  });
+  await organizerDrop(owner, subject.registrationId);
   await startRound();
   expect(await owner.query(conduct.session, subject)).toMatchObject({
     confirmed: false,

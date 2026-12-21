@@ -25,12 +25,20 @@ function requireSentrySlug(name: string, value: string | undefined): string {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env }
+  const budget = process.env.PP_BUNDLE_CHECK === '1'
+  const env: Record<string, string | undefined> = budget
+    ? {}
+    : { ...loadEnv(mode, process.cwd(), ''), ...process.env }
   // Source-map upload needs Sentry credentials; without them the build stays
   // a plain build (error reporting itself only needs VITE_SENTRY_DSN).
   const sentryAuthToken = env.SENTRY_AUTH_TOKEN
 
   return {
+    // Only the isolated CI measurement needs the client dependency graph.
+    ...(budget && {
+      envDir: false,
+      environments: { client: { build: { manifest: true } } },
+    }),
     server: {
       port: 3000,
     },

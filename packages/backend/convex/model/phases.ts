@@ -31,8 +31,8 @@ export const MAX_ROUNDS = 16;
 export { MAX_TOURNAMENT_PHASES };
 
 // A registration plays at most one match per round, so a player's
-// tournamentMatchPlayers rows are bounded by the round cap times the phase
-// cap. The bound behind every whole-history read for one player.
+// live seats are bounded by the round cap times the phase cap. Seats
+// pending rewind cleanup do not count toward this bound.
 export const MAX_MATCHES_PER_PLAYER = MAX_ROUNDS * MAX_TOURNAMENT_PHASES;
 
 export type TournamentPhaseCutoffInput =
@@ -261,9 +261,8 @@ export async function previousTournamentRound(
 // The tournament's latest completed round, or null before any round finishes.
 // Later phases only have rounds once earlier ones finish, so walking the
 // phases newest-first finds it — including the previous phase's final round
-// while a new phase's first round is still being played. This is the single
-// definition of "which round counts as latest completed": live standings and
-// final profile placements both read it, so the two can never disagree.
+// while a new phase's first round is still being played. For reviewed
+// publications the same walk can skip rounds without a release.
 export async function latestCompletedRound(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
@@ -277,8 +276,10 @@ export async function latestCompletedRound(
 export async function latestCompletedRoundContext(
   ctx: QueryCtx,
   tournamentId: Id<"tournaments">,
+  approvedOnly = false,
 ) {
   let nextPhaseOpener: Doc<"tournamentRounds"> | null = null;
+  let latestCompletedId: Id<"tournamentRounds"> | undefined;
   const phases = await phasesInOrder(ctx, tournamentId);
   for (const phase of [...phases].reverse()) {
     const rounds = await ctx.db
@@ -288,11 +289,13 @@ export async function latestCompletedRoundContext(
       )
       .order("desc")
       .take(MAX_ROUNDS);
-    const latestCompleted = rounds.find(
-      (round) => round.roundStatus === "completed",
-    );
-    if (latestCompleted) {
-      return { round: latestCompleted, nextPhaseOpener };
+    for (const round of rounds) {
+      if (round.roundStatus !== "completed" || round.retainedStandings)
+        continue;
+      // Even when publication lags, this round carries current name stamps.
+      latestCompletedId ??= round._id;
+      if (!approvedOnly || round.standingsRelease)
+        return { round, nextPhaseOpener, latestCompletedId };
     }
     nextPhaseOpener = rounds.at(-1) ?? null;
   }

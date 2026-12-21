@@ -27,6 +27,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
       ? ` · ${event.voidedAttendance === 'override' ? 'Override' : 'Check-in'} cleared`
       : ''
   switch (event.type) {
+    case 'event_staff_changed':
+      return event.action === 'assigned'
+        ? `Assigned ${event.staffName} as ${event.role}`
+        : `Revoked ${event.role} access for ${event.staffName}`
     case 'conduct_updated':
       return 'Updated a private conduct record'
     case 'match_result_recorded':
@@ -155,6 +159,10 @@ export function describeAuditEvent(row: AuditEventRow): string {
         : `Changed the default round length from ${formatTimer(event.previousDurationMs)} to ${formatTimer(event.durationMs)}`
     case 'round_timer_changed':
       return describeTimerChange(event)
+    case 'table_changed':
+      return event.swappedMatchId
+        ? `Swapped tables ${event.from} and ${event.to} in round ${event.roundNumber}`
+        : `Moved table ${event.from} to ${event.to} in round ${event.roundNumber}`
     case 'table_status_changed': {
       const action = event.empty
         ? `Marked table ${event.tableNumber} empty`
@@ -172,11 +180,19 @@ export function describeAuditEvent(row: AuditEventRow): string {
         ? `Awarded ${displayPlayerName(event.players.at(0)?.playerName)} a bye ${matchLocation({ roundNumber: event.roundNumber, tableNumber: event.tableNumber })}`
         : `Paired ${formatPairingPlayers(event.players)} ${matchLocation({ roundNumber: event.roundNumber, tableNumber: event.tableNumber })}`
     case 'round_completed':
-      return `Completed round ${event.roundNumber} and posted standings`
+      return `Completed round ${event.roundNumber}`
+    case 'standings_released':
+      return event.final
+        ? 'Released final standings'
+        : `Released standings after round ${event.roundNumber}`
     case 'round_rewound':
       return event.reopenedRoundNumber === null
         ? `Unpublished round ${event.removedRoundNumber} pairings and reopened registration`
         : `Unpublished round ${event.removedRoundNumber} pairings and reopened round ${event.reopenedRoundNumber}`
+    case 'registration_closed':
+      return 'Closed registration'
+    case 'roster_exported':
+      return `Exported roster (${event.count} confirmed)`
     case 'tournament_completed':
       return 'Completed the tournament'
     case 'tournament_cancelled':

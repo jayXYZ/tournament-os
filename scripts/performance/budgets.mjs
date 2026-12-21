@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+// Inclusive ceilings. See docs/performance.md for the measured baselines.
+const admin = "Sign in to manage your organization";
+// prettier-ignore
+export const routes = [
+  // path, TanStack split component, expected SSR shell, raw bytes, gzip bytes, files, HTML bytes
+  ["/", "index", "Player tournament finder", 35000, 15000, 18, 45000],
+  ["/tournaments/demo", "tournaments.$tournamentId.index", "Tournament details", 220000, 71000, 30, 23000],
+  ["/tournaments/demo/play", "tournaments.$tournamentId.play", "Player controller", 58000, 24000, 26, 24000],
+  ["/tournaments/demo/decklist", "tournaments.$tournamentId.decklist", ">Decklist<", 54000, 22000, 18, 24000],
+  ["/admin/tournaments/demo", "admin.tournaments.$tournamentId.index", admin, 300000, 97000, 36, 23000],
+  ["/admin/tournaments/demo/pairings", "admin.tournaments.$tournamentId.pairings", admin, 112000, 44000, 37, 23000],
+  ["/admin/tournaments/demo/settings", "admin.tournaments.$tournamentId.settings", admin, 320000, 104000, 41, 24000],
+];
+
+export function measure(dir) {
+  const cache = new Map();
+  const failures = [];
+  function check(name, files, rawLimit, gzipLimit, countLimit) {
+    assert(files.size, `Missing assets for ${name}`);
+    let raw = 0;
+    let gzip = 0;
+    for (const file of files) {
+      const path = join(dir, file);
+      if (!cache.has(file)) {
+        const stat = statSync(path);
+        assert(stat.isFile() && stat.size, `Invalid or empty asset ${path}`);
+        cache.set(file, { size: stat.size });
+      }
+      const asset = cache.get(file);
+      raw += asset.size;
+      if (gzipLimit) {
+        asset.compressed ??= gzipSync(readFileSync(path)).length;
+        gzip += asset.compressed;
+      }
+    }
+    const metrics = [
+      ["bytes", raw, rawLimit],
+      ["gzip", gzip, gzipLimit],
+      ["files", files.size, countLimit],
+    ];
+    const report = [];
+    for (const [unit, value, limit] of metrics) {
+      if (limit === undefined) continue;
+      report.push(`${unit} ${value}/${limit}`);
+      if (value > limit)
+        failures.push(
+          `${name} ${unit} ${value} > ${limit} (+${value - limit})`,
+        );
+    }
+    console.log(name, report.join(", "));
+  }
+  function finish() {
+    if (failures.length)
+      throw new Error("Bundle budget exceeded\n" + failures.join("\n"));
+  }
+  return { check, finish };
+}
+
+// Walk static imports once per graph. Styles imported as URLs appear in
+// assets, whereas Vite's extracted styles appear in css.
+export function graph(manifest, roots) {
+  const keys = new Set(roots);
+  const files = new Set();
+  for (const key of keys) {
+    const chunk = manifest[key];
+    assert(chunk?.file, `Missing Vite manifest entry ${key}`);
+    files.add(chunk.file);
+    for (const file of [...(chunk.css ?? []), ...(chunk.assets ?? [])])
+      files.add(file);
+    for (const child of chunk.imports ?? []) keys.add(child);
+  }
+  return files;
+}
+
+export function checkWeb(dir) {
+  const manifest = JSON.parse(
+    readFileSync(join(dir, ".vite/manifest.json"), "utf8"),
+  );
+  const { check, finish } = measure(dir);
+  const entries = Object.keys(manifest).filter((key) => manifest[key].isEntry);
+  assert(entries.includes("src/client.tsx"), "Missing Vite client entry");
+  const entry = graph(manifest, entries);
+  const code = (files) =>
+    new Set([...files].filter((file) => /\.(m?js|css)$/.test(file)));
+  check(
+    "entry JS",
+    new Set([...entry].filter((file) => /\.m?js$/.test(file))),
+    1200000,
+    375000,
+    44,
+  );
+  check(
+    "entry CSS",
+    new Set([...entry].filter((file) => file.endsWith(".css"))),
+    195000,
+    32000,
+    3,
+  );
+  check("entry other assets", entry.difference(code(entry)), 170000);
+  check(
+    "all client JS + CSS",
+    code(graph(manifest, Object.keys(manifest))),
+    2700000,
+    830000,
+    165,
+  );
+
+  function lazy(key) {
+    const chunk = manifest[key];
+    assert(
+      chunk?.isDynamicEntry && !entry.has(chunk.file),
+      `Expected lazy chunk ${key}`,
+    );
+    return key;
+  }
+  const component = (name) =>
+    lazy(`src/routes/${name}.tsx?tsr-split=component`);
+  const probes = routes.map(
+    ([path, name, marker, raw, gzip, count, htmlLimit]) => {
+      assert(
+        [raw, gzip, count, htmlLimit].every(
+          (limit) => Number.isSafeInteger(limit) && limit > 0,
+        ),
+        `Invalid route limits for ${path}`,
+      );
+      const leaf = component(name);
+      const keys = [leaf];
+      if (name.startsWith("admin.tournaments."))
+        keys.push(
+          component("admin"),
+          component("admin.tournaments.$tournamentId"),
+        );
+      check(
+        path,
+        code(graph(manifest, keys).difference(entry)),
+        raw,
+        gzip,
+        count,
+      );
+      return { path, marker, htmlLimit, file: manifest[leaf].file };
+    },
+  );
+  const editor = lazy("src/components/ui/markdown-editor.tsx");
+  check(
+    "Markdown editor",
+    code(graph(manifest, [editor]).difference(entry)),
+    690000,
+    210000,
+    6,
+  );
+  finish();
+  return probes;
+}
+
+export function checkShell({ path, marker, file, htmlLimit }, status, html) {
+  assert.equal(status, 200, `SSR ${path} returned HTTP ${status}`);
+  assert(html.includes(marker), `SSR ${path} missing "${marker}"`);
+  const links = html.match(/<link\b[^>]*>/g) ?? [];
+  assert(
+    links.some(
+      (link) =>
+        link.includes(' rel="modulepreload"') &&
+        link.includes(` href="/${file}"`),
+    ),
+    `SSR ${path} missing module preload for ${file}`,
+  );
+  const bytes = Buffer.byteLength(html);
+  assert(bytes <= htmlLimit, `SSR ${path} HTML bytes ${bytes} > ${htmlLimit}`);
+  return bytes;
+}
+
+export function checkNative(dir, expectedStrings) {
+  const { fileMetadata } = JSON.parse(
+    readFileSync(join(dir, "metadata.json"), "utf8"),
+  );
+  const { check, finish } = measure(dir);
+  for (const [platform, bytecode, assetLimit] of [
+    ["ios", 10000000, 1800000],
+    ["android", 10200000, 2800000],
+  ]) {
+    const data = fileMetadata?.[platform];
+    assert(
+      data?.bundle?.startsWith(`_expo/static/js/${platform}/`) &&
+        data.bundle.endsWith(".hbc"),
+      `Missing ${platform} Hermes bundle`,
+    );
+    // A cached transform can produce valid but unconfigured bytecode.
+    const bundle = readFileSync(join(dir, data.bundle));
+    assert(
+      expectedStrings.every((value) => bundle.includes(value)),
+      `Missing offline configuration in ${platform} Hermes bundle`,
+    );
+    check(`${platform} Hermes`, new Set([data.bundle]), bytecode);
+    check(
+      `${platform} assets`,
+      new Set(data.assets.map((asset) => asset.path)),
+      assetLimit,
+    );
+  }
+  finish();
+}

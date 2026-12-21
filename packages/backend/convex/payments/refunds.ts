@@ -38,14 +38,13 @@ import type {
 } from "../model/payments";
 import {
   paidEntryCancelOutcome,
-  seatOrder,
+  refundableOrdersOnExit,
   isOpenOrderStatus,
   OPEN_ORDER_STATUSES,
   ordersForRegistration,
   patchOrder,
   REFUNDS_NEEDING_ATTENTION_PAGE,
   refundsNeedingAttentionPage,
-  refundsReturningForOrder,
   syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
@@ -101,6 +100,7 @@ export async function queueRefund(
   const eventId =
     owner.kind === "tournament" ? owner.tournamentId : owner.conventionId;
   const refundId = await ctx.db.insert("paymentRefunds", {
+    organizationId: args.order.organizationId,
     outstandingSeatRefundFor:
       args.reason === "seat_unavailable" ? eventId : undefined,
     orderId: args.order._id,
@@ -183,24 +183,12 @@ export async function settleOrdersOnEntryExit(
   },
 ) {
   await closeOpenOrdersForRegistration(ctx, args.registration._id);
-  // Callers pass the registration as it stood before releasing the seat.
-  // A player only confirmed the current seat purchase. Organizer removal
-  // still covers all outstanding payments on the registration.
-  const orders =
-    args.actorRole === "player"
-      ? [await seatOrder(ctx, args.registration)]
-      : await ordersForRegistration(ctx, args.registration._id);
+  const orders = await refundableOrdersOnExit(
+    ctx,
+    args.registration,
+    args.actorRole,
+  );
   for (const order of orders) {
-    if (order?.status !== "paid") {
-      continue;
-    }
-    // An order stays "paid" until its refund settles, so a second exit on
-    // the same registration (a player cancel followed by an organizer bar)
-    // must not queue another refund against money already coming back.
-    if ((await refundsReturningForOrder(ctx, order._id)).length > 0) {
-      continue;
-    }
-
     if (args.actorRole === "player") {
       const outcome = await paidEntryCancelOutcome(
         ctx,
@@ -261,14 +249,26 @@ const SWEEP_BATCH = 32;
 // when it reset the order), so logging it there would fabricate or repeat
 // the event. The withdrawal itself still applies to both.
 export const closeOpenOrdersSweep = internalMutation({
-  args: moneyRowOwnerArgs,
+  args: { ...moneyRowOwnerArgs, offerGeneration: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
-      const orders = await ownerOrdersQuery(ctx, owner, status).take(
-        SWEEP_BATCH,
-      );
+      // A rewind may already have opened a new generation of offers.
+      const orders = await (
+        args.offerGeneration !== undefined && owner.kind === "tournament"
+          ? ctx.db
+              .query("paymentOrders")
+              .withIndex(
+                "by_tournamentId_and_status_and_offerGeneration",
+                (q) =>
+                  q
+                    .eq("tournamentId", owner.tournamentId)
+                    .eq("status", status)
+                    .eq("offerGeneration", args.offerGeneration),
+              )
+          : ownerOrdersQuery(ctx, owner, status)
+      ).take(SWEEP_BATCH);
       sawFullPage ||= orders.length === SWEEP_BATCH;
       for (const order of orders) {
         const now = Date.now();

@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ConvexError } from 'convex/values'
 import { getFunctionName } from 'convex/server'
 import { expect, test, vi } from 'vitest'
+import { FixedTableNotices } from './fixed-table-notices'
 import type { FunctionReference } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { unmountDialogRoot } from '@/test/unmount-dialog-root'
 
 const state = vi.hoisted(() => ({ board: {}, send: vi.fn() }))
 vi.mock('convex/react', () => ({
@@ -85,7 +88,7 @@ test('a remote timer reset while reviewing focuses the new timer status', async 
     expect(document.activeElement?.textContent).toBe('Timer not started')
     expect(state.send).not.toHaveBeenCalled()
   } finally {
-    act(() => root.unmount())
+    await unmountDialogRoot(root)
     host.remove()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -158,7 +161,7 @@ test.each([
         expectedTarget: to + 2,
       })
     } finally {
-      act(() => root.unmount())
+      await unmountDialogRoot(root)
       vi.useRealTimers()
       vi.unstubAllGlobals()
     }
@@ -242,9 +245,63 @@ test('one-shot activation reviews the current target, restores focus and rejects
       { tournamentId, expectedTarget: 'changed' },
     )
   } finally {
-    act(() => root.unmount())
+    await unmountDialogRoot(root)
     host.remove()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a refused draw stays visible when staff switch to Registrations', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const tournamentId = 'event' as Id<'tournaments'>
+  state.board = {
+    tournament: {
+      _id: tournamentId,
+      name: 'Open',
+      lifecycle: 'in_progress',
+      startingTable: 101,
+    },
+    field: { active: 4 },
+    phases: [],
+    nextStep: { kind: 'generateNextRound', ready: true, reason: null },
+    advanceTarget: 'draw',
+  }
+  state.send.mockRejectedValueOnce(
+    new ConvexError('Check #abcd1234 in Registrations.'),
+  )
+  try {
+    await act(() =>
+      root.render(
+        <FixedTableNotices>
+          <TournamentProgressBar tournamentId={tournamentId} publicCode="T" />
+        </FixedTableNotices>,
+      ),
+    )
+    await act(() => host.querySelector('button')!.click())
+    expect(document.querySelector('[role=alertdialog]')?.textContent).toContain(
+      'Starting table 101',
+    )
+    await act(() =>
+      document
+        .querySelector('[role=alertdialog]')!
+        .querySelectorAll('button')[1]
+        .click(),
+    )
+    await act(() =>
+      root.render(<FixedTableNotices>Registrations</FixedTableNotices>),
+    )
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(
+      '#abcd1234',
+    )
+    await act(() => host.querySelector('button')!.click())
+    expect(host.querySelector('[role=alert]')).toBeNull()
+  } finally {
+    await unmountDialogRoot(root)
+    host.remove()
     vi.unstubAllGlobals()
   }
 })

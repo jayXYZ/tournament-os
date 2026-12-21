@@ -98,11 +98,11 @@ if (!clerkSecretKey?.startsWith("sk_test_")) {
 // The deployment comes from packages/backend/.env.local. Every Convex CLI
 // call below runs with CONVEX_DEPLOYMENT set to it, and with each variable
 // the CLI reads as a deployment selector ahead of CONVEX_DEPLOYMENT (a
-// deploy key under either name, or a self-hosted URL and admin key) set to
-// empty. Empty, not unset: the CLI loads packages/backend/.env.local and
-// .env with dotenv, which fills in a variable that is unset but leaves one
-// that is present, and it reads an empty value as no selector (convex
-// 1.42.0, cli/lib/deploymentSelection.js). seed() also refuses, before its
+// deploy key under either name, Vercel OIDC exchange inputs or a self-hosted
+// URL and admin key) set to empty. Convex 1.52 loads .env.local and .env
+// before it can exchange a Vercel token for a deploy key. Empty values
+// block dotenv from restoring those inputs and count as absent selectors
+// (cli/lib/deploymentSelection.js). seed() also refuses, before its
 // first write, a deployment whose Clerk issuer is not a development
 // instance's. Nothing here reads back which deployment the CLI resolved.
 const deployment = backendEnv.CONVEX_DEPLOYMENT?.split("#")[0].trim();
@@ -145,6 +145,8 @@ const convexEnv = {
   CONVEX_DEPLOYMENT: deployment,
   CONVEX_DEPLOY_KEY: "",
   CONVEX_DEPLOYMENT_TOKEN: "",
+  CONVEX_DEPLOY_CONFIG: "",
+  VERCEL_OIDC_TOKEN: "",
   CONVEX_SELF_HOSTED_URL: "",
   CONVEX_SELF_HOSTED_ADMIN_KEY: "",
 };
@@ -160,11 +162,16 @@ function isClerkDevelopmentIssuer(issuer) {
   }
 }
 
-// Metro inlines EXPO_PUBLIC_WEB_ORIGIN from the same sources, so the paid
-// flows know which hand-off the join screen shows.
+// Match Metro's web origin and native checkout switch for the paid flows.
 const webOrigin =
   process.env.EXPO_PUBLIC_WEB_ORIGIN ?? nativeEnv.EXPO_PUBLIC_WEB_ORIGIN ?? "";
-const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
+const nativeCheckout =
+  process.env.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT ??
+  nativeEnv.EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT;
+const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
+  /\/+$/,
+  "",
+);
 
 function maestroCommand() {
   if (process.env.MAESTRO_BIN) {
@@ -344,7 +351,7 @@ async function inParallel(tasks, limit = 6) {
 
 // Seeds one run's events under a fresh organizer and organization, through
 // the public mutations, except the payouts-ready Stripe stand-in paid
-// events need (devSeed.ts). Keep the deck event ID for the audit check.
+// events need (devSeed.ts). Keep the IDs for post-flow checks.
 async function seed(player) {
   const issuer = (
     await run(convexBin, ["env", "get", "CLERK_JWT_ISSUER_DOMAIN"], {
@@ -483,15 +490,16 @@ async function seed(player) {
         visibility: "private",
       });
     },
-    async () => {
-      ids.private = await event("E2E Private Event", {
-        visibility: "private",
+    // Both flows register the same player. Each needs a fresh private seat.
+    ...[
+      ["private", "E2E Private Event"],
+      ["scanPrivate", "E2E Scan Private Event"],
+    ].map(([key, name]) => async () => {
+      ids[key] = await event(name, { visibility: "private" });
+      invites[key] = await asOrganizer("tournaments/invites:createInviteLink", {
+        tournamentId: ids[key],
       });
-      invites.private = await asOrganizer(
-        "tournaments/invites:createInviteLink",
-        { tournamentId: ids.private },
-      );
-    },
+    }),
     async () => {
       const tournamentId = await event("E2E Rotated Invite Event", {
         visibility: "private",
@@ -628,10 +636,7 @@ async function seed(player) {
      return codes;`,
   );
 
-  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}"):`);
-  for (const [key, code] of Object.entries(codes)) {
-    console.log(`  ${key.padEnd(14)} ${code}`);
-  }
+  console.log(`Seeded run ${runId} (organization "E2E Native Join ${runId}").`);
 
   const env = {
     CODE_DECK: codes.deck,
@@ -647,6 +652,8 @@ async function seed(player) {
     CODE_WENT_PRIVATE: codes.wentPrivate,
     CODE_PRIVATE: codes.private,
     INVITE_PRIVATE: invites.private,
+    CODE_SCAN_PRIVATE: codes.scanPrivate,
+    INVITE_SCAN_PRIVATE: invites.scanPrivate,
     INVITE_ROTATED_OLD: invites.rotatedOld,
     INVITE_ROTATED_NEW: invites.rotatedNew,
     INVITE_DISABLED: invites.disabled,
@@ -656,7 +663,48 @@ async function seed(player) {
     CODE_APPROVAL_FULL: codes.approvalFull,
     CODE_REGISTERED: codes.registered,
   };
-  return { env, deckId: ids.deck };
+  // Check the exact run and player, even when old events have the same title.
+  async function verifyPrivateSeat(key) {
+    const seat = await asPlayer("tournaments/registrations:getMyRegistration", {
+      tournamentId: ids[key],
+    });
+    assert.equal(seat?.entryStatus, "confirmed");
+    assert.equal(seat?.participationStatus, "active");
+    const code = codes[key];
+    const resolve = "tournaments/invites:resolveJoinCode";
+    assert.ok(
+      (await asPlayer(resolve, { code }))?.publicCode === code,
+      `${key}: expected Public Code access after registration`,
+    );
+    assert.ok(
+      (await convex(resolve, { code })) === null,
+      `${key}: expected anonymous lookup to stay hidden`,
+    );
+    console.log(
+      `${key}: active confirmed seat, player admitted, anonymous access denied.`,
+    );
+  }
+  // A synthetic return must leave the fresh paid event untouched. Require
+  // a successful read for this player and event before testing for absence.
+  async function verifyNoPayment() {
+    const payment = await asPlayer("payments/queries:getMyEntryPayment", {
+      publicCode: codes.paid,
+      expectedSubject: player.id,
+    });
+    assert.ok(payment, "Could not read the paid event for the test player");
+    assert.ok(payment.tournamentId === ids.paid, "Unexpected paid event");
+    assert.ok(payment.confirmed === false, "Expected no confirmed seat");
+    assert.ok(payment.order === null, "Expected no payment order");
+    const registration = await asPlayer(
+      "tournaments/registrations:getMyRegistration",
+      {
+        tournamentId: ids.paid,
+      },
+    );
+    assert.ok(registration === null, "Expected no paid event registration");
+    console.log("Paid event has no registration or order for the test player.");
+  }
+  return { env, deckId: ids.deck, verifyPrivateSeat, verifyNoPayment };
 }
 
 // A save can succeed with an unverified list. Check both acceptance
@@ -721,7 +769,8 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const { env, deckId } = await seed(player);
+  const { env, deckId, verifyPrivateSeat, verifyNoPayment } =
+    await seed(player);
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,
@@ -736,12 +785,14 @@ async function main() {
     // The camera permission every launch sets (flows/subflows/launch.yaml);
     // the scanner's permission flow overrides it.
     CAMERA_PERMISSION: "allow",
-    WEB_ORIGIN: webOrigin,
+    WEB_ORIGIN: webOrigin.replace(/\/+$/, ""),
+    NATIVE_CHECKOUT: nativeCheckout === "sandbox" ? "sandbox" : "off",
+    METRO_URL: metroUrl,
     DEV_CLIENT_URL: `${DEV_CLIENT_SCHEME}://expo-development-client/?url=${encodeURIComponent(metroUrl)}`,
   };
 
   console.log(
-    `Running Maestro on ${device} (web origin ${webOrigin || "unset"})…`,
+    `Running Maestro on ${device} (web origin ${maestroEnv.WEB_ORIGIN ? "set" : "unset"}, native checkout ${maestroEnv.NATIVE_CHECKOUT})…`,
   );
   const java = javaHome();
   // A signal to this process alone (a wrapper or CI step killing the
@@ -793,12 +844,16 @@ async function main() {
     });
   });
   ticketServer.close();
-  if (
-    exitCode === 0 &&
-    (flows.includes(flowsDir) ||
-      flows.includes(path.join(flowsDir, "22-deck.yaml")))
-  ) {
-    await verifyDeckSubmissions(deckId);
+  if (exitCode === 0) {
+    const ran = (file) =>
+      flows.includes(flowsDir) || flows.includes(path.join(flowsDir, file));
+    if (
+      ["03-paid.yaml", "24-scan-paid.yaml", "25-payment-return.yaml"].some(ran)
+    )
+      await verifyNoPayment();
+    if (ran("10-private-invite.yaml")) await verifyPrivateSeat("private");
+    if (ran("21-scan-typed.yaml")) await verifyPrivateSeat("scanPrivate");
+    if (ran("22-deck.yaml")) await verifyDeckSubmissions(deckId);
   }
   process.exit(exitCode);
 }

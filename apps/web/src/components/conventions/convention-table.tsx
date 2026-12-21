@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { CalendarDays, Ticket } from 'lucide-react'
 
@@ -97,7 +98,14 @@ export function ConventionTable({
                   >
                     <TableCell>
                       <div className="flex flex-col">
-                        <span className="font-medium">{convention.name}</span>
+                        <span className="font-medium">
+                          {convention.name}{' '}
+                          {convention.venue && (
+                            <span className="block text-xs">
+                              {formatVenue(convention.venue)}
+                            </span>
+                          )}
+                        </span>
                         {organizationName ? (
                           <span className="text-xs text-muted-foreground">
                             {organizationName}
@@ -109,6 +117,7 @@ export function ConventionTable({
                       {formatConventionDateRange(
                         convention.startDate,
                         convention.endDate,
+                        convention.timeZone,
                       )}
                     </TableCell>
                     <TableCell>

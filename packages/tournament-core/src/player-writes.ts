@@ -1,6 +1,10 @@
 import { ConvexHttpClient } from "convex/browser";
 import { useConvex } from "convex/react";
-import type { FunctionArgs } from "convex/server";
+import type {
+  FunctionArgs,
+  FunctionReference,
+  FunctionReturnType,
+} from "convex/server";
 import { ConvexError } from "convex/values";
 import { useEffect, useRef } from "react";
 
@@ -8,6 +12,7 @@ import { api } from "@paper-pairings/backend/convex/_generated/api";
 import type { Id } from "@paper-pairings/backend/convex/_generated/dataModel";
 
 import { usePlayerToken } from "./convex-clerk-auth";
+import { playerFetch } from "./player-fetch";
 import { reportAction } from "./player-view";
 
 type Seat = {
@@ -37,6 +42,7 @@ function usePlayerWrite() {
   return async <Result>(
     prepare: (client: ConvexHttpClient) => Promise<() => Promise<Result>>,
   ) => {
+    const observed = convex.connectionState().connectionCount;
     if (busy.current) throw new Error("Already submitting.");
     busy.current = true;
     const controller = new AbortController();
@@ -54,18 +60,22 @@ function usePlayerWrite() {
       }, 20_000);
     });
     try {
-      if (!convex.connectionState().isWebSocketConnected) {
+      if (!mounted.current || !convex.connectionState().isWebSocketConnected) {
         throw new Error(
           "Reconnect and review the latest event before trying again.",
         );
       }
       const auth = await Promise.race([token().catch(() => null), expired]);
       if (!auth) throw new Error("Sign in again before submitting.");
+      if (!mounted.current)
+        throw new Error(
+          "Event disconnected. Review the latest state and try again.",
+        );
       const client = new ConvexHttpClient(convex.url, {
         auth,
         logger: false,
         fetch: (url, options) =>
-          fetch(url, { ...options, signal: controller.signal }),
+          playerFetch(url, { ...options, signal: controller.signal }),
       });
       const send = await Promise.race([
         prepare(client).catch((error: unknown) => {
@@ -79,6 +89,7 @@ function usePlayerWrite() {
       if (
         !mounted.current ||
         controller.signal.aborted ||
+        convex.connectionState().connectionCount !== observed ||
         !convex.connectionState().isWebSocketConnected
       ) {
         throw new Error(
@@ -156,3 +167,71 @@ export function useSubmitMyDecklist(registrationId: Seat["registrationId"]) {
         client.mutation(decks.submitMyDecklist, args, { skipQueue: true });
     });
 }
+
+async function requireViewer(client: ConvexHttpClient, subject: string | null) {
+  if (
+    !subject ||
+    (await client.query(api.users.viewerSubject, { observation: 0 })) !==
+      subject
+  )
+    throw new ConvexError(
+      "Your session changed. Check your account and try again.",
+    );
+  return subject;
+}
+
+// Never queue a payment for reconnect. The request can outlive the screen
+// while the token and viewer are being checked, so recheck focus at send.
+export function useLiveEntryCheckout(subject: string | null) {
+  const write = usePlayerWrite();
+  const checkout = api.payments.checkout.createEntryCheckout;
+  return (
+    args: Omit<FunctionArgs<typeof checkout>, "returnTo" | "expectedSubject">,
+    active: () => boolean,
+  ) =>
+    write(async (client) => {
+      const expectedSubject = await requireViewer(client, subject);
+      return () => {
+        if (!active()) throw new Error("Checkout closed.");
+        return client.action(checkout, {
+          ...args,
+          returnTo: "app",
+          expectedSubject,
+        });
+      };
+    });
+}
+
+// Negative keys keep one-shot observations separate from the native root's
+// positive reconnect counter. The HTTP response alone does not advance the
+// socket, so wait for the active subscriptions before unlocking the form.
+let afterWrite = 0;
+
+// Native consent and preference changes must not join the realtime client's
+// retry queue. Check the token belongs to the viewer who opened this form.
+export function useLivePlayerWrite(subject: string | null) {
+  const write = usePlayerWrite();
+  const convex = useConvex();
+  return <M extends FunctionReference<"mutation">>(
+    mutation: M,
+    args: FunctionArgs<M>,
+  ): Promise<FunctionReturnType<M>> =>
+    write(async (client) => {
+      await requireViewer(client, subject);
+      return async () => {
+        const result = await client.mutation(mutation, args, {
+          skipQueue: true,
+        });
+        const viewer = await convex.query(api.users.viewerSubject, {
+          observation: --afterWrite,
+        });
+        if (viewer !== subject)
+          throw new ConvexError(
+            "Your session changed. Check your account before retrying.",
+          );
+        return result;
+      };
+    });
+}
+
+export type LivePlayerWrite = ReturnType<typeof useLivePlayerWrite>;

@@ -25,13 +25,15 @@ export const publicationView = v.object({
 // belong to management queries. A dropped or eliminated entrant still holds
 // a confirmed registration.
 export function resultsAudience(tournament: Tournament, confirmed: boolean) {
+  if (tournament.format === "registration only")
+    return { pairings: false, standings: false };
   return {
     pairings: confirmed || tournament.pairingsAudience !== "registered",
     standings: confirmed || tournament.standingsAudience !== "registered",
   };
 }
 
-async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
+export async function listsReleased(ctx: QueryCtx, tournament: Tournament) {
   if (
     !tournament.decklistRequired ||
     tournament.decklistPublication === "private"
@@ -69,9 +71,19 @@ export async function publicationForViewer(
   tournament: Tournament,
   access: Pick<
     Awaited<ReturnType<typeof tournamentViewAccess>>,
-    "viewer" | "confirmed"
+    "viewer" | "confirmed" | "invited"
   >,
 ) {
+  if (tournament.format === "registration only")
+    return {
+      tournament,
+      viewer: access.viewer,
+      invited: access.invited === true,
+      publication: {
+        ...resultsAudience(tournament, false),
+        decklists: undefined,
+      },
+    };
   const released = await listsReleased(ctx, tournament);
   const unrestricted = resultsAudience(tournament, false);
   const needsSeat =
@@ -98,5 +110,5 @@ export async function publicationForViewer(
         }
       : undefined,
   };
-  return { tournament, viewer, publication };
+  return { tournament, viewer, publication, invited: access.invited === true };
 }

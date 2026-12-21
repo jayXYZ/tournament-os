@@ -4,7 +4,8 @@ import { UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { displayPlayerName } from '@paper-pairings/core'
+import { displayPlayerName, mutationErrorMessage } from '@paper-pairings/core'
+import { useFixedTableNotices } from '../fixed-table-notices'
 import type { FunctionReturnType } from 'convex/server'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import { Button } from '@/components/ui/button'
@@ -25,7 +26,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { useBusyAction } from '@/hooks/use-busy-action'
 
 type UnpairedPlayer = FunctionReturnType<
   typeof api.tournaments.rounds.listUnpairedPlayers
@@ -68,7 +68,7 @@ export function UnpairedPlayersPanel({
             key={player.registrationId}
             className="flex items-center justify-between gap-3 py-2"
           >
-            <span className="text-sm font-medium">
+            <span className="text-sm font-medium wrap-anywhere">
               {displayPlayerName(player.playerName)}
             </span>
             <Button
@@ -122,7 +122,9 @@ function PairPlayerDialog({
 }) {
   const pairPlayers = useMutation(api.tournaments.rounds.pairPlayers)
   const assignBye = useMutation(api.tournaments.rounds.assignBye)
-  const { busy, run } = useBusyAction()
+  const notices = useFixedTableNotices()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [selection, setSelection] = useState<string>(
     candidates.length > 0 ? candidates[0].registrationId : BYE_OPTION,
   )
@@ -130,7 +132,10 @@ function PairPlayerDialog({
   const playerName = displayPlayerName(player.playerName)
 
   async function handleConfirm() {
-    await run(async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
       if (selection === BYE_OPTION) {
         await assignBye({ roundId, registrationId: player.registrationId })
         toast.success(`${playerName} was awarded a bye.`)
@@ -142,8 +147,15 @@ function PairPlayerDialog({
         })
         toast.success(`${playerName} was paired.`)
       }
+      notices?.report(null)
       onOpenChange(false)
-    }, 'Could not pair the player.')
+    } catch (cause) {
+      // Conflict details belong only in this event, including on a late rejection.
+      const message = mutationErrorMessage(cause, 'Could not pair the player.')
+      setError(message)
+      notices?.report(message)
+      setBusy(false)
+    }
   }
 
   return (
@@ -155,7 +167,7 @@ function PairPlayerDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="grid-cols-1 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Pair {playerName}</DialogTitle>
           <DialogDescription>
@@ -195,6 +207,11 @@ function PairPlayerDialog({
           </Select>
         </Field>
 
+        {error ? (
+          <p role="alert" className="text-sm text-red-11">
+            {error}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button type="button" onClick={handleConfirm} disabled={busy}>
             {busy ? <Spinner data-icon="inline-start" /> : null}

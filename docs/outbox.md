@@ -14,6 +14,15 @@ groups facts from a single mutation. The [organizer journal](audit-policy.md)
 keeps its own audience and vocabulary. Rewind preserves facts about the
 removed round. Hard deletion and test reset drain owned rows in batches.
 
+Tournament registrations carry their latest fact version. A cut or rewind
+appends one participation fact per changed player and advances the version
+in the same registration patch. Other registration facts also update that
+counter. Keep these writes together so a field-wide change needs no stream
+lookup per player. **Reset existing pre-production databases** before
+installing this change. Older registrations can have a fact history without
+a stored version. Treating that missing counter as a new stream would reuse
+version numbers.
+
 Only live publication starts pairing delivery. The original round's
 published seats and the registration's installation version bound the
 audience. A new enrollment or Claim cannot inherit an earlier publication.
@@ -137,8 +146,10 @@ The controlled provider test simulates 250 ms per successful request with
 64 push leases. A full field of 2,048 takes eight seconds of virtual time
 and two full fields take 16 seconds. The separate queue test holds all
 email leases while a pairing is dispatched. Neither measures production
-scheduler, database or network latency. See the [local Convex rehearsal](delivery-status.md#local-pairing-alert-rehearsal-on-2026-12-17)
-for measured capture times. Measure end to end before rollout.
+scheduler, database or network latency. The [pilot rerun through #152](delivery-status.md#timed-capture-through-152)
+records measured handoffs and the command to repeat them on loopback.
+See also the [17 December baseline](delivery-status.md#timed-outbox-capture).
+Measure end to end before rollout.
 Physical iOS and Android permission prompts, revocation,
 background arrival, lock-screen privacy, cold-start/sign-in routing,
 foreground announcements and real APNs/FCM receipts remain unverified.

@@ -10,6 +10,9 @@ import type { QueryCtx } from "../_generated/server";
 import { currentUserOrNull } from "../model/access";
 import {
   getDecklist,
+  reusableDecklist,
+  previousDecklist,
+  previousDecklists,
   submittedDecklist,
   originalDecklist,
   submitDecklist,
@@ -18,12 +21,18 @@ import {
   reviewDecklists,
   setDecklistException as recordException,
 } from "../model/decklists";
+import {
+  deckCheckPairing,
+  deckCheckView,
+  getDeckCheck,
+} from "../model/deckChecks";
 import { userError } from "../model/errors";
 import {
   registrationForUser,
   requireRegistration,
 } from "../model/registrations";
 import {
+  requireCompetition,
   requireOrganizerAccess,
   requireTournament,
 } from "../model/tournaments";
@@ -42,6 +51,7 @@ const boards = {
   deckName: v.optional(v.string()),
   maindeck: v.array(decklistCardEntryValidator),
   sideboard: v.array(decklistCardEntryValidator),
+  companion: v.optional(v.string()),
 };
 const decklistView = v.object({
   format: tournamentFormatValidator,
@@ -53,6 +63,7 @@ const decklistView = v.object({
   submissionOpen: v.boolean(),
   revision: v.number(),
   deadline: v.optional(v.number()),
+  timeZone: v.string(),
   exception: v.optional(decklistExceptionValidator),
 });
 
@@ -65,6 +76,8 @@ export const submitMyDecklist = mutation({
   args: {
     tournamentId: v.id("tournaments"),
     ...boards,
+    // Bind queued saves to the editor that initiated them across account changes.
+    expectedRegistrationId: v.optional(v.id("tournamentRegistrations")),
     rawText: v.optional(v.string()),
   },
   returns: v.id("tournamentDecklists"),
@@ -79,6 +92,13 @@ export const submitMyDecklist = mutation({
     );
     if (!registration) {
       throw userError("You are not registered for this tournament");
+    }
+    requireCompetition(tournament);
+    if (
+      args.expectedRegistrationId &&
+      args.expectedRegistrationId !== registration._id
+    ) {
+      throw userError("Registration changed. Reopen your decklist.");
     }
     return await submitDecklist(ctx, { tournament, registration, user }, args);
   },
@@ -98,7 +118,7 @@ export const getMyDecklist = query({
       return null;
     }
     const tournament = await ctx.db.get(args.tournamentId);
-    if (!tournament) {
+    if (!tournament || tournament.format === "registration only") {
       return null;
     }
     const registration = await registrationForUser(
@@ -113,12 +133,44 @@ export const getMyDecklist = query({
   },
 });
 
+export const listMyPreviousDecklists = query({
+  args: {
+    destinationId: v.id("tournamentRegistrations"),
+    now: v.number(),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(
+    v.object({
+      registrationId: v.id("tournamentRegistrations"),
+      deckName: v.optional(v.string()),
+      tournamentName: v.string(),
+      format: tournamentFormatValidator,
+      startDate: v.number(),
+      timeZone: v.string(),
+    }),
+  ),
+  handler: (ctx, args) =>
+    previousDecklists(ctx, args.destinationId, args.now, args.paginationOpts),
+});
+
+export const getMyPreviousDecklist = query({
+  args: {
+    destinationId: v.id("tournamentRegistrations"),
+    now: v.number(),
+    sourceId: v.id("tournamentRegistrations"),
+  },
+  returns: v.union(reusableDecklist, v.null()),
+  handler: (ctx, args) =>
+    previousDecklist(ctx, args.destinationId, args.now, args.sourceId),
+});
+
 async function staffAccess(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
   const registration = await requireRegistration(ctx, registrationId);
   const access = await requireOrganizerAccess(ctx, registration.tournamentId);
+  requireCompetition(access.tournament);
   return { ...access, registration };
 }
 
@@ -150,6 +202,7 @@ export const listMissingDecklists = query({
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await missingDecklists(ctx, tournament);
   },
 });
@@ -194,10 +247,12 @@ export const listDecklistsForReview = query({
       playerName: v.optional(v.string()),
       status: decklistStatus,
       acceptedStatus: decklistStatus,
+      companion: v.optional(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     return await reviewDecklists(
       ctx,
       tournament,
@@ -205,4 +260,12 @@ export const listDecklistsForReview = query({
       args.now,
     );
   },
+});
+
+export const getTableDeckCheck = query({
+  // A new observation requires a fresh authorized result, even if Convex
+  // still has boards cached from before a disconnect.
+  args: deckCheckPairing.extend({ observation: v.optional(v.string()) }).fields,
+  returns: v.union(deckCheckView, v.null()),
+  handler: async (ctx, args) => await getDeckCheck(ctx, args),
 });

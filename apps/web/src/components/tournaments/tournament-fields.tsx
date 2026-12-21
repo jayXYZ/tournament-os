@@ -1,4 +1,9 @@
-import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { VenueFields } from './venue-fields'
+import type { VenueValue } from './venue-fields'
+import type {
+  Doc,
+  Id,
+} from '@paper-pairings/backend/convex/_generated/dataModel'
 
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -12,22 +17,23 @@ import {
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
-export type TournamentBasicsValue = {
+export type TournamentBasicsValue = VenueValue & {
   name: string
   playerCapacity: string
   startDateTime: string
-  timeZone: string
 }
 
-const venueZones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])]
-
 export function TournamentBasicsFields({
+  organizationId,
+  current,
   className,
   disabled,
   idPrefix,
   onChange,
   value,
 }: {
+  organizationId: Id<'organizations'> | null | undefined
+  current?: Doc<'venues'>['address']
   className?: string
   disabled: boolean
   idPrefix: string
@@ -48,7 +54,9 @@ export function TournamentBasicsFields({
         />
       </Field>
       <Field data-disabled={disabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-start`}>Start date</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-start`}>
+          Start date ({value.timeZone})
+        </FieldLabel>
         <Input
           id={`${idPrefix}-start`}
           value={value.startDateTime}
@@ -60,28 +68,14 @@ export function TournamentBasicsFields({
           required
         />
       </Field>
-      <Field data-disabled={disabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-zone`}>Venue time zone</FieldLabel>
-        <select
-          className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-          id={`${idPrefix}-zone`}
-          value={value.timeZone}
-          disabled={disabled}
-          onChange={(event) =>
-            onChange({ ...value, timeZone: event.target.value })
-          }
-        >
-          {!venueZones.includes(value.timeZone) && (
-            <option>{value.timeZone}</option>
-          )}
-          {venueZones.map((zone) => (
-            <option key={zone}>{zone}</option>
-          ))}
-        </select>
-        <FieldDescription>
-          Enter the start time as it will read at the venue.
-        </FieldDescription>
-      </Field>
+      <VenueFields
+        organizationId={organizationId}
+        current={current}
+        value={value}
+        disabled={disabled}
+        idPrefix={idPrefix}
+        onChange={(next) => onChange({ ...value, ...next })}
+      />
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>
         <Input
@@ -124,7 +118,7 @@ export function RoundConfigurationFields({
   return (
     <div className={cn('grid gap-4 md:grid-cols-[1fr_120px]', className)}>
       <Field data-disabled={disabled || undefined}>
-        <FieldLabel>Rounds</FieldLabel>
+        <FieldLabel htmlFor={`${idPrefix}-round-mode`}>Rounds</FieldLabel>
         <Select
           value={value.roundMode}
           onValueChange={(roundMode) =>
@@ -135,7 +129,7 @@ export function RoundConfigurationFields({
           }
           disabled={disabled}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger id={`${idPrefix}-round-mode`} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { mutation } from "../_generated/server";
+import { expectedDeckCheck } from "../model/deckChecks";
 import * as timer from "../model/timer";
 import { requireMatch, requireOrganizerAccess } from "../model/tournaments";
 
@@ -73,9 +74,8 @@ export const clearTimer = mutation({
   },
 });
 
-// Match Time Extensions. Staff access is organization membership, the same
-// gate result entry and the round timer use: there is no separate judge role
-// yet, so every member who can run the live round can extend a match.
+// Organization members manage extensions here. Visiting judges have a
+// separate first-grant-only operation in tournaments/eventStaff.
 //
 // expectedRevision is the match's timeExtensionRevision as the caller last
 // saw it (0 when absent); when given, a write against a since-changed
@@ -88,6 +88,7 @@ export const setMatchTimeExtension = mutation({
     minutes: v.number(),
     reason: v.optional(v.string()),
     expectedRevision,
+    expectedDeckCheck: v.optional(expectedDeckCheck),
   },
   returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
@@ -98,7 +99,11 @@ export const setMatchTimeExtension = mutation({
 });
 
 export const clearMatchTimeExtension = mutation({
-  args: { matchId: v.id("tournamentMatches"), expectedRevision },
+  args: {
+    matchId: v.id("tournamentMatches"),
+    expectedRevision,
+    expectedDeckCheck: v.optional(expectedDeckCheck),
+  },
   returns: v.id("tournamentMatches"),
   handler: async (ctx, args) => {
     const match = await requireMatch(ctx, args.matchId);

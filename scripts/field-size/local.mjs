@@ -1,0 +1,272 @@
+import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import {
+  readFileSync,
+  writeFileSync,
+  cpSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ConvexClient, ConvexHttpClient } from "convex/browser";
+
+const port = Number(process.env.FIELD_PORT ?? 43781);
+if (!Number.isInteger(port) || port < 1024 || port > 65534)
+  throw Error(
+    "Set FIELD_PORT to an available loopback port from 1024 to 65534",
+  );
+const url = `http://127.0.0.1:${port}`;
+const issuer = "https://field.invalid";
+
+// No deployment selector, project env files, or shared database. The temporary
+// project lives under the repo so the bundler can resolve workspace dependencies.
+export async function isolated(run, { instrument, captureMail = false } = {}) {
+  const binary =
+    process.env.FIELD_BACKEND && resolve(process.env.FIELD_BACKEND);
+  if (!binary)
+    throw Error("Set FIELD_BACKEND to the convex-local-backend executable");
+  const name = "field-" + randomBytes(6).toString("hex");
+  const instance = [
+    "--instance-name",
+    name,
+    "--instance-secret",
+    randomBytes(32).toString("hex"),
+  ];
+  const key = execFileSync(binary, ["keygen", "admin-key", ...instance], {
+    encoding: "utf8",
+  }).trim();
+  const cwd = mkdtempSync(resolve("node_modules/.field-"));
+  // Keep the executor's Unix socket path short even in deep worktrees.
+  const scratch = mkdtempSync("/tmp/field-");
+  const env = { PATH: process.env.PATH, HOME: cwd, TMPDIR: scratch };
+  const backend = spawn(
+    binary,
+    [
+      ...instance,
+      "--disable-beacon",
+      "--interface",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--site-proxy-port",
+      String(port + 1),
+    ],
+    { cwd, env, detached: true, stdio: ["ignore", "ignore", "pipe"] },
+  );
+  let tail = "";
+  backend.stderr.on("data", (chunk) => {
+    tail = (tail + chunk).slice(-1500);
+  });
+  const stopped = once(backend, "exit");
+  // The backend starts a Node action executor that inherits stderr. Stop
+  // our entire private process group before removing its database and socket.
+  let killed = false;
+  function killGroup() {
+    if (killed || !backend.pid) return;
+    killed = true;
+    try {
+      process.kill(-backend.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  function stop() {
+    process.exitCode = 130;
+    killGroup();
+  }
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  let peak = 0;
+  const diskUsage = () =>
+    execFileSync("du", ["-sk", cwd, scratch], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  const guard = setInterval(() => {
+    try {
+      let sample;
+      try {
+        sample = diskUsage();
+      } catch (error) {
+        // SQLite can remove its journal between directory listing and stat.
+        // Retry that race once and still fail closed if disk usage is unknown.
+        if (!String(error.stderr).includes("sqlite3-journal: No such file"))
+          throw error;
+        sample = diskUsage();
+      }
+      const dirs = sample.trim().split("\n");
+      peak = Math.max(
+        peak,
+        dirs.reduce((sum, line) => sum + parseInt(line, 10), 0),
+      );
+    } catch {
+      console.error("Unable to measure disposable data");
+      stop();
+    }
+    if (peak > 1024 * 1024) {
+      console.error("Disposable data exceeded 1 GiB");
+      stop();
+    }
+  }, 1000);
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (backend.exitCode !== null || backend.signalCode) throw Error(tail);
+      const response = await fetch(url + "/instance_name", {
+        redirect: "error",
+        signal: AbortSignal.timeout(500),
+      }).catch(() => null);
+      if (response && (await response.text()) === name) break;
+      if (i === 99) throw Error("Local instance not ready: " + tail);
+      await sleep(100);
+    }
+    for (const item of ["package.json", "convex.json", "convex"]) {
+      cpSync("packages/backend/" + item, cwd + "/" + item, {
+        recursive: true,
+        filter: (path) => !path.endsWith("/crons.ts"),
+      });
+    }
+    if (process.argv.includes("--metrics")) {
+      // Instrument only the disposable adapters. Log after the real operation
+      // to include its access checks, scheduling and audit writes.
+      for (const [file, expected] of [
+        ["rounds", 4],
+        ["registrations", 1],
+        ["adjudication", 1],
+      ]) {
+        const path = cwd + "/convex/tournaments/" + file + ".ts";
+        const source = readFileSync(path, "utf8").replace(
+          "handler: applyAdjudication,",
+          "handler: async (ctx,args) => {return await applyAdjudication(ctx,args);},",
+        );
+        let count = 0;
+        const instrumented = source.replace(
+          /(return )?await ((?:(?:advance|completeRound|rewindLatestRound)Transition|release|applyAdjudication|admitLatePlayerEntry)\([^;]+\));/g,
+          (_, returns, call) => {
+            count++;
+            return `const result=await ${call};
+            const metrics=await ctx.meta.getTransactionMetrics();
+            console.log("transaction",JSON.stringify(Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,v.used]))));
+            ${returns ? "return result;" : ""}`;
+          },
+        );
+        if (count !== expected) throw Error("Unexpected " + file + " adapters");
+        writeFileSync(path, instrumented);
+      }
+    }
+    const delayCleanup = process.argv.includes("--delay-cleanup");
+    if (delayCleanup) {
+      const path = cwd + "/convex/model/progression.ts";
+      const source = readFileSync(path, "utf8");
+      const delayed = source.replace(
+        /runAfter\(\s*0,(\s*internal\.tournaments\.rounds\.cleanupRewoundRows,)/,
+        "runAfter(30000,$1",
+      );
+      if (source === delayed) throw Error("Missing cleanup schedule");
+      writeFileSync(path, delayed);
+    }
+    instrument?.(cwd + "/convex");
+    symlinkSync(
+      resolve("packages/backend/node_modules"),
+      cwd + "/node_modules",
+    );
+    function cli(...args) {
+      const result = spawnSync(resolve("node_modules/.bin/convex"), args, {
+        encoding: "utf8",
+        cwd,
+        env: {
+          ...env,
+          CONVEX_SELF_HOSTED_URL: url,
+          CONVEX_SELF_HOSTED_ADMIN_KEY: key,
+          CONVEX_DISABLE_TELEMETRY: "1",
+        },
+        timeout: 60000,
+        maxBuffer: 8 * 1024 * 1024,
+        stdio: "pipe",
+      });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw Error(result.stderr);
+      // Convex data writes only a diagnostic for an empty table, even
+      // with JSON requested. Require that diagnostic before accepting [].
+      if (
+        args[0] === "data" &&
+        !result.stdout.trim() &&
+        result.stderr.includes("There are no documents in this table.")
+      )
+        return "[]";
+      return result.stdout;
+    }
+    cli("env", "set", "CLERK_JWT_ISSUER_DOMAIN", issuer);
+    if (captureMail) {
+      cli("env", "set", "INVITATION_MAIL_MODE", "capture");
+      cli("env", "set", "WEB_APP_ORIGIN", "https://field.invalid");
+    }
+    cli("deploy", "--yes", "--typecheck", "disable", "--codegen", "disable");
+    const client = (subject, name = subject) => {
+      const http = new ConvexHttpClient(url, {
+        logger:
+          (!!instrument && !captureMail) ||
+          (subject === "Staff" && process.argv.includes("--metrics")),
+        fetch: (input, init) => {
+          if (killed || backend.exitCode !== null || backend.signalCode)
+            throw Error("Local backend stopped");
+          return fetch(input, {
+            ...init,
+            redirect: "error",
+            signal: AbortSignal.timeout(30000),
+          });
+        },
+      });
+      if (subject)
+        http.setAdminAuth(key, {
+          issuer,
+          subject,
+          name,
+          email: subject + "@field.invalid",
+          emailVerified: true,
+        });
+      return http;
+    };
+    // Only the local oracle sees registration seeds and missed-round IDs.
+    function data(table, limit) {
+      return JSON.parse(
+        cli("data", table, "--format", "json", "--limit", String(limit)),
+      );
+    }
+    const roster = (limit = 2048) => data("tournamentRegistrations", limit);
+    function initialRanking() {
+      const rows = roster(17);
+      return rows
+        .sort(
+          (a, b) =>
+            b.tiebreakRandom - a.tiebreakRandom || a._id.localeCompare(b._id),
+        )
+        .map((row) => row._id);
+    }
+    const live = new ConvexClient(url);
+    try {
+      await run({
+        client,
+        live,
+        url,
+        initialRanking,
+        roster,
+        pendingData: delayCleanup ? data : null,
+      });
+    } finally {
+      await live.close();
+    }
+  } finally {
+    clearInterval(guard);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    killGroup();
+    await stopped;
+    backend.stderr.destroy();
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
+    console.log("cleaned up, sampled peak KiB", peak);
+  }
+}

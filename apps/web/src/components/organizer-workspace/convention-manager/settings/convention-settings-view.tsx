@@ -45,11 +45,24 @@ export function ConventionSettingsView() {
             : 'Settings are locked once the convention is over. Visibility can still be changed.'}
         </p>
       ) : null}
-      <ConventionSettingsCard key={convention._id} convention={convention} />
+      <ConventionSettingsCard
+        key={JSON.stringify([
+          convention._id,
+          convention.venueId,
+          convention.timeZone,
+          convention.startDate,
+          convention.endDate,
+        ])}
+        convention={convention}
+      />
       <BadgeGatingCard convention={convention} />
-      <TicketTypesCard convention={convention} />
+      <TicketTypesCard key={convention.timeZone} convention={convention} />
       <RefundPolicyCard
-        key={`${convention._id}-refund-policy`}
+        key={JSON.stringify([
+          convention._id,
+          convention.timeZone,
+          convention.refundDeadline,
+        ])}
         convention={convention}
       />
       <ConventionPayoutCard convention={convention} />

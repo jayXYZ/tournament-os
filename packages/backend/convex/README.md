@@ -1,10 +1,11 @@
 # Convex backend
 
-Read `_generated/ai/guidelines.md` before touching this directory. It is the
-authority on Convex API usage and is tracked in git alongside the installed
-agent skills and `skills-lock.json`. Refresh it with
-`pnpm --filter @paper-pairings/backend exec convex ai-files install` and commit
-the result so worktrees and fresh clones receive the same guidance.
+Read `_generated/ai/guidelines.md` before touching this directory, then use
+the version-matched guides in `node_modules/convex/docs` at the workspace
+root. Run `pnpm --filter @paper-pairings/backend exec convex ai-files install`
+to refresh the local pointers and check the diff. Convex 1.52 leaves the
+tracked guidelines in place. With skill installation disabled, the tracked
+skills and `skills-lock.json` also stay unchanged.
 
 Layout:
 

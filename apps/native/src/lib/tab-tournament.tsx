@@ -1,3 +1,4 @@
+import { usePlayerConnection } from "@/lib/player-connection";
 import {
   useFocusEffect,
   useIsFocused,
@@ -17,7 +18,22 @@ const TournamentCode = createContext<string | undefined>(undefined);
 const SetTournamentCode = createContext<(code?: string) => void>(() => {});
 
 export function TabTournamentProvider({ children }: { children: ReactNode }) {
-  const [code, setCode] = useState<string>();
+  const { scope } = usePlayerConnection();
+  const [selection, setSelection] = useState<{
+    scope: string | null;
+    code?: string;
+  }>({ scope });
+  if (scope !== selection.scope) setSelection({ scope });
+  const setCode = useCallback(
+    (code?: string) =>
+      setSelection((previous) =>
+        previous.scope === scope && previous.code === code
+          ? previous
+          : { scope, code },
+      ),
+    [scope],
+  );
+  const code = scope && selection.scope === scope ? selection.code : undefined;
   return (
     <SetTournamentCode value={setCode}>
       <TournamentCode value={code}>{children}</TournamentCode>
@@ -58,13 +74,14 @@ export function useNotificationTournament() {
 function useLinkedTournament(code?: string, pin = false) {
   const setCode = useContext(SetTournamentCode);
   const router = useRouter();
-  // On cold links the root navigator may still be mounting. Expo waits
-  // for it to load before running a focus effect that can set params.
+  const { scope } = usePlayerConnection();
+  // Navigation can become ready before the first verified scope. Consuming
+  // the link earlier would lose it when the provider resets its selection.
   useFocusEffect(
     useCallback(() => {
-      if (!code) return;
+      if (!scope || !code) return;
       setCode(code);
       router.setParams(pin ? { scope: "event" } : { code: undefined });
-    }, [code, setCode, router, pin]),
+    }, [scope, code, setCode, router, pin]),
   );
 }

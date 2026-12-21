@@ -7,6 +7,7 @@ import {
   maxGameWinsGiven,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
+import type { ReactNode } from 'react'
 import type { GameScore } from '@paper-pairings/core'
 import type { BestOf } from '@paper-pairings/shared/match-structure'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 type Props = {
+  children?: ReactNode
   bestOf: BestOf
   allowDraws: boolean
   firstName: string
@@ -49,6 +51,7 @@ type Props = {
 }
 
 export function ScoreEntryDialog({
+  children,
   bestOf,
   allowDraws,
   firstName,
@@ -65,7 +68,9 @@ export function ScoreEntryDialog({
   // A live update must not silently replace the draft or convert a new
   // entry into a correction. Require review before saving against its revision.
   const [reviewedRevision, setReviewedRevision] = useState(staff?.revision)
-  const changed = staff?.revision !== reviewedRevision
+  const [openedTable] = useState(staff?.tableNumber)
+  const moved = staff?.tableNumber !== openedTable
+  const changed = moved || staff?.revision !== reviewedRevision
   const submitButton = useRef<HTMLButtonElement>(null)
   const loadScoreButton = useRef<HTMLButtonElement>(null)
   const table = staff?.tableNumber
@@ -116,6 +121,7 @@ export function ScoreEntryDialog({
             )}
           </DialogDescription>
         </DialogHeader>
+        {children}
         <form
           className="grid grid-cols-1 gap-4"
           onSubmit={(event) => {
@@ -223,7 +229,13 @@ export function ScoreEntryDialog({
                     ))}
             </p>
           </div>
-          {changed && staff?.saved && !busy && (
+          {moved && (
+            <p role="alert">
+              This match moved. Reopen the new table and check the slip before
+              saving.
+            </p>
+          )}
+          {changed && !moved && staff?.saved && !busy && (
             <div
               role="alert"
               className="grid gap-2 rounded-md border border-border p-3"

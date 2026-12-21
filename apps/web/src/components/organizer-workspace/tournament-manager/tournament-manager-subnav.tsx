@@ -26,9 +26,11 @@ function usePendingReviewNotification(
 }
 
 export function TournamentManagerSubnav({
+  registrationOnly,
   publicCode,
   tournamentId,
 }: {
+  registrationOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
 }) {
@@ -56,17 +58,21 @@ export function TournamentManagerSubnav({
       href: `${base}/registrations`,
       notification: pendingReview,
     },
-    {
-      label: 'Pairings',
-      href: pairingsPath,
-      search: pathname === pairingsPath ? {} : selectedRoundSearch,
-    },
-    { label: 'Timer', href: `${base}/timer` },
-    {
-      label: 'Standings',
-      href: standingsPath,
-      search: pathname === standingsPath ? {} : selectedRoundSearch,
-    },
+    ...(registrationOnly
+      ? []
+      : [
+          {
+            label: 'Pairings',
+            href: pairingsPath,
+            search: pathname === pairingsPath ? {} : selectedRoundSearch,
+          },
+          { label: 'Timer', href: `${base}/timer` },
+          {
+            label: 'Standings',
+            href: standingsPath,
+            search: pathname === standingsPath ? {} : selectedRoundSearch,
+          },
+        ]),
     { label: 'Activity', href: `${base}/log` },
     { label: 'Settings', href: `${base}/settings` },
   ]

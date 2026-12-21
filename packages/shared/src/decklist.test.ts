@@ -7,7 +7,7 @@ import {
 } from "./decklist";
 import { checkDecklist } from "./decklist-legality";
 import { fixtureCatalog as catalog } from "./decklist.fixture";
-import { reviewAfter } from "./decklist-coverage";
+import { isCatalogDelayed, reviewAfter } from "./decklist-coverage";
 const card = (name: string, quantity = 1) => ({ name, quantity });
 test.each(["\n", "\r", "\r\n"])(
   "paste uses the structured limits and normalization with %j",
@@ -167,6 +167,15 @@ test.each([
     { rule: "copies", main: 4, side: 1 },
   ]);
 });
+test("catalog freshness only needs the timestamp and feed status", () => {
+  const info = { updatedAt: at };
+  expect(isCatalogDelayed(info, at - 1)).toBe(true);
+  expect(isCatalogDelayed(info, at)).toBe(false);
+  expect(isCatalogDelayed(info, at + reviewAfter - 1)).toBe(false);
+  expect(isCatalogDelayed(info, at + reviewAfter)).toBe(true);
+  expect(isCatalogDelayed({ ...info, delayed: true }, at)).toBe(true);
+});
+
 test("weekly updates allow for publication lag before card violations go to review", () => {
   const day = 24 * 60 * 60 * 1000;
   const banned = [card("Badgermole Cub")];
@@ -292,4 +301,101 @@ test.each([
   expect(preview.errors).toEqual([]);
   expect(preview.maindeck).toEqual([card(name)]);
   expect(check(undefined, preview.maindeck).issues[0].rule).toBe("ineligible");
+});
+
+const keruga = "Keruga, the Macrosage";
+const modern = { ...policy, format: "modern" as const };
+test("Companion headings mark one included sideboard copy, even with printing details or an alias", () => {
+  const parsed = parseDecklist(
+    `Companion:\n1 ${keruga} (IKO) 225\nDeck\n60 Island\nSideboard\n14 Forest`,
+    catalog.cards,
+  );
+  expect(parsed).toMatchObject({
+    errors: [],
+    companion: keruga,
+    sideboard: [card("Forest", 14), card(keruga)],
+  });
+  const review = checkDecklist(parsed, modern, 1, at, catalog);
+  expect(review).toMatchObject({
+    status: "unverified",
+    issues: [{ rule: "companion", main: 60, side: 15, card: keruga }],
+  });
+  expect(
+    checkDecklist({ ...parsed, companion: undefined }, modern, 1, at, catalog)
+      .status,
+  ).toBe("legal");
+  const repeated = parseDecklist(
+    `60 Island\nSideboard\n2 ${keruga}\ncompanion\n1 ${keruga.toUpperCase()}`,
+    catalog.cards,
+  );
+  expect(repeated.sideboard).toEqual([card(keruga, 2)]);
+  expect(repeated.companion).toBe(keruga);
+  expect(
+    parseDecklist(
+      "Companion\n1 Dain Ironfoot\nSideboard\n1 Dáin Ironfoot",
+      catalog.cards,
+    ),
+  ).toMatchObject({
+    companion: "Dáin Ironfoot",
+    sideboard: [card("Dáin Ironfoot")],
+  });
+});
+
+test.each([
+  "Companion",
+  "Companion\nDeck\n60 Island",
+  "Companion\n2 Island",
+  "Companion\n1 Island\n1 Island",
+  "Companion\n1 Island\nCompanion\n1 Forest",
+  "Sideboard\n5000 Island\nCompanion\n1 Forest",
+])("invalid declaration is a line error: %s", (text) => {
+  expect(parseDecklist(text).errors.length).toBeGreaterThan(0);
+});
+
+test.each([
+  ["59 Island", "", keruga, "minimum"],
+  ["60 Island", "15 Forest", keruga, "sideboard"],
+  [`60 Island\n4 ${keruga}`, "", keruga, "copies"],
+  ["60 Island", "", "Island", "notCompanion"],
+  ["60 Island", "5 Lightning Bolt", "Mystery", "copies"],
+] as const)(
+  "a declaration does not mask %s / %s / %s",
+  (main, side, name, rule) => {
+    const parsed = parseDecklist(
+      `${main}\nSideboard\n${side}\nCompanion\n1 ${name}`,
+      catalog.cards,
+    );
+    expect(parsed.errors).toEqual([]);
+    const check = checkDecklist(parsed, modern, 1, at, catalog);
+    expect(check.status).toBe("illegal");
+    expect(check.issues.map((item) => item.rule)).toContain(rule);
+  },
+);
+test("both plausible and conflicting starting decks stay unverified and Limited keeps pool review", () => {
+  // Lightning Bolt violates Keruga's restriction, which needs manual review.
+  const parsed = parseDecklist(
+    `60 Island\n1 Lightning Bolt\nCompanion\n1 ${keruga}`,
+  );
+  for (const data of [catalog, null])
+    expect(checkDecklist(parsed, modern, 1, at, data)).toMatchObject({
+      status: "unverified",
+      issues: expect.arrayContaining([
+        expect.objectContaining({ rule: "companion" }),
+      ]),
+    });
+  const limited = checkDecklist(
+    { ...parsed, sideboard: [card(keruga, 20)] },
+    { ...policy, format: "sealed" },
+    1,
+    at,
+    catalog,
+  );
+  expect(limited).toMatchObject({
+    status: "unverified",
+    issues: [{ rule: "companion" }, { rule: "pool" }],
+  });
+  expect(checkDecklist(parsed, policy, 1, at, catalog).status).toBe("illegal");
+  expect(
+    checkDecklist(parsed, policy, 1, at + reviewAfter, catalog).status,
+  ).toBe("unverified");
 });

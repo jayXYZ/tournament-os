@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import {
+  organizerDrop,
   organizerIdentity,
   playerIdentity,
   playOutCurrentRound,
@@ -161,9 +162,7 @@ test("an invite opens the private page but grants no registered audience, player
   await expect(
     pending.query(rounds.listRoundPairings, { roundId }),
   ).rejects.toThrow();
-  await staff.mutation(registrations.dropRegistration, {
-    registrationId: registrationIds[0],
-  });
+  await organizerDrop(staff, registrationIds[0]);
   expect(
     (await entrant.query(publicResults.getPublicMatches, page))?.matches,
   ).toHaveLength(2);
@@ -225,6 +224,7 @@ test.each([
       else {
         expect(rows[0].registrationStatus).toBeNull();
         for (const key of [
+          "standingsPending",
           "finalRank",
           "matchPoints",
           "matchWins",

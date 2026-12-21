@@ -1,3 +1,4 @@
+import { formatVenue } from '@paper-pairings/shared'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
 import { ExternalLink, QrCodeIcon } from 'lucide-react'
@@ -9,6 +10,8 @@ import {
 } from '@paper-pairings/shared/timer-utils'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { useOrganization } from '../organization-context'
+import { RegistrationControls } from './registration-controls'
+import { CopyTournamentDialog } from './copy-tournament-dialog'
 import { AttendanceOverview } from './attendance'
 import { AwaitingPlayerDetailsCard } from './awaiting-player-details-card'
 import { describeCurrentRound, describeNextStep } from './next-step'
@@ -52,13 +55,19 @@ export function TournamentOverviewView({
   publicCode: string
 }) {
   const { tournament } = useManagedTournament()
-  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
-    tournamentId,
-  })
+  const registrationOnly = tournament.format === 'registration only'
+  const board = useQuery(
+    api.tournaments.rounds.getPairingsBoard,
+    registrationOnly
+      ? 'skip'
+      : {
+          tournamentId,
+        },
+  )
 
   return (
     <section className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
             {tournament.name}
@@ -72,14 +81,20 @@ export function TournamentOverviewView({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <JoinQrDialog tournament={tournament}>
-            <JoinQrTrigger asChild>
-              <Button type="button" variant="outline">
-                <QrCodeIcon data-icon="inline-start" />
-                QR code
-              </Button>
-            </JoinQrTrigger>
-          </JoinQrDialog>
+          <CopyTournamentDialog
+            key={tournamentId}
+            tournamentId={tournamentId}
+          />
+          {(!registrationOnly || tournament.lifecycle === 'registration') && (
+            <JoinQrDialog tournament={tournament}>
+              <JoinQrTrigger asChild>
+                <Button type="button" variant="outline">
+                  <QrCodeIcon data-icon="inline-start" />
+                  QR code
+                </Button>
+              </JoinQrTrigger>
+            </JoinQrDialog>
+          )}
           <Button asChild type="button" variant="outline">
             <Link
               to="/tournaments/$tournamentId"
@@ -94,21 +109,32 @@ export function TournamentOverviewView({
         </div>
       </header>
 
-      <TournamentProgressBar
-        tournamentId={tournamentId}
-        publicCode={publicCode}
-        density="expanded"
-      />
-
-      {board ? (
-        <OverviewBody board={board} publicCode={publicCode} />
+      {registrationOnly ? (
+        <>
+          <RegistrationControls key={tournamentId} tournament={tournament} />
+          <RecentActivityCard
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+          />
+        </>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
-      )}
+        <>
+          <TournamentProgressBar
+            tournamentId={tournamentId}
+            publicCode={publicCode}
+            density="expanded"
+          />
 
+          {board ? (
+            <OverviewBody board={board} publicCode={publicCode} />
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
+              <Skeleton className="h-64" />
+              <Skeleton className="h-64" />
+            </div>
+          )}
+        </>
+      )}
       <EventDetails board={board} />
     </section>
   )
@@ -234,10 +260,14 @@ function StateCard({
       title = `${describeCurrentRound(board)} complete`
       // A later phase with its own player meeting is seated before it is
       // paired, so the card names that step rather than the next round.
-      text =
+      text = [
+        tournament.reviewStandings
+          ? 'Review and release standings separately. You can continue play while standings are held.'
+          : 'Standings are posted.',
         board.nextStep.kind === 'startPlayerMeeting'
-          ? 'Standings are posted. Start the player meeting to seat the next phase; the seats fix who made the cut, and its first round is paired from them.'
-          : 'Standings are posted. Generate the next round when the room is ready; drops made now are reflected in the new pairings.'
+          ? 'Start the player meeting to seat the next phase. The seats fix who made the cut and set the field for the first round.'
+          : 'Generate the next round when the room is ready. New pairings reflect any drops made now.',
+      ].join(' ')
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -248,8 +278,9 @@ function StateCard({
       break
     case 'final-round-complete':
       title = `${describeCurrentRound(board)} complete`
-      text =
-        'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
+      text = tournament.reviewStandings
+        ? 'Complete the tournament, then review and release final standings.'
+        : 'Standings are posted and no rounds remain. Complete the tournament to post final standings and close the event.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -260,7 +291,9 @@ function StateCard({
       break
     case 'finished':
       title = 'Tournament complete'
-      text = 'Final standings are posted and the event is closed.'
+      text = tournament.reviewStandings
+        ? 'The event is closed. Check final publication in Standings.'
+        : 'Final standings are posted and the event is closed.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/standings" params={params}>
@@ -336,6 +369,9 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       <Detail label="Starts">
         {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}
       </Detail>
+      {tournament.venue && (
+        <Detail label="Venue">{formatVenue(tournament.venue)}</Detail>
+      )}
       <Detail label="Registered">
         {tournament.confirmedRegistrationCount} of {tournament.playerCapacity}
       </Detail>
@@ -350,9 +386,11 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
       {firstPhase ? (
         <Detail label="Matches">Best of {firstPhase.bestOf}</Detail>
       ) : null}
-      <Detail label="Round length">
-        {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
-      </Detail>
+      {tournament.format !== 'registration only' && (
+        <Detail label="Round length">
+          {formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)}
+        </Detail>
+      )}
       {tournament.isTestEvent ? <Detail label="Test event">Yes</Detail> : null}
     </DataList>
   )

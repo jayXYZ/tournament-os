@@ -1,3 +1,5 @@
+import { venueChoice } from "../validators";
+import { venuePatch } from "../model/venues";
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
@@ -67,6 +69,8 @@ export const createConvention = mutation({
     organizationId: v.id("organizations"),
     name: v.string(),
     startDate: v.number(),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     endDate: v.number(),
     playerCapacity: v.number(),
     isTestEvent: v.optional(v.boolean()),
@@ -79,6 +83,8 @@ export const createConvention = mutation({
       name: args.name,
       startDate: args.startDate,
       endDate: args.endDate,
+      timeZone: args.timeZone,
+      venue: args.venue,
       playerCapacity: args.playerCapacity,
       isTestEvent: args.isTestEvent ?? false,
     });
@@ -168,6 +174,8 @@ export const updateConventionSetup = mutation({
     conventionId: v.id("conventions"),
     name: v.optional(v.string()),
     startDate: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(venueChoice),
     endDate: v.optional(v.number()),
     playerCapacity: v.optional(v.number()),
     badgeRequiredForChildEvents: v.optional(v.boolean()),
@@ -187,6 +195,11 @@ export const updateConventionSetup = mutation({
 
     const now = Date.now();
     const patch: Partial<Doc<"conventions">> = { updatedAt: now };
+    if (args.venue !== undefined || args.timeZone !== undefined)
+      Object.assign(
+        patch,
+        await venuePatch(ctx, convention.organizationId, args, convention),
+      );
     if (args.name !== undefined) {
       patch.name = cleanListingName(args.name, "Convention name");
     }
@@ -243,7 +256,7 @@ export const updateConventionSetup = mutation({
         : convention.refundDeadline;
     if (effectiveRefundDeadline !== undefined) {
       const effectiveStartDate = patch.startDate ?? convention.startDate;
-      if (!Number.isFinite(effectiveRefundDeadline)) {
+      if (!Number.isFinite(new Date(effectiveRefundDeadline).getTime())) {
         throw userError("Enter a valid refund deadline");
       }
       if (effectiveRefundDeadline > effectiveStartDate) {

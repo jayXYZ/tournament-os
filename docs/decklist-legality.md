@@ -11,6 +11,30 @@ exceptions, and submitted lists needing review.
 | Illegal    | Refuse the player save and keep the draft | Save for review |
 | Unverified | Save for review                           | Save for review |
 
+## Reuse a previous decklist
+
+While submissions are open, choose **Use a previous decklist** in the
+destination event. Pick another tournament and confirm the copy. Web asks
+before replacing a draft. Finish or cancel a paste first. **Discard copied
+draft** reloads the list on file or an empty editor. It cannot recover
+unsaved edits you chose to replace. On native, choose a source before
+editing. To start over, review the saved version and confirm that you want
+to discard the draft.
+
+The picker includes the signed-in player's confirmed entries with a list
+on file, even after the source event ends or if sharing is private. It uses
+the current title, cards and [Companion declaration](#declared-companion),
+including staff corrections. The declared copy stays in its sideboard row
+and counts once. The picker excludes the original paste, correction reason
+and saved verdict. The source stays unchanged. Copying creates a private
+draft in memory. Leaving the editor or switching accounts can clear it.
+
+Review the draft under the new event's rules and explicitly submit it.
+The server checks the current registration, submission window, revision,
+format, enforcement policy and catalog again. A refusal leaves the draft
+available for edits. Only an accepted submission can enter the destination
+event's normal sharing process.
+
 ## Edits and corrections
 
 Each successful player resubmission replaces the [current list](../packages/backend/convex/model/decklists.ts)
@@ -28,6 +52,108 @@ A review flag never removes an accepted submission. Changes to format,
 policy or the active catalog recheck saved boards on read. The saved
 verdict still describes the list when it was accepted.
 
+## Check a table on the web
+
+An active Owner, Admin or Staff member can open **Pairings** in the event
+workspace. Find the table or a player's name in the live published round.
+Open the table menu and choose **Check decklists**. Only unfinished matches
+with two players have this action. Keep this screen facing staff.
+
+A [visiting judge](event-staff.md#permissions) needs active organization
+membership to inspect private lists. The event assignment alone allows
+the first time grant with a reason. Ask an organization member to handle
+the check and any later change to the extension.
+
+The check and time form use the names on the pairing, even after a profile
+rename. Match the short registration tag to the entry in **Registrations**
+when names are similar or have changed. Check the maindeck and sideboard
+counts against the physical cards. For a paper exception, retrieve the paper
+list and check any declaration there. A guest exception or missing submission
+supplies no digital list. If collection is off, the check distinguishes that
+from a missing submission and still shows retained lists.
+
+For each [declared Companion](#declared-companion), check the starting deck
+against the displayed restriction. One copy is already in the sideboard
+count. If the restriction is missing or card updates are delayed, verify the
+ability and current Oracle text manually. Use roster review for exceptions
+or corrections. The table shows the latest revision, including changes to
+the declaration alone. It omits the original and correction reason.
+
+Choose **Add time extension** or **Edit time extension** without closing
+the check. Enter the total extra minutes for the match. Staff can also
+remove an extension. The [match clock rules](../CONTEXT.md)
+and audit trail apply even when a list is missing. Players see the adjusted
+clock. Neither the check nor its time grant publishes any cards or notes.
+
+If a list, declaration or exception changes, review both entries before reopening
+the time form. A changed pairing or lost connection requires a fresh check
+from Pairings. Verify the two registrations again even if the table number
+is unchanged. Losing event access removes the staff view.
+
+## Declared Companion
+
+On web, choose **Declared Companion** after adding a sideboard card. On
+native, use **Declare as Companion** on its row. Choose another row or
+clear the declaration to change only the designation. Moving the row to
+the maindeck or removing it clears the declaration. One copy of that row
+counts toward sideboard size and the combined copy limit exactly once.
+It never helps meet the maindeck minimum. A card with the ability can
+also be registered as an ordinary card with no declaration.
+
+Both editors accept a single `Companion` heading followed by one copy.
+Use a new heading to switch boards. For example, this paste gives 60
+maindeck cards and 15 sideboard cards.
+
+```text
+Companion
+1 Keruga, the Macrosage
+
+Deck
+60 Island
+
+Sideboard
+14 Forest
+```
+
+If the same card appears under Sideboard too, that quantity **includes**
+the declared copy. To register one declared and one ordinary copy, enter
+two under Sideboard. The importer matches normalized names and aliases
+when the catalog resolves them. With no catalog, use the same spelling
+in both sections. Check the preview before replacing a draft. Replacement
+and submission are separate actions.
+
+Structured submissions and corrections send `companion` as the name of
+a sideboard row. Omit it to clear the declaration. A dangling reference
+fails even under manual review. The server checks the declaration as well
+as both boards against any submitted paste. Changes to the declaration
+alone require a new revision and invalidate the old paste.
+
+### Staff review
+
+Open **Submitted lists needing review** and select **Review**. Compare
+the declared card and the starting deck against the current Oracle text.
+The checker displays the restriction when available. It does **not**
+evaluate it, even for an apparently valid deck. For example, Keruga with
+60 Islands and Keruga with 60 Islands plus Lightning Bolt both need review
+in Modern. The Bolt violates Keruga's restriction in the starting deck.
+It can remain in the sideboard. See
+[Wizards' Companion rules](https://magic.wizards.com/en/news/feature/ikoria-lair-behemoths-mechanics-2020-04-02)
+and [release notes](https://magic.wizards.com/en/news/feature/ikoria-lair-behemoths-and-commander-2020-edition-release-notes-2020-04-10).
+A registration records one declaration. It cannot establish the player's
+choice or the contents of a sideboarded starting deck for a later game.
+
+- A declaration keeps an otherwise legal list **unverified**. Missing
+  or inconsistent keyword data also leaves the ability itself for staff.
+  A current catalog that explicitly excludes the Companion keyword flags
+  the declaration as illegal. Delayed data follows the normal fallback.
+- Independent violations still take precedence. Limited retains the
+  40-card minimum and manual pool review. A declared copy belongs to the
+  pool and does not introduce Constructed copy or sideboard caps.
+- Staff can correct a declaration with a reason. The private original
+  retains the player's declaration. There is no review sign-off state.
+  A valid declaration stays in the queue while the entry is active.
+  Recheck after edits, corrections or format changes.
+
 ## Shared lists
 
 The event page and Player View use the [publication policy](../CONTEXT.md#participation)
@@ -41,6 +167,9 @@ The submission transaction resolves names on both boards, including for
 Draft and Sealed. Only a list with every name recognized and a saved
 verdict of legal or unverified can appear. A list saved without a catalog
 stays out until a new submission or correction resolves the names.
+For eligible revisions the sideboard marks one declared copy under
+the saved catalog name. A pending restriction review alone does not
+block sharing. Unknown names anywhere, including the declared row, do.
 A later catalog or policy change only affects the live review. It cannot
 publish or withdraw an existing revision.
 
@@ -49,6 +178,37 @@ entrants, missing lists and paper or guest exceptions are excluded. Search
 uses the same redacted name as the directory. Readers see catalog spellings
 and quantities, with aliases combined within each board. The deck title,
 paste, verdict, player original and correction reason stay private.
+
+### Opponent access on Match
+
+Choose sharing at tournament start to offer **View opponent’s decklist**
+on web and native. This works for either audience and for private events.
+A confirmed player already qualifies for both audiences. No invite is
+needed, and an invite or staff role alone cannot open the match reader.
+The viewer need not have submitted a list. Completion-only sharing, private
+lists and disabled collection never offer this action.
+
+The directory can open during a pairing hold. Match waits for release and
+requires two distinct, active, confirmed players at the same unreported
+table in the live round. Each read checks the signed-in player's current
+assignment. A result, drop, elimination, disqualification, loss of
+confirmation, cancellation or rewind that removes the pairing ends this
+access. The directory can still show an eligible list after a result or drop.
+
+The in-app link binds the match and both seats to one continuous period of
+list eligibility. It cannot select another player or follow a replacement
+pairing, even at the same table in the same round number. An eligible
+correction updates the open list. An ineligible correction retires the link,
+even if a later correction restores eligibility. Both readers show the same
+published cards and mark one declared Companion under its saved catalog
+spelling, included in the sideboard count. Clearing the declaration leaves
+that card in the sideboard unless staff also remove it. A later catalog
+refresh changes live review only. The opponent reader offers no directory
+search or share URL. On web, you can also open the reader inside **Report
+result**. Press Escape once to return to the score. Closing the score form
+discards the unsent score. See the [browser rehearsal](pilot-player-decks.md)
+for a repeatable check. Disconnecting closes the opponent reader without
+clearing a pending score for that pairing.
 
 ## Coverage
 
@@ -78,8 +238,10 @@ at 12:00 UTC on each deployed backend. The [refresh action](../packages/backend/
 checks [Default Cards metadata](https://api.scryfall.com/bulk-data/default-cards)
 and skips unchanged releases once the preview exists. It streams the
 dated JSONL gzip, checks its size and gzip integrity, and builds a compact [name index](../packages/backend/convex/model/scryfall.ts).
-Only card names, aliases, eligibility codes, copy limits and release metadata
-are stored. The audit version includes the source timestamp and a SHA-256
+The index keeps card names, aliases, eligibility codes, copy limits,
+Companion keyword flags and the restriction line when available. A new
+export is needed for the extra fields. A refresh that skips an unchanged
+export leaves existing declarations under manual review. The audit version includes the source timestamp and a SHA-256
 prefix of the archive. A separate `contentHash` is the SHA-256 of the sorted
 JSON gameplay rows, including aliases. Prices, export order and timestamps
 cannot invalidate it. Gzip is deterministic for a fixed compressor, but
@@ -164,7 +326,7 @@ Use `savePlayerDecklist` with the revision on which editing began.
 A confirmed violation under enforcement returns `DECKLIST_REFUSED` with
 status, attempted revision, format, policy, data version and rule codes.
 The error contains no card names or pasted text. Preserve drafts across
-failures and clear paste provenance when either board changes.
+failures and clear paste provenance when either board or the declaration changes.
 
 Exercise both editors through a policy change, a catalog change or outage,
 a staff correction, a deadline and a rejected retry. Verify a successful

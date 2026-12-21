@@ -7,9 +7,12 @@ import { PlayerTabs } from "@/components/player-tabs.android";
 const trackerListeners = { tabPress: vi.fn(), blur: vi.fn() };
 const navigation = vi.hoisted(() => ({
   emit: vi.fn(),
-  navigate: vi.fn(),
+  navigateToTab: vi.fn(),
   selected: 0,
   eventOpen: false,
+}));
+vi.mock("expo-router", () => ({
+  usePathname: () => (navigation.eventOpen ? "/tournaments/demo" : "/"),
 }));
 vi.mock("expo-router/js-tabs", () => ({
   Tabs: Object.assign(
@@ -26,14 +29,11 @@ vi.mock("expo-router/js-tabs", () => ({
           routes: children.map(({ props: { name } }) => ({
             name,
             key: name + "-key",
-            state:
-              name === "(home)" && navigation.eventOpen
-                ? { index: 1 }
-                : undefined,
           })),
         },
         insets: { top: 24, bottom: 48, left: 0, right: 0 },
-        navigation,
+        emitter: { emit: navigation.emit },
+        navigateToTab: navigation.navigateToTab,
       }),
     { Screen: () => null },
   ),
@@ -110,13 +110,13 @@ test("Tournament resumes the existing stack and reselecting it leaves the event 
     '[aria-label="Tournament"]',
   )!;
   act(() => tournament.click());
-  expect(navigation.navigate).toHaveBeenCalledWith("(home)");
+  expect(navigation.navigateToTab).toHaveBeenCalledWith("(home)-key");
   navigation.selected = 0;
   render();
   navigation.emit.mockClear();
   act(() => tournament.click());
   expect(navigation.emit).not.toHaveBeenCalled();
-  expect(navigation.navigate).toHaveBeenCalledOnce();
+  expect(navigation.navigateToTab).toHaveBeenCalledOnce();
 });
 
 test("tab presses respect cancellation and allow reselection on the tournament list", () => {
@@ -130,7 +130,7 @@ test("tab presses respect cancellation and allow reselection on the tournament l
   });
   navigation.emit.mockReturnValueOnce({ defaultPrevented: true });
   act(() => tracker.click());
-  expect(navigation.navigate).not.toHaveBeenCalled();
+  expect(navigation.navigateToTab).not.toHaveBeenCalled();
   act(() => settings.click());
-  expect(navigation.navigate).toHaveBeenCalledWith("(settings)");
+  expect(navigation.navigateToTab).toHaveBeenCalledWith("(settings)-key");
 });

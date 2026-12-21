@@ -50,10 +50,16 @@ export function InviteByEmail({ tournamentId }: Props) {
 
 function Invitations({ tournamentId }: Props) {
   const [email, setEmail] = useState('')
+  const [listName, setListName] = useState('')
+  const [inviteeName, setInviteeName] = useState('')
+  const [filter, setFilter] = useState('')
+  const [prepare, setPrepare] = useState(false)
+  const sendDraft = useMutation(api.personalInvitations.sendDraft)
+
   const { busy, run } = useBusyAction()
   const { results, status, loadMore } = usePaginatedQuery(
     api.personalInvitations.list,
-    { tournamentId },
+    { tournamentId, listName: filter.trim() || undefined },
     { initialNumItems: 10 },
   )
   const canSend = useQuery(api.personalInvitations.canSend, { tournamentId })
@@ -63,18 +69,39 @@ function Invitations({ tournamentId }: Props) {
   return (
     <>
       {canSend === false ? (
-        <p role="status">
-          Invitation email is unavailable. You can still revoke existing links.
-        </p>
-      ) : canSend ? (
+        <div className="flex flex-col gap-2">
+          <p role="status">
+            Invitation email is unavailable. You can still prepare lists and
+            revoke existing links.
+          </p>
+          {!prepare ? (
+            <Button variant="outline" onClick={() => setPrepare(true)}>
+              Prepare list
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {canSend || prepare ? (
         <form
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault()
             void run(async () => {
-              await send({ tournamentId, email })
+              const draft =
+                !canSend ||
+                event.nativeEvent.submitter?.getAttribute('value') === 'draft'
+              await send({
+                tournamentId,
+                email,
+                ...(listName.trim() ? { listName } : {}),
+                ...(inviteeName.trim() ? { inviteeName } : {}),
+                ...(draft ? { draft } : {}),
+              })
+              setInviteeName('')
               setEmail('')
-              toast.success('Invitation created.')
+              toast.success(
+                draft ? 'Saved without sending.' : 'Invitation created.',
+              )
             }, 'Could not create invitation.')
           }}
         >
@@ -92,17 +119,63 @@ function Invitations({ tournamentId }: Props) {
               onChange={(event) => setEmail(event.target.value)}
             />
           </Field>
-          <Button type="submit" disabled={busy}>
-            Send invitation
+          <Field>
+            <FieldLabel htmlFor="list-name">List name</FieldLabel>
+            <Input
+              id="list-name"
+              maxLength={80}
+              value={listName}
+              disabled={busy}
+              onChange={(e) => setListName(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="invitee-name">
+              Player name (optional, private)
+            </FieldLabel>
+            <Input
+              id="invitee-name"
+              maxLength={80}
+              value={inviteeName}
+              disabled={busy}
+              onChange={(e) => setInviteeName(e.target.value)}
+            />
+          </Field>
+          <Button
+            type="submit"
+            variant="outline"
+            value="draft"
+            disabled={busy || !listName.trim()}
+          >
+            Save to list without sending
           </Button>
+          {canSend ? (
+            <Button type="submit" disabled={busy}>
+              Send invitation
+            </Button>
+          ) : null}
         </form>
       ) : null}
       <p className="text-xs text-muted-foreground">
         Links expire after seven days or when registration closes. Resending
-        replaces the link. Revoking leaves existing entries intact.
+        replaces the link and keeps its acceptance. A new invitation after
+        expiry or revocation starts with no acceptance. Check Registrations for
+        existing entries and payments.
       </p>
       <section className="min-w-0 divide-y divide-border">
         <h3 className="pb-2 font-medium">Invitations</h3>
+        <Field>
+          <FieldLabel htmlFor="list-filter">
+            Filter by exact list name
+          </FieldLabel>
+          <Input
+            id="list-filter"
+            maxLength={80}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </Field>
+
         {status === 'LoadingFirstPage' ? (
           <p role="status">Loading invitations…</p>
         ) : null}
@@ -110,15 +183,57 @@ function Invitations({ tournamentId }: Props) {
           const revision = { id: row._id, version: row.version }
           return (
             <div key={row._id} className="flex flex-col gap-1 py-3">
+              {row.listName || row.inviteeName ? (
+                <p className="text-sm wrap-anywhere">
+                  {[row.listName, row.inviteeName].filter(Boolean).join(' · ')}
+                </p>
+              ) : null}
+              {row.acceptedAt ? (
+                <p className="text-sm">
+                  Accepted {new Date(row.acceptedAt).toLocaleString()}
+                </p>
+              ) : null}
               <p
                 id={`player-invitation-${row._id}`}
                 className="font-medium wrap-anywhere"
               >
                 {row.email}
               </p>
-              {row.status === 'pending' ? (
+              {row.status === 'draft' ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    disabled={busy || !canSend}
+                    aria-describedby={`player-invitation-${row._id}`}
+                    onClick={() =>
+                      void run(
+                        () => sendDraft(revision),
+                        'Could not send invitation.',
+                      )
+                    }
+                  >
+                    Send invitation
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    aria-describedby={`player-invitation-${row._id}`}
+                    onClick={() =>
+                      void run(
+                        () => revoke(revision),
+                        'Could not remove draft.',
+                      )
+                    }
+                  >
+                    Remove draft
+                  </Button>
+                </div>
+              ) : row.status === 'pending' ? (
                 <>
-                  <p className="text-xs">Invitation pending</p>
+                  <p className="text-xs">
+                    {row.acceptedAt ? 'Link active' : 'Invitation pending'}
+                  </p>
                   <MailStatus delivery={row.delivery} />
                   <p className="text-xs text-muted-foreground">
                     Expires {new Date(row.expiresAt).toLocaleString()}

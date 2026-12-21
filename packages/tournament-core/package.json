@@ -18,17 +18,18 @@
     "@paper-pairings/backend": "workspace:*",
     "@paper-pairings/shared": "workspace:*",
     "fflate": "^0.8.4",
-    "idb-keyval": "6.2.1"
+    "idb-keyval": "6.2.1",
+    "whatwg-fetch": "3.6.20"
   },
   "peerDependencies": {
-    "convex": "^1.42.0",
+    "convex": "catalog:",
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "fake-indexeddb": "^6.2.9",
-    "jsdom": "^30.1.2",
+    "jsdom": "^30.1.3",
     "react-dom": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

@@ -1,13 +1,23 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query } from "../_generated/server";
 import type { MutationCtx } from "../_generated/server";
 import { attendanceTotals } from "../model/attendance";
 import { userError } from "../model/errors";
+import {
+  standingsReview,
+  releaseStandings as release,
+} from "../model/publicResults";
 import { readRoundPrint, roundPrint } from "../model/roundPrint";
 import {
+  readStandingsCsv,
+  csvScope,
+  standingsCsv,
+} from "../model/standingsCsv";
+import {
   assignByeManually,
+  changeTable as changeTableTransition,
   breakPairing as breakPairingTransition,
   pairPlayersManually,
   unpairedActiveRegistrations,
@@ -24,6 +34,7 @@ import {
   advanceReviewedStep as advanceTransition,
   advanceTarget,
   analyzeProgression,
+  cleanupRewoundRows as cleanupRows,
   completeRound as completeRoundTransition,
   generateNextRound as generateNextRoundTransition,
   liveRoundSummary,
@@ -35,10 +46,12 @@ import {
 import { rankedRows, standingsForDisplay } from "../model/standings";
 import {
   nonActiveParticipationStatuses,
+  organizerDropToken,
   registrationOrganizerLabel,
 } from "../model/registrations";
 import {
   matchPlayers,
+  requireCompetition,
   requireMatch,
   requireOrganizerAccess,
   requireRound,
@@ -46,6 +59,7 @@ import {
   setTableEmpty as setTableEmptyTransition,
 } from "../model/tournaments";
 import {
+  publicStanding,
   displayedPlayoffStatus,
   managedTournament,
   project,
@@ -99,9 +113,31 @@ export const publishPairings = mutation({
   },
 });
 
-// Organizer pairing edits (model/manualPairing.ts): breaking a generated
-// pairing and re-pairing the freed players by hand. Only available while the
-// round's pairings are still organizer-only; the model owns the gates.
+// Held table moves and manual Swiss pairing edits. The model owns both
+// sets of gates and invalidates the reviewed sheet in the same transaction.
+
+export const changeTable = mutation({
+  args: {
+    roundId: v.id("tournamentRounds"),
+    matchId: v.id("tournamentMatches"),
+    from: v.number(),
+    to: v.number(),
+    expectedOccupant: v.union(v.id("tournamentMatches"), v.null()),
+    expectedRevision: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const round = await ctx.db.get("tournamentRounds", args.roundId);
+    if (!round)
+      throw userError("This round was removed. Review the current pairings.");
+    const { tournament, user } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    await changeTableTransition(ctx, { ...args, round, tournament, user });
+    return null;
+  },
+});
 
 export const breakPairing = mutation({
   args: { matchId: v.id("tournamentMatches") },
@@ -200,6 +236,7 @@ async function requireAdjudicableMatch(
     ctx,
     match.tournamentId,
   );
+  requireCompetition(tournament);
   const round = await requireRound(ctx, match.tournamentRoundId);
   // The round check alone lets a cancelled event through: cancelling leaves
   // its current round in progress, and the record it reached is what the
@@ -231,8 +268,9 @@ export const recordMatchResult = mutation({
     playerOneGameWins: v.number(),
     playerTwoGameWins: v.number(),
     gameDraws: v.optional(v.number()),
-    // Interactive editors pin the revision they opened (null for a new
-    // result) so a concurrent report cannot turn entry into an override.
+    // Interactive editors pin the table and result revision they opened.
+    // A move retires the old slip. A report must not become an override.
+    expectedTable: v.optional(v.number()),
     expectedResultRevisionId: v.optional(
       v.union(v.id("matchResultRevisions"), v.null()),
     ),
@@ -243,6 +281,13 @@ export const recordMatchResult = mutation({
   handler: async (ctx, args) => {
     const { match, phase, round, players, user } =
       await requireAdjudicableMatch(ctx, args.matchId);
+    if (
+      args.expectedTable !== undefined &&
+      args.expectedTable !== match.tableNumber
+    )
+      throw userError(
+        "This match moved. Check the new table and score slip before entering a result.",
+      );
     if (
       args.expectedResultRevisionId !== undefined &&
       args.expectedResultRevisionId !== (match.currentResultRevisionId ?? null)
@@ -319,6 +364,20 @@ export const completeRound = mutation({
   },
 });
 
+export const cleanupRewoundRows = internalMutation({
+  args: {
+    seats: v.array(v.id("tournamentMatchPlayers")),
+    automatic: v.array(v.id("tournamentMatches")),
+    byes: v.array(v.id("tournamentMatches")),
+    standings: v.array(v.id("roundStandings")),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await cleanupRows(ctx, args);
+    return null;
+  },
+});
+
 export const rewindLatestRound = mutation({
   args: { tournamentId: v.id("tournaments") },
   returns: v.union(v.id("tournamentRounds"), v.null()),
@@ -333,6 +392,7 @@ export const getCurrentRound = query({
   returns: v.union(managedRound, v.null()),
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    requireCompetition(tournament);
     const phase = await requireCurrentPhase(ctx, tournament._id);
     if (!phase.phaseCurrentRound) {
       return null;
@@ -442,6 +502,7 @@ export const getPairingsBoard = query({
       v.object({
         registrationId: v.id("tournamentRegistrations"),
         label: v.union(v.string(), v.null()),
+        dropToken: v.union(v.string(), v.null()),
       }),
     ),
   }),
@@ -474,11 +535,15 @@ export const getPairingsBoard = query({
     // them beside its refusal with the resolution each one needs. Organizer-
     // only query: the label is the enrollment email for an unnamed entry.
     // Empty whenever the roster is not loaded (in play, finished).
-    const playersAwaitingDetails = (facts.playersAwaitingDetails ?? []).map(
-      (registration) => ({
+    const playersAwaitingDetails = await Promise.all(
+      (facts.playersAwaitingDetails ?? []).map(async (registration) => ({
+        dropToken:
+          tournament.lifecycle === "registration"
+            ? await organizerDropToken(tournament, registration)
+            : null,
         registrationId: registration._id,
         label: registrationOrganizerLabel(registration) ?? null,
-      }),
+      })),
     );
     return {
       tournament: project(managedTournament, tournament),
@@ -583,7 +648,96 @@ export const getRoundPrint = query({
   returns: roundPrint,
   handler: async (ctx, args) => {
     const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
-    if (args.requestKey.length > 64) return null;
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
     return await readRoundPrint(ctx, tournament, args.roundId, args.kind);
+  },
+});
+
+export const previewStandings = query({
+  args: { roundId: v.id("tournamentRounds") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      token: v.string(),
+      final: v.boolean(),
+      roundNumber: v.number(),
+      rows: v.array(publicStanding),
+      unranked: v.array(
+        publicStanding.pick(
+          "name",
+          "matchWins",
+          "matchLosses",
+          "matchDraws",
+          "matchPoints",
+        ),
+      ),
+    }),
+  ),
+  handler: async (ctx, { roundId }) => {
+    const round = await requireRound(ctx, roundId);
+    const { tournament } = await requireOrganizerAccess(
+      ctx,
+      round.tournamentId,
+    );
+    const review = await standingsReview(ctx, tournament, roundId);
+    if (!review) return null;
+    return {
+      token: review.token,
+      final: review.final,
+      roundNumber: round.roundNumber,
+      unranked: review.rows.flatMap(({ name, values }) => {
+        if (values.registrationStatus !== "disqualified") return [];
+        const { matchWins, matchLosses, matchDraws, matchPoints } = values;
+        return [{ name, matchWins, matchLosses, matchDraws, matchPoints }];
+      }),
+      rows: review.rows.flatMap(({ name, values }) =>
+        values.registrationStatus === "disqualified"
+          ? []
+          : [{ name, ...values }],
+      ),
+    };
+  },
+});
+
+export const releaseStandings = mutation({
+  args: { roundId: v.id("tournamentRounds"), expectedToken: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { roundId, expectedToken }) => {
+    const round = await requireRound(ctx, roundId);
+    const access = await requireOrganizerAccess(ctx, round.tournamentId);
+    await release(ctx, access, roundId, expectedToken);
+    return null;
+  },
+});
+
+// Preview returns only the heading, count and token. Use a fresh request key
+// on download to force a server read even when a preview is still cached.
+export const getStandingsCsv = query({
+  args: {
+    tournamentId: v.id("tournaments"),
+    roundId: v.id("tournamentRounds"),
+    scope: csvScope,
+    requestKey: v.string(),
+    expectedToken: v.optional(v.string()),
+  },
+  returns: v.union(v.null(), standingsCsv),
+  handler: async (ctx, args) => {
+    const { tournament } = await requireOrganizerAccess(ctx, args.tournamentId);
+    if (
+      tournament.format === "registration only" ||
+      args.requestKey.length > 64
+    )
+      return null;
+    return readStandingsCsv(
+      ctx,
+      tournament,
+      args.roundId,
+      args.scope,
+      args.expectedToken,
+    );
   },
 });

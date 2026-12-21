@@ -5,6 +5,7 @@ import {
   matchResultKindLabel,
 } from '@paper-pairings/core'
 import { formatTimeExtension } from '@paper-pairings/shared/timer-utils'
+import type { ReactNode } from 'react'
 import type { FunctionReturnType } from 'convex/server'
 import type { api } from '@paper-pairings/backend/convex/_generated/api'
 import { Badge } from '@/components/ui/badge'
@@ -48,9 +49,11 @@ export function TimeExtensionBadge({ extensionMs }: { extensionMs: number }) {
 export function ScoreSlipPlayers({
   row,
   layout = 'stacked',
+  beforeName,
 }: {
   row: ScoreSlip
   layout?: 'stacked' | 'inline'
+  beforeName?: (index: number) => ReactNode
 }) {
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
@@ -78,6 +81,7 @@ export function ScoreSlipPlayers({
   return (
     <>
       <p className="font-medium text-foreground">
+        {beforeName?.(0)}
         {displayPlayerName(playerOne?.name)}
         {isBye ? null : (
           <span className="font-normal text-muted-foreground"> vs.</span>
@@ -89,6 +93,7 @@ export function ScoreSlipPlayers({
         </Badge>
       ) : (
         <p className="font-medium text-foreground">
+          {beforeName?.(1)}
           {displayPlayerName(playerTwo?.name)}
         </p>
       )}
@@ -113,8 +118,11 @@ export function ScoreSlipResult({
   const playerOne = row.players.at(0)
   const playerTwo = row.players.at(1)
   if (row.matchStatus !== 'completed') {
+    // Expose the full status on navigation without a live announcement per row.
     return (
       <span
+        role="status"
+        aria-live="off"
         aria-label={
           pendingLabel === 'Awaiting' ? 'Awaiting result' : pendingLabel
         }
@@ -123,7 +131,7 @@ export function ScoreSlipResult({
           className,
         )}
       >
-        {pendingLabel}
+        <span aria-hidden>{pendingLabel}</span>
       </span>
     )
   }
