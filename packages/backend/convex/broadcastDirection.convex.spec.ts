@@ -531,3 +531,57 @@ test("a finished match blocks both a new match preview and a delayed Take", asyn
   ).rejects.toThrow();
   expect(await f.read()).toStrictEqual({ kind: "blank" });
 });
+
+test("organization Staff can produce a show, visiting Coverage cannot direct any of it", async () => {
+  const f = await pairedBroadcast();
+  const { visitor } = await f.visit();
+  const membership = await f.ownerMembership();
+  await f.t.run((ctx) => ctx.db.patch(membership, { role: "staff" }));
+  const selection = await f.selection();
+  const mark = { ...(await f.markArgs()), selection };
+  await expect(visitor.mutation(b.markCandidate, mark)).rejects.toThrow();
+  await f.organizer.mutation(b.markCandidate, mark);
+  await expect(
+    visitor.mutation(b.stageMatch, { ...(await f.edit()), selection }),
+  ).rejects.toThrow();
+  const { assignmentId, appearanceRevision } = await f.stage();
+  await expect(
+    visitor.mutation(b.reviewAppearance, {
+      ...(await f.edit()),
+      assignmentId,
+      appearanceRevision,
+      permissionA: yes,
+      permissionB: yes,
+    }),
+  ).rejects.toThrow();
+  await f.approve();
+  const graphic = { ...(await f.edit()), choice: { kind: "test" as const } };
+  await expect(visitor.mutation(b.stageGraphic, graphic)).rejects.toThrow();
+  await f.organizer.mutation(b.stageGraphic, graphic);
+  await expect(visitor.mutation(b.take, await f.takeArgs())).rejects.toThrow();
+  await f.take();
+  await expect(visitor.mutation(b.clear, f.target)).rejects.toThrow();
+  expect(await f.read()).toStrictEqual({ kind: "test" });
+  await f.organizer.mutation(b.clear, f.target);
+  expect(await f.read()).toStrictEqual({ kind: "blank" });
+});
+
+test("a Ghost Match cannot be marked or staged", async () => {
+  const f = await pairedBroadcast();
+  const selection = await f.selection();
+  await f.organizer.mutation(rounds.setTableEmpty, {
+    matchId: selection.matchId,
+    roundId: f.roundId,
+    expectedRevision: 0,
+    empty: true,
+  });
+  await expect(
+    f.organizer.mutation(b.markCandidate, {
+      ...(await f.markArgs()),
+      selection,
+    }),
+  ).rejects.toThrow();
+  await expect(
+    f.organizer.mutation(b.stageMatch, { ...(await f.edit()), selection }),
+  ).rejects.toThrow();
+});

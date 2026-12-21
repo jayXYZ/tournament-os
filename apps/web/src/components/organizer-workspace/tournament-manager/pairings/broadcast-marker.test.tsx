@@ -111,6 +111,11 @@ test('a held table saves only the reviewed pairing and source versions', async (
 test('the reviewed match is visibly marked and cannot be submitted twice', async () => {
   await open({ ...marker, marked: matchId })
   expect(node.textContent).toContain('Coverage candidate')
+  expect(
+    node
+      .querySelector('[data-slot="badge"]')
+      ?.classList.contains('print:hidden'),
+  ).toBe(true)
   expect(document.body.textContent).toContain('Marked for coverage')
 })
 

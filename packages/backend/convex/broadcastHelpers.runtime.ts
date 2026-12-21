@@ -31,6 +31,20 @@ export async function broadcastFixture(
     const read = () => t.query(broadcast.source, input);
     return { target: { tournamentId, sourceId }, sourceId, input, read };
   }
+  async function ownerMembership() {
+    return await t.run(async (ctx) => {
+      const row = (await ctx.db.get(tournamentId))!;
+      return (await ctx.db
+        .query("organizationMemberships")
+        .withIndex("by_organizationId_and_userId_and_status", (q) =>
+          q
+            .eq("organizationId", row.organizationId)
+            .eq("userId", row.createdBy)
+            .eq("status", "active"),
+        )
+        .unique())!._id;
+    });
+  }
   async function visit(
     role: "coverage" | "judge" | "scorekeeper" = "coverage",
     number = 99,
@@ -57,6 +71,7 @@ export async function broadcastFixture(
     desk,
     enable,
     visit,
+    ownerMembership,
   };
 }
 

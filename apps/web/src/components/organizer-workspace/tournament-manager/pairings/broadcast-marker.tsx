@@ -18,7 +18,7 @@ export function CoverageBadge({ row }: { row: PairingRow }) {
   const marker = useContext(CoverageMarker)
   if (!marker || marker.marked !== row.match._id) return null
   return (
-    <Badge variant="outline">
+    <Badge variant="outline" className="mt-1 print:hidden">
       <Video data-icon="inline-start" />
       Coverage candidate
     </Badge>

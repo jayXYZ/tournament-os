@@ -162,7 +162,11 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
     appearanceRevision,
   });
   if (live) await blankProgram(ctx, source);
-  if (controlled)
+  const withdrawn = changes.some(
+    ({ before, after }) =>
+      (before.appear && !after.appear) || (before.showName && !after.showName),
+  );
+  if (controlled && withdrawn)
     await ctx.db.patch(production._id, {
       controlledId: undefined,
       controlRevision: production.controlRevision + 1,
