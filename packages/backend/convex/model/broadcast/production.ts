@@ -56,9 +56,10 @@ export async function consoleView(ctx: QueryCtx, { tournamentId }: EventArgs) {
       : null,
     draftRevision: production?.draftRevision ?? 0,
     controlRevision: production?.controlRevision ?? 0,
-    control: scope
-      ? await controlStatus(ctx, tournament, scope.production)
-      : null,
+    control:
+      source && production
+        ? await controlStatus(ctx, tournament, production)
+        : null,
     source: source
       ? {
           sourceId: source._id,

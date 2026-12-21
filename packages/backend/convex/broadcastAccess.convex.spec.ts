@@ -340,3 +340,45 @@ test.each([true, false])(
     ).rejects.toThrow("active");
   },
 );
+
+test("an ineligible event keeps emergency revocation reachable without showing assignment details", async () => {
+  const f = await pairedBroadcast();
+  const row = await f.stage();
+  await f.approve();
+  await f.take();
+  const p = await f.phone();
+  await p.grant();
+  const controller = await p.claim();
+  const pending = await controller.command({ kind: "draw" });
+  // Simulate an ineligible row before cleanup. Normal visibility changes
+  // immediately retire the entire source, including the grant.
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.tournamentId, { visibility: "unlisted" }),
+  );
+  const state = await f.desk();
+  expect(state.unavailable).toBeTruthy();
+  expect(state.control).toStrictEqual({
+    assignmentId: row.assignmentId,
+    role: "coverage",
+    staffId: p.staffId,
+    status: "unavailable",
+    assignment: null,
+  });
+  expect(state.preview.assignment).toBeNull();
+  expect(state.program.assignment).toBeNull();
+  expect(await p.view()).toBeNull();
+  expect(await f.read()).toStrictEqual({ kind: "blank" });
+  await f.organizer.mutation(broadcast.revokeOperator, {
+    ...f.event,
+    sourceId: state.source!.sourceId,
+    controlRevision: state.controlRevision,
+    assignmentId: state.control!.assignmentId,
+  });
+  expect((await f.desk()).control).toBeNull();
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.tournamentId, { visibility: "public" }),
+  );
+  await expect(p.visitor.mutation(broadcast.observe, pending)).rejects.toThrow(
+    "active",
+  );
+});

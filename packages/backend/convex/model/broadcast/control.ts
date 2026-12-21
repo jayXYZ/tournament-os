@@ -333,12 +333,9 @@ export async function controlStatus(
 ) {
   const assignmentId = production.controlledId;
   if (!assignmentId) return null;
-  const bound = await resolveAssignment(
-    ctx,
-    tournament,
-    production,
-    assignmentId,
-  );
+  const bound = unavailable(tournament)
+    ? null
+    : await resolveAssignment(ctx, tournament, production, assignmentId);
   const helper =
     bound?.table.trackable && cleared(bound.assignment)
       ? await currentOperator(ctx, tournament, bound)
