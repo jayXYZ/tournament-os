@@ -1,3 +1,5 @@
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import type { Id } from "./_generated/dataModel";
 import { api } from "./_generated/api";
 import {
   organizerIdentity,
@@ -7,6 +9,7 @@ import {
 import { createConvexTest } from "./specHelpers.runtime";
 
 export const broadcast = api.tournaments.broadcast;
+type Request = FunctionArgs<typeof broadcast.observe>;
 
 export async function broadcastFixture(
   options: Partial<Parameters<typeof seedTournamentWithPlayers>[1]> = {},
@@ -131,6 +134,78 @@ export async function pairedBroadcast(
     });
     return (await desk()).preview.assignment!;
   }
+  const deskContext = { kind: "desk" as const, ...event };
+  async function controlArgs(selected?: {
+    assignmentId: Id<"broadcastAssignments">;
+    appearanceRevision: number;
+  }) {
+    const state = await desk();
+    const { assignmentId, appearanceRevision } =
+      selected ?? state.preview.assignment!;
+    return {
+      ...target,
+      assignmentId,
+      appearanceRevision,
+      controlRevision: state.controlRevision,
+    };
+  }
+  function controls(
+    actor: typeof organizer,
+    context: Request["context"],
+    session: FunctionReturnType<typeof broadcast.takeOver>,
+  ) {
+    const view = () =>
+      actor.query(broadcast.controller, { context, nonce: "controller" });
+    let next = 0;
+    async function command(
+      operation: Request["operation"],
+      commandId = "cmd-" + ++next,
+    ) {
+      const { observationRevision, gameGeneration } = (await view())!;
+      return {
+        ...session,
+        context,
+        observationRevision,
+        gameGeneration,
+        commandId,
+        operation,
+      };
+    }
+    const send = async (op: Request["operation"]) =>
+      actor.mutation(broadcast.observe, await command(op));
+    return { session, actor, context, view, command, send };
+  }
+  async function takeOver(selected?: Parameters<typeof controlArgs>[0]) {
+    const session = await organizer.mutation(
+      broadcast.takeOver,
+      await controlArgs(selected),
+    );
+    return controls(organizer, deskContext, session);
+  }
+  async function phone(number = 99) {
+    const helper = await fixture.visit("coverage", number);
+    const { visitor, staffId, link } = helper;
+    const context = { kind: "staff" as const, link };
+    const view = () =>
+      visitor.query(broadcast.controller, { context, nonce: "phone" });
+    const grant = async () =>
+      organizer.mutation(broadcast.grantOperator, {
+        ...(await controlArgs()),
+        staffId,
+      });
+    async function claim() {
+      const { controlRevision, writerGeneration, assignmentId } =
+        (await view())!;
+      const session = await visitor.mutation(broadcast.claimController, {
+        context,
+        controlRevision,
+        writerGeneration,
+        assignmentId,
+      });
+      return controls(visitor, context, session);
+    }
+    return { ...helper, context, view, grant, claim };
+  }
   async function takeArgs() {
     const state = await desk();
     return {
@@ -154,5 +229,9 @@ export async function pairedBroadcast(
     approve,
     take,
     takeArgs,
+    deskContext,
+    controlArgs,
+    takeOver,
+    phone,
   };
 }

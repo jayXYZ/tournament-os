@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { broadcast, broadcastFixture } from "./broadcastHelpers.runtime";
+import {
+  broadcast,
+  broadcastFixture,
+  pairedBroadcast,
+} from "./broadcastHelpers.runtime";
 import { playerIdentity } from "./specHelpers";
 import { api } from "./_generated/api";
 
@@ -147,3 +151,157 @@ test.each(["judge", "scorekeeper", "coverage"] as const)(
     );
   },
 );
+
+test("only an admin can assign or revoke a visiting Coverage writer and a removed member loses the desk", async () => {
+  const f = await pairedBroadcast();
+  const p = await f.phone();
+  const judge = await f.visit("judge", 98);
+  const keeper = await f.visit("scorekeeper", 97);
+  await f.stage();
+  const row = await f.approve();
+  await f.take();
+  for (const { staffId } of [judge, keeper])
+    await expect(
+      f.organizer.mutation(broadcast.grantOperator, {
+        ...(await f.controlArgs()),
+        staffId,
+      }),
+    ).rejects.toThrow("Coverage");
+  const membership = await f.ownerMembership();
+  await f.t.run((ctx) => ctx.db.patch(membership, { role: "staff" }));
+  await expect(p.grant()).rejects.toThrow("Unauthorized");
+  const writer = await f.takeOver();
+  const cmd = await writer.command({
+    kind: "life",
+    seatId: row.seatB,
+    delta: -8,
+  });
+  const release = {
+    ...f.target,
+    assignmentId: row.assignmentId,
+    controlRevision: writer.session.controlRevision,
+  };
+  await expect(
+    f.organizer.mutation(broadcast.revokeOperator, release),
+  ).rejects.toThrow("Unauthorized");
+  await f.t.run((ctx) => ctx.db.patch(membership, { status: "inactive" }));
+  expect(await writer.view()).toBeNull();
+  await expect(f.organizer.mutation(broadcast.observe, cmd)).rejects.toThrow(
+    "active",
+  );
+  await f.t.run((ctx) =>
+    ctx.db.patch(membership, {
+      status: "active",
+      role: "admin",
+      updatedAt: 1234,
+    }),
+  );
+  await expect(f.organizer.mutation(broadcast.observe, cmd)).rejects.toThrow(
+    "active",
+  );
+  await p.grant();
+  const phone = await p.claim();
+  await phone.send({ kind: "life", seatId: row.seatA, delta: -3 });
+  await expect(
+    f.organizer.mutation(broadcast.revokeOperator, release),
+  ).rejects.toThrow("changed");
+  await f.organizer.mutation(broadcast.revokeOperator, {
+    ...release,
+    controlRevision: phone.session.controlRevision,
+  });
+  expect(await p.view()).toBeNull();
+  expect(await f.read()).toMatchObject({ left: { life: 17 } });
+  expect((await (await f.takeOver()).view())?.observed.lifeA).toBe(17);
+});
+
+test("reissuing the same role cannot restore an old grant or acknowledge a previous session's input", async () => {
+  const f = await pairedBroadcast();
+  const p = await f.phone();
+  await f.stage();
+  await f.approve();
+  await p.grant();
+  const old = await p.claim();
+  const ack = await old.command({ kind: "draw" });
+  await old.actor.mutation(broadcast.observe, ack);
+  const pending = await old.command({ kind: "undo" });
+  await f.organizer.mutation(api.tournaments.eventStaff.revoke, {
+    ...f.event,
+    assignmentId: p.staffId,
+  });
+  const fresh = await f.phone();
+  expect(fresh.link).not.toBe(p.link);
+  expect(await old.view()).toBeNull();
+  expect(await fresh.view()).toBeNull();
+  expect((await f.desk()).control?.status).toBe("unavailable");
+  await expect(p.grant()).rejects.toThrow("Coverage");
+  await fresh.grant();
+  const next = await fresh.claim();
+  for (const cmd of [pending, ack]) {
+    await expect(old.actor.mutation(broadcast.observe, cmd)).rejects.toThrow(
+      "active",
+    );
+    await expect(
+      old.actor.mutation(broadcast.observe, { ...cmd, context: fresh.context }),
+    ).rejects.toThrow("active");
+  }
+  expect((await next.view())?.observed.draws).toBe(1);
+});
+
+test("a helper identified as a confirmed entrant cannot continue or receive a new grant", async () => {
+  const f = await pairedBroadcast();
+  const p = await f.phone();
+  await f.stage();
+  await f.approve();
+  await p.grant();
+  const writer = await p.claim();
+  const cmd = await writer.command({ kind: "draw" });
+  // Simulate a guest entrant being linked to the helper's account.
+  await f.t.run(async (ctx) => {
+    const registration = await ctx.db.get(f.registrationIds[0]);
+    await ctx.db.patch(registration!.participantId, { userId: p.userId });
+  });
+  expect(await p.view()).toBeNull();
+  await expect(p.visitor.mutation(broadcast.observe, cmd)).rejects.toThrow(
+    "active",
+  );
+  await expect(p.grant()).rejects.toThrow("Coverage");
+});
+
+test("a visiting staff assignment is not portable between simultaneous tournaments of the same organization", async () => {
+  const f = await pairedBroadcast();
+  const p = await f.phone();
+  await f.stage();
+  await f.approve();
+  const organizationId = await f.t.run(
+    async (ctx) => (await ctx.db.get(f.tournamentId))!.organizationId,
+  );
+  const tournamentId = await f.organizer.mutation(
+    api.tournaments.testing.createTestTournament,
+    { organizationId, autoStart: true },
+  );
+  const code = await p.visitor.mutation(
+    api.tournaments.eventStaff.issueCode,
+    {},
+  );
+  const staffId = await f.organizer.mutation(
+    api.tournaments.eventStaff.assign,
+    { tournamentId, code, role: "coverage" },
+  );
+  await expect(
+    f.organizer.mutation(broadcast.grantOperator, {
+      ...(await f.controlArgs()),
+      staffId,
+    }),
+  ).rejects.toThrow("Coverage");
+  const link = await f.t.run(async (ctx) => (await ctx.db.get(staffId))!.link);
+  await p.grant();
+  const session = await p.claim();
+  const context = { kind: "staff" as const, link };
+  expect(
+    await p.visitor.query(broadcast.controller, { context, nonce: "other" }),
+  ).toBeNull();
+  const cmd = await session.command({ kind: "draw" });
+  await expect(
+    p.visitor.mutation(broadcast.observe, { ...cmd, context }),
+  ).rejects.toThrow("active");
+});

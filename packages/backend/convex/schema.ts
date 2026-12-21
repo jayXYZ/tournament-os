@@ -4,6 +4,9 @@ import {
   binding,
   permission,
   observed,
+  writer,
+  acknowledgement,
+  observationVersion,
 } from "./broadcastValues";
 import { registrationAnswers, registrationFields } from "./registrationValues";
 import * as push from "./pushValues";
@@ -930,6 +933,22 @@ export default defineSchema({
     appearanceRevision: v.number(),
     presentation,
     observed,
+    staffId: v.optional(v.id("eventStaff")),
+    writer: v.optional(writer),
+    writerGeneration: v.number(),
+    ...observationVersion.fields,
+    orientationRevision: v.number(),
+    proposedLeft: v.optional(v.id("tournamentMatchPlayers")),
+    presentedLeft: v.optional(v.id("tournamentMatchPlayers")),
+    undo: v.array(v.object({ before: observed, boundary: v.boolean() })),
+    last: v.optional(
+      v.object({
+        acknowledgement,
+        payload: v.string(),
+        writerGeneration: v.number(),
+        ...observationVersion.fields,
+      }),
+    ),
   })
     .index("by_productionId_and_matchId", ["productionId", "matchId"])
     .index("by_tournamentId", ["tournamentId"]),

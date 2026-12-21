@@ -264,6 +264,11 @@ export async function stageAssignment(
     permissionA: { appear: false, showName: false },
     permissionB: { appear: false, showName: false },
     appearanceRevision: 0,
+    writerGeneration: 0,
+    observationRevision: 0,
+    gameGeneration: 0,
+    orientationRevision: 0,
+    undo: [],
     observed: { lifeA: 20, lifeB: 20, winsA: 0, winsB: 0, draws: 0 },
   });
   return (await ctx.db.get(assignmentId))!;

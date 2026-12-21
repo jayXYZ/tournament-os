@@ -82,6 +82,79 @@ export const observed = v.object({
   winsB: v.number(),
   draws: v.number(),
 });
+const seat = v.id("tournamentMatchPlayers");
+export const staffContext = v.object({
+  kind: v.literal("staff"),
+  link: v.string(),
+});
+export const controllerContext = v.union(
+  staffContext,
+  v.object({ kind: v.literal("desk"), tournamentId: v.id("tournaments") }),
+);
+export const writer = v.union(
+  v.object({
+    kind: v.literal("coverage"),
+    userId: v.id("users"),
+    staffId: v.id("eventStaff"),
+    token: v.string(),
+  }),
+  v.object({
+    kind: v.literal("desk"),
+    userId: v.id("users"),
+    membershipId: v.id("organizationMemberships"),
+    membershipVersion: v.number(),
+    token: v.string(),
+  }),
+);
+export const operation = v.union(
+  v.object({ kind: v.literal("life"), seatId: seat, delta: v.number() }),
+  v.object({ kind: v.literal("win"), seatId: seat }),
+  v.object({ kind: v.literal("draw") }),
+  v.object({ kind: v.literal("undo") }),
+  v.object({ kind: v.literal("correct"), values: observed }),
+  v.object({
+    kind: v.literal("orient"),
+    seatId: seat,
+    orientationRevision: v.number(),
+  }),
+);
+export const observationVersion = v.object({
+  observationRevision: v.number(),
+  gameGeneration: v.number(),
+});
+export const acknowledgement = observationVersion.extend({
+  commandId: v.string(),
+});
+export const controlVersion = v.object({
+  assignmentId: v.id("broadcastAssignments"),
+  controlRevision: v.number(),
+  writerGeneration: v.number(),
+});
+export const claim = controlVersion.extend({ writerToken: v.string() });
+export const command = claim.extend({
+  ...acknowledgement.fields,
+  operation,
+  context: controllerContext,
+});
+export const controllerView = controlVersion.extend({
+  ...observationVersion.fields,
+  event: v.string(),
+  round: v.string(),
+  table: v.number(),
+  bestOf: tournamentPhaseBestOfValidator,
+  seatA: seat,
+  seatB: seat,
+  labelA: v.string(),
+  labelB: v.string(),
+  observed,
+  canUndo: v.boolean(),
+  claimed: v.boolean(),
+  orientationRevision: v.number(),
+  cameraLeft: v.optional(seat),
+  proposedLeft: v.optional(seat),
+  lastAcknowledgement: v.optional(acknowledgement),
+});
+
 export const presentation = v.object({
   cameraLeft: v.id("tournamentMatchPlayers"),
   palette,
@@ -174,5 +247,21 @@ export const consoleView = v.object({
   configuration: configurationVersion,
   draftRevision: v.number(),
   controlRevision: v.number(),
+  control: v.union(
+    v.null(),
+    v.object({
+      assignmentId: v.id("broadcastAssignments"),
+      assignment: v.union(v.null(), assignmentView),
+      status: v.union(
+        v.literal("granted"),
+        v.literal("active"),
+        v.literal("unavailable"),
+      ),
+      role: v.union(v.literal("desk"), v.literal("coverage")),
+      operatorName: v.optional(v.string()),
+      staffId: v.optional(v.id("eventStaff")),
+      proposedLeft: v.optional(seat),
+    }),
+  ),
   source: v.union(v.null(), sourceVersion.extend({ sourceKey: v.string() })),
 });

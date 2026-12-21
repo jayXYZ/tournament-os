@@ -1,3 +1,4 @@
+import { controlStatus } from "./control";
 import { retire } from "./retirement";
 import type { Infer } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
@@ -55,6 +56,9 @@ export async function consoleView(ctx: QueryCtx, { tournamentId }: EventArgs) {
       : null,
     draftRevision: production?.draftRevision ?? 0,
     controlRevision: production?.controlRevision ?? 0,
+    control: scope
+      ? await controlStatus(ctx, tournament, scope.production)
+      : null,
     source: source
       ? {
           sourceId: source._id,

@@ -13,6 +13,7 @@ import {
   stageAssignment,
   type Selection,
 } from "./assignments";
+import { released } from "./control";
 import { project, references } from "./projection";
 
 type Edit = SourceArgs & { draftRevision: number };
@@ -174,11 +175,13 @@ export async function reviewAppearance(ctx: MutationCtx, args: Review) {
       });
     }
   }
-  if (controlled && withdrawn)
+  if (controlled && withdrawn) {
+    await ctx.db.patch(assignmentId, released(assignment));
     await ctx.db.patch(production._id, {
       controlledId: undefined,
       controlRevision: production.controlRevision + 1,
     });
+  }
   if (previewed && "assignmentId" in draft) {
     await ctx.db.patch(production._id, {
       draftRevision: production.draftRevision + 1,
@@ -252,6 +255,19 @@ export async function take(
     throw userError(issue ?? "Stage a graphic first.");
   if (graphic.kind === "match" && !bound?.table.trackable)
     throw userError("The match has finished. Review its result.");
+  const { draft } = production;
+  if (
+    bound &&
+    draft.kind === "match" &&
+    (bound.assignment.presentedLeft !== draft.cameraLeft ||
+      bound.assignment.proposedLeft === draft.cameraLeft)
+  ) {
+    await ctx.db.patch(bound.assignment._id, {
+      presentedLeft: draft.cameraLeft,
+      proposedLeft: undefined,
+      orientationRevision: bound.assignment.orientationRevision + 1,
+    });
+  }
   const programRevision = source.programRevision + 1;
   await ctx.db.patch(source._id, {
     program: production.draft,

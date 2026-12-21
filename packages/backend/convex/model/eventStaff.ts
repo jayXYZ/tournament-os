@@ -248,5 +248,24 @@ export async function staffAccess(ctx: QueryCtx, link: string) {
   const row = await byLink(ctx, link);
   if (!row || row.userId !== user._id) return null;
   const tournament = await activeTournament(ctx, row);
-  return tournament ? { user, tournament, role: row.role } : null;
+  return tournament
+    ? { user, tournament, role: row.role, staffId: row._id }
+    : null;
+}
+
+// A Coverage appointment is scoped to the row the organizer actually reviewed.
+export async function coverageHelper(
+  ctx: QueryCtx,
+  tournamentId: Id<"tournaments">,
+  staffId: Id<"eventStaff">,
+) {
+  const row = await ctx.db.get(staffId);
+  if (
+    !row ||
+    row.tournamentId !== tournamentId ||
+    row.role !== "coverage" ||
+    !(await activeTournament(ctx, row))
+  )
+    return null;
+  return await ctx.db.get(row.userId);
 }

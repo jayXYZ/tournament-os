@@ -1,6 +1,13 @@
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import {
+  command,
+  acknowledgement,
+  controllerContext,
+  controllerView,
+  staffContext,
+  claim,
+  controlVersion,
   broadcastGraphic,
   tableSelection,
   permission,
@@ -9,6 +16,8 @@ import {
   consoleView,
   sourceVersion,
 } from "../broadcastValues";
+import * as control from "../model/broadcast/control";
+import * as observations from "../model/broadcast/observations";
 import * as direction from "../model/broadcast/direction";
 import * as production from "../model/broadcast/production";
 import * as projection from "../model/broadcast/projection";
@@ -105,4 +114,37 @@ export const clear = mutation({
   args: current,
   returns: programVersion,
   handler: direction.clear,
+});
+
+const controlled = { ...current, assignmentId, controlRevision: v.number() };
+const selectControl = { ...controlled, appearanceRevision: v.number() };
+export const controller = query({
+  args: { context: controllerContext, nonce: v.string() },
+  returns: v.union(v.null(), controllerView),
+  handler: control.controller,
+});
+export const grantOperator = mutation({
+  args: { ...selectControl, staffId: v.id("eventStaff") },
+  returns: controlVersion,
+  handler: control.grantOperator,
+});
+export const revokeOperator = mutation({
+  args: controlled,
+  returns: controlVersion,
+  handler: control.revokeOperator,
+});
+export const claimController = mutation({
+  args: { ...controlVersion.fields, context: staffContext },
+  returns: claim,
+  handler: control.claimController,
+});
+export const takeOver = mutation({
+  args: selectControl,
+  returns: claim,
+  handler: control.takeOver,
+});
+export const observe = mutation({
+  args: command,
+  returns: acknowledgement,
+  handler: observations.observe,
 });
