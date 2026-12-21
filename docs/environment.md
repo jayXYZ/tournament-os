@@ -109,11 +109,17 @@ state, not part of the contract.
 
 Production Vercel builds additionally need `CONVEX_DEPLOY_KEY` in the Vercel
 project so the build command in `apps/web/vercel.json` can run `convex deploy`.
-Confirm the Vercel root directory is `apps/web` and installation includes the
-workspace root. Keep preview and production deployment credentials scoped to
-their intended targets. `pnpm start` serves the built web app via `srvx`;
-the committed command and a successful CI bundle do not establish that a
-Vercel deployment or its runtime environment works.
+Select **TanStack Start** with `apps/web` as the root directory and include
+files outside that directory for the pnpm workspace. Keep the build command
+from `vercel.json` and leave the output directory override off. Vercel checks
+for both `@tanstack/react-start` and `@tanstack/router-plugin` in the web
+manifest. Keep preview and production credentials scoped to their targets.
+
+With Vercel's system environment variables enabled, `VERCEL=1` activates
+Nitro. Run `VERCEL=1 pnpm build:web` from the repository root to build the
+function and static assets in `apps/web/.vercel/output` without deploying
+Convex. A regular `pnpm build:web` keeps the `dist` layout used by `pnpm start`
+and the performance checks. Verify sign-in and data access on the deployed URL.
 
 ## Stripe browser tests
 

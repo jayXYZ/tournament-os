@@ -1,4 +1,5 @@
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
+import { nitro } from 'nitro/vite'
 import { defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import viteReact from '@vitejs/plugin-react'
@@ -49,6 +50,8 @@ export default defineConfig(({ mode }) => {
     plugins: [
       tailwindcss(),
       tanstackStart(),
+      // Local start and bundle checks consume TanStack's dist/server entry.
+      process.env.VERCEL === '1' && nitro({ preset: 'vercel' }),
       viteReact(),
       ...(sentryAuthToken
         ? [
