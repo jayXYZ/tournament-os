@@ -153,6 +153,26 @@ test("cancellation deletes the source immediately", async () => {
     ctx.db.patch(target.sourceId, { program: { kind: "test" } }),
   );
   await organizer.mutation(api.tournaments.lifecycle.cancelTournament, event);
+  const { page } = await organizer.query(
+    api.tournaments.auditLog.listAuditEvents,
+    {
+      ...event,
+      paginationOpts: { cursor: null, numItems: 20 },
+    },
+  );
+  const creator = await t.run(
+    async (ctx) => (await ctx.db.get(event.tournamentId))!.createdBy,
+  );
+  expect(
+    page.filter(
+      (row) =>
+        row.event.type === "broadcast_changed" &&
+        row.event.action === "disabled",
+    ),
+  ).toMatchObject([{ actorRole: "organizer", actorUserId: creator }]);
+  expect(
+    page.filter((row) => row.event.type === "tournament_cancelled"),
+  ).toHaveLength(1);
   expect((await desk()).source).toBeNull();
   expect(await t.run((ctx) => ctx.db.get(target.sourceId))).toBeNull();
   expect(await read()).toStrictEqual({ kind: "blank" });
@@ -179,6 +199,25 @@ test("archiving a finished tournament's workspace retires the signal across paym
   await t.run((ctx) => ctx.db.patch(organizationId, { status: "active" }));
   expect((await desk()).source).toBeNull();
   expect(await read()).toStrictEqual({ kind: "blank" });
+  await organizer.mutation(
+    api.tournaments.lifecycle.updateTournamentVisibility,
+    { ...event, visibility: "private" },
+  );
+  expect(await t.run((ctx) => ctx.db.get(target.sourceId))).toBeNull();
+  const { page } = await organizer.query(
+    api.tournaments.auditLog.listAuditEvents,
+    {
+      ...event,
+      paginationOpts: { cursor: null, numItems: 50 },
+    },
+  );
+  expect(
+    page.filter(
+      (row) =>
+        row.event.type === "broadcast_changed" &&
+        row.event.action === "disabled",
+    ),
+  ).toHaveLength(0);
 });
 
 test("test reset and republish cannot resurrect a URL", async () => {
