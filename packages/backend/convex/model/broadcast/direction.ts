@@ -256,16 +256,22 @@ export async function take(
   if (graphic.kind === "match" && !bound?.table.trackable)
     throw userError("The match has finished. Review its result.");
   const { draft } = production;
+  // Clear, rotation and an intervening graphic all end a live orientation.
+  // Only a swap of this same on-air match expires a conflicting proposal.
+  const previousLeft =
+    source.program.kind === "match" &&
+    source.program.assignmentId === bound?.assignment._id
+      ? source.program.cameraLeft
+      : undefined;
   if (
     bound &&
     draft.kind === "match" &&
-    (bound.assignment.presentedLeft !== draft.cameraLeft ||
+    (previousLeft !== draft.cameraLeft ||
       bound.assignment.proposedLeft === draft.cameraLeft)
   ) {
     await ctx.db.patch(bound.assignment._id, {
-      presentedLeft: draft.cameraLeft,
       proposedLeft:
-        bound.assignment.presentedLeft === undefined &&
+        previousLeft === undefined &&
         bound.assignment.proposedLeft !== draft.cameraLeft
           ? bound.assignment.proposedLeft
           : undefined,

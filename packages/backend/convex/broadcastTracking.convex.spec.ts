@@ -436,7 +436,7 @@ test("new name consent retains the phone and the anonymous program, withdrawal r
   expect(await f.read()).toStrictEqual({ kind: "blank" });
 });
 
-test("a first Take preserves a conflicting proposal and only a real swap retires it", async () => {
+test("a first Take preserves a conflicting proposal, a stale pairing preserves the grant identity", async () => {
   const f = await pairedBroadcast();
   const row = await f.stage();
   await f.approve();
@@ -515,3 +515,58 @@ test("life up to the exact integer limit remains reversible, overflow is refused
   await desk.send({ kind: "undo" });
   expect((await desk.view())?.observed).toStrictEqual(start);
 });
+
+test.each(["clear", "rotate", "test"])(
+  "returning after %s preserves a conflicting camera call until an on-air swap",
+  async (interruption) => {
+    const f = await ready();
+    const p = await f.phone();
+    await p.grant();
+    const writer = await p.claim();
+    if (interruption === "clear") await f.organizer.mutation(b.clear, f.target);
+    else if (interruption === "rotate")
+      await f.organizer.mutation(b.rotateSource, f.target);
+    else {
+      await f.organizer.mutation(b.stageGraphic, {
+        ...(await f.edit()),
+        choice: { kind: "test" },
+      });
+      await f.take();
+    }
+    expect((await p.view())?.cameraLeft).toBeUndefined();
+    await writer.send({
+      kind: "orient",
+      seatId: f.a,
+      orientationRevision: (await p.view())!.orientationRevision,
+    });
+    async function takeSide(cameraLeft: typeof f.a) {
+      const { draftRevision, source } = await f.desk();
+      const target = { ...f.event, sourceId: source!.sourceId };
+      const draft = await f.organizer.mutation(b.stageGraphic, {
+        ...target,
+        draftRevision,
+        choice: {
+          kind: "match",
+          assignmentId: f.row.assignmentId,
+          cameraLeft,
+          nameA: true,
+          nameB: true,
+          palette: "mint",
+        },
+      });
+      await f.organizer.mutation(b.take, {
+        ...target,
+        ...draft,
+        programRevision: source!.programRevision,
+      });
+    }
+    await takeSide(f.b);
+    expect(await p.view()).toMatchObject({
+      cameraLeft: f.b,
+      proposedLeft: f.a,
+    });
+    await takeSide(f.a);
+    expect((await p.view())?.proposedLeft).toBeUndefined();
+    expect((await p.view())?.cameraLeft).toBe(f.a);
+  },
+);

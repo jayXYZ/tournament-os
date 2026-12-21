@@ -156,7 +156,10 @@ test('only subscribes to the anonymous graphic, even on refresh', async ({
       left: { name: 'Player A', life: Number.MIN_SAFE_INTEGER, wins: 0 },
       right: { name: 'Player B', life: Number.MAX_SAFE_INTEGER, wins: 0 },
     })
-    await expect(output).toContainText(String(Number.MIN_SAFE_INTEGER))
+    await expect(output.locator('.pp-bug-life')).toHaveText([
+      String(Number.MIN_SAFE_INTEGER),
+      String(Number.MAX_SAFE_INTEGER),
+    ])
     expect(
       await output
         .locator('.pp-bug-life')

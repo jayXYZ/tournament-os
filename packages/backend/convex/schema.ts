@@ -940,7 +940,6 @@ export default defineSchema({
     ...observationVersion.fields,
     orientationRevision: v.number(),
     proposedLeft: v.optional(v.id("tournamentMatchPlayers")),
-    presentedLeft: v.optional(v.id("tournamentMatchPlayers")),
     undo: v.array(v.object({ before: observed, kind: undoKind })),
     last: v.optional(
       v.object({
