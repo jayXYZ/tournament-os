@@ -41,6 +41,13 @@ function ProducerSession({ tournamentId, name }: EventInfo) {
   const desk = result.status === 'success' ? result.data : null
   const safety = useSafetyActions(signal, desk)
   const action = useCommand(signal)
+  const lastSource = useRef(desk?.source?.sourceId)
+  const { busy, dismiss } = action
+  useLayoutEffect(() => {
+    if (!desk || busy || lastSource.current === desk.source?.sourceId) return
+    lastSource.current = desk.source?.sourceId
+    dismiss()
+  }, [desk, busy, dismiss])
   // Rotating the URL remounts the desk but preserves the server's writer.
   // Require a totals check before resuming any interrupted local session.
   const visit = {
@@ -213,7 +220,7 @@ function LiveDesk({
                 !ready ||
                 action.busy ||
                 clear.busy ||
-                withdraw.busy ||
+                withdraw.blocked ||
                 approve.busy
               }
               onClick={(event) => {
@@ -228,6 +235,7 @@ function LiveDesk({
                         program: ack.programRevision,
                       }
                   },
+                  { guard: withdraw.safeToSend },
                 )
               }}
             >
@@ -268,6 +276,12 @@ function LiveDesk({
           action={interruption}
           label="Interrupted request. Hide the source in OBS."
         />
+        {withdraw.blocked && !withdraw.busy && (
+          <p role="status" className="text-sm">
+            Take paused. Resolve the withdrawal or choose a graphic that
+            respects it.
+          </p>
+        )}
         <WithdrawalNotices action={withdraw} />
         <Notice action={approve} label="Approval unconfirmed." />
         <Notice action={revoke} label="Revocation unconfirmed." />

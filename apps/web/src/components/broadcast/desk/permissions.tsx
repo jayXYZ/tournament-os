@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import { broadcast } from '../contracts'
 import type { Assignment } from '../contracts'
 import type { Station } from './station'
@@ -8,17 +8,20 @@ import { Field, FieldLabel } from '@/components/ui/field'
 type Permission = Assignment['permissionA']
 
 export function Option({
+  id: suppliedId,
   label,
   checked,
   disabled,
   onChange,
 }: {
+  id?: string
   label: string
   checked: boolean
   disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
-  const id = useId()
+  const autoId = useId()
+  const id = suppliedId ?? autoId
   return (
     <Field orientation="horizontal" className="min-h-7 w-auto gap-2">
       <Checkbox
@@ -48,6 +51,21 @@ export function Permissions({
 }) {
   const { target, desk, approve, withdraw } = station
   const { assignmentId, appearanceRevision, permissionA, permissionB } = row
+  // A remote change must drop any held key. Only restore focus for this
+  // desk's own confirmed keyboard toggle and the exact saved revision.
+  const prefix = useId()
+  const restore = useRef<{ id: string; revision: number } | null>(null)
+  useLayoutEffect(() => {
+    const request = restore.current
+    if (!request || appearanceRevision < request.revision) return
+    restore.current = null
+    if (
+      request.revision === appearanceRevision &&
+      document.activeElement === document.body
+    )
+      document.getElementById(request.id)?.focus()
+  }, [appearanceRevision, approve.busy, withdraw.busy])
+
   function person(side: 'A' | 'B', name: string, permission: Permission) {
     function save(next: Permission) {
       const reducing =
@@ -61,11 +79,17 @@ export function Permissions({
         permissionA: side === 'A' ? next : permissionA,
         permissionB: side === 'B' ? next : permissionB,
       }
+      const focus = document.activeElement
+      function saved(ack: { appearanceRevision: number }) {
+        if (focus?.id.startsWith(prefix) && keyboard)
+          restore.current = { id: focus.id, revision: ack.appearanceRevision }
+      }
+      const keyboard = focus?.matches(':focus-visible')
       if (!reducing) {
-        void approve.run(broadcast.reviewAppearance, args)
+        void approve.run(broadcast.reviewAppearance, args, saved)
         return
       }
-      withdraw.run(args, row, side)
+      withdraw.run(args, row, side, saved)
     }
     return (
       <fieldset
@@ -77,6 +101,7 @@ export function Permissions({
         </legend>
         <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
           <Option
+            id={prefix + side + '-appear'}
             checked={permission.appear}
             disabled={
               permission.appear
@@ -87,6 +112,7 @@ export function Permissions({
             onChange={(appear) => save({ appear, showName: false })}
           />
           <Option
+            id={prefix + side + '-name'}
             checked={permission.showName}
             disabled={
               !permission.appear ||

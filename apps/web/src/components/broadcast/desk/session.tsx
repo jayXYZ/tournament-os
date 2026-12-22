@@ -28,7 +28,9 @@ function useSafety<TMutation extends FunctionReference<'mutation'>>(
   }, [desk, error, dismiss])
   function run(input: FunctionArgs<TMutation>, check: Check) {
     if (command.busy) return
-    confirmed.current = check
+    const generation = desk?.configuration?.generation
+    confirmed.current = (latest) =>
+      latest.configuration?.generation !== generation || check(latest)
     void command.run(mutation, input)
   }
   return { ...command, run }
@@ -76,7 +78,8 @@ export function WithdrawalNotices({ action }: { action: Safety['withdraw'] }) {
     <Notice
       key={id}
       action={{ error: message, dismiss: () => action.dismiss(id) }}
-      label="Permission change unconfirmed. Hide the source in OBS."
+      label="Permission change unconfirmed. Hide the source in OBS. Retry the withdrawal or recheck permission with the player."
+      dismissLabel="Permission rechecked"
     />
   ))
 }
@@ -84,7 +87,9 @@ export function WithdrawalNotices({ action }: { action: Safety['withdraw'] }) {
 export function Notice({
   action,
   label,
+  dismissLabel = 'Dismiss',
 }: {
+  dismissLabel?: string
   action: { error: string | null; dismiss: () => void }
   label: string
 }) {
@@ -104,7 +109,7 @@ export function Notice({
         aria-describedby={description}
         onClick={action.dismiss}
       >
-        Dismiss
+        {dismissLabel}
       </Button>
     </div>
   )

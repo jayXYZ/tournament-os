@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { gameWinsEntryError } from '@paper-pairings/shared/match-structure'
 import { scoreLine } from '../contracts'
 import type { Operator, Score } from '../contracts'
@@ -78,6 +78,10 @@ function CorrectionForm({
     ),
   )
   const [review, setReview] = useState(false)
+  const summary = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (review) summary.current?.focus()
+  }, [review])
   const { labelA, labelB, bestOf } = view
   const number = (key: keyof Score) =>
     /^-?\d+$/.test(fields[key]) ? Number(fields[key]) : NaN
@@ -113,6 +117,9 @@ function CorrectionForm({
   return (
     <form
       className="grid gap-4"
+      onKeyDownCapture={(e) => {
+        if (e.repeat && e.key === 'Enter') e.preventDefault()
+      }}
       onSubmit={(e) => {
         e.preventDefault()
         if (disabled || issue) return
@@ -121,7 +128,13 @@ function CorrectionForm({
       }}
     >
       {review ? (
-        <div role="status" className="grid gap-1 text-sm wrap-anywhere">
+        <div
+          ref={summary}
+          role="group"
+          aria-label="Review corrected totals"
+          tabIndex={-1}
+          className="grid gap-1 text-sm wrap-anywhere"
+        >
           <p>
             A · {labelA} — {lifeA} life
           </p>
@@ -160,7 +173,14 @@ function CorrectionForm({
             </Button>
           </DialogClose>
         )}
-        <Button type="submit" disabled={disabled || !!issue}>
+        <Button
+          key={review ? 'apply' : 'review'}
+          type="submit"
+          disabled={disabled || !!issue}
+          onClick={(e) => {
+            if (review && e.detail > 1) e.preventDefault()
+          }}
+        >
           {review ? 'Apply correction' : 'Review correction'}
         </Button>
       </DialogFooter>

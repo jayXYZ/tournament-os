@@ -162,20 +162,32 @@ async function loseMutation(page: Page, url: string) {
 }
 
 async function holdViewer(page: Page, url: string) {
-  const sent = deferred<void>()
-  const resume = deferred<void>()
-  await page.route(
-    url + '/api/query',
-    async (route) => {
-      const body = route.request().postDataJSON() as { path: string }
-      expect(body.path).toBe('users:viewerSubject')
-      sent.resolve()
-      await resume.promise
-      await route.continue()
-    },
-    { times: 1 },
-  )
-  return { sent: sent.promise, release: resume.resolve }
+  // Hold only the delivery of a real viewer response. Other commands
+  // (including simultaneous withdrawals) keep their own HTTP requests.
+  const path = url + '/api/query'
+  await page.evaluate((endpoint) => {
+    const original = window.fetch
+    const resume = new Promise<void>((resolve) =>
+      window.addEventListener('resume-viewer', () => resolve(), { once: true }),
+    )
+    window.fetch = async (input, options) => {
+      if (String(input) !== endpoint) return original(input, options)
+      window.fetch = original
+      const response = await original(input, options)
+      await resume
+      return response
+    }
+  }, path)
+  const sent = page.waitForResponse(path).then((response) => {
+    const body = response.request().postDataJSON() as { path: string }
+    expect(body.path).toBe('users:viewerSubject')
+    expect(response.ok()).toBe(true)
+  })
+  return {
+    sent,
+    release: () =>
+      page.evaluate(() => window.dispatchEvent(new Event('resume-viewer'))),
+  }
 }
 
 async function hide(page: Page, hidden: boolean) {
@@ -299,7 +311,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(desk).toHaveURL(broadcastPath)
       await hide(desk, true)
       await expect(desk.getByText(/Disconnected/)).toBeVisible()
-      emergency.release()
+      await emergency.release()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await hide(desk, false)
       await expect(clear).toBeEnabled()
@@ -348,7 +360,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Revoke control').click()
       await revoking.sent
       await claim(desk, phone, f.url)
-      revoking.release()
+      await revoking.release()
       await expect(desk.getByText(/Revocation unconfirmed/)).toBeVisible()
       await expireWhileOffline(studio, f.owner)
       await expect(desk.getByText(/Interrupted request/)).toBeVisible()
@@ -510,6 +522,8 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // Reclaiming in the original tab must ignore its previous token.
       await grant(desk)
       await claim(desk, phone, f.url, true)
+      await expect(minusA).toHaveCount(0)
+      await button(phone, 'B · Player B').click()
       await expect(minusA).toBeEnabled()
       await grant(desk)
       await button(spare.page, 'Claim controller').click()
@@ -537,7 +551,15 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Correct totals').click()
       await desk.getByRole('textbox', { name: /^B · .* life$/ }).fill('9')
       await desk.getByRole('textbox', { name: /^A · .* life$/ }).fill('17')
-      await button(desk, 'Review correction').click()
+      await button(desk, 'Review correction').focus()
+      await desk.keyboard.down('Enter')
+      await expect(
+        desk.getByRole('group', { name: 'Review corrected totals' }),
+      ).toBeFocused()
+      await desk.keyboard.down('Enter')
+      await desk.keyboard.up('Enter')
+      await expect(button(desk, 'Apply correction')).toBeVisible()
+      await expect(obsLife).toHaveText(['19', '16'])
       await button(desk, 'Apply correction').click()
       await expect(button(desk, 'Correct totals')).toBeFocused()
       await expect(obsLife).toHaveText(['9', '17'])
@@ -622,8 +644,10 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await desk.keyboard.up('Space')
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await expect(allowNames).not.toBeChecked()
-      await allowNames.click()
+      await allowNames.focus()
+      await desk.keyboard.press('Space')
       await expect(allowNames).toBeChecked()
+      await expect(allowNames).toBeFocused()
       // Use Preview's B, ahead of any other controlled or on-air table
       // whose permissions can only be reduced from here.
       const allowB = desk
@@ -636,17 +660,43 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
 
       // B's successful withdrawal must not retire A's failed request.
       const warning = desk.getByText(/Permission change unconfirmed/)
-      await desk.route(f.url + '/api/query', (route) => route.abort(), {
-        times: 1,
-      })
+      await desk.route(
+        f.url + '/api/mutation',
+        (route) => {
+          expect(
+            (route.request().postDataJSON() as { path: string }).path,
+          ).toBe('tournaments/broadcast:reviewAppearance')
+          return route.abort()
+        },
+        { times: 1 },
+      )
+      const delayedTake = await holdViewer(desk, f.url)
+      await take.click()
+      await delayedTake.sent
       await allowNames.click()
       await expect(warning).toContainText('Table 2 · A · name')
-      await allowB.click()
+      await delayedTake.release()
+      await expect(
+        desk
+          .getByRole('alert')
+          .filter({ hasText: /^Could not confirm the change/ }),
+      ).toBeVisible()
+      await expect(desk.getByText(/Take paused/)).toBeVisible()
+      await expect(take).toBeDisabled()
+      await expect(clear).toBeEnabled()
+      await allowB.focus()
+      await desk.keyboard.press('Space')
       await expect(allowB).not.toBeChecked()
+      await expect(allowB).toBeFocused()
       await expect(warning).toContainText('Table 2 · A · name')
       await expect(allowNames).toBeChecked()
+      await expect(take).toBeDisabled()
+      await desk.getByRole('checkbox', { name: 'Display A’s name' }).click()
+      await expect(take).toBeEnabled()
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
+      await expect(obs.locator('.pp-bug-name').first()).toHaveText('Player A')
+      await expect(warning).toBeVisible()
 
       // The permission change commits, but HTTP acknowledgement is lost.
       // A later revision showing this exact withdrawal retires the warning.
@@ -680,12 +730,13 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await rotating.sent
       await f.rotate()
       await expect(live).toContainText('Output is clear')
-      rotating.release()
+      await rotating.release()
       await expect(
         desk.getByText(/Permission change unconfirmed/),
       ).toBeVisible()
       await expect(allowNames).toBeChecked()
-      await button(desk, 'Dismiss').click()
+      await expect(take).toBeDisabled()
+      await button(desk, 'Permission rechecked').click()
       const rotated = await sourceURL(desk)
       expect(rotated !== url).toBe(true)
       await obs.goto(rotated)
@@ -718,6 +769,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
         desk.getByText(/Permission change unconfirmed/),
       ).toBeVisible()
       await expect(obsLife).toHaveText(['20', '20'])
+      await expect(take).toBeEnabled() // The unrelated test signal is safe.
       await button(desk, 'Reviewed tables').click()
       const pending = await holdViewer(desk, f.url)
       await withdrawal.click()
@@ -726,7 +778,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(withdrawal).toHaveCount(0)
       await desk.keyboard.press('Escape')
       await expect(history).toHaveCount(0)
-      pending.release()
+      await pending.release()
       await expect(desk.getByText(/Permission change unconfirmed/)).toHaveCount(
         0,
       )

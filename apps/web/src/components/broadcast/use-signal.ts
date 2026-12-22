@@ -186,6 +186,7 @@ export function useCommand(
     options?: {
       failure?: (message: string) => void
       retainClaim?: boolean
+      guard?: () => boolean
     },
   ) {
     if (pending.current) return
@@ -201,6 +202,7 @@ export function useCommand(
     try {
       const active = () =>
         attached.current &&
+        (options?.guard?.() ?? true) &&
         (mode === 'safety' ? signal.sameConnection() : signal.active())
       const value = await write(mutation, args, active)
       // A hidden tab may receive the only copy of a committed writer

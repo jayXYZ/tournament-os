@@ -26,7 +26,16 @@ export function useWriter(signal: Signal, memory?: WriterMemory) {
     release,
     claim: (claim: Claim, visit = signal.nonce) => set({ claim, visit }),
     resume: (visit: string) =>
-      set((last) => last && { claim: last.claim, visit, resumed: true }),
+      set(
+        (last) =>
+          last && {
+            claim: last.claim,
+            visit,
+            // A claim can arrive while the phone is locked. Checking totals
+            // does not answer the first camera-left question.
+            resumed: !!last.resumed || !!last.attempted,
+          },
+      ),
     submitted: (attempted: string) =>
       set((last) => last && { ...last, attempted }),
     lost: (error?: unknown) => {

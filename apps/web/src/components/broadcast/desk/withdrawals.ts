@@ -33,10 +33,25 @@ function resolved(desk: Desk, warning: WithdrawalWarning) {
   return warning.nameOnly ? !current.showName : !current.appear
 }
 
+function conflicts(
+  warning: WithdrawalWarning,
+  choice: Desk['preview']['choice'],
+) {
+  if (
+    !('assignmentId' in choice) ||
+    choice.assignmentId !== warning.assignmentId
+  )
+    return false
+  return (
+    !warning.nameOnly || (warning.side === 'A' ? choice.nameA : choice.nameB)
+  )
+}
+
 export function useWithdrawals(signal: Signal, desk: Desk | null) {
   const memory = useDeskAccount()
   const command = useCommand(signal, 'safety')
   const [warnings, setWarnings] = useState(() => memory.withdrawals ?? [])
+  const [attempt, setAttempt] = useState<string>()
   useLayoutEffect(() => {
     const next = desk
       ? warnings.filter((item) => !resolved(desk, item))
@@ -49,7 +64,12 @@ export function useWithdrawals(signal: Signal, desk: Desk | null) {
     setWarnings((list) => list.filter((item) => item.id !== id))
   }
 
-  function run(input: Withdrawal, row: Assignment, side: 'A' | 'B') {
+  function run(
+    input: Withdrawal,
+    row: Assignment,
+    side: 'A' | 'B',
+    saved: (ack: { appearanceRevision: number }) => void,
+  ) {
     if (command.busy || !desk?.configuration) return
     const { generation } = desk.configuration
     const { assignmentId, appearanceRevision } = input
@@ -57,10 +77,39 @@ export function useWithdrawals(signal: Signal, desk: Desk | null) {
       .appear
     const label = nameOnly ? 'name' : 'appearance'
     const id = assignmentId + '-' + side + '-' + label
+    function remember(error: string) {
+      const message =
+        row.round +
+        ' · Table ' +
+        row.table +
+        ' · ' +
+        side +
+        ' · ' +
+        label +
+        '. ' +
+        error
+      setWarnings((list) => [
+        ...list.filter((item) => item.id !== id),
+        {
+          id,
+          assignmentId,
+          appearanceRevision,
+          generation,
+          side,
+          nameOnly,
+          message,
+        },
+      ])
+    }
+    // Remember the requested reduction before the HTTP preflight. If the
+    // auth gate interrupts us, the affected draft must still be withheld.
+    setAttempt(id)
+    remember('Check the saved permission before resuming.')
     void command.run(
       broadcast.reviewAppearance,
       input,
-      () => {
+      (ack) => {
+        saved(ack)
         // A full withdrawal removes name permission as well.
         setWarnings((list) =>
           list.filter(
@@ -71,33 +120,18 @@ export function useWithdrawals(signal: Signal, desk: Desk | null) {
           ),
         )
       },
-      {
-        failure(error) {
-          const message =
-            row.round +
-            ' · Table ' +
-            row.table +
-            ' · ' +
-            side +
-            ' · ' +
-            label +
-            '. ' +
-            error
-          setWarnings((list) => [
-            ...list.filter((item) => item.id !== id),
-            {
-              id,
-              assignmentId,
-              appearanceRevision,
-              generation,
-              side,
-              nameOnly,
-              message,
-            },
-          ])
-        },
-      },
+      { failure: remember },
     )
   }
-  return { busy: command.busy, run, warnings, dismiss }
+  const choice = desk?.preview.choice
+  return {
+    busy: command.busy,
+    run,
+    dismiss,
+    warnings: warnings.filter((item) => !command.busy || item.id !== attempt),
+    blocked: !!choice && warnings.some((item) => conflicts(item, choice)),
+    // Take can still be waiting for its viewer check when a withdrawal starts.
+    safeToSend: () =>
+      !!choice && !memory.withdrawals?.some((item) => conflicts(item, choice)),
+  }
 }
