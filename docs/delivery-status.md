@@ -116,6 +116,26 @@ local measurements exclude physical touch, display, venue network and
 camera latency. Desktop OBS scenes, hardware capture, recording and
 stream delivery remain untested.
 
+### Two complete matches on the same URL
+
+The follow-up on `9b7ad37f76135c4414f2f2ef76cc52bcabeb6e9d`
+changed tests and instructions only. A clean archive of the commit passed
+the frozen offline install, web budget and production OBS check. The local
+browser rehearsal passed with and without the 100-click measurement.
+The producer took Table 1’s 2–1 official result, then the corrected 1–2
+score. These scores follow seat order. The graphic put B on the left.
+After a Clear during an outage, the first graphic received on reconnect
+was blank. The desk took over Table 2 at 20–20, tracked two games and
+took its official 2–0 result on the original URL. All 100 browser samples
+finished within one second. The median was 123 ms, the 95th percentile
+was 125 ms and the slowest change took 139 ms.
+
+The paired tournament test also covered observed wins, a draw, undo and
+desk correction. The disabled run created no production, source, assignment
+or broadcast audit entries. Both runs queued one simulated push with zero
+handoffs. The focused suites and full repository check passed with the
+same test counts as above. The venue decision remains **hold**.
+
 ### Before live use
 
 Repeat with real sign-in on the intended deployment, the crew’s phones,
