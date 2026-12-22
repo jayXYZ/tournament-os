@@ -8,7 +8,30 @@ For the **isolated responsive suite**, run
 and WebKit with synthetic data and in-memory request handling. See the
 [setup and coverage](../../../docs/design/web-safe-areas.md).
 
-## Running
+## Local broadcast rehearsal
+
+From the repository root, install Playwright Chromium and point
+`FIELD_BACKEND` to the local Convex backend executable used by the
+[field-size checks](../../../docs/performance.md).
+
+```sh
+FIELD_BACKEND=/absolute/path/to/convex-local-backend pnpm test:e2e broadcast
+```
+
+This explicit test filter selects a separate Playwright project. It serves
+in-memory production-mode builds of the app routes and OBS client and
+runs the checkout's functions on a disposable loopback database. The test
+uses temporary signed identities in place of Clerk and a synthetic event.
+No shared deployment or saved login is needed. The browser receives only
+viewer tokens. Keep tracing, video and screenshots off to protect URLs.
+
+The producer and helper use different accounts and browser contexts. The
+helper claims a visiting Coverage assignment through the staff code flow.
+The test also covers a second device, lost responses, network gaps, desk
+takeover, consent withdrawal, score corrections and rotating the OBS URL.
+Use the crew rehearsal for actual sign-in, devices, OBS and camera timing.
+
+## Running the cloud suite
 
 ```sh
 pnpm test:e2e          # from the repo root or apps/web

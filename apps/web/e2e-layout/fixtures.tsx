@@ -372,6 +372,42 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/broadcast:marker': null,
+  'tournaments/broadcast:reviewedTables': {
+    page: [],
+    isDone: true,
+    continueCursor: '',
+  },
+  'tournaments/broadcast:console': {
+    canConfigure: false,
+    unavailable: null,
+    source: { sourceId: 'demo', sourceKey: 'demo', programRevision: 0 },
+    round: { roundId: 'r2', published: true, label: 'Round 2' },
+    preview: {
+      choice: { kind: 'test' },
+      graphic: { kind: 'test' },
+      assignment: null,
+      issue: null,
+    },
+    program: {
+      choice: { kind: 'test' },
+      graphic: { kind: 'test' },
+      assignment: null,
+      issue: null,
+    },
+    candidate: null,
+    control: null,
+    draftRevision: 1,
+    controlRevision: 0,
+  },
+  'tournaments/broadcast:controller': {
+    event: 'Local championship',
+    round: 'Round 2',
+    table: 7,
+    labelA: 'Player A',
+    labelB: 'Player B',
+    claimed: false,
+    observed: { lifeA: 20, lifeB: 20, winsA: 0, winsB: 0, draws: 0 },
+  },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
   'tournaments/publicResults:getPublicStandings': {
     standings: {
@@ -542,6 +578,7 @@ export function useMutation(ref: FunctionReference<'mutation'>) {
 }
 export const useAction = () => write
 export const useConvex = () => ({
+  connectionState: useConvexConnectionState,
   query: (ref: FunctionReference<'query'>, args: unknown) => {
     const name = getFunctionName(ref)
     if (contrast && name === 'tournaments/entrantImport:preview')

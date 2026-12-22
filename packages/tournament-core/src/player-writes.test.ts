@@ -446,3 +446,23 @@ test.each(["transport", "refusal"])(
     expect(result.failure).toBeNull();
   },
 );
+
+test("a hidden broadcast desk cannot Take after a delayed viewer check", async () => {
+  respond("player");
+  let visible = true;
+  const pending = write(
+    api.tournaments.broadcast.take,
+    {
+      tournamentId,
+      sourceId: "source" as Id<"broadcastSources">,
+      programRevision: 1,
+      draftRevision: 2,
+    },
+    () => visible,
+  );
+  visible = false;
+  await expect(pending).rejects.toThrow("Could not confirm");
+  expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    "/api/query",
+  ]);
+});

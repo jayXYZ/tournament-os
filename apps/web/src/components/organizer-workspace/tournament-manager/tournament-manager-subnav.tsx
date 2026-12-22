@@ -72,6 +72,7 @@ export function TournamentManagerSubnav({
             href: standingsPath,
             search: pathname === standingsPath ? {} : selectedRoundSearch,
           },
+          { label: 'Broadcast', href: `${base}/broadcast` },
         ]),
     { label: 'Activity', href: `${base}/log` },
     { label: 'Settings', href: `${base}/settings` },

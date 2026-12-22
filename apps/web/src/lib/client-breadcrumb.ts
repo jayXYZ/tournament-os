@@ -13,5 +13,18 @@ export function clientBreadcrumb(
     if (!(target instanceof Element) || target.closest('[data-sentry-block]'))
       return null
   }
+  if (breadcrumb.category === 'navigation' && breadcrumb.data) {
+    const { from, to } = breadcrumb.data
+    if (
+      [from, to].some(
+        (value) =>
+          typeof value === 'string' &&
+          /(?:^|\/)(?:staff\/|broadcast\/controller\/|build\/obs\/index\.html#)/.test(
+            value,
+          ),
+      )
+    )
+      return null
+  }
   return omitInvitationLinks(breadcrumb)
 }

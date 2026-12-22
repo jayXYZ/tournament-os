@@ -27,7 +27,7 @@ const decks = api.tournaments.decklists;
 // These decisions are only valid now. Use one authenticated HTTP client per
 // attempt and a fresh server read (including on retry after a lost response).
 // The mutation still checks the precondition in its own transaction.
-function usePlayerWrite() {
+function usePlayerWrite(timeoutMs = 20_000) {
   const convex = useConvex();
   const token = usePlayerToken();
   const busy = useRef(false);
@@ -57,7 +57,7 @@ function usePlayerWrite() {
           ),
         );
         controller.abort();
-      }, 20_000);
+      }, timeoutMs);
     });
     try {
       if (!mounted.current || !convex.connectionState().isWebSocketConnected) {
@@ -209,16 +209,19 @@ let afterWrite = 0;
 
 // Native consent and preference changes must not join the realtime client's
 // retry queue. Check the token belongs to the viewer who opened this form.
-export function useLivePlayerWrite(subject: string | null) {
-  const write = usePlayerWrite();
+export function useLivePlayerWrite(subject: string | null, timeoutMs?: number) {
+  const write = usePlayerWrite(timeoutMs);
   const convex = useConvex();
   return <M extends FunctionReference<"mutation">>(
     mutation: M,
     args: FunctionArgs<M>,
+    active?: () => boolean,
   ): Promise<FunctionReturnType<M>> =>
     write(async (client) => {
       await requireViewer(client, subject);
       return async () => {
+        // A live control can close or be replaced during the viewer check.
+        if (active && !active()) throw new Error("Control closed.");
         const result = await client.mutation(mutation, args, {
           skipQueue: true,
         });

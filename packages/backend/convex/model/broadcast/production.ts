@@ -26,7 +26,10 @@ import {
 
 type EventArgs = { tournamentId: Id<"tournaments"> };
 
-export async function consoleView(ctx: QueryCtx, { tournamentId }: EventArgs) {
+export async function consoleView(
+  ctx: QueryCtx,
+  { tournamentId }: EventArgs & { nonce?: string },
+) {
   const access = await producer(ctx, tournamentId);
   const {
     canConfigure,

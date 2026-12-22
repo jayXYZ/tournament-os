@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 
+const root = resolve(import.meta.dirname, "../..");
 const port = Number(process.env.FIELD_PORT ?? 43781);
 if (!Number.isInteger(port) || port < 1024 || port > 65534)
   throw Error(
@@ -38,7 +39,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
   const key = execFileSync(binary, ["keygen", "admin-key", ...instance], {
     encoding: "utf8",
   }).trim();
-  const cwd = mkdtempSync(resolve("node_modules/.field-"));
+  const cwd = mkdtempSync(resolve(root, "node_modules/.field-"));
   // Keep the executor's Unix socket path short even in deep worktrees.
   const scratch = mkdtempSync("/tmp/field-");
   const env = { PATH: process.env.PATH, HOME: cwd, TMPDIR: scratch };
@@ -123,7 +124,7 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
       await sleep(100);
     }
     for (const item of ["package.json", "convex.json", "convex"]) {
-      cpSync("packages/backend/" + item, cwd + "/" + item, {
+      cpSync(resolve(root, "packages/backend", item), cwd + "/" + item, {
         recursive: true,
         filter: (path) => !path.endsWith("/crons.ts"),
       });
@@ -169,23 +170,27 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
     }
     instrument?.(cwd + "/convex");
     symlinkSync(
-      resolve("packages/backend/node_modules"),
+      resolve(root, "packages/backend/node_modules"),
       cwd + "/node_modules",
     );
     function cli(...args) {
-      const result = spawnSync(resolve("node_modules/.bin/convex"), args, {
-        encoding: "utf8",
-        cwd,
-        env: {
-          ...env,
-          CONVEX_SELF_HOSTED_URL: url,
-          CONVEX_SELF_HOSTED_ADMIN_KEY: key,
-          CONVEX_DISABLE_TELEMETRY: "1",
+      const result = spawnSync(
+        resolve(root, "node_modules/.bin/convex"),
+        args,
+        {
+          encoding: "utf8",
+          cwd,
+          env: {
+            ...env,
+            CONVEX_SELF_HOSTED_URL: url,
+            CONVEX_SELF_HOSTED_ADMIN_KEY: key,
+            CONVEX_DISABLE_TELEMETRY: "1",
+          },
+          timeout: 60000,
+          maxBuffer: 8 * 1024 * 1024,
+          stdio: "pipe",
         },
-        timeout: 60000,
-        maxBuffer: 8 * 1024 * 1024,
-        stdio: "pipe",
-      });
+      );
       if (result.error) throw result.error;
       if (result.status !== 0) throw Error(result.stderr);
       // Convex data writes only a diagnostic for an empty table, even

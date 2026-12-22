@@ -111,7 +111,8 @@ function Seat({
         )}
       </div>
       {playing && (
-        <strong
+        <span
+          role="img"
           className="pp-bug-life"
           style={{
             fontSize: Math.min(4.65, 11.4 / String(player.life).length) + 'cqw',
@@ -119,7 +120,7 @@ function Seat({
           aria-label={player.life + ' life'}
         >
           {player.life}
-        </strong>
+        </span>
       )}
     </div>
   )

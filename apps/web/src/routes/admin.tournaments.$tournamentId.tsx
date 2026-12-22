@@ -26,8 +26,8 @@ function TournamentManagerLayout() {
     publicCode,
   })
   // The overview renders the progress strip itself, expanded into the live
-  // status band beneath the event's heading; every other route gets the
-  // compact strip here so the timeline stays the round selector everywhere.
+  // status band. Broadcast keeps competition actions away from Take.
+  // Other competition views share the compact round selector.
   // Asked of the router's matched route tree rather than the URL text, so a
   // trailing slash, base path, or param encoding cannot show both at once.
   const registrationOnly = managed?.tournament.format === 'registration only'
@@ -35,16 +35,19 @@ function TournamentManagerLayout() {
     select: (matches) =>
       matches.some((match) =>
         [
+          '/admin/tournaments/$tournamentId/broadcast',
           '/admin/tournaments/$tournamentId/pairings',
           '/admin/tournaments/$tournamentId/timer',
           '/admin/tournaments/$tournamentId/standings',
         ].includes(match.routeId),
       ),
   })
-  const isOverview = useChildMatches({
+  const hideProgress = useChildMatches({
     select: (matches) =>
       matches.some(
-        (match) => match.routeId === '/admin/tournaments/$tournamentId/',
+        (match) =>
+          match.routeId === '/admin/tournaments/$tournamentId/' ||
+          match.routeId === '/admin/tournaments/$tournamentId/broadcast',
       ),
   })
 
@@ -59,7 +62,7 @@ function TournamentManagerLayout() {
       )}
 
       <FixedTableNotices key={managed?.tournament._id}>
-        {managed && !registrationOnly && !isOverview ? (
+        {managed && !registrationOnly && !hideProgress ? (
           <TournamentProgressBar
             tournamentId={managed.tournament._id}
             publicCode={publicCode}

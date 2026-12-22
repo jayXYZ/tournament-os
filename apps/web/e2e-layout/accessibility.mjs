@@ -27,6 +27,26 @@ const browseRanks = [
   'Rank 2 Player 2 1–0–0 3',
 ]
 const cases = [
+  [
+    organizer + '/broadcast',
+    'OBS setup',
+    'button',
+    'Take',
+    [
+      ['OBS setup', 'OBS browser source', 'Copy OBS URL'],
+      ['Enlarge Preview', 'Preview · Test signal', 'Close'],
+      ['Enlarge On air', 'On air · Test signal', 'Close'],
+      ['Choose table', 'Choose table', 'Table number or player'],
+      ['Reviewed tables', 'Reviewed tables', 'Close'],
+    ],
+  ],
+  [
+    '/broadcast/controller/LOCAL',
+    'Claim controller',
+    'button',
+    'Claim controller',
+    [],
+  ],
   [organizer, 'QR code', 'button', 'Enter result for table 7', popups.overview],
   [
     organizer + '/registrations',
@@ -287,6 +307,15 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     ax('button', 'Download confirmed roster (CSV)')
     ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
+  } else if (path.endsWith('/broadcast')) {
+    ax('region', 'Preview')
+    ax('region', 'On air')
+    await tabTo(page, button('OBS setup'), key)
+    await tabTo(page, key, button('Clear'))
+    assert.equal(
+      await page.getByRole('link', { name: /^Round timer:/ }).count(),
+      0,
+    )
   } else if (path.startsWith(organizer)) {
     ax('StaticText', 'Swiss, Round 3, Not started')
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
@@ -584,7 +613,9 @@ try {
             tabs,
             limits: path.endsWith('?conflict')
               ? new Map([['color-contrast', tabs.length]])
-              : path.endsWith('?roster') || path.endsWith('?review')
+              : path.endsWith('?roster') ||
+                  path.endsWith('?review') ||
+                  path.endsWith('/broadcast')
                 ? extraScan(controls).limits
                 : path.includes('?timer=')
                   ? timerRemaining

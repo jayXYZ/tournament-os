@@ -1,5 +1,10 @@
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useMutation, useQuery } from 'convex/react'
+import {
+  useMutation,
+  useQuery_experimental as useObservation,
+  useQuery,
+} from 'convex/react'
 import { toast } from 'sonner'
 import { useViewerAuthGate } from '@paper-pairings/core'
 import {
@@ -11,6 +16,7 @@ import {
   MAX_MATCH_TIME_EXTENSION_REASON_LENGTH,
 } from '@paper-pairings/shared/timer-utils'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { useSignal } from './broadcast/use-signal'
 import type { FunctionReturnType } from 'convex/server'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import { Button } from '@/components/ui/button'
@@ -59,12 +65,38 @@ export function EventStaffBoard({ link }: { link: string }) {
               {board.round?.name ?? 'Waiting for published pairings'}
             </p>
           </header>
+          {board.role === 'coverage' && auth.userId && (
+            <ControllerLink
+              key={auth.userId}
+              link={link}
+              subject={auth.userId}
+            />
+          )}
           {board.round && (
             <Tables link={link} role={board.role} round={board.round} />
           )}
         </section>
       )}
     </SiteShell>
+  )
+}
+
+function ControllerLink({ link, subject }: { link: string; subject: string }) {
+  const signal = useSignal(subject)
+  const observation = useObservation({
+    query: api.tournaments.broadcast.controller,
+    args: signal.ready
+      ? { context: { kind: 'staff', link }, nonce: signal.nonce }
+      : 'skip',
+  })
+  if (observation.status !== 'success' || !observation.data) return null
+  const grant = observation.data
+  return (
+    <Button className="min-h-11" asChild>
+      <Link to="/broadcast/controller/$link" params={{ link }}>
+        Open controller · Table {grant.table}
+      </Link>
+    </Button>
   )
 }
 

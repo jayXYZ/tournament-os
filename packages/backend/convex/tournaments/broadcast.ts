@@ -31,7 +31,7 @@ const event = { tournamentId: v.id("tournaments") };
 const current = { ...event, sourceId: v.id("broadcastSources") };
 
 export const console = query({
-  args: event,
+  args: { ...event, nonce: v.optional(v.string()) },
   returns: consoleView,
   handler: production.consoleView,
 });

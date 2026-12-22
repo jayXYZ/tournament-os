@@ -1,0 +1,24 @@
+.broadcast-matte {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-4);
+  background:
+    radial-gradient(ellipse at top, #43526e36, #13162238),
+    repeating-conic-gradient(#20232f 0% 25%, #1b1e2a 0% 50%) 0 0 / 1.5rem 1.5rem;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.broadcast-tally {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--gray-8);
+}
+.broadcast-tally[data-active='true'] {
+  background: var(--iris-9);
+}
+.broadcast-tally[data-active='true'][data-live='true'] {
+  background: var(--red-9);
+}
