@@ -79,34 +79,26 @@ export function useWithdrawals(
       .appear
     const label = nameOnly ? 'name' : 'appearance'
     const id = assignmentId + '-' + side + '-' + label
-    function remember(error: string) {
-      const message =
-        row.round +
-        ' · Table ' +
-        row.table +
-        ' · ' +
-        side +
-        ' · ' +
-        label +
-        '. ' +
-        error
-      setWarnings((list) => [
-        ...list.filter((item) => item.id !== id),
-        {
-          id,
-          assignmentId,
-          appearanceRevision,
-          generation,
-          side,
-          nameOnly,
-          message,
-        },
-      ])
+    const detail =
+      row.round + ' · Table ' + row.table + ' · ' + side + ' · ' + label + '. '
+    const warning = {
+      id,
+      assignmentId,
+      appearanceRevision,
+      generation,
+      side,
+      nameOnly,
+      message: detail + 'Check the saved permission before resuming.',
     }
-    // Remember the requested reduction before the HTTP preflight. If the
-    // auth gate interrupts us, the affected draft must still be withheld.
+    // An earlier Take may return from preflight before React commits. Arm
+    // its guard synchronously, even if the auth gate then interrupts us.
+    const next = [
+      ...(memory.withdrawals ?? []).filter((item) => item.id !== id),
+      warning,
+    ]
+    memory.withdrawals = next
+    setWarnings(next)
     setAttempt(id)
-    remember('Check the saved permission before resuming.')
     void command.run(
       broadcast.reviewAppearance,
       input,
@@ -122,7 +114,16 @@ export function useWithdrawals(
           ),
         )
       },
-      { failure: remember },
+      {
+        failure: (error) => {
+          // The subscription may already have confirmed this withdrawal.
+          setWarnings((list) =>
+            list.map((item) =>
+              item === warning ? { ...item, message: detail + error } : item,
+            ),
+          )
+        },
+      },
     )
   }
   const choice = desk?.preview.choice
