@@ -28,8 +28,13 @@ export function Correction({
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="outline" disabled={disabled}>
+      <DialogTrigger
+        asChild
+        onClick={(event) => {
+          if (disabled) event.preventDefault()
+        }}
+      >
+        <Button variant="outline" aria-disabled={disabled}>
           Correct totals
         </Button>
       </DialogTrigger>
@@ -43,6 +48,7 @@ export function Correction({
         </DialogHeader>
         {open && (
           <CorrectionForm
+            key={view.observationRevision}
             view={view}
             disabled={disabled}
             save={(values) => {

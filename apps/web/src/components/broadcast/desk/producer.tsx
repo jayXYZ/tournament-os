@@ -2,13 +2,16 @@ import { useLayoutEffect, useRef } from 'react'
 import { useQuery_experimental as useObservation } from 'convex/react'
 import { ArrowRight, Square } from 'lucide-react'
 import { broadcast } from '../contracts'
-import { useCommand } from '../use-signal'
-import { useDesk } from './session'
+import { useCommand, useSignal } from '../use-signal'
+import { useWriter } from '../controller/use-writer'
+import { useDeskAccount } from './account'
+import { Notice, useSafetyActions } from './session'
 import { Monitor } from './monitors'
 import { Setup, StartProduction } from './setup'
 import { OperatorPanel } from './operator'
 import { TableInfo } from './design'
 import { Selection } from './picker'
+import type { Safety } from './session'
 import type { Station } from './station'
 import type { Desk, Source, Target } from '../contracts'
 import type { Signal } from '../use-signal'
@@ -17,13 +20,26 @@ import { Button } from '@/components/ui/button'
 
 type EventInfo = { tournamentId: Target['tournamentId']; name: string }
 
-export function Producer({ tournamentId, name }: EventInfo) {
-  const { signal, writer: memory } = useDesk()
+export function Producer(props: EventInfo) {
+  const account = useDeskAccount()
+  return (
+    <ProducerSession
+      key={account.subject + ':' + props.tournamentId}
+      {...props}
+    />
+  )
+}
+
+function ProducerSession({ tournamentId, name }: EventInfo) {
+  const account = useDeskAccount()
+  const signal = useSignal(account.subject)
+  const memory = useWriter(signal, account)
   const result = useObservation({
     query: broadcast.console,
     args: signal.ready ? { tournamentId, nonce: signal.nonce } : 'skip',
   })
   const desk = result.status === 'success' ? result.data : null
+  const safety = useSafetyActions(signal, desk)
   // Rotating the URL remounts the desk but preserves the server's writer.
   // Require a totals check before resuming any interrupted local session.
   const visit = {
@@ -71,6 +87,7 @@ export function Producer({ tournamentId, name }: EventInfo) {
           desk={desk}
           source={desk.source}
           writer={writer}
+          safety={safety}
           name={name}
           tournamentId={tournamentId}
           signal={visit}
@@ -114,15 +131,18 @@ function LiveDesk({
   source,
   writer,
   signal,
+  safety,
 }: EventInfo & {
   desk: Desk
   source: Source
   writer: Writer
+  safety: Safety
   signal: Signal
 }) {
   const action = useCommand(signal)
   const bar = useToolbar()
-  const { clear, approve, withdraw, revoke } = useDesk()
+  const { clear, withdraw, revoke, interruption } = safety
+  const approve = useCommand(signal)
   const target = { tournamentId, sourceId: source.sourceId }
   const station: Station = {
     desk,
@@ -164,7 +184,9 @@ function LiveDesk({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Setup station={station} />
+            {/* Never carry a held Space press into a replacement draft. */}
             <Button
+              key={draftRevision + ':' + programRevision}
               variant="brand"
               disabled={
                 !ready ||
@@ -188,7 +210,14 @@ function LiveDesk({
               variant="destructive"
               className="focus-visible:outline-red-11"
               disabled={clear.busy}
-              onClick={() => void clear.run(broadcast.clear, target)}
+              onClick={() =>
+                clear.run(
+                  target,
+                  (latest) =>
+                    latest.program.choice.kind === 'blank' &&
+                    latest.source!.programRevision > programRevision,
+                )
+              }
             >
               <Square aria-hidden />
               Clear
@@ -200,32 +229,26 @@ function LiveDesk({
             {action.error}
           </p>
         )}
-        {(withdraw.busy || clear.busy || revoke.busy) && (
+        {safety.pending && (
           <p role="status" className="text-sm">
-            Waiting for confirmation. Hide the source in OBS if needed.
+            Wait for confirmation before leaving Broadcast. Hide the source in
+            OBS if needed.
           </p>
         )}
-        {withdraw.error && (
-          <p role="alert" className="text-sm text-red-a11">
-            Permission change unconfirmed. Hide the source in OBS.{' '}
-            {withdraw.error}
-          </p>
-        )}
-        {approve.error && (
-          <p role="alert" className="text-sm text-red-a11">
-            {approve.error}
-          </p>
-        )}
-        {revoke.error && (
-          <p role="alert" className="text-sm text-red-a11">
-            Revocation unconfirmed. {revoke.error}
-          </p>
-        )}
-        {clear.error && (
-          <p role="alert" className="text-sm text-red-a11">
-            Clear unconfirmed. Hide the source in OBS. {clear.error}
-          </p>
-        )}
+        <Notice
+          action={interruption}
+          label="Interrupted request. Hide the source in OBS."
+        />
+        <Notice
+          action={withdraw}
+          label="Permission change unconfirmed. Hide the source in OBS."
+        />
+        <Notice action={approve} label="Approval unconfirmed." />
+        <Notice action={revoke} label="Revocation unconfirmed." />
+        <Notice
+          action={clear}
+          label="Clear unconfirmed. Hide the source in OBS."
+        />
       </div>
       <div className="grid min-w-0 gap-5 md:grid-cols-2">
         <Monitor value={preview} />

@@ -3,7 +3,8 @@ import { useQuery_experimental as useObservation } from 'convex/react'
 import { ChevronLeft, Radio } from 'lucide-react'
 import { useViewerAuthGate } from '@paper-pairings/core'
 import { broadcast, ownsControl, scoreLine } from '../contracts'
-import { useCommand, useResumeAuth, useSignal } from '../use-signal'
+import { useCommand, useSignal } from '../use-signal'
+import { useResumeAuth } from '../use-resume-auth'
 import { WriterControls } from './writer'
 import { useWriter } from './use-writer'
 import { Button } from '@/components/ui/button'
@@ -71,10 +72,11 @@ function PhoneSession({
   })
   const view = result.status === 'success' ? result.data : null
   const holding =
-    !!writer.session &&
-    (!signal.ready ||
-      result.status === 'pending' ||
-      (!!view && ownsControl(view, writer.session.claim)))
+    action.busy ||
+    (!!writer.session &&
+      (!signal.ready ||
+        result.status === 'pending' ||
+        (!!view && ownsControl(view, writer.session.claim))))
   useBlocker({
     shouldBlockFn: () =>
       !window.confirm(
@@ -122,7 +124,9 @@ function PhoneSession({
           {action.error}
         </p>
       )}
-      {view.claimed ? (
+      {action.busy && !writer.session ? (
+        <p role="status">Claiming controller…</p>
+      ) : view.claimed ? (
         <WriterControls
           signal={signal}
           context={context}

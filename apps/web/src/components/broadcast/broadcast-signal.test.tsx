@@ -16,10 +16,12 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
 }))
-const client = { connectionState: () => state.socket }
+const client = {
+  connectionState: () => state.socket,
+  subscribeToConnectionState: () => () => {},
+}
 vi.mock('convex/react', () => ({
   useConvex: () => client,
-  useConvexConnectionState: () => state.socket,
   useQuery_experimental: ({ args }: { args: unknown }) => {
     state.read(args)
     return args === 'skip'

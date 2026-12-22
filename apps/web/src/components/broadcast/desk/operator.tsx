@@ -177,11 +177,14 @@ export function OperatorPanel({ station, writer }: Props) {
                 className="focus-visible:outline-red-11"
                 disabled={revoke.busy}
                 onClick={() =>
-                  void revoke.run(broadcast.revokeOperator, {
-                    ...target,
-                    assignmentId: control.assignmentId,
-                    controlRevision,
-                  })
+                  revoke.run(
+                    {
+                      ...target,
+                      assignmentId: control.assignmentId,
+                      controlRevision,
+                    },
+                    (latest) => latest.controlRevision > controlRevision,
+                  )
                 }
               >
                 Revoke control

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import type { Claim } from '../contracts'
 import type { Signal } from '../use-signal'
@@ -11,10 +11,15 @@ type Session = {
   problem?: string
 }
 
+export type WriterMemory = { session: Session | null }
+
 // Only the component for this account and event holds the writer token.
 // A fresh read after a gap cannot by itself arm the controls again.
-export function useWriter(signal: Signal) {
-  const [session, set] = useState<Session | null>(null)
+export function useWriter(signal: Signal, memory?: WriterMemory) {
+  const [session, set] = useState<Session | null>(() => memory?.session ?? null)
+  useLayoutEffect(() => {
+    if (memory) memory.session = session
+  }, [memory, session])
   return {
     session,
     claim: (claim: Claim, visit = signal.nonce) => set({ claim, visit }),

@@ -1,4 +1,5 @@
 import { broadcast } from '../contracts'
+import type { Safety } from './session'
 import type { Command, Signal } from '../use-signal'
 import type { Assignment, Choice, Desk, Source, Target } from '../contracts'
 
@@ -8,8 +9,8 @@ export type Station = {
   desk: Desk
   action: Command
   approve: Command
-  withdraw: Command
-  revoke: Command
+  withdraw: Safety['withdraw']
+  revoke: Safety['revoke']
   signal: Signal
 }
 export function approved(row: Assignment) {

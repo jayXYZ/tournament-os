@@ -53,14 +53,28 @@ export function Permissions({
       const reducing =
         (permission.appear && !next.appear) ||
         (permission.showName && !next.showName)
-      const action = reducing ? withdraw : approve
-      void action.run(broadcast.reviewAppearance, {
+      const args = {
         ...target,
         assignmentId,
         appearanceRevision,
         draftRevision: desk.draftRevision,
         permissionA: side === 'A' ? next : permissionA,
         permissionB: side === 'B' ? next : permissionB,
+      }
+      if (!reducing) {
+        void approve.run(broadcast.reviewAppearance, args)
+        return
+      }
+      withdraw.run(args, (latest) => {
+        const saved = [
+          latest.preview.assignment,
+          latest.program.assignment,
+          latest.control?.assignment,
+        ].find((item) => item?.assignmentId === assignmentId)
+        if (!saved || saved.appearanceRevision <= appearanceRevision)
+          return false
+        const current = side === 'A' ? saved.permissionA : saved.permissionB
+        return next.appear ? !current.showName : !current.appear
       })
     }
     return (

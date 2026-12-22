@@ -279,7 +279,6 @@ export function ScoreControls({
       </div>
       {context.kind === 'desk' ? (
         <Correction
-          key={view.observationRevision}
           view={view}
           disabled={pending}
           save={(values) => change({ kind: 'correct', values })}

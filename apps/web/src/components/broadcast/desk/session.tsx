@@ -1,83 +1,83 @@
-import { createContext, useContext } from 'react'
-import { useViewerAuthGate } from '@paper-pairings/core'
-import { useCommand, useResumeAuth, useSignal } from '../use-signal'
-import { useWriter } from '../controller/use-writer'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useBlocker } from '@tanstack/react-router'
+import { broadcast } from '../contracts'
+import { useCommand } from '../use-signal'
+import { useDeskAccount } from './account'
+import type { FunctionArgs, FunctionReference } from 'convex/server'
+import type { Desk, Target } from '../contracts'
+import type { Signal } from '../use-signal'
 import { Button } from '@/components/ui/button'
-import { useAppAuth } from '@/lib/use-app-auth'
-import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 
-type Props = { children: ReactNode }
+type Check = (desk: Desk) => boolean
 
-// The admin auth gate removes the entire workspace during a token refresh.
-// Keep a single in-memory session above it, scoped to this user, event and
-// route. Neither sign-out nor leaving the desk can carry over a claim.
-export function DeskSession({ children, code }: Props & { code: string }) {
-  const auth = useAppAuth()
-  const viewer = useViewerAuthGate(auth)
-  if (!auth.userId && viewer !== 'signedOut')
-    return <p role="status">Checking access…</p>
-  if (!auth.userId)
-    return (
-      <main className="grid min-h-(--safe-height) content-center justify-items-center gap-3 p-4 text-center">
-        <p role="status">
-          Signed out. Hide the source in OBS if the output is unsafe.
-        </p>
-        <Button onClick={() => void auth.refreshAuth({ ensureSignedIn: true })}>
-          Sign in to the producer desk
-        </Button>
-      </main>
-    )
-  return (
-    <Session
-      key={auth.userId + ':' + code}
-      subject={auth.userId}
-      verified={viewer === 'ready'}
-      unverified={viewer === 'unverified'}
-    >
-      {children}
-    </Session>
-  )
+// A lost HTTP response can arrive after the subscription has already
+// confirmed the action. Check the specific change against a later revision.
+// A missing assignment by itself never proves consent was withdrawn.
+function useSafety<TMutation extends FunctionReference<'mutation'>>(
+  signal: Signal,
+  desk: Desk | null,
+  mutation: TMutation,
+) {
+  const command = useCommand(signal, 'safety')
+  const confirmed = useRef<Check | null>(null)
+  const { error, dismiss } = command
+  useLayoutEffect(() => {
+    if (error && desk && confirmed.current?.(desk)) dismiss()
+  }, [desk, error, dismiss])
+  function run(input: FunctionArgs<TMutation> & Target, check: Check) {
+    if (command.busy) return
+    confirmed.current = (latest) =>
+      latest.source?.sourceId !== input.sourceId || check(latest)
+    void command.run(mutation, input)
+  }
+  return { ...command, run }
 }
 
-function useDeskSession(subject: string, verified: boolean) {
-  const signal = useSignal(subject, verified)
-  const writer = useWriter(signal)
-  const clear = useCommand(signal, 'safety')
-  const revoke = useCommand(signal, 'safety')
-  const withdraw = useCommand(signal, 'safety')
-  const approve = useCommand(signal)
-  return { signal, writer, clear, revoke, withdraw, approve }
+export function useSafetyActions(signal: Signal, desk: Desk | null) {
+  const memory = useDeskAccount()
+  const clear = useSafety(signal, desk, broadcast.clear)
+  const withdraw = useSafety(signal, desk, broadcast.reviewAppearance)
+  const revoke = useSafety(signal, desk, broadcast.revokeOperator)
+  const pending = clear.busy || withdraw.busy || revoke.busy
+  const [interrupted, setInterrupted] = useState(() => memory.pending)
+  useLayoutEffect(() => {
+    memory.pending = pending || interrupted
+  }, [memory, pending, interrupted])
+  useBlocker({
+    shouldBlockFn: () => pending,
+    enableBeforeUnload: () => pending,
+    disabled: !pending,
+  })
+  const interruption = {
+    error: interrupted
+      ? 'Check the current output, permissions and operator before resuming.'
+      : null,
+    dismiss: () => setInterrupted(false),
+  }
+  return { clear, withdraw, revoke, interruption, pending }
 }
-const Context = createContext<ReturnType<typeof useDeskSession> | null>(null)
 
-function Session({
-  children,
-  subject,
-  verified,
-  unverified,
-}: Props & {
-  subject: string
-  verified: boolean
-  unverified: boolean
+export type Safety = ReturnType<typeof useSafetyActions>
+
+export function Notice({
+  action,
+  label,
+}: {
+  action: { error: string | null; dismiss: () => void }
+  label: string
 }) {
-  useResumeAuth(verified, unverified)
-  const value = useDeskSession(subject, verified)
-  if (!verified)
-    return (
-      <main className="grid min-h-(--safe-height) content-center gap-3 p-4 text-center">
-        <p role="status">
-          Checking the producer account. Hide the source in OBS if the output is
-          unsafe.
-        </p>
-        {unverified && <UnverifiedViewerEmpty />}
-      </main>
-    )
-  return <Context value={value}>{children}</Context>
-}
-
-export function useDesk() {
-  const value = useContext(Context)
-  if (!value) throw new Error('The producer desk needs a signed-in account.')
-  return value
+  if (!action.error) return null
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 text-sm text-red-a11"
+    >
+      <p className="min-w-0 flex-1">
+        {label} {action.error}
+      </p>
+      <Button variant="outline" size="sm" onClick={action.dismiss}>
+        Dismiss
+      </Button>
+    </div>
+  )
 }

@@ -147,6 +147,17 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+async function loseMutation(page: Page, url: string) {
+  await page.route(
+    url + '/api/mutation',
+    async (route) => {
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 1 },
+  )
+}
+
 async function holdViewer(page: Page, url: string) {
   const sent = deferred<void>()
   const resume = deferred<void>()
@@ -234,11 +245,31 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       const emergency = await holdViewer(desk, f.url)
       await clear.click()
       await emergency.sent
+      const pairings = desk.getByRole('link', { name: 'Pairings', exact: true })
+      const broadcastPath = desk.url()
+      await pairings.click()
+      await expect(
+        desk.getByText(/Wait for confirmation before leaving/),
+      ).toBeVisible()
+      await expect(desk).toHaveURL(broadcastPath)
       await hide(desk, true)
       await expect(desk.getByText(/Disconnected/)).toBeVisible()
       emergency.release()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await hide(desk, false)
+      await expect(clear).toBeEnabled()
+      const sidebar = desk.locator('[data-slot="sidebar"][data-state]')
+      await desk
+        .locator('[data-slot="sidebar-trigger"]:visible')
+        .first()
+        .click()
+      await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+      await pairings.click()
+      await expect(desk).toHaveURL(/\/pairings$/)
+      await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
+      await desk.getByRole('link', { name: 'Broadcast', exact: true }).click()
+      await expect(desk).toHaveURL(broadcastPath)
+      await expect(sidebar).toHaveAttribute('data-state', 'collapsed')
       await choose(desk, 1)
       const permission = desk
         .getByRole('checkbox', { name: 'Willing to appear' })
@@ -259,7 +290,21 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await phone
         .getByRole('link', { name: 'Open controller · Table 1' })
         .click()
+      const claimed = deferred<void>()
+      await phone.route(
+        f.url + '/api/mutation',
+        async (route) => {
+          const response = await route.fetch()
+          await claimed.promise
+          await route.fulfill({ response })
+        },
+        { times: 1 },
+      )
       await button(phone, 'Claim controller').click()
+      await expect(desk.getByText(/Phone · Coverage · Active/)).toBeVisible()
+      await expect(phone.getByText('Claiming controller…')).toBeVisible()
+      await expect(phone.getByText(/Read only/)).toHaveCount(0)
+      claimed.resolve()
       await expect(
         phone.getByRole('heading', { name: /Who is on camera left/ }),
       ).toBeFocused()
@@ -290,7 +335,12 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(phone, 'Check sides').click()
       await button(phone, 'Cancel').click()
       await button(phone, 'Check sides').click()
-      await button(desk, 'Swap sides').click()
+      await button(phone, 'B · Player B').click()
+      await button(desk, 'Use in Preview').click()
+      await expect(
+        desk.getByText('Matches Preview. Take to confirm.'),
+      ).toBeVisible()
+      await button(phone, 'Check sides').click()
       await expect(preview.locator('.pp-bug-life')).toHaveText(['20', '17'])
       await expect(obsLife).toHaveText(['17', '20'])
       await take.click()
@@ -385,8 +435,13 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
 
       // A revocation and handoff during a gap stop the old writer.
       await mobile.offline(true)
+      await loseMutation(desk, f.url)
       await button(desk, 'Revoke control').click()
       await expect(desk.getByText(/No operator/)).toBeVisible()
+      await expect(
+        desk.getByText(/Wait for confirmation before leaving/),
+      ).toHaveCount(0)
+      await expect(desk.getByText(/Revocation unconfirmed/)).toHaveCount(0)
       await mobile.offline(false)
       await expect(
         phone.getByRole('heading', { name: 'Control unavailable' }),
@@ -420,6 +475,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await desk.getByRole('textbox', { name: /^A · .* life$/ }).fill('17')
       await button(desk, 'Review correction').click()
       await button(desk, 'Apply correction').click()
+      await expect(button(desk, 'Correct totals')).toBeFocused()
       await expect(obsLife).toHaveText(['9', '17'])
 
       // A result freezes tracking. A corrected result requires another Take.
@@ -444,7 +500,21 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // The same URL follows the second table, starting from a fresh 20–20.
       await clear.click()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
-      for (let table = 4; table <= 10; table++) await f.previewTable(table)
+      // A keydown reviews exactly one selection. Another producer staging
+      // a new match before keyup must not Take it on this desk.
+      await choose(desk, 4)
+      await button(desk, 'Test signal').click()
+      await expect(preview).toContainText('Alex Rivers')
+      await expect(take).toBeEnabled()
+      await take.focus()
+      await desk.keyboard.down('Space')
+      await f.previewTable(4)
+      await expect(preview).toContainText('Table 4')
+      await expect(take).toBeEnabled()
+      await expect(take).not.toBeFocused()
+      await desk.keyboard.up('Space')
+      await expect(live).toContainText('Output is clear')
+      for (let table = 5; table <= 10; table++) await f.previewTable(table)
       await choose(desk, 2)
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
@@ -476,6 +546,23 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
         'sunset',
       )
       await obs.reload()
+      await expect(obsLife).toHaveText(['20', '20'])
+
+      // The permission change commits, but HTTP acknowledgement is lost.
+      // A later revision showing this exact withdrawal retires the warning.
+      await loseMutation(desk, f.url)
+      await allowNames.click()
+      await expect(allowNames).not.toBeChecked()
+      await expect(obs.locator('.pp-bug')).toHaveCount(0)
+      await expect(
+        desk.getByText(/Wait for confirmation before leaving/),
+      ).toHaveCount(0)
+      await expect(desk.getByText(/Permission change unconfirmed/)).toHaveCount(
+        0,
+      )
+      await allowNames.click()
+      await expect(allowNames).toBeChecked()
+      await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
 
       await output.offline(true)

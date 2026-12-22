@@ -1,14 +1,15 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   useConvex,
-  useConvexConnectionState,
   useQuery_experimental as useObservation,
 } from 'convex/react'
-import {
-  mutationErrorMessage,
-  useLivePlayerWrite,
-  useRestartConvexAuth,
-} from '@paper-pairings/core'
+import { mutationErrorMessage, useLivePlayerWrite } from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type {
   FunctionArgs,
@@ -29,30 +30,24 @@ function newVisit(socket: number, verified: boolean) {
   }
 }
 
-// A failed token refresh can leave Convex signed out even though the
-// provider still has this user. Try once on recovery, never in a retry loop.
-export function useResumeAuth(verified: boolean, unverified: boolean) {
-  const restart = useRestartConvexAuth()
-  const { isWebSocketConnected } = useConvexConnectionState()
-  const recover = useRef(false)
-  useLayoutEffect(() => {
-    if (verified) recover.current = true
-    if (!verified) {
-      const retry = () => {
-        if (!recover.current) return
-        recover.current = false
-        restart()
-      }
-      if (unverified && navigator.onLine && isWebSocketConnected) retry()
-      window.addEventListener('online', retry)
-      return () => window.removeEventListener('online', retry)
-    }
-  }, [verified, unverified, isWebSocketConnected, restart])
-}
-
 export function useSignal(subject: string, verified = true) {
   const client = useConvex()
-  const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
+  // Never start a realtime client from an SSR render. Only connection
+  // transitions matter, not the counters for unrelated requests.
+  const listen = useCallback(
+    (notify: () => void) => client.subscribeToConnectionState(notify),
+    [client],
+  )
+  const connectionCount = useSyncExternalStore(
+    listen,
+    () => client.connectionState().connectionCount,
+    () => -1,
+  )
+  const isWebSocketConnected = useSyncExternalStore(
+    listen,
+    () => client.connectionState().isWebSocketConnected,
+    () => false,
+  )
   const [visit, setVisit] = useState(() => newVisit(connectionCount, verified))
   const current = useRef(visit)
   const mounted = useRef(false)
@@ -216,6 +211,7 @@ export function useCommand(
       setBusy(false)
     }
   }
-  return { busy, run, error }
+  const dismiss = useCallback(() => setError(null), [])
+  return { busy, run, error, dismiss }
 }
 export type Command = ReturnType<typeof useCommand>

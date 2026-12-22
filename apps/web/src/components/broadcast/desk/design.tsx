@@ -20,8 +20,9 @@ function Appearance({ station, row }: { station: Station; row: Assignment }) {
       ? desk.control.proposedLeft
       : undefined
   const proposed =
-    desk.program.assignment?.assignmentId === row.assignmentId &&
-    desk.program.assignment.presentation.cameraLeft === suggestion
+    desk.program.choice.kind === 'match' &&
+    desk.program.choice.assignmentId === row.assignmentId &&
+    desk.program.choice.cameraLeft === suggestion
       ? undefined
       : suggestion
   const choice = design(desk, row)

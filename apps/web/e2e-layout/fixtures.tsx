@@ -260,7 +260,14 @@ export function useWriter({ nonce }: { nonce: string }) {
 const answers: Record<string, unknown> = {
   'cardCatalog:latest': null,
   'tournaments/eventStaff:manage': scoring
-    ? [{ _id: 'staff', role: 'coverage', name: 'Una Helper', account: null }]
+    ? [
+        {
+          assignmentId: 'staff',
+          role: 'coverage',
+          name: 'Una Helper',
+          account: null,
+        },
+      ]
     : [],
   'tournaments/eventStaff:board': {
     name: tournament.name,
@@ -656,6 +663,7 @@ export function useMutation(ref: FunctionReference<'mutation'>) {
 export const useAction = () => write
 export const useConvex = () => ({
   connectionState: useConvexConnectionState,
+  subscribeToConnectionState: () => () => {},
   query: (ref: FunctionReference<'query'>, args: unknown) => {
     const name = getFunctionName(ref)
     if (contrast && name === 'tournaments/entrantImport:preview')
