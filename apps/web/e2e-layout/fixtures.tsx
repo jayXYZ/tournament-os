@@ -249,7 +249,6 @@ export function useWriter({ nonce }: { nonce: string }) {
     session: scoring
       ? {
           claim,
-          resumed: broadcastState !== 'sides',
           visit:
             broadcastState === 'recovery' ? '' : nonce + (desk ? '-demo' : ''),
         }
@@ -486,6 +485,14 @@ const answers: Record<string, unknown> = {
       controlRevision: claim.controlRevision,
       gameGeneration: 1,
       observationRevision: 1,
+      lastAcknowledgement:
+        broadcastState === 'sides'
+          ? undefined
+          : {
+              commandId: 'orientation',
+              observationRevision: 1,
+              gameGeneration: 1,
+            },
       orientationRevision: 1,
       cameraLeft: 'a',
       canUndo: true,

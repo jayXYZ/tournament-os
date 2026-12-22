@@ -2,7 +2,6 @@ import { createContext, useContext, useMemo } from 'react'
 import { useMatch } from '@tanstack/react-router'
 import { useViewerAuthGate } from '@paper-pairings/core'
 import { useResumeAuth } from '../use-resume-auth'
-import type { WithdrawalWarning } from './withdrawals'
 import type { WriterMemory } from '../controller/use-writer'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -11,14 +10,12 @@ import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 
 type Memory = WriterMemory & {
   subject: string
-  interrupted?: number
-  withdrawals?: Array<WithdrawalWarning>
 }
 const Context = createContext<Memory | null>(null)
 
 // Keep the workspace in the same place when changing admin tabs. Only
-// this tab's writer claim and a safety warning need to outlive the admin
-// auth gate. Neither may carry into a different account, event or route.
+// this tab's writer claim needs to outlive the admin auth gate here.
+// Leaving the route or changing accounts must discard the claim.
 export function DeskAccount({ children }: { children: ReactNode }) {
   const code = useMatch({
     from: '/admin/tournaments/$tournamentId/broadcast',

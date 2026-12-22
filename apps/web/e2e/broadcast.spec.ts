@@ -522,8 +522,34 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // Reclaiming in the original tab must ignore its previous token.
       await grant(desk)
       await claim(desk, phone, f.url, true)
+      const sideB = button(phone, 'B · Player B')
       await expect(minusA).toHaveCount(0)
-      await button(phone, 'B · Player B').click()
+      await expect(button(phone, 'Cancel')).toHaveCount(0)
+      // Changing the on-air orientation must retire a held answer, but
+      // this writer has not confirmed a side yet.
+      await sideB.focus()
+      await phone.keyboard.down('Space')
+      await button(desk, 'Swap sides').click()
+      await expect(preview.locator('.pp-bug-life')).toHaveText(['16', '20'])
+      await take.click()
+      await expect(obsLife).toHaveText(['16', '20'])
+      await expect(sideB).not.toBeFocused()
+      await phone.keyboard.up('Space')
+      await expect(sideB).toBeEnabled()
+      await expect(minusA).toHaveCount(0)
+      await button(desk, 'Swap sides').click()
+      await expect(preview.locator('.pp-bug-life')).toHaveText(['20', '16'])
+      await take.click()
+      await expect(obsLife).toHaveText(['20', '16'])
+      // An answer that never reached the server still needs to be given.
+      await phone.route(f.url + '/api/mutation', (route) => route.abort(), {
+        times: 1,
+      })
+      await sideB.click()
+      await button(phone, 'Totals checked').click()
+      await expect(minusA).toHaveCount(0)
+      await expect(button(phone, 'Cancel')).toHaveCount(0)
+      await sideB.click()
       await expect(minusA).toBeEnabled()
       await grant(desk)
       await button(spare.page, 'Claim controller').click()
@@ -684,6 +710,14 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(desk.getByText(/Take paused/)).toBeVisible()
       await expect(take).toBeDisabled()
       await expect(clear).toBeEnabled()
+      // Moving between the ordinary tournament tabs must not discard a
+      // failed withdrawal, even though leaving discards a writer claim.
+      await pairings.click()
+      await expect(desk).toHaveURL(/\/pairings$/)
+      await desk.getByRole('link', { name: 'Broadcast', exact: true }).click()
+      await expect(desk).toHaveURL(broadcastPath)
+      await expect(warning).toContainText('Table 2 · A · name')
+      await expect(take).toBeDisabled()
       await allowB.focus()
       await desk.keyboard.press('Space')
       await expect(allowB).not.toBeChecked()

@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { useBlocker } from '@tanstack/react-router'
+import { useBlocker, useRouter } from '@tanstack/react-router'
 import { broadcast } from '../contracts'
 import { useCommand } from '../use-signal'
 import { useWithdrawals } from './withdrawals'
-import { useDeskAccount } from './account'
+import type { WithdrawalWarning } from './withdrawals'
 import type { FunctionArgs, FunctionReference } from 'convex/server'
-import type { Desk } from '../contracts'
+import type { Desk, Target } from '../contracts'
 import type { Signal } from '../use-signal'
 import { Button } from '@/components/ui/button'
 
@@ -36,10 +36,37 @@ function useSafety<TMutation extends FunctionReference<'mutation'>>(
   return { ...command, run }
 }
 
-export function useSafetyActions(signal: Signal, desk: Desk | null) {
-  const memory = useDeskAccount()
+type Warnings = {
+  interrupted?: number
+  withdrawals?: Array<WithdrawalWarning>
+}
+
+// Preserve unresolved warnings across client navigation, including a trip to
+// Pairings. Only this tab's router, account and event can recover them. Keep
+// claims, source links and player details out of the cache.
+const warnings = new WeakMap<object, Map<string, Warnings>>()
+
+export function useSafetyActions(
+  signal: Signal,
+  desk: Desk | null,
+  tournamentId: Target['tournamentId'],
+) {
+  const router = useRouter()
+  const key = JSON.stringify([signal.subject, tournamentId])
+  const [memory] = useState<Warnings>(
+    () => warnings.get(router)?.get(key) ?? {},
+  )
+  useLayoutEffect(() => {
+    return () => {
+      if (memory.interrupted || memory.withdrawals?.length) {
+        const entries = warnings.get(router) ?? new Map<string, Warnings>()
+        entries.set(key, memory)
+        warnings.set(router, entries)
+      } else warnings.get(router)?.delete(key)
+    }
+  }, [memory, key, router])
   const clear = useSafety(signal, desk, broadcast.clear)
-  const withdraw = useWithdrawals(signal, desk)
+  const withdraw = useWithdrawals(signal, desk, memory)
   const revoke = useSafety(signal, desk, broadcast.revokeOperator)
   const pending = clear.busy || withdraw.busy || revoke.busy
   const unresolved = pending || !!(clear.error || revoke.error)
@@ -59,8 +86,8 @@ export function useSafetyActions(signal: Signal, desk: Desk | null) {
   }, [memory, desk, unresolved, interrupted])
   useBlocker({
     shouldBlockFn: () => pending,
-    enableBeforeUnload: () => pending,
-    disabled: !pending,
+    enableBeforeUnload: () => pending || withdraw.warnings.length > 0,
+    disabled: !pending && withdraw.warnings.length === 0,
   })
   const interruption = {
     error: interrupted

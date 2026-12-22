@@ -1,7 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { broadcast } from '../contracts'
 import { useCommand } from '../use-signal'
-import { useDeskAccount } from './account'
 import type { Assignment, Desk } from '../contracts'
 import type { Signal } from '../use-signal'
 import type { FunctionArgs } from 'convex/server'
@@ -47,8 +46,11 @@ function conflicts(
   )
 }
 
-export function useWithdrawals(signal: Signal, desk: Desk | null) {
-  const memory = useDeskAccount()
+export function useWithdrawals(
+  signal: Signal,
+  desk: Desk | null,
+  memory: { withdrawals?: Array<WithdrawalWarning> },
+) {
   const command = useCommand(signal, 'safety')
   const [warnings, setWarnings] = useState(() => memory.withdrawals ?? [])
   const [attempt, setAttempt] = useState<string>()

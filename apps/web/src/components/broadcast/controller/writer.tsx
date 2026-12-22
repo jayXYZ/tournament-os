@@ -75,7 +75,6 @@ export function WriterControls({
       }
       signal={signal}
       claim={session.claim}
-      resumed={!!session.resumed}
       view={view}
       context={context}
       lost={writer.lost}

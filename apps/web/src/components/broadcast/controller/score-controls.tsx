@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils'
 type Props = {
   signal: Signal
   claim: Claim
-  resumed: boolean
   context: Request['context']
   view: Operator
   lost: (error?: unknown) => void
@@ -29,7 +28,6 @@ type Props = {
 export function ScoreControls({
   signal,
   claim,
-  resumed,
   context,
   view,
   lost,
@@ -56,19 +54,21 @@ export function ScoreControls({
     buffer.read,
     buffer.read,
   )
-  const [question, setQuestion] = useState(
-    context.kind === 'staff' &&
-      (!resumed || (!view.cameraLeft && !view.proposedLeft))
+  // The server only returns acknowledgements for this writer generation.
+  // The first staff command is always orientation. A hidden claim, failed
+  // request or producer swap cannot substitute for its acknowledgement.
+  const first = context.kind === 'staff' && !view.lastAcknowledgement
+  const [question, setQuestion] = useState<number | null>(() =>
+    context.kind === 'staff' && !first && !view.cameraLeft && !view.proposedLeft
       ? view.orientationRevision
       : null,
   )
-  // A producer swap expires the question, including a pointer or key
-  // activation that began when the old orientation was still on screen.
-  const choosing = question !== null && question === view.orientationRevision
+  const choosing = first || question === view.orientationRevision
+  const questionRevision = choosing ? view.orientationRevision : null
   const step = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
     if (context.kind === 'staff') step.current?.focus()
-  }, [choosing, context.kind])
+  }, [context.kind, questionRevision])
   const change = buffer.change
   const {
     seatA,
@@ -95,7 +95,11 @@ export function ScoreControls({
 
   if (choosing)
     return (
-      <section aria-label="Camera orientation" className="grid min-w-0 gap-4">
+      <section
+        key={questionRevision}
+        aria-label="Camera orientation"
+        className="grid min-w-0 gap-4"
+      >
         <div>
           <h2 tabIndex={-1} ref={step} className="font-semibold">
             Who is on camera left?
@@ -115,7 +119,7 @@ export function ScoreControls({
               change({
                 kind: 'orient',
                 seatId,
-                orientationRevision: question,
+                orientationRevision: view.orientationRevision,
               })
               setQuestion(null)
             }}
@@ -123,7 +127,7 @@ export function ScoreControls({
             <span className="wrap-anywhere">{seatLabel(view, seatId)}</span>
           </Button>
         ))}
-        {(cameraLeft || proposedLeft) && (
+        {!first && (cameraLeft || proposedLeft) && (
           <Button variant="outline" onClick={() => setQuestion(null)}>
             Cancel
           </Button>

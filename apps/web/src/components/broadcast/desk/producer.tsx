@@ -39,7 +39,7 @@ function ProducerSession({ tournamentId, name }: EventInfo) {
     args: signal.ready ? { tournamentId, nonce: signal.nonce } : 'skip',
   })
   const desk = result.status === 'success' ? result.data : null
-  const safety = useSafetyActions(signal, desk)
+  const safety = useSafetyActions(signal, desk, tournamentId)
   const action = useCommand(signal)
   const lastSource = useRef(desk?.source?.sourceId)
   const { busy, dismiss } = action
