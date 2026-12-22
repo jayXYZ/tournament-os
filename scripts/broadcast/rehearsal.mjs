@@ -184,6 +184,19 @@ export async function rehearse(run) {
         record,
         previewTable,
         startClock,
+        async withdrawName() {
+          const { source, draftRevision, preview } = await desk();
+          const row = preview.assignment;
+          await organizer.mutation(broadcast.reviewAppearance, {
+            ...event,
+            sourceId: source.sourceId,
+            draftRevision,
+            assignmentId: row.assignmentId,
+            appearanceRevision: row.appearanceRevision,
+            permissionA: { appear: true, showName: false },
+            permissionB: row.permissionB,
+          });
+        },
         async rotate() {
           const { source } = await desk();
           await organizer.mutation(broadcast.rotateSource, {

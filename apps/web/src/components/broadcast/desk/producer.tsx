@@ -5,7 +5,7 @@ import { broadcast } from '../contracts'
 import { useCommand, useSignal } from '../use-signal'
 import { useWriter } from '../controller/use-writer'
 import { useDeskAccount } from './account'
-import { Notice, useSafetyActions } from './session'
+import { Notice, WithdrawalNotices, useSafetyActions } from './session'
 import { Monitor } from './monitors'
 import { Setup, StartProduction } from './setup'
 import { OperatorPanel } from './operator'
@@ -40,6 +40,7 @@ function ProducerSession({ tournamentId, name }: EventInfo) {
   })
   const desk = result.status === 'success' ? result.data : null
   const safety = useSafetyActions(signal, desk)
+  const action = useCommand(signal)
   // Rotating the URL remounts the desk but preserves the server's writer.
   // Require a totals check before resuming any interrupted local session.
   const visit = {
@@ -88,6 +89,7 @@ function ProducerSession({ tournamentId, name }: EventInfo) {
           source={desk.source}
           writer={writer}
           safety={safety}
+          action={action}
           name={name}
           tournamentId={tournamentId}
           signal={visit}
@@ -132,14 +134,15 @@ function LiveDesk({
   writer,
   signal,
   safety,
+  action,
 }: EventInfo & {
+  action: Station['action']
   desk: Desk
   source: Source
   writer: Writer
   safety: Safety
   signal: Signal
 }) {
-  const action = useCommand(signal)
   const bar = useToolbar()
   const { clear, withdraw, revoke, interruption } = safety
   const approve = useCommand(signal)
@@ -201,6 +204,9 @@ function LiveDesk({
             <Setup station={station} />
             <Button
               ref={take}
+              onKeyDown={(event) => {
+                if (event.repeat) event.preventDefault()
+              }}
               key={draftRevision + ':' + programRevision}
               variant="brand"
               disabled={
@@ -262,10 +268,7 @@ function LiveDesk({
           action={interruption}
           label="Interrupted request. Hide the source in OBS."
         />
-        <Notice
-          action={withdraw}
-          label="Permission change unconfirmed. Hide the source in OBS."
-        />
+        <WithdrawalNotices action={withdraw} />
         <Notice action={approve} label="Approval unconfirmed." />
         <Notice action={revoke} label="Revocation unconfirmed." />
         <Notice

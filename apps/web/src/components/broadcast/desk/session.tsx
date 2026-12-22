@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { broadcast } from '../contracts'
 import { useCommand } from '../use-signal'
+import { useWithdrawals } from './withdrawals'
 import { useDeskAccount } from './account'
 import type { FunctionArgs, FunctionReference } from 'convex/server'
 import type { Desk } from '../contracts'
@@ -36,15 +37,24 @@ function useSafety<TMutation extends FunctionReference<'mutation'>>(
 export function useSafetyActions(signal: Signal, desk: Desk | null) {
   const memory = useDeskAccount()
   const clear = useSafety(signal, desk, broadcast.clear)
-  const withdraw = useSafety(signal, desk, broadcast.reviewAppearance)
+  const withdraw = useWithdrawals(signal, desk)
   const revoke = useSafety(signal, desk, broadcast.revokeOperator)
   const pending = clear.busy || withdraw.busy || revoke.busy
-  const unresolved =
-    pending || !!(clear.error || withdraw.error || revoke.error)
-  const [interrupted, setInterrupted] = useState(() => memory.unresolved)
+  const unresolved = pending || !!(clear.error || revoke.error)
+  const [interrupted, setInterrupted] = useState(() => memory.interrupted)
   useLayoutEffect(() => {
-    memory.unresolved = unresolved || interrupted
-  }, [memory, unresolved, interrupted])
+    // A disabled or new production has retired the previous output, grants
+    // and permissions, even if this tab missed the transition while offline.
+    const generation = desk?.configuration?.generation
+    if (desk && (!desk.source || (interrupted && interrupted !== generation))) {
+      setInterrupted(undefined)
+      memory.interrupted = undefined
+    } else if (unresolved) {
+      memory.interrupted = generation ?? memory.interrupted
+    } else {
+      memory.interrupted = interrupted
+    }
+  }, [memory, desk, unresolved, interrupted])
   useBlocker({
     shouldBlockFn: () => pending,
     enableBeforeUnload: () => pending,
@@ -54,12 +64,22 @@ export function useSafetyActions(signal: Signal, desk: Desk | null) {
     error: interrupted
       ? 'Check the current output, permissions and operator before resuming.'
       : null,
-    dismiss: () => setInterrupted(false),
+    dismiss: () => setInterrupted(undefined),
   }
   return { clear, withdraw, revoke, interruption, pending }
 }
 
 export type Safety = ReturnType<typeof useSafetyActions>
+
+export function WithdrawalNotices({ action }: { action: Safety['withdraw'] }) {
+  return action.warnings.map(({ id, message }) => (
+    <Notice
+      key={id}
+      action={{ error: message, dismiss: () => action.dismiss(id) }}
+      label="Permission change unconfirmed. Hide the source in OBS."
+    />
+  ))
+}
 
 export function Notice({
   action,
@@ -68,16 +88,22 @@ export function Notice({
   action: { error: string | null; dismiss: () => void }
   label: string
 }) {
+  const description = useId()
   if (!action.error) return null
   return (
     <div
       role="alert"
       className="flex flex-wrap items-center gap-2 text-sm text-red-a11"
     >
-      <p className="min-w-0 flex-1">
+      <p id={description} className="min-w-0 flex-1 wrap-anywhere">
         {label} {action.error}
       </p>
-      <Button variant="outline" size="sm" onClick={action.dismiss}>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-describedby={description}
+        onClick={action.dismiss}
+      >
         Dismiss
       </Button>
     </div>

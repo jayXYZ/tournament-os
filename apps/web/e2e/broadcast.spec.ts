@@ -21,9 +21,11 @@ type Fixture = {
   record: (a: number, b: number) => Promise<void>
   startClock: () => Promise<void>
   rotate: () => Promise<void>
+  withdrawName: () => Promise<void>
 }
 
 test.use({
+  actionTimeout: 15_000,
   trace: 'off',
   video: 'off',
   screenshot: 'off',
@@ -197,7 +199,7 @@ async function expireWhileOffline(
   await client.offline(false)
 }
 
-async function claim(desk: Page, phone: Page, url: string) {
+async function claim(desk: Page, phone: Page, url: string, suspend = false) {
   const claimed = deferred<void>()
   await phone.route(
     url + '/api/mutation',
@@ -212,7 +214,14 @@ async function claim(desk: Page, phone: Page, url: string) {
   await expect(desk.getByText(/Phone · Coverage · Active/)).toBeVisible()
   await expect(phone.getByText('Claiming controller…')).toBeVisible()
   await expect(phone.getByText(/Read only/)).toHaveCount(0)
+  if (suspend) await hide(phone, true)
+  const delivered = phone.waitForResponse(url + '/api/mutation')
   claimed.resolve()
+  await (await delivered).finished()
+  if (suspend) {
+    await hide(phone, false)
+    await button(phone, 'Totals checked').click()
+  }
 }
 
 async function grant(page: Page) {
@@ -259,10 +268,24 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Test signal').click()
       await expect(preview).toContainText('Alex Rivers')
       await expect(live).not.toContainText('Alex Rivers')
+      await take.evaluate((node) => {
+        node.ownerDocument.addEventListener('click', (e) => {
+          const target = e.target as Element
+          if (target.closest('button')?.textContent.trim() === 'Take')
+            performance.mark('keyboard-take')
+        })
+      })
       await take.focus()
-      await desk.keyboard.press('Space')
+      await desk.keyboard.down('Enter')
       await expect(obsLife).toHaveText(['17', '9'])
       await expect(take).toBeFocused()
+      await desk.keyboard.down('Enter')
+      await desk.keyboard.up('Enter')
+      expect(
+        await desk.evaluate(
+          () => performance.getEntriesByName('keyboard-take').length,
+        ),
+      ).toBe(1)
       // Switching to OBS during the viewer preflight cannot cancel Clear.
       const emergency = await holdViewer(desk, f.url)
       await clear.click()
@@ -312,6 +335,13 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await phone
         .getByRole('link', { name: 'Open controller · Table 1' })
         .click()
+      const confirmClaim = button(phone, 'Claim controller')
+      await confirmClaim.focus()
+      await phone.keyboard.down('Space')
+      await grant(desk)
+      await expect(confirmClaim).not.toBeFocused()
+      await phone.keyboard.up('Space')
+      await expect(confirmClaim).toBeEnabled()
       // The claim wins the race with Revoke. The new revision is an
       // active writer rather than proof the grant was removed.
       const revoking = await holdViewer(desk, f.url)
@@ -479,8 +509,8 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(phone.getByText('Control unavailable')).toBeVisible()
       // Reclaiming in the original tab must ignore its previous token.
       await grant(desk)
-      await claim(desk, phone, f.url)
-      await expect(phone.getByText(/Who is on camera left/)).toBeVisible()
+      await claim(desk, phone, f.url, true)
+      await expect(minusA).toBeEnabled()
       await grant(desk)
       await button(spare.page, 'Claim controller').click()
       await button(spare.page, 'B · Player B').click()
@@ -580,6 +610,42 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
         'sunset',
       )
       await obs.reload()
+      await expect(obsLife).toHaveText(['20', '20'])
+
+      // Do not turn a held withdrawal into consent when a second desk
+      // withdraws the same name before the local key is released.
+      await allowNames.focus()
+      await desk.keyboard.down('Space')
+      await f.withdrawName()
+      await expect(allowNames).not.toBeChecked()
+      await expect(allowNames).not.toBeFocused()
+      await desk.keyboard.up('Space')
+      await expect(obs.locator('.pp-bug')).toHaveCount(0)
+      await expect(allowNames).not.toBeChecked()
+      await allowNames.click()
+      await expect(allowNames).toBeChecked()
+      // Use Preview's B, ahead of any other controlled or on-air table
+      // whose permissions can only be reduced from here.
+      const allowB = desk
+        .getByRole('checkbox', { name: 'May show name' })
+        .nth(1)
+      await allowB.click()
+      await expect(allowB).toBeChecked()
+      await take.click()
+      await expect(obsLife).toHaveText(['20', '20'])
+
+      // B's successful withdrawal must not retire A's failed request.
+      const warning = desk.getByText(/Permission change unconfirmed/)
+      await desk.route(f.url + '/api/query', (route) => route.abort(), {
+        times: 1,
+      })
+      await allowNames.click()
+      await expect(warning).toContainText('Table 2 · A · name')
+      await allowB.click()
+      await expect(allowB).not.toBeChecked()
+      await expect(warning).toContainText('Table 2 · A · name')
+      await expect(allowNames).toBeChecked()
+      await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
 
       // The permission change commits, but HTTP acknowledgement is lost.

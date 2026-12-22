@@ -3,6 +3,7 @@ import { useQuery } from 'convex/react'
 import { History, ListFilter, Tv } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { broadcast, scoreLine } from '../contracts'
+import { WithdrawalNotices } from './session'
 import { approved, design, stage } from './station'
 import { Permissions } from './permissions'
 import type { Station } from './station'
@@ -223,12 +224,7 @@ function Picker({
           ) : (
             <p>Wait for released pairings.</p>
           ))}
-        {history && station.withdraw.error && (
-          <p role="alert" className="text-red-a11">
-            Permission change unconfirmed. Hide the source in OBS.{' '}
-            {station.withdraw.error}
-          </p>
-        )}
+        {history && <WithdrawalNotices action={station.withdraw} />}
         {station.action.error && (
           <p role="alert" className="text-red-a11">
             {station.action.error}

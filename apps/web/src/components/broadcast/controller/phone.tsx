@@ -148,7 +148,10 @@ function PhoneSession({
           writer={writer}
         />
       ) : (
-        <section className="grid gap-3">
+        <section
+          key={assignmentId + '-' + controlRevision}
+          className="grid gap-3"
+        >
           <h2 className="font-medium">Confirm your table</h2>
           <div className="grid gap-2 rounded-lg bg-gray-a3 p-3 text-sm wrap-anywhere">
             <p>
@@ -170,6 +173,7 @@ function PhoneSession({
                 broadcast.claimController,
                 { context, assignmentId, controlRevision, writerGeneration },
                 writer.claim,
+                { retainClaim: true },
               )
             }
           >

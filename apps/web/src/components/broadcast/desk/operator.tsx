@@ -115,6 +115,7 @@ function Assign({ station, writer, row }: Props & { row: Assignment }) {
                 broadcast.takeOver,
                 select(station, row),
                 writer.claim,
+                { retainClaim: true },
               )
             }
           >

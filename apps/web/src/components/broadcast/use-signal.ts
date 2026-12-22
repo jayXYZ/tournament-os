@@ -183,11 +183,16 @@ export function useCommand(
     mutation: TMutation,
     args: FunctionArgs<TMutation>,
     success?: (value: FunctionReturnType<TMutation>) => void,
+    options?: {
+      failure?: (message: string) => void
+      retainClaim?: boolean
+    },
   ) {
     if (pending.current) return
+    const fail = options?.failure ?? setError
     if (!signal.active()) {
       signal.refresh()
-      setError('The connection changed. Check the latest state and try again.')
+      fail('The connection changed. Check the latest state and try again.')
       return
     }
     pending.current = true
@@ -198,9 +203,15 @@ export function useCommand(
         attached.current &&
         (mode === 'safety' ? signal.sameConnection() : signal.active())
       const value = await write(mutation, args, active)
-      if (active()) success?.(value)
+      // A hidden tab may receive the only copy of a committed writer
+      // token. Its original visit still requires a review before use.
+      if (
+        active() ||
+        (options?.retainClaim && attached.current && signal.sameConnection())
+      )
+        success?.(value)
     } catch (err) {
-      setError(
+      fail(
         mutationErrorMessage(
           err,
           'Could not confirm. Check the latest state before trying again.',

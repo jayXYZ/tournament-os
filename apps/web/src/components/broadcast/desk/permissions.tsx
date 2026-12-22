@@ -65,20 +65,13 @@ export function Permissions({
         void approve.run(broadcast.reviewAppearance, args)
         return
       }
-      withdraw.run(args, (latest) => {
-        const saved = [
-          latest.preview.assignment,
-          latest.program.assignment,
-          latest.control?.assignment,
-        ].find((item) => item?.assignmentId === assignmentId)
-        if (!saved || saved.appearanceRevision <= appearanceRevision)
-          return false
-        const current = side === 'A' ? saved.permissionA : saved.permissionB
-        return next.appear ? !current.showName : !current.appear
-      })
+      withdraw.run(args, row, side)
     }
     return (
-      <fieldset className="min-w-0">
+      <fieldset
+        key={assignmentId + '-' + side + '-' + appearanceRevision}
+        className="min-w-0"
+      >
         <legend className="text-sm font-medium wrap-anywhere">
           {side} · {name}
         </legend>
