@@ -150,7 +150,9 @@ orientation. Keep the same Browser source URL.
   rechecked** only after verifying permission with that player. This removes
   a local warning without changing the saved permission. Warnings follow
   the same account and tournament between tabs in the organizer workspace.
-  They cannot protect another browser tab or survive a page reload.
+  Resolve each warning before leaving Broadcast. Another screen may close
+  without prompting. A warning cannot protect another browser tab or
+  survive a page reload.
 - **Phone locks or loses connection.** Stop entering changes. Reconnect
   and verify the same account. Unsent taps are discarded. A submitted
   change may still have arrived. Check any acknowledgement, life and game

@@ -3,10 +3,12 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { broadcast } from './contracts'
+import { useSafetyActions } from './desk/session'
 import { useResumeAuth } from './use-resume-auth'
 import { useCommand, useSignal } from './use-signal'
+import type { Safety } from './desk/session'
 import type { Command, Signal } from './use-signal'
-import type { Target } from './contracts'
+import type { Assignment, Desk, Target } from './contracts'
 import type { Root } from 'react-dom/client'
 import { clientBreadcrumb } from '@/lib/client-breadcrumb'
 
@@ -27,6 +29,10 @@ const client = {
     return () => listeners.delete(listener)
   },
 }
+vi.mock('@tanstack/react-router', () => ({
+  useRouter: () => client,
+  useBlocker: vi.fn(),
+}))
 vi.mock('convex/react', () => ({
   useConvex: () => client,
   useQuery_experimental: ({ args }: { args: unknown }) => {
@@ -222,4 +228,74 @@ test('reserves the recovery attempt until the token check expires and the socket
     window.dispatchEvent(new Event('online'))
   })
   expect(state.restart).toHaveBeenCalledTimes(1)
+})
+
+test('unconfirmed permissions follow only their account and tournament until resolved', async () => {
+  const assignment = {
+    assignmentId: 'table-one',
+    round: 'Round 1',
+    table: 1,
+    appearanceRevision: 1,
+  } as Assignment
+  const desk = {
+    configuration: { generation: 1 },
+    source: { sourceId: target.sourceId },
+    preview: {
+      assignment,
+      choice: {
+        kind: 'match',
+        assignmentId: assignment.assignmentId,
+        nameA: true,
+      },
+    },
+    program: { assignment: null },
+  } as Desk
+  let withdrawal!: Safety['withdraw']
+  function DeskProbe({ event }: { event: string }) {
+    const current = useSignal(state.viewer)
+    withdrawal = useSafetyActions(
+      current,
+      desk,
+      event as Target['tournamentId'],
+    ).withdraw
+    return null
+  }
+  function visit(subject: string, event: string) {
+    act(() => root.render(null))
+    state.viewer = subject
+    act(() => root.render(<DeskProbe event={event} />))
+  }
+  visit('owner', 'event')
+  state.write.mockRejectedValueOnce(new Error('Response lost'))
+  const anonymous = { appear: true, showName: false }
+  await act(async () => {
+    withdrawal.run(
+      {
+        ...target,
+        draftRevision: 1,
+        assignmentId: assignment.assignmentId,
+        appearanceRevision: assignment.appearanceRevision,
+        permissionA: anonymous,
+        permissionB: anonymous,
+      },
+      assignment,
+      'A',
+      vi.fn(),
+    )
+    expect(withdrawal.safeToSend()).toBe(false)
+    await Promise.resolve()
+  })
+  expect(withdrawal.blocked).toBe(true)
+  const warning = withdrawal.warnings[0]
+  visit('other', 'event')
+  expect(withdrawal.warnings).toEqual([])
+  visit('owner', 'other-event')
+  expect(withdrawal.warnings).toEqual([])
+  visit('owner', 'event')
+  expect(withdrawal.warnings).toEqual([warning])
+  expect(withdrawal.blocked).toBe(true)
+  act(() => withdrawal.dismiss(warning.id))
+  visit('owner', 'event')
+  expect(withdrawal.warnings).toEqual([])
+  expect(withdrawal.safeToSend()).toBe(true)
 })

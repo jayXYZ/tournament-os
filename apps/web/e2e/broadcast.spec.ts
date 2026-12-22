@@ -212,6 +212,12 @@ async function expireWhileOffline(
   await client.offline(false)
 }
 
+function canUnload(page: Page) {
+  return page.evaluate(() =>
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+  )
+}
+
 async function claim(desk: Page, phone: Page, url: string, suspend = false) {
   const claimed = deferred<void>()
   await phone.route(
@@ -515,11 +521,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // reappearing when the socket or visibility changes.
       await hide(phone, true)
       await expect(phone.getByText(/Input paused/)).toBeVisible()
-      expect(
-        await phone.evaluate(() =>
-          window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
-        ),
-      ).toBe(true)
+      expect(await canUnload(phone)).toBe(true)
       await hide(phone, false)
       await expect(phone.getByText('Control unavailable')).toBeVisible()
       // Reclaiming in the original tab must ignore its previous token.
@@ -713,6 +715,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(desk.getByText(/Take paused/)).toBeVisible()
       await expect(take).toBeDisabled()
       await expect(clear).toBeEnabled()
+      expect(await canUnload(desk)).toBe(false)
       // Moving between the ordinary tournament tabs must not discard a
       // failed withdrawal, even though leaving discards a writer claim.
       await pairings.click()
@@ -721,6 +724,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(desk).toHaveURL(broadcastPath)
       await expect(warning).toContainText('Table 2 · A · name')
       await expect(take).toBeDisabled()
+      expect(await canUnload(desk)).toBe(false)
       await allowB.focus()
       await desk.keyboard.press('Space')
       await expect(allowB).not.toBeChecked()
@@ -747,6 +751,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(desk.getByText(/Permission change unconfirmed/)).toHaveCount(
         0,
       )
+      expect(await canUnload(desk)).toBe(true)
       await allowNames.click()
       await expect(allowNames).toBeChecked()
       await take.click()
