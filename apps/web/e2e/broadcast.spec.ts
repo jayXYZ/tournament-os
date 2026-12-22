@@ -52,8 +52,7 @@ async function guests(browser: Browser, url: string) {
     await context.grantPermissions(['local-network-access'], { origin })
     let disconnected = false
     const sockets = new Set<WebSocketRoute>()
-    const recoveryFrames: Array<string> = []
-    let reconnecting = false
+    let recovery: { firstKind?: string } | undefined
     await context.routeWebSocket('**/*', (socket) => {
       if (
         disconnected ||
@@ -65,19 +64,27 @@ async function guests(browser: Browser, url: string) {
       // A blank DOM during an outage doesn't prove we reconnected. Watch
       // the anonymous source's next real subscription without keeping links
       // or the contents of a graphic.
-      if (!identity && reconnecting)
+      // Each socket keeps its own outage's record, so even a late callback
+      // from an old socket cannot satisfy a later assertion.
+      const attempt = recovery
+      if (attempt)
         server.onMessage((raw) => {
           socket.send(raw)
+          if (attempt.firstKind !== undefined) return
           const message = JSON.parse(String(raw)) as {
             type: string
             modifications?: Array<{ type: string; value?: { kind?: string } }>
           }
           if (message.type !== 'Transition') return
-          for (const update of message.modifications ?? []) {
-            if (update.type === 'QueryUpdated')
-              recoveryFrames.push(update.value?.kind ?? 'invalid')
-            if (update.type === 'QueryFailed') recoveryFrames.push('failed')
-          }
+          const update = message.modifications?.find(
+            (item) =>
+              item.type === 'QueryUpdated' || item.type === 'QueryFailed',
+          )
+          if (update)
+            attempt.firstKind =
+              update.type === 'QueryFailed'
+                ? 'failed'
+                : (update.value?.kind ?? 'invalid')
         })
     })
     await context.route('**/*', (route) => {
@@ -112,10 +119,10 @@ async function guests(browser: Browser, url: string) {
       }, identity)
     return {
       page,
-      recoveryFrames,
+      firstRecoveryKind: () => recovery?.firstKind,
       async offline(value: boolean) {
         disconnected = value
-        reconnecting = !value
+        recovery = !identity && !value ? {} : undefined
         await context.setOffline(value)
         if (value) {
           await Promise.all([...sockets].map((s) => s.close()))
@@ -287,6 +294,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       const { page: phone } = mobile
       const { page: obs } = output
       const obsLife = obs.locator('.pp-bug-life')
+      const games = obs.locator('.pp-bug-side .pp-bug-label')
       const preview = desk.getByRole('region', { name: 'Preview' })
       const live = desk.getByRole('region', { name: 'On air' })
       const take = button(desk, 'Take')
@@ -617,6 +625,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(obsLife).toHaveText(['9', '17'])
 
       // A result freezes tracking. A corrected result requires another Take.
+      await expect(games).toHaveText(['0 games won', '0 games won'])
       await f.record(2, 1)
       await expect(button(desk, 'Correct totals')).toHaveCount(0)
       await expect(obs.locator('.pp-bug-time')).toHaveCount(0)
@@ -783,7 +792,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await clear.click()
       await expect(live).toContainText('Output is clear')
       await output.offline(false)
-      await expect.poll(() => output.recoveryFrames[0]).toBe('blank')
+      await expect.poll(output.firstRecoveryKind).toBe('blank')
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
@@ -795,7 +804,6 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(button(desk, 'Correct totals')).toBeVisible()
       const loseB = desk.getByRole('button', { name: /^Remove life from B ·/ })
       const winA = desk.getByRole('button', { name: /^Game won by A ·/ })
-      const games = obs.locator('.pp-bug-side .pp-bug-label')
       await expect(games).toHaveText(['0 games won', '0 games won'])
       await loseB.click()
       await expect(obsLife).toHaveText(['20', '19'])
@@ -803,8 +811,17 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Confirm win').click()
       await expect(games).toHaveText(['1 game won', '0 games won'])
       await expect(obsLife).toHaveText(['20', '20'])
+
+      // This time the desk keeps the match on air and changes the score.
+      // Reconnect to the saved totals without another Take.
+      await output.offline(true)
+      await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await loseB.click()
+      await expect(live.locator('.pp-bug-life')).toHaveText(['20', '19'])
+      await output.offline(false)
+      await expect.poll(output.firstRecoveryKind).toBe('match')
       await expect(obsLife).toHaveText(['20', '19'])
+      await expect(games).toHaveText(['1 game won', '0 games won'])
       await winA.click()
       await button(desk, 'Confirm win').click()
       await expect(games).toHaveText(['2 games won', '0 games won'])

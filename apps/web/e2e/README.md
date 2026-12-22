@@ -32,7 +32,9 @@ The test tracks two tables through their official results on one OBS URL.
 It also covers a second device, lost responses, network gaps, desk
 takeover, consent withdrawal, score corrections and URL rotation. After
 a Clear during an outage, the source must receive a fresh blank graphic
-before the next Take.
+before the next Take. During a second outage, the desk changes a life
+total. The source must recover the match and updated score on its own.
+
 To measure the local control path, prefix the command with
 `PP_BROADCAST_SAMPLES=1`. This adds 100 separate clicks, checks one HTTP
 submission per click, distinct acknowledgements, consecutive revisions
