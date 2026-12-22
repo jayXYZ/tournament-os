@@ -129,6 +129,23 @@ valid. A match must have been selected before it finished. Use **Choose
 table** for the next pairing. Recheck players, permissions, operator and
 orientation. Keep the same Browser source URL.
 
+## When the tournament changes
+
+Keep the source hidden locally if the picture and the desk disagree.
+
+| Change                                                      | What the crew should do                                                                                                                                                                |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another table or round starts                               | Choose the next pairing yourself. The source never switches automatically. Earlier approved results remain available for recap without the new round’s clock.                          |
+| Round timer resets                                          | Check **Round time**. The same operator and observed totals stay in place.                                                                                                             |
+| Official score changes                                      | A correction invalidates the old result in Preview and blanks it on air. Preview the corrected result and select **Take** again.                                                       |
+| Staff mark the table empty (Ghost Match)                    | Tracking stops and the graphic clears. The flag and staff note stay private. If play resumes, choose the reopened table, check permissions again and assign an operator.               |
+| Staff use Rewind                                            | Previous selections, claims and pending changes no longer work, even at the same table. Wait for released pairings and [prepare the match again](#prepare-a-match).                    |
+| Tournament completes                                        | Tracking and visiting access end. A producer can still take reviewed results until shutdown. A result graphic does not declare a champion.                                             |
+| Tournament leaves public view or pairings become restricted | The source goes blank and the URL expires. If the event becomes eligible again, an Owner or Admin must enable coverage again. Use a new URL, fresh permissions and new control grants. |
+| Tournament is cancelled                                     | Coverage ends and the URL expires. Remove the source from the scene.                                                                                                                   |
+| Organization is archived                                    | The desk and source stop working. Even if a payment restores the organization, the old URL stays blank. Start a new production if eligible.                                            |
+| Event is reset, deleted or copied                           | Coverage stops during reset or deletion. Wait for cleanup to finish. A reset event or a new copy starts with coverage off.                                                             |
+
 ## Recover safely
 
 - **Player withdraws permission.** Hide the graphic locally. If the player
@@ -207,9 +224,10 @@ draw](rehearsals.md#swiss-pairing-review).
    desk while OBS is offline. Reconnect with OBS hidden. Verify no stale
    score returns. Withdraw a name with a different table in Preview.
    Record a 2–1 official result, take it, correct it, review it again, then
-   clear. Cover a second match on the same URL from 20–20. Rewind the next
-   round and recheck the reopened table. Rotate the URL and verify the old
-   one stays blank. Practice shutdown.
+   clear. Use the same URL to track a second match from 20–20 through
+   its official result. Rewind the next round and recheck the reopened
+   table. Rotate the URL and verify the old one stays blank. Practice
+   shutdown.
 4. Under venue network load film the phone and OBS preview in the same
    shot without recording any links or account details. Time at least 100
    individual acknowledged changes from tap to the first correct visible

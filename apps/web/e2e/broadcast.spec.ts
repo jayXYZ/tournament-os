@@ -52,6 +52,8 @@ async function guests(browser: Browser, url: string) {
     await context.grantPermissions(['local-network-access'], { origin })
     let disconnected = false
     const sockets = new Set<WebSocketRoute>()
+    const recoveryFrames: Array<string> = []
+    let reconnecting = false
     await context.routeWebSocket('**/*', (socket) => {
       if (
         disconnected ||
@@ -59,7 +61,24 @@ async function guests(browser: Browser, url: string) {
       )
         return void socket.close()
       sockets.add(socket)
-      socket.connectToServer()
+      const server = socket.connectToServer()
+      // A blank DOM during an outage doesn't prove we reconnected. Watch
+      // the anonymous source's next real subscription without keeping links
+      // or the contents of a graphic.
+      if (!identity && reconnecting)
+        server.onMessage((raw) => {
+          socket.send(raw)
+          const message = JSON.parse(String(raw)) as {
+            type: string
+            modifications?: Array<{ type: string; value?: { kind?: string } }>
+          }
+          if (message.type !== 'Transition') return
+          for (const update of message.modifications ?? []) {
+            if (update.type === 'QueryUpdated')
+              recoveryFrames.push(update.value?.kind ?? 'invalid')
+            if (update.type === 'QueryFailed') recoveryFrames.push('failed')
+          }
+        })
     })
     await context.route('**/*', (route) => {
       const request = route.request()
@@ -93,8 +112,10 @@ async function guests(browser: Browser, url: string) {
       }, identity)
     return {
       page,
+      recoveryFrames,
       async offline(value: boolean) {
         disconnected = value
+        reconnecting = !value
         await context.setOffline(value)
         if (value) {
           await Promise.all([...sockets].map((s) => s.close()))
@@ -762,8 +783,43 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await clear.click()
       await expect(live).toContainText('Output is clear')
       await output.offline(false)
+      await expect.poll(() => output.recoveryFrames[0]).toBe('blank')
+      await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
+
+      // Operate the second pairing through a full solo desk match, then
+      // publish its separately recorded official score on the original URL.
+      await button(desk, 'Take over at desk').click()
+      await button(desk, 'Take over').click()
+      await expect(button(desk, 'Correct totals')).toBeVisible()
+      const loseB = desk.getByRole('button', { name: /^Remove life from B ·/ })
+      const winA = desk.getByRole('button', { name: /^Game won by A ·/ })
+      const games = obs.locator('.pp-bug-side .pp-bug-label')
+      await expect(games).toHaveText(['0 games won', '0 games won'])
+      await loseB.click()
+      await expect(obsLife).toHaveText(['20', '19'])
+      await winA.click()
+      await button(desk, 'Confirm win').click()
+      await expect(games).toHaveText(['1 game won', '0 games won'])
+      await expect(obsLife).toHaveText(['20', '20'])
+      await loseB.click()
+      await expect(obsLife).toHaveText(['20', '19'])
+      await winA.click()
+      await button(desk, 'Confirm win').click()
+      await expect(games).toHaveText(['2 games won', '0 games won'])
+      await expect(obsLife).toHaveText(['20', '19'])
+      await expect(loseB).toBeDisabled()
+      await expect(button(desk, 'Preview result')).toHaveCount(0)
+      await f.record(2, 0)
+      await expect(button(desk, 'Correct totals')).toHaveCount(0)
+      await button(desk, 'Preview result').click()
+      await expect(preview.locator('.pp-bug-score')).toHaveText('2 – 0')
+      await expect(obsLife).toHaveText(['20', '19'])
+      await take.click()
+      const recap = obs.locator('.pp-bug-score')
+      await expect(recap).toHaveText('2 – 0')
+      expect(obs.url() === url).toBe(true)
 
       // Rotating the URL clears the output but keeps permissions. A
       // withdrawal sent against the old URL must still warn on refusal.
@@ -783,7 +839,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       expect(rotated !== url).toBe(true)
       await obs.goto(rotated)
       await take.click()
-      await expect(obsLife).toHaveText(['20', '20'])
+      await expect(recap).toHaveText('2 – 0')
 
       // Withdrawing consent blanks the output even with a different draft.
       await button(desk, 'Test signal').click()
@@ -810,7 +866,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(
         desk.getByText(/Permission change unconfirmed/),
       ).toBeVisible()
-      await expect(obsLife).toHaveText(['20', '20'])
+      await expect(recap).toHaveText('2 – 0')
       await expect(take).toBeEnabled() // The unrelated test signal is safe.
       await button(desk, 'Reviewed tables').click()
       const pending = await holdViewer(desk, f.url)

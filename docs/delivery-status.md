@@ -41,13 +41,15 @@ macOS 27.2.1 arm64, Node 24.24.0, pnpm 11.9.0 and local Convex backend
   ran the same 28-player draw, Table 14 to Table 1 swap, publication,
   clock, results and next round with coverage off and on. After normalizing
   generated identifiers and creation times, competition records, standings,
-  result revisions, notification intents and captured delivery matched.
+  result revisions, notification intents and the queued test push matched.
+  The test stopped before sending the push.
   Life totals of 17 and 9 stayed with the same players through a camera swap.
   The next pairing started at 20–20 on the same source.
 - In [the local browser rehearsal](../apps/web/e2e/README.md#local-broadcast-rehearsal)
   the producer, visiting Coverage helper, replacement controller and anonymous
   source ran in separate Chromium contexts. Temporary signed identities
-  replaced Clerk sign-in. Two matches used one URL. The rehearsal covered
+  replaced Clerk sign-in. The crew scored Table 1 and displayed Table 2
+  at 20–20 on the same URL. The rehearsal covered
   producer takeover, keyboard input, dropped acknowledgements, account
   changes, withdrawal during a delayed Take, Clear during an output outage,
   official score correction, URL rotation and shutdown.

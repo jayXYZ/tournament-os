@@ -14,7 +14,7 @@ type Production = Awaited<ReturnType<typeof startBroadcast>>;
 // Compare persisted competition state, including the publication facts and
 // scheduled consumers that drive notifications. Map generated IDs in insertion
 // order within each table, preserving references and mutation grouping.
-async function competition({ t }: Fixture) {
+async function competition({ t }: Fixture, enabled: boolean) {
   const rows = await t.run(async ({ db }) => ({
     events: await db.query("tournaments").collect(),
     registrations: await db.query("tournamentRegistrations").collect(),
@@ -28,10 +28,25 @@ async function competition({ t }: Fixture) {
     intents: await db.query("outboxConsumers").collect(),
     deliveries: await db.query("deliveries").collect(),
     attempts: await db.query("deliveryAttempts").collect(),
-    audit: (await db.query("tournamentAuditEvents").collect()).filter(
-      (row) => row.event.type !== "broadcast_changed",
-    ),
+    audit: await db.query("tournamentAuditEvents").collect(),
   }));
+  // Only the enabled run may create production data or broadcast audit entries.
+  const broadcast = await t.run(async ({ db }) => ({
+    production: !!(await db.query("broadcastProductions").first()),
+    source: !!(await db.query("broadcastSources").first()),
+    assignment: !!(await db.query("broadcastAssignments").first()),
+  }));
+  expect(broadcast).toStrictEqual({
+    production: enabled,
+    source: enabled,
+    assignment: enabled,
+  });
+  expect(rows.audit.some((row) => row.event.type === "broadcast_changed")).toBe(
+    enabled,
+  );
+  rows.audit = rows.audit.filter(
+    (row) => row.event.type !== "broadcast_changed",
+  );
   const ids = new Map<string, string>();
   for (const [table, docs] of Object.entries(rows)) {
     docs.forEach((row, index) => ids.set(row._id, table + index));
@@ -78,6 +93,25 @@ async function feature(f: Production) {
   expect(await f.read()).toMatchObject({
     left: { life: 9 },
     right: { life: 17 },
+  });
+  await operator.send({ kind: "win", seatId: row.seatA });
+  await operator.send({ kind: "draw" });
+  expect(await f.read()).toMatchObject({
+    left: { life: 20, wins: 0 },
+    right: { life: 20, wins: 1 },
+    draws: 1,
+  });
+  await operator.send({ kind: "undo" });
+  expect(await f.read()).toMatchObject({ draws: 0 });
+  await operator.send({
+    kind: "correct",
+    values: { lifeA: 17, lifeB: 9, winsA: 1, winsB: 1, draws: 0 },
+  });
+  await operator.send({ kind: "win", seatId: row.seatA });
+  expect(await f.read()).toMatchObject({
+    kind: "match",
+    left: { life: 9, wins: 1 },
+    right: { life: 17, wins: 2 },
   });
   return operator;
 }
@@ -148,7 +182,7 @@ async function play(enabled: boolean) {
   await organizer.mutation(rounds.publishPairings, { roundId });
   await organizer.mutation(timer.startTimer, event);
   const operator = f && (await feature(f));
-  const active = await competition(fixture);
+  const active = await competition(fixture, enabled);
   expect(active.events[0].roundTimer).toBeDefined();
   expect(active.intents.some((row) => row.consumer === "pairing_push")).toBe(
     true,
@@ -179,8 +213,11 @@ async function play(enabled: boolean) {
       right: { life: 20 },
     });
   }
-  const next = await competition(fixture);
-  expect(next.deliveries).toHaveLength(1);
+  const next = await competition(fixture, enabled);
+  expect(next.deliveries).toMatchObject([
+    { channel: "push", simulated: true, state: "ready", handoffs: 0 },
+  ]);
+  expect(next.attempts).toHaveLength(0);
   expect(next.revisions).toHaveLength(14);
   expect(next.standings).toHaveLength(28);
   expect(next.matches).toHaveLength(28);
