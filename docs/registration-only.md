@@ -166,6 +166,9 @@ registration screen for standalone events.
 
 - Visiting judge, scorekeeper and coverage roles are unavailable in this
   mode. A staff link grants no access to the roster, tables or scores.
+- [Broadcast](broadcast.md) is absent from the organizer tabs. Its direct
+  link returns to Overview. There are no feature tables, controller grants
+  or OBS sources, even for a public roster.
 - A live mobile join link can open the same registration screen in the app.
   Confirmed participants stay on that screen even with a stale deck link.
 - Reset pre-production fixtures created with the earlier single-address

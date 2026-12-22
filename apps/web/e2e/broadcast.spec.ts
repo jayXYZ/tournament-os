@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { rehearse } from '../../../scripts/broadcast/rehearsal.mjs'
+import { measureLife } from '../e2e-broadcast/timing'
 import { bundles } from '../e2e-broadcast/bundle.mjs'
 import type { Identity } from '../e2e-broadcast/viewer'
 import type {
@@ -387,6 +388,8 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(obsLife).toHaveText(['20', '20'])
       await expect(obs.locator('.pp-bug-time')).toBeVisible()
       await expect(obs.locator('body')).not.toContainText('Coverage')
+      if (process.env.PP_BROADCAST_SAMPLES === '1')
+        await measureLife(phone, obs)
       const minusA = button(phone, 'Remove life from A · Player A')
       await minusA.focus()
       await phone.keyboard.press('Space')

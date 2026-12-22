@@ -1,7 +1,8 @@
 # Browser E2E tests
 
-Playwright tests that drive the real web app in Chromium against the cloud
-dev Convex deployment.
+The main Playwright suite drives the web app in Chromium against the cloud
+dev Convex deployment. The [broadcast rehearsal](#local-broadcast-rehearsal)
+uses a disposable local backend.
 
 For the **isolated responsive suite**, run
 `pnpm --filter @paper-pairings/web test:layout` instead. It uses Chromium
@@ -29,7 +30,14 @@ The producer and helper use different accounts and browser contexts. The
 helper claims a visiting Coverage assignment through the staff code flow.
 The test also covers a second device, lost responses, network gaps, desk
 takeover, consent withdrawal, score corrections and rotating the OBS URL.
-Use the crew rehearsal for actual sign-in, devices, OBS and camera timing.
+To measure the local control path, prefix the command with
+`PP_BROADCAST_SAMPLES=1`. This adds 100 separate clicks, checks one HTTP
+submission per click, distinct acknowledgements, consecutive revisions
+and the matching graphic, and reports the time to the second animation
+frame after the text changes. The test requires at least 95 of 100 within
+one second. This is a single-workstation browser measurement. Use the
+[crew rehearsal](../../../docs/broadcast.md#rehearse-the-show) for actual
+sign-in, devices, OBS and camera timing.
 
 ## Running the cloud suite
 

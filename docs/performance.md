@@ -44,6 +44,23 @@ also rebuilds the entry.
 pnpm --filter @paper-pairings/web build:obs --mode development
 ```
 
+To check subscriptions and transaction costs, set `FIELD_BACKEND` to the
+absolute path of a compatible local Convex backend executable. Run these
+sequentially from the workspace root. Each starts a disposable instance
+with synthetic participants and its own local credentials.
+
+```sh
+node scripts/broadcast/live-source.mjs
+node scripts/broadcast/tracking.mjs
+PP_BROADCAST_SAMPLES=1 pnpm test:e2e broadcast
+```
+
+The first checks live rotation and shutdown. The second compares transaction
+metrics at 16 and 2,048 entrants, using a temporary instrumented backend
+copy. The third measures 100 separate controller clicks to a browser rendering
+opportunity and checks the acknowledged revisions. See the [test setup](../apps/web/e2e/README.md#local-broadcast-rehearsal)
+and [venue procedure](broadcast.md#rehearse-the-show) for their limits.
+
 ## Local baseline on 2026-12-17
 
 Revision `9f79a2489d274bf2c76337085f8caea30dff69e0`, macOS 27.2.1 arm64,

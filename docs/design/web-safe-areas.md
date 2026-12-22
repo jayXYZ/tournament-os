@@ -4,6 +4,10 @@ This branch implements the web changes in roadmap §8. The integration owner
 tracks merge status in the roadmap. These checks cover local layout behavior.
 Repeat them on the release revision for [roadmap §10](../../TODO.md#10-design-system-and-platform-polish).
 
+The historical counts below describe their listed revisions. For the
+additional producer and phone states, see the [accessibility checks](web-accessibility.md),
+[delivery record](../delivery-status.md) and [crew rehearsal](../broadcast.md#rehearse-the-show).
+
 ## Results by revision
 
 - On 2026-12-17 the initial audit passed with the original viewport. The

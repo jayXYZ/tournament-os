@@ -33,11 +33,21 @@ game scores, drawn games and extension minutes. An award appears without
 its reason or type. This internal view works even when public audiences are
 restricted. It conveys no right to publish private information.
 
-| Visiting role | Actions on a published, unresolved table              | Additional data                                                                                |
-| ------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Coverage      | Read only                                             | None                                                                                           |
-| Judge         | Grant the first time extension with a required reason | Editable match ID and form version. The judge enters a private reason and cannot read it back. |
-| Scorekeeper   | Enter the first played score under the phase's rules  | Editable match ID and form version                                                             |
+| Visiting role | Actions on a published, unresolved table                                             | Additional data                                                                                |
+| ------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Coverage      | Read only on the staff board. A separate grant enables the controller for one table. | Observed life, games and camera orientation for the granted pairing                            |
+| Judge         | Grant the first time extension with a required reason                                | Editable match ID and form version. The judge enters a private reason and cannot read it back. |
+| Scorekeeper   | Enter the first played score under the phase's rules                                 | Editable match ID and form version                                                             |
+
+An Owner or Admin can separately grant a Coverage helper the
+[phone controller](broadcast.md#follow-play) for a released feature table
+in an eligible public tournament. The helper selects **Open controller**
+on the staff board and claims the table in one signed-in tab. They can
+track observed scores, undo and suggest camera left. The producer decides
+what goes on air. The helper cannot publish graphics, retrieve the OBS
+URL, correct totals directly or submit official results. Revoking control
+leaves the read-only board available. Revoking the visiting assignment
+also removes control. Reassigning that role requires a fresh grant.
 
 Names that look like email addresses appear as “Unnamed player”. If a name
 is withheld or missing, or the names match, ask an organizer to identify

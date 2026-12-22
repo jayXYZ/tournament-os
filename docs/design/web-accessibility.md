@@ -1,6 +1,6 @@
 # Web accessibility checks
 
-The current Chromium audit runs **120 page scans and 100 popup focus cycles**
+The current Chromium audit runs **144 page scans and 188 popup focus cycles**
 across four theme and viewport combinations. It also samples
 [alert, timer and field contrast](#alert-timer-and-field-contrast).
 The [popup and tab follow-up](web-popup-tab-audit.md) records the earlier
@@ -271,9 +271,12 @@ For the wider focused test run, add `unmount-dialog-root.test.tsx`,
 Run `pnpm --filter @paper-pairings/web test:accessibility` from the root.
 The [original routes](#initial-coverage-at-c6fb4226) still apply. For
 each theme and width, the [runner](../../apps/web/e2e-layout/accessibility.mjs)
-scans 15 initial states and 15 interaction states. The original nine initial
+scans 21 initial states and 15 interaction states. The original nine initial
 states are joined by idle and paused settings timers, the registration-only
 roster, standings review and public and player schedule conflicts.
+Broadcast adds two producer states plus phone claim, orientation, scoring
+and recovery. These include keyboard checks with the sticky toolbar and
+alerts for interrupted scoring.
 
 | Route                                 | Interaction before each additional page scan                                    | Scans per combination |
 | ------------------------------------- | ------------------------------------------------------------------------------- | --------------------: |
@@ -284,12 +287,13 @@ roster, standings review and public and player schedule conflicts.
 | Public and player views               | Expand the first rank in Standings.                                             |                     2 |
 | Decklist                              | Open empty history, then separately paste `0 Island`.                           |                     2 |
 
-Each combination also exercises 25 popup cycles with a subtree scan,
-initial focus and return focus. Twenty start on initial pages. Two follow
+Each combination also exercises 47 popup cycles with a subtree scan,
+initial focus and return focus. Forty-two start on initial pages, including
+22 for Broadcast. Two follow
 registration filtering, two follow invalid Starting table and one opens
 favorite ranks. The two expanded rank dialogs get additional subtree scans
 outside those counts. The [December 18 integration record](../convention-schedules.md#integration-through-144-on-december-18-2026)
-uses the same 120/100 convention. The earlier 68/60 totals predate the
+records the previous 120 scans and 100 popup cycles. The earlier 68/60 totals predate the
 expanded roster, favorites, standings and convention coverage.
 
 The runner checks keyboard focus through favorites and registration filters,

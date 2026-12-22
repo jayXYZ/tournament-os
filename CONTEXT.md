@@ -224,6 +224,32 @@ standings or participation and is never evidence of a No-Show or misconduct.
 A result (including a drop Concession), Rewind or cancellation retires the
 flag. Staff history stays with the original match and round.
 
+**Feature table**
+
+A released pairing selected for a [broadcast](docs/broadcast.md). A private
+coverage candidate may be marked while the draw is held. Neither action
+moves a player, reserves a table, publishes pairings or changes the draw.
+A new draw, changed pairing or Rewind requires another review. Approval to
+appear and permission to display a name apply to a particular player at
+that pairing. Both players must approve appearances.
+
+**Observed score**
+
+The broadcast operator's life totals, games won and drawn games. They belong
+to the reviewed seats even when the camera flips. They have no effect on
+reports, awards, matches, deadlines, standings or notifications. An official
+result stops tracking. Only a current official result can supply a result
+graphic. The displayed Round time follows the Round Timer and excludes
+individual Match Time Extensions.
+
+**Preview and On air**
+
+Preview is the production team's private selection. Take sends the reviewed
+selection to the tournament's one OBS source. Clear blanks the output while
+keeping the draft and operator. OBS determines what viewers see. The
+controller grant, the output and the right to report an official result
+are independent.
+
 **Power Pairing**:
 Pairing the final Swiss round of a phase within each match-point bracket in
 tiebreaker order instead of randomly. A deliberate MTR deviation; on by
