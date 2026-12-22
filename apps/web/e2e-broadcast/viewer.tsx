@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import type { PropsWithChildren } from 'react'
 
-export type Identity = { subject: string; token: string }
+export type Identity = { subject: string; token: string; refresh?: number }
 declare global {
   interface Window {
     rehearsalIdentity: Identity | null
@@ -23,6 +23,8 @@ export function useAuth() {
   const identity = useSyncExternalStore(listen, read)
   return {
     isLoaded: true,
+    // Force the real Convex auth provider to request a replacement token.
+    orgId: identity?.refresh?.toString(),
     isSignedIn: !!identity,
     userId: identity?.subject,
     getToken,

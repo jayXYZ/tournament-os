@@ -21,6 +21,17 @@ const bundle = await build({
   logLevel: 'error',
   plugins: [
     tailwind(),
+    {
+      name: 'layout-broadcast-writer',
+      enforce: 'pre',
+      resolveId(source, importer) {
+        if (
+          source.endsWith('/use-writer') &&
+          importer?.includes('/components/broadcast/')
+        )
+          return resolve('e2e-layout/fixtures.tsx')
+      },
+    },
     originalViewport && {
       name: 'original-viewport',
       enforce: 'pre',

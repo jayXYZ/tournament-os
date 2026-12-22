@@ -28,11 +28,18 @@ export function Confirm({
 }) {
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
+      <AlertDialogTrigger
+        asChild
+        onClick={(event) => {
+          if (disabled) event.preventDefault()
+        }}
+      >
+        {children}
+      </AlertDialogTrigger>
       <AlertDialogContent data-sentry-block>
         <AlertDialogHeader>
           <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
-          <AlertDialogDescription className="wrap-anywhere">
+          <AlertDialogDescription className="bg-popover wrap-anywhere">
             {detail}
           </AlertDialogDescription>
         </AlertDialogHeader>

@@ -207,3 +207,50 @@ test('disconnect or sleep during a tap burst prevents any send', () => {
     expect(lost).toHaveBeenCalledOnce()
   }
 })
+
+test('alternating taps keep at most two unsent deltas and can cancel one seat', async () => {
+  const { input, requests, tap, lost } = fixture()
+  tap()
+  vi.advanceTimersByTime(85)
+  for (let i = 0; i < 12; i++) {
+    tap(-1, seatA)
+    tap(1, seatB)
+  }
+  expect(requests).toHaveLength(1)
+  expect(input.read().score).toMatchObject({ lifeA: 7, lifeB: 32 })
+  const settle = async (index: number, lifeA: number, lifeB: number) => {
+    const ack = {
+      commandId: requests[index].args.commandId,
+      observationRevision: 6 + index,
+      gameGeneration: 1,
+    }
+    requests[index].resolve(ack)
+    await Promise.resolve()
+    input.receive({
+      ...view,
+      observed: { ...view.observed, lifeA, lifeB },
+      observationRevision: ack.observationRevision,
+      lastAcknowledgement: ack,
+    })
+  }
+  vi.advanceTimersByTime(450)
+  await settle(0, 19, 20)
+  expect(requests[1].args.operation).toEqual({
+    kind: 'life',
+    seatId: seatA,
+    delta: -12,
+  })
+  tap(1, seatA)
+  tap(-1, seatB)
+  tap(-1, seatA)
+  await settle(1, 7, 20)
+  expect(requests[2].args.operation).toEqual({
+    kind: 'life',
+    seatId: seatB,
+    delta: 11,
+  })
+  await settle(2, 7, 31)
+  expect(requests).toHaveLength(3)
+  expect(input.read().pending).toBe(false)
+  expect(lost).not.toHaveBeenCalled()
+})

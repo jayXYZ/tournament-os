@@ -190,9 +190,78 @@ const players = [player.name, 'Avery Player'].map((name, i) => ({
   gameLosses: null,
   gameDraws: null,
 }))
+// These are presentation states. The separate loopback rehearsal drives
+// real claims, authentication, acknowledgements, loss and handoff.
+const broadcastState = new URLSearchParams(location.search).get('broadcast')
+const scoring = !!broadcastState
+const claim = {
+  assignmentId: 'feature',
+  writerGeneration: 2,
+  controlRevision: 3,
+  writerToken: 'layout-only',
+}
+const appearance = { appear: true, showName: true }
+const display = { cameraLeft: 'a', palette: 'mint', nameA: true, nameB: true }
+const table = {
+  assignmentId: claim.assignmentId,
+  appearanceRevision: 1,
+  permissionA: appearance,
+  permissionB: appearance,
+  presentation: display,
+  trackable: true,
+  official: null,
+  labelA: 'Avery Player',
+  labelB: 'Casey Player',
+  seatA: 'a',
+  seatB: 'b',
+  round: 'Round 2',
+  table: 7,
+  bestOf: 3,
+  observed: { lifeA: 17, lifeB: 9, winsA: 1, winsB: 0, draws: 1 },
+}
+const selected = scoring
+  ? {
+      choice: { kind: 'match', assignmentId: table.assignmentId, ...display },
+      graphic: {
+        kind: 'match',
+        event: tournament.name,
+        round: table.round,
+        table: 7,
+        left: { name: table.labelA, life: 17, wins: 1 },
+        right: { name: table.labelB, life: 9, wins: 0 },
+        draws: 1,
+        bestOf: 3,
+        theme: { palette: 'mint' },
+      },
+      assignment: table,
+      issue: null,
+    }
+  : {
+      choice: { kind: 'test' },
+      graphic: { kind: 'test' },
+      assignment: null,
+      issue: null,
+    }
+
+export function useWriter({ nonce }: { nonce: string }) {
+  const desk = location.pathname.startsWith('/admin')
+  return {
+    session: scoring
+      ? {
+          claim,
+          resumed: broadcastState !== 'sides',
+          visit:
+            broadcastState === 'recovery' ? '' : nonce + (desk ? '-demo' : ''),
+        }
+      : null,
+  }
+}
+
 const answers: Record<string, unknown> = {
   'cardCatalog:latest': null,
-  'tournaments/eventStaff:manage': [],
+  'tournaments/eventStaff:manage': scoring
+    ? [{ _id: 'staff', role: 'coverage', name: 'Una Helper', account: null }]
+    : [],
   'tournaments/eventStaff:board': {
     name: tournament.name,
     role: 'scorekeeper',
@@ -378,26 +447,23 @@ const answers: Record<string, unknown> = {
     continueCursor: '',
   },
   'tournaments/broadcast:console': {
-    canConfigure: false,
+    canConfigure: scoring,
     unavailable: null,
     source: { sourceId: 'demo', sourceKey: 'demo', programRevision: 0 },
     round: { roundId: 'r2', published: true, label: 'Round 2' },
-    preview: {
-      choice: { kind: 'test' },
-      graphic: { kind: 'test' },
-      assignment: null,
-      issue: null,
-    },
-    program: {
-      choice: { kind: 'test' },
-      graphic: { kind: 'test' },
-      assignment: null,
-      issue: null,
-    },
+    preview: selected,
+    program: selected,
     candidate: null,
-    control: null,
+    control: scoring
+      ? {
+          role: 'desk',
+          status: 'active',
+          assignment: table,
+          assignmentId: table.assignmentId,
+        }
+      : null,
     draftRevision: 1,
-    controlRevision: 0,
+    controlRevision: claim.controlRevision,
   },
   'tournaments/broadcast:controller': {
     event: 'Local championship',
@@ -405,8 +471,19 @@ const answers: Record<string, unknown> = {
     table: 7,
     labelA: 'Player A',
     labelB: 'Player B',
-    claimed: false,
+    claimed: scoring,
     observed: { lifeA: 20, lifeB: 20, winsA: 0, winsB: 0, draws: 0 },
+    ...(scoring && {
+      ...table,
+      writerGeneration: claim.writerGeneration,
+      controlRevision: claim.controlRevision,
+      gameGeneration: 1,
+      observationRevision: 1,
+      orientationRevision: 1,
+      cameraLeft: 'a',
+      canUndo: true,
+      undoKind: 'win',
+    }),
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
   'tournaments/publicResults:getPublicStandings': {

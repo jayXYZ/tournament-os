@@ -41,7 +41,7 @@ const request = { ...target, draftRevision: 3, programRevision: 4 }
 function Probe() {
   signal = useSignal('owner', state.verified)
   take = useCommand(signal)
-  clear = useCommand(signal)
+  clear = useCommand(signal, 'safety')
   return null
 }
 function render() {
@@ -158,4 +158,37 @@ test('navigation and DOM breadcrumbs omit credentials, staff links and private c
     data: { from: '/admin/staff', to: '/admin/tournaments/demo/broadcast' },
   }
   expect(clientBreadcrumb(dashboard)).toBe(dashboard)
+})
+
+test('Clear survives a visibility change but loses authority when the connection breaks', async () => {
+  await act(async () => {
+    await clear.run(broadcast.clear, target)
+  })
+  const guard = state.write.mock.calls[0][2]
+  expect(guard()).toBe(true)
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(guard()).toBe(true)
+  act(() => window.dispatchEvent(new Event('offline')))
+  expect(guard()).toBe(false)
+  act(() => window.dispatchEvent(new Event('online')))
+  expect(guard()).toBe(false)
+})
+
+test('a same-socket account change fences old requests and a stale Clear is reported', async () => {
+  const first = signal
+  state.viewer = 'other'
+  render()
+  expect(first.active()).toBe(false)
+  expect(first.sameConnection()).toBe(false)
+  state.viewer = 'owner'
+  render()
+  expect(signal.nonce).not.toBe(first.nonce)
+  const before = signal.nonce
+  vi.setSystemTime(Date.now() + 6_000)
+  await act(async () => {
+    await clear.run(broadcast.clear, target)
+  })
+  expect(signal.nonce).not.toBe(before)
+  expect(clear.error).toContain('connection changed')
+  expect(state.write).not.toHaveBeenCalled()
 })

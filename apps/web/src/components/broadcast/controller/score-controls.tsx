@@ -1,11 +1,11 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Minus, Plus, Undo2 } from 'lucide-react'
-import { useLivePlayerWrite } from '@paper-pairings/core'
+import { useBroadcastObservation } from '@paper-pairings/core'
 import {
   MAX_GAME_DRAWS,
   requiredGameWins,
 } from '@paper-pairings/shared/match-structure'
-import { broadcast, scoreLine, seatLabel } from '../contracts'
+import { scoreLine, seatLabel } from '../contracts'
 import { Confirm } from '../confirm'
 import { Observations } from './observations'
 import { Correction } from './correction'
@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 type Props = {
   signal: Signal
   claim: Claim
+  resumed: boolean
   context: Request['context']
   view: Operator
   lost: (error?: unknown) => void
@@ -28,12 +29,13 @@ type Props = {
 export function ScoreControls({
   signal,
   claim,
+  resumed,
   context,
   view,
   lost,
   submitted,
 }: Props) {
-  const write = useLivePlayerWrite(signal.subject, 7_500)
+  const write = useBroadcastObservation()
   const [buffer] = useState(
     () =>
       new Observations(view, {
@@ -43,7 +45,7 @@ export function ScoreControls({
         lost,
         send: (args, active) => {
           submitted(args.commandId)
-          return write(broadcast.observe, args, active)
+          return write(args, active)
         },
       }),
   )
@@ -54,7 +56,19 @@ export function ScoreControls({
     buffer.read,
     buffer.read,
   )
-  const [choosing, setChoosing] = useState(context.kind === 'staff')
+  const [question, setQuestion] = useState(
+    context.kind === 'staff' &&
+      (!resumed || (!view.cameraLeft && !view.proposedLeft))
+      ? view.orientationRevision
+      : null,
+  )
+  // A producer swap expires the question, including a pointer or key
+  // activation that began when the old orientation was still on screen.
+  const choosing = question !== null && question === view.orientationRevision
+  const step = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    if (context.kind === 'staff') step.current?.focus()
+  }, [choosing, context.kind])
   const change = buffer.change
   const {
     seatA,
@@ -83,7 +97,9 @@ export function ScoreControls({
     return (
       <section aria-label="Camera orientation" className="grid min-w-0 gap-4">
         <div>
-          <h2 className="font-semibold">Who is on camera left?</h2>
+          <h2 tabIndex={-1} ref={step} className="font-semibold">
+            Who is on camera left?
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             As seen by viewers. The producer checks your choice before it goes
             on air. Your controls stay in A, B order.
@@ -99,14 +115,19 @@ export function ScoreControls({
               change({
                 kind: 'orient',
                 seatId,
-                orientationRevision: view.orientationRevision,
+                orientationRevision: question,
               })
-              setChoosing(false)
+              setQuestion(null)
             }}
           >
             <span className="wrap-anywhere">{seatLabel(view, seatId)}</span>
           </Button>
         ))}
+        {(cameraLeft || proposedLeft) && (
+          <Button variant="outline" onClick={() => setQuestion(null)}>
+            Cancel
+          </Button>
+        )}
       </section>
     )
 
@@ -176,7 +197,8 @@ export function ScoreControls({
             aria-label={'Game won by ' + title}
             variant="outline"
             className="min-h-11 px-1"
-            disabled={pending || finished}
+            disabled={finished}
+            aria-disabled={pending || finished}
           >
             Game won
           </Button>
@@ -187,9 +209,9 @@ export function ScoreControls({
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
-        <p>
+        <h2 tabIndex={-1} ref={step}>
           Best of {bestOf} · {scoreLine(score)}
-        </p>
+        </h2>
         <p
           role="status"
           aria-atomic
@@ -221,7 +243,7 @@ export function ScoreControls({
             <Button
               variant="outline"
               className="min-h-11 grow px-2"
-              disabled={!canUndo}
+              aria-disabled={!canUndo}
             >
               <Undo2 aria-hidden />
               Undo {undoLabel}
@@ -248,7 +270,8 @@ export function ScoreControls({
           <Button
             variant="outline"
             className="min-h-11 grow px-2"
-            disabled={pending || finished || score.draws >= MAX_GAME_DRAWS}
+            disabled={finished || score.draws >= MAX_GAME_DRAWS}
+            aria-disabled={pending || finished || score.draws >= MAX_GAME_DRAWS}
           >
             Drawn game
           </Button>
@@ -264,7 +287,7 @@ export function ScoreControls({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <p className="min-w-0 wrap-anywhere">
-            {proposedLeft
+            {proposedLeft && proposedLeft !== cameraLeft
               ? 'Suggested left · ' + seatLabel(view, proposedLeft)
               : cameraLeft
                 ? 'Camera left · ' + seatLabel(view, cameraLeft)
@@ -274,7 +297,7 @@ export function ScoreControls({
             variant="ghost"
             className="min-h-11"
             disabled={pending}
-            onClick={() => setChoosing(true)}
+            onClick={() => setQuestion(view.orientationRevision)}
           >
             Check sides
           </Button>

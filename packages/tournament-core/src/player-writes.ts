@@ -207,6 +207,20 @@ export function useLiveEntryCheckout(subject: string | null) {
 // socket, so wait for the active subscriptions before unlocking the form.
 let afterWrite = 0;
 
+// An observation is bound to the writer's account, grant, private token,
+// game and revision in the mutation itself. The controller waits for the
+// corresponding subscription acknowledgement. Extra viewer queries on
+// either side would add two serial round trips to each life change.
+export function useBroadcastObservation() {
+  const write = usePlayerWrite(7_500);
+  const observe = api.tournaments.broadcast.observe;
+  return (args: FunctionArgs<typeof observe>, active: () => boolean) =>
+    write(async (client) => () => {
+      if (!active()) throw new Error("Control closed.");
+      return client.mutation(observe, args, { skipQueue: true });
+    });
+}
+
 // Native consent and preference changes must not join the realtime client's
 // retry queue. Check the token belongs to the viewer who opened this form.
 export function useLivePlayerWrite(subject: string | null, timeoutMs?: number) {

@@ -1,9 +1,9 @@
-import { useViewerAuthGate } from '@paper-pairings/core'
+import { useLayoutEffect, useRef } from 'react'
 import { useQuery_experimental as useObservation } from 'convex/react'
 import { ArrowRight, Square } from 'lucide-react'
 import { broadcast } from '../contracts'
-import { useCommand, useSignal } from '../use-signal'
-import { useWriter } from '../controller/writer'
+import { useCommand } from '../use-signal'
+import { useDesk } from './session'
 import { Monitor } from './monitors'
 import { Setup, StartProduction } from './setup'
 import { OperatorPanel } from './operator'
@@ -12,37 +12,13 @@ import { Selection } from './picker'
 import type { Station } from './station'
 import type { Desk, Source, Target } from '../contracts'
 import type { Signal } from '../use-signal'
-import type { Writer } from '../controller/writer'
-import { useAppAuth } from '@/lib/use-app-auth'
+import type { Writer } from '../controller/use-writer'
 import { Button } from '@/components/ui/button'
-import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 
 type EventInfo = { tournamentId: Target['tournamentId']; name: string }
 
 export function Producer({ tournamentId, name }: EventInfo) {
-  const auth = useAppAuth()
-  const viewer = useViewerAuthGate(auth)
-  if (viewer === 'unverified') return <UnverifiedViewerEmpty />
-  if (!auth.userId)
-    return <p role="status">Sign in to use the producer desk.</p>
-  return (
-    <ProducerSession
-      key={auth.userId + '-' + tournamentId}
-      tournamentId={tournamentId}
-      name={name}
-      verified={viewer === 'ready'}
-      subject={auth.userId}
-    />
-  )
-}
-
-function ProducerSession({
-  tournamentId,
-  name,
-  subject,
-  verified,
-}: EventInfo & { subject: string; verified: boolean }) {
-  const signal = useSignal(subject, verified)
+  const { signal, writer: memory } = useDesk()
   const result = useObservation({
     query: broadcast.console,
     args: signal.ready ? { tournamentId, nonce: signal.nonce } : 'skip',
@@ -54,7 +30,10 @@ function ProducerSession({
     ...signal,
     nonce: signal.nonce + '-' + (desk?.source?.sourceId ?? ''),
   }
-  const writer = useWriter(visit)
+  const writer: Writer = {
+    ...memory,
+    claim: (claim) => memory.claim(claim, visit.nonce),
+  }
   return (
     <div
       data-sentry-block
@@ -101,6 +80,33 @@ function ProducerSession({
   )
 }
 
+// Keep focused controls visible when tabbing backwards past a wrapped
+// toolbar. Short landscape viewports need the entire scroll area.
+function useToolbar() {
+  const bar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = bar.current
+    const scroller = element?.closest<HTMLElement>('[data-slot="admin-view"]')
+    if (!scroller || !element) return
+    const original = scroller.style.scrollPaddingTop
+    const resize = () => {
+      const height = element.offsetHeight
+      const sticky = height * 2 < scroller.clientHeight
+      element.style.position = sticky ? 'sticky' : 'relative'
+      scroller.style.scrollPaddingTop = sticky ? height + 8 + 'px' : original
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(scroller)
+    observer.observe(element)
+    resize()
+    return () => {
+      observer.disconnect()
+      scroller.style.scrollPaddingTop = original
+    }
+  }, [])
+  return bar
+}
+
 function LiveDesk({
   name,
   tournamentId,
@@ -115,9 +121,19 @@ function LiveDesk({
   signal: Signal
 }) {
   const action = useCommand(signal)
-  const clear = useCommand(signal)
+  const bar = useToolbar()
+  const { clear, approve, withdraw, revoke } = useDesk()
   const target = { tournamentId, sourceId: source.sourceId }
-  const station: Station = { desk, source, target, action, signal }
+  const station: Station = {
+    desk,
+    source,
+    target,
+    action,
+    signal,
+    approve,
+    withdraw,
+    revoke,
+  }
   const { preview, program, control, draftRevision } = desk
   const { programRevision } = source
   const ready =
@@ -135,7 +151,10 @@ function LiveDesk({
       : null
   return (
     <div className="grid min-w-0 gap-5">
-      <div className="sticky top-0 z-20 grid gap-2 border-b bg-background py-3">
+      <div
+        ref={bar}
+        className="sticky top-0 z-20 grid gap-2 border-b bg-background py-3"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-xl font-semibold">Broadcast</h1>
@@ -147,7 +166,13 @@ function LiveDesk({
             <Setup station={station} />
             <Button
               variant="brand"
-              disabled={!ready || action.busy || clear.busy}
+              disabled={
+                !ready ||
+                action.busy ||
+                clear.busy ||
+                withdraw.busy ||
+                approve.busy
+              }
               onClick={() =>
                 void action.run(broadcast.take, {
                   ...target,
@@ -175,6 +200,27 @@ function LiveDesk({
             {action.error}
           </p>
         )}
+        {(withdraw.busy || clear.busy || revoke.busy) && (
+          <p role="status" className="text-sm">
+            Waiting for confirmation. Hide the source in OBS if needed.
+          </p>
+        )}
+        {withdraw.error && (
+          <p role="alert" className="text-sm text-red-a11">
+            Permission change unconfirmed. Hide the source in OBS.{' '}
+            {withdraw.error}
+          </p>
+        )}
+        {approve.error && (
+          <p role="alert" className="text-sm text-red-a11">
+            {approve.error}
+          </p>
+        )}
+        {revoke.error && (
+          <p role="alert" className="text-sm text-red-a11">
+            Revocation unconfirmed. {revoke.error}
+          </p>
+        )}
         {clear.error && (
           <p role="alert" className="text-sm text-red-a11">
             Clear unconfirmed. Hide the source in OBS. {clear.error}
@@ -189,7 +235,12 @@ function LiveDesk({
       <div className="grid min-w-0 gap-6 border-t pt-5 md:grid-cols-2">
         <div className="grid min-w-0 content-start gap-5">
           {preview.assignment ? (
-            <TableInfo station={station} row={preview.assignment} preview />
+            <TableInfo
+              key={preview.assignment.assignmentId}
+              station={station}
+              row={preview.assignment}
+              preview
+            />
           ) : (
             <div className="grid gap-1">
               <h2 className="font-semibold">
@@ -209,7 +260,11 @@ function LiveDesk({
               <h2 className="text-sm text-muted-foreground">
                 On air selection
               </h2>
-              <TableInfo station={station} row={other} />
+              <TableInfo
+                key={other.assignmentId}
+                station={station}
+                row={other}
+              />
             </div>
           )}
           {controlled && (
@@ -217,7 +272,11 @@ function LiveDesk({
               <h2 className="text-sm text-muted-foreground">
                 Controlled table
               </h2>
-              <TableInfo station={station} row={controlled} />
+              <TableInfo
+                key={controlled.assignmentId}
+                station={station}
+                row={controlled}
+              />
             </div>
           )}
         </div>

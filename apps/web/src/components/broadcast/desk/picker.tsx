@@ -223,6 +223,12 @@ function Picker({
           ) : (
             <p>Wait for released pairings.</p>
           ))}
+        {history && station.withdraw.error && (
+          <p role="alert" className="text-red-a11">
+            Permission change unconfirmed. Hide the source in OBS.{' '}
+            {station.withdraw.error}
+          </p>
+        )}
         {station.action.error && (
           <p role="alert" className="text-red-a11">
             {station.action.error}

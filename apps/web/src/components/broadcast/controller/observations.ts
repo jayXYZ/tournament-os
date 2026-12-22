@@ -106,14 +106,19 @@ export class Observations {
     )
       return
     if (!this.options.active()) return this.fail()
-    const last = this.queue.at(-1)?.operation
-    if (
-      operation.kind === 'life' &&
-      last?.kind === 'life' &&
-      last.seatId === operation.seatId
-    ) {
-      last.delta += operation.delta
-      if (last.delta === 0) this.queue.pop()
+    // Only life changes can be queued behind a flight. Keep one unsent
+    // delta per seat, even during alternating taps. A boundary always waits
+    // for both seats to drain.
+    const index = this.queue.findIndex(
+      ({ operation: queued }) =>
+        queued.kind === 'life' &&
+        operation.kind === 'life' &&
+        queued.seatId === operation.seatId,
+    )
+    const queued = this.queue.at(index)?.operation
+    if (index >= 0 && operation.kind === 'life' && queued?.kind === 'life') {
+      queued.delta += operation.delta
+      if (queued.delta === 0) this.queue.splice(index, 1)
     } else {
       this.queue.push({ operation: { ...operation }, created: Date.now() })
     }

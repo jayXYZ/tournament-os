@@ -15,10 +15,15 @@ const palettes = ['mint', 'sunset', 'mono'] as const
 function Appearance({ station, row }: { station: Station; row: Assignment }) {
   const id = useId()
   const { desk, action } = station
-  const proposed =
+  const suggestion =
     desk.control?.assignmentId === row.assignmentId
       ? desk.control.proposedLeft
       : undefined
+  const proposed =
+    desk.program.assignment?.assignmentId === row.assignmentId &&
+    desk.program.assignment.presentation.cameraLeft === suggestion
+      ? undefined
+      : suggestion
   const choice = design(desk, row)
   const { cameraLeft } = choice
   const other = cameraLeft === row.seatA ? row.seatB : row.seatA

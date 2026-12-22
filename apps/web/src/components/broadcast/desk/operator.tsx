@@ -3,11 +3,10 @@ import { useQuery } from 'convex/react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { broadcast } from '../contracts'
 import { Confirm } from '../confirm'
-import { useCommand } from '../use-signal'
 import { WriterControls } from '../controller/writer'
 import { approved } from './station'
 import type { Assignment } from '../contracts'
-import type { Writer } from '../controller/writer'
+import type { Writer } from '../controller/use-writer'
 import type { Station } from './station'
 import { Button } from '@/components/ui/button'
 import {
@@ -133,7 +132,7 @@ function Assign({ station, writer, row }: Props & { row: Assignment }) {
 export function OperatorPanel({ station, writer }: Props) {
   const { desk, signal, target } = station
   const { control, controlRevision } = desk
-  const revoke = useCommand(signal)
+  const { revoke } = station
   const context = { kind: 'desk' as const, tournamentId: target.tournamentId }
   const current =
     writer.session?.claim.controlRevision === controlRevision &&
@@ -194,11 +193,6 @@ export function OperatorPanel({ station, writer }: Props) {
             {eligible.size
               ? 'No operator. Track play here or grant control to a Coverage helper.'
               : 'No operator. Confirm both players are willing to appear before assigning control.'}
-          </p>
-        )}
-        {revoke.error && (
-          <p role="alert" className="text-sm text-red-a11">
-            {revoke.error}
           </p>
         )}
       </div>

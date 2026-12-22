@@ -78,7 +78,7 @@ export async function rehearse(run) {
         {
           organizationId,
           name: "Winter Open",
-          dummyPlayerCount: 8,
+          dummyPlayerCount: 20,
           seed: 27,
           autoStart: true,
         },
@@ -100,6 +100,29 @@ export async function rehearse(run) {
       const roundId = round._id;
       if (round.pairingsPublishedAt === undefined)
         await organizer.mutation(rounds.publishPairings, { roundId });
+      // A second desk can change Preview while the producer is using the
+      // keyboard. Also produce enough reviewed tables for a second page.
+      async function previewTable(table) {
+        const { source, draftRevision, round } = await desk();
+        const tables = await organizer.query(rounds.listRoundPairings, {
+          roundId,
+        });
+        const { match } = tables.find(
+          ({ match }) => match.tableNumber === table,
+        );
+        await organizer.mutation(broadcast.stageMatch, {
+          ...event,
+          sourceId: source.sourceId,
+          draftRevision,
+          selection: {
+            table,
+            matchId: match._id,
+            roundId,
+            pairingRevision: round.pairingRevision,
+            rewindRevision: round.rewindRevision,
+          },
+        });
+      }
       async function record(winsA, winsB) {
         const row = (await desk()).preview.assignment;
         const tables = await organizer.query(rounds.listRoundPairings, {
@@ -159,6 +182,7 @@ export async function rehearse(run) {
         link,
         publicCode: tournament.publicCode,
         record,
+        previewTable,
         startClock,
       });
     },

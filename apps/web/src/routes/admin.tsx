@@ -1,4 +1,5 @@
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { Suspense, lazy } from 'react'
+import { Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
 import { createIsomorphicFn } from '@tanstack/react-start'
 import { getCookie } from '@tanstack/react-start/server'
 import { AdminWorkspaceShell } from '@/components/organizer-workspace/admin-workspace-shell'
@@ -27,11 +28,25 @@ export const Route = createFileRoute('/admin')({
   component: AdminLayout,
 })
 
+const DeskSession = lazy(async () => ({
+  default: (await import('@/components/broadcast/desk/session')).DeskSession,
+}))
+
 function AdminLayout() {
   const { sidebarOpen } = Route.useLoaderData()
-  return (
+  const desk = useMatch({
+    from: '/admin/tournaments/$tournamentId/broadcast',
+    shouldThrow: false,
+  })
+  const workspace = (
     <AdminWorkspaceShell defaultSidebarOpen={sidebarOpen}>
       <Outlet />
     </AdminWorkspaceShell>
+  )
+  if (!desk) return workspace
+  return (
+    <Suspense fallback={<p role="status">Checking broadcast…</p>}>
+      <DeskSession code={desk.params.tournamentId}>{workspace}</DeskSession>
+    </Suspense>
   )
 }

@@ -26,7 +26,69 @@ const browseRanks = [
   'My favorites by rank',
   'Rank 2 Player 2 1–0–0 3',
 ]
+const scoringDialogs = [
+  [
+    'Game won by A · Avery Player',
+    'Game won by A · Avery Player?',
+    'Cancel',
+    'alertdialog',
+  ],
+  [
+    'Game won by B · Casey Player',
+    'Game won by B · Casey Player?',
+    'Cancel',
+    'alertdialog',
+  ],
+  ['Undo game win', 'Undo game win?', 'Cancel', 'alertdialog'],
+  ['Drawn game', 'Record a drawn game?', 'Cancel', 'alertdialog'],
+]
 const cases = [
+  [
+    organizer + '/broadcast?broadcast=active',
+    'Correct totals',
+    'button',
+    'Take',
+    [
+      [
+        'OBS setup',
+        'OBS browser source',
+        'Copy OBS URL',
+        'dialog',
+        [
+          ['Rotate URL', 'Rotate the OBS URL?', 'Cancel', 'alertdialog'],
+          ['Disable broadcast', 'Disable broadcast?', 'Cancel', 'alertdialog'],
+        ],
+      ],
+      ['Enlarge Preview', 'Preview · Table 7', 'Close'],
+      ['Enlarge On air', 'On air · Table 7', 'Close'],
+      ['Choose table', 'Choose table', 'Table number or player'],
+      ['Reviewed tables', 'Reviewed tables', 'Close'],
+      ['Grant phone control', 'Grant control · Table 7', 'Una Helper'],
+      ['Correct totals', 'Correct observed totals', 'A · Avery Player life'],
+      ...scoringDialogs,
+    ],
+  ],
+  [
+    '/broadcast/controller/LOCAL?broadcast=active',
+    'Check sides',
+    'button',
+    'Check sides',
+    scoringDialogs,
+  ],
+  [
+    '/broadcast/controller/LOCAL?broadcast=sides',
+    'Who is on camera left?',
+    'button',
+    'A · Avery Player',
+    [],
+  ],
+  [
+    '/broadcast/controller/LOCAL?broadcast=recovery',
+    'Totals checked',
+    'button',
+    'Totals checked',
+    [],
+  ],
   [
     organizer + '/broadcast',
     'OBS setup',
@@ -307,11 +369,30 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     ax('button', 'Download confirmed roster (CSV)')
     ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
-  } else if (path.endsWith('/broadcast')) {
+  } else if (path.startsWith(organizer + '/broadcast')) {
     ax('region', 'Preview')
     ax('region', 'On air')
     await tabTo(page, button('OBS setup'), key)
     await tabTo(page, key, button('Clear'))
+    if (path.includes('?broadcast=active')) {
+      await button('Correct totals').focus()
+      for (let i = 0; i < 48; i++) {
+        await page.keyboard.press('Shift+Tab')
+        const { visible, target } = await page.evaluate(() => {
+          const el = document.activeElement
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return {
+            target: el.getAttribute('aria-label') ?? el.textContent.trim(),
+            visible: el.contains(
+              document.elementFromPoint(x + width / 2, y + height / 2),
+            ),
+          }
+        })
+        assert(visible, 'Obscured desk control ' + target)
+        if (target === 'Take') break
+      }
+      assert(await key.evaluate((el) => el.matches(':focus-visible')))
+    }
     assert.equal(
       await page.getByRole('link', { name: /^Round timer:/ }).count(),
       0,
@@ -615,7 +696,8 @@ try {
               ? new Map([['color-contrast', tabs.length]])
               : path.endsWith('?roster') ||
                   path.endsWith('?review') ||
-                  path.endsWith('/broadcast')
+                  path.endsWith('/broadcast') ||
+                  path.includes('?broadcast=')
                 ? extraScan(controls).limits
                 : path.includes('?timer=')
                   ? timerRemaining

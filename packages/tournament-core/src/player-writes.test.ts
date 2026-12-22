@@ -10,6 +10,7 @@ import {
   useDropSelf,
   useLiveEntryCheckout,
   useLivePlayerWrite,
+  useBroadcastObservation,
   useReportResult,
   useSubmitMyDecklist,
 } from "./player-writes";
@@ -40,12 +41,14 @@ vi.mock("./convex-clerk-auth", () => ({
 const tournamentId = "event" as Id<"tournaments">;
 const registrationId = "seat" as Id<"tournamentRegistrations">;
 let checkout: ReturnType<typeof useLiveEntryCheckout>;
+let observation: ReturnType<typeof useBroadcastObservation>;
 let write: ReturnType<typeof useLivePlayerWrite>;
 let drop: ReturnType<typeof useDropSelf>;
 let report: ReturnType<typeof useReportResult>;
 let save: ReturnType<typeof useSubmitMyDecklist>;
 function Probe() {
   checkout = useLiveEntryCheckout("player");
+  observation = useBroadcastObservation();
   write = useLivePlayerWrite("player");
   drop = useDropSelf();
   report = useReportResult({ tournamentId, registrationId });
@@ -465,4 +468,47 @@ test("a hidden broadcast desk cannot Take after a delayed viewer check", async (
   expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
     "/api/query",
   ]);
+});
+
+test("an observation is one bounded HTTP call and cannot outlive its writer", async () => {
+  const args: Parameters<typeof observation>[0] = {
+    context: { kind: "desk", tournamentId },
+    assignmentId: "assignment" as Id<"broadcastAssignments">,
+    writerToken: "claim",
+    writerGeneration: 1,
+    controlRevision: 1,
+    observationRevision: 1,
+    gameGeneration: 1,
+    commandId: "first",
+    operation: {
+      kind: "life",
+      seatId: "seat" as Id<"tournamentMatchPlayers">,
+      delta: -1,
+    },
+  };
+  const ack = { commandId: "first", observationRevision: 2, gameGeneration: 1 };
+  respond(ack);
+  await expect(observation(args, () => true)).resolves.toEqual(ack);
+  await expect(observation(args, () => false)).rejects.toThrow();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+    path: "tournaments/broadcast:observe",
+    args: [args],
+  });
+  expect(observe).not.toHaveBeenCalled();
+  vi.useFakeTimers();
+  let resume!: (jwt: string) => void;
+  token.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resume = resolve;
+    }),
+  );
+  const timeout = expect(observation(args, () => true)).rejects.toThrow(
+    "timed out",
+  );
+  await vi.advanceTimersByTimeAsync(7500);
+  await timeout;
+  resume("late");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(request).toHaveBeenCalledTimes(1);
 });

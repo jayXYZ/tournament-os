@@ -1,10 +1,11 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useBlocker } from '@tanstack/react-router'
 import { useQuery_experimental as useObservation } from 'convex/react'
 import { ChevronLeft, Radio } from 'lucide-react'
 import { useViewerAuthGate } from '@paper-pairings/core'
-import { broadcast, scoreLine } from '../contracts'
-import { useCommand, useSignal } from '../use-signal'
-import { WriterControls, useWriter } from './writer'
+import { broadcast, ownsControl, scoreLine } from '../contracts'
+import { useCommand, useResumeAuth, useSignal } from '../use-signal'
+import { WriterControls } from './writer'
+import { useWriter } from './use-writer'
 import { Button } from '@/components/ui/button'
 import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -33,14 +34,13 @@ export function BroadcastPhone({ link }: { link: string }) {
         <Button onClick={() => void auth.refreshAuth({ ensureSignedIn: true })}>
           Sign in to open controller
         </Button>
-      ) : viewer === 'unverified' ? (
-        <UnverifiedViewerEmpty />
       ) : auth.userId ? (
         <PhoneSession
           key={auth.userId + ':' + link}
           link={link}
           subject={auth.userId}
           verified={viewer === 'ready'}
+          unverified={viewer === 'unverified'}
         />
       ) : (
         <p role="status">Checking access…</p>
@@ -53,11 +53,14 @@ function PhoneSession({
   link,
   subject,
   verified,
+  unverified,
 }: {
   link: string
   subject: string
   verified: boolean
+  unverified: boolean
 }) {
+  useResumeAuth(verified, unverified)
   const signal = useSignal(subject, verified)
   const writer = useWriter(signal)
   const action = useCommand(signal)
@@ -65,6 +68,20 @@ function PhoneSession({
   const result = useObservation({
     query: broadcast.controller,
     args: signal.ready ? { context, nonce: signal.nonce } : 'skip',
+  })
+  const view = result.status === 'success' ? result.data : null
+  const holding =
+    !!writer.session &&
+    (!signal.ready ||
+      result.status === 'pending' ||
+      (!!view && ownsControl(view, writer.session.claim)))
+  useBlocker({
+    shouldBlockFn: () =>
+      !window.confirm(
+        'Leave the controller? A producer will need to grant control again.',
+      ),
+    enableBeforeUnload: () => holding,
+    disabled: !holding,
   })
   if (!signal.ready)
     return (
@@ -74,10 +91,10 @@ function PhoneSession({
           Input paused. Unsent taps will not replay. Check the table when the
           connection returns.
         </p>
+        {unverified && <UnverifiedViewerEmpty />}
       </div>
     )
   if (result.status === 'pending') return <p role="status">Checking control…</p>
-  const view = result.status === 'success' ? result.data : null
   if (!view)
     return (
       <div role="status" className="grid gap-2">
@@ -125,8 +142,8 @@ function PhoneSession({
             <p>Games {scoreLine(view.observed)}</p>
           </div>
           <p className="text-sm">
-            Only this tab can send changes. Reloading or switching phones
-            requires a new grant.
+            Only this tab can send changes. Leaving this page, reloading or
+            switching phones requires a new grant.
           </p>
           <Button
             className="min-h-12"

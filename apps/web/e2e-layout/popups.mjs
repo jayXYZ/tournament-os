@@ -43,8 +43,9 @@ async function focus(page, el) {
 
 export async function checkPopup(
   page,
-  [name, title, first, role = 'dialog'],
+  [name, title, first, role = 'dialog', nested = []],
   scan,
+  childDialog = false,
 ) {
   // Keep the same handle even while a modal hides the trigger from the AX tree.
   const trigger = await page
@@ -78,7 +79,35 @@ export async function checkPopup(
   const { failures, review } = await dialog.evaluate(scan)
   console.log('Open', name, id, title, first, { failures, review })
   assert.deepEqual(failures, [])
-  assert.deepEqual(review, [])
+  // Radix points at an unmounted dialog while closed. Allow only the
+  // specified child triggers and verify the target and focus of each.
+  const children = new Set(nested.map(([trigger]) => trigger))
+  for (const finding of review) {
+    // A second modal can prevent axe from resolving the background of
+    // its description. Measure the actual visible surface in that case.
+    if (childDialog && finding.rule === 'color-contrast') {
+      const description = dialog.locator(finding.target)
+      assert.equal(
+        await description.getAttribute('data-slot'),
+        'alert-dialog-description',
+      )
+      assert(
+        await description.evaluate((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect()
+          return node.contains(
+            document.elementFromPoint(x + width / 2, y + height / 2),
+          )
+        }),
+      )
+      const color = await description.evaluate(sample)
+      assert(color.ratio >= 4.5, JSON.stringify(color))
+      console.log('Dialog description contrast', name, color.ratio)
+      continue
+    }
+    assert.equal(finding.rule, 'aria-valid-attr-value')
+    assert(children.delete(finding.control), JSON.stringify(finding))
+  }
+  for (const child of nested) await checkPopup(page, child, scan, true)
   await page.keyboard.press('Escape')
   await target.waitFor({ state: 'detached' })
   const exit = await focus(page, trigger)

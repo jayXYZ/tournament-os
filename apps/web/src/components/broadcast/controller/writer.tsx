@@ -1,44 +1,10 @@
-import { useState } from 'react'
-import { mutationErrorMessage } from '@paper-pairings/core'
+import { useLayoutEffect, useRef } from 'react'
 import { ownsControl, scoreLine } from '../contracts'
 import { ScoreControls } from './score-controls'
-import type { Claim, Operator, Request } from '../contracts'
+import type { Writer } from './use-writer'
+import type { Operator, Request } from '../contracts'
 import type { Signal } from '../use-signal'
 import { Button } from '@/components/ui/button'
-
-type Session = {
-  claim: Claim
-  visit: string
-  attempted?: string
-  problem?: string
-}
-
-// Only the component for this account and event holds the writer token.
-// A fresh read after a gap cannot by itself arm the controls again.
-export function useWriter(signal: Signal) {
-  const [session, set] = useState<Session | null>(null)
-  return {
-    session,
-    claim: (claim: Claim) => set({ claim, visit: signal.nonce }),
-    submitted: (attempted: string) =>
-      set((last) => last && { ...last, attempted }),
-    lost: (error?: unknown) => {
-      set(
-        (last) =>
-          last && {
-            ...last,
-            visit: '',
-            problem: mutationErrorMessage(
-              error,
-              'Could not confirm the last change.',
-            ),
-          },
-      )
-      signal.refresh()
-    },
-  }
-}
-export type Writer = ReturnType<typeof useWriter>
 
 export function WriterControls({
   signal,
@@ -52,6 +18,11 @@ export function WriterControls({
   writer: Writer
 }) {
   const session = writer.session
+  const check = useRef<HTMLHeadingElement>(null)
+  const review = session && session.visit !== signal.nonce
+  useLayoutEffect(() => {
+    if (review && context.kind === 'staff') check.current?.focus()
+  }, [review, context.kind])
   if (!session || !ownsControl(view, session.claim))
     return (
       <p role="status" className="text-sm">
@@ -63,7 +34,9 @@ export function WriterControls({
     return (
       <section className="grid gap-3 text-sm">
         <div role="alert" className="grid gap-1">
-          <h2 className="font-semibold">Check the table before resuming</h2>
+          <h2 ref={check} tabIndex={-1} className="font-semibold">
+            Check the table before resuming
+          </h2>
           {session.problem && <p>{session.problem}</p>}
           <p>
             Unsent taps were discarded.{' '}
@@ -89,7 +62,7 @@ export function WriterControls({
         </p>
         <Button
           className="min-h-11"
-          onClick={() => writer.claim(session.claim)}
+          onClick={() => writer.resume(signal.nonce)}
         >
           Totals checked
         </Button>
@@ -102,6 +75,7 @@ export function WriterControls({
       }
       signal={signal}
       claim={session.claim}
+      resumed={!!session.resumed}
       view={view}
       context={context}
       lost={writer.lost}

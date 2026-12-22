@@ -4,7 +4,11 @@ import {
   useConvexConnectionState,
   useQuery_experimental as useObservation,
 } from 'convex/react'
-import { mutationErrorMessage, useLivePlayerWrite } from '@paper-pairings/core'
+import {
+  mutationErrorMessage,
+  useLivePlayerWrite,
+  useRestartConvexAuth,
+} from '@paper-pairings/core'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import type {
   FunctionArgs,
@@ -25,6 +29,27 @@ function newVisit(socket: number, verified: boolean) {
   }
 }
 
+// A failed token refresh can leave Convex signed out even though the
+// provider still has this user. Try once on recovery, never in a retry loop.
+export function useResumeAuth(verified: boolean, unverified: boolean) {
+  const restart = useRestartConvexAuth()
+  const { isWebSocketConnected } = useConvexConnectionState()
+  const recover = useRef(false)
+  useLayoutEffect(() => {
+    if (verified) recover.current = true
+    if (!verified) {
+      const retry = () => {
+        if (!recover.current) return
+        recover.current = false
+        restart()
+      }
+      if (unverified && navigator.onLine && isWebSocketConnected) retry()
+      window.addEventListener('online', retry)
+      return () => window.removeEventListener('online', retry)
+    }
+  }, [verified, unverified, isWebSocketConnected, restart])
+}
+
 export function useSignal(subject: string, verified = true) {
   const client = useConvex()
   const { connectionCount, isWebSocketConnected } = useConvexConnectionState()
@@ -32,6 +57,7 @@ export function useSignal(subject: string, verified = true) {
   const current = useRef(visit)
   const mounted = useRef(false)
   const lastTick = useRef(0)
+  const access = useRef(0)
   const refresh = useCallback(() => {
     if (!mounted.current) return
     lastTick.current = Date.now()
@@ -55,19 +81,28 @@ export function useSignal(subject: string, verified = true) {
         refresh()
       lastTick.current = now
     }, 1_000)
+    const interrupt = () => {
+      access.current++
+    }
+    window.addEventListener('offline', interrupt)
+    window.addEventListener('pagehide', interrupt)
     const events = ['online', 'offline', 'pageshow', 'pagehide']
     for (const name of events) window.addEventListener(name, refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       mounted.current = false
       window.clearInterval(watchdog)
+      window.removeEventListener('offline', interrupt)
+      window.removeEventListener('pagehide', interrupt)
       for (const name of events) window.removeEventListener(name, refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [refresh])
   useLayoutEffect(() => {
-    if (visit.socket !== connectionCount || visit.verified !== verified)
+    if (visit.socket !== connectionCount || visit.verified !== verified) {
+      access.current++
       refresh()
+    }
   }, [connectionCount, refresh, verified, visit])
   const connected =
     verified &&
@@ -82,19 +117,39 @@ export function useSignal(subject: string, verified = true) {
   const ready =
     connected && viewer.status === 'success' && viewer.data === subject
   const nonce = visit.observation + '-' + connectionCount
-  function active() {
+  const authorized = useRef<typeof visit | null>(null)
+  useLayoutEffect(() => {
+    if (ready) authorized.current = visit
+    else if (authorized.current === visit && connected) {
+      // The authenticated viewer can disappear on the same socket.
+      authorized.current = null
+      access.current++
+      refresh()
+    }
+  }, [connected, ready, refresh, visit])
+  const epoch = access.current
+  // Clear, revoke and consent withdrawals may finish when the operator
+  // switches to OBS. Keep the same account, socket and HTTP deadline.
+  function sameConnection() {
     const socket = client.connectionState()
-    const gap = Date.now() - lastTick.current
     return (
       ready &&
-      gap >= 0 &&
-      gap <= 4_000 &&
       mounted.current &&
-      current.current === visit &&
-      !document.hidden &&
+      epoch === access.current &&
       navigator.onLine &&
       socket.isWebSocketConnected &&
       socket.connectionCount === connectionCount
+    )
+  }
+  function active() {
+    const gap = Date.now() - lastTick.current
+    return (
+      sameConnection() &&
+      authorized.current === visit &&
+      gap >= 0 &&
+      gap <= 4_000 &&
+      current.current === visit &&
+      !document.hidden
     )
   }
   return {
@@ -102,6 +157,7 @@ export function useSignal(subject: string, verified = true) {
     nonce,
     ready,
     active,
+    sameConnection,
     refresh,
     status: !connected
       ? 'Disconnected'
@@ -113,7 +169,10 @@ export function useSignal(subject: string, verified = true) {
 export type Signal = ReturnType<typeof useSignal>
 
 // Emergency actions have their own instance so a slow Take never locks Clear.
-export function useCommand(signal: Signal) {
+export function useCommand(
+  signal: Signal,
+  mode: 'foreground' | 'safety' = 'foreground',
+) {
   const write = useLivePlayerWrite(signal.subject, 8_000)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -130,12 +189,19 @@ export function useCommand(signal: Signal) {
     args: FunctionArgs<TMutation>,
     success?: (value: FunctionReturnType<TMutation>) => void,
   ) {
-    if (pending.current || !signal.active()) return
+    if (pending.current) return
+    if (!signal.active()) {
+      signal.refresh()
+      setError('The connection changed. Check the latest state and try again.')
+      return
+    }
     pending.current = true
     setBusy(true)
     setError(null)
     try {
-      const active = () => attached.current && signal.active()
+      const active = () =>
+        attached.current &&
+        (mode === 'safety' ? signal.sameConnection() : signal.active())
       const value = await write(mutation, args, active)
       if (active()) success?.(value)
     } catch (err) {

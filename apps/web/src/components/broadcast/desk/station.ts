@@ -7,6 +7,9 @@ export type Station = {
   source: Source
   desk: Desk
   action: Command
+  approve: Command
+  withdraw: Command
+  revoke: Command
   signal: Signal
 }
 export function approved(row: Assignment) {

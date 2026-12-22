@@ -17,6 +17,7 @@ type Fixture = {
   publicCode: string
   rosterCode: string
   link: string
+  previewTable: (table: number) => Promise<void>
   record: (a: number, b: number) => Promise<void>
   startClock: () => Promise<void>
 }
@@ -138,6 +139,51 @@ async function switchViewer(page: Page, viewer: Identity | null) {
   }, viewer)
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((finish) => {
+    resolve = finish
+  })
+  return { promise, resolve }
+}
+
+async function holdViewer(page: Page, url: string) {
+  const sent = deferred<void>()
+  const resume = deferred<void>()
+  await page.route(
+    url + '/api/query',
+    async (route) => {
+      const body = route.request().postDataJSON() as { path: string }
+      expect(body.path).toBe('users:viewerSubject')
+      sent.resolve()
+      await resume.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  return { sent: sent.promise, release: resume.resolve }
+}
+
+async function hide(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+}
+
+async function expireWhileOffline(
+  client: { page: Page; offline: (value: boolean) => Promise<void> },
+  identity: Identity,
+) {
+  await client.offline(true)
+  await switchViewer(client.page, { ...identity, token: '', refresh: 1 })
+  await expect(
+    client.page.getByText("We couldn't verify your account"),
+  ).toBeVisible()
+  await switchViewer(client.page, { ...identity, refresh: 1 })
+  await client.offline(false)
+}
+
 async function grant(page: Page) {
   await button(page, 'Grant phone control').click()
   await page
@@ -184,8 +230,27 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(live).not.toContainText('Alex Rivers')
       await take.click()
       await expect(obsLife).toHaveText(['17', '9'])
+      // Switching to OBS during the viewer preflight cannot cancel Clear.
+      const emergency = await holdViewer(desk, f.url)
       await clear.click()
+      await emergency.sent
+      await hide(desk, true)
+      await expect(desk.getByText(/Disconnected/)).toBeVisible()
+      emergency.release()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
+      await hide(desk, false)
+      await choose(desk, 1)
+      const permission = desk
+        .getByRole('checkbox', { name: 'Willing to appear' })
+        .first()
+      await permission.focus()
+      await f.previewTable(3)
+      await expect(
+        desk.getByRole('heading', { name: /Table 3$/ }).first(),
+      ).toBeVisible()
+      await expect(permission).not.toBeFocused()
+      await desk.keyboard.press('Space')
+      await expect(permission).not.toBeChecked()
       await choose(desk, 1)
       await f.startClock()
       await expect(preview.locator('.pp-bug-life')).toHaveText(['20', '20'])
@@ -195,7 +260,20 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
         .getByRole('link', { name: 'Open controller · Table 1' })
         .click()
       await button(phone, 'Claim controller').click()
+      await expect(
+        phone.getByRole('heading', { name: /Who is on camera left/ }),
+      ).toBeFocused()
       await phone.getByRole('button', { name: 'A · Player A' }).click()
+      await expect(
+        phone.getByRole('heading', { name: /Best of/ }),
+      ).toBeFocused()
+      const leaving = deferred<string>()
+      phone.once('dialog', async (dialog) => {
+        leaving.resolve(dialog.message())
+        await dialog.dismiss()
+      })
+      await phone.getByRole('link', { name: 'Staff board' }).click()
+      expect(await leaving.promise).toContain('Leave the controller')
       await expect(
         phone.getByText('Synced', { exact: false }).first(),
       ).toBeVisible()
@@ -209,11 +287,17 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await minusA.click()
       await minusA.click()
       await expect(obsLife).toHaveText(['17', '20'])
+      await button(phone, 'Check sides').click()
+      await button(phone, 'Cancel').click()
+      await button(phone, 'Check sides').click()
       await button(desk, 'Swap sides').click()
       await expect(preview.locator('.pp-bug-life')).toHaveText(['20', '17'])
       await expect(obsLife).toHaveText(['17', '20'])
       await take.click()
       await expect(obsLife).toHaveText(['20', '17'])
+      await expect(
+        phone.getByRole('heading', { name: /Who is on camera left/ }),
+      ).toHaveCount(0)
       await minusA.click()
       await expect(obsLife).toHaveText(['20', '16'])
       await button(phone, 'Undo life').click()
@@ -259,7 +343,6 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       ).toBeVisible()
       await expect(minusA).toHaveCount(0)
       await button(phone, 'Totals checked').click()
-      await button(phone, 'B · Player B').click()
       await button(phone, 'Undo life').click()
       await expect(obsLife).toHaveText(['20', '17'])
 
@@ -269,20 +352,27 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(minusA).toHaveCount(0)
       await mobile.offline(false)
       await button(phone, 'Totals checked').click()
-      await button(phone, 'B · Player B').click()
       await expect(minusA).toBeEnabled()
       await button(phone, 'Game won by A · Player A').click()
       await button(phone, 'Confirm win').click()
+      await expect(button(phone, 'Game won by A · Player A')).toBeFocused()
       await expect(obsLife).toHaveText(['20', '20'])
       await button(phone, 'Undo game win').click()
       await button(phone, 'Undo change').click()
       await expect(obsLife).toHaveText(['20', '17'])
       await button(phone, 'Drawn game').click()
       await button(phone, 'Confirm draw').click()
+      await expect(button(phone, 'Drawn game')).toBeFocused()
       await expect(obs.locator('.pp-bug-banner')).toContainText('1 draw')
       await button(phone, 'Undo draw').click()
       await button(phone, 'Undo change').click()
       await expect(obsLife).toHaveText(['20', '17'])
+
+      // A failed token refresh keeps the claim in this tab and requires
+      // server totals to be checked again before scoring can resume.
+      await expireWhileOffline(mobile, f.helper)
+      await button(phone, 'Totals checked').click()
+      await expect(minusA).toBeEnabled()
 
       // Losing the producer does not take the match off air.
       await studio.offline(true)
@@ -323,6 +413,8 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(
         phone.getByRole('heading', { name: 'Control unavailable' }),
       ).toBeVisible()
+      await expireWhileOffline(studio, f.owner)
+      await button(desk, 'Totals checked').click()
       await button(desk, 'Correct totals').click()
       await desk.getByRole('textbox', { name: /^B · .* life$/ }).fill('9')
       await desk.getByRole('textbox', { name: /^A · .* life$/ }).fill('17')
@@ -352,6 +444,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // The same URL follows the second table, starting from a fresh 20–20.
       await clear.click()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
+      for (let table = 4; table <= 10; table++) await f.previewTable(table)
       await choose(desk, 2)
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
@@ -396,10 +489,41 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       // Withdrawing consent blanks the output even with a different draft.
       await button(desk, 'Test signal').click()
       await expect(preview).toContainText('Alex Rivers')
-      const withdrawal = desk
+      await button(desk, 'Reviewed tables').click()
+      const history = desk.getByRole('dialog')
+      const withdrawal = history
+        .getByRole('listitem')
+        .filter({
+          has: desk.getByRole('heading', { name: /Table 2$/ }),
+        })
         .getByRole('checkbox', { name: 'Willing to appear' })
         .first()
+      await expect(withdrawal).toBeChecked()
+      await desk.route(f.url + '/api/query', (route) => route.abort(), {
+        times: 1,
+      })
       await withdrawal.click()
+      await expect(
+        history.getByText(/Permission change unconfirmed/),
+      ).toBeVisible()
+      await desk.keyboard.press('Escape')
+      await expect(history).toHaveCount(0)
+      await expect(
+        desk.getByText(/Permission change unconfirmed/),
+      ).toBeVisible()
+      await expect(obsLife).toHaveText(['20', '20'])
+      await button(desk, 'Reviewed tables').click()
+      const pending = await holdViewer(desk, f.url)
+      await withdrawal.click()
+      await pending.sent
+      await button(desk, 'Older').click()
+      await expect(withdrawal).toHaveCount(0)
+      await desk.keyboard.press('Escape')
+      await expect(history).toHaveCount(0)
+      pending.release()
+      await expect(desk.getByText(/Permission change unconfirmed/)).toHaveCount(
+        0,
+      )
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await take.click()
       await expect(obsLife).toHaveText(['17', '9'])
@@ -425,6 +549,11 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Disable').click()
       await expect(button(desk, 'Enable broadcast')).toBeVisible()
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
+      await switchViewer(desk, null)
+      await expect(button(desk, 'Sign in to the producer desk')).toBeVisible()
+      await expect(button(desk, 'OBS setup')).toHaveCount(0)
+      await switchViewer(desk, f.owner)
+      await expect(button(desk, 'Enable broadcast')).toBeVisible()
       const roster = origin + '/admin/tournaments/' + f.rosterCode
       await desk.goto(roster + '/broadcast')
       await expect(desk).toHaveURL(roster)

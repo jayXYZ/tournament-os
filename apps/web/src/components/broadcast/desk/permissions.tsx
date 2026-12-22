@@ -1,6 +1,5 @@
 import { useId } from 'react'
 import { broadcast } from '../contracts'
-import { useCommand } from '../use-signal'
 import type { Assignment } from '../contracts'
 import type { Station } from './station'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -47,11 +46,14 @@ export function Permissions({
   row: Assignment
   withdrawOnly?: boolean
 }) {
-  const { target, desk, signal } = station
-  const action = useCommand(signal)
+  const { target, desk, approve, withdraw } = station
   const { assignmentId, appearanceRevision, permissionA, permissionB } = row
   function person(side: 'A' | 'B', name: string, permission: Permission) {
     function save(next: Permission) {
+      const reducing =
+        (permission.appear && !next.appear) ||
+        (permission.showName && !next.showName)
+      const action = reducing ? withdraw : approve
       void action.run(broadcast.reviewAppearance, {
         ...target,
         assignmentId,
@@ -69,16 +71,21 @@ export function Permissions({
         <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
           <Option
             checked={permission.appear}
-            disabled={action.busy || (withdrawOnly && !permission.appear)}
+            disabled={
+              permission.appear
+                ? withdraw.busy
+                : approve.busy || withdraw.busy || withdrawOnly
+            }
             label="Willing to appear"
             onChange={(appear) => save({ appear, showName: false })}
           />
           <Option
             checked={permission.showName}
             disabled={
-              action.busy ||
               !permission.appear ||
-              (withdrawOnly && !permission.showName)
+              (permission.showName
+                ? withdraw.busy
+                : approve.busy || withdraw.busy || withdrawOnly)
             }
             label="May show name"
             onChange={(showName) => save({ ...permission, showName })}
@@ -91,11 +98,6 @@ export function Permissions({
     <div className="grid min-w-0 gap-3">
       {person('A', row.labelA, permissionA)}
       {person('B', row.labelB, permissionB)}
-      {action.error && (
-        <p role="alert" className="text-sm text-red-a11">
-          {action.error}
-        </p>
-      )}
     </div>
   )
 }
