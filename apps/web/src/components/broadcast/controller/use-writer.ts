@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import { mutationErrorMessage } from '@paper-pairings/core'
 import type { Claim } from '../contracts'
 import type { Signal } from '../use-signal'
@@ -20,8 +20,10 @@ export function useWriter(signal: Signal, memory?: WriterMemory) {
   useLayoutEffect(() => {
     if (memory) memory.session = session
   }, [memory, session])
+  const release = useCallback(() => set(null), [])
   return {
     session,
+    release,
     claim: (claim: Claim, visit = signal.nonce) => set({ claim, visit }),
     resume: (visit: string) =>
       set((last) => last && { claim: last.claim, visit, resumed: true }),

@@ -36,11 +36,11 @@ export function useResumeAuth(
           retry()
       }
       const unsubscribe = client.subscribeToConnectionState(check)
-      window.addEventListener('online', retry)
+      window.addEventListener('online', check)
       check()
       return () => {
         unsubscribe()
-        window.removeEventListener('online', retry)
+        window.removeEventListener('online', check)
       }
     }
   }, [verified, unverified, client, restart, enabled])

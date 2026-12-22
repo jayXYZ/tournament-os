@@ -160,6 +160,21 @@ function LiveDesk({
     preview.graphic.kind !== 'blank' &&
     !preview.issue &&
     (preview.graphic.kind !== 'match' || preview.assignment?.trackable)
+  // Replace the button on every new draft or program. Only a confirmed
+  // keyboard Take of this same draft can restore its focus.
+  const take = useRef<HTMLButtonElement>(null)
+  const refocus = useRef<{ draft: number; program: number } | null>(null)
+  useLayoutEffect(() => {
+    const request = refocus.current
+    if (!request || programRevision < request.program) return
+    refocus.current = null
+    if (
+      request.program === programRevision &&
+      request.draft === draftRevision &&
+      document.activeElement === document.body
+    )
+      take.current?.focus()
+  }, [action.busy, programRevision, draftRevision])
   const other =
     program.assignment?.assignmentId !== preview.assignment?.assignmentId
       ? program.assignment
@@ -184,8 +199,8 @@ function LiveDesk({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Setup station={station} />
-            {/* Never carry a held Space press into a replacement draft. */}
             <Button
+              ref={take}
               key={draftRevision + ':' + programRevision}
               variant="brand"
               disabled={
@@ -195,13 +210,20 @@ function LiveDesk({
                 withdraw.busy ||
                 approve.busy
               }
-              onClick={() =>
-                void action.run(broadcast.take, {
-                  ...target,
-                  draftRevision,
-                  programRevision,
-                })
-              }
+              onClick={(event) => {
+                const keyboard = event.detail === 0
+                void action.run(
+                  broadcast.take,
+                  { ...target, draftRevision, programRevision },
+                  (ack) => {
+                    if (keyboard)
+                      refocus.current = {
+                        draft: draftRevision,
+                        program: ack.programRevision,
+                      }
+                  },
+                )
+              }}
             >
               Take
               <ArrowRight aria-hidden />
@@ -215,7 +237,8 @@ function LiveDesk({
                   target,
                   (latest) =>
                     latest.program.choice.kind === 'blank' &&
-                    latest.source!.programRevision > programRevision,
+                    (latest.source?.sourceId !== target.sourceId ||
+                      latest.source.programRevision > programRevision),
                 )
               }
             >

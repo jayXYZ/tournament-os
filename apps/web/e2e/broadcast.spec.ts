@@ -20,6 +20,7 @@ type Fixture = {
   previewTable: (table: number) => Promise<void>
   record: (a: number, b: number) => Promise<void>
   startClock: () => Promise<void>
+  rotate: () => Promise<void>
 }
 
 test.use({
@@ -185,14 +186,33 @@ async function hide(page: Page, hidden: boolean) {
 async function expireWhileOffline(
   client: { page: Page; offline: (value: boolean) => Promise<void> },
   identity: Identity,
+  refresh = 1,
 ) {
   await client.offline(true)
-  await switchViewer(client.page, { ...identity, token: '', refresh: 1 })
+  await switchViewer(client.page, { ...identity, token: '', refresh })
   await expect(
     client.page.getByText("We couldn't verify your account"),
   ).toBeVisible()
-  await switchViewer(client.page, { ...identity, refresh: 1 })
+  await switchViewer(client.page, { ...identity, refresh })
   await client.offline(false)
+}
+
+async function claim(desk: Page, phone: Page, url: string) {
+  const claimed = deferred<void>()
+  await phone.route(
+    url + '/api/mutation',
+    async (route) => {
+      const response = await route.fetch()
+      await claimed.promise
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await button(phone, 'Claim controller').click()
+  await expect(desk.getByText(/Phone · Coverage · Active/)).toBeVisible()
+  await expect(phone.getByText('Claiming controller…')).toBeVisible()
+  await expect(phone.getByText(/Read only/)).toHaveCount(0)
+  claimed.resolve()
 }
 
 async function grant(page: Page) {
@@ -239,8 +259,10 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await button(desk, 'Test signal').click()
       await expect(preview).toContainText('Alex Rivers')
       await expect(live).not.toContainText('Alex Rivers')
-      await take.click()
+      await take.focus()
+      await desk.keyboard.press('Space')
       await expect(obsLife).toHaveText(['17', '9'])
+      await expect(take).toBeFocused()
       // Switching to OBS during the viewer preflight cannot cancel Clear.
       const emergency = await holdViewer(desk, f.url)
       await clear.click()
@@ -290,21 +312,18 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await phone
         .getByRole('link', { name: 'Open controller · Table 1' })
         .click()
-      const claimed = deferred<void>()
-      await phone.route(
-        f.url + '/api/mutation',
-        async (route) => {
-          const response = await route.fetch()
-          await claimed.promise
-          await route.fulfill({ response })
-        },
-        { times: 1 },
-      )
-      await button(phone, 'Claim controller').click()
+      // The claim wins the race with Revoke. The new revision is an
+      // active writer rather than proof the grant was removed.
+      const revoking = await holdViewer(desk, f.url)
+      await button(desk, 'Revoke control').click()
+      await revoking.sent
+      await claim(desk, phone, f.url)
+      revoking.release()
+      await expect(desk.getByText(/Revocation unconfirmed/)).toBeVisible()
+      await expireWhileOffline(studio, f.owner)
+      await expect(desk.getByText(/Interrupted request/)).toBeVisible()
       await expect(desk.getByText(/Phone · Coverage · Active/)).toBeVisible()
-      await expect(phone.getByText('Claiming controller…')).toBeVisible()
-      await expect(phone.getByText(/Read only/)).toHaveCount(0)
-      claimed.resolve()
+      await button(desk, 'Dismiss').click()
       await expect(
         phone.getByRole('heading', { name: /Who is on camera left/ }),
       ).toBeFocused()
@@ -447,6 +466,21 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
         phone.getByRole('heading', { name: 'Control unavailable' }),
       ).toBeVisible()
       await expect(minusA).toHaveCount(0)
+      // A revoked phone can be put away without the leave warning
+      // reappearing when the socket or visibility changes.
+      await hide(phone, true)
+      await expect(phone.getByText(/Input paused/)).toBeVisible()
+      expect(
+        await phone.evaluate(() =>
+          window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+        ),
+      ).toBe(true)
+      await hide(phone, false)
+      await expect(phone.getByText('Control unavailable')).toBeVisible()
+      // Reclaiming in the original tab must ignore its previous token.
+      await grant(desk)
+      await claim(desk, phone, f.url)
+      await expect(phone.getByText(/Who is on camera left/)).toBeVisible()
       await grant(desk)
       await button(spare.page, 'Claim controller').click()
       await button(spare.page, 'B · Player B').click()
@@ -468,7 +502,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(
         phone.getByRole('heading', { name: 'Control unavailable' }),
       ).toBeVisible()
-      await expireWhileOffline(studio, f.owner)
+      await expireWhileOffline(studio, f.owner, 2)
       await button(desk, 'Totals checked').click()
       await button(desk, 'Correct totals').click()
       await desk.getByRole('textbox', { name: /^B · .* life$/ }).fill('9')
@@ -573,6 +607,25 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await take.click()
       await expect(obsLife).toHaveText(['20', '20'])
 
+      // Rotating the URL clears the output but keeps permissions. A
+      // withdrawal sent against the old URL must still warn on refusal.
+      const rotating = await holdViewer(desk, f.url)
+      await allowNames.click()
+      await rotating.sent
+      await f.rotate()
+      await expect(live).toContainText('Output is clear')
+      rotating.release()
+      await expect(
+        desk.getByText(/Permission change unconfirmed/),
+      ).toBeVisible()
+      await expect(allowNames).toBeChecked()
+      await button(desk, 'Dismiss').click()
+      const rotated = await sourceURL(desk)
+      expect(rotated !== url).toBe(true)
+      await obs.goto(rotated)
+      await take.click()
+      await expect(obsLife).toHaveText(['20', '20'])
+
       // Withdrawing consent blanks the output even with a different draft.
       await button(desk, 'Test signal').click()
       await expect(preview).toContainText('Alex Rivers')
@@ -624,7 +677,7 @@ test('the production desk, a visiting helper and anonymous OBS share only the se
       await expect(obs.locator('.pp-bug')).toHaveCount(0)
       await expect(desk.getByRole('dialog')).toHaveCount(0)
       const replacement = await sourceURL(desk)
-      expect(replacement !== url).toBe(true)
+      expect(replacement !== rotated && replacement !== url).toBe(true)
       await take.click()
       await expect(live).toContainText('Alex Rivers')
       await obs.reload()

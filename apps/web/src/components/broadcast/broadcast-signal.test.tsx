@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { broadcast } from './contracts'
+import { useResumeAuth } from './use-resume-auth'
 import { useCommand, useSignal } from './use-signal'
 import type { Command, Signal } from './use-signal'
 import type { Target } from './contracts'
@@ -13,12 +14,18 @@ const state = vi.hoisted(() => ({
   socket: { isWebSocketConnected: true, connectionCount: 1 },
   viewer: 'owner',
   verified: true,
+  overdue: false,
+  restart: vi.fn(),
   read: vi.fn(),
   write: vi.fn(),
 }))
+const listeners = new Set<() => void>()
 const client = {
   connectionState: () => state.socket,
-  subscribeToConnectionState: () => () => {},
+  subscribeToConnectionState: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
 }
 vi.mock('convex/react', () => ({
   useConvex: () => client,
@@ -30,6 +37,7 @@ vi.mock('convex/react', () => ({
   },
 }))
 vi.mock('@paper-pairings/core', () => ({
+  useRestartConvexAuth: () => state.restart,
   useLivePlayerWrite: () => state.write,
   mutationErrorMessage: () => 'Review again',
 }))
@@ -41,6 +49,7 @@ let root: Root
 const target = { sourceId: 'source', tournamentId: 'event' } as Target
 const request = { ...target, draftRevision: 3, programRevision: 4 }
 function Probe() {
+  useResumeAuth(state.verified, state.overdue)
   signal = useSignal('owner', state.verified)
   take = useCommand(signal)
   clear = useCommand(signal, 'safety')
@@ -55,6 +64,8 @@ beforeEach(() => {
   state.viewer = 'owner'
   state.verified = true
   state.socket = { isWebSocketConnected: true, connectionCount: 1 }
+  state.overdue = false
+  state.restart.mockClear()
   state.read.mockClear()
   state.write.mockReset()
   root = createRoot(document.createElement('div'))
@@ -193,4 +204,22 @@ test('a same-socket account change fences old requests and a stale Clear is repo
   expect(signal.nonce).not.toBe(before)
   expect(clear.error).toContain('connection changed')
   expect(state.write).not.toHaveBeenCalled()
+})
+
+test('reserves the recovery attempt until the token check expires and the socket is up', () => {
+  state.verified = false
+  render()
+  act(() => window.dispatchEvent(new Event('online')))
+  expect(state.restart).not.toHaveBeenCalled()
+  state.overdue = true
+  state.socket.isWebSocketConnected = false
+  render()
+  act(() => window.dispatchEvent(new Event('online')))
+  expect(state.restart).not.toHaveBeenCalled()
+  state.socket.isWebSocketConnected = true
+  act(() => {
+    for (const notify of listeners) notify()
+    window.dispatchEvent(new Event('online'))
+  })
+  expect(state.restart).toHaveBeenCalledTimes(1)
 })

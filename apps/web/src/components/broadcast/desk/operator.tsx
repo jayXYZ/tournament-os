@@ -183,7 +183,9 @@ export function OperatorPanel({ station, writer }: Props) {
                       assignmentId: control.assignmentId,
                       controlRevision,
                     },
-                    (latest) => latest.controlRevision > controlRevision,
+                    (latest) =>
+                      latest.control === null &&
+                      latest.controlRevision > controlRevision,
                   )
                 }
               >

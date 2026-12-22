@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useAppAuth } from '@/lib/use-app-auth'
 import { UnverifiedViewerEmpty } from '@/components/shared/viewer-unverified'
 
-type Memory = WriterMemory & { subject: string; pending: boolean }
+type Memory = WriterMemory & { subject: string; unresolved: boolean }
 const Context = createContext<Memory | null>(null)
 
 // Keep the workspace in the same place when changing admin tabs. Only
@@ -23,7 +23,8 @@ export function DeskAccount({ children }: { children: ReactNode }) {
   const subject = auth.userId
   const viewer = useViewerAuthGate(auth)
   const memory = useMemo<Memory | null>(
-    () => (code && subject ? { subject, session: null, pending: false } : null),
+    () =>
+      code && subject ? { subject, session: null, unresolved: false } : null,
     [code, subject],
   )
   useResumeAuth(viewer === 'ready', viewer === 'unverified', !!memory)

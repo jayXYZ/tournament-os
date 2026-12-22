@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import { Link, useBlocker } from '@tanstack/react-router'
 import { useQuery_experimental as useObservation } from 'convex/react'
 import { ChevronLeft, Radio } from 'lucide-react'
@@ -71,6 +72,19 @@ function PhoneSession({
     args: signal.ready ? { context, nonce: signal.nonce } : 'skip',
   })
   const view = result.status === 'success' ? result.data : null
+  // A successful claim can reach HTTP before the subscription advances.
+  // Retire an old token only on a definitive refusal or a later grant.
+  const { session, release } = writer
+  useLayoutEffect(() => {
+    if (
+      session &&
+      !action.busy &&
+      signal.ready &&
+      result.status === 'success' &&
+      (!view || view.controlRevision > session.claim.controlRevision)
+    )
+      release()
+  }, [session, release, action.busy, signal.ready, result.status, view])
   const holding =
     action.busy ||
     (!!writer.session &&
@@ -124,7 +138,7 @@ function PhoneSession({
           {action.error}
         </p>
       )}
-      {action.busy && !writer.session ? (
+      {action.busy ? (
         <p role="status">Claiming controller…</p>
       ) : view.claimed ? (
         <WriterControls
@@ -151,7 +165,6 @@ function PhoneSession({
           </p>
           <Button
             className="min-h-12"
-            disabled={action.busy}
             onClick={() =>
               void action.run(
                 broadcast.claimController,

@@ -184,6 +184,13 @@ export async function rehearse(run) {
         record,
         previewTable,
         startClock,
+        async rotate() {
+          const { source } = await desk();
+          await organizer.mutation(broadcast.rotateSource, {
+            ...event,
+            sourceId: source.sourceId,
+          });
+        },
       });
     },
     { instrument },
