@@ -3,7 +3,8 @@
 Use the tournament’s **Broadcast** tab to prepare graphics and follow one
 match at a time. Paper Pairings sends the selected graphic directly to an
 OBS Browser source. OBS still handles video, sound, scenes, recording and
-streaming. Check the [delivery record](delivery-status.md) and
+streaming. Check the
+[delivery record](delivery-status.md#manastream-phase-1-2026-12-21) and
 [rehearse with the crew](#rehearse-the-show) before going live.
 
 **If the picture is wrong or someone withdraws permission, hide it in OBS
@@ -187,10 +188,12 @@ permissions and grants. This shutdown needs no tournament rollback.
 
 ## Rehearse the show
 
-Use a dedicated development event with synthetic entrants, the intended
-production build, real staff sign-in and a spare phone. Start unlisted and
-confirm refusal. Make only that fixture public. Confirm public pairing
-access. Do this off stream.
+Use a dedicated development event with 28 synthetic entrants, the intended
+production build, real staff sign-in and a spare phone. Work off stream.
+Start unlisted and confirm the desk refuses coverage. Make only that
+fixture public and confirm public pairing access. Turn off **Publish
+pairings automatically** before starting play so you can [review the held
+draw](rehearsals.md#swiss-pairing-review).
 
 1. On the target OBS installation, test both canvas sizes over the real
    camera. Hide, switch scenes, return, close the desk and reload the
@@ -210,8 +213,11 @@ access. Do this off stream.
 4. Under venue network load film the phone and OBS preview in the same
    shot without recording any links or account details. Time at least 100
    individual acknowledged changes from tap to the first correct visible
-   frame. Wait for sync between samples. Log lost, refused and duplicate
-   inputs separately. Check the camera and totals together on the final feed.
+   frame. Wait for sync between samples. In a constant 60 fps recording,
+   a gap of at most 60 frames meets the one-second target. Count an
+   acknowledged change that never appears as a miss. Log lost, refused
+   and duplicate inputs separately. Check the camera and totals together
+   on the final feed.
 5. Record date, commit, deployment, OBS and browser versions, canvas,
    devices, network, signal delay, timings, failures and decision in
    [delivery status](delivery-status.md). Require at least 95% within one

@@ -19,6 +19,111 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## ManaStream Phase 1, 2026-12-21
+
+**Hold live use.** Implemented locally on `dev/manastream-phase-1`. This
+check used synthetic people and a disposable loopback database. No cloud
+deployment, shared tournament, camera, encoder or live stream was involved.
+The [crew rehearsal](broadcast.md#rehearse-the-show) is still required on
+the target installation.
+
+Build, standard layout and transaction checks used
+`0cd6ad1a95870d1e4e1c690b1cf3a9bce6b1436e`. The timing, dev server,
+original viewport, motion and repository tests used
+`6a4a853a56e18a230a4fbd43e83aa84664e5a9ee`, which added only tests and a
+[crew guide](broadcast.md) clarification. The runs used an Apple M4 Pro,
+macOS 27.2.1 arm64, Node 24.24.0, pnpm 11.9.0 and local Convex backend
+`precompiled-2026-12-17-eff3605`.
+
+### Competition and crew
+
+- The [paired tournament test](../packages/backend/convex/broadcastParity.convex.spec.ts)
+  ran the same 28-player draw, Table 14 to Table 1 swap, publication,
+  clock, results and next round with coverage off and on. After normalizing
+  generated identifiers and creation times, competition records, standings,
+  result revisions, notification intents and captured delivery matched.
+  Life totals of 17 and 9 stayed with the same players through a camera swap.
+  The next pairing started at 20–20 on the same source.
+- In [the local browser rehearsal](../apps/web/e2e/README.md#local-broadcast-rehearsal)
+  the producer, visiting Coverage helper, replacement controller and anonymous
+  source ran in separate Chromium contexts. Temporary signed identities
+  replaced Clerk sign-in. Two matches used one URL. The rehearsal covered
+  producer takeover, keyboard input, dropped acknowledgements, account
+  changes, withdrawal during a delayed Take, Clear during an output outage,
+  official score correction, URL rotation and shutdown.
+- [Two anonymous subscriptions](../scripts/broadcast/live-source.mjs)
+  observed blank, test signal and blank again across rotation and disable.
+  The [transaction check](../scripts/broadcast/tracking.mjs) measured the
+  same counts for 16 and 2,048 entrants. The anonymous source read 12
+  documents, the controller read 15 and one life change read 16 and wrote one.
+
+### Build and interface checks
+
+- `VITEST_MAX_WORKERS=2 pnpm check` passed dependency, format, type and
+  lint checks, 3,018 Vitest tests and 16 Node tests. The focused broadcast
+  commands passed 81 backend and 36 web tests, included above.
+- `pnpm check:performance` passed web and both native export budgets.
+  The OBS assets including fonts used 399,941 bytes, 171,384 gzipped.
+  `PP_OBS_PRODUCTION=1 pnpm --filter @paper-pairings/web test:obs`
+  passed with account services blocked and a synthetic socket. The same
+  check passed in development. The local Vercel build placed HTML and
+  relative assets in the static output before the SSR fallback. Hosted
+  requests and sign-in remain unverified.
+  The build reported large web chunks, missing Sentry configuration for the
+  local export and Expo Router resolution fallbacks. No maps were uploaded.
+- Chromium 151.0.7922.34 and WebKit 26.5 passed 49 layout states at
+  11 sizes in both themes, 2,156 cases in all, and the focus checks.
+  The same layout matrix passed with the original viewport setting.
+  Both engines passed the motion suite with and without reduced motion.
+  The [Chromium accessibility suite](design/web-accessibility.md) passed
+  144 page scans and 188 popup focus cycles. Axe left 440 incomplete
+  results across the app. Of these, Broadcast accounted for 88 closed
+  dialog references and eight nested dialog descriptions. The runner
+  checked the open dialogs and measured the descriptions at 5.91:1 or
+  better. Physical assistive technology still needs a crew check.
+
+### Local timing
+
+The [100-click browser test](../apps/web/e2e-broadcast/timing.ts)
+alternated seat A between 19 and 20, with B fixed at 20. Each sample
+started at a click in a 320 × 620 Chromium controller and ended at the
+second animation frame after the anonymous page showed the expected text.
+The pages ran on the same machine over loopback.
+
+A temporary offscreen host used OBS Studio 33.0.3 libraries,
+obs-browser 2.27.6 and CEF 150.0.7871.287. The default CEF helper did
+not render in the test sandbox. The working probe used OpenGL at 30 fps,
+single-process CEF and no CEF GPU acceleration.
+Both canvases started transparent. The test displayed the lower third,
+hid and reactivated it, recreated the source with the same URL and
+cleared it. With the clock off and all other content fixed, it compared
+position-weighted pixel sums from the raw output against the two
+alternating score states. The test timed the first correct frame after
+each click, required two consecutive matching frames and checked both
+saved seat totals for each sample.
+
+| Path                           | Samples within 1 s |   Median | 95th percentile | Slowest |
+| ------------------------------ | -----------------: | -------: | --------------: | ------: |
+| Chromium rendering opportunity |            100/100 |   123 ms |          125 ms |  141 ms |
+| OBS output at 1280 × 720       |            100/100 |   165 ms |          191 ms |  207 ms |
+| OBS output at 1920 × 1080      |            100/100 | 164.5 ms |          189 ms |  200 ms |
+
+Each series had 100 submissions, 100 distinct acknowledgements,
+consecutive revisions and no lost, refused or duplicate changes. These
+local measurements exclude physical touch, display, venue network and
+camera latency. Desktop OBS scenes, hardware capture, recording and
+stream delivery remain untested.
+
+### Before live use
+
+Repeat with real sign-in on the intended deployment, the crew’s phones,
+OBS scenes, cameras, signal delay and venue network. Film both screens
+together. Record those details and at least 100 acknowledged taps. Require
+95% within one second and log failures separately. Keep the source hidden
+if the camera and totals disagree, Clear or recovery is unreliable, a
+player is misidentified, private data appears or an official result changes
+through a broadcast action. The tournament can proceed without coverage.
+
 ## Milestone 3 and A5 through #152, 2026-12-19
 
 The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on
