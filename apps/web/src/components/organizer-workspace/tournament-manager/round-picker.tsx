@@ -30,9 +30,13 @@ export function RoundPicker({
 }) {
   const { mode, selectedRound, activePhase, isPlayerMeetingSelected } =
     navigation
-  const label = isPlayerMeetingSelected
-    ? 'Player meeting'
-    : (selectedRound?.roundName ?? 'Round schedule')
+  const multiplePhases = board.phases.length > 1
+  const meetingLabel = (order: number) =>
+    multiplePhases ? `Player meeting · Phase ${order}` : 'Player meeting'
+  const label =
+    isPlayerMeetingSelected && activePhase
+      ? meetingLabel(activePhase.phase.phaseOrder)
+      : (selectedRound?.roundName ?? 'Round schedule')
   const live =
     selectedRound?.roundStatus === 'in_progress' &&
     board.tournament.lifecycle === 'in_progress'
@@ -54,12 +58,14 @@ export function RoundPicker({
           {board.phases.map((phaseBoard, index) => {
             const { phase } = phaseBoard
             const order = phase.phaseOrder
+            const name = phaseLabel(phase, board.phases[index - 1]?.phase)
+            const heading = multiplePhases ? `Phase ${order} · ${name}` : name
             const meetingSelected =
               isPlayerMeetingSelected && activePhase?.phase._id === phase._id
             return (
-              <DropdownMenuGroup key={phase._id}>
-                <DropdownMenuLabel className="wrap-anywhere">
-                  {phaseLabel(phase, board.phases[index - 1]?.phase)}
+              <DropdownMenuGroup key={phase._id} aria-label={heading}>
+                <DropdownMenuLabel className="wrap-anywhere text-gray-a11">
+                  {heading}
                 </DropdownMenuLabel>
                 {mode === 'all' && phase.playerMeeting && (
                   <DropdownMenuItem
@@ -67,7 +73,7 @@ export function RoundPicker({
                     aria-current={meetingSelected}
                     onSelect={() => onSelect({ phase: order, meeting: true })}
                   >
-                    Player meeting
+                    {meetingLabel(order)}
                     {meetingSelected && <Check className="ml-auto" />}
                   </DropdownMenuItem>
                 )}

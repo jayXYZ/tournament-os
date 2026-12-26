@@ -303,6 +303,9 @@ async function exercise(page, session, [path, , role, name, controls], id) {
       await button(label).press('Enter')
       const menu = page.getByRole('menu')
       await menu.waitFor()
+      ratios.push(
+        await menu.getByText('Swiss', { exact: true }).evaluate(sample),
+      )
       assert.equal(
         await menu
           .getByRole('menuitem', { name: 'Round 3', exact: true })
@@ -618,6 +621,24 @@ try {
         }
       }
       try {
+        await open(organizer + '/pairings?meetings', 'Avery Player')
+        await page
+          .getByRole('button', { name: 'Select round, Round 2' })
+          .press('Enter')
+        await page.getByRole('menu').waitFor()
+        const picker = await tree(session)
+        for (const order of [1, 2]) {
+          picker('group', `Phase ${order} · Swiss`)
+          picker('menuitem', `Player meeting · Phase ${order}`)
+        }
+        await page.keyboard.press('Escape')
+        if (size[0] === 390) {
+          await open('/?guest', 'Community Hall')
+          const events = await tree(session)
+          events('cell', /Organizer Local Games/)
+          events('cell', /Format modern/i)
+          events('cell', /Venue Community Hall/)
+        }
         console.log('Text contrast', colorScheme, size[0])
         await checkText(page, open)
       } catch (error) {

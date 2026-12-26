@@ -522,7 +522,12 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Organizer" />
       ),
       meta: { className: 'max-w-44 whitespace-normal wrap-anywhere' },
-      cell: ({ row }) => row.original.organizationName ?? '—',
+      cell: ({ row }) => (
+        <>
+          <span className="event-cell-label sr-only hidden">Organizer </span>
+          {row.original.organizationName ?? '—'}
+        </>
+      ),
     })
   }
 
@@ -536,12 +541,16 @@ function buildTournamentColumns(
         <DataTableColumnHeader column={column} title="Format" />
       ),
       meta: { className: 'capitalize' },
-      cell: ({ row }) =>
-        row.original.kind === 'convention' ? (
-          <span className="text-muted-foreground">Convention</span>
-        ) : (
-          row.original.tournament.format
-        ),
+      cell: ({ row }) => (
+        <>
+          <span className="event-cell-label sr-only hidden">Format </span>
+          {row.original.kind === 'convention' ? (
+            <span className="text-muted-foreground">Convention</span>
+          ) : (
+            row.original.tournament.format
+          )}
+        </>
+      ),
     },
     {
       id: 'city',
@@ -559,6 +568,7 @@ function buildTournamentColumns(
             : row.original.tournament
         return event.venue ? (
           <span className="block w-40 whitespace-normal wrap-anywhere">
+            <span className="event-cell-label sr-only hidden">Venue </span>
             {formatVenue(event.venue)}
           </span>
         ) : (

@@ -690,7 +690,7 @@
     max-width: 100%;
     color: var(--muted-foreground);
   }
-  .event-table [data-column='city'] span {
+  .event-table [data-column='city'] > span {
     width: auto;
   }
   .event-table [data-column='city']:has(.event-no-venue) {
@@ -702,6 +702,7 @@
   .event-table [data-column='actions'] {
     margin-left: auto;
   }
+  .event-cell-label,
   .event-capacity-label {
     display: inline;
   }

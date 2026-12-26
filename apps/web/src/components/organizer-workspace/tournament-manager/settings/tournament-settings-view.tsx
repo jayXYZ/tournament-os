@@ -83,7 +83,7 @@ export function TournamentSettingsView({
                 <JoinLinkCard tournament={setup.tournament} />
               )}
               <EventDetailsCard
-                key={setup.tournament._id}
+                key={`${setup.tournament._id}-details`}
                 tournament={setup.tournament}
               />
               {!registrationOnly && (

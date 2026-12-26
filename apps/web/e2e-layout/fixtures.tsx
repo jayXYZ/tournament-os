@@ -142,6 +142,7 @@ const event = {
   joinAccess: { invited: false, canClaim: false },
 }
 const plannedRounds = location.search.includes('ready') ? 15 : 5
+const meetings = params.has('meetings')
 const phase = {
   _id: 'phase',
   phaseType: 'swiss',
@@ -151,6 +152,7 @@ const phase = {
   phaseTotalRounds: plannedRounds,
   roundCount: plannedRounds,
   bestOf: 3,
+  ...(meetings && { playerMeeting: true, playerMeetingStatus: 'completed' }),
 }
 const manualPairing = location.search.includes('unpaired')
 const round = {
@@ -363,6 +365,23 @@ const answers: Record<string, unknown> = {
           round,
         ],
       },
+      ...(meetings
+        ? [
+            {
+              phase: {
+                ...phase,
+                _id: 'phase2',
+                phaseOrder: 2,
+                playerMeetingStatus: undefined,
+              },
+              timeline: {
+                startRoundNumber: plannedRounds + 1,
+                plannedRoundCount: plannedRounds,
+              },
+              rounds: [],
+            },
+          ]
+        : []),
     ],
     nextStep: {
       roundId: round._id,
@@ -452,7 +471,19 @@ const empty = {
 }
 const pages: Record<string, Array<unknown>> = {
   'tournaments/lifecycle:listPublic': [
-    { ...tournament, registeredCount: 24, organizationName: organization.name },
+    {
+      ...tournament,
+      registeredCount: 24,
+      organizationName: organization.name,
+      venue: {
+        name: 'Community Hall',
+        street: '1 Main St',
+        city: 'Boston',
+        region: 'MA',
+        postalCode: '02111',
+        country: 'US',
+      },
+    },
   ],
   'tournaments/lifecycle:listForOrganization': [
     { ...tournament, registeredCount: 24 },
