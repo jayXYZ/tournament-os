@@ -62,9 +62,9 @@ const cases = [
   ],
   [
     organizer + '/pairings?ready',
-    'Hold to complete',
+    'End round & post standings',
     'button',
-    'Hold to complete round and post standings',
+    'End round & post standings',
     popups.ready,
   ],
   [
@@ -288,12 +288,31 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
   } else if (path.startsWith(organizer)) {
-    ax('StaticText', 'Swiss, Round 3, Not started')
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
-    const round = page.getByRole('link', {
-      name: /^Swiss, Round 2: .*view pairings$/,
-    })
-    ratios.push(await round.evaluate(sample))
+    if (path === organizer) {
+      ax('StaticText', 'Swiss, Round 3, Not started')
+      const round = page.getByRole('link', {
+        name: /^Swiss, Round 2: .*view pairings$/,
+      })
+      ratios.push(await round.evaluate(sample))
+    } else if (path.includes('/pairings') || path.includes('/standings')) {
+      const label = path.includes('/pairings')
+        ? 'Select round, Round 2'
+        : 'Select round, Round 1'
+      ax('button', label)
+      await button(label).press('Enter')
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      assert.equal(
+        await menu
+          .getByRole('menuitem', { name: 'Round 3', exact: true })
+          .getAttribute('aria-disabled'),
+        'true',
+      )
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'detached' })
+      await checkOutline(button(label))
+    }
   }
   if (
     roster ||
@@ -438,7 +457,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     )
   }
   if (path.endsWith('/settings')) {
-    for (const label of ['Phase 1', 'Match structure', 'Rounds'])
+    for (const label of ['Phase 1 pairing system', 'Match structure', 'Rounds'])
       ax('combobox', label)
     const visibility = page.getByRole('combobox', {
       name: 'Tournament visibility',

@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useEventPages, useMyTournaments } from '@paper-pairings/core'
-import { CalendarDays, LogIn, Settings, ShieldCheck, Users } from 'lucide-react'
+import { LogIn, RefreshCw, Settings, ShieldCheck } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 
+import { ToggleGroup } from 'radix-ui'
 import type { TournamentTableSearchParams } from '@/components/tournaments'
 import { SiteShell } from '@/components/shared/site-shell'
 import { eventPaging } from '@/components/tournaments/event-paging'
 import { TournamentTable, eventFilters } from '@/components/tournaments'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { useClientClock } from '@/hooks/use-client-clock'
 import { useAppAuth } from '@/lib/use-app-auth'
@@ -93,73 +93,77 @@ export function PlayerHome({
         />
       ) : null}
 
-      <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-        <div className="space-y-3">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Event schedule
-          </h1>
-          <div className="flex gap-2">
-            {(['upcoming', 'open'] as const).map((option) => (
+      <section className="flex min-w-0 flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              Event schedule
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {view === 'upcoming'
+                ? 'Public events that haven’t started yet.'
+                : 'Registration or badge sales are open, including at the door.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup.Root
+              type="single"
+              value={view}
+              aria-label="Event schedule"
+              onValueChange={(value) => {
+                if (value === 'open' || value === 'upcoming')
+                  onViewChange(value)
+              }}
+              className="inline-flex rounded-lg bg-muted p-1"
+            >
+              {(['upcoming', 'open'] as const).map((option) => (
+                <ToggleGroup.Item
+                  key={option}
+                  value={option}
+                  className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:focus-ring data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-2"
+                >
+                  {option === 'upcoming' ? 'Upcoming' : 'Open now'}
+                </ToggleGroup.Item>
+              ))}
+            </ToggleGroup.Root>
+            {clock !== snapshot.now && (
               <Button
-                key={option}
-                type="button"
-                variant={view === option ? 'default' : 'outline'}
-                aria-pressed={view === option}
-                onClick={() => {
-                  onViewChange(option)
-                }}
+                variant="outline"
+                size="icon"
+                title={
+                  'Refresh results from ' +
+                  new Date(snapshot.now).toLocaleString()
+                }
+                onClick={() => setSnapshot({ key, now: clock })}
               >
-                {option === 'upcoming' ? 'Upcoming' : 'Open now'}
+                <RefreshCw />
+                <span className="sr-only">
+                  Refresh results from {new Date(snapshot.now).toLocaleString()}
+                </span>
               </Button>
-            ))}
+            )}
           </div>
         </div>
-        <div className="grid gap-2 text-sm text-muted-foreground">
-          <StatusLine
-            icon={CalendarDays}
-            label={
-              view === 'upcoming'
-                ? 'Public events that haven’t started yet'
-                : 'Registration or badge sales open, including door sales'
-            }
-          />
-          <StatusLine
-            icon={Users}
-            label="Open an event for entry requirements"
-          />
-          {clock !== snapshot.now ? (
-            <Button
-              variant="link"
-              className="h-auto min-h-8 whitespace-normal"
-              onClick={() => setSnapshot({ key, now: clock })}
-            >
-              Refresh results from {new Date(snapshot.now).toLocaleString()}
-            </Button>
-          ) : null}
-        </div>
-      </div>
-
-      <Separator />
-
-      <TournamentTable
-        variant="public"
-        publicView={view}
-        items={tournaments.results.map((tournament) => ({
-          key: tournament._id,
-          organizationName: tournament.organizationName,
-          registeredCount: tournament.registeredCount,
-          tournament,
-        }))}
-        conventions={conventions.results.map((convention) => ({
-          key: convention._id,
-          organizationName: convention.organizationName,
-          registeredCount: convention.registeredCount,
-          convention,
-        }))}
-        search={scheduleSearch}
-        onSearchChange={onScheduleSearchChange}
-        paging={paging}
-      />
+        <TournamentTable
+          variant="public"
+          publicView={view}
+          items={tournaments.results.map((tournament) => ({
+            key: tournament._id,
+            organizationName: tournament.organizationName,
+            registeredCount: tournament.registeredCount,
+            tournament,
+          }))}
+          conventions={conventions.results.map((convention) => ({
+            key: convention._id,
+            organizationName: convention.organizationName,
+            registeredCount: convention.registeredCount,
+            convention,
+          }))}
+          search={scheduleSearch}
+          onSearchChange={onScheduleSearchChange}
+          paging={paging}
+        />
+      </section>
     </SiteShell>
   )
 }
@@ -207,20 +211,5 @@ function AuthControls({
       <LogIn data-icon="inline-start" />
       Sign in
     </Button>
-  )
-}
-
-function StatusLine({
-  icon: Icon,
-  label,
-}: {
-  icon: typeof CalendarDays
-  label: string
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
   )
 }

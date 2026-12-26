@@ -30,7 +30,7 @@ test('an email-enrolled player is claimed while their event page is open', async
   // The advance action sits in the live status band on this branch.
   await holdToConfirm(
     page,
-    page.getByRole('button', { name: 'Hold to publish and open registration' }),
+    page.getByRole('button', { name: 'Publish & open registration' }),
   )
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 

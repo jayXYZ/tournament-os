@@ -23,8 +23,9 @@ export type OverviewBody =
 export type NextStepDescription = {
   // The state the live band leads with: "Round 3 of 5", "Not published".
   headline: string
-  // The one primary action's hold label and the success flash it shows.
+  // The confirmation can spell out both effects of a short button label.
   actionLabel: string
+  reviewLabel?: string
   successLabel: string
   // What the action will do, or what is holding it back. Shown beneath the
   // button in the expanded band; the compact strip folds it into a title.
@@ -42,11 +43,12 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
   const roundHeadline = describeCurrentRound(board)
   const generation = tournament.autoPublishPairings
     ? {
-        actionLabel: 'Hold to generate and publish pairings',
+        actionLabel: 'Generate & publish pairings',
+        reviewLabel: 'Generate and publish pairings',
         successLabel: 'Pairings published',
       }
     : {
-        actionLabel: 'Hold to generate pairings',
+        actionLabel: 'Generate pairings',
         successLabel: 'Pairings generated',
       }
 
@@ -54,7 +56,8 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'publishTournament':
       return {
         headline: 'Not published',
-        actionLabel: 'Hold to publish and open registration',
+        actionLabel: 'Publish & open registration',
+        reviewLabel: 'Publish and open registration',
         successLabel: 'Registration opened',
         hint: step.ready
           ? 'Nobody can register until the event is published.'
@@ -69,7 +72,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
           tournament.lifecycle === 'in_progress'
             ? `${roundHeadline} complete`
             : `Registration open, ${field.confirmed} of ${tournament.playerCapacity}`,
-        actionLabel: 'Hold to start player meeting',
+        actionLabel: 'Start player meeting',
         successLabel: 'Meeting started',
         hint: step.ready
           ? 'Seats the field alphabetically. Players see their seat while the meeting is live.'
@@ -94,7 +97,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'publishPairings':
       return {
         headline: `${roundHeadline} paired`,
-        actionLabel: 'Hold to publish pairings',
+        actionLabel: 'Publish pairings',
         successLabel: 'Pairings published',
         // Blocked when a broken pairing left players unpaired; the reason
         // names how many, which is what the organizer has to fix.
@@ -106,7 +109,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'startTimer':
       return {
         headline: roundHeadline,
-        actionLabel: 'Hold to start round timer',
+        actionLabel: 'Start round timer',
         successLabel: 'Timer started',
         hint: `${formatTimer(tournament.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS)} round. Results can be entered before the timer starts.`,
         body: 'live',
@@ -115,8 +118,11 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
       return {
         headline: roundHeadline,
         actionLabel: tournament.reviewStandings
-          ? 'Hold to complete round'
-          : 'Hold to complete round and post standings',
+          ? 'End round'
+          : 'End round & post standings',
+        reviewLabel: tournament.reviewStandings
+          ? 'Complete round'
+          : 'Complete round and post standings',
         successLabel: 'Round completed',
         hint: step.ready
           ? tournament.reviewStandings
@@ -141,7 +147,7 @@ export function describeNextStep(board: PairingsBoard): NextStepDescription {
     case 'completeTournament':
       return {
         headline: 'Final round complete',
-        actionLabel: 'Hold to complete tournament',
+        actionLabel: 'Complete tournament',
         successLabel: 'Tournament completed',
         hint: step.ready
           ? tournament.reviewStandings

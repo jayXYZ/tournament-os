@@ -38,6 +38,7 @@ vi.mock('convex/react', () => ({
           phases: [
             {
               phase: { phaseOrder: 1 },
+              timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
               rounds: [
                 {
                   _id: 'round',
@@ -173,7 +174,11 @@ const body = () => host.querySelector('tbody')!
 test('a late-page favorite keeps its rank, status and search when the filter clears', async () => {
   await act(() =>
     root.render(
-      <StandingsView tournamentId={tournamentId} roundSelection={{}} />,
+      <StandingsView
+        onRoundSelectionChange={vi.fn()}
+        tournamentId={tournamentId}
+        roundSelection={{}}
+      />,
     ),
   )
   expect(body().textContent).not.toContain('South 27')
@@ -194,7 +199,11 @@ test('browse ranks follows live favorites across pages, renames and approval', a
   const render = () =>
     act(() =>
       root.render(
-        <StandingsView tournamentId={tournamentId} roundSelection={{}} />,
+        <StandingsView
+          onRoundSelectionChange={vi.fn()}
+          tournamentId={tournamentId}
+          roundSelection={{}}
+        />,
       ),
     )
   db.ids = standings.slice(1).map((entry) => entry.standing.playerId)

@@ -350,44 +350,19 @@ describe('advanceAction', () => {
   test.each([
     [
       'publishTournament',
-      'Hold to publish and open registration',
+      'Publish & open registration',
       'Registration opened',
       true,
     ],
-    [
-      'startPlayerMeeting',
-      'Hold to start player meeting',
-      'Meeting started',
-      true,
-    ],
-    [
-      'startTournament',
-      'Hold to generate pairings',
-      'Pairings generated',
-      true,
-    ],
-    ['publishPairings', 'Hold to publish pairings', 'Pairings published', true],
-    ['startTimer', 'Hold to start round timer', 'Timer started', false],
-    [
-      'completeRound',
-      'Hold to complete round and post standings',
-      'Round completed',
-      true,
-    ],
-    [
-      'generateNextRound',
-      'Hold to generate pairings',
-      'Pairings generated',
-      true,
-    ],
-    [
-      'completeTournament',
-      'Hold to complete tournament',
-      'Tournament completed',
-      true,
-    ],
+    ['startPlayerMeeting', 'Start player meeting', 'Meeting started', true],
+    ['startTournament', 'Generate pairings', 'Pairings generated', true],
+    ['publishPairings', 'Publish pairings', 'Pairings published', true],
+    ['startTimer', 'Start round timer', 'Timer started', false],
+    ['completeRound', 'End round & post standings', 'Round completed', true],
+    ['generateNextRound', 'Generate pairings', 'Pairings generated', true],
+    ['completeTournament', 'Complete tournament', 'Tournament completed', true],
   ] as const)(
-    'a ready %s holds to its verb in both densities',
+    'a ready %s has the same label in both densities',
     (kind, label, successLabel, resetsRoundSelection) => {
       const ready = step(kind, true)
       for (const density of ['compact', 'expanded'] as const) {
@@ -409,7 +384,7 @@ describe('advanceAction', () => {
       const current = board(step(kind, true), phases)
       current.tournament.autoPublishPairings = true
       expect(advanceAction(current, 'compact')).toMatchObject({
-        label: 'Hold to generate and publish pairings',
+        label: 'Generate & publish pairings',
         successLabel: 'Pairings published',
       })
     },
@@ -418,7 +393,7 @@ describe('advanceAction', () => {
   test('a blocked step keeps its verb expanded, where the band shows the hint', () => {
     const blocked = step('generateNextRound', false)
     expect(advanceAction(board(blocked, phases), 'expanded')).toMatchObject({
-      label: 'Hold to generate pairings',
+      label: 'Generate pairings',
       title: undefined,
     })
   })
@@ -451,7 +426,7 @@ describe('advanceAction', () => {
     expect(
       advanceAction(board(blocked, phases, { liveRound }), 'expanded'),
     ).toMatchObject({
-      label: 'Hold to complete round and post standings',
+      label: 'End round & post standings',
       title: undefined,
     })
   })
@@ -459,7 +434,7 @@ describe('advanceAction', () => {
   test('a blocked step without a reason falls back to its verb', () => {
     const blocked = { ...step('publishTournament', false), reason: null }
     expect(advanceAction(board(blocked, phases), 'compact')).toMatchObject({
-      label: 'Hold to publish and open registration',
+      label: 'Publish & open registration',
       title: undefined,
     })
   })

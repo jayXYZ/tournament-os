@@ -92,12 +92,14 @@ export function PhaseSettingsCard({
               phases={phaseForms}
               onChange={setPhaseForms}
             />
-            <div className="flex justify-end">
-              <Button type="submit" disabled={locked || busy}>
-                {busy ? <Spinner data-icon="inline-start" /> : null}
-                Save phases
-              </Button>
-            </div>
+            {!locked && (
+              <div className="flex justify-end">
+                <Button type="submit" disabled={busy}>
+                  {busy ? <Spinner data-icon="inline-start" /> : null}
+                  Save phases
+                </Button>
+              </div>
+            )}
           </FieldGroup>
         </form>
       </div>

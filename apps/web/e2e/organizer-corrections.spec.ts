@@ -24,12 +24,12 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
     roundCount: 2,
   })
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   // -- Round 1: report, then correct a live result --------------------------
-  await advanceStep(page, 'Hold to generate pairings')
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Generate pairings')
+  await advanceStep(page, 'Publish pairings')
   await page.goto(`${managerUrl}/pairings`)
   await expect(page.getByLabel('Unreported')).toHaveCount(2)
 
@@ -61,10 +61,10 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
     page.getByText(`Previous result: ${playerOne} 2–0 ${playerTwo}`),
   ).toBeVisible()
 
-  await advanceStep(page, 'Hold to complete round and post standings')
+  await advanceStep(page, 'End round & post standings')
 
   // -- Rewind: unpublish round 2 and reopen round 1 --------------------------
-  await advanceStep(page, 'Hold to generate pairings')
+  await advanceStep(page, 'Generate pairings')
   await page.goto(`${managerUrl}/pairings`)
   await page.getByRole('button', { name: 'Pairings settings' }).click()
   await clickMenuItem(page, 'Unpublish pairings and rewind')
@@ -80,7 +80,7 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
 
   // Round 1's results survived the rewind, so it can complete again
   // immediately — nothing needs re-reporting.
-  await advanceStep(page, 'Hold to complete round and post standings')
+  await advanceStep(page, 'End round & post standings')
 
   // -- Drop: remove a player between rounds ---------------------------------
   await page.goto(`${managerUrl}/registrations`)
@@ -99,8 +99,8 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
   await expect(page.getByText('dropped', { exact: true })).toBeVisible()
 
   // -- Round 2: three actives pair into one table and a bye -----------------
-  await advanceStep(page, 'Hold to generate pairings')
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Generate pairings')
+  await advanceStep(page, 'Publish pairings')
   await page.goto(`${managerUrl}/pairings`)
   // The bye row names it in the table column (and again as a badge beside
   // the player), so pin the table cell.
@@ -114,10 +114,10 @@ test('organizer corrections: override a live result, rewind pairings, drop into 
   await expect(page.getByLabel('Unreported')).toHaveCount(1)
 
   await enterResult(page, 0, 2, 1)
-  await advanceStep(page, 'Hold to complete round and post standings')
+  await advanceStep(page, 'End round & post standings')
 
   // -- Complete: dropped player stays ranked with a frozen record -----------
-  await advanceStep(page, 'Hold to complete tournament')
+  await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
 
   await page.goto(`${managerUrl}/standings`)

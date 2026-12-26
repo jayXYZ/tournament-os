@@ -2,6 +2,7 @@ import { formatVenue, normalizeCity } from '@paper-pairings/shared'
 import * as React from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
+  ArrowDownUp,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -144,9 +145,10 @@ export function TournamentTable({
 }) {
   const navigate = useNavigate()
   const grouped = conventions !== undefined
+  const hasParents = !!conventions?.length
   const columns = React.useMemo(
-    () => buildTournamentColumns(variant, grouped, publicView),
-    [variant, grouped, publicView],
+    () => buildTournamentColumns(variant, grouped, hasParents, publicView),
+    [variant, grouped, hasParents, publicView],
   )
   const rows = React.useMemo(
     () => (items ? buildRows(items, conventions ?? [], variant) : undefined),
@@ -197,7 +199,7 @@ export function TournamentTable({
       : 'No tournaments match these filters.'
   }
   return (
-    <TournamentSection title={title} description={populatedCopy[variant]}>
+    <TournamentSection title={title} withOrganizer={!isManage}>
       {partial && rows.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Only loaded events are sorted. More events may appear between these
@@ -212,7 +214,8 @@ export function TournamentTable({
         getSubRows={(row) =>
           row.kind === 'convention' ? row.events : undefined
         }
-        className={isManage ? 'min-w-[760px]' : 'min-w-[900px]'}
+        size="lg"
+        className="event-table"
         noResultsLabel={emptyMessage()}
         initialColumnFilters={columnFilters}
         columnFilters={
@@ -245,7 +248,7 @@ export function TournamentTable({
         }
         toolbar={(table) => {
           if (hasUnloadedItems) {
-            return null
+            return <EventSort table={table} manage={isManage} />
           }
           // Status only means something where more than one lifecycle can
           // appear: the public schedule is registration-only by the time it
@@ -284,22 +287,27 @@ export function TournamentTable({
           )
           return (
             <DataTableToolbar
-              actions={
-                <Input
-                  className="w-full sm:max-w-48"
-                  type="search"
-                  maxLength={120}
-                  aria-label="Filter by city"
-                  placeholder="City (exact match)"
-                  {...cityInput(table.getColumn('city'))}
-                />
+              compactFilterCount={
+                table
+                  .getState()
+                  .columnFilters.filter(({ id }) => id !== 'tournament').length
               }
+              actions={<EventSort table={table} manage={isManage} />}
               search={columnSearch(
                 table.getColumn('tournament'),
                 grouped ? 'Search events' : 'Search tournaments',
               )}
               filters={filters}
-            />
+            >
+              <Input
+                className="w-full @sm/events:w-40"
+                type="search"
+                maxLength={120}
+                aria-label="Filter by city"
+                placeholder="City (exact match)"
+                {...cityInput(table.getColumn('city'))}
+              />
+            </DataTableToolbar>
           )
         }}
       />
@@ -389,24 +397,27 @@ const loadingCopy: Record<TournamentTableVariant, string> = {
   manage: 'Fetching events for the selected organization.',
 }
 
-const populatedCopy: Record<TournamentTableVariant, string> = {
-  public: 'Public events published by tournament organizers.',
-  registered: 'Ongoing and upcoming events you are registered for.',
-  manage: "Your organization's tournaments and conventions.",
-}
-
 function TournamentSection({
+  withOrganizer,
   title,
   description,
   children,
 }: {
   title?: string
   description?: string
+  withOrganizer?: boolean
   children?: React.ReactNode
 }) {
   return (
-    <section className="flex flex-col gap-4">
-      <SectionHeader title={title} description={description} />
+    <section
+      className={cn(
+        '@container/events flex flex-col gap-4',
+        withOrganizer && '[--with-organizer:yes]',
+      )}
+    >
+      {title || description ? (
+        <SectionHeader title={title} description={description} />
+      ) : null}
       {children}
     </section>
   )
@@ -468,6 +479,7 @@ function TournamentTableEmpty({
 function buildTournamentColumns(
   variant: TournamentTableVariant,
   grouped: boolean,
+  hasParents: boolean,
   publicView?: 'upcoming' | 'open',
 ): Array<ColumnDef<TournamentTableRow>> {
   const showOrganizer = variant !== 'manage'
@@ -485,7 +497,9 @@ function buildTournamentColumns(
       ),
       // Greedy column absorbs name-length variance so later columns stay
       // put. `relative` anchors the tree connector lines of nested rows.
-      meta: { className: 'relative w-full' },
+      meta: {
+        className: 'relative w-full min-w-44 whitespace-normal wrap-anywhere',
+      },
       cell: ({ row, table }) =>
         row.original.kind === 'convention' ? (
           <ConventionNameCell row={row} />
@@ -494,7 +508,7 @@ function buildTournamentColumns(
             row={row}
             table={table}
             item={row.original}
-            grouped={grouped}
+            grouped={hasParents}
           />
         ),
     },
@@ -507,6 +521,7 @@ function buildTournamentColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Organizer" />
       ),
+      meta: { className: 'max-w-44 whitespace-normal wrap-anywhere' },
       cell: ({ row }) => row.original.organizationName ?? '—',
     })
   }
@@ -543,11 +558,11 @@ function buildTournamentColumns(
             ? row.original.convention
             : row.original.tournament
         return event.venue ? (
-          <span className="block w-52 whitespace-normal wrap-anywhere">
+          <span className="block w-40 whitespace-normal wrap-anywhere">
             {formatVenue(event.venue)}
           </span>
         ) : (
-          '—'
+          <span className="event-no-venue text-muted-foreground">—</span>
         )
       },
     },
@@ -587,6 +602,9 @@ function buildTournamentColumns(
             ) : null}
             {row.original.registeredCount ?? 0}
             <span className="text-muted-foreground">/ {capacity}</span>
+            <span className="event-capacity-label hidden">
+              {row.original.kind === 'convention' ? 'badges' : 'players'}
+            </span>
           </span>
         )
       },
@@ -685,7 +703,7 @@ function ConventionNameCell({ row }: { row: Row<TournamentTableRow> }) {
         : `${total} events`
       : `${visible} of ${total} events`
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Button
         type="button"
         variant="ghost"
@@ -730,7 +748,7 @@ function TournamentNameCell({
       {nested ? <TreeConnector last={isLastVisibleChild(row, table)} /> : null}
       <div
         className={cn(
-          'flex min-w-0 items-center gap-2',
+          'flex min-w-0 flex-wrap items-center gap-2',
           // Nested events sit past the connector; top-level events in a
           // grouped table skip the chevron slot so names line up.
           nested ? 'pl-10' : grouped && 'pl-6',
@@ -884,7 +902,7 @@ function TournamentTableAction({
   if (variant === 'registered') {
     if (tournament.lifecycle === 'in_progress') {
       return (
-        <Button asChild type="button">
+        <Button asChild type="button" variant="brand">
           <Link
             to="/tournaments/$tournamentId/play"
             params={{ tournamentId: publicCode }}
@@ -945,5 +963,62 @@ function ConventionStartCell({
         </span>
       )}
     </div>
+  )
+}
+
+// Narrow layouts replace the header row with one sort control. Both read
+// the same TanStack state so resizing preserves the chosen order.
+const sortLabels: Record<string, string> = {
+  tournament: 'Event',
+  organizer: 'Organizer',
+  format: 'Format',
+  startDate: 'Start date',
+  players: 'Players',
+  status: 'Status',
+}
+function EventSort({
+  table,
+  manage,
+}: {
+  table: TanstackTable<TournamentTableRow>
+  manage: boolean
+}) {
+  const current = table.getState().sorting.at(0)
+  return (
+    <label
+      className={cn(
+        'relative flex h-8 w-fit items-center gap-1.5 overflow-hidden rounded-md border px-2 text-sm font-medium focus-within:focus-ring',
+        manage ? '@[58rem]/events:hidden' : '@[72rem]/events:hidden',
+      )}
+    >
+      <ArrowDownUp className="size-4" aria-hidden />
+      {current ? (
+        <span className="max-w-20 truncate">
+          {sortLabels[current.id]} {current.desc ? '↓' : '↑'}
+        </span>
+      ) : (
+        <span className="@max-[23rem]/events:sr-only">Sort</span>
+      )}
+      <select
+        aria-label="Sort events"
+        className="absolute inset-0 size-full min-w-0 cursor-pointer appearance-none opacity-0"
+        value={current ? current.id + (current.desc ? '-desc' : '-asc') : ''}
+        onChange={(event) => {
+          const [id, direction] = event.target.value.split('-')
+          table.setSorting(id ? [{ id, desc: direction === 'desc' }] : [])
+        }}
+      >
+        <option value="">Default order</option>
+        {table
+          .getAllLeafColumns()
+          .filter((column) => column.getCanSort() && sortLabels[column.id])
+          .map(({ id }) => (
+            <optgroup key={id} label={sortLabels[id]}>
+              <option value={id + '-asc'}>{sortLabels[id]} ↑</option>
+              <option value={id + '-desc'}>{sortLabels[id]} ↓</option>
+            </optgroup>
+          ))}
+      </select>
+    </label>
   )
 }

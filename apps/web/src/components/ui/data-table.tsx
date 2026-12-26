@@ -244,6 +244,7 @@ export function DataTable<TData, TValue>({
               {headerGroup.headers.map((header) => (
                 <TableHead
                   key={header.id}
+                  data-column={header.column.id}
                   className={columnClassName(header.column.columnDef.meta)}
                 >
                   {header.isPlaceholder
@@ -282,6 +283,7 @@ export function DataTable<TData, TValue>({
                 {row.getVisibleCells().map((cell) => (
                   <TableCell
                     key={cell.id}
+                    data-column={cell.column.id}
                     className={columnClassName(cell.column.columnDef.meta)}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -371,7 +373,7 @@ export function DataTableColumnHeader<TData, TValue>({
       // A sortable header is a ghost button at the table's own text size that
       // keeps the header's weight; the negative margin realigns the label
       // with the cell padding.
-      className={cn('-ml-3 font-bold', className)}
+      className={cn('-ml-3 font-medium', className)}
       onClick={() => column.toggleSorting(sorted === 'asc')}
     >
       {title}

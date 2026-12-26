@@ -256,3 +256,37 @@ test('a typed start never picks up seconds from a later parent reschedule', asyn
     expect.objectContaining({ startDate: Date.parse('2027-11-08T19:45Z') }),
   )
 })
+
+test('adds a seeded playoff in one action and submits the displayed cut', async () => {
+  await open()
+  change('start', '2027-05-10T10:00')
+  const editor = document.querySelector('details')!
+  const button = (label: string) =>
+    Array.from(editor.querySelectorAll('button')).find(
+      (node) => node.textContent.trim() === label,
+    )
+  expect(editor.open).toBe(false)
+  expect(editor.querySelector('summary')?.textContent).toContain(
+    'Swiss · Dynamic rounds · Best of 3',
+  )
+  act(() => editor.querySelector('summary')!.click())
+  act(() => button('Add playoff')!.click())
+  expect(button('Add playoff')).toBeUndefined()
+  expect(editor.querySelector('summary')?.textContent).toContain(
+    'Top 8 → Single elimination',
+  )
+  expect(editor.querySelectorAll('[id$="-round-mode"]')).toHaveLength(1)
+  act(() => editor.querySelector('summary')!.click())
+  await submit()
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      phases: [
+        expect.objectContaining({
+          phaseType: 'swiss',
+          phaseCutoff: { kind: 'top_X_players', playerCount: 8 },
+        }),
+        expect.objectContaining({ phaseType: 'single_elimination' }),
+      ],
+    }),
+  )
+})

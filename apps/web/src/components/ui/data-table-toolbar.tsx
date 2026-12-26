@@ -92,6 +92,7 @@ export function columnSearch(
 export function DataTableToolbar({
   search,
   filters = [],
+  compactFilterCount,
   children,
   actions,
   className,
@@ -103,10 +104,13 @@ export function DataTableToolbar({
     label?: string
   }
   children?: React.ReactNode
+  // Event listings collapse their optional filters on narrow screens.
+  compactFilterCount?: number
   filters?: Array<DataTableFilterDef>
   actions?: React.ReactNode
   className?: string
 }) {
+  const [expanded, setExpanded] = React.useState(false)
   const [revealed, setRevealed] = React.useState<Set<string>>(() => new Set())
   const [openId, setOpenId] = React.useState<string | null>(null)
 
@@ -127,7 +131,12 @@ export function DataTableToolbar({
       className={cn('flex flex-wrap items-center gap-2', className)}
     >
       {search ? (
-        <InputGroup className="w-full sm:max-w-xs">
+        <InputGroup
+          className={cn(
+            'w-full sm:max-w-xs',
+            compactFilterCount !== undefined && 'flex-1 min-w-28',
+          )}
+        >
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -141,47 +150,71 @@ export function DataTableToolbar({
         </InputGroup>
       ) : null}
 
-      {children}
-      {visible.map((filter) =>
-        filter.kind === 'dateRange' ? (
-          <DataTableDateRangeFilter
-            key={filter.id}
-            filter={filter}
-            open={openId === filter.id}
-            onOpenChange={(open) => setOpenId(open ? filter.id : null)}
-          />
-        ) : (
-          <DataTableFilter
-            key={filter.id}
-            filter={filter}
-            open={openId === filter.id}
-            onOpenChange={(open) => setOpenId(open ? filter.id : null)}
-          />
-        ),
+      {compactFilterCount !== undefined && (
+        <Button
+          variant="outline"
+          type="button"
+          className="@min-[52rem]/events:hidden"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal data-icon="inline-start" />
+          <span className="@max-[23rem]/events:sr-only">Filters</span>
+          {compactFilterCount > 0 && <span>{compactFilterCount}</span>}
+        </Button>
       )}
+      <div
+        className={cn(
+          'contents',
+          compactFilterCount !== undefined && [
+            '@max-[52rem]/events:order-last @max-[52rem]/events:w-full @max-[52rem]/events:flex-wrap @max-[52rem]/events:gap-2',
+            expanded
+              ? '@max-[52rem]/events:flex'
+              : '@max-[52rem]/events:hidden',
+          ],
+        )}
+      >
+        {children}
+        {visible.map((filter) =>
+          filter.kind === 'dateRange' ? (
+            <DataTableDateRangeFilter
+              key={filter.id}
+              filter={filter}
+              open={openId === filter.id}
+              onOpenChange={(open) => setOpenId(open ? filter.id : null)}
+            />
+          ) : (
+            <DataTableFilter
+              key={filter.id}
+              filter={filter}
+              open={openId === filter.id}
+              onOpenChange={(open) => setOpenId(open ? filter.id : null)}
+            />
+          ),
+        )}
 
-      {hidden.length > 0 ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline">
-              <SlidersHorizontal data-icon="inline-start" />
-              More filters
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {hidden.map((filter) => (
-              <DropdownMenuItem
-                key={filter.id}
-                onSelect={() => reveal(filter.id)}
-              >
-                {filter.icon ? <filter.icon /> : null}
-                {filter.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
-
+        {hidden.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline">
+                <SlidersHorizontal data-icon="inline-start" />
+                More filters
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {hidden.map((filter) => (
+                <DropdownMenuItem
+                  key={filter.id}
+                  onSelect={() => reveal(filter.id)}
+                >
+                  {filter.icon ? <filter.icon /> : null}
+                  {filter.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
       {actions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {actions}
@@ -272,7 +305,7 @@ function FilterChip({
   const rotates = IdleIcon === Plus
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <div className="relative inline-flex items-center">
+      <div className="relative inline-flex max-w-full items-center">
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -283,7 +316,7 @@ function FilterChip({
                 ? `${filter.label}: ${summary}`
                 : `Filter by ${filter.label.toLowerCase()}`
             }
-            className="pl-1"
+            className="max-w-full pl-1"
           >
             <span
               aria-hidden="true"
@@ -334,13 +367,9 @@ function FilterChip({
   )
 }
 
-// The chip names its first two picks and counts the rest, so a wide preset
-// (say, three active statuses) stays legible instead of truncating mid-word.
+// Leave space for the other filters when several options are selected.
 function summarizeSelection(labels: Array<string>) {
-  if (labels.length <= 2) {
-    return labels.join(', ')
-  }
-  return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`
+  return labels.length === 1 ? labels[0] : labels.length + ' selected'
 }
 
 export function DataTableFilter({

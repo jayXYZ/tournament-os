@@ -47,7 +47,7 @@ function PublicJoinLinkSection({
         description={
           tournament.inviteOnly
             ? 'This link opens the event page. Players need a personal invitation email to register.'
-            : "Anyone with this link (or the event's code) can open the event page and register. It never changes, so printed copies keep working. Making the event private is how you stop it admitting anyone — though an invite link from an earlier private spell still admits players, and this card shows it again then."
+            : 'Anyone with the link or code can register while registration is open. The link stays the same for printed copies. If you switch to private, any active invite link still works.'
         }
       />
       <div className="flex flex-wrap items-center gap-2">

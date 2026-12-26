@@ -416,11 +416,6 @@ export function RegistrationsView({
             <RosterDownload tournament={tournament} />
           ) : undefined
         }
-        description={
-          registrationOnly
-            ? 'Review applications and manage the roster for this event.'
-            : 'Review and manage the players signed up for this tournament.'
-        }
       />
       {attendance ? (
         <AttendanceSummary
@@ -917,7 +912,7 @@ function RegistrationsTable({
   )
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="@container/roster flex flex-col gap-2">
       {searchPending && registrations.length > 0 ? (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Spinner className="size-3" />
@@ -928,7 +923,7 @@ function RegistrationsTable({
         columns={columns}
         data={registrations}
         getRowId={(row) => row.registration._id}
-        className={cn('min-w-[480px]', searchPending && 'opacity-60')}
+        className={cn('roster-table', searchPending && 'opacity-60')}
         noResultsLabel={noResultsLabel}
         // The search term and both filters drive server-side queries, so
         // all are controlled from outside the table instead of binding to
