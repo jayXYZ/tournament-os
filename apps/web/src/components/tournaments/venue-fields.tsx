@@ -134,6 +134,9 @@ export function VenueFields({
             <option key={zone}>{zone}</option>
           ))}
         </select>
+        <FieldDescription>
+          Enter dates and times in this time zone.
+        </FieldDescription>
       </Field>
       {draft && (
         <>

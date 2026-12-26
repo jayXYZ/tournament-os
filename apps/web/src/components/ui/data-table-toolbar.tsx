@@ -104,7 +104,7 @@ export function DataTableToolbar({
     label?: string
   }
   children?: React.ReactNode
-  // Event listings collapse their optional filters on narrow screens.
+  // Requires an @container/events ancestor to collapse filters below 52rem.
   compactFilterCount?: number
   filters?: Array<DataTableFilterDef>
   actions?: React.ReactNode

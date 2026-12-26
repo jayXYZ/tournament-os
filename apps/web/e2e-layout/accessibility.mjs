@@ -630,6 +630,13 @@ try {
         for (const order of [1, 2]) {
           picker('group', `Phase ${order} · Swiss`)
           picker('menuitem', `Player meeting · Phase ${order}`)
+          const phase = page.getByRole('group', {
+            name: `Phase ${order} · Swiss`,
+          })
+          assert.equal(
+            await phase.getByText('Rounds to be determined').count(),
+            1,
+          )
         }
         await page.keyboard.press('Escape')
         if (size[0] === 390) {

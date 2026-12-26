@@ -199,7 +199,7 @@ export function TournamentTable({
       : 'No tournaments match these filters.'
   }
   return (
-    <TournamentSection title={title} withOrganizer={!isManage}>
+    <TournamentSection title={title}>
       {partial && rows.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Only loaded events are sorted. More events may appear between these
@@ -215,7 +215,7 @@ export function TournamentTable({
           row.kind === 'convention' ? row.events : undefined
         }
         size="lg"
-        className="event-table"
+        className={cn('event-table', !isManage && 'event-table-with-organizer')}
         noResultsLabel={emptyMessage()}
         initialColumnFilters={columnFilters}
         columnFilters={
@@ -398,23 +398,16 @@ const loadingCopy: Record<TournamentTableVariant, string> = {
 }
 
 function TournamentSection({
-  withOrganizer,
   title,
   description,
   children,
 }: {
   title?: string
   description?: string
-  withOrganizer?: boolean
   children?: React.ReactNode
 }) {
   return (
-    <section
-      className={cn(
-        '@container/events flex flex-col gap-4',
-        withOrganizer && '[--with-organizer:yes]',
-      )}
-    >
+    <section className="@container/events flex flex-col gap-4">
       {title || description ? (
         <SectionHeader title={title} description={description} />
       ) : null}

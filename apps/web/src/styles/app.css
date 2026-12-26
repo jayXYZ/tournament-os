@@ -653,58 +653,71 @@
 /* Keep the same filtered, sorted rows and keyboard targets at every size.
    A public listing also has an organizer and full-size action buttons. */
 
-@container events (width < 58rem) or ((width < 72rem) and style(--with-organizer: yes)) {
-  .event-table,
-  .event-table tbody {
-    display: block;
+@custom-variant compact-events {
+  @container events (width < 58rem) {
+    @slot;
   }
-  .event-table thead {
-    display: none;
+  @container events (58rem <= width < 72rem) {
+    &.event-table-with-organizer {
+      @slot;
+    }
   }
-  .event-table tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 0.875rem;
-    padding: 1rem;
-  }
-  .event-table td {
-    min-width: 0;
-    height: auto;
-    padding: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .event-table td[colspan] {
-    margin: auto;
-    padding-block: 1rem;
-  }
-  .event-table [data-column='tournament'] {
-    font-size: 1rem;
-    width: 100%;
-    --table-cell-padding: 0px;
-  }
-  .event-table [data-column='organizer'],
-  .event-table [data-column='format'],
-  .event-table [data-column='city'] {
-    max-width: 100%;
-    color: var(--muted-foreground);
-  }
-  .event-table [data-column='city'] > span {
-    width: auto;
-  }
-  .event-table [data-column='city']:has(.event-no-venue) {
-    display: none;
-  }
-  .event-table [data-column='startDate'] {
-    width: 100%;
-  }
-  .event-table [data-column='actions'] {
-    margin-left: auto;
-  }
-  .event-cell-label,
-  .event-capacity-label {
-    display: inline;
+}
+
+.event-table {
+  @variant compact-events {
+    &,
+    & tbody {
+      display: block;
+    }
+    & thead {
+      display: none;
+    }
+    & tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.875rem;
+      padding: 1rem;
+    }
+    & td {
+      min-width: 0;
+      height: auto;
+      padding: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    & td[colspan] {
+      margin: auto;
+      padding-block: 1rem;
+    }
+    & [data-column='tournament'] {
+      font-size: 1rem;
+      width: 100%;
+      --table-cell-padding: 0px;
+    }
+    & [data-column='organizer'],
+    & [data-column='format'],
+    & [data-column='city'] {
+      max-width: 100%;
+      color: var(--muted-foreground);
+    }
+    & [data-column='city'] > span {
+      width: auto;
+    }
+    & [data-column='city']:has(.event-no-venue) {
+      display: none;
+    }
+    & [data-column='startDate'] {
+      width: 100%;
+    }
+    & [data-column='actions'] {
+      margin-left: auto;
+    }
+    .event-cell-label,
+    .event-capacity-label {
+      display: inline;
+    }
   }
 }
 @container roster (width < 38rem) {
@@ -729,6 +742,10 @@
     padding: 0;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .roster-table td[colspan] {
+    width: 100%;
+    padding-block: 1rem;
   }
   .roster-table td[data-column='player'] {
     width: 100%;

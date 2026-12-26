@@ -49,6 +49,7 @@ const cases = {
   '/tournaments/LOCAL/decklist?closed': 'Submission is closed',
   '/admin/tournaments/LOCAL/pairings?unpaired': 'Pair player',
   '/admin/tournaments/LOCAL/pairings?ready': 'End round & post standings',
+  '/admin/tournaments/LOCAL/pairings?timer=idle&longRound': '4:00:00',
 }
 // A new page must have a positive content assertion, including splats.
 // Layouts with their own index are covered through their child routes.
@@ -173,6 +174,13 @@ function checkLayout([width, height, top, right, bottom, left]) {
     if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
     if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
     const advance = controls.querySelector('button[data-phase]')
+    const timer = controls.querySelector('a[aria-label^="Round timer:"]')
+    if (timer)
+      check(
+        timer.getBoundingClientRect().right <=
+          advance.getBoundingClientRect().left,
+        'timer overlaps advance button',
+      )
     check(
       advance.scrollWidth <= advance.clientWidth + 1 &&
         advance.scrollHeight <= advance.clientHeight + 1,

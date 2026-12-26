@@ -96,6 +96,7 @@ const clock = {
   startedAt: Date.now() - (timerState === 'overtime' ? 3120000 : 600000),
 }
 const tournament = {
+  roundDurationMs: params.has('longRound') ? 240 * 60_000 : undefined,
   reviewStandings: location.search.includes('review'),
   automaticWaitlist: roster,
   ...convention,
@@ -353,7 +354,10 @@ const answers: Record<string, unknown> = {
     phases: [
       {
         phase,
-        timeline: { startRoundNumber: 1, plannedRoundCount: plannedRounds },
+        timeline: {
+          startRoundNumber: 1,
+          plannedRoundCount: meetings ? null : plannedRounds,
+        },
         rounds: [
           {
             ...round,
@@ -375,7 +379,7 @@ const answers: Record<string, unknown> = {
                 playerMeetingStatus: undefined,
               },
               timeline: {
-                startRoundNumber: plannedRounds + 1,
+                startRoundNumber: null,
                 plannedRoundCount: plannedRounds,
               },
               rounds: [],

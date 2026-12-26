@@ -70,7 +70,7 @@ export function RoundPicker({
                 {mode === 'all' && phase.playerMeeting && (
                   <DropdownMenuItem
                     disabled={!phase.playerMeetingStatus}
-                    aria-current={meetingSelected}
+                    aria-current={meetingSelected || undefined}
                     onSelect={() => onSelect({ phase: order, meeting: true })}
                   >
                     {meetingLabel(order)}
@@ -79,6 +79,14 @@ export function RoundPicker({
                 )}
                 {phaseSlots(phaseBoard).map((slot, i) => {
                   if (slot.kind !== 'round') {
+                    // Until an earlier dynamic phase resolves, none of this
+                    // phase's future rounds have numbers. Explain that once.
+                    if (
+                      slot.kind === 'planned' &&
+                      slot.roundNumber === null &&
+                      i > phaseBoard.rounds.length
+                    )
+                      return null
                     return (
                       <DropdownMenuItem key={i} disabled>
                         {slot.kind === 'planned' && slot.roundNumber !== null
@@ -93,7 +101,7 @@ export function RoundPicker({
                   return (
                     <DropdownMenuItem
                       key={round._id}
-                      aria-current={selected}
+                      aria-current={selected || undefined}
                       disabled={
                         round.roundStatus !== 'completed' &&
                         !(mode === 'all' && current)
