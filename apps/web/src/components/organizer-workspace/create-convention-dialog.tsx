@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { CreationForm } from './creation-form'
 import { useOrganization } from './organization-context'
 import type { FormEvent } from 'react'
 import { venueTimestamp } from '@/lib/venue-time'
@@ -14,15 +15,7 @@ import {
 } from '@/components/tournaments/venue-fields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import {
   Field,
   FieldContent,
@@ -31,7 +24,6 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
 export function CreateConventionDialog() {
@@ -90,24 +82,31 @@ export function CreateConventionDialog() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
-        <Button type="button" disabled={!selectedOrganizationId}>
+        <Button
+          variant="brand"
+          type="button"
+          disabled={!selectedOrganizationId}
+        >
           <Plus data-icon="inline-start" />
           Create new convention
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-lg">
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>Create convention</DialogTitle>
-            <DialogDescription>
-              A convention is an umbrella event: it spans a date range, sells
-              badges, and holds the tournaments you attach to it.
-            </DialogDescription>
-          </DialogHeader>
-
-          <FieldGroup>
+      <CreationForm
+        title="Create convention"
+        description="Set the dates and badge capacity. Add tournaments after you create the convention."
+        busy={busy}
+        disabled={disabled}
+        onSubmit={handleSubmit}
+      >
+        <FieldGroup>
+          <FieldGroup className="grid grid-cols-1 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="convention-name">Name</FieldLabel>
               <Input
@@ -119,42 +118,6 @@ export function CreateConventionDialog() {
                 required
               />
             </Field>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <VenueFields
-                organizationId={selectedOrganizationId}
-                value={place}
-                onChange={setPlace}
-                disabled={disabled}
-                idPrefix="convention"
-              />
-              <Field>
-                <FieldLabel htmlFor="convention-start">
-                  Starts ({place.timeZone})
-                </FieldLabel>
-                <Input
-                  id="convention-start"
-                  type="datetime-local"
-                  value={startDateTime}
-                  onChange={(event) => setStartDateTime(event.target.value)}
-                  disabled={disabled}
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="convention-end">
-                  Ends ({place.timeZone})
-                </FieldLabel>
-                <Input
-                  id="convention-end"
-                  type="datetime-local"
-                  value={endDateTime}
-                  onChange={(event) => setEndDateTime(event.target.value)}
-                  disabled={disabled}
-                  required
-                />
-              </Field>
-            </div>
 
             <Field>
               <FieldLabel htmlFor="convention-capacity">
@@ -170,44 +133,63 @@ export function CreateConventionDialog() {
                 disabled={disabled}
                 required
               />
-              <FieldDescription>
-                The maximum number of confirmed badges.
-              </FieldDescription>
             </Field>
 
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <Checkbox
-                id="convention-test-event"
-                checked={isTestEvent}
-                onCheckedChange={(checked) => setIsTestEvent(checked === true)}
+            <Field>
+              <FieldLabel htmlFor="convention-start">Starts</FieldLabel>
+              <Input
+                id="convention-start"
+                type="datetime-local"
+                value={startDateTime}
+                onChange={(event) => setStartDateTime(event.target.value)}
                 disabled={disabled}
+                required
               />
-              <FieldContent>
-                <FieldLabel htmlFor="convention-test-event">
-                  Mark as test convention
-                </FieldLabel>
-                <FieldDescription>
-                  Use this for practice or setup testing. Child events created
-                  from it are test events too, and it cannot charge a badge fee.
-                </FieldDescription>
-              </FieldContent>
             </Field>
-
-            {!selectedOrganizationId && (
-              <FieldDescription>
-                Create or select an organization before creating conventions.
-              </FieldDescription>
-            )}
+            <Field>
+              <FieldLabel htmlFor="convention-end">Ends</FieldLabel>
+              <Input
+                id="convention-end"
+                type="datetime-local"
+                value={endDateTime}
+                onChange={(event) => setEndDateTime(event.target.value)}
+                disabled={disabled}
+                required
+              />
+            </Field>
+            <VenueFields
+              organizationId={selectedOrganizationId}
+              value={place}
+              onChange={setPlace}
+              disabled={disabled}
+              idPrefix="convention"
+            />
           </FieldGroup>
+          <Field orientation="horizontal" data-disabled={disabled}>
+            <Checkbox
+              id="convention-test-event"
+              checked={isTestEvent}
+              onCheckedChange={(checked) => setIsTestEvent(checked === true)}
+              disabled={disabled}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="convention-test-event">
+                Mark as test convention
+              </FieldLabel>
+              <FieldDescription>
+                Use this for practice or setup testing. Child events created
+                from it are test events too, and it cannot charge a badge fee.
+              </FieldDescription>
+            </FieldContent>
+          </Field>
 
-          <DialogFooter>
-            <Button type="submit" disabled={disabled}>
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+          {!selectedOrganizationId && (
+            <FieldDescription>
+              Create or select an organization before creating conventions.
+            </FieldDescription>
+          )}
+        </FieldGroup>
+      </CreationForm>
     </Dialog>
   )
 }

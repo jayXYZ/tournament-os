@@ -139,9 +139,9 @@ for (const mode of ['hold', 'review'] as const) {
         playerCount: 4,
         roundCount: 2,
       })
-      await advanceStep(owner, 'Hold to publish and open registration')
+      await advanceStep(owner, 'Publish & open registration')
       await seedTestPlayers(owner, manager, 4)
-      await advanceStep(owner, 'Hold to generate pairings')
+      await advanceStep(owner, 'Generate pairings')
       await exerciseTransitions(
         owner,
         staff,

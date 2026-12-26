@@ -1,11 +1,15 @@
 import { useLocation, useSearch } from '@tanstack/react-router'
 import { useQuery } from 'convex/react'
+import { useRoundTimer } from '@paper-pairings/core'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
+import { activeRoundTimer } from './round-timer-chip'
+import type { ReactNode } from 'react'
 import type { Id } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { WorkspaceSubnavItem } from '@/components/shared/workspace-subnav'
 import { WorkspaceSubnav } from '@/components/shared/workspace-subnav'
 import { parseRoundSelectionSearch } from '@/components/tournaments'
+import { cn } from '@/lib/utils'
 
 // The Registrations tab's notification: applications awaiting a decision.
 function usePendingReviewNotification(
@@ -26,10 +30,12 @@ function usePendingReviewNotification(
 }
 
 export function TournamentManagerSubnav({
+  actions,
   registrationOnly,
   publicCode,
   tournamentId,
 }: {
+  actions: ReactNode
   registrationOnly: boolean
   publicCode: string
   tournamentId: Id<'tournaments'>
@@ -77,5 +83,47 @@ export function TournamentManagerSubnav({
     { label: 'Settings', href: `${base}/settings` },
   ]
 
-  return <WorkspaceSubnav aria-label="Tournament sections" items={items} />
+  return (
+    <WorkspaceSubnav
+      aria-label="Tournament sections"
+      items={items}
+      actions={actions}
+      rail={
+        registrationOnly ? null : <RoundTimerRail tournamentId={tournamentId} />
+      }
+    />
+  )
+}
+
+// Keep clock ticks local to the line. Use the same live round as the timer
+// chip even when the organizer is looking at an earlier round's pairings.
+function RoundTimerRail({ tournamentId }: { tournamentId: Id<'tournaments'> }) {
+  const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
+    tournamentId,
+  })
+  const timer =
+    board?.tournament.lifecycle === 'in_progress'
+      ? activeRoundTimer(board)
+      : null
+  const { phase, remainingMs } = useRoundTimer(timer)
+  if (!timer) return null
+
+  // Time drains toward the right edge, then overtime grows from that edge.
+  const fraction = Math.min(1, Math.abs(remainingMs) / timer.durationMs)
+  return (
+    <div
+      data-slot="round-timer-rail"
+      className={cn(
+        'h-full origin-right ease-linear motion-safe:transition-[transform,background-color] motion-safe:duration-500',
+        remainingMs < 0
+          ? 'bg-destructive'
+          : phase === 'paused'
+            ? 'bg-muted-foreground'
+            : remainingMs <= 5 * 60_000
+              ? 'bg-round-pairings'
+              : 'bg-round-live',
+      )}
+      style={{ transform: `scaleX(${fraction})` }}
+    />
+  )
 }

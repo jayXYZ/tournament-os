@@ -84,14 +84,16 @@ export function AdminSidebar() {
           to="/admin"
           className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-(--radius-2) outline-none transition-[opacity,visibility] duration-(--motion-panel) ease-out motion-safe:delay-75 focus-visible:focus-ring-outset group-data-[collapsible=icon]:invisible group-data-[collapsible=icon]:w-0 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:delay-0 group-data-[collapsible=icon]:duration-(--motion-fast)"
         >
-          <BrandMark className="size-6 shrink-0" />
-          <span className="text-sm font-semibold">Paper Pairings</span>
+          <BrandMark className="size-7 shrink-0 text-iris-11" />
+          <span className="text-base font-semibold tracking-tight">
+            Paper Pairings
+          </span>
         </Link>
         <SidebarTrigger className="ml-auto shrink-0 group-data-[collapsible=icon]:ml-0" />
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
+        <SidebarGroup className="pt-4">
           <SidebarGroupContent>
             <SidebarMenu>
               {views

@@ -228,7 +228,7 @@ function StateCard({
     case 'setup':
       title = 'Not published yet'
       text =
-        'Only your team can see this event. Publishing opens registration to players; check the phases, dates, and entry fee first.'
+        'Only your team can see this event. Check the phases, dates and entry fee before publishing to open registration.'
       action = (
         <Button asChild type="button" variant="outline">
           <Link to="/admin/tournaments/$tournamentId/settings" params={params}>
@@ -362,9 +362,8 @@ function EventDetails({ board }: { board: PairingsBoard | undefined }) {
 
   return (
     <DataList
-      orientation="inline"
-      size="sm"
-      className="border-t border-border pt-4"
+      orientation="vertical"
+      className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 wrap-anywhere sm:grid-cols-3 lg:grid-cols-4 [&>div:first-child]:col-span-2"
     >
       <Detail label="Starts">
         {formatTournamentDateLong(tournament.startDate, tournament.timeZone)}

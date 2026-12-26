@@ -23,11 +23,11 @@ test('adjudication: a forfeit and a no-show award their matches without play', a
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
-  await advanceStep(page, 'Hold to generate pairings')
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Generate pairings')
+  await advanceStep(page, 'Publish pairings')
   await forfeitAndNoShow(page, managerUrl)
 })
 
@@ -42,9 +42,9 @@ test('disqualification: the player loses their open match and leaves the standin
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
-  await advanceStep(page, 'Hold to generate pairings')
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Generate pairings')
+  await advanceStep(page, 'Publish pairings')
   await disqualification(page, managerUrl)
 })

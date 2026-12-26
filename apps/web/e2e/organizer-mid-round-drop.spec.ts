@@ -26,11 +26,11 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
     roundCount: 1,
   })
 
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
-  await advanceStep(page, 'Hold to generate pairings')
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Generate pairings')
+  await advanceStep(page, 'Publish pairings')
   await page.goto(`${managerUrl}/pairings`)
   await expect(page.getByLabel('Unreported')).toHaveCount(2)
 
@@ -98,8 +98,8 @@ test('mid-round drop: an unreported match is conceded to the opponent', async ({
   ).toBeVisible()
 
   // -- The concession filled the round's last result, so play concludes -----
-  await advanceStep(page, 'Hold to complete round and post standings')
-  await advanceStep(page, 'Hold to complete tournament')
+  await advanceStep(page, 'End round & post standings')
+  await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
 
   await page.goto(`${managerUrl}/standings`)

@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { useMutation } from 'convex/react'
-import { Plus } from 'lucide-react'
+import { ChevronDown, ListTree, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import {
-  competitiveFormats,
   createDefaultTournamentCreationPhase,
   toTournamentCreationPhasePayload,
 } from '@paper-pairings/shared/tournament-creation-utils'
 import { DecklistPolicyField } from './decklist-policy'
+import { CreationForm } from './creation-form'
 import { useOrganization } from './organization-context'
 import type {
   CompetitiveFormat,
@@ -23,15 +23,7 @@ import { TournamentBasicsFields } from '@/components/tournaments'
 import { TournamentPhaseEditor } from '@/components/tournaments/tournament-phase-editor'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import {
   Field,
   FieldContent,
@@ -39,15 +31,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@/components/ui/field'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Spinner } from '@/components/ui/spinner'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { editedTimestamp, venueInput } from '@/lib/venue-time'
 import { useBusyAction } from '@/hooks/use-busy-action'
 
@@ -191,9 +175,15 @@ export function CreateTournamentDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
         <Button
+          variant="brand"
           type="button"
           disabled={conventionId === undefined && !selectedOrganizationId}
         >
@@ -203,89 +193,115 @@ export function CreateTournamentDialog({
             : 'Create new tournament'}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-2xl">
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>
-              {registrationOnly
-                ? 'Create registration event'
-                : 'Create tournament'}
-            </DialogTitle>
-            <DialogDescription>
-              {convention
-                ? 'The venue and start come from the convention. You can change either for this event.'
-                : registrationOnly
-                  ? 'Collect a standalone roster. Publish when you’re ready to accept registrations.'
-                  : 'Add the tournament details, Swiss rounds, and an optional single-elimination playoff.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          <FieldGroup>
-            {!conventionId && (
-              <Field orientation="horizontal" data-disabled={disabled}>
-                <Checkbox
-                  id="registration-only"
-                  checked={registrationOnly}
-                  onCheckedChange={(checked) =>
-                    setRegistrationOnly(checked === true)
-                  }
-                  disabled={disabled}
-                />
-                <FieldContent>
-                  <FieldLabel htmlFor="registration-only">
-                    Registration only
-                  </FieldLabel>
-                  <FieldDescription>
-                    Free sign-up with a downloadable roster. No rounds or
-                    standings. You can’t change this choice later.
-                  </FieldDescription>
-                </FieldContent>
-              </Field>
-            )}
-            <TournamentBasicsFields
-              organizationId={
-                convention?.organizationId ?? selectedOrganizationId
-              }
-              current={current}
+      <CreationForm
+        title={
+          registrationOnly ? 'Create registration event' : 'Create tournament'
+        }
+        description={
+          convention
+            ? 'The start and venue follow the convention until you change them.'
+            : 'Save a draft now. Publish from Settings when you’re ready.'
+        }
+        busy={busy}
+        disabled={disabled}
+        onSubmit={handleSubmit}
+      >
+        <FieldGroup className="gap-5">
+          {!conventionId && (
+            <RadioGroup
+              aria-label="Event type"
+              value={registrationOnly ? 'roster' : 'competition'}
+              onValueChange={(value) => setRegistrationOnly(value === 'roster')}
               disabled={disabled}
-              idPrefix="tournament"
-              value={basics}
-              onChange={changeBasics}
-            />
-
-            {!registrationOnly && (
-              <>
-                <Field>
-                  <FieldLabel htmlFor="tournament-format">Format</FieldLabel>
-                  <Select
-                    value={format}
-                    onValueChange={(value) =>
-                      setFormat(value as CompetitiveFormat)
-                    }
-                    disabled={disabled}
-                  >
-                    <SelectTrigger
-                      id="tournament-format"
-                      className="w-full capitalize"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {competitiveFormats.map((tournamentFormat) => (
-                          <SelectItem
-                            key={tournamentFormat}
-                            value={tournamentFormat}
-                            className="capitalize"
-                          >
-                            {tournamentFormat}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+              className="grid-cols-1 min-[520px]:grid-cols-2"
+            >
+              <FieldLabel htmlFor="tournament-competition">
+                <Field orientation="horizontal">
+                  <RadioGroupItem
+                    id="tournament-competition"
+                    aria-label="Tournament"
+                    aria-describedby="competition-description"
+                    value="competition"
+                  />
+                  <FieldContent>
+                    Tournament
+                    <FieldDescription id="competition-description">
+                      Pairings, results and standings
+                    </FieldDescription>
+                  </FieldContent>
                 </Field>
+              </FieldLabel>
+              <FieldLabel htmlFor="registration-only">
+                <Field orientation="horizontal">
+                  <RadioGroupItem
+                    id="registration-only"
+                    aria-label="Registration only"
+                    aria-describedby="roster-description"
+                    value="roster"
+                  />
+                  <FieldContent>
+                    Registration only
+                    <FieldDescription id="roster-description">
+                      Free sign-up and roster download
+                    </FieldDescription>
+                  </FieldContent>
+                </Field>
+              </FieldLabel>
+            </RadioGroup>
+          )}
+          {registrationOnly && (
+            <FieldDescription role="status">
+              You can’t add rounds or standings after creating a
+              registration-only event.
+            </FieldDescription>
+          )}
+          <TournamentBasicsFields
+            organizationId={
+              convention?.organizationId ?? selectedOrganizationId
+            }
+            current={current}
+            disabled={disabled}
+            idPrefix="tournament"
+            competition={
+              registrationOnly ? undefined : { format, onChange: setFormat }
+            }
+            value={basics}
+            onChange={changeBasics}
+          />
 
+          {!registrationOnly && (
+            <>
+              <details
+                className="group/phases rounded-lg border"
+                onInvalidCapture={(event) => {
+                  event.currentTarget.open = true
+                }}
+              >
+                <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-3 hover:bg-muted/50 focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+                  <ListTree
+                    className="size-5 shrink-0 text-iris-11"
+                    aria-hidden
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="font-medium">Rounds and playoffs</span>
+                    <span className="text-muted-foreground">
+                      {phases.map(phaseSummary).join(' → ')}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className="size-4 shrink-0 group-open/phases:rotate-180"
+                    aria-hidden
+                  />
+                </summary>
+                <div className="px-3 pb-3">
+                  <TournamentPhaseEditor
+                    disabled={disabled}
+                    phases={phases}
+                    onChange={setPhases}
+                  />
+                </div>
+              </details>
+              <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field orientation="horizontal" data-disabled={disabled}>
                   <Checkbox
                     id="tournament-decklist-required"
@@ -299,23 +315,9 @@ export function CreateTournamentDialog({
                     <FieldLabel htmlFor="tournament-decklist-required">
                       Collect decklists
                     </FieldLabel>
-                    <FieldDescription>
-                      Missing lists never block play. Submissions close when
-                      play starts. By default, event page visitors can see lists
-                      at tournament completion. Change sharing or set an earlier
-                      deadline in tournament settings.
-                    </FieldDescription>
                   </FieldContent>
                 </Field>
 
-                {decklistRequired ? (
-                  <DecklistPolicyField
-                    format={format}
-                    checked={enforce}
-                    disabled={disabled}
-                    onChange={setEnforce}
-                  />
-                ) : null}
                 {conventionId === undefined ? (
                   <Field orientation="horizontal" data-disabled={disabled}>
                     <Checkbox
@@ -330,36 +332,59 @@ export function CreateTournamentDialog({
                       <FieldLabel htmlFor="tournament-test-event">
                         Mark as test event
                       </FieldLabel>
-                      <FieldDescription>
-                        Use this for practice or setup testing.
-                      </FieldDescription>
                     </FieldContent>
                   </Field>
                 ) : null}
-
-                <TournamentPhaseEditor
+              </FieldGroup>
+              {decklistRequired && (
+                <FieldDescription>
+                  Missing lists won’t block play. Submissions close at the start
+                  of play. Visitors can see lists after the event. Change
+                  sharing and deadlines in Settings.
+                </FieldDescription>
+              )}
+              {decklistRequired ? (
+                <DecklistPolicyField
+                  format={format}
+                  checked={enforce}
                   disabled={disabled}
-                  phases={phases}
-                  onChange={setPhases}
+                  onChange={setEnforce}
                 />
-              </>
-            )}
+              ) : null}
+            </>
+          )}
 
-            {conventionId === undefined && !selectedOrganizationId && (
-              <FieldDescription>
-                Create or select an organization before creating tournaments.
-              </FieldDescription>
-            )}
-          </FieldGroup>
-
-          <DialogFooter>
-            <Button type="submit" disabled={disabled}>
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              Create
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+          {conventionId === undefined && !selectedOrganizationId && (
+            <FieldDescription>
+              Create or select an organization before creating tournaments.
+            </FieldDescription>
+          )}
+        </FieldGroup>
+      </CreationForm>
     </Dialog>
   )
+}
+
+function phaseSummary(
+  phase: TournamentCreationPhaseForm,
+  index: number,
+  phases: Array<TournamentCreationPhaseForm>,
+) {
+  const match = `Best of ${phase.bestOf}`
+  if (phase.phaseType === 'single_elimination')
+    return `Single elimination · ${match}`
+
+  const rounds =
+    phase.phaseRoundMode === 'dynamic'
+      ? 'Dynamic rounds'
+      : `${phase.phaseTotalRounds} ${phase.phaseTotalRounds === '1' ? 'round' : 'rounds'}`
+  const parts = ['Swiss', rounds, match]
+  if (phase.playerMeeting) parts.push('Player meeting')
+  if (index < phases.length - 1) {
+    if (phase.phaseCutoffKind === 'top_X_players')
+      parts.push(`Top ${phase.phaseCutoffValue}`)
+    if (phase.phaseCutoffKind === 'X_points_or_more')
+      parts.push(`${phase.phaseCutoffValue}+ points`)
+  }
+  return parts.join(' · ')
 }

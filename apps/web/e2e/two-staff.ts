@@ -24,10 +24,10 @@ function watchAdvances(page: Page) {
   return commands
 }
 
-type Step = { action: string; target: string }
+type Step = { action: string; label?: string; target: string }
 
-function trigger(page: Page, { action }: Step) {
-  return advanceButton(page, 'Hold to ' + action.toLowerCase())
+function trigger(page: Page, { action, label }: Step) {
+  return advanceButton(page, label ?? action)
 }
 
 async function review(
@@ -81,6 +81,7 @@ export async function exerciseTransitions(
   }
   const complete = {
     action: 'Complete round and post standings',
+    label: 'End round & post standings',
     target: `${name} · Round 2 of 2 · All results are in. Posts standings and readies the next round.`,
   }
   const finish = {
@@ -159,7 +160,7 @@ export async function exerciseTransitions(
   })
   await enterResult(owner, 0, 2, 0)
   await enterResult(owner, 1, 2, 1)
-  await advanceStep(owner, 'Hold to complete round and post standings')
+  await advanceStep(owner, 'End round & post standings')
 
   await step('generate next round → publish', async () => {
     await race(generate, publish(2), 'publishPairings')

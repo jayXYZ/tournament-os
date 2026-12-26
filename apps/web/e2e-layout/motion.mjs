@@ -178,6 +178,30 @@ async function exercise(page, open, reduce, width) {
   const timer = page.getByLabel('Round timer: open timer controls')
   const initial = await timer.innerText()
   assert.match(initial, /\d+:\d+/)
+  const sections = page.getByRole('navigation', { name: 'Tournament sections' })
+  const rail = sections.locator('[data-slot=round-timer-rail]')
+  // Measure the final border after the subnav slides into place. Its
+  // descendants include a repeating attention ring, so wait only on the nav.
+  await sections.evaluate((el) =>
+    Promise.all(el.getAnimations().map((animation) => animation.finished)),
+  )
+  const { nav, line, tab } = await rail.evaluate((el) => ({
+    nav: el.closest('nav').getBoundingClientRect().toJSON(),
+    line: el.getBoundingClientRect().toJSON(),
+    tab: el
+      .closest('nav')
+      .querySelector('[data-active=true]')
+      .getBoundingClientRect()
+      .toJSON(),
+  }))
+  // The fixture starts with 40 of 50 minutes left. The line spans the
+  // workspace border even when the tabs themselves scroll horizontally.
+  assert(Math.abs(line.height - 2) < 0.01)
+  assert(line.top >= tab.bottom - 0.01)
+  assert(Math.abs(line.bottom - nav.bottom) < 1)
+  assert(Math.abs(line.right - nav.right) < 1)
+  assert(Math.abs(line.width / nav.width - 0.8) < 0.01)
+  await timing(rail, '0.5s', 'transitionDuration')
   assert.equal(
     await hold.evaluate(
       (el) => getComputedStyle(el.parentElement, '::before').animationName,
@@ -223,6 +247,7 @@ async function exercise(page, open, reduce, width) {
   await page.locator('[data-attention] [data-phase=idle]').waitFor()
   assert.equal(await page.evaluate(() => window.advances.length), 1)
   assert.notEqual(await timer.innerText(), initial)
+  assert((await rail.boundingBox()).width < line.width)
   assert.equal(await page.getByRole('alertdialog').count(), 0)
 
   await open('/tournaments/LOCAL/play')

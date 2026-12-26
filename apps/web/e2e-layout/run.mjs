@@ -48,7 +48,8 @@ const cases = {
   '/tournaments/LOCAL/play?guest': 'Sign in to play',
   '/tournaments/LOCAL/decklist?closed': 'Submission is closed',
   '/admin/tournaments/LOCAL/pairings?unpaired': 'Pair player',
-  '/admin/tournaments/LOCAL/pairings?ready': 'Hold to complete',
+  '/admin/tournaments/LOCAL/pairings?ready': 'End round & post standings',
+  '/admin/tournaments/LOCAL/pairings?timer=idle&longRound': '4:00:00',
 }
 // A new page must have a positive content assertion, including splats.
 // Layouts with their own index are covered through their child routes.
@@ -110,7 +111,7 @@ function checkLayout([width, height, top, right, bottom, left]) {
     'body insets',
   )
   const selectors =
-    'html,body,body>main,[data-slot=sidebar-inset],[data-slot=admin-view],[data-slot=card],[data-site-sticky],[data-site-footer],body>main>header,nav[aria-label="Tournament progress"],[aria-label="Live status"]'
+    'html,body,body>main,[data-slot=sidebar-inset],[data-slot=admin-view],[data-slot=card],[data-site-sticky],[data-site-footer],body>main>header,nav[aria-label="Tournament sections"],[aria-label="Tournament progress"],[aria-label="Live status"]'
   for (const el of document.querySelectorAll(selectors)) {
     check(
       el.scrollWidth <= el.clientWidth + 1,
@@ -155,19 +156,42 @@ function checkLayout([width, height, top, right, bottom, left]) {
         'desktop status cell overflow',
       )
   }
-  if (width === 1024 && location.search === '?ready') {
-    const nav = document.querySelector('[aria-label="Tournament progress"]')
-    const timeline = nav.querySelector('.overflow-x-auto')
-    const advance = nav.querySelector('button[data-phase]')
+  const controls = document.querySelector('[aria-label="Tournament progress"]')
+  if (controls) {
+    const nav = controls.closest('nav[aria-label="Tournament sections"]')
+    const tabs = nav.querySelector('.overflow-x-auto')
+    const tab = tabs.querySelector('[data-active=true]').getBoundingClientRect()
+    const row = tabs.getBoundingClientRect()
+    const group = controls.getBoundingClientRect()
     check(
-      getComputedStyle(timeline).overflowX === 'auto' &&
-        timeline.scrollWidth > timeline.clientWidth,
-      'timeline must scroll',
+      tab.left >= row.left - 1 && tab.right <= row.right + 1,
+      'active tab hidden',
     )
     check(
-      advance.offsetHeight <= 34,
-      'wrapped advance button ' + advance.offsetHeight,
+      row.right <= group.left + 1 || row.bottom <= group.top,
+      'controls overlap tabs',
     )
+    if (width >= 1280) check(group.top < row.bottom, 'unnecessary second row')
+    if (width <= 390) check(group.top >= row.bottom, 'controls must wrap')
+    const advance = controls.querySelector('button[data-phase]')
+    const timer = controls.querySelector('a[aria-label^="Round timer:"]')
+    if (timer)
+      check(
+        timer.getBoundingClientRect().right <=
+          advance.getBoundingClientRect().left,
+        'timer overlaps advance button',
+      )
+    check(
+      advance.scrollWidth <= advance.clientWidth + 1 &&
+        advance.scrollHeight <= advance.clientHeight + 1,
+      'clipped advance label',
+    )
+    if (group.width >= 408) check(advance.offsetWidth === 240, 'advance width')
+    if (width === 1024 && location.search === '?ready')
+      check(
+        advance.offsetHeight <= 34,
+        'wrapped advance button ' + advance.offsetHeight,
+      )
   }
   const breadcrumb = document.querySelector('header [data-slot=breadcrumb]')
   if (breadcrumb) {
@@ -330,11 +354,42 @@ async function exercise(page, size, engine) {
     page.getByRole('combobox', { name: 'Opponent' }),
     '[role=listbox]',
   )
-  await open('/admin/tournaments/LOCAL/pairings?ready')
-  await overlay(
-    page.locator('[aria-label="Tournament progress"] [data-phase]'),
-    '[role=alertdialog]',
+  const progress = page.locator(
+    '[aria-label="Tournament progress"] [data-phase]',
   )
+  const blocked = await progress.boundingBox()
+  await open('/admin/tournaments/LOCAL/pairings?ready')
+  assert.deepEqual(
+    await progress.boundingBox(),
+    blocked,
+    'advance button moved',
+  )
+  await overlay(progress, '[role=alertdialog]')
+  const picker = button('Select round, Round 2')
+  await overlay(picker, '[role=menu]')
+  await picker.press('Enter')
+  await page
+    .getByRole('menuitem', { name: 'Round 1', exact: true })
+    .press('Enter')
+  await button('Select round, Round 1').waitFor()
+  const selected = new URL(page.url())
+  assert.equal(selected.pathname, '/admin/tournaments/LOCAL/pairings')
+  assert.equal(selected.searchParams.get('phase'), '1')
+  assert.equal(selected.searchParams.get('round'), '1')
+  const sections = page.getByRole('navigation', { name: 'Tournament sections' })
+  await sections.getByRole('link', { name: 'Standings' }).click()
+  await button('Export CSV').waitFor()
+  await button('Select round, Round 1').press('Enter')
+  const current = page.getByRole('menuitem', { name: /Round 2/ })
+  assert.equal(await current.getAttribute('aria-disabled'), 'true')
+  await page.keyboard.press('Escape')
+  await sections.getByRole('link', { name: 'Pairings' }).click()
+  await button('Pairings settings').waitFor()
+  await button('Select round, Round 1').click()
+  await current.click()
+  await picker.waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('round'), '2')
+
   await open('/tournaments/LOCAL/play')
   const rows = page.locator('section[aria-label=Standings] button')
   const tab = engine === webkit ? 'Alt+Tab' : 'Tab'
@@ -466,6 +521,38 @@ async function exercise(page, size, engine) {
       (await page.locator('[data-site-footer]').boundingBox()).y,
     'last decklist link',
   )
+}
+
+// The phase editor uses crypto.randomUUID, available on secure origins.
+async function exerciseCreation(page) {
+  await page.goto('https://layout.test/admin')
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Create new tournament').waitFor()
+  await resize(page, sizes[0])
+  await page.getByLabel('Sort events').selectOption('startDate-desc')
+  await page.getByRole('button', { name: /^Filters/ }).click()
+  await page.getByLabel('Filter by city').waitFor()
+  await button('Create new tournament').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name', { exact: true }).fill('Weekend challenge')
+  await dialog.getByLabel('Start date').fill('2027-05-10T11:00')
+  const rounds = dialog.getByText('Rounds and playoffs')
+  await rounds.click()
+  await button('Add playoff').click()
+  const cut = dialog.getByLabel('Players', { exact: true })
+  assert.equal(await cut.inputValue(), '8')
+  await cut.fill('1')
+  await rounds.click()
+  // A collapsed invalid phase must reopen for correction. The action stays
+  // reachable even when the form is taller than the visible viewport.
+  const submit = button('Create')
+  const bounds = await submit.boundingBox()
+  assert(bounds.y + bounds.height <= sizes[0][1] - sizes[0][4])
+  await submit.click()
+  await cut.waitFor({ state: 'visible' })
+  assert(await cut.evaluate((el) => el.validity.rangeUnderflow))
+  await button('Cancel').click()
+  await dialog.waitFor({ state: 'hidden' })
 }
 
 async function run(engine) {
@@ -672,6 +759,7 @@ async function run(engine) {
       }
     }
 
+    await exerciseCreation(page)
     for (const [index, size] of [
       sizes[0],
       sizes[1],

@@ -31,7 +31,7 @@ test('a signed-out visitor follows matches and standings live', async ({
     roundCount: 2,
   })
   const publicCode = managerUrl.split('/').at(-1)!
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await seedTestPlayers(page, managerUrl, PLAYER_COUNT)
 
   // -- Before play: the page says where results will appear ----------------
@@ -43,12 +43,12 @@ test('a signed-out visitor follows matches and standings live', async ({
 
   // -- Held pairings stay hidden -------------------------------------------
   await page.goto(managerUrl)
-  await advanceStep(page, 'Hold to generate pairings')
+  await advanceStep(page, 'Generate pairings')
   await expect(visitor.getByRole('tab', { name: 'Matches' })).toBeVisible()
   await expect(visitor.getByText('No pairings yet')).toBeVisible()
 
   // -- Released: the visitor's page fills in without a reload -------------
-  await advanceStep(page, 'Hold to publish pairings')
+  await advanceStep(page, 'Publish pairings')
   const results = visitor.getByRole('region', {
     name: 'Pairings and standings',
   })
@@ -68,7 +68,7 @@ test('a signed-out visitor follows matches and standings live', async ({
   await expect(results.getByText(/wins 2–1/)).toBeVisible()
 
   // -- Completing the round posts standings to the open page --------------
-  await advanceStep(page, 'Hold to complete round and post standings')
+  await advanceStep(page, 'End round & post standings')
   await expect(results.getByText('Finished')).toBeVisible()
   await results.getByRole('tab', { name: 'Standings' }).click()
   await expect(results.getByText('After Round 1')).toBeVisible()

@@ -49,12 +49,12 @@ export function RecentActivityCard({
   return (
     <section data-sentry-block className="flex flex-col gap-4 print:hidden">
       <SectionHeader
-        title="Recent"
-        description={
+        title="Recent activity"
+        actions={
           <Link
             to="/admin/tournaments/$tournamentId/log"
             params={{ tournamentId: publicCode }}
-            className="underline underline-offset-4 hover:text-foreground"
+            className="text-sm text-iris-11 hover:underline"
           >
             All activity
           </Link>
@@ -68,10 +68,7 @@ export function RecentActivityCard({
             <Skeleton className="h-5" />
           </div>
         ) : recent.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            Nothing has happened yet. Actions on this tournament will appear
-            here.
-          </p>
+          <p className="text-sm text-muted-foreground">No activity yet.</p>
         ) : (
           <ul className="divide-y divide-border">
             {recent.map((row) => (
