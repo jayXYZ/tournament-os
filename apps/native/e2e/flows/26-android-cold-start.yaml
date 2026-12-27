@@ -5,7 +5,7 @@ name: Android cold starts from the development launcher
 # opens the Metro link while the React host is already resumed. With
 # react-native-screens 4.26.2 that timing raced the Fabric listener install
 # on the JS and UI threads and crashed about 1 in 10 starts. Upstream fixed
-# it in 4.29.0. The crash came about a second after the first render, so
+# it in 4.28.0. The crash came about a second after the first render, so
 # each start stays on home for a few seconds before checking that the app
 # is still there.
 - runFlow:

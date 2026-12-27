@@ -307,7 +307,8 @@ Prerequisites:
   access to Android's UI automation service. `26-android-cold-start`
   also clears local data, before each of its ten cold starts, so the
   launcher shows its server list instead of reopening the last bundle.
-  It fails if the client skips straight to the app.
+  It fails if the client skips straight to the app, and adds about three
+  minutes to a full run.
   Rebuild the client after changing the react-native-screens version.
   This flow does nothing on iOS.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).

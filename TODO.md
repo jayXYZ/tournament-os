@@ -1468,8 +1468,8 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
     - [x] Trace the intermittent [Android startup crash](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27).
           react-native-screens 4.26.2 installed its Fabric listener from
           two threads at once. The Expo 58 upgrade (#173) brought in the
-          upstream fix, and `26-android-cold-start` repeats the crashing
-          launch.
+          upstream fix, and `26-android-cold-start` repeats the
+          launcher-then-Metro start that crashed.
     - [ ] Check a release build on Android hardware before the pilot. The
           race was not specific to debug builds, but only the emulator's
           debug client has been tested.

@@ -3358,7 +3358,7 @@ Reopening the development link worked. Both traces showed
 The matching arm64 React Native library (build ID prefix `156a9f47`)
 mapped the call to `MountingCoordinator.cpp:103`, where Fabric asks a
 delegate whether to override the transaction. The cause and impact on a
-release build remain unknown.
+release build were unknown at the time.
 
 Maestro and the agent-device snapshot helper both need Android's UI
 automation service. Release the helper before starting Maestro. The
@@ -5158,8 +5158,8 @@ source maps were uploaded. Native binaries were not rebuilt in this pass.
 
 react-native-screens 4.26.2 caused the intermittent `mqt_v_js` SIGSEGV in
 the [Maestro record](#android-font-changes-and-maestro). `main` picked up
-the upstream fix when Expo 58 (#173) moved it to 4.31.0, so no patch is
-carried here.
+the upstream fix when Expo 58 (#173, merged to `main` in #174) moved it to
+4.31.0, so no patch is carried here.
 
 ### Cause, traced 2026-12-13 on Expo 56
 
@@ -5182,18 +5182,22 @@ The next mount called through the freed object in
 - A build instrumented to hold both callers until they met logged calls
   from the main thread and `mqt_v_js` on all 6 starts. One start
   registered a mismatched pointer and crashed at the same frame.
-- Opening Metro from the development launcher crashed 2 of 20 starts.
-  Opening the Metro link at launch crashed 0 of 25.
+- Opening Metro from the development launcher with the camera denied
+  crashed 2 of 20 starts. Reinstalling before each launcher start crashed
+  0 of 12. Opening the Metro link at launch crashed 0 of 25.
+- The #77 flow caught the unpatched build in one of two runs.
 
 [Upstream #4413](https://github.com/software-mansion/react-native-screens/pull/4413)
-fixed this in 4.29.0 with an install lock and one process-lifetime
+fixed this in 4.28.0 with an install lock and one process-lifetime
 listener. A backport of it to 4.26.2 passed 40 launcher starts and 12
 forced meetings without a crash.
 
 #77 also returned early if a resume arrived after the proxy was
-invalidated. Upstream has no such check. A crash there was only
-reproduced in a standalone C++ simulation. In React Native 0.88.2, reload
-clears the instance and stops the JS thread before invalidating modules,
+invalidated. Upstream has no such check in native code. A crash there was
+only reproduced in a standalone C++ simulation. In React Native 0.88.2,
+reload clears the instance and stops the JS thread before invalidating
+modules, and `setupFabric()` returns early once the instance is gone. A
+late install would have to stall between that check and the native call,
 so I judged it too unlikely to justify a patch.
 
 ### Cold starts on 4.31.0
@@ -5211,6 +5215,9 @@ checks, ten Metro links and twenty home checks. Android logged a new
 process for each start, and its crash buffer was empty.
 
 **Remaining risk.** At the old rate of about 1 crash in 10 starts, ten
-clean starts would happen by chance about 35% of the time. The upstream
-source is the stronger evidence. Release builds and physical hardware
-remain untested. The flow was not run against 4.26.2 after this change.
+clean starts would happen by chance about 35% of the time. That rate came
+from the camera-denied loop, and the reinstall loop never crashed. The
+rate with cleared data is unknown, so this flow may be less sensitive.
+The upstream source is the stronger evidence. Release builds and physical
+hardware remain untested. The flow was not run against 4.26.2 after this
+change.
