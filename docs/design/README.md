@@ -42,6 +42,39 @@ changing an interaction or transition.
 
 Paths in this table are relative to `apps/web/src/components/`.
 
+## Event workflows
+
+On the web, **Create new tournament** offers a tournament or a standalone
+registration list. The tournament defaults to one Swiss phase. Expand
+**Rounds and playoffs** for fixed rounds, match structure, player meetings
+or additional phases. **Add playoff** inserts a final single-elimination
+bracket and shows the cut on the preceding Swiss phase. Review the draft in
+**Settings** before publishing. **Rounds** jumps to the phase editor and
+pairing controls.
+
+Pairings and Standings have a round picker beside their page actions. Group
+rounds by phase. Pairings includes player meetings and earlier rounds, while
+Standings only allows completed rounds. The selected round travels in the URL.
+The overview keeps the full timeline and live status band.
+
+On other tournament pages, the clock and advance action share the section
+bar. They always refer to the live event, even when viewing a past round.
+If the tabs and controls no longer fit, the controls move together below the
+tabs. Only the tabs scroll horizontally. Reserve 15rem for the action and
+10rem for the clock, shrinking both on phones. The action names the effect,
+including automatic publication. Click to review or hold to confirm directly.
+
+The bottom border of the tournament section bar shows the live round's
+remaining time. The green line shrinks toward the right, turns amber for
+the last five minutes, then grows from the right in red during overtime.
+Pausing freezes it in gray, or red if already in overtime. Keep the numeric
+timer and its controls available independently of this visual cue.
+
+On narrow screens, **Filters** opens the city, status, format and date
+controls available for that list. **Sort** works on the loaded events.
+The compact view uses the same table rows as desktop so that changing the
+window size preserves sorting and expanded conventions.
+
 ## Web safe areas
 
 The document applies all four safe-area insets. Keep the usual page gutters

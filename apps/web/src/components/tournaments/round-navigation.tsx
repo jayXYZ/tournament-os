@@ -4,8 +4,8 @@ export type RoundNavigationMode = 'all' | 'completed'
 
 // Which phase/round the user is looking at, addressed by phaseOrder and
 // roundNumber (stable, human-readable) rather than Convex ids. Lives in the
-// route's search params so the tournament progress bar can deep-link to a
-// specific round from anywhere in the manager.
+// route's search params so the overview and both pickers can link to the
+// same round.
 export type RoundSelection = {
   phase?: number
   round?: number
@@ -51,6 +51,7 @@ export type TournamentRoundNavigationPhase = {
       | '_id'
       | 'pairingsPublishedAt'
       | 'pairingRevision'
+      | 'roundName'
       | 'roundNumber'
       | 'roundStatus'
     >
@@ -59,7 +60,7 @@ export type TournamentRoundNavigationPhase = {
 
 // Selection state is owned by the caller (in practice, the route's search
 // params via `parseRoundSelectionSearch`) so external navigation — like the
-// tournament progress bar — can change it. A selection that doesn't match an
+// overview timeline — can change it. A selection that doesn't match an
 // available phase/round falls back to the latest phase with rounds the mode
 // can show, and that phase's latest round.
 export function useTournamentRoundNavigation(
@@ -103,6 +104,7 @@ export function useTournamentRoundNavigation(
       availableRounds.at(-1))
 
   return {
+    mode,
     activePhase,
     availableRounds,
     isPlayerMeetingSelected,

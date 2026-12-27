@@ -31,13 +31,8 @@ export type BetweenRoundTarget = {
   slotIndex: number
 }
 
-// The strip has two densities. Compact is the global layer on every
-// tournament route: the timeline, the timer chip, and the advance button in
-// one row, where the timeline is also the round selector for Pairings and
-// Standings. Expanded is the overview: the live status band (round, clock,
-// results, the advance button at full size with its hint) above the
-// timeline, and no chip, because the band already shows the time. Same
-// component and same board data, so the two can never disagree.
+// Compact controls share the subnav with the tabs. The overview has room
+// for the expanded action and its hint beside the live status figures.
 export type ProgressBarDensity = 'compact' | 'expanded'
 
 // One node on the bar. Beyond the rounds that exist, fixed-length phases show

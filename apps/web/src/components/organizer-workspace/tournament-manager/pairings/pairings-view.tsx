@@ -4,6 +4,7 @@ import { Swords } from 'lucide-react'
 import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { DEFAULT_BEST_OF } from '@paper-pairings/shared/match-structure'
 import { RoundPrintDialog } from '../printing/round-print-dialog'
+import { RoundPicker } from '../round-picker'
 import { PlayerMeetingCard } from '../player-meeting-card'
 import { PairingsSettingsMenu } from './pairings-settings-menu'
 import { ReminderOffset, TableClock } from './table-details'
@@ -56,17 +57,16 @@ export function PairingsView({
 
   return (
     <section className="flex flex-col gap-4">
-      {navigation.isPlayerMeetingSelected &&
-      activePhase?.playerMeetingStatus !== undefined ? (
-        <PlayerMeetingCard
-          phaseId={activePhase._id}
-          meetingStatus={activePhase.playerMeetingStatus}
-        />
-      ) : null}
-
-      {!navigation.isPlayerMeetingSelected ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {board && (
+          <RoundPicker
+            board={board}
+            navigation={navigation}
+            onSelect={onRoundSelectionChange}
+          />
+        )}
+        {!navigation.isPlayerMeetingSelected && (
+          <div className="flex items-center gap-2">
             <RoundPrintDialog
               tournamentId={tournamentId}
               kind="pairings"
@@ -78,6 +78,18 @@ export function PairingsView({
               onRewound={() => onRoundSelectionChange({})}
             />
           </div>
+        )}
+      </div>
+      {navigation.isPlayerMeetingSelected &&
+      activePhase?.playerMeetingStatus !== undefined ? (
+        <PlayerMeetingCard
+          phaseId={activePhase._id}
+          meetingStatus={activePhase.playerMeetingStatus}
+        />
+      ) : null}
+
+      {!navigation.isPlayerMeetingSelected ? (
+        <div className="flex flex-col gap-4">
           {board === undefined ? (
             <TableLoadingSkeleton />
           ) : navigation.availableRounds.length === 0 || !selectedRound ? (

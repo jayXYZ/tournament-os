@@ -129,7 +129,7 @@ export async function checkText(page, open) {
     await page.getByRole('combobox', { name, exact: true }).click()
     await page.getByRole('option', { name: value }).click()
   }
-  await choose('Phase 2', 'Single elimination')
+  await choose('Phase 2 pairing system', 'Single elimination')
   await choose('Cut after this phase', 'Points or more')
   await measure('Playoff warning', page.getByText(/A points bar makes/))
 

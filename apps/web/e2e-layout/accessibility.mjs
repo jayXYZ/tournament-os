@@ -62,9 +62,9 @@ const cases = [
   ],
   [
     organizer + '/pairings?ready',
-    'Hold to complete',
+    'End round & post standings',
     'button',
-    'Hold to complete round and post standings',
+    'End round & post standings',
     popups.ready,
   ],
   [
@@ -288,12 +288,34 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     ax('button', 'Favorite Casey Player #reg')
     await tabTo(page, button('Enroll player'), button('Add guest'))
   } else if (path.startsWith(organizer)) {
-    ax('StaticText', 'Swiss, Round 3, Not started')
     ax('link', /^Round timer: open timer controls.*\d+:\d\d/)
-    const round = page.getByRole('link', {
-      name: /^Swiss, Round 2: .*view pairings$/,
-    })
-    ratios.push(await round.evaluate(sample))
+    if (path === organizer) {
+      ax('StaticText', 'Swiss, Round 3, Not started')
+      const round = page.getByRole('link', {
+        name: /^Swiss, Round 2: .*view pairings$/,
+      })
+      ratios.push(await round.evaluate(sample))
+    } else if (path.includes('/pairings') || path.includes('/standings')) {
+      const label = path.includes('/pairings')
+        ? 'Select round, Round 2'
+        : 'Select round, Round 1'
+      ax('button', label)
+      await button(label).press('Enter')
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      ratios.push(
+        await menu.getByText('Swiss', { exact: true }).evaluate(sample),
+      )
+      assert.equal(
+        await menu
+          .getByRole('menuitem', { name: 'Round 3', exact: true })
+          .getAttribute('aria-disabled'),
+        'true',
+      )
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'detached' })
+      await checkOutline(button(label))
+    }
   }
   if (
     roster ||
@@ -438,7 +460,7 @@ async function exercise(page, session, [path, , role, name, controls], id) {
     )
   }
   if (path.endsWith('/settings')) {
-    for (const label of ['Phase 1', 'Match structure', 'Rounds'])
+    for (const label of ['Phase 1 pairing system', 'Match structure', 'Rounds'])
       ax('combobox', label)
     const visibility = page.getByRole('combobox', {
       name: 'Tournament visibility',
@@ -599,6 +621,31 @@ try {
         }
       }
       try {
+        await open(organizer + '/pairings?meetings', 'Avery Player')
+        await page
+          .getByRole('button', { name: 'Select round, Round 2' })
+          .press('Enter')
+        await page.getByRole('menu').waitFor()
+        const picker = await tree(session)
+        for (const order of [1, 2]) {
+          picker('group', `Phase ${order} · Swiss`)
+          picker('menuitem', `Player meeting · Phase ${order}`)
+          const phase = page.getByRole('group', {
+            name: `Phase ${order} · Swiss`,
+          })
+          assert.equal(
+            await phase.getByText('Rounds to be determined').count(),
+            1,
+          )
+        }
+        await page.keyboard.press('Escape')
+        if (size[0] === 390) {
+          await open('/?guest', 'Community Hall')
+          const events = await tree(session)
+          events('cell', /Organizer Local Games/)
+          events('cell', /Format modern/i)
+          events('cell', /Venue Community Hall/)
+        }
         console.log('Text contrast', colorScheme, size[0])
         await checkText(page, open)
       } catch (error) {

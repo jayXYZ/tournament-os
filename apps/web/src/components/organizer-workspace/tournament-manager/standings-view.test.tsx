@@ -35,6 +35,7 @@ test.each([
         phases: [
           {
             phase: { phaseOrder: 2 },
+            timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
             rounds: [{ _id: 'opening', roundStatus: 'completed' }],
           },
         ],
@@ -45,6 +46,7 @@ test.each([
     const container = document.createElement('div')
     container.innerHTML = renderToStaticMarkup(
       <StandingsView
+        onRoundSelectionChange={vi.fn()}
         tournamentId={'event' as Id<'tournaments'>}
         roundSelection={{}}
       />,
@@ -89,6 +91,7 @@ test('an open quarterfinal selected in Pairings still offers the completed Swiss
           phaseStatus: 'completed',
           phaseCurrentRound: 'swiss',
         },
+        timeline: { startRoundNumber: 1, plannedRoundCount: 1 },
         rounds: [
           {
             _id: 'swiss',
@@ -105,6 +108,7 @@ test('an open quarterfinal selected in Pairings still offers the completed Swiss
           phaseStatus: 'in_progress',
           phaseCurrentRound: 'quarter',
         },
+        timeline: { startRoundNumber: 2, plannedRoundCount: 1 },
         rounds: [
           { _id: 'quarter', roundNumber: 2, roundStatus: 'in_progress' },
         ],
@@ -113,6 +117,7 @@ test('an open quarterfinal selected in Pairings still offers the completed Swiss
   })
   const markup = renderToStaticMarkup(
     <StandingsView
+      onRoundSelectionChange={vi.fn()}
       tournamentId={'event' as Id<'tournaments'>}
       roundSelection={{ phase: 2, round: 2 }}
     />,

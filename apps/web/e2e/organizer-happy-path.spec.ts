@@ -32,7 +32,7 @@ test('organizer happy path: create → publish → register → pair → report 
   await expect(page.getByText('Setup', { exact: true }).first()).toBeVisible()
 
   // -- Publish -------------------------------------------------------------
-  await advanceStep(page, 'Hold to publish and open registration')
+  await advanceStep(page, 'Publish & open registration')
   await expect(page.getByText('Open for registration').first()).toBeVisible()
 
   // -- Register ------------------------------------------------------------
@@ -40,8 +40,8 @@ test('organizer happy path: create → publish → register → pair → report 
 
   // -- Pair and report each round ------------------------------------------
   for (let round = 1; round <= ROUND_COUNT; round++) {
-    await advanceStep(page, 'Hold to generate pairings')
-    await advanceStep(page, 'Hold to publish pairings')
+    await advanceStep(page, 'Generate pairings')
+    await advanceStep(page, 'Publish pairings')
 
     await page.goto(`${managerUrl}/pairings`)
     await expect(page.getByLabel('Unreported')).toHaveCount(MATCHES_PER_ROUND)
@@ -55,11 +55,11 @@ test('organizer happy path: create → publish → register → pair → report 
       await expect(page.getByText(`wins 2–${loserWins}`)).toBeVisible()
     }
 
-    await advanceStep(page, 'Hold to complete round and post standings')
+    await advanceStep(page, 'End round & post standings')
   }
 
   // -- Complete ------------------------------------------------------------
-  await advanceStep(page, 'Hold to complete tournament')
+  await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
 
   await page.goto(`${managerUrl}/standings`)

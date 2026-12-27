@@ -15,6 +15,7 @@ import {
   RoundFavoritesProvider,
   useRoundFavorites,
 } from './favorites'
+import { RoundPicker } from './round-picker'
 import { StandingsExport } from './standings-export'
 import { StandingsReview } from './standings-review'
 import { RoundPrintDialog } from './printing/round-print-dialog'
@@ -48,9 +49,11 @@ type StandingRow = FunctionReturnType<
 export function StandingsView({
   tournamentId,
   roundSelection,
+  onRoundSelectionChange,
 }: {
   tournamentId: Id<'tournaments'>
   roundSelection: RoundSelection
+  onRoundSelectionChange: (selection: RoundSelection) => void
 }) {
   const board = useQuery(api.tournaments.rounds.getPairingsBoard, {
     tournamentId,
@@ -63,8 +66,8 @@ export function StandingsView({
     'completed',
     roundSelection,
   )
-  // Pairings can leave the timeline on a phase with no completed round.
-  // Keep the previous phase's sheet available without moving the timeline.
+  // Pairings can select a phase with no completed round.
+  // Keep the previous phase's sheet available without changing the selection.
   const exportRound =
     navigation.selectedRound ??
     phases
@@ -75,6 +78,13 @@ export function StandingsView({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        {board && (
+          <RoundPicker
+            board={board}
+            navigation={navigation}
+            onSelect={onRoundSelectionChange}
+          />
+        )}
         {board && tournament?.reviewStandings && navigation.selectedRound && (
           <StandingsReview
             key={navigation.selectedRound._id}

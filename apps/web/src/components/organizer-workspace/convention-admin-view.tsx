@@ -42,7 +42,7 @@ export function ConventionAdminView() {
         }
       />
 
-      <ConventionTable variant="manage" items={items} />
+      <ConventionTable items={items} />
       <LoadMoreButton
         status={status}
         onLoadMore={loadMore}

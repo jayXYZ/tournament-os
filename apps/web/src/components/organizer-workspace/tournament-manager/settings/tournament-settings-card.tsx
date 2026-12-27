@@ -1,9 +1,9 @@
+import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -203,11 +203,11 @@ function SettingsForm({
           registrationOnly
             ? 'Registration only. Core settings lock when registration closes.'
             : locked
-              ? 'Core settings are locked after tournament play begins.'
+              ? undefined
               : 'Update these details any time before tournament play begins.'
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <VisibilitySelect tournament={tournament} />
             {editable && change ? (
               <p role="status" className="text-sm text-muted-foreground">
@@ -219,14 +219,26 @@ function SettingsForm({
           </div>
         }
       />
-      <div>
-        <form onSubmit={handleSubmit}>
+      <details open={!locked} className="group/general rounded-lg border">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm font-medium focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+          {locked ? 'View locked settings' : 'Event setup and registration'}
+          <ChevronDown
+            className="size-4 group-open/general:rotate-180"
+            aria-hidden
+          />
+        </summary>
+        <form className="p-4 sm:p-5" onSubmit={handleSubmit}>
           <FieldGroup>
             <TournamentBasicsFields
               organizationId={tournament.organizationId}
               current={tournament.venue}
               disabled={disabled}
               idPrefix="settings"
+              competition={
+                format === 'registration only'
+                  ? undefined
+                  : { format, onChange: setFormat }
+              }
               value={basics}
               onChange={editBasics}
             />
@@ -239,37 +251,6 @@ function SettingsForm({
                     unless you edit them.
                   </FieldDescription>
                 )}
-
-                <Field>
-                  <FieldLabel htmlFor="settings-format">Format</FieldLabel>
-                  <Select
-                    value={format}
-                    onValueChange={(value) =>
-                      setFormat(value as CompetitiveFormat)
-                    }
-                    disabled={disabled}
-                  >
-                    <SelectTrigger
-                      id="settings-format"
-                      className="w-full capitalize"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {competitiveFormats.map((tournamentFormat) => (
-                          <SelectItem
-                            key={tournamentFormat}
-                            value={tournamentFormat}
-                            className="capitalize"
-                          >
-                            {tournamentFormat}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
 
                 <Field orientation="horizontal" data-disabled={disabled}>
                   <FieldContent>
@@ -321,68 +302,70 @@ function SettingsForm({
                 ) : null}
               </>
             )}
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <FieldContent>
-                <FieldLabel htmlFor="settings-registration-approval">
-                  Require registration approval
-                </FieldLabel>
-                <FieldDescription>
-                  New registrations arrive as pending applications you approve,
-                  waitlist, or reject from the Registrations tab. Turning this
-                  off admits new registrations directly but leaves already-filed
-                  applications awaiting your review.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id="settings-registration-approval"
-                checked={
-                  registrationRequiresApproval ??
-                  tournament.registrationRequiresApproval
-                }
-                disabled={disabled}
-                onCheckedChange={setRegistrationRequiresApproval}
-                aria-label="Require registration approval"
-              />
-            </Field>
+            <FieldSet className="border-t pt-3">
+              <FieldLegend>Registration</FieldLegend>
+              <Field orientation="horizontal" data-disabled={disabled}>
+                <FieldContent>
+                  <FieldLabel htmlFor="settings-registration-approval">
+                    Require registration approval
+                  </FieldLabel>
+                  <FieldDescription>
+                    Review new applications in Registrations. Turning this off
+                    admits new players directly. Pending applications still need
+                    review.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="settings-registration-approval"
+                  checked={
+                    registrationRequiresApproval ??
+                    tournament.registrationRequiresApproval
+                  }
+                  disabled={disabled}
+                  onCheckedChange={setRegistrationRequiresApproval}
+                  aria-label="Require registration approval"
+                />
+              </Field>
 
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <FieldContent>
-                <FieldLabel htmlFor="invite-only">Invite only</FieldLabel>
-                <FieldDescription>
-                  Require a personal email link for self-registration, including
-                  re-entry. Shared links still show the event. Set before the
-                  first entry.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id="invite-only"
-                checked={inviteOnly ?? tournament.inviteOnly ?? false}
-                disabled={disabled}
-                onCheckedChange={setInviteOnly}
-              />
-            </Field>
-            <Field orientation="horizontal" data-disabled={disabled}>
-              <FieldContent>
-                <FieldLabel htmlFor="automatic-waitlist">
-                  Automatic waitlist
-                </FieldLabel>
-                <FieldDescription>
-                  At capacity, queue direct entries in order. With approval on,
-                  moving an application to the waitlist approves it for
-                  automatic promotion. No status emails. Set before the first
-                  entry.
-                  {!registrationOnly && ' Payment offers last 24 hours.'}
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id="automatic-waitlist"
-                checked={
-                  automaticWaitlist ?? tournament.automaticWaitlist ?? false
-                }
-                disabled={disabled}
-                onCheckedChange={setAutomaticWaitlist}
-              />
-            </Field>
+              <Field orientation="horizontal" data-disabled={disabled}>
+                <FieldContent>
+                  <FieldLabel htmlFor="invite-only">Invite only</FieldLabel>
+                  <FieldDescription>
+                    Require a personal email link for self-registration,
+                    including re-entry. Shared links still show the event. Set
+                    before the first entry.
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="invite-only"
+                  checked={inviteOnly ?? tournament.inviteOnly ?? false}
+                  disabled={disabled}
+                  onCheckedChange={setInviteOnly}
+                />
+              </Field>
+              <Field orientation="horizontal" data-disabled={disabled}>
+                <FieldContent>
+                  <FieldLabel htmlFor="automatic-waitlist">
+                    Automatic waitlist
+                  </FieldLabel>
+                  <FieldDescription>
+                    At capacity, queue direct entries in order. With approval
+                    on, moving an application to the waitlist approves it for
+                    automatic promotion. No status emails. Set before the first
+                    entry.
+                    {!registrationOnly && ' Payment offers last 24 hours.'}
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="automatic-waitlist"
+                  checked={
+                    automaticWaitlist ?? tournament.automaticWaitlist ?? false
+                  }
+                  disabled={disabled}
+                  onCheckedChange={setAutomaticWaitlist}
+                />
+              </Field>
+            </FieldSet>
             <FieldSet>
               <FieldLegend>Registration fields</FieldLegend>
               <FieldDescription>
@@ -391,82 +374,69 @@ function SettingsForm({
                 player’s choice. Answers expire at event close or within a year,
                 with earlier cleanup for overdue events.
               </FieldDescription>
-              {(['publisher', 'eligibility'] as const).map((key) => (
-                <Field key={key} className="max-w-sm">
-                  <FieldLabel htmlFor={'registration-' + key}>
-                    {key === 'publisher'
-                      ? 'Publisher ID'
-                      : 'Eligibility confirmation'}
-                  </FieldLabel>
-                  <Select
-                    disabled={!editable || busy}
-                    value={fields[key]}
-                    onValueChange={(value) => {
-                      if (
-                        value === 'off' ||
-                        value === 'optional' ||
-                        value === 'required'
-                      )
-                        setChange({
-                          expected: change
-                            ? change.expected
-                            : (tournament.registrationFields ?? null),
-                          next: { ...fields, [key]: value },
-                        })
-                    }}
-                  >
-                    <SelectTrigger id={'registration-' + key}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="off">Off</SelectItem>
-                      <SelectItem value="optional">Optional</SelectItem>
-                      <SelectItem value="required">Required</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              ))}
+              <FieldGroup className="grid grid-cols-1 sm:grid-cols-2">
+                {(['publisher', 'eligibility'] as const).map((key) => (
+                  <Field key={key} className="max-w-sm">
+                    <FieldLabel htmlFor={'registration-' + key}>
+                      {key === 'publisher'
+                        ? 'Publisher ID'
+                        : 'Eligibility confirmation'}
+                    </FieldLabel>
+                    <Select
+                      disabled={!editable || busy}
+                      value={fields[key]}
+                      onValueChange={(value) => {
+                        if (
+                          value === 'off' ||
+                          value === 'optional' ||
+                          value === 'required'
+                        )
+                          setChange({
+                            expected: change
+                              ? change.expected
+                              : (tournament.registrationFields ?? null),
+                            next: { ...fields, [key]: value },
+                          })
+                      }}
+                    >
+                      <SelectTrigger id={'registration-' + key}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="off">Off</SelectItem>
+                          <SelectItem value="optional">Optional</SelectItem>
+                          <SelectItem value="required">Required</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ))}
+              </FieldGroup>
             </FieldSet>
 
             {!registrationOnly && (
-              <>
-                <PublicationFields
-                  settings={{ ...tournament, ...publication }}
-                  collects={decklistRequired}
-                  disabled={disabled}
-                  change={(patch) =>
-                    setPublication((current) => ({ ...current, ...patch }))
-                  }
-                />
-
-                <FieldSet>
-                  <FieldLegend>Coming soon</FieldLegend>
-                  <FieldDescription>
-                    These settings are not available yet.
-                  </FieldDescription>
-                  <Field className="max-w-sm">
-                    <FieldLabel htmlFor="settings-registration-deadline">
-                      Registration deadline
-                    </FieldLabel>
-                    <Input
-                      id="settings-registration-deadline"
-                      type="datetime-local"
-                      disabled
-                    />
-                  </Field>
-                </FieldSet>
-              </>
+              <PublicationFields
+                settings={{ ...tournament, ...publication }}
+                collects={decklistRequired}
+                disabled={disabled}
+                change={(patch) =>
+                  setPublication((current) => ({ ...current, ...patch }))
+                }
+              />
             )}
 
-            <div className="flex justify-end">
-              <Button type="submit" disabled={disabled}>
-                {busy ? <Spinner data-icon="inline-start" /> : null}
-                Save settings
-              </Button>
-            </div>
+            {!locked && (
+              <div className="flex justify-end">
+                <Button type="submit" variant="brand" disabled={disabled}>
+                  {busy ? <Spinner data-icon="inline-start" /> : null}
+                  Save settings
+                </Button>
+              </div>
+            )}
           </FieldGroup>
         </form>
-      </div>
+      </details>
     </section>
   )
 }

@@ -45,7 +45,7 @@ import {
 // `readSidebarCookie`) and passes the answer as `defaultOpen`.
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = '16rem'
+const SIDEBAR_WIDTH = '14rem'
 const SIDEBAR_WIDTH_MOBILE = '18rem'
 const SIDEBAR_WIDTH_ICON = '3.5rem'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
@@ -524,7 +524,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<'li'>) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2.5 overflow-hidden px-2 text-left text-foreground outline-none transition-[width,height,padding,background-color,color] duration-(--motion-fast) group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:p-2.5! hover:bg-gray-a3 focus-visible:focus-ring active:bg-gray-a4 disabled:pointer-events-none disabled:text-gray-a8 aria-disabled:pointer-events-none aria-disabled:text-gray-a8 data-open:bg-gray-a3 data-active:bg-gray-a3 data-active:font-medium data-active:hover:bg-gray-a4 data-active:active:bg-gray-a5 [&_svg]:shrink-0 [&_svg]:text-gray-a11 [&_svg:not([class*='size-'])]:size-4 hover:[&_svg]:text-foreground data-active:[&_svg]:text-foreground disabled:[&_svg]:text-gray-a8 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex w-full items-center gap-2.5 overflow-hidden px-2 text-left text-foreground outline-none transition-[width,height,padding,background-color,color] duration-(--motion-fast) group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:p-2.5! hover:bg-gray-a3 focus-visible:focus-ring active:bg-gray-a4 disabled:pointer-events-none disabled:text-gray-a8 aria-disabled:pointer-events-none aria-disabled:text-gray-a8 data-open:bg-gray-a3 data-active:bg-iris-a3 data-active:text-iris-12 data-active:font-semibold data-active:hover:bg-iris-a4 data-active:active:bg-iris-a5 [&_svg]:shrink-0 [&_svg]:text-gray-a11 [&_svg:not([class*='size-'])]:size-4 hover:[&_svg]:text-foreground data-active:[&_svg]:text-iris-11 disabled:[&_svg]:text-gray-a8 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {

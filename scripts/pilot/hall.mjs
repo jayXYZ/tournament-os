@@ -70,7 +70,7 @@ async function change(page, rows, from, to, refusal) {
 }
 
 async function advance(page, action, start) {
-  await button(page, "Hold to " + action.toLowerCase()).click();
+  await button(page, action).click();
   const dialog = page.getByRole("alertdialog");
   if (start) await expect(dialog).toContainText("Starting table " + start);
   await button(dialog, action).click();
@@ -315,7 +315,7 @@ async function hall(open, f, actor) {
     tag(9),
   );
   await advance(ops, "Generate pairings", 101);
-  await expect(button(ops, "Hold to publish pairings")).toBeVisible();
+  await expect(button(ops, "Publish pairings")).toBeVisible();
   await ops.goto(base + "/pairings");
   const second = (await current())._id;
   const draw = await seats(second);
@@ -384,7 +384,7 @@ async function hall(open, f, actor) {
     "Reopen the preview",
   );
   await preview.keyboard.press("Escape");
-  await button(preview, "Hold to publish pairings").click();
+  await button(preview, "Publish pairings").click();
   await expect(preview.getByRole("alertdialog")).toBeVisible();
   await change(ops, draw, 102, 103);
   await expect(preview.getByRole("alertdialog")).toBeHidden();

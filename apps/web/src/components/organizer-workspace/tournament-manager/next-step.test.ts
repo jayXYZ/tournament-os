@@ -111,3 +111,25 @@ test('review mode keeps progression separate from publication', () => {
     'without releasing standings',
   )
 })
+
+test('the action and confirmation say when ending a round posts standings', () => {
+  const tournament = board(
+    {
+      kind: 'completeRound',
+      ready: true,
+      reason: null,
+      roundId:
+        'round-1' as PairingsBoard['phases'][number]['rounds'][number]['_id'],
+    },
+    'in_progress',
+  )
+  expect(describeNextStep(tournament)).toMatchObject({
+    actionLabel: 'End round & post standings',
+    reviewLabel: 'Complete round and post standings',
+  })
+  tournament.tournament.reviewStandings = true
+  expect(describeNextStep(tournament)).toMatchObject({
+    actionLabel: 'End round',
+    reviewLabel: 'Complete round',
+  })
+})

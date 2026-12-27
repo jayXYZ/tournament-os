@@ -25,11 +25,8 @@ function TournamentManagerLayout() {
   const managed = useQuery(api.tournaments.lifecycle.getManagedTournament, {
     publicCode,
   })
-  // The overview renders the progress strip itself, expanded into the live
-  // status band beneath the event's heading; every other route gets the
-  // compact strip here so the timeline stays the round selector everywhere.
-  // Asked of the router's matched route tree rather than the URL text, so a
-  // trailing slash, base path, or param encoding cannot show both at once.
+  // The overview has its own live status band and timeline. Keep exactly
+  // one advance button mounted, including on deep links and trailing slashes.
   const registrationOnly = managed?.tournament.format === 'registration only'
   const competitionRoute = useChildMatches({
     select: (matches) =>
@@ -50,21 +47,22 @@ function TournamentManagerLayout() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {managed && (
-        <TournamentManagerSubnav
-          registrationOnly={registrationOnly}
-          publicCode={publicCode}
-          tournamentId={managed.tournament._id}
-        />
-      )}
-
       <FixedTableNotices key={managed?.tournament._id}>
-        {managed && !registrationOnly && !isOverview ? (
-          <TournamentProgressBar
-            tournamentId={managed.tournament._id}
+        {managed && (
+          <TournamentManagerSubnav
+            registrationOnly={registrationOnly}
             publicCode={publicCode}
+            tournamentId={managed.tournament._id}
+            actions={
+              !registrationOnly && !isOverview ? (
+                <TournamentProgressBar
+                  tournamentId={managed.tournament._id}
+                  publicCode={publicCode}
+                />
+              ) : null
+            }
           />
-        ) : null}
+        )}
 
         <AdminViewsLayout>
           {managed === undefined ? (

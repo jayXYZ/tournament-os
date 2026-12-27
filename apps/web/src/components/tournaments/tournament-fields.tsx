@@ -1,11 +1,18 @@
+import { competitiveFormats } from '@paper-pairings/shared/tournament-creation-utils'
 import { VenueFields } from './venue-fields'
+import type { CompetitiveFormat } from '@paper-pairings/shared/tournament-creation-utils'
 import type { VenueValue } from './venue-fields'
 import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -26,6 +33,7 @@ export type TournamentBasicsValue = VenueValue & {
 export function TournamentBasicsFields({
   organizationId,
   current,
+  competition,
   className,
   disabled,
   idPrefix,
@@ -33,6 +41,10 @@ export function TournamentBasicsFields({
   value,
 }: {
   organizationId: Id<'organizations'> | null | undefined
+  competition?: {
+    format: CompetitiveFormat
+    onChange: (format: CompetitiveFormat) => void
+  }
   current?: Doc<'venues'>['address']
   className?: string
   disabled: boolean
@@ -41,7 +53,9 @@ export function TournamentBasicsFields({
   value: TournamentBasicsValue
 }) {
   return (
-    <div className={cn('grid gap-4 md:grid-cols-2', className)}>
+    <FieldGroup
+      className={cn('grid grid-cols-1 gap-4 sm:grid-cols-2', className)}
+    >
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-name`}>Name</FieldLabel>
         <Input
@@ -53,29 +67,6 @@ export function TournamentBasicsFields({
           required
         />
       </Field>
-      <Field data-disabled={disabled || undefined}>
-        <FieldLabel htmlFor={`${idPrefix}-start`}>
-          Start date ({value.timeZone})
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-start`}
-          value={value.startDateTime}
-          onChange={(event) =>
-            onChange({ ...value, startDateTime: event.target.value })
-          }
-          type="datetime-local"
-          disabled={disabled}
-          required
-        />
-      </Field>
-      <VenueFields
-        organizationId={organizationId}
-        current={current}
-        value={value}
-        disabled={disabled}
-        idPrefix={idPrefix}
-        onChange={(next) => onChange({ ...value, ...next })}
-      />
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-capacity`}>Capacity</FieldLabel>
         <Input
@@ -91,7 +82,65 @@ export function TournamentBasicsFields({
           required
         />
       </Field>
-    </div>
+      <Field
+        className={cn(!competition && 'col-span-full')}
+        data-disabled={disabled || undefined}
+      >
+        <FieldLabel htmlFor={`${idPrefix}-start`}>
+          Start date and time
+        </FieldLabel>
+        <Input
+          id={`${idPrefix}-start`}
+          value={value.startDateTime}
+          onChange={(event) =>
+            onChange({ ...value, startDateTime: event.target.value })
+          }
+          type="datetime-local"
+          disabled={disabled}
+          required
+        />
+      </Field>
+      {competition && (
+        <Field data-disabled={disabled}>
+          <FieldLabel htmlFor={idPrefix + '-format'}>Format</FieldLabel>
+          <Select
+            value={competition.format}
+            disabled={disabled}
+            onValueChange={(format) =>
+              competition.onChange(format as CompetitiveFormat)
+            }
+          >
+            <SelectTrigger
+              id={idPrefix + '-format'}
+              className="w-full capitalize"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {competitiveFormats.map((option) => (
+                  <SelectItem
+                    key={option}
+                    value={option}
+                    className="capitalize"
+                  >
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+      <VenueFields
+        organizationId={organizationId}
+        current={current}
+        value={value}
+        disabled={disabled}
+        idPrefix={idPrefix}
+        onChange={(next) => onChange({ ...value, ...next })}
+      />
+    </FieldGroup>
   )
 }
 
@@ -116,7 +165,13 @@ export function RoundConfigurationFields({
   value: RoundConfigurationValue
 }) {
   return (
-    <div className={cn('grid gap-4 md:grid-cols-[1fr_120px]', className)}>
+    <FieldGroup
+      className={cn(
+        'grid grid-cols-1 gap-3',
+        value.roundMode === 'fixed' && '@sm/phase:grid-cols-[1fr_110px]',
+        className,
+      )}
+    >
       <Field data-disabled={disabled || undefined}>
         <FieldLabel htmlFor={`${idPrefix}-round-mode`}>Rounds</FieldLabel>
         <Select
@@ -139,34 +194,32 @@ export function RoundConfigurationFields({
             </SelectGroup>
           </SelectContent>
         </Select>
-        {showDynamicDescription ? (
+        {showDynamicDescription && value.roundMode === 'dynamic' ? (
           <FieldDescription>
-            Dynamic rounds are calculated from the number of active players when
-            the phase starts.
+            The active player count sets the number of rounds at the start of
+            this phase.
           </FieldDescription>
         ) : null}
       </Field>
-      <Field
-        data-disabled={
-          disabled || value.roundMode === 'dynamic' ? true : undefined
-        }
-      >
-        <FieldLabel htmlFor={`${idPrefix}-total-rounds`}>
-          Total rounds
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-total-rounds`}
-          value={value.totalRounds}
-          onChange={(event) =>
-            onChange({ ...value, totalRounds: event.target.value })
-          }
-          type="number"
-          min={1}
-          max={16}
-          disabled={disabled || value.roundMode === 'dynamic'}
-          required={value.roundMode === 'fixed'}
-        />
-      </Field>
-    </div>
+      {value.roundMode === 'fixed' && (
+        <Field data-disabled={disabled}>
+          <FieldLabel htmlFor={`${idPrefix}-total-rounds`}>
+            Total rounds
+          </FieldLabel>
+          <Input
+            id={`${idPrefix}-total-rounds`}
+            value={value.totalRounds}
+            onChange={(event) =>
+              onChange({ ...value, totalRounds: event.target.value })
+            }
+            type="number"
+            min={1}
+            max={16}
+            disabled={disabled}
+            required
+          />
+        </Field>
+      )}
+    </FieldGroup>
   )
 }

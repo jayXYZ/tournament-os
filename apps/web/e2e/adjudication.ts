@@ -81,8 +81,8 @@ export async function forfeitAndNoShow(page: Page, managerUrl: string) {
   await page.goto(`${managerUrl}/registrations`)
   await expectStatus(page, tableTwo.second, 'dropped')
   await expectStatus(page, tableOne.first, 'active')
-  await advanceStep(page, 'Hold to complete round and post standings')
-  await advanceStep(page, 'Hold to complete tournament')
+  await advanceStep(page, 'End round & post standings')
+  await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
 
   // Only the absent player was dropped: a forfeit keeps its player in.
@@ -157,8 +157,8 @@ export async function disqualification(page: Page, managerUrl: string) {
   // -- They take no place in the final standings ----------------------------
   await page.goto(`${managerUrl}/pairings`)
   await enterResult(page, 1, 2, 1)
-  await advanceStep(page, 'Hold to complete round and post standings')
-  await advanceStep(page, 'Hold to complete tournament')
+  await advanceStep(page, 'End round & post standings')
+  await advanceStep(page, 'Complete tournament')
   await expect(advanceButton(page, 'Tournament complete')).toBeVisible()
   await page.goto(`${managerUrl}/standings`)
   await expect(page.locator('tbody tr')).toHaveCount(PLAYER_COUNT - 1)
