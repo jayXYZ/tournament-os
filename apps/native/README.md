@@ -304,7 +304,12 @@ Prerequisites:
   Use a dedicated test emulator. The camera permission flow clears the
   Android app's local data before sign-in to reset Expo's permission history.
   Release any active UI automation session first. Maestro needs exclusive
-  access to Android's UI automation service.
+  access to Android's UI automation service. `26-android-cold-start`
+  also clears local data, before each of its ten cold starts, so the
+  launcher shows its server list instead of reopening the last bundle.
+  It fails if the client skips straight to the app.
+  Rebuild the client after changing the react-native-screens version.
+  This flow does nothing on iOS.
 - Metro running on `http://127.0.0.1:8081` (override with `E2E_METRO_URL`).
   Start Metro and the runner with the same `EXPO_PUBLIC_WEB_ORIGIN` and
   `EXPO_PUBLIC_NATIVE_ENTRY_CHECKOUT` (shell, then native `.env.local`).
