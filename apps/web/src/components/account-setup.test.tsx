@@ -5,18 +5,29 @@ import { createRoot } from 'react-dom/client'
 import { ConvexError } from 'convex/values'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
+import type * as Core from '@paper-pairings/core'
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   useConvexAuth: vi.fn(),
   useQuery: vi.fn(),
   save: vi.fn(),
+  subject: vi.fn(),
   signOut: vi.fn(),
+}))
+vi.mock('@paper-pairings/core', async (original) => ({
+  ...(await original<typeof Core>()),
+  useLivePlayerWrite: (subject: string | null) => {
+    mocks.subject(subject)
+    return mocks.save
+  },
 }))
 vi.mock('convex/react', () => ({
   useConvexAuth: mocks.useConvexAuth,
   useQuery: mocks.useQuery,
-  useMutation: () => mocks.save,
+  useMutation: () => () => {
+    throw new Error('Unexpected queued write')
+  },
 }))
 vi.mock('@/lib/use-app-auth', () => ({ useAppAuth: mocks.auth }))
 
@@ -116,6 +127,13 @@ test('requires every field and an explicit listing choice before saving', async 
   expect(mocks.save).not.toHaveBeenCalled()
   expect(dialog()!.textContent).toContain('Choose a username.')
   expect(dialog()!.textContent).toContain('Choose how you want to be listed.')
+  const group = document.querySelector('[role=radiogroup]')!
+  expect(
+    group
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => document.getElementById(id)!.textContent),
+  ).toContain('Choose how you want to be listed.')
 
   type('Username', 'Nightfall')
   expect(dialog()!.textContent).not.toContain('Choose a username.')
@@ -126,7 +144,8 @@ test('requires every field and an explicit listing choice before saving', async 
   const ids = [...document.querySelectorAll('[id]')].map(({ id }) => id)
   expect(new Set(ids).size).toBe(ids.length)
   await submit()
-  expect(mocks.save).toHaveBeenCalledExactlyOnceWith({
+  expect(mocks.subject).toHaveBeenLastCalledWith('jane')
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
     username: 'Nightfall',
     firstName: 'Jane',
     lastName: 'Doe',

@@ -28,8 +28,8 @@ test("setup is due until the player chooses names, which later sign-ins keep", a
   const t = createConvexTest();
   const viewer = t.withIdentity(playerIdentity(1));
   expect(await t.query(api.users.needsPlayerNames, {})).toBe(false);
-  // A first sign-in is still filing the account.
-  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(false);
+  // Due before the account is filed, so the apps can wait to file it.
+  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(true);
   await viewer.mutation(api.users.upsertMe, {});
   expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(true);
 
@@ -49,6 +49,40 @@ test("setup is due until the player chooses names, which later sign-ins keep", a
   );
   expect((await viewer.query(api.users.me, {}))?.name).toBe("Jane Doe");
 });
+
+test.each(["before", "after"])(
+  "a seat enrolled %s setup is claimed under the chosen name",
+  async (enrolled) => {
+    const t = createConvexTest(true);
+    const identity = { ...playerIdentity(9), emailVerified: true };
+    const viewer = t.withIdentity(identity);
+    const setUp = () => viewer.mutation(api.users.savePlayerNames, names());
+    if (enrolled === "after") await setUp();
+    const { tournamentId } = await seedTournamentWithPlayers(t, {
+      name: "Claimed seat",
+      playerCount: 1,
+    });
+    const registrationId = await t
+      .withIdentity(organizerIdentity)
+      .mutation(registrations.enrollPlayer, {
+        tournamentId,
+        email: identity.email,
+      });
+    if (enrolled === "before") await setUp();
+    // The apps run the sign-in once setup is done.
+    await viewer.mutation(api.users.upsertMe, {});
+    const me = await viewer.query(api.users.me, {});
+    const seat = await t.run(async (ctx) => {
+      const row = (await ctx.db.get(registrationId))!;
+      return { ...row, holder: await ctx.db.get(row.participantId) };
+    });
+    expect(seat).toMatchObject({
+      playerName: "Nightfall",
+      organizerLabel: "Nightfall (Jane Doe)",
+      holder: { userId: me!._id },
+    });
+  },
+);
 
 test("setup files an account whose provider supplies no name", async () => {
   const t = createConvexTest();

@@ -70,7 +70,9 @@ admission, a usable display name, and account association.
 - **An account always has a name.** `users.name` is required. The identity
   provider asks for a first and last name at sign-up, and `upsertUser` is
   the backend's own guarantee: a first sign-in without a usable name is
-  refused with a user-facing error, and a later sign-in without one keeps
+  refused with a user-facing error (the apps file an account from the names
+  chosen at account setup, so they do not reach it), and a later sign-in
+  without one keeps
   the stored name rather than clearing it. So a name can never be dropped
   from under a roster or standings, the only nameless entry is one enrolled
   by email that nobody has named yet, and once play starts — which the

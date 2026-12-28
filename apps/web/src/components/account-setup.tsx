@@ -1,4 +1,8 @@
-import { useNeedsPlayerNames, usePlayerNamesForm } from '@paper-pairings/core'
+import {
+  useLivePlayerWrite,
+  useNeedsPlayerNames,
+  usePlayerNamesForm,
+} from '@paper-pairings/core'
 import { PlayerNamesForm } from '@/components/settings/player-names-form'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,8 +30,9 @@ function Setup() {
 }
 
 function SetupDialog() {
-  const { user, signOut } = useAppAuth()
+  const { user, userId, signOut } = useAppAuth()
   const form = usePlayerNamesForm({
+    write: useLivePlayerWrite(userId ?? null),
     initial: {
       firstName: user?.firstName ?? '',
       lastName: user?.lastName ?? '',

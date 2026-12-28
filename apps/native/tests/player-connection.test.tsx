@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   authView: vi.fn(),
   guest: vi.fn(),
   needsNames: vi.fn(),
+  cover: vi.fn(),
   write: vi.fn(),
 }));
 vi.mock("@clerk/expo", () => ({
@@ -91,6 +92,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();
   mocks.state.mockReturnValue({ remove: vi.fn() });
+  mocks.needsNames.mockReturnValue(false);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   mocks.socket.mockReturnValue({
     connectionCount: 1,
@@ -252,7 +254,7 @@ test("the account setup query can fail without removing navigation or automatica
       root.render(
         <PlayerConnectionProvider>
           <span>Navigation</span>
-          <SessionSetup />
+          <SessionSetup onCover={mocks.cover} />
         </PlayerConnectionProvider>,
       ),
     );
@@ -301,7 +303,7 @@ test.each(["transport", "refusal"])(
       act(async () =>
         root.render(
           <PlayerConnectionProvider>
-            <SessionSetup />
+            <SessionSetup onCover={mocks.cover} />
           </PlayerConnectionProvider>,
         ),
       );
@@ -745,12 +747,12 @@ test("a final recovery can expire while offline and only a matching observation 
   expect(state).toMatchObject({ scope, live: false, status: "checking" });
 });
 
-test("account setup covers the app until names are saved, keeps its draft offline and refiles a refused account", async () => {
+test("account setup covers the app until names are saved, keeps its draft offline and holds back the sign-in", async () => {
   const show = () =>
     act(async () =>
       root.render(
         <PlayerConnectionProvider>
-          <SessionSetup />
+          <SessionSetup onCover={mocks.cover} />
         </PlayerConnectionProvider>,
       ),
     );
@@ -769,12 +771,10 @@ test("account setup covers the app until names are saved, keeps its draft offlin
   });
   mocks.guest.mockReturnValue(false);
   mocks.needsNames.mockReturnValue(true);
-  mocks.write
-    .mockRejectedValueOnce(new ConvexError("Your account has no name."))
-    .mockResolvedValue("user");
+  mocks.write.mockResolvedValue("user");
   await show();
   expect(document.body.textContent).toContain("Choose your player name");
-  expect(document.body.textContent).not.toContain("Retry account setup");
+  expect(mocks.cover).toHaveBeenLastCalledWith(true);
   expect(input("First name").value).toBe("Jane");
 
   tap("Continue");
@@ -782,7 +782,7 @@ test("account setup covers the app until names are saved, keeps its draft offlin
   expect(document.body.textContent).toContain(
     "Choose how you want to be listed.",
   );
-  expect(mocks.write).toHaveBeenCalledOnce();
+  expect(mocks.write).not.toHaveBeenCalled();
 
   type("Username", "Nightfall");
   mocks.socket.mockReturnValue({
@@ -804,17 +804,19 @@ test("account setup covers the app until names are saved, keeps its draft offlin
       .click(),
   );
   await act(async () => tap("Continue"));
-  expect(getFunctionName(mocks.write.mock.calls[1][0])).toBe(
+  expect(getFunctionName(mocks.write.mock.calls[0][0])).toBe(
     "users:savePlayerNames",
   );
-  expect(mocks.write.mock.calls[1][1]).toEqual({
+  expect(mocks.write.mock.calls[0][1]).toEqual({
     username: "Nightfall",
     firstName: "Jane",
     lastName: "Doe",
     listedAs: "username",
   });
-  expect(getFunctionName(mocks.write.mock.calls[2][0])).toBe("users:upsertMe");
+  expect(mocks.write).toHaveBeenCalledOnce();
   mocks.needsNames.mockReturnValue(false);
   await show();
+  expect(getFunctionName(mocks.write.mock.calls[1][0])).toBe("users:upsertMe");
+  expect(mocks.cover).toHaveBeenLastCalledWith(false);
   expect(document.body.textContent).toBe("");
 });

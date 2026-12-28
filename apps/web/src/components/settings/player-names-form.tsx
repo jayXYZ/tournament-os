@@ -98,7 +98,11 @@ export function PlayerNamesForm({
           <RadioGroup
             aria-label="List me on pairings by"
             aria-invalid={!!errors.listedAs}
-            aria-describedby={`${id}-listed-note`}
+            aria-describedby={
+              errors.listedAs
+                ? `${id}-listed-error ${id}-listed-note`
+                : `${id}-listed-note`
+            }
             disabled={busy}
             value={draft.listedAs ?? ''}
             onValueChange={(value) => change({ listedAs: value as ListedAs })}
@@ -119,7 +123,9 @@ export function PlayerNamesForm({
               </FieldLabel>
             ))}
           </RadioGroup>
-          {errors.listedAs ? <FieldError>{errors.listedAs}</FieldError> : null}
+          {errors.listedAs ? (
+            <FieldError id={`${id}-listed-error`}>{errors.listedAs}</FieldError>
+          ) : null}
           <FieldDescription id={`${id}-listed-note`}>
             Used on pairings, standings and your profile. Organizers of your
             events can always see your real name.

@@ -292,9 +292,10 @@ export default defineSchema({
     // The name other players see, required so the name an entry's stamps copy
     // (registrationNameStamp) is never cleared from under a roster or
     // standings. Derived from playerNames once the player has chosen them
-    // (listedName). Until then it is the provider's name: a first sign-in
-    // without a usable one is refused, and a later one keeps the stored name
-    // (model/users.ts upsertUser).
+    // (listedName), which the apps require before filing the account. An
+    // account filed any other way has the provider's name until then: a first
+    // sign-in without a usable one is refused, and a later one keeps the
+    // stored name (model/users.ts upsertUser).
     name: v.string(),
     // The player's own choices from account setup (CONTEXT.md "Player Name").
     // Absent until setup is finished. The real name of a player listed

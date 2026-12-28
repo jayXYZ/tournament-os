@@ -1,12 +1,15 @@
-import { usePlayerNamesForm } from '@paper-pairings/core'
+import { useLivePlayerWrite, usePlayerNamesForm } from '@paper-pairings/core'
 import { toast } from 'sonner'
 import type { PlayerNames } from '@paper-pairings/shared/player-name'
 import { PlayerNamesForm } from '@/components/settings/player-names-form'
 import { SectionHeader } from '@/components/shared/section-header'
 import { Button } from '@/components/ui/button'
+import { useAppAuth } from '@/lib/use-app-auth'
 
-export function PlayerNamesCard({ names }: { names?: PlayerNames }) {
+export function PlayerNamesCard({ names }: { names: PlayerNames }) {
+  const { userId } = useAppAuth()
   const form = usePlayerNamesForm({
+    write: useLivePlayerWrite(userId ?? null),
     initial: names,
     onSaved: () => toast.success('Your player name is saved.'),
   })

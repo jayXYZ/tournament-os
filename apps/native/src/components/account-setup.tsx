@@ -11,7 +11,7 @@ import { PlayerNamesFields } from "./player-names-form";
 // A signed-in player who has not chosen their names does so before using the
 // app. It covers the navigator rather than opening a Modal, which iOS can
 // drop while the sign-in sheet is still closing.
-export function AccountSetup({ onSaved }: { onSaved: () => void }) {
+export function AccountSetup() {
   const insets = useSafeAreaInsets();
   const { subject } = usePlayerConnection();
   const { user } = useUser();
@@ -22,7 +22,6 @@ export function AccountSetup({ onSaved }: { onSaved: () => void }) {
       lastName: user?.lastName ?? "",
     },
     write: useLivePlayerWrite(subject),
-    onSaved,
   });
   // Android's back button would move the hidden screens underneath.
   useEffect(() => {
@@ -39,6 +38,9 @@ export function AccountSetup({ onSaved }: { onSaved: () => void }) {
         bottom: 0,
         left: 0,
         backgroundColor: palette.background,
+        // Above the elevated toasts, which Android draws over later siblings.
+        zIndex: 20,
+        elevation: 20,
       }}
     >
       <ScrollView

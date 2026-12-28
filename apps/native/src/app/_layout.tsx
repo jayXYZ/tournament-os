@@ -7,7 +7,8 @@ import * as Sentry from "@sentry/react-native";
 import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { View } from "react-native";
 import { SessionSetup } from "@/components/session-setup";
 
 import { convex } from "@/lib/convex";
@@ -59,6 +60,7 @@ if (!envPublishableKey) {
 const publishableKey: string = envPublishableKey;
 
 function RootLayout() {
+  const [covered, setCovered] = useState(false);
   // Starts the scoreboard's numeral face loading at launch (see
   // lib/typography.ts). Nothing here waits on it: auth, Convex, and the
   // first screen mount right away and expo-router hides the splash as soon
@@ -79,14 +81,20 @@ function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ConvexClerkAuthProvider client={convex} useAuth={useAuth}>
         <PlayerConnectionProvider>
-          <ThemeProvider value={navigationTheme}>
-            <StatusBar style="light" />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-            </Stack>
-            <NotificationBridge />
-          </ThemeProvider>
-          <SessionSetup />
+          {/* TalkBack would otherwise reach the screens behind setup. */}
+          <View
+            style={{ flex: 1 }}
+            importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+          >
+            <ThemeProvider value={navigationTheme}>
+              <StatusBar style="light" />
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+              </Stack>
+              <NotificationBridge />
+            </ThemeProvider>
+          </View>
+          <SessionSetup onCover={setCovered} />
         </PlayerConnectionProvider>
       </ConvexClerkAuthProvider>
     </ClerkProvider>

@@ -22,7 +22,12 @@ import { Action, RetryBoundary, ui } from "./player/controls";
 // they were told they have. The backend's message (written for the user
 // when it is one) floats above whichever screen is up, with a retry.
 // Rendered after the navigator so it paints over it.
-export function SessionSetup() {
+// `onCover` reports when account setup hides the navigator.
+export function SessionSetup({
+  onCover,
+}: {
+  onCover: (covered: boolean) => void;
+}) {
   const { scope, subject, live } = usePlayerConnection();
   return scope && subject ? (
     <RetryBoundary
@@ -36,22 +41,33 @@ export function SessionSetup() {
         )
       }
     >
-      <EnsureUserRow subject={subject} live={live} />
+      <EnsureUserRow subject={subject} live={live} onCover={onCover} />
     </RetryBoundary>
   ) : null;
 }
 
-function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
+function EnsureUserRow({
+  subject,
+  live,
+  onCover,
+}: {
+  subject: string;
+  live: boolean;
+  onCover: (covered: boolean) => void;
+}) {
   const { connectionCount } = useConvexConnectionState();
   const { failure, retry } = useEnsureUserRow(
     useLivePlayerWrite(subject),
     live,
     connectionCount,
   );
-  // Names saved here also file an account the sign-in refused for having
-  // none, so run that sign-in again to clear its failure.
-  if (useNeedsPlayerNames())
-    return <AccountSetup onSaved={() => failure && retry()} />;
+  const setupDue = useNeedsPlayerNames();
+  useEffect(() => {
+    if (!setupDue) return;
+    onCover(true);
+    return () => onCover(false);
+  }, [setupDue, onCover]);
+  if (setupDue) return <AccountSetup />;
   return failure && live ? (
     <SetupFailure message={failure} retry={retry} />
   ) : null;

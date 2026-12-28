@@ -96,16 +96,16 @@ export async function signInWithTicket(
 }
 
 // A new account chooses its names before it can use the app. Settings shows
-// its sections only once the account is filed, and that same server update
-// says whether setup is due, so the dialog is either up by then or not coming.
+// either that dialog or, once names are saved, the form to change them.
 async function finishAccountSetup(
   page: Page,
   clerkUserId: string,
   name: { firstName: string; lastName: string },
 ) {
   await page.goto('/settings')
-  await page.getByText('Profile privacy').waitFor({ timeout: 30_000 })
   const setup = page.getByRole('dialog', { name: 'Choose your player name' })
+  const saved = page.getByRole('button', { name: 'Save player name' })
+  await setup.or(saved).waitFor({ timeout: 30_000 })
   if (await setup.isVisible()) {
     const suffix = createHash('sha256').update(clerkUserId).digest('hex')
     await setup
@@ -115,7 +115,7 @@ async function finishAccountSetup(
     await setup.getByLabel('Last name').fill(name.lastName)
     await setup.getByRole('radio', { name: 'Real name' }).click()
     await setup.getByRole('button', { name: 'Continue' }).click()
-    await setup.waitFor({ state: 'hidden' })
+    await saved.waitFor({ timeout: 30_000 })
   }
   await page.goto('/')
 }

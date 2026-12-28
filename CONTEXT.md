@@ -253,8 +253,9 @@ other players look: pairings, standings, rosters and the public profile.
 Organizers see a player listed by username as “username (First Last)” on
 their rosters, decklists and journals. No player-facing surface shows that
 real name, including to visiting staff. Usernames are unique whatever their
-capitalization, and a changed one is free for anyone. The provider's name
-stands in only until setup is finished. A change reaches the account's
+capitalization, and a changed one is free for anyone. The apps file a new
+account and run its first Claim when setup is saved, so the provider's name
+is never listed ahead of the player's choice. A change reaches the account's
 entries and current standings at once. Pairings already made keep the
 earlier name, and so does an entry an organizer named for its event.
 _Avoid_: display name (for the choice), handle, nickname
@@ -344,7 +345,8 @@ _Avoid_: unverified, pending player (it is confirmed and seated), invited
 **Claim**:
 The automatic merge, when an account holder next uses the app (every
 authenticated sign-in or mutation — and opening the app signed in is one,
-since every app runs the sign-in as soon as the viewer is verified, and
+since every app runs the sign-in as soon as the viewer is verified and has
+finished account setup (see Player Name), and
 runs it again when a Guest appears under the viewer's email while the app
 stays open), of every Guest whose contact email matches the account's
 verified email into that account holder's Participant. Each moved entry takes the account's

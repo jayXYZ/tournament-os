@@ -209,17 +209,18 @@ export async function upsertUser(
   return userId;
 }
 
-// `fallbackName` files an account whose identity carries no name.
+// `chosenName` is the name account setup is saving. It stands in for the
+// provider's, so filing the account and its Claim never use the provider's.
 export async function ensureCurrentUser(
   ctx: MutationCtx,
-  fallbackName?: string,
+  chosenName?: string,
 ): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
   const userId = await upsertUser(ctx, {
     tokenIdentifier: identity.tokenIdentifier,
     emailVerified: identity.emailVerified,
     email: identity.email,
-    name: presentText(identity.name) ?? fallbackName,
+    name: chosenName ?? identity.name,
     avatarUrl: identity.pictureUrl,
   });
   const user = await ctx.db.get(userId);
@@ -229,17 +230,16 @@ export async function ensureCurrentUser(
   return user;
 }
 
-// Whether the viewer still has account setup to do: a filed account that has
-// not chosen its names, or one the sign-in refuses to file because its
-// identity carries no name. False while a first sign-in is still filing the
-// account, and for anyone not signed in.
+// Whether the viewer still has account setup to do: they are signed in and
+// have not chosen their names, whether or not an account is filed yet. The
+// apps hold the sign-in (upsertMe) back until this is false, so a real name
+// from the provider never reaches a roster or profile before the player has
+// chosen how to be listed.
 export async function needsPlayerNames(ctx: QueryCtx): Promise<boolean> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return false;
   const user = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
-  return user
-    ? user.playerNames === undefined
-    : presentText(identity.name) === undefined;
+  return user?.playerNames === undefined;
 }
 
 export const USERNAME_TAKEN = "That username is taken. Choose another.";

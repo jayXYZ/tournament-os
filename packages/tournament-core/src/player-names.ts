@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useRef, useState } from "react";
 
 import { api } from "@paper-pairings/backend/convex/_generated/api";
@@ -28,8 +29,9 @@ export function useNeedsPlayerNames() {
 }
 
 // The names form behind account setup and settings on both apps. Field errors
-// appear on the first submit and clear as each field changes. `write` is
-// native's non-queued mutation (useLivePlayerWrite).
+// appear on the first submit and clear as each field changes. `write` is the
+// caller's useLivePlayerWrite: a queued mutation could wait out an account
+// switch and save one player's names under another.
 export function usePlayerNamesForm({
   initial,
   onSaved,
@@ -37,9 +39,8 @@ export function usePlayerNamesForm({
 }: {
   initial?: Partial<PlayerNamesDraft>;
   onSaved?: () => void;
-  write?: LivePlayerWrite;
+  write: LivePlayerWrite;
 }) {
-  const save = useMutation(api.users.savePlayerNames);
   const [draft, setDraft] = useState<PlayerNamesDraft>({
     username: initial?.username ?? "",
     firstName: initial?.firstName ?? "",
@@ -74,17 +75,18 @@ export function usePlayerNamesForm({
     setBusy(true);
     setFailure(null);
     try {
-      await (write
-        ? write(api.users.savePlayerNames, parsed.names)
-        : save(parsed.names));
+      await write(api.users.savePlayerNames, parsed.names);
       setDraft(parsed.names);
       onSaved?.();
     } catch (error) {
+      // Only the server's own refusals: a live write's transport errors
+      // talk about the event.
+      const fallback =
+        "Could not save your names. Check your connection and try again.";
       setFailure(
-        mutationErrorMessage(
-          error,
-          "Could not save your names. Check your connection and try again.",
-        ),
+        error instanceof ConvexError
+          ? mutationErrorMessage(error, fallback)
+          : fallback,
       );
     } finally {
       saving.current = false;
