@@ -1,6 +1,6 @@
 import { useClerk, useUser } from "@clerk/expo";
 import { useLivePlayerWrite, usePlayerNamesForm } from "@paper-pairings/core";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Alert, BackHandler, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { palette } from "@/lib/palette";
@@ -8,14 +8,13 @@ import { usePlayerConnection } from "@/lib/player-connection";
 import { Action, ui } from "./player/controls";
 import { PlayerNamesFields } from "./player-names-form";
 
+export type OnCover = (covered: boolean) => void;
+
 // A signed-in player who has not chosen their names does so before using the
-// app. It covers the navigator rather than opening a Modal, which iOS can
-// drop while the sign-in sheet is still closing.
-export function AccountSetup() {
-  const insets = useSafeAreaInsets();
+// app.
+export function AccountSetup({ onCover }: { onCover: OnCover }) {
   const { subject } = usePlayerConnection();
   const { user } = useUser();
-  const { signOut } = useClerk();
   const form = usePlayerNamesForm({
     initial: {
       firstName: user?.firstName ?? "",
@@ -23,6 +22,38 @@ export function AccountSetup() {
     },
     write: useLivePlayerWrite(subject),
   });
+  return (
+    <SetupCover
+      title="Choose your player name"
+      busy={form.busy}
+      onCover={onCover}
+    >
+      <Text style={ui.muted}>You can change these later in settings.</Text>
+      <PlayerNamesFields form={form} submitLabel="Continue" />
+    </SetupCover>
+  );
+}
+
+// Covers the navigator rather than opening a Modal, which iOS can drop while
+// the sign-in sheet is still closing. The only way past is to finish or sign
+// out.
+export function SetupCover({
+  title,
+  busy = false,
+  onCover,
+  children,
+}: {
+  title: string;
+  busy?: boolean;
+  onCover: OnCover;
+  children: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const { signOut } = useClerk();
+  useEffect(() => {
+    onCover(true);
+    return () => onCover(false);
+  }, [onCover]);
   // Android's back button would move the hidden screens underneath.
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => true);
@@ -57,13 +88,12 @@ export function AccountSetup() {
         ]}
       >
         <Text accessibilityRole="header" style={ui.title}>
-          Choose your player name
+          {title}
         </Text>
-        <Text style={ui.muted}>You can change these later in settings.</Text>
-        <PlayerNamesFields form={form} submitLabel="Continue" />
+        {children}
         <Action
           label="Sign out"
-          disabled={form.busy}
+          disabled={busy}
           onPress={() =>
             void signOut().catch(() =>
               Alert.alert(

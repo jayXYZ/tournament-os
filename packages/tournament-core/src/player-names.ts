@@ -13,8 +13,8 @@ import { useConvexAuthReadiness } from "./auth-readiness";
 import { mutationErrorMessage } from "./mutation-error";
 import type { LivePlayerWrite } from "./player-writes";
 
-// Whether to open account setup (CONTEXT.md "Player Name"). False until the
-// backend has verified the viewer and answered. A connection or token gap
+// Whether to open account setup (CONTEXT.md "Player Name"). Undefined until
+// the backend has verified the viewer and answered. A connection or token gap
 // keeps the last answer so a half-filled form stays mounted. Mount the caller
 // keyed by the signed-in session, so no answer reaches another account.
 export function useNeedsPlayerNames() {
@@ -23,7 +23,7 @@ export function useNeedsPlayerNames() {
     api.users.needsPlayerNames,
     readiness === "ready" ? {} : "skip",
   );
-  const [needed, setNeeded] = useState(false);
+  const [needed, setNeeded] = useState<boolean>();
   if (answer !== undefined && answer !== needed) setNeeded(answer);
   return answer ?? needed;
 }

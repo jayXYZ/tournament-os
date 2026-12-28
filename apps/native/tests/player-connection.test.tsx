@@ -820,3 +820,52 @@ test("account setup covers the app until names are saved, keeps its draft offlin
   expect(mocks.cover).toHaveBeenLastCalledWith(false);
   expect(document.body.textContent).toBe("");
 });
+
+test("a failed check cannot dismiss account setup, but never locks out a player who has names", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const show = () =>
+    act(() =>
+      root.render(
+        <PlayerConnectionProvider>
+          <SessionSetup onCover={mocks.cover} />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  const fail = () => {
+    throw new Error("private diagnostic");
+  };
+  const text = () => document.body.textContent;
+  try {
+    mocks.write.mockResolvedValue(undefined);
+    mocks.guest.mockImplementation(fail);
+    mocks.needsNames.mockReturnValue(true);
+    show();
+    expect(text()).toContain("Choose your player name");
+    expect(text()).not.toContain("Dismiss");
+
+    mocks.needsNames.mockImplementation(fail);
+    show();
+    expect(text()).toContain("Couldn’t load your account");
+    expect(text()).toContain("Sign out");
+    expect(text()).not.toContain("Dismiss");
+    expect(text()).not.toContain("private diagnostic");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
+
+    mocks.guest.mockReturnValue(false);
+    mocks.needsNames.mockReturnValue(false);
+    tap("Try again");
+    expect(mocks.cover).toHaveBeenLastCalledWith(false);
+    expect(mocks.write).not.toHaveBeenCalled();
+    tap("Retry account setup");
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(text()).toBe("");
+
+    mocks.needsNames.mockImplementation(fail);
+    show();
+    expect(text()).toContain("Dismiss");
+    expect(text()).not.toContain("Couldn’t load your account");
+    expect(mocks.cover).toHaveBeenLastCalledWith(false);
+  } finally {
+    quiet.mockRestore();
+  }
+});

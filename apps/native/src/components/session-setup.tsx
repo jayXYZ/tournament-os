@@ -4,7 +4,7 @@ import {
   useLivePlayerWrite,
   useNeedsPlayerNames,
 } from "@paper-pairings/core";
-import { AccountSetup } from "./account-setup";
+import { AccountSetup, type OnCover, SetupCover } from "./account-setup";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,51 +23,92 @@ import { Action, RetryBoundary, ui } from "./player/controls";
 // when it is one) floats above whichever screen is up, with a retry.
 // Rendered after the navigator so it paints over it.
 // `onCover` reports when account setup hides the navigator.
-export function SessionSetup({
-  onCover,
-}: {
-  onCover: (covered: boolean) => void;
-}) {
+export function SessionSetup({ onCover }: { onCover: OnCover }) {
   const { scope, subject, live } = usePlayerConnection();
   return scope && subject ? (
-    <RetryBoundary
+    <SessionChecks
       key={scope}
-      fallback={(retry) =>
-        live && (
-          <SetupFailure
-            message="Couldn’t check your player account. Some registrations may be missing."
-            retry={retry}
-          />
-        )
-      }
-    >
-      <EnsureUserRow subject={subject} live={live} onCover={onCover} />
-    </RetryBoundary>
+      subject={subject}
+      live={live}
+      onCover={onCover}
+    />
   ) : null;
 }
 
-function EnsureUserRow({
+// Separate boundaries: a failed enrollment check can be dismissed, and must
+// not take account setup down with it. A player could then register under
+// the provider's name before choosing how to be listed.
+function SessionChecks({
   subject,
   live,
   onCover,
 }: {
   subject: string;
   live: boolean;
-  onCover: (covered: boolean) => void;
+  onCover: OnCover;
 }) {
+  const [covered, setCovered] = useState(false);
+  const [named, setNamed] = useState(false);
+  useEffect(() => {
+    if (!covered) return;
+    onCover(true);
+    return () => onCover(false);
+  }, [covered, onCover]);
+  return (
+    <>
+      <RetryBoundary
+        fallback={(retry) =>
+          live &&
+          !covered && (
+            <SetupFailure
+              message="Couldn’t check your player account. Some registrations may be missing."
+              retry={retry}
+            />
+          )
+        }
+      >
+        <EnsureUserRow subject={subject} live={live} />
+      </RetryBoundary>
+      <RetryBoundary
+        // A player already known to have names keeps the app.
+        fallback={(retry) =>
+          !named && (
+            <SetupCover title="Couldn’t load your account" onCover={setCovered}>
+              <Text accessibilityRole="alert" style={ui.error}>
+                Check your connection and try again.
+              </Text>
+              <Action primary label="Try again" onPress={retry} />
+            </SetupCover>
+          )
+        }
+      >
+        <NamesCheck onNamed={setNamed} onCover={setCovered} />
+      </RetryBoundary>
+    </>
+  );
+}
+
+function NamesCheck({
+  onNamed,
+  onCover,
+}: {
+  onNamed: (named: boolean) => void;
+  onCover: OnCover;
+}) {
+  const setupDue = useNeedsPlayerNames();
+  useEffect(() => {
+    if (setupDue === false) onNamed(true);
+  }, [setupDue, onNamed]);
+  return setupDue ? <AccountSetup onCover={onCover} /> : null;
+}
+
+function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
   const { connectionCount } = useConvexConnectionState();
   const { failure, retry } = useEnsureUserRow(
     useLivePlayerWrite(subject),
     live,
     connectionCount,
   );
-  const setupDue = useNeedsPlayerNames();
-  useEffect(() => {
-    if (!setupDue) return;
-    onCover(true);
-    return () => onCover(false);
-  }, [setupDue, onCover]);
-  if (setupDue) return <AccountSetup />;
   return failure && live ? (
     <SetupFailure message={failure} retry={retry} />
   ) : null;

@@ -81,8 +81,11 @@ function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ConvexClerkAuthProvider client={convex} useAuth={useAuth}>
         <PlayerConnectionProvider>
-          {/* TalkBack would otherwise reach the screens behind setup. */}
+          {/* TalkBack would otherwise reach the screens behind setup. Without
+              collapsable, Android drops and recreates this view as the prop
+              changes, detaching every screen. */}
           <View
+            collapsable={false}
             style={{ flex: 1 }}
             importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
           >
