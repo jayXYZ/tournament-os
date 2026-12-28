@@ -35,6 +35,8 @@ export function SessionSetup({ onCover }: { onCover: OnCover }) {
   ) : null;
 }
 
+const LOAD_FAILED = "Couldn’t load your account";
+
 // Separate boundaries: a failed enrollment check can be dismissed, and must
 // not take account setup down with it. A player could then register under
 // the provider's name before choosing how to be listed.
@@ -49,6 +51,8 @@ function SessionChecks({
 }) {
   const [covered, setCovered] = useState(false);
   const [named, setNamed] = useState(false);
+  // Counts "Try again" presses. Any press restarts both checks.
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     if (!covered) return;
     onCover(true);
@@ -57,6 +61,7 @@ function SessionChecks({
   return (
     <>
       <RetryBoundary
+        key={retries}
         fallback={(retry) =>
           live &&
           !covered && (
@@ -73,25 +78,38 @@ function SessionChecks({
         // A player already known to have names keeps the app.
         fallback={(retry) =>
           !named && (
-            <SetupCover title="Couldn’t load your account" onCover={setCovered}>
+            <SetupCover title={LOAD_FAILED} onCover={setCovered}>
               <Text accessibilityRole="alert" style={ui.error}>
                 Check your connection and try again.
               </Text>
-              <Action primary label="Try again" onPress={retry} />
+              <Action
+                primary
+                label="Try again"
+                onPress={() => {
+                  setRetries((count) => count + 1);
+                  retry();
+                }}
+              />
             </SetupCover>
           )
         }
       >
-        <NamesCheck onNamed={setNamed} onCover={setCovered} />
+        <NamesCheck
+          retrying={retries > 0}
+          onNamed={setNamed}
+          onCover={setCovered}
+        />
       </RetryBoundary>
     </>
   );
 }
 
 function NamesCheck({
+  retrying,
   onNamed,
   onCover,
 }: {
+  retrying: boolean;
   onNamed: (named: boolean) => void;
   onCover: OnCover;
 }) {
@@ -99,7 +117,15 @@ function NamesCheck({
   useEffect(() => {
     if (setupDue === false) onNamed(true);
   }, [setupDue, onNamed]);
-  return setupDue ? <AccountSetup onCover={onCover} /> : null;
+  if (setupDue) return <AccountSetup onCover={onCover} />;
+  // After a failure the app stays covered until the check answers.
+  return setupDue === undefined && retrying ? (
+    <SetupCover title={LOAD_FAILED} onCover={onCover}>
+      <Text accessibilityLiveRegion="polite" style={ui.muted}>
+        Trying again…
+      </Text>
+    </SetupCover>
+  ) : null;
 }
 
 function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {

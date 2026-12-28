@@ -61,14 +61,12 @@ function SettingsContent() {
   }
 
   return (
-    <div className="grid gap-8">
+    <div key={me._id} className="grid gap-8">
       {/* Its draft starts from the saved names, so wait for account setup. */}
-      {me.playerNames && (
-        <PlayerNamesCard key={me._id} names={me.playerNames} />
-      )}
+      {me.playerNames && <PlayerNamesCard names={me.playerNames} />}
       <ProfilePrivacyCard me={me} />
-      <EventAssignments key={me._id} />
-      <Notifications key={me._id} />
+      <EventAssignments />
+      <Notifications />
     </div>
   )
 }

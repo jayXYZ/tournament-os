@@ -851,12 +851,22 @@ test("a failed check cannot dismiss account setup, but never locks out a player 
     expect(text()).not.toContain("private diagnostic");
     expect(mocks.cover).toHaveBeenLastCalledWith(true);
 
+    // Covered throughout: failed, waiting for an answer, then setup due.
     mocks.guest.mockReturnValue(false);
-    mocks.needsNames.mockReturnValue(false);
+    mocks.needsNames.mockReturnValue(undefined);
     tap("Try again");
-    expect(mocks.cover).toHaveBeenLastCalledWith(false);
+    expect(text()).toContain("Trying again…");
+    expect(text()).toContain("Sign out");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
+    mocks.needsNames.mockReturnValue(true);
+    show();
+    expect(text()).toContain("Choose your player name");
+    expect(mocks.cover).toHaveBeenLastCalledWith(true);
     expect(mocks.write).not.toHaveBeenCalled();
-    tap("Retry account setup");
+
+    mocks.needsNames.mockReturnValue(false);
+    show();
+    expect(mocks.cover).toHaveBeenLastCalledWith(false);
     expect(mocks.write).toHaveBeenCalledOnce();
     expect(text()).toBe("");
 
