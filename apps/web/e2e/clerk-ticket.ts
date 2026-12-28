@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { openDevPage } from './dev-deployment'
 import type { Page } from '@playwright/test'
 
@@ -91,4 +92,30 @@ export async function signInWithTicket(
     await clerk.setActive({ session: result.createdSessionId })
   }, ticket.token)
   await page.waitForFunction(() => window.Clerk?.user != null)
+  await finishAccountSetup(page, user.id, name)
+}
+
+// A new account chooses its names before it can use the app. Settings shows
+// its sections only once the account is filed, and that same server update
+// says whether setup is due, so the dialog is either up by then or not coming.
+async function finishAccountSetup(
+  page: Page,
+  clerkUserId: string,
+  name: { firstName: string; lastName: string },
+) {
+  await page.goto('/settings')
+  await page.getByText('Profile privacy').waitFor({ timeout: 30_000 })
+  const setup = page.getByRole('dialog', { name: 'Choose your player name' })
+  if (await setup.isVisible()) {
+    const suffix = createHash('sha256').update(clerkUserId).digest('hex')
+    await setup
+      .getByRole('textbox', { name: 'Username' })
+      .fill(`e2e-${suffix.slice(0, 12)}`)
+    await setup.getByLabel('First name').fill(name.firstName)
+    await setup.getByLabel('Last name').fill(name.lastName)
+    await setup.getByRole('radio', { name: 'Real name' }).click()
+    await setup.getByRole('button', { name: 'Continue' }).click()
+    await setup.waitFor({ state: 'hidden' })
+  }
+  await page.goto('/')
 }

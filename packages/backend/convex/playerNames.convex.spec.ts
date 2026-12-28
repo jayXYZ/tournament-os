@@ -1,0 +1,190 @@
+/// <reference types="vite/client" />
+
+import { expect, test } from "vitest";
+import type { FunctionArgs } from "convex/server";
+import { api } from "./_generated/api";
+import { USERNAME_TAKEN } from "./model/users";
+import {
+  organizerIdentity,
+  playerIdentity,
+  rejection,
+  seedTournamentWithPlayers,
+} from "./specHelpers";
+import { createConvexTest } from "./specHelpers.runtime";
+
+const { rounds, publicResults, player, registrations, entrantImport } =
+  api.tournaments;
+
+type Names = FunctionArgs<typeof api.users.savePlayerNames>;
+const names = (change: Partial<Names> = {}): Names => ({
+  username: "Nightfall",
+  firstName: "Jane",
+  lastName: "Doe",
+  listedAs: "username",
+  ...change,
+});
+
+test("setup is due until the player chooses names, which later sign-ins keep", async () => {
+  const t = createConvexTest();
+  const viewer = t.withIdentity(playerIdentity(1));
+  expect(await t.query(api.users.needsPlayerNames, {})).toBe(false);
+  // A first sign-in is still filing the account.
+  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(false);
+  await viewer.mutation(api.users.upsertMe, {});
+  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(true);
+
+  await viewer.mutation(api.users.savePlayerNames, names());
+  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(false);
+  await t
+    .withIdentity({ ...playerIdentity(1), name: "Provider Name" })
+    .mutation(api.users.upsertMe, {});
+  expect(await viewer.query(api.users.me, {})).toMatchObject({
+    name: "Nightfall",
+    playerNames: names(),
+  });
+
+  await viewer.mutation(
+    api.users.savePlayerNames,
+    names({ listedAs: "realName" }),
+  );
+  expect((await viewer.query(api.users.me, {}))?.name).toBe("Jane Doe");
+});
+
+test("setup files an account whose provider supplies no name", async () => {
+  const t = createConvexTest();
+  const { name: _name, ...identity } = playerIdentity(1);
+  const viewer = t.withIdentity(identity);
+  expect(await viewer.query(api.users.needsPlayerNames, {})).toBe(true);
+  await viewer.mutation(api.users.savePlayerNames, names());
+  expect((await viewer.query(api.users.me, {}))?.name).toBe("Nightfall");
+  await viewer.mutation(api.users.upsertMe, {});
+});
+
+test("usernames are unique regardless of case and are freed by a change", async () => {
+  const t = createConvexTest();
+  const first = t.withIdentity(playerIdentity(1));
+  const second = t.withIdentity(playerIdentity(2));
+  await first.mutation(api.users.savePlayerNames, names());
+  // Keeping or recapitalizing your own username is not a conflict.
+  await first.mutation(
+    api.users.savePlayerNames,
+    names({ username: "NightFall" }),
+  );
+  expect(
+    await rejection(
+      second.mutation(
+        api.users.savePlayerNames,
+        names({ username: "nightfall" }),
+      ),
+    ),
+  ).toMatchObject({ data: USERNAME_TAKEN });
+  expect(await second.query(api.users.me, {})).toBeNull();
+
+  await first.mutation(api.users.savePlayerNames, names({ username: "Dawn" }));
+  await second.mutation(
+    api.users.savePlayerNames,
+    names({ username: "nightfall" }),
+  );
+});
+
+test("the backend refuses invalid names and signed-out callers", async () => {
+  const t = createConvexTest();
+  await expect(t.mutation(api.users.savePlayerNames, names())).rejects.toThrow(
+    "Not authenticated",
+  );
+  const viewer = t.withIdentity(playerIdentity(1));
+  for (const change of [
+    { username: "a@b.example" },
+    { firstName: " " },
+    { lastName: "jane@example.test" },
+  ])
+    await expect(
+      viewer.mutation(api.users.savePlayerNames, names(change)),
+    ).rejects.toThrow();
+  expect(await viewer.query(api.users.me, {})).toBeNull();
+});
+
+test("pairings and standings show the listed name while organizers also see the real one", async () => {
+  const t = createConvexTest(true);
+  const owner = t.withIdentity(organizerIdentity);
+  const viewer = t.withIdentity(playerIdentity(1));
+  const opponent = t.withIdentity(playerIdentity(2));
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Listed names",
+    playerCount: 2,
+  });
+  await viewer.mutation(api.users.savePlayerNames, names());
+
+  const roster = await owner.query(registrations.listRegistrationPage, {
+    tournamentId,
+    paginationOpts: { numItems: 10, cursor: null },
+  });
+  expect(JSON.stringify(roster)).toContain("Nightfall (Jane Doe)");
+
+  await owner.mutation(rounds.startTournament, { tournamentId });
+  const round = (await owner.query(rounds.getCurrentRound, { tournamentId }))!;
+  if (round.roundStatus === "upcoming" || !round.pairingsPublishedAt)
+    await owner.mutation(rounds.publishPairings, { roundId: round._id });
+  const match = await opponent.query(player.getMyCurrentMatch, {
+    tournamentId,
+  });
+  expect(match).toMatchObject({ opponent: { name: "Nightfall" } });
+  expect(JSON.stringify(match)).not.toContain("Jane");
+
+  const me = (await viewer.query(api.users.me, {}))!;
+  const profile = await t.query(api.users.getPublicPlayer, {
+    publicCode: String(me.publicCode),
+  });
+  expect(profile?.name).toBe("Nightfall");
+  expect(JSON.stringify(profile)).not.toContain("Jane");
+
+  const pairings = await owner.query(rounds.listRoundPairings, {
+    roundId: round._id,
+  });
+  const players = pairings[0].players;
+  await owner.mutation(rounds.recordMatchResult, {
+    matchId: pairings[0].match._id,
+    playerOneRegistrationId: players[0].playerId,
+    playerTwoRegistrationId: players[1].playerId,
+    playerOneGameWins: 2,
+    playerTwoGameWins: 0,
+  });
+  await owner.mutation(rounds.completeRound, { roundId: round._id });
+
+  const tournament = await t.run((ctx) => ctx.db.get(tournamentId));
+  const standings = () =>
+    t.query(publicResults.getPublicStandings, {
+      publicCode: tournament!.publicCode,
+    });
+  const before = JSON.stringify(await standings());
+  expect(before).toContain("Nightfall");
+  expect(before).not.toContain("Jane");
+  await viewer.mutation(
+    api.users.savePlayerNames,
+    names({ listedAs: "realName" }),
+  );
+  const after = JSON.stringify(await standings());
+  expect(after).toContain("Jane Doe");
+  expect(after).not.toContain("Nightfall");
+});
+
+test("CSV import recognizes the real name of an entrant listed by username", async () => {
+  const t = createConvexTest(true);
+  const { tournamentId } = await seedTournamentWithPlayers(t, {
+    name: "Namesakes",
+    playerCount: 2,
+  });
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.users.savePlayerNames, names());
+  const preview = await t
+    .withIdentity(organizerIdentity)
+    .query(entrantImport.preview, {
+      tournamentId,
+      csv: "name,email\nJane Doe,\nNightfall,\n",
+    });
+  expect(preview.rows.map((row) => row.status)).toEqual([
+    "duplicate",
+    "duplicate",
+  ]);
+});

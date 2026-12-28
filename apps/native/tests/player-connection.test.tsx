@@ -1,4 +1,5 @@
 import { MountedRead } from "@/lib/mounted-read";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   state: vi.fn(),
   authView: vi.fn(),
   guest: vi.fn(),
+  needsNames: vi.fn(),
   write: vi.fn(),
 }));
 vi.mock("@clerk/expo", () => ({
@@ -30,7 +32,12 @@ vi.mock("@clerk/expo", () => ({
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
-  useQuery: mocks.guest,
+  useQuery: (query: FunctionReference<"query">, args: unknown) =>
+    getFunctionName(query) === "users:needsPlayerNames"
+      ? args === "skip"
+        ? undefined
+        : mocks.needsNames()
+      : mocks.guest(query, args),
   useMutation: () => {
     return () => {
       throw new Error("Unexpected realtime write");
@@ -736,4 +743,78 @@ test("a final recovery can expire while offline and only a matching observation 
   render();
   expect(mocks.restart).toHaveBeenCalledTimes(2);
   expect(state).toMatchObject({ scope, live: false, status: "checking" });
+});
+
+test("account setup covers the app until names are saved, keeps its draft offline and refiles a refused account", async () => {
+  const show = () =>
+    act(async () =>
+      root.render(
+        <PlayerConnectionProvider>
+          <SessionSetup />
+        </PlayerConnectionProvider>,
+      ),
+    );
+  const input = (label: string) =>
+    document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  const type = (label: string, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input(label), value);
+      input(label).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  mocks.user.mockReturnValue({
+    user: { id: "a", firstName: "Jane", lastName: "Doe" },
+  });
+  mocks.guest.mockReturnValue(false);
+  mocks.needsNames.mockReturnValue(true);
+  mocks.write
+    .mockRejectedValueOnce(new ConvexError("Your account has no name."))
+    .mockResolvedValue("user");
+  await show();
+  expect(document.body.textContent).toContain("Choose your player name");
+  expect(document.body.textContent).not.toContain("Retry account setup");
+  expect(input("First name").value).toBe("Jane");
+
+  tap("Continue");
+  expect(document.body.textContent).toContain("Choose a username.");
+  expect(document.body.textContent).toContain(
+    "Choose how you want to be listed.",
+  );
+  expect(mocks.write).toHaveBeenCalledOnce();
+
+  type("Username", "Nightfall");
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: false,
+  });
+  await show();
+  expect(input("Username").value).toBe("Nightfall");
+  expect(document.body.textContent).toContain("Reconnect to save.");
+  mocks.socket.mockReturnValue({
+    connectionCount: 1,
+    isWebSocketConnected: true,
+  });
+  await show();
+
+  act(() =>
+    document
+      .querySelector<HTMLElement>('[role=radio][aria-label^="Username"]')!
+      .click(),
+  );
+  await act(async () => tap("Continue"));
+  expect(getFunctionName(mocks.write.mock.calls[1][0])).toBe(
+    "users:savePlayerNames",
+  );
+  expect(mocks.write.mock.calls[1][1]).toEqual({
+    username: "Nightfall",
+    firstName: "Jane",
+    lastName: "Doe",
+    listedAs: "username",
+  });
+  expect(getFunctionName(mocks.write.mock.calls[2][0])).toBe("users:upsertMe");
+  mocks.needsNames.mockReturnValue(false);
+  await show();
+  expect(document.body.textContent).toBe("");
 });

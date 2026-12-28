@@ -244,6 +244,21 @@ tournaments. A Participant is linked to at most one user account; one without
 an account is a Guest.
 _Avoid_: player identity, competitor record
 
+**Player Name**:
+The username, first name and last name an account holder chooses at account
+setup, with the choice of which one lists them. Setup covers the web and
+native apps after a first sign-in until it is finished, and settings can
+change any of it later. The listed name is the account's name everywhere
+other players look: pairings, standings, rosters and the public profile.
+Organizers see a player listed by username as “username (First Last)” on
+their rosters, decklists and journals. No player-facing surface shows that
+real name, including to visiting staff. Usernames are unique whatever their
+capitalization, and a changed one is free for anyone. The provider's name
+stands in only until setup is finished. A change reaches the account's
+entries and current standings at once. Pairings already made keep the
+earlier name, and so does an entry an organizer named for its event.
+_Avoid_: display name (for the choice), handle, nickname
+
 **Organizer favorite**:
 A private star an organizer gives a Participant within one organization.
 It follows that Participant across tournaments there. A Claim that moves
@@ -304,8 +319,9 @@ seats themself)
 **Awaiting Player Details**:
 The state of an admitted entry that has no usable name yet — one enrolled
 by email that nobody has named. (An account always has a name: a first
-sign-in without one is refused, and a later sign-in without one keeps the
-stored name, so no account-held entry is ever in this state.) Ordinary pre-start email
+sign-in without one is refused until the player finishes account setup, and
+a later sign-in without one keeps the stored name, so no account-held entry
+is ever in this state.) Ordinary pre-start email
 Enrollment starts here, identically whether or not the address has an
 account, so enrolling is not a way to learn that it does — with one
 exception the organizer can already see: an account holding an entry in

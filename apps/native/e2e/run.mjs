@@ -17,7 +17,7 @@
 // flows open.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -352,7 +352,7 @@ async function inParallel(tasks, limit = 6) {
 // Seeds one run's events under a fresh organizer and organization, through
 // the public mutations, except the payouts-ready Stripe stand-in paid
 // events need (devSeed.ts). Keep the IDs for post-flow checks.
-async function seed(player) {
+async function seed(player, newcomer) {
   const issuer = (
     await run(convexBin, ["env", "get", "CLERK_JWT_ISSUER_DOMAIN"], {
       cwd: backendDir,
@@ -376,16 +376,39 @@ async function seed(player) {
     name: "E2E Native Organizer",
   };
   // The identity the app's Clerk session carries into Convex.
-  const playerIdentity = {
-    subject: player.id,
+  const clerkIdentity = (user, email, name) => ({
+    subject: user.id,
     issuer,
-    tokenIdentifier: `${issuer}|${player.id}`,
-    email: PLAYER_EMAIL,
+    tokenIdentifier: `${issuer}|${user.id}`,
+    email,
     emailVerified: true,
-    name: "E2E Native Player",
-  };
+    name,
+  });
+  const playerIdentity = clerkIdentity(
+    player,
+    PLAYER_EMAIL,
+    "E2E Native Player",
+  );
   const asOrganizer = (fn, args) => convex(fn, args, organizer);
   const asPlayer = (fn, args) => convex(fn, args, playerIdentity);
+
+  // Finish account setup so it does not cover the screens the flows drive.
+  for (const [user, email, lastName] of [
+    [player, PLAYER_EMAIL, "Native Player"],
+    [newcomer, NEWCOMER_EMAIL, "Native Newcomer"],
+  ]) {
+    const suffix = createHash("sha256").update(user.id).digest("hex");
+    await convex(
+      "users:savePlayerNames",
+      {
+        username: `e2e-${suffix.slice(0, 12)}`,
+        firstName: "E2E",
+        lastName,
+        listedAs: "realName",
+      },
+      clerkIdentity(user, email, `E2E ${lastName}`),
+    );
+  }
 
   const { organizationId } = await asOrganizer(
     "organizations:createOrganizerOrganization",
@@ -769,8 +792,10 @@ async function main() {
   console.log(`Seeding Convex deployment ${deployment}…`);
   const player = await findOrCreateUser(PLAYER_EMAIL, "Native Player");
   const newcomer = await findOrCreateUser(NEWCOMER_EMAIL, "Native Newcomer");
-  const { env, deckId, verifyPrivateSeat, verifyNoPayment } =
-    await seed(player);
+  const { env, deckId, verifyPrivateSeat, verifyNoPayment } = await seed(
+    player,
+    newcomer,
+  );
   const { server: ticketServer, secret: ticketSecret } =
     await startTicketServer({
       player: player.id,

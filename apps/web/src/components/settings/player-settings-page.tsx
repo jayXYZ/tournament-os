@@ -9,6 +9,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { EventAssignments } from './event-assignments'
 import { Notifications } from '@/components/settings/notifications'
 
+import { PlayerNamesCard } from '@/components/settings/player-names-card'
 import { ProfilePrivacyCard } from '@/components/settings/profile-privacy-card'
 import { LoadingCard } from '@/components/shared/loading-card'
 import { SectionHeader } from '@/components/shared/section-header'
@@ -61,6 +62,7 @@ function SettingsContent() {
 
   return (
     <div className="grid gap-8">
+      <PlayerNamesCard key={me._id} names={me.playerNames} />
       <ProfilePrivacyCard me={me} />
       <EventAssignments key={me._id} />
       <Notifications key={me._id} />

@@ -104,6 +104,7 @@ export {
   type RegistrationNameStamp,
   playersAwaitingDetailsReason,
   registrationHasUsableName,
+  registrationKnownNames,
   registrationNameStamp,
   registrationOrganizerLabel,
   restampRegistrationRow,
@@ -111,7 +112,7 @@ export {
 } from "./nameStamps";
 
 // Rewrites the name stamps on every row an account holds after its name
-// changed at sign-in (upsertUser, the only writer of users.name): its
+// changed (upsertUser and savePlayerNames, the writers of users.name): its
 // tournament registrations and convention badges in every entry status,
 // through restampRegistrationRow. A registration an organizer named for its event
 // (organizerNamed) keeps that name: it labels the entrant in that event

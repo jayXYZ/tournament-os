@@ -18,7 +18,7 @@ import {
 } from "./lateEntry";
 import { recipient } from "./invitationMail";
 import { publicPlayerName } from "./publicResults";
-import { requireRegistration } from "./registrations";
+import { registrationKnownNames, requireRegistration } from "./registrations";
 import {
   addGuest,
   continueAsGuest,
@@ -140,8 +140,7 @@ export async function reviewImport(
   const names = new Map<string, Array<Doc<"tournamentRegistrations">>>();
   const priorEmails = new Map<string, Doc<"tournamentRegistrations">>();
   for (const entry of history) {
-    if (entry.playerName) {
-      const key = nameKey(entry.playerName);
+    for (const key of new Set(registrationKnownNames(entry).map(nameKey))) {
       const matches = names.get(key) ?? [];
       matches.push(entry);
       names.set(key, matches);
@@ -226,7 +225,9 @@ export async function reviewImport(
         !late &&
         name &&
         existing?.playerName &&
-        nameKey(existing.playerName) !== key
+        !registrationKnownNames(existing).some(
+          (known) => nameKey(known) === key,
+        )
       )
         throw userError(
           "Cancelled registration has a different name. Review it individually.",

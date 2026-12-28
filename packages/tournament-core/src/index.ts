@@ -102,6 +102,11 @@ export type {
   CurrentMatchDescription,
   PlayerBadge,
 } from "./player-view";
+export {
+  useNeedsPlayerNames,
+  usePlayerNamesForm,
+  type PlayerNamesForm,
+} from "./player-names";
 export { useRoundTimer } from "./use-round-timer";
 export { useStableQuery } from "./use-stable-query";
 export type {

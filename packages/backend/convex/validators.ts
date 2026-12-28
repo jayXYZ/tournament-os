@@ -55,6 +55,14 @@ export const userProfileVisibilityValidator = v.union(
   v.literal("private"),
 );
 
+// The names a player chose at account setup (CONTEXT.md "Player Name").
+export const playerNamesValidator = v.object({
+  username: v.string(),
+  firstName: v.string(),
+  lastName: v.string(),
+  listedAs: v.union(v.literal("username"), v.literal("realName")),
+});
+
 export const organizerRoleValidator = v.union(
   v.literal(organizerRoles[0]),
   v.literal(organizerRoles[1]),

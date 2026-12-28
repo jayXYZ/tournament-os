@@ -33,10 +33,13 @@ import { registrationForUser } from "./model/registrations";
 import {
   claimEmail,
   ensureCurrentUser,
+  needsPlayerNames as needsPlayerNamesModel,
+  savePlayerNames as savePlayerNamesModel,
   userByTokenIdentifier,
 } from "./model/users";
 import { enforceRateLimit } from "./rateLimits";
 import {
+  playerNamesValidator,
   tournamentFormatValidator,
   tournamentParticipationStatusValidator,
   userProfileVisibilityValidator,
@@ -51,6 +54,7 @@ const myProfile = storedDoc("users").pick(
   "publicCode",
   "profileVisibility",
   "historyVisibility",
+  "playerNames",
 );
 
 export const me = query({
@@ -92,6 +96,24 @@ export const hasUnclaimedGuest = query({
       return false;
     }
     return await anyGuestForEmail(ctx, email);
+  },
+});
+
+// Whether the apps should open account setup for the viewer. Each app's root
+// subscribes to this, so it answers false rather than throwing for a viewer
+// Convex has not verified.
+export const needsPlayerNames = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => await needsPlayerNamesModel(ctx),
+});
+
+export const savePlayerNames = mutation({
+  args: playerNamesValidator.fields,
+  returns: v.id("users"),
+  handler: async (ctx, args): Promise<Id<"users">> => {
+    await enforceRateLimit(ctx, "savePlayerNames");
+    return await savePlayerNamesModel(ctx, args);
   },
 });
 

@@ -45,12 +45,13 @@ export function visibleAuditEvent<
 export type AuditActorRole = "organizer" | "player" | "system";
 
 // The actor label of every append: the acting user's name (an account
-// always has one — schema users.name), off the user the caller already
+// always has one — schema users.name), with the real name of an actor listed
+// by username since both logs are organizer-only, off the user the caller already
 // holds. Player references never use this — they are labelled from a row's
 // stamp (auditPlayerRefOf), so the label a player's own append stores
 // matches the one an organizer's append stores for the same row.
-function auditUserLabel(user: Doc<"users">): string {
-  return user.name;
+export function auditUserLabel(user: Doc<"users">): string {
+  return registrationNameStamp(user).organizerLabel ?? user.name;
 }
 
 // The actor half of an audit append, shared by both logs.

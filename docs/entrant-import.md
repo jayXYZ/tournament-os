@@ -86,7 +86,8 @@ Jordan Hill,,SYN-0081,yes
   has active tickets, let the queue advance before importing. A draft or
   sent invitation alone does not block import or count as acceptance.
 - Import skips repeated email addresses and possible namesakes, including
-  matches in registration history. Name comparison ignores case, extra
+  matches in registration history and the real name of a player listed by
+  username. Name comparison ignores case, extra
   spaces and equivalent Unicode forms. Review namesakes individually before
   using the single-player controls. Resolve pending, declined, dropped or
   waitlisted entries from their existing rows. Events with over 4,096

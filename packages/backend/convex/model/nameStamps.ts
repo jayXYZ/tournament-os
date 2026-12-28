@@ -1,3 +1,4 @@
+import { type PlayerNames, realName } from "@paper-pairings/shared/player-name";
 import { latestStandingsRowFor } from "./latestStanding";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -13,15 +14,16 @@ import { presentText } from "../validators";
 // The two name fields stamped onto a registration row at write time, so list
 // queries skip the user join:
 //
-// - playerName is the PLAYER-SAFE name: the account's name, or the name an
-//   organizer typed for the entry, and nothing else. It is the copy carried
+// - playerName is the PLAYER-SAFE name: the name the account is listed by, or
+//   the name an organizer typed for the entry, and nothing else. It is the copy carried
 //   onward onto standings rows, match players, and meeting seats, which
 //   other players read (the player standings, a seatmate's name), so the
 //   stamp never falls back to a contact address. Public projections also
 //   filter email-shaped text entered as a name. Only an entry enrolled by
 //   email that nobody has named yet stamps nothing here: an account always
 //   has a name (schema users.name).
-// - organizerLabel is the ORGANIZER label: the same name, or the enrollment
+// - organizerLabel is the ORGANIZER label: the same name, with the real name
+//   after it when the player is listed by username, or the enrollment
 //   email when there is none, so an organizer can still tell who a nameless
 //   entrant is and the roster search (search_organizerLabel) can still find
 //   them. It
@@ -31,8 +33,8 @@ import { presentText } from "../validators";
 //   organizer-only audit logs stamp the same label at append time
 //   (model/auditLog.ts auditPlayerLabel).
 //
-// Both stamps are kept current: upsertUser re-stamps the account's rows when
-// its name or email changes (syncRegistrationNameStamps), and the Claim
+// Both stamps are kept current: upsertUser and savePlayerNames re-stamp the
+// account's rows when its names change (syncRegistrationNameStamps), and the Claim
 // stamps the entries it hands to an account, so an absent playerName means
 // the entry has no usable name today — not a stale stamp — and the
 // player-facing standings query can treat the stamp as the whole answer
@@ -47,14 +49,34 @@ export type RegistrationNameStamp = {
 export function registrationNameStamp(identity: {
   name?: string;
   email?: string;
+  playerNames?: PlayerNames;
 }): RegistrationNameStamp {
   // A blank name counts as absent (presentText), so nothing can stamp ""
   // and pass as present on a reader's fallback check.
   const playerName = presentText(identity.name);
   return {
     playerName,
-    organizerLabel: playerName ?? presentText(identity.email),
+    organizerLabel:
+      playerName === undefined
+        ? presentText(identity.email)
+        : identity.playerNames?.listedAs === "username"
+          ? `${playerName} (${realName(identity.playerNames)})`
+          : playerName,
   };
+}
+
+// Every name an entry is known by, for the CSV import's namesake check: a
+// file lists real names, while the entry may be listed by username.
+export function registrationKnownNames(row: {
+  playerName?: string;
+  organizerLabel?: string;
+}): string[] {
+  const { playerName, organizerLabel } = row;
+  if (playerName === undefined) return [];
+  const prefix = `${playerName} (`;
+  return organizerLabel?.startsWith(prefix)
+    ? [playerName, organizerLabel.slice(prefix.length, -1)]
+    : [playerName];
 }
 
 // The organizer label of a registration or badge row already in hand: no

@@ -1,5 +1,10 @@
 import { useConvexConnectionState } from "convex/react";
-import { useEnsureUserRow, useLivePlayerWrite } from "@paper-pairings/core";
+import {
+  useEnsureUserRow,
+  useLivePlayerWrite,
+  useNeedsPlayerNames,
+} from "@paper-pairings/core";
+import { AccountSetup } from "./account-setup";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -43,6 +48,10 @@ function EnsureUserRow({ subject, live }: { subject: string; live: boolean }) {
     live,
     connectionCount,
   );
+  // Names saved here also file an account the sign-in refused for having
+  // none, so run that sign-in again to clear its failure.
+  if (useNeedsPlayerNames())
+    return <AccountSetup onSaved={() => failure && retry()} />;
   return failure && live ? (
     <SetupFailure message={failure} retry={retry} />
   ) : null;

@@ -61,6 +61,7 @@ import {
   tournamentMatchStatusValidator,
   matchTimeExtensionValidator,
   userProfileVisibilityValidator,
+  playerNamesValidator,
 } from "./validators";
 
 // Only the server supplies catalog spellings, never the editor or paste.
@@ -288,18 +289,25 @@ export default defineSchema({
     // enrollment by email resolves an existing account through by_email
     // with the same normalized form invitations and guest claims match on.
     email: v.optional(v.string()),
-    // Required: an account always has a name. The provider asks for one at
-    // sign-up, and upsertUser (model/users.ts) is the backend's own
-    // guarantee — a first sign-in without a usable name is refused, and a
-    // later sign-in without one keeps the stored name — so the name an
-    // entry's stamps copy (registrationNameStamp) is never cleared from
-    // under a roster or standings.
+    // The name other players see, required so the name an entry's stamps copy
+    // (registrationNameStamp) is never cleared from under a roster or
+    // standings. Derived from playerNames once the player has chosen them
+    // (listedName). Until then it is the provider's name: a first sign-in
+    // without a usable one is refused, and a later one keeps the stored name
+    // (model/users.ts upsertUser).
     name: v.string(),
+    // The player's own choices from account setup (CONTEXT.md "Player Name").
+    // Absent until setup is finished. The real name of a player listed
+    // by username reaches that player and the organizers of their events only.
+    playerNames: v.optional(playerNamesValidator),
+    // Lowercased playerNames.username, set with it. Unique per account.
+    usernameKey: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_tokenIdentifier", ["tokenIdentifier"])
     .index("by_publicCode", ["publicCode"])
+    .index("by_usernameKey", ["usernameKey"])
     .index("by_email", ["email"]),
 
   organizations: defineTable({
@@ -1183,9 +1191,10 @@ export default defineSchema({
     // player-facing surfaces show this name rather than a linked account's
     // profile (publicIdentityForRegistration).
     organizerNamed: v.optional(v.literal(true)),
-    // The organizer label: the same name, or the enrollment email for an
-    // entry enrolled by email that nobody has named yet (an account always
-    // has a name). The roster search indexes it and the organizer readers
+    // The organizer label: the same name, followed by the real name of a
+    // player listed by username, or the enrollment email for an entry
+    // enrolled by email that nobody has named yet (an account always has a
+    // name). The roster search indexes it and the organizer readers
     // label nameless rows with it. Organizer-only by construction: the
     // registration document is returned to its holder and to organizers
     // only, so this must never be copied onto a row other players read.

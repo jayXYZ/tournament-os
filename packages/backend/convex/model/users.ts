@@ -9,6 +9,12 @@ import {
   syncRegistrationNameStamps,
 } from "./registrations";
 import { normalizeEmail, presentText } from "../validators";
+import {
+  type PlayerNamesDraft,
+  listedName,
+  parsePlayerNames,
+  usernameKey,
+} from "@paper-pairings/shared/player-name";
 
 export const USER_PUBLIC_CODE_COUNTER_KEY = "userPublicCode";
 // Player codes are purely cosmetic and namespaced by their own route/table, so
@@ -114,10 +120,10 @@ export async function userByTokenIdentifier(
 }
 
 // The refusal a first sign-in gets when the identity carries no usable name.
-// Written for the user: the provider's own sign-up asks for a name, so this
-// is reached only by an account that slipped through without one.
+// Written for the user: the apps open account setup for such an account
+// (needsPlayerNames), and saving names there files it.
 export const ACCOUNT_NAME_REQUIRED =
-  "Your account has no name. Add a name to your profile, then sign in again.";
+  "Your account has no name. Choose your player name to continue.";
 
 export async function upsertUser(
   ctx: MutationCtx,
@@ -130,12 +136,15 @@ export async function upsertUser(
   // by_email lookups need the one canonical spelling.
   const email = claimEmail(identity);
   const existing = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
-  // An account always has a name (schema users.name). A sign-in carrying
+  // An account always has a name (schema users.name). Names the player chose
+  // here win over the provider's from then on. Before that, a sign-in carrying
   // one stores it; a sign-in without one keeps the stored name, so a
   // provider that stops supplying the claim never strips a player's name
   // off their rosters and standings; and a first sign-in without one is
   // refused rather than filed nameless.
-  const name = presentText(identity.name) ?? existing?.name;
+  const name = existing?.playerNames
+    ? existing.name
+    : (presentText(identity.name) ?? existing?.name);
   if (name === undefined) {
     throw userError(ACCOUNT_NAME_REQUIRED);
   }
@@ -171,11 +180,10 @@ export async function upsertUser(
   if (email !== undefined) {
     await releaseEmailFromOtherUsers(ctx, { userId, email, now });
   }
-  // This patch is the only writer of users.name, so it is where the name
-  // stamps denormalized onto the account's registrations, badges, and
-  // standings rows are kept true (see registrationNameStamp): a renamed
-  // account reaches every roster and the player standings on its next
-  // sign-in.
+  // Keep the name stamps denormalized onto the account's registrations,
+  // badges, and standings rows true (see registrationNameStamp): an account
+  // renamed at the provider reaches every roster and the player standings on
+  // its next sign-in. savePlayerNames does the same for a chosen name.
   if (existing && existing.name !== name) {
     await syncRegistrationNameStamps(
       ctx,
@@ -201,15 +209,17 @@ export async function upsertUser(
   return userId;
 }
 
+// `fallbackName` files an account whose identity carries no name.
 export async function ensureCurrentUser(
   ctx: MutationCtx,
+  fallbackName?: string,
 ): Promise<Doc<"users">> {
   const identity = await requireIdentity(ctx);
   const userId = await upsertUser(ctx, {
     tokenIdentifier: identity.tokenIdentifier,
     emailVerified: identity.emailVerified,
     email: identity.email,
-    name: identity.name,
+    name: presentText(identity.name) ?? fallbackName,
     avatarUrl: identity.pictureUrl,
   });
   const user = await ctx.db.get(userId);
@@ -217,6 +227,60 @@ export async function ensureCurrentUser(
     throw new Error("User not found");
   }
   return user;
+}
+
+// Whether the viewer still has account setup to do: a filed account that has
+// not chosen its names, or one the sign-in refuses to file because its
+// identity carries no name. False while a first sign-in is still filing the
+// account, and for anyone not signed in.
+export async function needsPlayerNames(ctx: QueryCtx): Promise<boolean> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return false;
+  const user = await userByTokenIdentifier(ctx, identity.tokenIdentifier);
+  return user
+    ? user.playerNames === undefined
+    : presentText(identity.name) === undefined;
+}
+
+export const USERNAME_TAKEN = "That username is taken. Choose another.";
+
+// Account setup and later edits (CONTEXT.md "Player Name"). The username
+// read and the write share this transaction, so two players racing for one
+// username cannot both get it. The re-stamp carries the new name onto the
+// account's entries and current standings. Pairings already made keep theirs.
+export async function savePlayerNames(
+  ctx: MutationCtx,
+  draft: PlayerNamesDraft,
+): Promise<Id<"users">> {
+  const parsed = parsePlayerNames(draft);
+  if ("errors" in parsed) {
+    throw userError(
+      Object.values(parsed.errors)[0] ?? "Check your names and try again.",
+    );
+  }
+  const playerNames = parsed.names;
+  const name = listedName(playerNames);
+  const user = await ensureCurrentUser(ctx, name);
+  const key = usernameKey(playerNames.username);
+  const holder = await ctx.db
+    .query("users")
+    .withIndex("by_usernameKey", (q) => q.eq("usernameKey", key))
+    .unique();
+  if (holder && holder._id !== user._id) throw userError(USERNAME_TAKEN);
+  const now = Date.now();
+  await ctx.db.patch(user._id, {
+    name,
+    playerNames,
+    usernameKey: key,
+    updatedAt: now,
+  });
+  await syncRegistrationNameStamps(
+    ctx,
+    user._id,
+    registrationNameStamp({ name, playerNames }),
+    now,
+  );
+  return user._id;
 }
 
 // Invitations are keyed by email. When a user signs in (or refreshes their

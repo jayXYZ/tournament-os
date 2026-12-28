@@ -43,6 +43,14 @@ const limits = {
     period: HOUR,
     capacity: 30,
   },
+  // Each save can re-stamp the account's whole history. Refused saves (a taken
+  // username) roll back without spending a token.
+  savePlayerNames: {
+    kind: "token bucket",
+    rate: 20,
+    period: HOUR,
+    capacity: 10,
+  },
   updateProfileSettings: {
     kind: "token bucket",
     rate: 60,

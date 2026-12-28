@@ -20,6 +20,7 @@
     "./match-structure": "./src/match-structure.ts",
     "./organizer-utils": "./src/organizer-utils.ts",
     "./payment-fees": "./src/payment-fees.ts",
+    "./player-name": "./src/player-name.ts",
     "./registration-status": "./src/registration-status.ts",
     "./scan-intake": "./src/scan-intake.ts",
     "./venue": "./src/venue.ts",
