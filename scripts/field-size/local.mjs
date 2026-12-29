@@ -229,6 +229,33 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         });
       return http;
     };
+    // A live client on its own WebSocket, like a player's browser or app.
+    // The caller must close it.
+    const socket = (subject, name = subject) => {
+      const ws = new ConvexClient(url);
+      ws.setAdminAuth(key, {
+        issuer,
+        subject,
+        name,
+        email: subject + "@field.invalid",
+        emailVerified: true,
+      });
+      return ws;
+    };
+    // The stream behind `convex logs`. It lists every execution, including
+    // write conflicts Convex retried without telling the client.
+    async function functionLogs(cursor, signal) {
+      const response = await fetch(
+        `${url}/api/stream_function_logs?cursor=${cursor}`,
+        {
+          headers: { Authorization: "Convex " + key },
+          redirect: "error",
+          signal,
+        },
+      );
+      if (!response.ok) throw Error("Function log " + response.status);
+      return await response.json();
+    }
     // Only the local oracle sees registration seeds and missed-round IDs.
     function data(table, limit) {
       return JSON.parse(
@@ -253,6 +280,9 @@ export async function isolated(run, { instrument, captureMail = false } = {}) {
         url,
         initialRanking,
         roster,
+        socket,
+        functionLogs,
+        data,
         pendingData: delayCleanup ? data : null,
       });
     } finally {
