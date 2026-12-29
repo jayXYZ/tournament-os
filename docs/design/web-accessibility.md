@@ -430,7 +430,8 @@ On 2026-12-29, Chromium 151.0.7922.34 ran the
 with Node 24.24.0, at 390 × 844 and 1440 × 900 in both themes. Before
 values use the product code on `main` at `24227329` (#175) with the new
 checks and fixtures. After values use the same checks with the fixes in
-`e98360b3`, `b4ae20a3` and `6dea2527`. Every sample passed after the fixes.
+`e98360b3`, `b4ae20a3`, `6dea2527`
+and `f4ce2dda`. Every sample passed after the fixes.
 
 The [pixel sampler](../../apps/web/e2e-layout/paint.mjs) captures the
 surface with the text hidden, then with the text color painted over it. It
@@ -467,6 +468,7 @@ are noted below.
 | Brand button, pressed                                   | 5.69 / 3.85          | 5.69 / 4.57         |
 | Menu and select group labels, account email             | 3.79 / 4.39          | 5.92 / 8.67         |
 | Combobox group label                                    | 3.79 / 4.45          | 5.92 / 8.77         |
+| Calendar days outside the month, lowest state           | 1.90 / 3.00          | 5.54 / 9.11         |
 | Unpaired players icon                                   | 3.51 / 8.58          | unchanged           |
 
 The confirmations cover Cancel event, Cancel convention and Delete
@@ -476,8 +478,8 @@ dialog open.
 | Lowest sampled outline contrast               | Before, light / dark | After, light / dark |
 | --------------------------------------------- | -------------------- | ------------------- |
 | Default, brand and link buttons, gallery      | 1.63 / 2.14          | 3.74 / 6.19         |
-| Secondary button, gallery                     | 1.63 / 1.73          | 4.02 / 5.01         |
-| Destructive button, gallery                   | 1.58 / 2.18          | 3.46 / 5.55         |
+| Secondary button, gallery                     | 1.52 / 1.55          | 3.74 / 4.49         |
+| Destructive button, gallery                   | 1.43 / 2.06          | 3.13 / 5.24         |
 | Destructive action in the three confirmations | 2.08 / 2.84          | 4.54 / 7.25         |
 | Hold to reset                                 | 1.86 / 2.74          | 5.21 / 8.96         |
 | Hold to reset, while a key holds it           | half hidden          | 5.21 / 8.96         |
@@ -486,19 +488,19 @@ dialog open.
 | Invalid grouped input and chips               | half drawn / 3.52    | 5.21 / 8.96         |
 | Invalid checkbox and radio, plain page        | 2.39 / 3.52          | 5.21 / 8.96         |
 | Invalid switch                                | 2.30 / 3.42          | 4.85 / 8.42         |
-| Checkbox and radio                            | 2.46 / 3.11          | 6.07 / 8.98         |
+| Checkbox and radio, gallery                   | 1.86 / 2.14          | 4.60 / 6.19         |
 | Sidebar links, current page                   | 1.66 / 1.71          | 4.10 / 4.93         |
-| Breadcrumb link, native outline, outside edge | 1.53 / 1.64          | 6.07 / 9.05         |
+| Breadcrumb link, native outline, outside edge | 1.50 / 1.63          | 5.97 / 8.98         |
 | Section tabs                                  | clipped              | 4.30 / 5.41         |
 | Sort button in the first table column         | clipped              | 4.26 / 5.75         |
 | Standings rows in the review dialog           | 1px at the sides     | 5.52 / 7.38         |
 | Rows and link in the Decklists dialog         | clipped              | 6.07 / 8.36         |
 | Review buttons in the missing decklist list   | 1px on one side      | 6.07 / 8.36         |
-| Two-day date range, either day                | partly covered       | 6.07 / 8.36         |
-| Tab panel                                     | no outline           | 6.07 / 8.98         |
+| Dates in and beside a two-day range           | 2.18 / 1.13          | 6.07 / 8.36         |
+| Tab panel, public page                        | no outline           | 6.07 / 8.98         |
 
 The gallery ratios are lower than on a plain page because some outlines
-touch a dot. Each run measures 404 outlines, 16 item highlights and 524
+touch a dot. Each run measures 414 outlines, 16 item highlights and 536
 text or icon samples across the matrix, including 22 disabled samples. The gallery runs only at
 1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
 96 field samples and 344 incomplete axe observations were unchanged.
@@ -521,7 +523,7 @@ The fixes and what they affect:
 - Hold to reset turns the same red as its outline while held, so the outline
   now sits 2px outside the button.
 - While a timer runs, its 2px line touches the bottom of a focused section
-  tab (1.37 in light). The check hides that line. The other three edges and
+  tab (1.37 / 1.04). The check hides that line. The other three edges and
   the inner side still separate the outline.
 - The page background is plain everywhere except the development gallery.
   Button labels are measured on the plain background at all four sizes. A
@@ -531,8 +533,10 @@ The fixes and what they affect:
 - Round links draw their outline outside the filled circle and above the
   connecting line. The line still meets the outline on each side. Escape
   hides the tooltip, whose arrow touches the top of the outline.
-- Selected calendar days move the outline outside the fill, above the
-  neighboring days and over a plain backdrop.
+- Focused calendar days draw the outline outside the day, above their
+  neighbors and over a plain backdrop. A filled neighbor covered or blended
+  into the old outline. Enabled days outside the month use gray-11 text
+  instead of the disabled gray-8.
 - Ordinary red text and solid red fills use red-11. The large timers and
   confirmation icons keep red-9. Soft destructive buttons use red-12 text
   when hovered, pressed or expanded.
