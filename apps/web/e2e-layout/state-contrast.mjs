@@ -7,7 +7,7 @@ const convention = '/admin/conventions/LOCAL/settings'
 // WCAG 1.4.3 for text, and 1.4.11 for icons and focus indicators.
 const minimum = { text: 4.5, large: 3, icon: 3 }
 
-export async function checkStates(page, open, theme) {
+export async function checkStates(page, open, theme, width) {
   const button = (name, root = page) =>
     root.getByRole('button', { name, exact: true })
   const failures = []
@@ -424,12 +424,21 @@ export async function checkStates(page, open, theme) {
         'Invalid radio',
       ])
         await perimeter(name, page.getByLabel(name, { exact: true }))
-      // Each day of a two-day range touches the other's fill.
-      for (const name of [/September 22nd/, /September 23rd/])
+      // Each day of a two-day range, and the days beside it, touch a fill.
+      for (const name of [
+        /September 21st/,
+        /September 22nd/,
+        /September 23rd/,
+        /September 24th/,
+      ])
         await perimeter(
-          `Two-day range ${name.source}`,
+          `Range ${name.source}`,
           page.getByRole('button', { name }),
         )
+      await pointer(
+        'Day outside the month',
+        page.getByRole('button', { name: /October 1st/ }),
+      )
       await page.getByLabel('Grouped formats').press('ArrowDown')
       await measure(
         'Combobox group label',
@@ -457,7 +466,7 @@ export async function checkStates(page, open, theme) {
     },
   }
   // Primitive states do not depend on the viewport.
-  if (page.viewportSize().width >= 1024)
+  if (width >= 1024)
     steps.Gallery = () =>
       gallery(page, open, theme, { measure, perimeter, pointer, item })
   // Report every failure in one run.

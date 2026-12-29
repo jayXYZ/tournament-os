@@ -603,7 +603,7 @@ try {
       }
       if (options.only !== 'pages')
         try {
-          await checkStates(page, open, colorScheme)
+          await checkStates(page, open, colorScheme, size[0])
         } catch (error) {
           errors.push(
             'States ' + colorScheme + ' ' + size[0] + ' ' + error.stack,

@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
  * 20×35 pill whose track rests on gray-a3 with a gray-a5 hairline and fills
  * with the accent when checked. `sm` is size 1 at 16×28. The thumb is always
  * white, inset 1px, and carries Themes' own drop shadow, which picks up an
- * accent-a4 ring once checked. Focus is the accent's step 8, 2px outside the
+ * accent-a4 ring once checked. Focus is the accent's step 11, 2px outside the
  * track. Disabled flattens the track to gray-a3 and the thumb to gray-2.
  */
 function Switch({

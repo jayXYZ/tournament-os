@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
  * Radix Themes Checkbox, size 2, variant "surface": a 16px box at radius 1.
  * Unchecked it wears the Input's surface and gray-a7 hairline; checked it
  * fills with the accent and draws a white mark; indeterminate wears the same
- * fill with a minus. Focus is the accent's step 8, 2px outside the box.
+ * fill with a minus. Focus is the accent's step 11, 2px outside the box.
  * Disabled keeps the hairline at a6 over a gray-a3 fill and dims the mark to
  * gray-a8, whichever state the box is in. The invisible `after` pad widens
  * the hit area to a comfortable target. The mark is picked off `data-state`
