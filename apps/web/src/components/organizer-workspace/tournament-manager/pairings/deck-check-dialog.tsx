@@ -189,7 +189,7 @@ function CompanionReview({
   name: string
   info: NonNullable<Review['players'][number]['list']>['companionInfo']
 }) {
-  const now = useDeckClock({ enabled: !!info })
+  const now = useDeckClock({ enabled: !!info, updatedAt: info?.updatedAt })
   const delayed = info && isCatalogDelayed(info, now)
   return (
     <div className="space-y-1 rounded-md border bg-muted p-3">

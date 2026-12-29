@@ -183,21 +183,29 @@ export function useCardCatalog(
 }
 
 // Deadlines fall on minute boundaries. A release's export time and its
-// nine-day expiry can land between ticks. Refine the app's minute clock to that instant and use
-// the result for both the saved read and the local preview. It never runs
-// ahead of the real time, so it cannot close a submission window early.
-// The extra timer exists only in the minute that contains a boundary.
+// nine-day expiry can land between ticks. Refine the app's minute clock to
+// that instant and use the result for both the saved read and the local
+// preview. It never runs ahead of the real time, so it cannot close a
+// submission window early. The extra timer exists only in the minute that
+// contains a boundary. Pass `updatedAt` when the view already has it, so its
+// first render is right without waiting for the release query.
 export function useDeckClock(
   minute: number,
   {
     enabled = true,
+    updatedAt,
     subscribeToWake,
-  }: { enabled?: boolean; subscribeToWake?: SubscribeToWake } = {},
+  }: {
+    enabled?: boolean;
+    updatedAt?: number;
+    subscribeToWake?: SubscribeToWake;
+  } = {},
 ) {
-  const release = useQuery(
+  const latest = useQuery(
     api.cardCatalog.latest,
-    enabled ? {} : "skip",
-  )?.updatedAt;
+    enabled && updatedAt === undefined ? {} : "skip",
+  );
+  const release = updatedAt ?? latest?.updatedAt;
   const boundary =
     release === undefined
       ? undefined

@@ -31,9 +31,13 @@ export function useClientClock(options: ClientClockOptions = {}) {
 
 // The clock for anything judged against the card catalog. It also changes
 // at a release's export time and at its nine-day limit.
-export function useDeckClock({ enabled = true }: { enabled?: boolean } = {}) {
+export function useDeckClock({
+  enabled = true,
+  updatedAt,
+}: { enabled?: boolean; updatedAt?: number } = {}) {
   return useSharedDeckClock(useClientClock({ enabled }), {
     enabled,
+    updatedAt,
     subscribeToWake: subscribeToBrowserWake,
   })
 }

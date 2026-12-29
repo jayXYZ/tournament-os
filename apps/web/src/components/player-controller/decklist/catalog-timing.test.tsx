@@ -352,6 +352,21 @@ test.each(['player', 'staff'] as const)(
   },
 )
 
+test.each([
+  ['expired', expires + 1000, delayed, 'lacks the Companion ability'],
+  ['current', released + 1000, 'lacks the Companion ability', delayed],
+])(
+  'a table check opened just after a boundary is %s at once',
+  async (_, at, shown, hidden) => {
+    vi.setSystemTime(at)
+    await show('table')
+    expect(text()).toContain(shown)
+    expect(text()).not.toContain(hidden)
+    // The check carries its own export time, so it never waits on this read.
+    expect(clocks('latest')).toEqual([])
+  },
+)
+
 test('an open paste and the draft behind it survive expiry', async () => {
   vi.setSystemTime(expires - 1000)
   db.deadline = minuteOf(expires) + 60_000
