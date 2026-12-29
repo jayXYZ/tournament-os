@@ -499,6 +499,8 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
+      See the [Commander proposal](docs/plans/features/multiplayer-commander.md)
+      for options and the decisions an organizer still needs to make.
 - [ ] Scope advanced convention operations independently (§4).
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
