@@ -198,26 +198,23 @@ export function suiteVerdict({ exitCode, timedOut, results, output }) {
   if (timedOut) {
     return "The suite ran out of time.";
   }
-  if (exitCode === 0) {
-    if (passed) {
-      return undefined;
+  if (exitCode !== 0) {
+    if (!output.includes("Seeding Convex deployment")) {
+      return "The runner refused its configuration, Metro or the simulator.";
     }
-    return results.some((result) => result.outcome === "failed")
-      ? "One or more flows did not pass."
-      : "Maestro did not report every selected flow.";
+    if (!output.includes("Running Maestro on")) {
+      return "Seeding the test users and events failed.";
+    }
+    if (passed) {
+      return "Every flow passed, but a backend check after them failed.";
+    }
   }
-  if (!output.includes("Seeding Convex deployment")) {
-    return "The runner refused its configuration, Metro or the simulator.";
+  if (passed) {
+    return undefined;
   }
-  if (!output.includes("Running Maestro on")) {
-    return "Seeding the test users and events failed.";
-  }
-  if (results.every((result) => result.outcome === "not reported")) {
-    return "Maestro stopped without reporting any flow.";
-  }
-  return passed
-    ? "Every flow passed, but a backend check after them failed."
-    : "One or more flows did not pass.";
+  return results.some((result) => result.outcome === "failed")
+    ? "One or more flows did not pass."
+    : "Maestro did not report every selected flow.";
 }
 
 function report(results, verdict) {

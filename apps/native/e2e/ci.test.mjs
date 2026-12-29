@@ -120,18 +120,23 @@ test("reports only file names, outcomes and times", () => {
   ]);
 });
 
-test("a zero exit still needs every selected flow to pass", () => {
-  const output = "";
-  const verdict = (flows) =>
-    suiteVerdict({
-      exitCode: 0,
-      timedOut: false,
-      results: flowResults(junit, flows),
-      output,
-    });
-  assert.equal(verdict(["01-free.yaml"]), undefined);
-  assert.match(verdict(["01-free.yaml", "22-deck.yaml"]), /did not report/);
-  assert.match(verdict(["01-free.yaml", "03-paid.yaml"]), /did not pass/);
+test("needs every selected flow to pass, whatever the exit code", () => {
+  const output = "Seeding Convex deployment\nRunning Maestro on";
+  for (const exitCode of [0, 1]) {
+    const verdict = (...flows) =>
+      suiteVerdict({
+        exitCode,
+        timedOut: false,
+        results: flowResults(junit, flows),
+        output,
+      });
+    assert.match(verdict("01-free.yaml", "22-deck.yaml"), /did not report/);
+    assert.match(verdict("01-free.yaml", "03-paid.yaml"), /did not pass/);
+    assert.match(
+      verdict("01-free.yaml") ?? "passed",
+      exitCode === 0 ? /^passed$/ : /backend check/,
+    );
+  }
   assert.throws(() => readSettings(valid, []), /no flows/);
 });
 
