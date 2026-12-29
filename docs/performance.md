@@ -553,8 +553,8 @@ sidebar appears in an entry chunk, or is missing from its own route. The
 
 ### Browser check
 
-A production build with the dev Convex deployment ran in Chromium. The
-registrations page loaded and `?status=waitlisted` applied the filter.
+A production build of the `0258a572` code ran in Chromium against the dev
+Convex deployment. The registrations page loaded and `?status=waitlisted` applied the filter.
 Navigation between the finder, organizer pages and player pages loaded every
 chunk without a failed request or page error. The sidebar state survived a
 reload.
@@ -564,8 +564,8 @@ merges validated values over the raw URL, so the unknown filter still reached
 Convex. The route now returns an explicit `undefined`, and the page shows the
 full list.
 
-On the same revision, the parts of `pnpm check` passed in two parallel
-groups with 3,042 workspace tests (175 shared, 1,320 backend, 538 core, 330
+On `0258a572`, the parts of `pnpm check` passed in two parallel groups with
+3,042 workspace tests (175 shared, 1,320 backend, 538 core, 330
 native and 679 web) and 44 Node tests. Nothing was deployed.
 
 ## Maintaining the checks
