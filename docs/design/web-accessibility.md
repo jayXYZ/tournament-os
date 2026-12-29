@@ -524,9 +524,10 @@ The fixes and what they affect:
   it lands.
 - Rows that fill a scrolling dialog now draw the outline inside their edge
   with `focus-ring-inset`. The standings preview, the Browse ranks and
-  Decklists dialogs and the staff decklist lists also leave 4px at their edges for the outlines of
-  links, headings and buttons, including after Tab scrolls to one. The
-  check tabs through all 24 Review buttons and measures each where it lands.
+  Decklists dialogs and the staff decklist lists also leave 4px at their
+  edges for the outlines of links, headings and buttons, including after Tab
+  scrolls to one. The check tabs through all 24 Review buttons and measures
+  each where it lands.
 - Hold to reset turns the same red as its outline while held, so the outline
   now sits 2px outside the button.
 - While a timer runs, its 2px line touches the bottom of a focused section
@@ -538,7 +539,8 @@ The fixes and what they affect:
   about 3.7 in light. No app page has that pattern.
 - The breadcrumb link keeps the browser's own two-tone outline. Its computed
   width is 1px although more is painted, so the 2px rule does not apply and
-  the coverage check can miss slight clipping.
+  the coverage check can miss slight clipping. The check fails any
+  other control that falls back to a native outline.
 - Tab panels take keyboard focus but had no outline.
 - Round links draw their outline outside the filled circle and above the
   connecting line. The line still meets the outline on each side. Escape

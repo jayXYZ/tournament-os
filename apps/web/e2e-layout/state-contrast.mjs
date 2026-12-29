@@ -43,13 +43,15 @@ export async function checkStates(page, open, theme, width) {
       result.kind,
       result.color,
     )
-    // Chromium draws `auto` outlines in two tones around the glyphs.
-    const contrast = result.kind === 'auto' ? outer : Math.min(outer, inner)
+    // Chromium draws native outlines in two tones around the glyphs. Any
+    // other control that falls back to one has lost its own outline.
+    const native = options?.native && result.kind === 'auto'
+    const contrast = native ? outer : Math.min(outer, inner)
     if (
       contrast < 3 ||
       coverage < 0.95 ||
       thinnest < stroke * 0.9 ||
-      (result.kind !== 'auto' && stroke < 2)
+      (!native && (result.kind === 'auto' || stroke < 2))
     )
       failures.push(`${label} ring ${JSON.stringify(result)}`)
     return result
@@ -494,6 +496,13 @@ export async function checkStates(page, open, theme, width) {
           `Range ${name.source}`,
           page.getByRole('button', { name }),
         )
+      const day = page.getByRole('button', { name: /September 22nd/ })
+      await day.click()
+      assert.equal(
+        await day.evaluate((el) => getComputedStyle(el).outlineStyle),
+        'none',
+        'Outline on a clicked day',
+      )
       await pointer(
         'Day outside the month',
         page.getByRole('button', { name: /October 1st/ }),
@@ -678,6 +687,7 @@ async function gallery(
           )
         : target,
       pseudo: line ? '::before' : undefined,
+      native: name.startsWith('breadcrumb-link'),
     })
   }
 
