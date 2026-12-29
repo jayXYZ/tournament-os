@@ -15,5 +15,8 @@ if (dsn) {
     dataCollection,
     // Sentry 10's default. Messages carry no stack.
     attachStacktrace: false,
+    // Streamed spans are sent before the response status is known. Static
+    // traces leave out redirects, 401s, 403s and 404s, as Sentry 10 did.
+    traceLifecycle: 'static',
   })
 }

@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { gunzipSync } from 'node:zlib'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 
@@ -35,11 +36,17 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
   const sent: Array<string> = []
   // One loopback server plays both the app and Sentry.
   const server = createServer(async (request, response) => {
-    let body = ''
+    const chunks: Array<Buffer> = []
     // Sentry reads bodies through data listeners, not async iteration.
-    request.on('data', (chunk) => (body += chunk))
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
     await once(request, 'end')
-    if (request.url?.startsWith('/api/1/envelope/')) sent.push(body)
+    const status = request.url?.match(/^\/untraced\/(\d+)/)?.[1]
+    if (request.url?.startsWith('/api/1/envelope/')) {
+      const body = Buffer.concat(chunks)
+      // Sentry compresses large reports.
+      const zipped = request.headers['content-encoding'] === 'gzip'
+      sent.push((zipped ? gunzipSync(body) : body).toString())
+    } else if (status) response.statusCode = Number(status)
     else {
       Sentry.captureException(new Error('refused'))
       Sentry.captureMessage('plain message')
@@ -52,6 +59,11 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
   try {
     await import('../instrument.server')
     const url = `http://127.0.0.1:${port}/tournaments/demo`
+    for (const status of [302, 307, 401, 403, 404])
+      await fetch(`http://127.0.0.1:${port}/untraced/${status}`, {
+        redirect: 'manual',
+        headers: { accept: 'text/x-untraced' },
+      })
     await fetch(url + privateRequest.query, privateRequest.init)
     await Sentry.flush(2000)
   } finally {
@@ -65,6 +77,8 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
     expect(reports).toContain(text)
   expect(reports.match(/text\/x-ordinary/g)?.length).toBeGreaterThan(1)
   expect(reports.match(privateValues)).toBeNull()
+  // Redirected, refused and missing requests send no trace.
+  expect(reports).not.toContain('text/x-untraced')
   const message = reports
     .split('\n')
     .find((line) => line.includes('"message":"plain message"'))

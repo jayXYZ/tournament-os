@@ -64,12 +64,17 @@ Join codes and staff invitation links are part of the path. Mark private
 controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
 for performance traces.
 
-Sentry sends spans in small batches rather than one transaction per page or
-request, so `beforeSendTransaction` has no effect. Filter with `beforeSendSpan`
-or `ignoreSpans`. As in Sentry 10, messages have no stack, nor do strings
-thrown in the browser, and web vitals are reported once per page load. When an
-upgrade adds a collection category, typecheck fails until the shared settings
-decide it.
+The server sends one transaction per request and, as in Sentry 10, none for a
+redirect, 401, 402, 403 or 404. That filter needs `traceLifecycle: 'static'`,
+which Sentry plans to remove in a later major version. The browser sends spans
+in small batches, so `beforeSendTransaction` has no effect there. Filter with
+`beforeSendSpan` or `ignoreSpans`.
+
+Also as in Sentry 10, Sentry adds no stack to messages or captured strings,
+and web vitals are reported once per page load. The server now drops an error
+that repeats the one before it, even from another request, so event counts
+understate an outage. When an upgrade adds a collection category, typecheck
+fails until the shared settings decide it.
 
 ## Native (`apps/native`) — `@sentry/react-native`
 
