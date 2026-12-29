@@ -196,11 +196,17 @@ export async function draftReturnRefusal(
 export function draftRefusal(
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
-  unseatedCount: number,
+  unseated: Doc<"tournamentRegistrations">[],
 ): string | null {
   const drafts = phaseDrafts(tournament, phase);
   if (drafts && phase.draftStatus === undefined) return "Seat the draft first";
   if (phase.draftStatus === "drafting") return "Start deck building first";
-  if (unseatedCount === 0) return null;
-  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. ${drafts && phase.phaseStatus === "upcoming" ? "Undo the draft and seat it again, or drop them." : "Drop them to continue."}`;
+  if (unseated.length === 0) return null;
+  const names = unseated
+    .slice(0, 3)
+    .map(({ playerName }) => playerName ?? "Unnamed player");
+  if (unseated.length > 3) names.push(`${unseated.length - 3} more`);
+  const last = names.pop()!;
+  const who = names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+  return `${who} ${unseated.length === 1 ? "has" : "have"} no draft seat. ${drafts && phase.phaseStatus === "upcoming" ? "Undo the draft and seat it again, or drop them." : "Drop them to continue."}`;
 }

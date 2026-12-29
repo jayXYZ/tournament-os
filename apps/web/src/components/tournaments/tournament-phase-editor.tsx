@@ -353,9 +353,12 @@ function TournamentPhaseField({
 
       {isSingleElimination ? (
         <FieldDescription>
+          {drafts
+            ? 'A single pod of 2, 4 or 8 plays its bracket by draft seat. Otherwise, '
+            : null}
           {index === 0
-            ? 'The tournament seed determines random bracket positions.'
-            : 'The previous phase’s final standings determine playoff seeds.'}
+            ? `${drafts ? 'the' : 'The'} tournament seed determines random bracket positions.`
+            : `${drafts ? 'the' : 'The'} previous phase’s final standings determine playoff seeds.`}
         </FieldDescription>
       ) : drafts ? null : (
         <Field orientation="horizontal" data-disabled={disabled}>
@@ -382,8 +385,8 @@ function TournamentPhaseField({
       )}
       {format !== 'draft' ? null : index === 0 ? (
         <FieldDescription>
-          Starts with a draft and timed deck building. Players are paired within
-          their pod.
+          Starts with a draft and timed deck building.
+          {isSingleElimination ? null : ' Players are paired within their pod.'}
         </FieldDescription>
       ) : (
         <Field orientation="horizontal" data-disabled={disabled}>

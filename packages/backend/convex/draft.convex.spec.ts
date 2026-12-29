@@ -78,6 +78,11 @@ async function draftEvent(playerCount: number, phases: Phases = [swiss(3)]) {
     });
     return rows.map(({ players }) => players.map((row) => row.playerId));
   };
+  const undo = async () =>
+    await owner.mutation(draft.undoDraft, {
+      phaseId: await phaseId(),
+      expectedRevision: (await board()).tournament.progressionRevision ?? 0,
+    });
   // Seats the draft, starts deck building and pairs the phase's first round.
   const draftAndPair = async () => {
     await advance();
@@ -99,6 +104,7 @@ async function draftEvent(playerCount: number, phases: Phases = [swiss(3)]) {
     seats,
     pairs,
     draftAndPair,
+    undo,
     view,
   };
 }
@@ -299,7 +305,7 @@ describe("several pods", () => {
 
 describe("what a seated draft closes", () => {
   test("registration, enrollment, phase edits and format changes, until it is undone", async () => {
-    const { t, owner, args, advance, board, phaseId, seats } =
+    const { t, owner, args, advance, board, phaseId, seats, undo } =
       await draftEvent(8);
     await advance();
     const join = () =>
@@ -324,7 +330,7 @@ describe("what a seated draft closes", () => {
     ).rejects.toThrow("draft");
 
     await advance();
-    await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+    await undo();
     const after = await board();
     expect(after.nextStep.kind).toBe("startDraft");
     expect(after.tournament.draftStarted).toBeUndefined();
@@ -443,14 +449,12 @@ describe("what a seated draft closes", () => {
   });
 
   test("late entry stays closed, but a drafted player can drop and come back", async () => {
-    const { owner, args, ids, draftAndPair, phaseId } = await draftEvent(8);
+    const { owner, args, ids, draftAndPair, undo } = await draftEvent(8);
     await draftAndPair();
     expect(await owner.query(registrations.getLateEntrySeats, args)).toBeNull();
     await organizerDrop(owner, ids[0]);
     await organizerReinstate(owner, ids[0]);
-    await expect(
-      owner.mutation(draft.undoDraft, { phaseId: await phaseId() }),
-    ).rejects.toThrow("no draft to undo");
+    await expect(undo()).rejects.toThrow("no draft to undo");
   });
 
   test("a player who missed a later draft cannot return to it", async () => {
@@ -474,7 +478,7 @@ describe("what a seated draft closes", () => {
     "a player who missed $missed cannot return for a phase that keeps its decks",
     async ({ phases }) => {
       const order = phases.length;
-      const { t, owner, args, ids, board, advance, draftAndPair, phaseId } =
+      const { t, owner, args, ids, board, advance, draftAndPair, undo } =
         await draftEvent(8, [
           ...phases,
           { ...swiss(1, order + 1), keepDecks: true },
@@ -482,7 +486,7 @@ describe("what a seated draft closes", () => {
       if (order === 1) {
         await advance();
         await organizerDrop(owner, ids[0]);
-        await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+        await undo();
       } else {
         await draftAndPair();
         await playOutCurrentRound(t, args.tournamentId);
@@ -503,7 +507,9 @@ describe("what a seated draft closes", () => {
       );
       expect((await board()).nextStep).toMatchObject({
         ready: false,
-        reason: "1 player has no draft seat. Drop them to continue.",
+        reason: expect.stringMatching(
+          /^\S.* has no draft seat\. Drop them to continue\.$/,
+        ),
       });
     },
   );
@@ -511,7 +517,7 @@ describe("what a seated draft closes", () => {
   test("invitations sent before it, even once it is undone", async () => {
     vi.stubEnv("INVITATION_MAIL_MODE", "capture");
     vi.stubEnv("WEB_APP_ORIGIN", "https://app.example.test");
-    const { t, owner, args, advance, phaseId } = await draftEvent(8);
+    const { t, owner, args, advance, undo } = await draftEvent(8);
     const email = playerIdentity(20).email;
     const invite = async () => {
       await owner.mutation(personalInvitations.send, { ...args, email });
@@ -525,7 +531,7 @@ describe("what a seated draft closes", () => {
         .mutation(registrations.registerSelf, { ...args, personalInvitation });
     const before = await invite();
     await advance();
-    await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+    await undo();
     await expect(join(before)).rejects.toThrow("invitation");
     await join(await invite());
     vi.unstubAllEnvs();
@@ -538,7 +544,7 @@ describe("what a seated draft closes", () => {
     for (const call of [
       outsider.mutation(draft.startDraft, args),
       outsider.mutation(draft.startDeckBuilding, args),
-      outsider.mutation(draft.undoDraft, args),
+      outsider.mutation(draft.undoDraft, { ...args, expectedRevision: 0 }),
       outsider.query(draft.listDraftSeats, args),
     ]) {
       await expect(call).rejects.toThrow();
@@ -655,7 +661,7 @@ test("changing the format to draft ends a player meeting already seated", async 
 });
 
 test("rewinding round one keeps the seats and pairs the same matches again", async () => {
-  const { owner, args, board, advance, draftAndPair, pairs, seats, phaseId } =
+  const { owner, args, board, advance, draftAndPair, pairs, seats, undo } =
     await draftEvent(8);
   await draftAndPair();
   const before = await pairs();
@@ -670,16 +676,16 @@ test("rewinding round one keeps the seats and pairs the same matches again", asy
   await advance();
   expect(await pairs()).toEqual(before);
   await owner.mutation(rounds.rewindLatestRound, args);
-  await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+  await undo();
   expect((await board()).nextStep.kind).toBe("startDraft");
 });
 
 test("rewinding to a round before a player's first draft never leaves them out unnoticed", async () => {
-  const { t, owner, args, ids, board, advance, draftAndPair, pairs, phaseId } =
+  const { t, owner, args, ids, board, advance, draftAndPair, pairs, undo } =
     await draftEvent(8, [swiss(2), swiss(1, 2)]);
   await advance();
   await organizerDrop(owner, ids[0]);
-  await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+  await undo();
   await draftAndPair();
   await playOutCurrentRound(t, args.tournamentId);
   await advance();
@@ -696,14 +702,33 @@ test("rewinding to a round before a player's first draft never leaves them out u
   expect((await board()).nextStep).toMatchObject({
     kind: "generateNextRound",
     ready: false,
-    reason: "1 player has no draft seat. Drop them to continue.",
+    reason: expect.stringMatching(
+      /^\S.* has no draft seat\. Drop them to continue\.$/,
+    ),
   });
   await organizerDrop(owner, ids[0]);
   expect((await board()).nextStep).toMatchObject({ ready: true });
 });
 
+test("an undo confirmed for one draft cannot remove the next", async () => {
+  const { owner, advance, board, phaseId, seats, undo } = await draftEvent(8);
+  await advance();
+  const late = {
+    phaseId: await phaseId(),
+    expectedRevision: (await board()).tournament.progressionRevision ?? 0,
+  };
+  await undo();
+  await advance();
+  await advance();
+  await expect(owner.mutation(draft.undoDraft, late)).rejects.toThrow(
+    "The tournament changed",
+  );
+  expect(await seats()).toHaveLength(8);
+  expect((await board()).tournament.roundTimer).toBeDefined();
+});
+
 test("undoing the first draft also clears a later one left by rewinding", async () => {
-  const { owner, args, board, advance, draftAndPair, pairs, seats, phaseId } =
+  const { owner, args, board, advance, draftAndPair, pairs, seats, undo } =
     await draftEvent(4, [swiss(1), swiss(1, 2)]);
   await draftAndPair();
   // Conceded matches, unlike entered results, leave the round free to rewind.
@@ -716,7 +741,7 @@ test("undoing the first draft also clears a later one left by rewinding", async 
   await owner.mutation(rounds.rewindLatestRound, args);
   expect(await seats(2)).toHaveLength(2);
 
-  await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+  await undo();
   expect(await seats(2)).toEqual([]);
   expect((await board()).phases.map(({ phase }) => phase.draftStatus)).toEqual([
     undefined,

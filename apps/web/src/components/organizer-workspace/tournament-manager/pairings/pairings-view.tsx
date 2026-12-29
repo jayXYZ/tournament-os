@@ -98,6 +98,7 @@ export function PairingsView({
           phase={activePhase}
           ended={ended}
           reopensRegistration={activePhase.phaseOrder === 1}
+          revision={board?.tournament.progressionRevision ?? 0}
         />
       ) : null}
       {navigation.openingSelected === 'meeting' &&

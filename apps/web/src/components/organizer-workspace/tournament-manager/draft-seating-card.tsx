@@ -24,6 +24,7 @@ export function DraftSeatingCard({
   phase,
   ended,
   reopensRegistration,
+  revision,
 }: {
   phase: Pick<
     PairingsBoard['phases'][number]['phase'],
@@ -32,6 +33,8 @@ export function DraftSeatingCard({
   // The event was cancelled or completed, so this is only a record.
   ended: boolean
   reopensRegistration: boolean
+  // The tournament's progressionRevision, which an undo is checked against.
+  revision: number
 }) {
   const seating = useQuery(api.tournaments.draft.listDraftSeats, {
     phaseId: phase._id,
@@ -65,6 +68,8 @@ export function DraftSeatingCard({
           // A phase with a round has to be rewound before its draft can go.
           phase.phaseStatus === 'upcoming' && !ended ? (
             <ConfirmActionDialog
+              // Closes the dialog when the event moves on underneath it.
+              key={revision}
               trigger={
                 <Button type="button" variant="outline">
                   <Undo2 data-icon="inline-start" />
@@ -79,7 +84,10 @@ export function DraftSeatingCard({
               actionLabel="Undo draft"
               failureMessage="Could not undo the draft."
               onConfirm={async () => {
-                await undoDraft({ phaseId: phase._id })
+                await undoDraft({
+                  phaseId: phase._id,
+                  expectedRevision: revision,
+                })
                 toast.success('Draft undone.')
               }}
             />

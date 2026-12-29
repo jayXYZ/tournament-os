@@ -263,6 +263,20 @@ async function countAuditEvents(
   ).length;
 }
 
+async function undoDraft(
+  organizer: Pick<TestConvex<typeof schema>, "query" | "mutation">,
+  tournamentId: Id<"tournaments">,
+) {
+  const { tournament, phases } = await organizer.query(
+    api.tournaments.rounds.getPairingsBoard,
+    { tournamentId },
+  );
+  return await organizer.mutation(api.tournaments.draft.undoDraft, {
+    phaseId: phases[0].phase._id,
+    expectedRevision: tournament.progressionRevision ?? 0,
+  });
+}
+
 async function drainScheduler(t: TestConvex<typeof schema>) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
 }
@@ -505,8 +519,7 @@ test("seating a paid draft lapses open checkouts before it can be undone, and a 
   ).phases[0]._id;
 
   await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
-  const undo = () =>
-    asOwner.mutation(api.tournaments.draft.undoDraft, { phaseId });
+  const undo = () => undoDraft(asOwner, tournamentId);
   await expect(undo()).rejects.toThrow("still closing");
   await drainScheduler(t);
   expect((await orderById(t, openOrder._id)).status).toBe("canceled");
@@ -545,7 +558,7 @@ test("a sweep left over from an undone draft spares checkouts opened since", asy
 
   // Nothing was open to sweep, so the undo goes through before it runs.
   await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
-  await asOwner.mutation(api.tournaments.draft.undoDraft, { phaseId });
+  await undoDraft(asOwner, tournamentId);
   const fresh = await beginCheckout(t, tournamentId, 3);
   await drainScheduler(t);
 

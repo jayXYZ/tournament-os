@@ -209,7 +209,7 @@ export type ProgressionFacts = {
   nextPhaseEntryShortfall: boolean;
   // Players the next round would leave out because they never drafted the
   // decks its phase is played with (model/draft.ts draftRefusal).
-  undraftedCount: number;
+  undrafted: Doc<"tournamentRegistrations">[];
 };
 
 // A verdict either allows an action — carrying everything the transition
@@ -413,11 +413,12 @@ export async function analyzeProgression(
       !phaseDrafts(tournament, pairedPhase))
       ? deckDraft(phases, pairedPhase)
       : null;
-  let undraftedCount = 0;
+  let undrafted: Doc<"tournamentRegistrations">[] = [];
   if (
     pairedDraft &&
     (tournament.lifecycle === "registration" ||
-      round?.roundStatus === "completed")
+      (tournament.lifecycle === "in_progress" &&
+        round?.roundStatus === "completed"))
   ) {
     const entering =
       (continuesPhase ? null : nextPhaseCutoffPartition?.qualifiers) ??
@@ -428,7 +429,7 @@ export async function analyzeProgression(
         (seat) => seat.registrationId,
       ),
     );
-    undraftedCount = entering.filter(({ _id }) => !seated.has(_id)).length;
+    undrafted = entering.filter(({ _id }) => !seated.has(_id));
   }
 
   const facts: ProgressionFacts = {
@@ -450,7 +451,7 @@ export async function analyzeProgression(
     laterUpcomingPhases,
     nextPhaseCutoffPartition,
     nextPhaseEntryShortfall,
-    undraftedCount,
+    undrafted,
   };
   const actions = deriveProgressionActions(facts);
   return {
@@ -567,8 +568,8 @@ function startTournamentVerdict(
   if (playerMeetingPending(tournament, phase)) {
     return disallowed(PLAYER_MEETING_REQUIRED);
   }
-  const undrafted = draftRefusal(tournament, phase, facts.undraftedCount);
-  if (undrafted) return disallowed(undrafted);
+  const unseated = draftRefusal(tournament, phase, facts.undrafted);
+  if (unseated) return disallowed(unseated);
   if (registrations.length < 2) {
     return disallowed(AT_LEAST_TWO_PLAYERS);
   }
@@ -646,8 +647,8 @@ function generateNextRoundVerdict(
     ) {
       return disallowed(BRACKET_NO_LIVE_PLAYERS);
     }
-    const undrafted = draftRefusal(tournament, phase, facts.undraftedCount);
-    if (undrafted) return disallowed(undrafted);
+    const unseated = draftRefusal(tournament, phase, facts.undrafted);
+    if (unseated) return disallowed(unseated);
     return {
       allowed: true,
       reason: null,
@@ -665,8 +666,8 @@ function generateNextRoundVerdict(
   if (playerMeetingPending(tournament, nextPhase)) {
     return disallowed(PLAYER_MEETING_REQUIRED);
   }
-  const undrafted = draftRefusal(tournament, nextPhase, facts.undraftedCount);
-  if (undrafted) return disallowed(undrafted);
+  const unseated = draftRefusal(tournament, nextPhase, facts.undrafted);
+  if (unseated) return disallowed(unseated);
   if (facts.nextPhaseEntryShortfall) {
     // With no cut configured the shortfall is a plain thin field; with one,
     // the cut is what left the phase short, and held places name the one
@@ -2065,7 +2066,11 @@ export async function undoDraft(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
   phase: Doc<"tournamentPhases">,
+  expectedRevision: number,
 ): Promise<Id<"tournamentPhases">> {
+  if ((tournament.progressionRevision ?? 0) !== expectedRevision) {
+    throw userError("The tournament changed. Review the draft and try again.");
+  }
   if (
     phase.draftStatus === undefined ||
     phase.phaseStatus !== "upcoming" ||
