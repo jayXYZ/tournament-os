@@ -2558,9 +2558,13 @@ closed in #125 and is a separate problem.
   session, or none after a sign-out. If a late response activates a session a
   link ended, or drops the link's own, the link corrects it. It restores its
   own session only if the server still lists it, then checks again in case the
-  session ended meanwhile. A sign-in checks once before it finishes. A
-  sign-out, a sign-in from elsewhere or a failed check ends the watch, and a
-  failed check leaves the app signed out.
+  session ended meanwhile. A sign-in checks once before it finishes. If the
+  ticket fails, the app stays signed out.
+- A sign-out, a sign-in from elsewhere or a failed check ends the watch, and a
+  failed check drops the link's session. A check that is running when someone
+  signs in elsewhere asks Clerk again and follows that session. Its older
+  answer would otherwise leave Clerk listing no sessions, and the app's own
+  "Sign out" would then do nothing.
 - The sign-in screen closes when the server confirms the new session, so home
   is not shown early. If Convex refuses the active session, the screen says so
   and offers "Try again" and "Sign out". If Clerk drops the session during that

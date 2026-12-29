@@ -491,10 +491,7 @@ test.each([null, "ticket"])(
     touch.release();
     await activation;
     await settle();
-    const elsewhere = `session_${++made}`;
-    sessions = [elsewhere];
-    nativeSessions = elsewhere;
-    clientChanged();
+    const elsewhere = signInElsewhere();
     await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
     answer.release();
     await settle();
@@ -502,6 +499,127 @@ test.each([null, "ticket"])(
     expect(sessions).toEqual([elsewhere]);
   },
 );
+
+// Someone signs in through the native SDK, which tells JS.
+function signInElsewhere() {
+  const id = `session_${++made}`;
+  sessions = [id];
+  nativeSessions = id;
+  clientChanged();
+  return id;
+}
+
+test("a check that outlives its session leaves the next sign-in able to sign out", async () => {
+  sessions = [];
+  nativeSessions = "";
+  // The check's answer lists no session, and arrives after the new sign-in.
+  const answer = hold("GET /client");
+  dropSession();
+  await answer.reached;
+  const elsewhere = signInElsewhere();
+  await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+  answer.release();
+  await settle();
+  expect(clerk.session?.id).toBe(elsewhere);
+  expect(clerk.client!.signedInSessions.map(({ id }) => id)).toEqual([
+    elsewhere,
+  ]);
+  // What Settings does. Clerk ignores it when the client lists no sessions.
+  await clerk.signOut();
+  expect(sessions).toEqual([]);
+});
+
+test("a sign-in from elsewhere during a restore becomes the app's session", async () => {
+  const onEnd = vi.fn();
+  const id = await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  dropSession();
+  await touch.reached;
+  const elsewhere = signInElsewhere();
+  await settle();
+  touch.release();
+  await settle();
+  expect(clerk.session?.id).toBe(elsewhere);
+  expect(await clerk.session!.getToken()).toBeTruthy();
+  expect(sessions).toEqual([elsewhere]);
+  expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
+});
+
+test("signing out during a restore isn't undone", async () => {
+  const id = sessions[0];
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  dropSession();
+  await touch.reached;
+  // The restore's activation lands while the sign-out is still on its way.
+  clientChanged();
+  await settle();
+  const arrival = Promise.withResolvers<void>();
+  delayed = { path: "DELETE /client/sessions", until: arrival.promise };
+  const signedOut = clerk.signOut();
+  await settle();
+  touch.release();
+  await settle();
+  expect(clerk.session).toBeFalsy();
+  arrival.resolve();
+  await signedOut;
+  await settle();
+  expect(clerk.session).toBeNull();
+  expect(sessions).toEqual([]);
+});
+
+test("a check doesn't bring back a sign-in from elsewhere that is signing out", async () => {
+  sessions = [];
+  nativeSessions = "";
+  const answer = hold("GET /client");
+  dropSession();
+  await answer.reached;
+  const elsewhere = signInElsewhere();
+  await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+  // The server still lists the session until the sign-out arrives.
+  const arrival = Promise.withResolvers<void>();
+  delayed = { path: "DELETE /client/sessions", until: arrival.promise };
+  const signedOut = clerk.signOut();
+  await settle();
+  answer.release();
+  await settle();
+  expect(clerk.session).toBeFalsy();
+  arrival.resolve();
+  await signedOut;
+  await settle();
+  expect(clerk.session).toBeNull();
+  expect(sessions).toEqual([]);
+});
+
+test("a sign-in from elsewhere is kept when the check it interrupts fails", async () => {
+  const answer = hold("GET /client");
+  dropSession();
+  await answer.reached;
+  const elsewhere = signInElsewhere();
+  await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+  await settle();
+  // The check asks again because the session changed.
+  failing = "GET /client";
+  answer.release();
+  await settle();
+  expect(clerk.session?.id).toBe(elsewhere);
+  expect(sessions).toEqual([elsewhere]);
+});
+
+test("a failed ticket doesn't bring the ended session back", async () => {
+  const touch = hold(`POST /client/sessions/${sessions[0]}/touch`);
+  const activation = clerk.setActive({ session: sessions[0] });
+  await touch.reached;
+  failing = "POST /client/sign_ins";
+  await expect(runSessionLink(clerk, "ticket", () => {})).rejects.toThrow();
+  failing = null;
+  await vi.waitFor(() => expect(nativeSessions).toBe(""));
+  await settle();
+  touch.release();
+  await activation;
+  await settle();
+  expect(clerk.session).toBeNull();
+});
 
 test("signing in another way after a sign-out link is left alone", async () => {
   await runSessionLink(clerk, null, () => {});

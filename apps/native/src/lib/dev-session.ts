@@ -41,10 +41,10 @@ export function runSessionLink(
     // It also does nothing for a session that is still active here but gone
     // from the server, so drop that one locally.
     if (clerk.session) await clerk.setActive({ session: null });
-    if (ticket === null) {
-      stopHolding = holdSession(clerk, null, onEnd).stop;
-      return null;
-    }
+    // Stay signed out, also if the ticket fails. The new session ends this.
+    const signedOut = holdSession(clerk, null, ticket ? () => {} : onEnd);
+    stopHolding = signedOut.stop;
+    if (ticket === null) return null;
     if (!clerk.client) throw new Error("Clerk has no client to sign in with.");
     const attempt = await clerk.client.signIn.create({
       strategy: "ticket",
@@ -69,7 +69,8 @@ export function runSessionLink(
 // the link closes, so this outlives the screen. A session a link ended is
 // always replaced. The link's own is only restored while the server lists it.
 // Any other session is a sign-in from elsewhere, which ends the hold, as do a
-// sign-out and a failed check.
+// sign-out and a failed check. A check already running then still finishes, so
+// it can't leave Clerk disagreeing with the server about that sign-in.
 function holdSession(
   clerk: Clerk,
   expected: string | null,
@@ -78,44 +79,49 @@ function holdSession(
   let held = true;
   let checking: Promise<void> | null = null;
   let unsubscribe = () => {};
-  const activeId = () => clerk.session?.id ?? null;
-  const isElsewhere = (id: string | null) =>
-    id !== null && id !== expected && !ended.has(id);
+  // Clerk sets the session to undefined as signOut starts, before its request.
+  // A client that arrives without the session sets it to null.
+  const currentId = () => clerk.session && clerk.session.id;
+  const isElsewhere = (id: string) => id !== expected && !ended.has(id);
   const end = (error?: unknown) => {
     if (!held) return;
     held = false;
     unsubscribe();
     onEnd(error);
   };
-  const drop = async (error?: unknown) => {
-    end(error);
-    const id = activeId();
-    if (id !== null && !isElsewhere(id)) {
-      await clerk.setActive({ session: null });
-    }
-  };
-  const reconcile = async (sessionId: string) => {
-    // The session can end while setActive is running, and its late response
-    // would still activate it here. So activating it doesn't finish this. The
-    // server's answer afterwards does.
-    for (let activations = 0; ; activations++) {
+  // Makes the app agree with the server. An answer only counts if the session
+  // didn't change while it was on its way: it may describe the server before
+  // that change, and reading it replaced the client's list of sessions.
+  // Activating a session is a request too, so it is always checked afterwards.
+  const reconcile = async () => {
+    for (let round = 0; round < 8; round++) {
+      const before = currentId();
+      // A sign-out is running, and it settles the session itself.
+      if (before === undefined) return end();
       const client = await clerk.client?.reload();
-      if (!client?.signedInSessions.some(({ id }) => id === sessionId)) {
-        return drop();
-      }
-      // The hold ends if someone signs in elsewhere during the request.
-      if (activeId() === sessionId || !held) return;
-      if (activations === 3) {
-        throw new Error("Clerk kept changing the session.");
-      }
-      await clerk.setActive({ session: sessionId });
+      if (currentId() !== before) continue;
+      const listed = client?.signedInSessions.map(({ id }) => id) ?? [];
+      const target =
+        held && expected !== null && listed.includes(expected)
+          ? expected
+          : (listed.find(isElsewhere) ?? null);
+      if (target !== expected) end();
+      if (before === target) return;
+      await clerk.setActive({ session: target });
+      if (target === null) return;
     }
+    throw new Error("Clerk kept changing the session.");
+  };
+  // Without the server's answer the link's session can't be trusted.
+  const drop = async (error: unknown) => {
+    end(error);
+    const id = currentId();
+    if (id && !isElsewhere(id)) await clerk.setActive({ session: null });
   };
   const check = async () => {
     // The links ended whatever is active, so there is nothing to ask.
     if (expected === null) return clerk.setActive({ session: null });
-    checking ??= reconcile(expected)
-      // Without the server's answer the session can't be trusted.
+    checking ??= reconcile()
       .catch(drop)
       .finally(() => {
         checking = null;
@@ -123,10 +129,8 @@ function holdSession(
     await checking;
   };
   unsubscribe = clerk.addListener(({ session }) => {
-    // Clerk sets the session to undefined as signOut starts, before its
-    // request. A client that arrives without the session sets it to null.
     const id = session?.id ?? null;
-    if (session === undefined || isElsewhere(id)) end();
+    if (session === undefined || (id && isElsewhere(id))) end();
     else if (held && id !== expected) void check();
   });
   // addListener calls back at once, before unsubscribe is assigned.
