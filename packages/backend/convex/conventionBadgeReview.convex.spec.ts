@@ -166,10 +166,11 @@ async function setup(
         expectedRevision: admissionRevision,
       });
     },
-    checkout: (n: number, type = ticketTypeId) =>
+    checkout: async (n: number, type = ticketTypeId) =>
       player(n).action(api.payments.checkout.createBadgeCheckout, {
         conventionId,
         ticketTypeId: type,
+        expectedRevision: (await mine(n))?.admissionRevision,
       }),
     orders: async (n: number) => {
       const { _id } = await badge(n);
@@ -306,6 +307,30 @@ test("a direct checkout in flight cannot be waitlisted or rejected", async () =>
   await pay(c.t, (await c.orders(1))[0]!, "direct");
   expect((await c.badge(1)).entryStatus).toBe("confirmed");
 });
+
+test.each(["rejectBadge", "waitlistBadge"] as const)(
+  "%s on a direct checkout cannot land once its payment confirms the badge",
+  async (verb) => {
+    const c = await setup({ review: false, price: 2000 });
+    await c.checkout(1);
+    await c.organizer.mutation(lifecycle.updateConventionSetup, {
+      conventionId: c.conventionId,
+      registrationRequiresApproval: true,
+    });
+    const seen = await c.badge(1);
+    expect((await c.roster())[0]?.rejectEffect).toBe("decline");
+    await pay(c.t, (await c.orders(1))[0]!, "direct");
+    await expect(
+      c.organizer.mutation(badgeReview[verb], {
+        registrationId: seen._id,
+        expectedRevision: seen.admissionRevision,
+      }),
+    ).rejects.toThrow("Registration changed");
+    await drain(c.t);
+    expect((await c.badge(1)).entryStatus).toBe("confirmed");
+    expect(stripe.refunds).toEqual([]);
+  },
+);
 
 test("only active members of the organization can review badges", async () => {
   const c = await setup();
@@ -631,6 +656,63 @@ test("a paid application owes nothing until approval, and only the webhook confi
       chargeId: "ch_approved",
       amountCents: orders[0]!.amountBreakdown.totalCents,
     },
+  ]);
+  expect(await c.counts()).toEqual([0, 0]);
+});
+
+test("an old payment button cannot replace a later approval's checkout or buy a new badge", async () => {
+  const c = await setup({ price: 2000 });
+  await c.apply(1);
+  await c.decide(1, "approveBadge");
+  const old = await c.badge(1);
+  const stale = () =>
+    c.player(1).action(api.payments.checkout.createBadgeCheckout, {
+      conventionId: c.conventionId,
+      ticketTypeId: c.ticketTypeId,
+      expectedRevision: old.admissionRevision,
+    });
+  await c.decide(1, "waitlistBadge");
+  await c.decide(1, "approveBadge");
+  await c.checkout(1);
+  const before = await c.orders(1);
+  await expect(stale()).rejects.toThrow("Registration changed");
+  expect(await c.orders(1)).toEqual(before);
+
+  await c.withdraw(1);
+  await c.organizer.mutation(lifecycle.updateConventionSetup, {
+    conventionId: c.conventionId,
+    registrationRequiresApproval: false,
+  });
+  await expect(stale()).rejects.toThrow("Registration changed");
+  expect((await c.badge(1)).entryStatus).toBe("cancelled");
+  expect(await c.orders(1)).toHaveLength(2);
+});
+
+test("an earlier badge's kept payment never reads as this request's, and rejection refunds it", async () => {
+  const c = await setup({ price: 2000 });
+  await c.apply(1);
+  await c.decide(1, "approveBadge");
+  await c.checkout(1);
+  await pay(c.t, (await c.orders(1))[0]!, "kept");
+  vi.setSystemTime(START + 60_000);
+  const { _id, admissionRevision } = await c.badge(1);
+  const [paid] = await c.orders(1);
+  await c.player(1).mutation(registrations.cancelMyBadge, {
+    conventionId: c.conventionId,
+    expectedRevision: admissionRevision,
+    expectedCancellation: { orderId: paid!._id, outcome: "no_refund" },
+  });
+  await c.apply(1);
+  expect(await c.roster("pending")).toMatchObject([
+    { registration: { _id }, paymentStatus: null },
+  ]);
+  await c.decide(1, "approveBadge");
+  await drain(c.t);
+  expect(stripe.refunds).toEqual([]);
+  await c.decide(1, "rejectBadge");
+  await drain(c.t);
+  expect(stripe.refunds).toMatchObject([
+    { chargeId: "ch_kept", amountCents: paid!.amountBreakdown.totalCents },
   ]);
   expect(await c.counts()).toEqual([0, 0]);
 });

@@ -297,9 +297,6 @@ export async function setBadgeEntryStatus(
     entryStatus: Doc<"conventionRegistrations">["entryStatus"];
     // Only a pending application still waiting for a decision.
     awaitingReview?: true;
-    // Starts a revision on a badge entering review; an existing one is
-    // replaced on every write.
-    admissionRevision?: string;
     seatOrderId?: Id<"paymentOrders">;
     // A revived row may switch passes (upsertBadgeRow re-stamps it).
     ticketTypeId?: Id<"conventionTicketTypes">;
@@ -311,13 +308,17 @@ export async function setBadgeEntryStatus(
 ) {
   const badge = await ctx.db.get(badgeId);
   if (!badge) throw new Error("Badge registration not found");
+  // A direct sale begun before review was turned on has no revision yet. Its
+  // first change under review starts one, so a decision made on the checkout
+  // cannot land on the badge its payment just confirmed.
+  const revised =
+    badge.admissionRevision !== undefined ||
+    (await ctx.db.get(badge.conventionId))?.registrationRequiresApproval;
   await ctx.db.patch(badgeId, {
     ...patch,
     awaitingReview: patch.awaitingReview,
     seatOrderId: patch.seatOrderId,
-    ...(badge.admissionRevision && !patch.admissionRevision
-      ? { admissionRevision: crypto.randomUUID() }
-      : {}),
+    ...(revised ? { admissionRevision: crypto.randomUUID() } : {}),
   });
   if (patch.entryStatus === "pending") {
     if (patch.awaitingReview)
@@ -378,9 +379,6 @@ export async function upsertBadgeRow(
   },
 ) {
   const now = Date.now();
-  const review = args.awaitingReview
-    ? { awaitingReview: true as const, admissionRevision: crypto.randomUUID() }
-    : {};
   const participant = await ensureParticipantForUser(ctx, args.user._id);
   const existing = await badgeForParticipant(
     ctx,
@@ -395,7 +393,7 @@ export async function upsertBadgeRow(
     await setBadgeEntryStatus(ctx, existing._id, {
       ticketTypeId: args.ticketType._id,
       entryStatus: args.entryStatus,
-      ...review,
+      awaitingReview: args.awaitingReview,
       ...registrationNameStamp(args.user),
       updatedAt: now,
     });
@@ -406,7 +404,9 @@ export async function upsertBadgeRow(
     participantId: participant._id,
     ticketTypeId: args.ticketType._id,
     entryStatus: args.entryStatus,
-    ...review,
+    ...(args.awaitingReview
+      ? { awaitingReview: true, admissionRevision: crypto.randomUUID() }
+      : {}),
     ...registrationNameStamp(args.user),
     createdAt: now,
     updatedAt: now,

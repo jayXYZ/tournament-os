@@ -121,9 +121,9 @@ A matching success still goes through the normal seat and refund checks.
 An expiry event during replacement does not cancel the filing.
 
 A matching `checkout.session.async_payment_failed` has the same effect
-before and after detachment. Direct orders and badges fail and their
-pending entries close. A fresh filing must pass admission again. Ordinary
-post-approval orders keep their approval and frozen price and can start a
+before and after detachment. Direct orders fail and their pending entries
+or badges close. A fresh filing must pass admission again. Ordinary
+post-approval orders, including those for approved badges, keep their approval and frozen price and can start a
 new session. Timed offers close and release capacity even after approval.
 
 ### Reviewing older pre-production orders

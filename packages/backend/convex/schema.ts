@@ -841,10 +841,11 @@ export default defineSchema({
     // as on tournamentRegistrations. A pending badge without it is waiting
     // for its payment, so the review queue never needs an order join.
     awaitingReview: v.optional(v.literal(true)),
-    // Names the current filing of a badge that has been through review, and
-    // changes with every transition after that. Withdrawals and decisions
-    // compare it, so none can land on a filing nobody looked at. A badge
-    // that was only ever sold directly has none.
+    // Names the current filing of a badge, and changes with every
+    // transition. Withdrawals, decisions and checkouts compare it, so none
+    // can land on a filing nobody looked at. It starts when a badge is
+    // requested, or first changes while its convention reviews badges; one
+    // only ever sold directly has none.
     admissionRevision: v.optional(v.string()),
     // Denormalized like tournamentRegistrations.playerName and
     // organizerLabel so the badge roster renders without per-row user joins

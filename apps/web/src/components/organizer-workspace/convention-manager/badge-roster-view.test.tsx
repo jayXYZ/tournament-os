@@ -119,19 +119,14 @@ test('rejecting asks first', async () => {
   await render(application)
   await choose('Reject badge')
   expect(dialog()?.textContent).toContain('request will be declined')
-  expect(dialog()?.textContent).not.toContain('refund')
+  // An earlier badge's payment may still be held, whatever this row shows.
+  expect(dialog()?.textContent).toContain('returned in full')
   expect(mutate).not.toHaveBeenCalled()
   await act(() => button('Reject badge', dialog()!)!.click())
   expect(mutate).toHaveBeenCalledWith(
     'conventions/badgeReview:rejectBadge',
     reviewed,
   )
-})
-
-test('rejecting a paid badge warns of the refund', async () => {
-  await render(paid)
-  await choose('Reject badge')
-  expect(dialog()?.textContent).toContain('A full refund will be requested')
 })
 
 test.each([

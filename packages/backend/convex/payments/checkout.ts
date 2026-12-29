@@ -55,6 +55,7 @@ import {
   requireReviewedAdmission,
 } from "../model/roster";
 import { ensureCurrentUser } from "../model/users";
+import { requireRevision } from "../model/waitlist";
 import { enforceRateLimit } from "../rateLimits";
 import { getStripeGateway, type StripeGateway } from "../stripe/client";
 import {
@@ -380,6 +381,8 @@ export const beginBadgeCheckout = internalMutation({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    // The badge the player was looking at, if it has ever been reviewed.
+    expectedRevision: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createCheckout");
@@ -400,6 +403,9 @@ export const beginBadgeCheckout = internalMutation({
     ) {
       throw userError("Convention registration is not open");
     }
+    // "Complete payment" left open from an earlier approval must not replace
+    // the current one's checkout, or start a new badge after a withdrawal.
+    requireRevision(existing, args.expectedRevision);
     // The sale window gates beginning a purchase only; the webhook's seat
     // decision deliberately re-checks lifecycle and capacity but not this
     // (model/ticketTypes.ts isTicketTypeOnSale).
@@ -741,6 +747,8 @@ export const createBadgeCheckout = action({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    // The badge the player was looking at, if it has ever been reviewed.
+    expectedRevision: v.optional(v.string()),
   },
   returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
@@ -752,6 +760,7 @@ export const createBadgeCheckout = action({
       await ctx.runMutation(internal.payments.checkout.beginBadgeCheckout, {
         conventionId: args.conventionId,
         ticketTypeId: args.ticketTypeId,
+        expectedRevision: args.expectedRevision,
       });
 
     const eventUrl = `${origin}/conventions/${begin.conventionPublicCode}`;

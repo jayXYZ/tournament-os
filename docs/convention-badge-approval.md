@@ -27,6 +27,10 @@ organization can decide.
 | **Reject badge**     | Declined, or removed if already confirmed | The same, with a full refund of any payment            |
 | **Remove**           | Cancelled; the player can request again   | The same, with a full refund of any payment            |
 
+Rejecting refunds every badge payment the player still has with the
+convention, including one kept from an earlier badge they cancelled after the
+refund deadline.
+
 A rejected player cannot request another badge until an organizer approves
 them. Rejecting a cancelled badge bars that player in the same way. Removing
 or rejecting a badge never cancels registrations for individual events.
@@ -43,7 +47,8 @@ A request, a waitlisted badge and an unpaid approval hold no place. The
 convention and the ticket must both have room when a player requests a badge,
 when you approve it and when the player opens Checkout. If you approve more
 paid badges than there are places, the first to pay get them. A payment that
-lands after the last place is taken is refunded in full.
+lands after the last place is taken is refunded in full and that badge is
+cancelled, so the player needs a new request and approval.
 
 While the convention or ticket is sold out, new requests are refused and
 **Approve badge** is unavailable. You can still waitlist or reject requests.

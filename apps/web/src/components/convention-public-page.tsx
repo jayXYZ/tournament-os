@@ -286,6 +286,7 @@ function BadgePanel({
       const { url } = await createBadgeCheckout({
         conventionId: convention._id,
         ticketTypeId,
+        expectedRevision: badge?.admissionRevision,
       })
       window.location.assign(url)
     } catch (error) {

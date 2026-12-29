@@ -207,7 +207,6 @@ export async function approveBadge(
   requireTicketTypeCapacityAvailable(ticketType);
 
   const now = Date.now();
-  const admissionRevision = crypto.randomUUID();
   const log = {
     conventionId: convention._id,
     actor,
@@ -225,7 +224,6 @@ export async function approveBadge(
   if (isPaidTicketType(ticketType)) {
     await setBadgeEntryStatus(ctx, badge._id, {
       entryStatus: "pending",
-      admissionRevision,
       updatedAt: now,
     });
     const order = await createEntryOrder(ctx, {
@@ -245,7 +243,6 @@ export async function approveBadge(
   }
   await setBadgeEntryStatus(ctx, badge._id, {
     entryStatus: "confirmed",
-    admissionRevision,
     updatedAt: now,
   });
   await adjustConfirmedRegistrationCount(ctx, convention, 1, now);
@@ -269,7 +266,6 @@ export async function rejectBadge(
   const now = Date.now();
   await setBadgeEntryStatus(ctx, badge._id, {
     entryStatus: "rejected",
-    admissionRevision: crypto.randomUUID(),
     updatedAt: now,
   });
   if (previousEntryStatus === "confirmed") {
@@ -305,7 +301,6 @@ export async function waitlistBadge(
   }
   await setBadgeEntryStatus(ctx, badge._id, {
     entryStatus: "waitlisted",
-    admissionRevision: crypto.randomUUID(),
     updatedAt: Date.now(),
   });
   await logConventionAuditEvent(ctx, {

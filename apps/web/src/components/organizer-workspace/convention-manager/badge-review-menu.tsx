@@ -128,11 +128,7 @@ export function BadgeReviewMenu({
           icon={<UserX />}
           destructive
           title={`Reject ${name}?`}
-          description={
-            row.paymentStatus === 'paid'
-              ? `${rejectDescription[rejectEffect]} A full refund will be requested for their payment.`
-              : rejectDescription[rejectEffect]
-          }
+          description={`${rejectDescription[rejectEffect]} Any badge payment not yet refunded is returned in full, including one for an earlier badge.`}
           actionLabel="Reject badge"
           failureMessage="Could not reject the badge."
           onConfirm={async () => {
