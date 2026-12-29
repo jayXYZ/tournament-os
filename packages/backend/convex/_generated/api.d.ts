@@ -84,6 +84,7 @@ import type * as model_singleElimination from "../model/singleElimination.js";
 import type * as model_staffTables from "../model/staffTables.js";
 import type * as model_standings from "../model/standings.js";
 import type * as model_standingsCsv from "../model/standingsCsv.js";
+import type * as model_startingTable from "../model/startingTable.js";
 import type * as model_stripeAccounts from "../model/stripeAccounts.js";
 import type * as model_testing from "../model/testing.js";
 import type * as model_ticketTypes from "../model/ticketTypes.js";
@@ -216,6 +217,7 @@ declare const fullApi: ApiFromModules<{
   "model/staffTables": typeof model_staffTables;
   "model/standings": typeof model_standings;
   "model/standingsCsv": typeof model_standingsCsv;
+  "model/startingTable": typeof model_startingTable;
   "model/stripeAccounts": typeof model_stripeAccounts;
   "model/testing": typeof model_testing;
   "model/ticketTypes": typeof model_ticketTypes;

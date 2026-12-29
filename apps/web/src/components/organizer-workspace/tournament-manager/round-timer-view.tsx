@@ -125,7 +125,7 @@ function TimerCard({ board }: { board: PairingsBoard }) {
             aria-live="off"
             className={cn(
               'text-6xl font-semibold tabular-nums tracking-tight sm:text-7xl',
-              phase === 'idle' && 'text-muted-foreground/50',
+              phase === 'idle' && 'text-muted-foreground',
               overtime && 'text-destructive',
             )}
           >

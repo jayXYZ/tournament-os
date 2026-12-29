@@ -41,7 +41,7 @@ function SelectValue({
  * (32px, 14px text), `sm` size 1 (24px, 12px text).
  */
 const selectTriggerVariants = cva(
-  'inline-flex w-fit shrink-0 items-center justify-between whitespace-nowrap text-foreground transition-[box-shadow,background-color] duration-(--motion-fast) outline-none select-none focus-visible:focus-ring focus-visible:[--ring:var(--iris-11)] disabled:cursor-not-allowed disabled:text-gray-a11 aria-invalid:ring-red-a8 aria-invalid:focus-visible:outline-red-11 data-placeholder:text-gray-a11 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0',
+  'inline-flex w-fit shrink-0 items-center justify-between whitespace-nowrap text-foreground transition-[box-shadow,background-color] duration-(--motion-fast) outline-none select-none focus-visible:focus-ring disabled:cursor-not-allowed disabled:text-gray-a11 aria-invalid:ring-red-a8 aria-invalid:focus-visible:outline-red-11 data-placeholder:text-gray-a11 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -151,7 +151,7 @@ function SelectLabel({
     <SelectPrimitive.Label
       data-slot="select-label"
       className={cn(
-        'flex min-h-8 py-1.5 items-center px-6 text-sm text-gray-a10 select-none [[data-slot=select-item]+&]:mt-2',
+        'flex min-h-8 py-1.5 items-center px-6 text-sm text-gray-a11 select-none [[data-slot=select-item]+&]:mt-2',
         className,
       )}
       {...props}

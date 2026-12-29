@@ -42,13 +42,13 @@ import {
   EnrollPlayerDialog,
 } from './enrollment-dialogs'
 import type { Mode } from './conduct/conduct-dialog'
-import type { ColumnDef } from '@tanstack/react-table'
 import type {
   Doc,
   Id,
 } from '@paper-pairings/backend/convex/_generated/dataModel'
 import type { RegistrationFilter } from '@paper-pairings/backend/convex/validators'
 import type { StatusTone } from '@/components/shared/status-dot'
+import type { DataTableColumnDef } from '@/components/ui/data-table'
 import type {
   DataTableFilterDef,
   DataTableFilterOption,
@@ -641,31 +641,32 @@ function getRegistrationColumns({
   actionsDisabled: boolean
   returnFocus?: React.RefObject<HTMLButtonElement | null>
   showPaymentColumn: boolean
-}): Array<ColumnDef<RegistrationRow>> {
-  const paymentColumn: Array<ColumnDef<RegistrationRow>> = showPaymentColumn
-    ? [
-        {
-          id: 'payment',
-          // The label, not the raw status, so sorting groups the rows the way
-          // the column reads ("Unpaid" together, whichever way the order
-          // lapsed). Filtering is the server's (see RegistrationsView).
-          accessorFn: (row) =>
-            row.paymentStatus ? paymentLabel(row.paymentStatus) : '',
-          header: ({ column }) => (
-            <DataTableColumnHeader column={column} title="Payment" />
-          ),
-          meta: { className: 'w-36' },
-          cell: ({ row }) => {
-            const paymentStatus = row.original.paymentStatus
-            if (!paymentStatus) {
-              return <span className="text-muted-foreground">—</span>
-            }
-            const { label, tone } = paymentStatusPresentation[paymentStatus]
-            return <StatusDot tone={tone}>{label}</StatusDot>
+}): Array<DataTableColumnDef<RegistrationRow>> {
+  const paymentColumn: Array<DataTableColumnDef<RegistrationRow>> =
+    showPaymentColumn
+      ? [
+          {
+            id: 'payment',
+            // The label, not the raw status, so sorting groups the rows the way
+            // the column reads ("Unpaid" together, whichever way the order
+            // lapsed). Filtering is the server's (see RegistrationsView).
+            accessorFn: (row) =>
+              row.paymentStatus ? paymentLabel(row.paymentStatus) : '',
+            header: ({ column }) => (
+              <DataTableColumnHeader column={column} title="Payment" />
+            ),
+            meta: { className: 'w-36' },
+            cell: ({ row }) => {
+              const paymentStatus = row.original.paymentStatus
+              if (!paymentStatus) {
+                return <span className="text-muted-foreground">—</span>
+              }
+              const { label, tone } = paymentStatusPresentation[paymentStatus]
+              return <StatusDot tone={tone}>{label}</StatusDot>
+            },
           },
-        },
-      ]
-    : []
+        ]
+      : []
   return [
     {
       id: 'player',
