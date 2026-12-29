@@ -122,7 +122,7 @@ export function StandingsReview({
                 <section className="mt-4 space-y-2 text-sm">
                   <h3
                     tabIndex={0}
-                    className="font-medium focus-visible:focus-ring-inset"
+                    className="font-medium focus-visible:focus-ring-outset"
                   >
                     Unranked profile records
                   </h3>

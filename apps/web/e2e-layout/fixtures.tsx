@@ -268,7 +268,12 @@ const answers: Record<string, unknown> = {
     canManage: true,
     connection: null,
   },
-  'tournaments/decklists:listMissingDecklists': [],
+  'tournaments/decklists:listMissingDecklists': params.has('decklists')
+    ? rows.map((row) => ({
+        registrationId: row.playerId,
+        playerName: row.name,
+      }))
+    : [],
   'users:hasUnclaimedGuest': false,
   'users:me': player,
   'users:viewerSubject': signedIn ? 'fixture-player' : null,
@@ -434,6 +439,11 @@ const answers: Record<string, unknown> = {
     code: row.playerId,
     name: row.name,
   })),
+  'tournaments/publicResults:getPublicDecklist': {
+    name: 'Local deck',
+    maindeck: [{ name: 'Island', quantity: 60 }],
+    sideboard: [],
+  },
   'tournaments/publicResults:getPublicStandings': {
     standings: {
       roundName: 'Round 1',

@@ -255,6 +255,8 @@ function HoldButton({
         className={cn(
           buttonVariants({ variant, size }),
           'relative touch-none overflow-hidden',
+          // The held face matches the outline, so keep them apart.
+          'focus-visible:outline-offset-2',
           className,
         )}
         aria-haspopup="dialog"

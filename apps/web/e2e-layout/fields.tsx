@@ -11,6 +11,7 @@ import {
   ComboboxList,
   ComboboxValue,
 } from '@/components/ui/combobox'
+import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
@@ -92,6 +93,14 @@ export function Fields() {
               </ComboboxList>
             </ComboboxContent>
           </Combobox>
+          <Calendar
+            mode="range"
+            defaultMonth={new Date(2026, 8, 1)}
+            selected={{
+              from: new Date(2026, 8, 22),
+              to: new Date(2026, 8, 23),
+            }}
+          />
           <Invalid />
         </main>
       </body>

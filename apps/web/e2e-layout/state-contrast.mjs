@@ -44,13 +44,7 @@ export async function checkStates(page, open, theme) {
       result.color,
     )
     // Chromium draws `auto` outlines in two tones around the glyphs.
-    // A day inside a range can touch its filled neighbor.
-    const contrast =
-      result.kind === 'auto'
-        ? outer
-        : options?.beside
-          ? inner
-          : Math.min(outer, inner)
+    const contrast = result.kind === 'auto' ? outer : Math.min(outer, inner)
     if (
       contrast < 3 ||
       coverage < 0.95 ||
@@ -200,15 +194,29 @@ export async function checkStates(page, open, theme) {
       await perimeter('Reset timer', reset)
       await perimeter('Timer chip', chip())
       // Freeze the hold before it completes and check the inverted face.
-      await page.evaluate(() => {
-        window.requestAnimationFrame = () => 0
-      })
+      const freeze = () =>
+        page.evaluate(() => {
+          window.requestAnimationFrame = () => 0
+        })
+      const holding = page.locator('button[data-phase=holding]')
+      await freeze()
       await reset.hover()
       await page.mouse.down()
-      await page.locator('button[data-phase=holding]').waitFor()
+      await holding.waitFor()
       await measure('Reset timer holding', reset.locator('.hold-fill > span'))
       await page.mouse.move(0, 0)
       await page.mouse.up()
+      // The outline has to stay visible while a key holds the button.
+      await open(admin + '/timer?timer=pausedOvertime', 'Paused in overtime')
+      await ready(reset)
+      await freeze()
+      await page.keyboard.press('Tab')
+      await reset.focus()
+      await page.keyboard.down('Space')
+      await holding.waitFor()
+      await perimeter('Reset timer holding', reset, { held: true })
+      await reset.blur()
+      await page.keyboard.up('Space')
     },
     async 'Timer chip'() {
       const text = chip().locator('span').first()
@@ -265,6 +273,19 @@ export async function checkStates(page, open, theme) {
         ['Last', lists.last()],
       ])
         await perimeter(label + ' decklist row', row)
+      await lists.first().click()
+      await perimeter(
+        'Open decklist link',
+        page.getByRole('link', { name: 'Open decklist in a new tab' }),
+      )
+      await open(admin + '/registrations?decklists', 'Missing decklists')
+      await page.getByText('Missing decklists').click()
+      const missing = page.locator('details').getByRole('button')
+      for (const [label, control] of [
+        ['First', missing.first()],
+        ['Last', missing.last()],
+      ])
+        await perimeter(label + ' missing decklist button', control)
     },
     async 'Tournament settings'() {
       await open(admin + '/settings?contrast', 'Phase settings')
@@ -403,6 +424,12 @@ export async function checkStates(page, open, theme) {
         'Invalid radio',
       ])
         await perimeter(name, page.getByLabel(name, { exact: true }))
+      // Each day of a two-day range touches the other's fill.
+      for (const name of [/September 22nd/, /September 23rd/])
+        await perimeter(
+          `Two-day range ${name.source}`,
+          page.getByRole('button', { name }),
+        )
       await page.getByLabel('Grouped formats').press('ArrowDown')
       await measure(
         'Combobox group label',
@@ -533,7 +560,6 @@ async function gallery(
           index,
           grouped: own !== el,
           panel: el.role === 'tabpanel',
-          beside: el.dataset.rangeMiddle === 'true',
           line: !!el.closest('[data-slot=tabs-list][data-variant=line]'),
           name: [
             el.dataset.slot ?? el.tagName.toLowerCase(),
@@ -567,18 +593,15 @@ async function gallery(
     /^radio-group-item/,
     /^combobox-chip-input/,
     /^breadcrumb-link/,
+    /September 23rd, 2026, selected$/,
   ])
     assert(
       handles.some(({ name }) => state.test(name)),
       'Missing gallery control ' + state,
     )
-  assert(
-    handles.some(({ beside }) => beside),
-    'Missing gallery date range',
-  )
   // Focusing a tab selects it and hides the current panel. Check that first.
   handles.sort((a, b) => Number(b.panel) - Number(a.panel))
-  for (const { index, grouped, line, name, beside } of handles) {
+  for (const { index, grouped, line, name } of handles) {
     const target = controls.nth(index)
     await perimeter(`Gallery ${index} ${name}`, target, {
       surface: grouped
@@ -587,7 +610,6 @@ async function gallery(
           )
         : target,
       pseudo: line ? '::before' : undefined,
-      beside,
     })
   }
 
