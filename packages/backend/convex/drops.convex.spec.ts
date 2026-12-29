@@ -738,6 +738,11 @@ test.each([false, true])(
       ? vi.spyOn(Date, "now").mockReturnValue(Date.now())
       : undefined;
     try {
+      // Two commits on a stopped clock put every later one in the same
+      // millisecond, so both drops below carry the same updatedAt.
+      if (sameClock)
+        for (let i = 0; i < 2; i++)
+          await staff.mutation(api.users.upsertMe, {});
       await reviewAndDrop(player, tournamentId);
       const stale = await reviewReinstatement(owner, registrationId);
       const firstDrop = await t.run((ctx) => ctx.db.get(registrationId));

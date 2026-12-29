@@ -565,7 +565,14 @@ test("held publication through a corrected finish isolates retries, links and li
   const old = (await deliveries()).filter((d) => d.roundId === second);
   const accepted = old.find((d) => d.registrationId === ids[0])!;
   const retry = old.find((d) => d.registrationId === ids[1])!;
-  expect(retry).toMatchObject({ state: "ready", dueAt: Date.now() + 10000 });
+  // Ten seconds from the refusal itself, which followed the rest of the send.
+  const refused = (await attempts()).find(
+    (row) => row.deliveryId === retry._id,
+  );
+  expect(retry).toMatchObject({
+    state: "ready",
+    dueAt: refused!.finishedAt! + 10000,
+  });
   const link = {
     reference: captured.find((item) => item.key === accepted._id)!.preview!
       .reference,

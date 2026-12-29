@@ -433,13 +433,14 @@ test.each(["completed", "cancelled"] as const)(
   "12 calendar months after %s, hide immediately then purge in batches",
   async (status) => {
     vi.useFakeTimers();
-    vi.setSystemTime(Date.UTC(2028, 1, 29));
+    vi.setSystemTime(Date.UTC(2028, 1, 28));
     const { t, owner, event, subject, history } = await setup();
     const previousId = await owner.mutation(conduct.record, {
       ...subject,
       facts,
     });
     await playOutCurrentRound(t, event.tournamentId);
+    vi.setSystemTime(Date.UTC(2028, 1, 29));
     await owner.mutation(
       status === "completed"
         ? lifecycle.completeTournament

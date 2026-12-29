@@ -23,6 +23,12 @@ const modules = import.meta.glob("./**/*.ts");
 // The one constructor every suite goes through: the app schema plus each
 // mounted component (currently only the rate limiter), so no suite can forget
 // a component and fail at its first rate-limited mutation.
+//
+// Each transaction's Date.now() is pinned no earlier than the previous commit,
+// rounded up to a millisecond. A fake clock can therefore never be wound back,
+// and while it stands still only the first two commits land on Date.now();
+// later ones land a millisecond after. When a step's exact time matters, move
+// the clock forward just before it.
 export function createConvexTest(transactionLimits = false) {
   const t = convexTest({ schema, modules, transactionLimits });
   rateLimiterTest.register(t);
