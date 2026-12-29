@@ -497,3 +497,59 @@ test("private CSVs check each name for an address before joining them", async ()
     await owner.mutation(registrations.exportRoster, { tournamentId }),
   ).toBe('Row,Display name\r\n1,"Jane Doe (@night)"\r\n2,"Jane Roe"\r\n');
 });
+
+test.each(["restored", "re-enrolled"] as const)(
+  "a cancelled entry a rename did not reach is %s under the current name",
+  async (path) => {
+    const t = createConvexTest(true);
+    const owner = t.withIdentity(organizerIdentity);
+    const identity = { ...playerIdentity(1), emailVerified: true };
+    const viewer = t.withIdentity(identity);
+    const { tournamentId, registrationIds } = await seedTournamentWithPlayers(
+      t,
+      { name: "Restored", playerCount: 2 },
+    );
+    const [registrationId] = registrationIds;
+    const entry = () =>
+      t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId));
+    await viewer.mutation(
+      api.users.savePlayerNames,
+      names({ listedAs: "realName" }),
+    );
+    await viewer.mutation(registrations.cancelMyRegistration, {
+      tournamentId,
+      expectedRevision: (await entry())!.admissionRevision,
+    });
+    const { playerName, organizerLabel, accountRealName } = (await entry())!;
+    expect(playerName).toBe("Jane Doe");
+    await viewer.mutation(api.users.savePlayerNames, names());
+    // As a rename leaves it when newer entries use up its bound.
+    await t.run((ctx) =>
+      ctx.db.patch("tournamentRegistrations", registrationId, {
+        playerName,
+        organizerLabel,
+        accountRealName,
+      }),
+    );
+    await (path === "restored"
+      ? owner.mutation(registrations.reinstateRegistration, { registrationId })
+      : owner.mutation(registrations.enrollPlayer, {
+          tournamentId,
+          email: identity.email,
+        }));
+    const label = "Jane Doe (Nightfall)";
+    expect(await entry()).toMatchObject({
+      entryStatus: "confirmed",
+      playerName: "Nightfall",
+      organizerLabel: label,
+    });
+    const audit = await t.run((ctx) =>
+      ctx.db
+        .query("tournamentAuditEvents")
+        .withIndex("by_tournamentId", (q) => q.eq("tournamentId", tournamentId))
+        .order("desc")
+        .first(),
+    );
+    expect(JSON.stringify(audit?.event)).toContain(label);
+  },
+);

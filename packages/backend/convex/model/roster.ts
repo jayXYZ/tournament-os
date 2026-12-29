@@ -45,6 +45,7 @@ import {
   guestParticipantForEmail,
   isGuestParticipant,
   participantForUser,
+  refreshAccountNames,
   requireParticipant,
 } from "./participants";
 import { currentMatchForPlayer } from "./playerView";
@@ -462,6 +463,7 @@ export async function restoreEntry(
     throw userError("Entry changed. Review the cancellation before restoring.");
   await fileAnswers(ctx, tournament, registration._id, "staff", answers);
   const now = Date.now();
+  registration = await refreshAccountNames(ctx, registration, now);
   if (await queueBusy(ctx, tournament))
     throw userError("Wait for automatic promotion before restoring an entry.");
   const paidOrder = isPaidEvent(tournament)
@@ -1386,8 +1388,12 @@ export async function seatEnrolledEntry(
     };
   },
 ): Promise<Id<"tournamentRegistrations">> {
-  const { tournament, actor, participant, existing, nameStamp } = args;
+  const { tournament, actor, participant, nameStamp } = args;
   const now = Date.now();
+  const existing =
+    args.existing && !args.late
+      ? await refreshAccountNames(ctx, args.existing, now)
+      : args.existing;
   const admission = {
     entryStatus: "confirmed" as const,
     participationStatus: "active" as const,

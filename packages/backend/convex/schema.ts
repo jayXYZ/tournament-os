@@ -1197,13 +1197,13 @@ export default defineSchema({
     // no email fallback) stamped at registration time and copied onto standings
     // rows, match players, and meeting seats, so roster, standings, and
     // pairings list queries never join through to the user document per
-    // row. Absent when the entry has no usable name yet — an account with no
-    // name, or an entry enrolled by email alone (CONTEXT.md "Awaiting
-    // Player Details"): player-facing readers show nothing for such a row,
-    // and play cannot start while one is in the field
-    // (model/registrations.ts registrationHasUsableName). Kept current by
-    // the sign-in re-stamp (syncRegistrationNameStamps in
-    // model/registrations.ts, which also documents both fields).
+    // row. Absent when the entry has no usable name yet — one enrolled by
+    // email alone (CONTEXT.md "Awaiting Player Details"): player-facing
+    // readers show nothing for such a row, and play cannot start while one
+    // is in the field (model/registrations.ts registrationHasUsableName).
+    // Kept current as the account signs in or saves its names
+    // (syncRegistrationNameStamps in model/registrations.ts).
+    // model/nameStamps.ts documents the fields.
     playerName: v.optional(v.string()),
     // Present (true) when an organizer supplied this entry's playerName for
     // this event ("Add guest", "Continue as guest" — model/roster.ts). The

@@ -119,8 +119,8 @@ export {
 // (organizerNamed) keeps that name: it labels the entrant in that event
 // whatever the account's profile says. Rows whose stamps already match are
 // skipped, so an unchanged sign-in writes nothing. Each range is read from
-// its end, newest events first and cancelled rows last, so an account past
-// the bound keeps a stale name on old history, not on an entry in play.
+// its end, so cancelled rows come last: past the bound, those keep a stale
+// name until staff restore them (refreshAccountNames).
 export async function syncRegistrationNameStamps(
   ctx: MutationCtx,
   userId: Id<"users">,
