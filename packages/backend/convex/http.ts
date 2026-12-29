@@ -65,23 +65,42 @@ http.route({
             ? session.payment_intent
             : (session.payment_intent?.id ?? null);
         if (holds) {
-          const { state, chargeId } = stripePaymentIntentId
+          const hold = stripePaymentIntentId
             ? await gateway.retrieveHold({
                 paymentIntentId: stripePaymentIntentId,
               })
             : { state: "released" as const, chargeId: null };
-          if (state !== "released")
+          let { state } = hold;
+          const completed = {
+            stripeEventId: event.id,
+            orderId,
+            sessionId: session.id,
+          };
+          if (state === "released")
+            await ctx.runMutation(
+              internal.payments.webhooks.handleCheckoutHoldLost,
+              completed,
+            );
+          else
             await ctx.runMutation(
               internal.payments.webhooks.handleCheckoutCompleted,
               {
-                stripeEventId: event.id,
-                orderId,
-                sessionId: session.id,
+                ...completed,
                 stripePaymentIntentId,
-                stripeChargeId: chargeId,
+                stripeChargeId: hold.chargeId,
                 held: state === "held",
               },
             );
+          // Only now can payment_intent.canceled find the order, so one that
+          // arrived earlier was missed. Asking again catches it.
+          if (state === "held" && stripePaymentIntentId)
+            ({ state } = await gateway.retrieveHold({
+              paymentIntentId: stripePaymentIntentId,
+            }));
+          if (state === "released" && stripePaymentIntentId)
+            await ctx.runMutation(internal.payments.holds.recordLapse, {
+              paymentIntentId: stripePaymentIntentId,
+            });
           break;
         }
         // The one Stripe read fulfillment needs: the charge that will anchor
@@ -158,6 +177,10 @@ http.route({
         await ctx.runMutation(internal.payments.webhooks.handleDisputeCreated, {
           stripeEventId: event.id,
           stripeChargeId: chargeId,
+          stripePaymentIntentId:
+            typeof dispute.payment_intent === "string"
+              ? dispute.payment_intent
+              : dispute.payment_intent?.id,
         });
         break;
       }

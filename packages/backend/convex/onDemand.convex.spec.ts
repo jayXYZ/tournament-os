@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
+  cancelRegistrationAsPlayer,
   organizerIdentity,
   playerIdentity,
   rawSeed,
@@ -397,6 +398,17 @@ test("a waiting event stays in upcoming listings all day", async () => {
     paginationOpts: { numItems: 10, cursor: null },
   });
   expect(page.map((row) => row.name)).toEqual(["Dated", "Pod"]);
+  // Open now means today: another day's event isn't taking players yet.
+  const openAt = async (now: number) =>
+    (
+      await t.query(lifecycle.listPublic, {
+        view: "open",
+        now,
+        paginationOpts: { numItems: 10, cursor: null },
+      })
+    ).page.map((row) => row.name);
+  expect(await openAt(Date.now())).toContain("Pod");
+  expect(await openAt(today.opensAt - 1)).not.toContain("Pod");
 });
 
 test("a day pass admits only to on-demand events on its day", async () => {
@@ -521,6 +533,28 @@ describe("the day an on-demand event runs", () => {
     });
   });
 
+  test("the day keeps the hour that clocks repeat at midnight", async () => {
+    const { read } = await setup({
+      day: "2027-04-03T15:00Z",
+      timeZone: "America/Santiago",
+    });
+    expect((await read()).onDemand).toEqual({
+      opensAt: startOf("2027-04-03T03:00Z"),
+      closesAt: startOf("2027-04-04T04:00Z") - 1,
+    });
+  });
+
+  test("a zone where the day is already over is refused", async () => {
+    const { owner, event, read } = await setup();
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        timeZone: "Pacific/Kiritimati",
+      }),
+    ).rejects.toThrow("day has passed");
+    expect((await read()).lifecycle).toBe("registration");
+  });
+
   test("an unfilled event is cancelled when its day ends, and its run stops", async () => {
     const { t, tournamentId, join, read, run, settle } = await setup({
       playerCapacity: 2,
@@ -567,7 +601,7 @@ describe("the day an on-demand event runs", () => {
   });
 
   test("a full event held by check-in outlives its day for the organizer", async () => {
-    const { t, owner, event, tournamentId, join, read } = await setup({
+    const { t, owner, event, tournamentId, join, read, settle } = await setup({
       playerCapacity: 2,
     });
     await owner.mutation(registrations.setCheckInEnabled, {
@@ -580,6 +614,59 @@ describe("the day an on-demand event runs", () => {
       tournamentId,
     });
     expect((await read()).lifecycle).toBe("registration");
+    // Seats can't be added to it, and nothing starts it automatically.
+    await expect(
+      owner.mutation(lifecycle.updateTournamentSetup, {
+        ...event,
+        playerCapacity: 4,
+      }),
+    ).rejects.toThrow("day is over");
+    await owner.mutation(registrations.setCheckInEnabled, {
+      ...event,
+      enabled: false,
+    });
+    await settle();
+    expect((await read()).lifecycle).toBe("registration");
+    // It can't refill either, so losing a seat ends it.
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
+    await settle();
+    expect((await read()).lifecycle).toBe("cancelled");
+  });
+
+  test("a queue moves only on the day, and nobody starts the event sooner", async () => {
+    const { t, owner, event, tournamentId, join, read, settle } = await setup({
+      playerCapacity: 2,
+      startDate: startOf("2027-03-20T12:00Z"),
+    });
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      automaticWaitlist: true,
+    });
+    const [, , third] = await join(1, 2, 3);
+    await owner.mutation(lifecycle.updateTournamentSetup, {
+      ...event,
+      onDemand: true,
+      startDate: startOf("2027-03-08T12:00Z"),
+    });
+    await expect(owner.mutation(rounds.startTournament, event)).rejects.toThrow(
+      "before its day",
+    );
+    await cancelRegistrationAsPlayer(
+      t.withIdentity(playerIdentity(1)),
+      tournamentId,
+    );
+    await settle();
+    const waiting = async () =>
+      (await t.run((ctx) => ctx.db.get(third)))!.entryStatus;
+    expect(await waiting()).toBe("waitlisted");
+    vi.advanceTimersByTime(today.closesAt + 1000 - Date.now());
+    await t.finishInProgressScheduledFunctions();
+    await settle();
+    expect(await waiting()).toBe("confirmed");
+    expect((await read()).lifecycle).toBe("in_progress");
   });
 
   test("a filled test event waits for its day, then starts", async () => {
@@ -838,7 +925,7 @@ describe("an event that keeps running", () => {
     ).rejects.toThrow("Only on-demand events");
   });
 
-  test("a convention's next event stays on its schedule and in its passes", async () => {
+  test("a convention's next event stays on its schedule, and a pass covers later ones", async () => {
     const { t, owner, organizationId, settle } = await setup();
     const start = Date.now();
     const conventionId = await owner.mutation(
@@ -851,6 +938,9 @@ describe("an event that keeps running", () => {
         playerCapacity: 100,
       },
     );
+    await owner.mutation(api.conventions.lifecycle.publishConvention, {
+      conventionId,
+    });
     const tournamentId = await owner.mutation(
       api.conventions.events.createTournamentForConvention,
       {
@@ -863,27 +953,55 @@ describe("an event that keeps running", () => {
         phases: [{ phaseOrder: 1, phaseRoundMode: "dynamic" }],
       },
     );
-    await rawSeed(t, "include the event in the default pass", async (ctx) => {
-      const pass = (await ctx.db.query("conventionTicketTypes").first())!;
-      await ctx.db.patch(pass._id, { includedTournamentIds: [tournamentId] });
-    });
     await owner.mutation(lifecycle.publishTournament, { tournamentId });
-    for (const n of [1, 2])
-      await t
-        .withIdentity(playerIdentity(n))
-        .mutation(registrations.registerSelf, { tournamentId });
-    await settle();
-    const { next, pass } = await t.run(async (ctx) => ({
-      next: await ctx.db
-        .query("tournaments")
-        .withIndex("by_onDemandSeries", (q) =>
-          q.eq("onDemandSeries", tournamentId),
-        )
-        .order("desc")
-        .first(),
-      pass: await ctx.db.query("conventionTicketTypes").first(),
-    }));
-    expect(next).toMatchObject({ name: "Draft #8", conventionId });
-    expect(pass?.includedTournamentIds).toEqual([tournamentId, next?._id]);
+    const pass = await t.run(
+      async (ctx) => (await ctx.db.query("conventionTicketTypes").first())!._id,
+    );
+    const holder = t.withIdentity(playerIdentity(9));
+    await holder.mutation(
+      api.conventions.registrations.registerSelfForConvention,
+      { conventionId, ticketTypeId: pass },
+    );
+    const run = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query("tournaments")
+          .withIndex("by_onDemandSeries", (q) =>
+            q.eq("onDemandSeries", tournamentId),
+          )
+          .take(5),
+      );
+    const fill = async (event: Id<"tournaments">, players: number[]) => {
+      for (const n of players)
+        await t
+          .withIdentity(playerIdentity(n))
+          .mutation(registrations.registerSelf, { tournamentId: event });
+      await settle();
+    };
+    await fill(tournamentId, [1, 2]);
+    await fill((await run())[1]._id, [3, 4]);
+    const events = await run();
+    expect(events.map(({ name }) => name)).toEqual([
+      "Draft #7",
+      "Draft #8",
+      "Draft #9",
+    ]);
+    expect(events[2].conventionId).toBe(conventionId);
+
+    // The pass changes only now, after every event in the run opened.
+    const covered = async (included: number) => {
+      await rawSeed(t, "include one event in the pass", (ctx) =>
+        ctx.db.patch(pass, { includedTournamentIds: [events[included]._id] }),
+      );
+      return await Promise.all(
+        events.map(
+          async ({ publicCode }) =>
+            (await holder.query(lifecycle.getPublicTournament, { publicCode }))
+              ?.convention?.myBadgeCompsThisEvent,
+        ),
+      );
+    };
+    expect(await covered(0)).toEqual([true, true, true]);
+    expect(await covered(1)).toEqual([false, true, true]);
   });
 });

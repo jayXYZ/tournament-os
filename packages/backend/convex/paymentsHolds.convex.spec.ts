@@ -22,6 +22,9 @@ const stripe = vi.hoisted(() => ({
   sessions: [] as Array<{ orderId: string; hold: boolean }>,
   intents: {} as Record<string, "held" | "captured" | "released">,
   refunds: [] as string[],
+  expired: [] as string[],
+  // Runs once, right after the next time the app reads a hold.
+  afterRead: undefined as (() => void) | undefined,
   // Calls to fail before Stripe answers again.
   outage: 0,
 }));
@@ -54,12 +57,16 @@ vi.mock("./stripe/client", () => {
         const sessionId = `cs_${stripe.sessions.length}`;
         return Promise.resolve({ sessionId, url: `https://pay/${sessionId}` });
       },
-      expireCheckoutSession: () => Promise.resolve(),
-      retrieveHold: ({ paymentIntentId }: { paymentIntentId: string }) =>
-        Promise.resolve({
-          state: stripe.intents[paymentIntentId],
-          chargeId: `ch_${paymentIntentId}`,
-        }),
+      expireCheckoutSession: ({ sessionId }: { sessionId: string }) => {
+        stripe.expired.push(sessionId);
+        return Promise.resolve();
+      },
+      retrieveHold: ({ paymentIntentId }: { paymentIntentId: string }) => {
+        const state = stripe.intents[paymentIntentId];
+        stripe.afterRead?.();
+        stripe.afterRead = undefined;
+        return Promise.resolve({ state, chargeId: `ch_${paymentIntentId}` });
+      },
       captureHold: async (args: { paymentIntentId: string }) =>
         await settle("captured")(args),
       releaseHold: async (args: { paymentIntentId: string }) =>
@@ -84,6 +91,8 @@ beforeEach(() => {
   stripe.sessions = [];
   stripe.intents = {};
   stripe.refunds = [];
+  stripe.expired = [];
+  stripe.afterRead = undefined;
   stripe.outage = 0;
 });
 afterEach(() => {
@@ -153,8 +162,8 @@ async function setup(options: { onDemand?: boolean } = {}) {
     const session = stripe.sessions.length;
     const { orderId, hold } = stripe.sessions[session - 1];
     const paymentIntent = `pi_${session}`;
-    const complete = async () => {
-      if (hold) stripe.intents[paymentIntent] = "held";
+    const complete = async (state: Hold = "held") => {
+      if (hold) stripe.intents[paymentIntent] = state;
       await deliver("checkout.session.completed", {
         id: `cs_${session}`,
         payment_status: hold ? "unpaid" : "paid",
@@ -452,7 +461,7 @@ test("held cards pin the event to its day", async () => {
   for (const change of [
     { startDate: dayEnd + 1 },
     { onDemand: false, startDate: dayEnd + 1 },
-    { timeZone: "Asia/Tokyo" },
+    { timeZone: "America/New_York" },
   ])
     await expect(
       owner.mutation(lifecycle.updateTournamentSetup, { ...event, ...change }),
@@ -475,4 +484,110 @@ test("held cards pin the event to its day", async () => {
       .withIdentity(playerIdentity(1))
       .action(api.payments.checkout.createEntryCheckout, event),
   ).rejects.toThrow("Registration opens on Monday, March 8.");
+});
+
+test("switching to on demand holds the card of a player who had yet to pay", async () => {
+  const { owner, event, checkout, order, settle } = await setup({
+    onDemand: false,
+  });
+  const before = await checkout(1);
+  expect(stripe.sessions[0].hold).toBe(false);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: true,
+    startDate: Date.now(),
+  });
+  await settle();
+  // The checkout still open would have charged at once.
+  expect(stripe.expired).toEqual(["cs_1"]);
+  const { orderId, complete } = await checkout(1);
+  expect(orderId).toBe(before.orderId);
+  expect(stripe.sessions[1].hold).toBe(true);
+  await complete();
+  expect(await order(orderId)).toMatchObject({
+    status: "authorized",
+    hold: "held",
+  });
+});
+
+test("a hold finishing after the event took a set start is released", async () => {
+  const { owner, event, checkout, order, settle } = await setup();
+  const { orderId, paymentIntent, complete } = await checkout(1);
+  await owner.mutation(lifecycle.updateTournamentSetup, {
+    ...event,
+    onDemand: false,
+    startDate: dayEnd + 1,
+  });
+  await complete();
+  await settle();
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect(stripe.intents[paymentIntent]).toBe("released");
+  expect(stripe.refunds).toEqual([]);
+});
+
+test("a dispute that beats the capture's answer still marks the order", async () => {
+  const { deliver, pay, order, settle } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  await pay(2);
+  stripe.outage = 2;
+  await settle();
+  // Captured, but the answer was lost, so no order has this charge yet.
+  stripe.intents[paymentIntent] = "captured";
+  await deliver("charge.dispute.created", {
+    charge: `ch_${paymentIntent}`,
+    payment_intent: paymentIntent,
+  });
+  await settle(60_000);
+  expect(await order(orderId)).toMatchObject({
+    status: "disputed",
+    hold: "settled",
+    stripeChargeId: `ch_${paymentIntent}`,
+  });
+});
+
+test("a hold cancelled before its checkout is recorded takes no seat", async () => {
+  const { checkout, deliver, order, read, settle } = await setup();
+  const gone = await checkout(1);
+  await gone.complete("released");
+  expect(await order(gone.orderId)).toMatchObject({
+    status: "failed",
+    entryStatus: "cancelled",
+  });
+  // The player can simply try again.
+  const again = await checkout(1);
+  expect(again.orderId).not.toBe(gone.orderId);
+  // This one is cancelled between reading it and recording it.
+  stripe.afterRead = () => {
+    stripe.intents[again.paymentIntent] = "released";
+  };
+  await again.complete();
+  await deliver("payment_intent.canceled", {
+    id: "pi_unrelated",
+    capture_method: "manual",
+  });
+  await settle();
+  expect(await order(again.orderId)).toMatchObject({
+    status: "expired",
+    hold: "settled",
+    entryStatus: "cancelled",
+  });
+  expect((await read()).confirmedRegistrationCount).toBe(0);
+});
+
+test("a hold that lapses as the event is cancelled reads canceled", async () => {
+  const { owner, event, deliver, pay, order } = await setup();
+  const { orderId, paymentIntent } = await pay(1);
+  await owner.mutation(lifecycle.cancelTournament, event);
+  await deliver("payment_intent.canceled", {
+    id: paymentIntent,
+    capture_method: "manual",
+  });
+  expect(await order(orderId)).toMatchObject({
+    status: "canceled",
+    hold: "settled",
+  });
 });

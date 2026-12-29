@@ -703,6 +703,10 @@ that day, by a player or by staff, so there is no pre-registration. An event
 that hasn't filled when the day ends is cancelled. A full one that something
 still holds back stays for the organizer to start or cancel.
 
+An event starts itself only on its day, and an organizer can't start one
+before then. A full event left past its day ends if it loses a seat. An
+automatic waitlist promotes players only on the day.
+
 The start obeys the ordinary rules. Unfinished check-in, or an entry Awaiting
 Player Details, holds a full event until the last one is resolved. An event
 with a Player Meeting always leaves the start to the organizer, as does a
@@ -719,7 +723,8 @@ Ticket Type's admission window overlaps the event's day.
 
 A paid On-demand Event takes a **Card Hold** at signup and charges it when
 play starts. It has no refund deadline: anyone who leaves before the start
-pays nothing. The day cannot change while cards are on hold.
+pays nothing. The day cannot change while cards are on hold. Changing the day,
+or switching to or from on demand, closes checkouts already open.
 
 An On-demand Event can **keep running**, which is the default in the create
 form. When it fills, or an organizer starts it early, the next event opens for
@@ -736,7 +741,8 @@ Once an event in a run takes no more players, its Public Code opens the
 oldest event that still does, and its page links there. A player confirmed in
 the original keeps opening the original. A Ticket Type that includes an event
 in the run includes the events after it too, so its holders enter each one
-free. Rewinding round one stops that event repeating but keeps the next one.
+free. Every event uses the same starting table number. A decklist deadline and
+[visiting staff](docs/event-staff.md) do not carry over. Rewinding round one stops that event repeating but keeps the next one.
 _Avoid_: queue, pickup event, side event
 
 **Card Hold**:

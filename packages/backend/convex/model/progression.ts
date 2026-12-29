@@ -2,7 +2,10 @@ import { closeWaiting } from "./waitlist";
 import { expireStaff } from "./eventStaff";
 import { heldTablesValid } from "./fixedTables";
 import { startTimer } from "./timer";
-import { onDemandDay } from "@paper-pairings/shared/event-start";
+import {
+  onDemandDay,
+  onDemandRegistration,
+} from "@paper-pairings/shared/event-start";
 import {
   onDemandFieldComplete,
   requestNextOnDemand,
@@ -888,6 +891,10 @@ export async function startTournament(
   ctx: MutationCtx,
   { tournament, user }: ProgressionActor,
 ): Promise<Id<"tournamentRounds">> {
+  if (onDemandRegistration(tournament, Date.now()) === "early")
+    throw userError(
+      "This event can't start before its day. Change its day to start sooner.",
+    );
   const { actions } = await analyzeProgression(ctx, tournament);
   return await executeStartTournament(
     ctx,
@@ -909,8 +916,9 @@ export async function startOnDemand(
   if (
     !tournament ||
     !onDemandFieldComplete(tournament) ||
-    // Test players can fill an event before its day.
-    tournament.onDemand!.opensAt > Date.now() ||
+    // Test players can fill an event before its day, and one held past its
+    // day is the organizer's to start.
+    onDemandRegistration(tournament, Date.now()) !== "open" ||
     (await ctx.db.get(tournament.organizationId))?.status !== "active"
   )
     return;

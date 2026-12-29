@@ -4,6 +4,7 @@ import type { api } from "@paper-pairings/backend/convex/_generated/api";
 import {
   onDemandDay,
   onDemandRegistration,
+  type OnDemandDay,
 } from "@paper-pairings/shared/event-start";
 
 import type { ViewerAuthGate } from "./auth-readiness";
@@ -73,7 +74,7 @@ export type RegistrationAction =
   // An on-demand event takes players only on its day (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
   // pending entry that owes payment, after a move to a later day.
-  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
+  | { kind: "opensLater"; day: OnDemandDay; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   | { kind: "badgeBlocked"; reason: Exclude<BadgeGate, null> };
 
@@ -156,7 +157,7 @@ export type JoinAction =
   // An on-demand event takes players only on its day (model/onDemand.ts
   // requireOnDemandOpen). `canWithdraw` when the viewer already holds a
   // pending entry that owes payment, after a move to a later day.
-  | { kind: "opensLater"; opensAt: number; canWithdraw: boolean }
+  | { kind: "opensLater"; day: OnDemandDay; canWithdraw: boolean }
   // A badge-gated convention child event the viewer's badge doesn't admit.
   // `canWithdraw` when the viewer already holds a pending entry (an approved
   // application or unfinished checkout) that the gate now stops them from
@@ -324,7 +325,7 @@ function deriveForViewer(
       return { kind: "signInToCheck" };
     if (!open || window === "over") return { kind: "closed" };
     return day && window === "early"
-      ? { kind: "opensLater", opensAt: day.opensAt, canWithdraw: false }
+      ? { kind: "opensLater", day, canWithdraw: false }
       : { kind: "signIn" };
   }
   if (registration === undefined) {
@@ -378,7 +379,7 @@ function deriveForViewer(
         if (open && day && window === "early") {
           return {
             kind: "opensLater",
-            opensAt: day.opensAt,
+            day,
             canWithdraw: true,
           };
         }
@@ -428,7 +429,7 @@ function deriveForViewer(
     return { kind: "closed" };
   }
   if (day && window === "early") {
-    return { kind: "opensLater", opensAt: day.opensAt, canWithdraw: false };
+    return { kind: "opensLater", day, canWithdraw: false };
   }
   if (tournament.inviteOnly && !personalInvitation)
     return { kind: "personalInvitationRequired" };

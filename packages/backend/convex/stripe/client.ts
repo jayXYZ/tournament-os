@@ -5,6 +5,7 @@ import {
   type ChargeFeeRequest,
   type ChargeFeeResult,
 } from "./chargeFee";
+import { isDefinitiveStripeFailure } from "./errors";
 
 import type { StripeCountry } from "@paper-pairings/shared/payment-fees";
 
@@ -212,6 +213,8 @@ export function getStripeGateway(secretKey: string): StripeGateway {
 
   // Stripe refuses to capture or cancel an intent that already left the held
   // state, which is an answer rather than a failure: read which state it is.
+  // One it refuses while the card is still held is worth asking again, and
+  // that ends by itself: Stripe cancels an intent whose hold runs out.
   async function settleHold(
     paymentIntentId: string,
     settle: () => Promise<Stripe.PaymentIntent>,
@@ -219,11 +222,10 @@ export function getStripeGateway(secretKey: string): StripeGateway {
     try {
       return holdFromIntent(await settle());
     } catch (error) {
-      if (
-        error instanceof Stripe.errors.StripeInvalidRequestError &&
-        error.code === "payment_intent_unexpected_state"
-      )
-        return await retrieveHold(paymentIntentId);
+      if (isDefinitiveStripeFailure(error)) {
+        const hold = await retrieveHold(paymentIntentId);
+        if (hold.state !== "held") return hold;
+      }
       throw error;
     }
   }

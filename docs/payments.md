@@ -316,16 +316,22 @@ A paid [On-demand Event](../CONTEXT.md#containers) authorizes the card at
 signup and captures it when play starts. `payments/holds.ts` owns the whole
 life of a hold. Conventions and events with a start time charge at Checkout.
 
-- **Taking one.** An order created while the event waits stores
-  `hold: "requested"`, and its Checkout Session uses manual capture. The
+- **Taking one.** Each checkout attempt reads whether the event is waiting. If
+  so, the order stores `hold: "requested"` and its Checkout Session uses manual
+  capture. Changing the event's day, or switching it to or from on demand,
+  expires the sessions already open. The
   completion webhook reads the PaymentIntent. If the card is authorized, the
   order becomes `authorized` and `hold: "held"`, and the player takes the
-  seat. A hold that can't take a seat is released, never refunded.
+  seat. A hold that can't take a seat, or that completes once the event no
+  longer waits, is released, never refunded. The webhook reads the
+  PaymentIntent again after recording a hold, so a cancellation that arrived
+  first is not missed.
 - **Settling one.** Each hold is settled from current state: captured when
   the event has started, released when the order no longer stands, and left
   alone while the event waits. A failed Stripe call retries after a minute,
   doubling to six hours, until Stripe reports the card captured or released.
-  Then the order reads `hold: "settled"`.
+  Then the order reads `hold: "settled"`. A refused capture is retried too,
+  because Stripe cancels the PaymentIntent once the hold runs out.
 - **Charging.** Capture makes the order `paid`. If the event was cancelled or
   the seat lost while the capture was on its way, the charge is refunded in
   full with no fee deducted from the organizer.
@@ -334,6 +340,8 @@ life of a hold. Conventions and events with a start time charge at Checkout.
   play the order reads `expired` and the seat is freed. After the start the
   order reads `failed` and the player keeps the seat. The roster shows
   **Failed**, and the organizer collects the entry or removes the player.
+- **A dispute that beats the capture's answer** is matched by PaymentIntent. It
+  settles the hold, and the order reads `disputed`.
 - **Other rules.** The event's day can't change while a card is on hold.
   Payout and deletion wait until every hold settles.
 

@@ -4,7 +4,10 @@ import { useMutation } from 'convex/react'
 import { toast } from 'sonner'
 
 import { api } from '@paper-pairings/backend/convex/_generated/api'
-import { onDemandDay } from '@paper-pairings/shared/event-start'
+import {
+  onDemandMidday,
+  unstartedOnDemandDay,
+} from '@paper-pairings/shared/event-start'
 import { DecklistPolicyField } from '../../decklist-policy'
 import { isPreStartLocked } from './is-pre-start-locked'
 import { PublicationFields } from './publication-fields'
@@ -78,7 +81,7 @@ function SettingsForm({
   // A wall time and its zone are one edit. Untouched fields follow the
   // subscription and never overwrite another organizer's changes on save.
   const [draft, setDraft] = useState<Partial<TournamentBasicsValue>>({})
-  const waiting = onDemandDay(tournament)
+  const waiting = unstartedOnDemandDay(tournament)
   const saved = {
     name: tournament.name,
     playerCapacity: String(tournament.playerCapacity),
@@ -86,7 +89,7 @@ function SettingsForm({
       ? ''
       : venueInput(tournament.startDate, tournament.timeZone),
     onDemand: waiting !== null,
-    day: waiting ? venueDay(waiting.opensAt, tournament.timeZone) : '',
+    day: waiting ? venueDay(onDemandMidday(waiting), tournament.timeZone) : '',
     // Switching to on demand keeps running unless admission rules out others.
     onDemandRepeat: waiting
       ? !!tournament.onDemandRepeat

@@ -549,14 +549,27 @@ export async function removeBadge(
 // the pass's convention (a detach leaves stale ids behind; re-checking
 // membership keeps them inert). Comped players enter a paid event free —
 // no order is ever created for them.
-function ticketTypeCompsChildEvent(
+//
+// Including one event of a repeating on-demand run includes every later one
+// (CONTEXT.md "On-demand Event"), whenever the pass was edited.
+async function ticketTypeCompsChildEvent(
+  ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   ticketType: Doc<"conventionTicketTypes"> | null,
 ) {
-  return (
-    ticketType !== null &&
-    ticketType.conventionId === tournament.conventionId &&
-    ticketType.includedTournamentIds.includes(tournament._id)
+  if (!ticketType || ticketType.conventionId !== tournament.conventionId)
+    return false;
+  const included = ticketType.includedTournamentIds;
+  if (included.includes(tournament._id)) return true;
+  const series = tournament.onDemandSeries;
+  if (!series) return false;
+  // The run is named after its first event.
+  if (included.includes(series)) return true;
+  const events = await Promise.all(included.map((id) => ctx.db.get(id)));
+  return events.some(
+    (event) =>
+      event?.onDemandSeries === series &&
+      event._creationTime < tournament._creationTime,
   );
 }
 
@@ -678,7 +691,11 @@ export async function badgeChildEventAdmission(
   }
   const ticketType = await ctx.db.get(badge.ticketTypeId);
   return {
-    compsThisEvent: ticketTypeCompsChildEvent(tournament, ticketType),
+    compsThisEvent: await ticketTypeCompsChildEvent(
+      ctx,
+      tournament,
+      ticketType,
+    ),
     // A confirmed badge whose ticket-type row is gone is not refused for its
     // day: there is no admission window left to fall outside of.
     coversThisEvent:

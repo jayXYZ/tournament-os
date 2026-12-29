@@ -26,11 +26,15 @@ import {
 } from "@/lib/checkout-browser";
 import { formatCents, repeatCancellationWarning } from "@/lib/format";
 import { palette } from "@/lib/palette";
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
+import { useClientClock } from "@/lib/client-clock";
 import { useEntryCheckout, useOfferExpired } from "@/lib/use-entry-checkout";
 
 const blocked = {
   full: "This tournament is full. Check the event for available places.",
   closed: "Registration is closed.",
+  over: "Registration is closed.",
+  early: "Registration isn’t open yet. Check the event for its day.",
   badge: "Check your convention badge before paying.",
   included: "Your badge includes this event. Return to the event to register.",
   review: "Review your registration at the event before paying.",
@@ -193,9 +197,14 @@ function Order({ code, subject }: { code: string; subject: string }) {
   );
   const order = event?.order;
   const state = paymentReturnState(order, event?.confirmed);
+  const now = useClientClock({ enabled: !!event?.onDemandDay });
+  const window = onDemandRegistration(
+    { lifecycle: "registration", onDemand: event?.onDemandDay },
+    now,
+  );
   const block = useOfferExpired(order?.offerExpiresAt)
     ? "expired"
-    : event?.retryBlocked;
+    : (event?.retryBlocked ?? (window === "open" ? undefined : window));
   const pending = state === "awaiting" || state === "required";
   const checkout = useEntryCheckout(
     code,

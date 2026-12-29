@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { intakeComplete } from "./registrationFields";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -144,6 +145,8 @@ export async function advanceWaitlist(
   } else {
     if (
       t.lifecycle !== "registration" ||
+      // An on-demand event's seats are taken on its day.
+      onDemandRegistration(t, Date.now()) !== "open" ||
       !roomForOffer(t) ||
       (await ctx.db.get(t.organizationId))?.status !== "active"
     )

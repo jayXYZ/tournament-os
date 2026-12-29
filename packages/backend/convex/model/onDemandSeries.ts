@@ -10,10 +10,6 @@ import {
 import { onDemandFieldComplete, scheduleOnDemandDay } from "./onDemand";
 import { writePhases } from "./phases";
 import { mintUniquePublicCode } from "./publicCodes";
-import {
-  MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE,
-  MAX_TICKET_TYPES_PER_CONVENTION,
-} from "./ticketTypes";
 import { canViewTournament, MAX_LISTING_NAME_LENGTH } from "./tournaments";
 import { project, storedDoc } from "./views";
 
@@ -28,9 +24,9 @@ const venueFields = storedDoc("tournaments").pick(
   "cityKey",
 );
 
-// Only the newest events of a run can still be open. More than one is rare: a
-// cancellation reopened a seat while check-in held a full event.
-const RECENT_EVENTS = 10;
+// Several events of a run can be registering at once: full ones check-in still
+// holds, and one a cancellation reopened.
+const MAX_REGISTERING = 50;
 
 function takesPlayers(event: Tournament) {
   return (
@@ -48,17 +44,18 @@ export async function onDemandSuccessor(
   inviteCode: string | undefined,
 ): Promise<Tournament | null> {
   if (!event.onDemandSeries || takesPlayers(event)) return null;
-  const recent = await ctx.db
+  const registering = await ctx.db
     .query("tournaments")
-    .withIndex("by_onDemandSeries", (q) =>
-      q.eq("onDemandSeries", event.onDemandSeries),
+    .withIndex("by_onDemandSeries_and_lifecycle", (q) =>
+      q
+        .eq("onDemandSeries", event.onDemandSeries)
+        .eq("lifecycle", "registration"),
     )
-    .order("desc")
-    .take(RECENT_EVENTS);
+    .take(MAX_REGISTERING);
   // The oldest open event fills first.
-  const next = recent
-    .reverse()
-    .find((other) => other.onDemand !== undefined && takesPlayers(other));
+  const next = registering.find(
+    (other) => other.onDemand !== undefined && takesPlayers(other),
+  );
   return next && (await canViewTournament(ctx, next, inviteCode)) ? next : null;
 }
 
@@ -155,22 +152,6 @@ export async function openNext(
       tournamentName: name,
     },
   });
-  // A pass sold as including this event keeps covering the run.
-  const passes = await ctx.db
-    .query("conventionTicketTypes")
-    .withIndex("by_conventionId_and_sortOrder", (q) =>
-      q.eq("conventionId", source.conventionId!),
-    )
-    .take(MAX_TICKET_TYPES_PER_CONVENTION);
-  for (const pass of passes)
-    if (
-      pass.includedTournamentIds.includes(source._id) &&
-      pass.includedTournamentIds.length <
-        MAX_INCLUDED_TOURNAMENTS_PER_TICKET_TYPE
-    )
-      await ctx.db.patch("conventionTicketTypes", pass._id, {
-        includedTournamentIds: [...pass.includedTournamentIds, nextId],
-      });
 }
 
 // "Friday draft" is followed by "Friday draft #2", then "Friday draft #3".

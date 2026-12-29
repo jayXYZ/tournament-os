@@ -1403,3 +1403,25 @@ test("recovering a failed read after offer expiry cannot hand off a pending chec
     quiet.mockRestore();
   }
 });
+
+test("offers no retry outside an on-demand event's day", () => {
+  for (const [opensAt, closesAt, message] of [
+    [1, 2, "isn’t open yet"],
+    [-2, -1, "Registration is closed."],
+  ] as const) {
+    mock.query.mockReturnValue({
+      tournamentId: "event",
+      name: "Cup",
+      confirmed: false,
+      onDemandDay: { opensAt, closesAt },
+      order: {
+        status: "requires_payment",
+        orderId: "order",
+        totalCents: 2194,
+      },
+    });
+    render();
+    expect(text()).toContain(message);
+    expect(text()).not.toContain("Retry payment");
+  }
+});

@@ -1,4 +1,3 @@
-import { onDemandDay } from "@paper-pairings/shared/event-start";
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import { recordFact } from "./outbox";
@@ -577,6 +576,28 @@ export async function requireNoCardHolds(
     );
 }
 
+// The event now charges on other terms or runs on another day, so checkouts
+// already open close and their players start again. Best effort: one that
+// completes first is settled on its own terms (payments/webhooks.ts).
+const MAX_EXPIRED_CHECKOUTS = 256;
+export async function expireOpenCheckouts(
+  ctx: MutationCtx,
+  tournamentId: Id<"tournaments">,
+) {
+  const orders = await ownerOrdersQuery(
+    ctx,
+    { kind: "tournament", tournamentId },
+    "awaiting_payment",
+  ).take(MAX_EXPIRED_CHECKOUTS);
+  for (const { stripeCheckoutSessionId: sessionId } of orders)
+    if (sessionId)
+      await ctx.scheduler.runAfter(
+        0,
+        internal.payments.checkout.expireAbandonedSession,
+        { sessionId },
+      );
+}
+
 // The refund statuses that are "not settled yet": the money's whereabouts
 // are undecided, so nothing that assumes a final answer (a payout, a hard
 // delete) may proceed. A row whose outcome is unknown (needs_attention)
@@ -873,11 +894,6 @@ export async function createEntryOrder(
     purpose: args.purpose,
     amountBreakdown: computeOrderBreakdown(entryFeeCents, feeConfigFromEnv()),
     status: "requires_payment",
-    // Fixed now, so the terms a player sees at checkout are the ones applied.
-    hold:
-      args.owner.kind === "tournament" && onDemandDay(args.owner.event)
-        ? "requested"
-        : undefined,
     updatedAt: now,
   });
   if (waitlist && offerExpiresAt) {

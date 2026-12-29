@@ -191,10 +191,7 @@ async function recordCapture(
 // released. An authorized one lapsed or was cancelled in Stripe: before play
 // the player loses the seat it paid for, and once play has begun they keep it
 // and the order reads failed for the organizer to follow up.
-export async function recordRelease(
-  ctx: MutationCtx,
-  order: Doc<"paymentOrders">,
-) {
+async function recordRelease(ctx: MutationCtx, order: Doc<"paymentOrders">) {
   const now = Date.now();
   if (order.status !== "authorized") {
     await patchOrder(ctx, order, { hold: "settled", updatedAt: now });
@@ -202,9 +199,11 @@ export async function recordRelease(
   }
   const entry = await registrationForOrder(ctx, order);
   const ref = await paidEventForOrder(ctx, order);
-  const open = ref?.event.lifecycle === "registration";
+  const lifecycle = ref?.event.lifecycle;
+  const open = lifecycle === "registration";
+  const cancelled = lifecycle === "cancelled";
   await patchOrder(ctx, order, {
-    status: open ? "expired" : "failed",
+    status: open ? "expired" : cancelled ? "canceled" : "failed",
     hold: "settled",
     updatedAt: now,
   });
@@ -213,11 +212,34 @@ export async function recordRelease(
     owner: order,
     registration: entry.registration,
     actorRole: "system",
-    event: open ? { type: "hold_released" } : { type: "payment_failed" },
+    event:
+      open || cancelled
+        ? { type: "hold_released" }
+        : { type: "payment_failed" },
   });
   if (open && ref.kind === "tournament" && entry.kind === "tournament")
     await releaseLapsedSeat(ctx, ref.event, entry.registration, order._id);
 }
+
+// Records a hold Stripe reports gone, if an order still counts on it.
+export async function lapseHold(ctx: MutationCtx, paymentIntentId: string) {
+  const order = await ctx.db
+    .query("paymentOrders")
+    .withIndex("by_stripePaymentIntentId", (q) =>
+      q.eq("stripePaymentIntentId", paymentIntentId),
+    )
+    .unique();
+  if (order?.hold === "held") await recordRelease(ctx, order);
+}
+
+export const recordLapse = internalMutation({
+  args: { paymentIntentId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { paymentIntentId }) => {
+    await lapseHold(ctx, paymentIntentId);
+    return null;
+  },
+});
 
 // Lets go of an authorized order's card because its entry is over.
 export async function releaseHold(

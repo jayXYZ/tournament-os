@@ -1,4 +1,4 @@
-import { requestOnDemandStart } from "./onDemand";
+import { requestOnDemandClose, requestOnDemandStart } from "./onDemand";
 import type {
   IndexRangeBuilder,
   OrderedQuery,
@@ -948,6 +948,9 @@ export async function adjustConfirmedRegistrationCount(
     confirmedRegistrationCount,
     updatedAt: now,
   });
-  if (delta > 0 && "onDemand" in event)
-    await requestOnDemandStart(ctx, { ...event, confirmedRegistrationCount });
+  if ("onDemand" in event)
+    await (delta > 0 ? requestOnDemandStart : requestOnDemandClose)(ctx, {
+      ...event,
+      confirmedRegistrationCount,
+    });
 }

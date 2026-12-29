@@ -957,7 +957,7 @@ function RegistrationPanel({
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">
             Registration opens on{' '}
-            {formatOnDemandDay(action, tournament.timeZone, 'long')}.
+            {formatOnDemandDay(action.day, tournament.timeZone, 'long')}.
           </p>
           {action.canWithdraw ? withdrawButton : null}
         </div>

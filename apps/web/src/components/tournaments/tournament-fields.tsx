@@ -223,9 +223,9 @@ export function TournamentBasicsFields({
             </FieldLabel>
             <FieldDescription>
               When this event fills or starts, open another with the same
-              settings, so the next player is first in the next one. It stops at
-              the end of the day, or when you turn this off or cancel the event
-              that is open.
+              settings, so the next player is first in the next one. Every one
+              uses the same starting table number. It stops at the end of the
+              day, or when you turn this off or cancel the event that is open.
             </FieldDescription>
           </FieldContent>
         </Field>

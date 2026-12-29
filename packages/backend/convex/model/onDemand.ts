@@ -21,10 +21,12 @@ type OnDemandState = Pick<
 >;
 
 function dayOn(date: string, timeZone: string): OnDemandDay {
-  const day = moment.tz(date, "YYYY-MM-DD", timeZone);
+  const day = moment.tz(date, "YYYY-MM-DD", timeZone).startOf("day");
   return {
-    opensAt: day.clone().startOf("day").valueOf(),
-    closesAt: day.clone().endOf("day").valueOf(),
+    opensAt: day.valueOf(),
+    // Measured from the next midnight: where clocks go back at midnight, the
+    // day's last hour happens twice.
+    closesAt: day.clone().add(1, "day").startOf("day").valueOf() - 1,
   };
 }
 
@@ -46,6 +48,7 @@ export function onDemandStartInZone(
   to: string,
 ) {
   const onDemand = dayOn(dateOf(day.opensAt, from), to);
+  requireDayAhead(onDemand);
   return { onDemand, startDate: onDemand.closesAt };
 }
 
@@ -78,12 +81,19 @@ export async function scheduleOnDemandDay(
   tournamentId: Id<"tournaments">,
   day: OnDemandDay,
 ) {
-  if (day.opensAt > Date.now())
+  if (day.opensAt > Date.now()) {
     await ctx.scheduler.runAt(
       day.opensAt,
       internal.tournaments.lifecycle.startOnDemand,
       { tournamentId },
     );
+    // A queue kept from before the event was on demand also waits for its day.
+    await ctx.scheduler.runAt(
+      day.opensAt,
+      internal.tournaments.registrations.advanceWaitlist,
+      { tournamentId },
+    );
+  }
   await ctx.scheduler.runAt(
     day.closesAt + 1,
     internal.tournaments.lifecycle.closeOnDemandDay,
@@ -120,6 +130,20 @@ export async function requestOnDemandStart(
   // Opened even while check-in or a meeting holds this start: the next player
   // should never be turned away.
   await requestNextOnDemand(ctx, tournament);
+}
+
+// A full event outlives its day for the organizer to start. Once it loses a
+// seat it can no longer fill, so it ends like any other that didn't.
+export async function requestOnDemandClose(
+  ctx: MutationCtx,
+  tournament: OnDemandState,
+) {
+  if (onDemandRegistration(tournament, Date.now()) === "over")
+    await ctx.scheduler.runAfter(
+      0,
+      internal.tournaments.lifecycle.closeOnDemandDay,
+      { tournamentId: tournament._id },
+    );
 }
 
 // Asks for the next event of a repeating run (model/onDemandSeries.ts). Its

@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { registrationFields } from "../registrationValues";
 import { eraseAnswers } from "../model/registrationFields";
 import {
@@ -58,6 +59,7 @@ import { userError } from "../model/errors";
 import { phasesInOrder, writePhases } from "../model/phases";
 import {
   requireEntryFeeEditable,
+  expireOpenCheckouts,
   requireNoCardHolds,
   eventPaymentHold,
   requireEventPaymentsSettled,
@@ -465,6 +467,7 @@ export const updateTournamentSetup = mutation({
       ) {
         if (onDemand) requireCompetition(tournament);
         await requireNoCardHolds(ctx, tournament._id);
+        await expireOpenCheckouts(ctx, tournament._id);
         patch.onDemand = onDemand;
         if (!onDemand) patch.onDemandRepeat = undefined;
         if (onDemand && tournament.lifecycle === "registration")
@@ -506,8 +509,16 @@ export const updateTournamentSetup = mutation({
         );
       }
       patch.playerCapacity = playerCapacity;
-      if (playerCapacity > tournament.playerCapacity)
+      if (playerCapacity > tournament.playerCapacity) {
+        if (
+          tournament.lifecycle === "registration" &&
+          onDemandRegistration({ ...tournament, ...patch }, now) === "over"
+        )
+          throw userError(
+            "This event's day is over, so nobody could take the new seats.",
+          );
         await requestPromotion(ctx, tournament);
+      }
     }
     if (args.format !== undefined) {
       patch.format = args.format;

@@ -1,3 +1,4 @@
+import { onDemandRegistration } from "@paper-pairings/shared/event-start";
 import { normalizeCity as cityKey } from "@paper-pairings/shared/venue";
 import {
   paginationOptsValidator,
@@ -214,7 +215,9 @@ export async function publicTournaments(
       .filter(
         (event) =>
           matchesTournament(event, args) &&
-          (args.view === "upcoming" || hasCapacityAvailable(event)),
+          (args.view === "upcoming" ||
+            (hasCapacityAvailable(event) &&
+              onDemandRegistration(event, args.now) === "open")),
       )
       .map(async (event) => {
         // A public child stays discoverable on its own without disclosing

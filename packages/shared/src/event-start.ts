@@ -30,8 +30,14 @@ export function onDemandRegistration(
   return now < day.opensAt ? "early" : now > day.closesAt ? "over" : "open";
 }
 
+// An instant to show the day from. Midnight can fall on the day before where
+// the device's time zone rules differ from the server's.
+export function onDemandMidday({ opensAt, closesAt }: OnDemandDay) {
+  return Math.trunc((opensAt + closesAt) / 2);
+}
+
 export function formatOnDemandDay(
-  day: Pick<OnDemandDay, "opensAt">,
+  day: OnDemandDay,
   timeZone: string,
   style: "short" | "long",
 ) {
@@ -41,17 +47,26 @@ export function formatOnDemandDay(
     month: style,
     day: "numeric",
     ...(style === "long" && { year: "numeric" }),
-  }).format(day.opensAt);
+  }).format(onDemandMidday(day));
 }
 
-// What stands in for a start time until an on-demand event starts. Null once
-// startDate is a real start. One cancelled before it started keeps showing its
-// day, so it never reads as due at 11:59 PM.
+// The day of an on-demand event that never started, or null once startDate is
+// a real start. One cancelled while waiting keeps its day, so it never reads
+// as due at 11:59 PM.
+export function unstartedOnDemandDay(event: {
+  startDate: number;
+  onDemand?: OnDemandDay;
+}) {
+  return event.onDemand && event.startDate === event.onDemand.closesAt
+    ? event.onDemand
+    : null;
+}
+
+// What stands in for a start time until an on-demand event starts.
 export function onDemandStartLabel(
   event: { startDate: number; onDemand?: OnDemandDay; timeZone: string },
   style: "short" | "long",
 ) {
-  return event.onDemand && event.startDate === event.onDemand.closesAt
-    ? `On demand · ${formatOnDemandDay(event.onDemand, event.timeZone, style)}`
-    : null;
+  const day = unstartedOnDemandDay(event);
+  return day && `On demand · ${formatOnDemandDay(day, event.timeZone, style)}`;
 }

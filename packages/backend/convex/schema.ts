@@ -1068,7 +1068,8 @@ export default defineSchema({
     // conventionId never appear when querying a concrete convention.
     .index("by_conventionId_and_startDate", ["conventionId", "startDate"])
     // Newest first is the run's order: each event opens after the last.
-    .index("by_onDemandSeries", ["onDemandSeries"]),
+    .index("by_onDemandSeries", ["onDemandSeries"])
+    .index("by_onDemandSeries_and_lifecycle", ["onDemandSeries", "lifecycle"]),
 
   appCounters: defineTable({
     key: v.string(),

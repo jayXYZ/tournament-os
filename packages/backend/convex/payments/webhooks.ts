@@ -13,7 +13,7 @@ import {
 import { isOpenOrderStatus, patchOrder } from "../model/payments";
 import { internal } from "../_generated/api";
 import { onDemandDay } from "@paper-pairings/shared/event-start";
-import { recordRelease, releaseHold, scheduleSettlement } from "./holds";
+import { lapseHold, releaseHold, scheduleSettlement } from "./holds";
 import { excludeOrderFromPayout } from "./payouts";
 import { queueRefund } from "./refunds";
 
@@ -183,7 +183,7 @@ export const handleCheckoutCompleted = internalMutation({
     const now = Date.now();
     if (args.held && lateSuccess) {
       // Nothing was charged, so the order stays closed and the card goes free.
-      if (order.hold !== "requested") return null;
+      if (order.hold === "held" || order.hold === "settled") return null;
       await patchOrder(ctx, order, {
         hold: "held",
         stripePaymentIntentId: args.stripePaymentIntentId ?? undefined,
@@ -228,8 +228,14 @@ export const handleCheckoutCompleted = internalMutation({
     // check is not a hold, so two payers can race past it and the loser is
     // made whole here instead of overfilling the field (a badge's ticket
     // type selling out counts the same as the whole convention).
+    //
+    // A card held for an event that no longer waits to start takes no seat:
+    // the player was told they would only be charged if it filled.
+    const waiting =
+      owner.kind === "tournament" && onDemandDay(owner.event) !== null;
     if (
       !lateSuccess &&
+      (!args.held || waiting) &&
       (order.offerExpiresAt === undefined ||
         (order.offerExpiresAt > now &&
           owner.kind === "tournament" &&
@@ -244,13 +250,6 @@ export const handleCheckoutCompleted = internalMutation({
         now,
         orderId: order._id,
       });
-      // The event stopped being on demand while the player was checking out,
-      // so no start will charge the card later.
-      if (
-        args.held &&
-        !(owner.kind === "tournament" && onDemandDay(owner.event))
-      )
-        await scheduleSettlement(ctx, order._id);
       return null;
     }
 
@@ -290,18 +289,31 @@ export const handlePaymentIntentCanceled = internalMutation({
     ) {
       return null;
     }
-    const order = await ctx.db
-      .query("paymentOrders")
-      .withIndex("by_stripePaymentIntentId", (q) =>
-        q.eq("stripePaymentIntentId", args.stripePaymentIntentId),
-      )
-      .unique();
-    if (order?.hold === "held") await recordRelease(ctx, order);
+    await lapseHold(ctx, args.stripePaymentIntentId);
     return null;
   },
 });
 
-// Shared shape of the two "the session closed unpaid" events. A direct
+// The session completed, but the card it held is already free. No other event
+// will close it.
+export const handleCheckoutHoldLost = internalMutation({
+  args: {
+    stripeEventId: v.string(),
+    orderId: v.string(),
+    sessionId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await closeUnpaidSession(ctx, {
+      ...args,
+      eventType: "checkout.session.completed",
+      closedStatus: "failed",
+      auditType: "payment_failed",
+    });
+    return null;
+  },
+});
+
+// Shared shape of the "the session closed unpaid" events. A direct
 // registration closes with its session; a post-approval order stays payable
 // (the approval stands), dropping back to requires_payment with no session.
 async function closeUnpaidSession(
@@ -375,6 +387,7 @@ export const handleDisputeCreated = internalMutation({
   args: {
     stripeEventId: v.string(),
     stripeChargeId: v.string(),
+    stripePaymentIntentId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     if (
@@ -386,17 +399,33 @@ export const handleDisputeCreated = internalMutation({
     ) {
       return null;
     }
-    const order = await ctx.db
-      .query("paymentOrders")
-      .withIndex("by_stripeChargeId", (q) =>
-        q.eq("stripeChargeId", args.stripeChargeId),
-      )
-      .unique();
+    const order =
+      (await ctx.db
+        .query("paymentOrders")
+        .withIndex("by_stripeChargeId", (q) =>
+          q.eq("stripeChargeId", args.stripeChargeId),
+        )
+        .unique()) ??
+      // A dispute can beat the answer to our capture, which is what tells us
+      // the charge. It proves the capture went through.
+      (args.stripePaymentIntentId
+        ? await ctx.db
+            .query("paymentOrders")
+            .withIndex("by_stripePaymentIntentId", (q) =>
+              q.eq("stripePaymentIntentId", args.stripePaymentIntentId),
+            )
+            .unique()
+        : null);
     if (!order || order.status === "disputed") {
       return null;
     }
     await patchOrder(ctx, order, {
       status: "disputed",
+      ...(order.hold === "held" && {
+        hold: "settled" as const,
+        stripeChargeId: args.stripeChargeId,
+        paidAt: Date.now(),
+      }),
       updatedAt: Date.now(),
     });
     await excludeOrderFromPayout(ctx, (await ctx.db.get(order._id))!);

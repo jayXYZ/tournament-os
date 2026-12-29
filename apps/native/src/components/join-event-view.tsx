@@ -563,8 +563,8 @@ function LiveJoin({
         {awaitsOnDemandStart(tournament) &&
           (action.kind === "pay" || action.kind === "completePayment") && (
             <Text style={styles.muted}>
-              Your card is held now and charged when play starts. Cancel before
-              then and you won’t be charged.
+              Your card is held now and charged when play starts. Cancel on the
+              web before then and you won’t be charged.
             </Text>
           )}
         <ActionSection
@@ -914,7 +914,8 @@ function ActionSection({
       return (
         <View style={styles.section}>
           <Text style={styles.muted}>
-            Registration opens on {formatOnDemandDay(action, timeZone, "long")}.
+            Registration opens on{" "}
+            {formatOnDemandDay(action.day, timeZone, "long")}.
           </Text>
           {action.canWithdraw ? withdrawButton : null}
         </View>

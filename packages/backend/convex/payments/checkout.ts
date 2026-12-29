@@ -25,6 +25,7 @@ import {
   upsertBadgeRow,
 } from "../model/conventions";
 import { userError } from "../model/errors";
+import { onDemandDay } from "@paper-pairings/shared/event-start";
 import { requireOnDemandOpen } from "../model/onDemand";
 import { inviteCodeGrantsAccess } from "../model/invites";
 import { ensureParticipantForUser } from "../model/participants";
@@ -312,9 +313,13 @@ export const beginEntryCheckout = internalMutation({
       purpose: "registration",
     });
 
+    // Read at each attempt: an order can wait unpaid while the event switches
+    // to or from on demand.
+    const hold = onDemandDay(tournament) !== null;
     const { checkoutAttempt, existingSessionId } = await bumpCheckoutAttempt(
       ctx,
       order,
+      hold,
     );
 
     return {
@@ -324,7 +329,7 @@ export const beginEntryCheckout = internalMutation({
       transferGroup: orderTransferGroup(order._id),
       totalCents: order.amountBreakdown.totalCents,
       productName: `${tournament.name} — entry`,
-      hold: order.hold === "requested",
+      hold,
       tournamentPublicCode: tournament.publicCode,
       // A previous session to expire before minting the replacement, so two
       // live sessions can never both pay for one order.
@@ -357,12 +362,14 @@ export const beginEntryCheckout = internalMutation({
 async function bumpCheckoutAttempt(
   ctx: MutationCtx,
   order: Doc<"paymentOrders">,
+  hold = false,
 ) {
   const checkoutAttempt = (order.checkoutAttempt ?? 0) + 1;
   const existingSessionId =
     order.stripeCheckoutSessionId ?? order.supersededSessionId ?? null;
   await patchOrder(ctx, order, {
     checkoutAttempt,
+    hold: hold ? "requested" : undefined,
     stripeCheckoutSessionId: undefined,
     supersededSessionId: existingSessionId ?? undefined,
     ...(order.status === "awaiting_payment"
@@ -494,8 +501,11 @@ export const attachCheckoutSession = internalMutation({
     if (!isOpenOrderStatus(order.status)) {
       return false;
     }
+    const t = order.tournamentId && (await ctx.db.get(order.tournamentId));
+    // The event switched to or from on demand since this attempt began.
+    if (t && (order.hold === "requested") !== (onDemandDay(t) !== null))
+      return false;
     if (order.offerExpiresAt && order.tournamentId) {
-      const t = await ctx.db.get(order.tournamentId);
       if (
         !t ||
         t.lifecycle !== "registration" ||

@@ -1,3 +1,4 @@
+import { onDemandDay } from "@paper-pairings/shared/event-start";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -35,6 +36,7 @@ import { registrationForUser } from "../model/registrations";
 import { feeConfigFromEnv } from "../stripe/config";
 import { project } from "../model/views";
 import {
+  onDemandDayValidator,
   orderAmountBreakdownValidator,
   paymentOrderPurposeValidator,
   paymentOrderStatusValidator,
@@ -174,6 +176,9 @@ export const getMyEntryPayment = query({
       confirmed: v.boolean(),
       admissionRevision: v.optional(v.string()),
       retryBlocked: retryBlock,
+      // An on-demand event takes payment only on this day. The client holds
+      // the clock.
+      onDemandDay: v.optional(onDemandDayValidator),
       scheduleWarning: scheduleWarningValidator,
       repeatDropFeesKept: v.optional(v.boolean()),
       order: v.union(
@@ -213,6 +218,7 @@ export const getMyEntryPayment = query({
         payable && registration
           ? paymentRetryBlock(tournament, registration, order, details)
           : undefined,
+      onDemandDay: onDemandDay(tournament) ?? undefined,
       admissionRevision: registration?.admissionRevision,
       scheduleWarning: details?.convention?.scheduleWarning,
       repeatDropFeesKept:

@@ -113,7 +113,7 @@ describe("viewer-specific admission", () => {
     both({ ...owing, now: 1000 }, "completePayment");
     expect(deriveJoinAction({ ...owing, now: 999, signedIn: true })).toEqual({
       kind: "opensLater",
-      opensAt: 1000,
+      day: onDemand,
       canWithdraw: true,
     });
     expect(deriveJoinAction({ ...owing, now: 2000, signedIn: true }).kind).toBe(
