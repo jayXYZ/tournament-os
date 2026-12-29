@@ -58,11 +58,14 @@ export function InviteLinkCard({
   }
   const over = isConventionLocked(convention)
   // The URL is the convention page's own, so on a convention that is not
-  // private it still opens like any other visit.
-  const whoKeepsAccess =
-    convention.visibility === 'private'
-      ? 'Anyone who already started a badge registration keeps access.'
-      : 'The convention page stays open to everyone until you switch to private.'
+  // private it still opens like any other visit. A draft's page is open to
+  // nobody yet, so there is no remaining access to describe.
+  const remainingAccess =
+    convention.lifecycle === 'setup'
+      ? ''
+      : convention.visibility === 'private'
+        ? ' Anyone who already started a badge registration keeps access.'
+        : ' The convention page stays open to everyone until you switch to private.'
   const url = invite && conventionInviteUrl(convention.publicCode, invite.code)
 
   return (
@@ -94,14 +97,12 @@ export function InviteLinkCard({
               }
               icon={<RefreshCw />}
               title="Regenerate the invite link?"
-              description={`The current link stops working as an invite, along with every copy you've shared. ${whoKeepsAccess}`}
+              description={`The current link stops working as an invite, along with every copy you've shared.${remainingAccess}`}
               actionLabel="Regenerate"
               failureMessage="Could not create an invite link."
               onConfirm={async () => {
                 await regenerateInviteLink({ conventionId })
-                toast.success(
-                  'New invite link created. Previously shared links no longer work.',
-                )
+                toast.success('New invite link created.')
               }}
             />
             {/* Never locked, unlike the other settings: a leaked link must
@@ -116,7 +117,7 @@ export function InviteLinkCard({
               icon={<Link2Off />}
               destructive
               title="Disable the invite link?"
-              description={`The link stops working as an invite, along with every copy you've shared. ${whoKeepsAccess}`}
+              description={`The link stops working as an invite, along with every copy you've shared.${remainingAccess}`}
               actionLabel="Disable link"
               failureMessage="Could not disable the invite link."
               onConfirm={async () => {

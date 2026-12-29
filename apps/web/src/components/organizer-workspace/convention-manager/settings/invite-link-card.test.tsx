@@ -110,6 +110,14 @@ test('disabling a public convention link does not claim to close its page', () =
   expect(dialog.textContent).toContain('stays open to everyone')
 })
 
+test('disabling a draft link does not claim its page is open', () => {
+  render(live, { visibility: 'public', lifecycle: 'setup' })
+  act(() => button('Disable')!.click())
+  const dialog = document.querySelector('[role="alertdialog"]')!
+  expect(dialog.textContent).toContain('stops working as an invite')
+  expect(dialog.textContent).not.toContain('stays open')
+})
+
 test('a public convention shows the card only while a link is live', () => {
   render(null, { visibility: 'public' })
   expect(container.textContent).toBe('')
