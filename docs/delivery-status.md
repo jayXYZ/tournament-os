@@ -21,7 +21,7 @@ and say what is unknown rather than treating it as a release check.
 
 ## Web deck warnings between minute ticks, 2026-12-29
 
-This covers the web follow-up to #170 at `defee826edffb8b1f29707a4b199f15dbd269178`,
+This covers the web follow-up to #170 at `a37a11a4611de237a56745ceac05ca9df45574fb`,
 on macOS arm64 with Node 24.24.0 and pnpm 11.9.0. All data was synthetic.
 
 The [clock tests](../apps/web/src/components/player-controller/decklist/catalog-timing.test.tsx)
@@ -31,7 +31,8 @@ correction, review queue, free paste preview and table Companion check keep
 the old warning until the next minute tick when a release is exported and
 published within one minute, or reaches nine days. A release published long
 after its export never lagged, so expect this with a live feed only at nine
-days. The legality setting lags at nine days only. With a paste open, the editor's draft warning is outdated in the same way.
+days. The legality setting lags at nine days only. Before the fix, the
+editor's draft warning was also outdated with a paste open.
 
 All 15 pass at this commit. They use the fixture catalog, a simulated clock
 and a stand-in for the queries that runs the shared checker with the client's
@@ -39,22 +40,20 @@ and a stand-in for the queries that runs the shared checker with the client's
 Player and staff drafts and an open paste survived with no write. Player
 submission stayed open until its own deadline. Five separate minute ticks
 added no query key. Each editor used three in all, for no release, the
-release and its expiry.
-[Core tests](../packages/tournament-core/src/deck-clock.test.ts) cover a
-browser clock behind the release, a backward clock correction, a short
-sleep and minutes with no timer.
+release and its expiry. [Core tests](../packages/tournament-core/src/deck-clock.test.ts)
+cover a browser clock behind the release, backward clock corrections on
+either side of a boundary, a short sleep and minutes with no timer.
 
 The parts of `pnpm check` ran in parallel with `VITEST_MAX_WORKERS=2` and
-passed 2,925 workspace tests (175 shared, 1,299 backend, 537 core, 244 native
+passed 2,926 workspace tests (175 shared, 1,299 backend, 538 core, 244 native
 and 670 web) and 15 Node tests. `pnpm perf:web` stayed within every limit
 except entry CSS, at 196,122 of 195,000 bytes. That matches `main` at
 `24227329` and #181 covers it.
 
 A one-off script, not kept in the repository, drove Chromium 151.0.7922.34
 against local Convex `precompiled-2026-12-17-eff3605` on the real clock. It
-ran on the source committed as `7496a1e8`, before the timer learned to wait
-again after firing early.
-The player draft, staff review and signed-out preview changed 15, 40 and 28 ms
+ran on the source committed as `7496a1e8`, before the timer handled clock
+corrections. The player draft, staff review and signed-out preview changed 15, 40 and 28 ms
 after expiry. They changed 58, 57 and 36 ms after a publish that began 10
 seconds into a minute. The server then refused the banned draft, the editor
 kept it and the saved list stayed at revision 1.

@@ -327,7 +327,8 @@ special timing. Use
 `now` passed to `useMyDecklist` and `useStaffDecklist`. It reads the shared
 `cardCatalog.latest` subscription and sets one timer in the minute that
 contains the boundary. It never runs ahead of the device clock. Keep
-`useClientClock` for screens that only show a deadline.
+`useClientClock` for screens that show no legality verdict, such as the
+player controller.
 
 Use `getMyDecklist` for policy, catalog version, revision and current
 `check`. The stored `decklist.verdict` belongs to the accepted revision.
