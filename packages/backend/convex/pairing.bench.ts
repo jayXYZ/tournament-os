@@ -1,4 +1,4 @@
-import { bench, expect } from "vitest";
+import { expect, test } from "vitest";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { buildSwissPairings, type RankedRegistration } from "./model/pairing";
@@ -41,8 +41,10 @@ function benchmark(
   expect(
     pairs.filter((p) => met(Number(p.playerOne._id), Number(p.playerTwo!._id))),
   ).toHaveLength(minimum);
-  bench(name, () => {
-    run();
+  test(name, async ({ bench }) => {
+    await bench(name, () => {
+      run();
+    }).run();
   });
 }
 
