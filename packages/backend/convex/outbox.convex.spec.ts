@@ -126,7 +126,7 @@ test("publication is the only pairing consumer, five minutes before the first cl
     durationMs: 50 * 60_000,
   });
   expect(
-    (await t.run((ctx) => ctx.db.get(tournamentId)))?.roundTimer,
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))?.roundTimer,
   ).toMatchObject({ startedAt: now, endsAt: now + 50 * 60_000 });
   expect(
     (await t.query(jobs.diagnostics, { now: now + 60_000 })).oldestPageAgeMs,
@@ -315,7 +315,9 @@ test("a rewound round cannot send its retry to the replacement table", async () 
   const roundId = await start();
   const old = await claim();
   const [d] = await deliveries();
-  await t.run((ctx) => ctx.db.patch(d.matchId!, { tableNumber: 7 }));
+  await t.run((ctx) =>
+    ctx.db.patch("tournamentMatches", d.matchId!, { tableNumber: 7 }),
+  );
   const request = await t.mutation(jobs.begin, old);
   if (!request || "to" in request) throw new Error("Expected pairing");
   expect(capture(request).preview).toBe("Round 1 · Table 7");
@@ -332,7 +334,9 @@ test("a rewound round cannot send its retry to the replacement table", async () 
       )
       .unique(),
   );
-  await t.run((ctx) => ctx.db.patch(match!._id, { tableNumber: 12 }));
+  await t.run((ctx) =>
+    ctx.db.patch("tournamentMatches", match!._id, { tableNumber: 12 }),
+  );
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await deliveries()).toMatchObject([
     { roundId, state: "suppressed", suppression: "assignment" },
@@ -488,7 +492,9 @@ test("a definite refusal can be retried under live gates and cleanup fences late
   expect(await deliveries()).toMatchObject([
     { state: "suppressed", suppression: "destination" },
   ]);
-  await t.run((ctx) => ctx.db.patch(tournamentId, { isTestEvent: true }));
+  await t.run((ctx) =>
+    ctx.db.patch("tournaments", tournamentId, { isTestEvent: true }),
+  );
   await organizer.mutation(api.tournaments.lifecycle.deleteTournament, {
     tournamentId,
   });
@@ -605,7 +611,9 @@ test("revoked release, opt-out, and expiry are rechecked at the handoff", async 
     response: "accepted",
   });
   await t.run((ctx) =>
-    ctx.db.patch(roundId, { pairingsPublishedAt: undefined }),
+    ctx.db.patch("tournamentRounds", roundId, {
+      pairingsPublishedAt: undefined,
+    }),
   );
   for (const [index, registrationId] of registrationIds.slice(0, 3).entries()) {
     if (index === 2) vi.setSystemTime(Date.now() + 60_000);
@@ -613,7 +621,7 @@ test("revoked release, opt-out, and expiry are rechecked at the handoff", async 
       (d) => d.registrationId === registrationId,
     )!;
     await t.mutation(jobs.sweep, {});
-    const current = await t.run((ctx) => ctx.db.get(d._id));
+    const current = await t.run((ctx) => ctx.db.get("deliveries", d._id));
     expect(
       await t.mutation(jobs.begin, { id: d._id, attempt: current!.attempt }),
     ).toBeNull();
@@ -698,20 +706,20 @@ test("a capacity cut and rewind fit the transaction budget with one fact per cha
       });
       await ctx.db.insert("roundStandings", { ...standing, rank, playerId });
     }
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       playerCapacity: 2048,
       confirmedRegistrationCount: 2048,
     });
   });
   await organizer.mutation(rounds.generateNextRound, { tournamentId });
   expect(
-    (await t.run((ctx) => ctx.db.get(tournamentId)))?.participationCounts
-      ?.eliminated,
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))
+      ?.participationCounts?.eliminated,
   ).toBe(2046);
   await organizer.mutation(rounds.rewindLatestRound, { tournamentId });
   expect(
-    (await t.run((ctx) => ctx.db.get(tournamentId)))?.participationCounts
-      ?.eliminated,
+    (await t.run((ctx) => ctx.db.get("tournaments", tournamentId)))
+      ?.participationCounts?.eliminated,
   ).toBe(0);
   const facts = await t.run((ctx) =>
     ctx.db

@@ -107,7 +107,7 @@ export const purge = internalMutation({
       .query("notificationSettings")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .unique();
-    if (account) await ctx.db.delete(account._id);
+    if (account) await ctx.db.delete("notificationSettings", account._id);
     const overrides = await ctx.db
       .query("notificationOverrides")
       .withIndex("by_userId_and_ownerId", (q) => q.eq("userId", userId))
@@ -165,7 +165,7 @@ export const resolve = query({
       !["sending", "accepted", "parked"].includes(d.state)
     )
       return null;
-    const tournament = await ctx.db.get(d.ownerId);
+    const tournament = await ctx.db.get("tournaments", d.ownerId);
     if (
       !tournament ||
       tournament.pendingCleanup ||
@@ -186,12 +186,13 @@ export const resolve = query({
       notice: d.renderedNotice ?? d.notice,
     };
     const parent =
-      tournament.conventionId && (await ctx.db.get(tournament.conventionId));
+      tournament.conventionId &&
+      (await ctx.db.get("conventions", tournament.conventionId));
     const convention =
       parent && (await canViewConvention(ctx, parent))
         ? { kind: "convention" as const, code: parent.publicCode }
         : undefined;
-    const round = await ctx.db.get(d.roundId);
+    const round = await ctx.db.get("tournamentRounds", d.roundId);
     if (!round || round.tournamentId !== d.ownerId) return null;
     if (d.notice === "tournament")
       return { kind: "tournament" as const, code, convention, foreground };

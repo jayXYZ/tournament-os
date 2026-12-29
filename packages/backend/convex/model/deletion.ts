@@ -85,7 +85,7 @@ async function drainPaidEventMoneyRows(
       if (pass.budget < 1) {
         return false;
       }
-      await ctx.db.delete(transfer._id);
+      await ctx.db.delete("payoutTransfers", transfer._id);
       pass.budget -= 1;
     }
     // A full page may hide transfers past its end; the payout must survive
@@ -94,7 +94,7 @@ async function drainPaidEventMoneyRows(
     if (transfersPageFull || pass.budget < 1) {
       return false;
     }
-    await ctx.db.delete(payout._id);
+    await ctx.db.delete("eventPayouts", payout._id);
     pass.budget -= 1;
   }
 
@@ -151,7 +151,8 @@ export async function eraseRosterEmails(
       q.eq("tournamentId", tournamentId),
     )
     .take(limit);
-  for (const marker of markers) await ctx.db.delete(marker._id);
+  for (const marker of markers)
+    await ctx.db.delete("rosterEnrollmentEmails", marker._id);
   return markers.length;
 }
 
@@ -210,7 +211,7 @@ export async function deleteTournamentOperationalDataBatch(
           limit + 1,
         );
         for (const revision of revisions.slice(0, limit)) {
-          await ctx.db.delete(revision._id);
+          await ctx.db.delete("matchResultRevisions", revision._id);
           pass.budget -= 1;
         }
         // The next pass finds the remaining revisions through this match.
@@ -218,10 +219,10 @@ export async function deleteTournamentOperationalDataBatch(
           return false;
         }
         for (const player of players) {
-          await ctx.db.delete(player._id);
+          await ctx.db.delete("tournamentMatchPlayers", player._id);
           pass.budget -= 1;
         }
-        await ctx.db.delete(match._id);
+        await ctx.db.delete("tournamentMatches", match._id);
         pass.budget -= 1;
       }
       const standings = await ctx.db
@@ -236,7 +237,7 @@ export async function deleteTournamentOperationalDataBatch(
       if (pass.budget < 1) {
         return false;
       }
-      await ctx.db.delete(round._id);
+      await ctx.db.delete("tournamentRounds", round._id);
       pass.budget -= 1;
     }
     const seats = await ctx.db
@@ -251,7 +252,7 @@ export async function deleteTournamentOperationalDataBatch(
     if (pass.budget < 1) {
       return false;
     }
-    await ctx.db.delete(phase._id);
+    await ctx.db.delete("tournamentPhases", phase._id);
     pass.budget -= 1;
   }
 
@@ -304,10 +305,10 @@ export async function deleteTournamentOperationalDataBatch(
     if (pass.budget < 2) {
       return false;
     }
-    await ctx.db.delete(testPlayer._id);
+    await ctx.db.delete("testTournamentPlayers", testPlayer._id);
     // A dummy player's Guest participant belongs to this tournament alone,
     // so it dies with the test data.
-    await ctx.db.delete(testPlayer.participantId);
+    await ctx.db.delete("participants", testPlayer.participantId);
     pass.budget -= 2;
   }
 
@@ -368,7 +369,7 @@ export async function deleteConventionOperationalDataBatch(
     if (pass.budget < 1) {
       return false;
     }
-    await ctx.db.patch(child._id, {
+    await ctx.db.patch("tournaments", child._id, {
       conventionId: undefined,
       updatedAt: Date.now(),
     });

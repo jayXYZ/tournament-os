@@ -91,8 +91,10 @@ test("a warning is private, superseded append-only, and survives rewind without 
       contestant.query(player.getMyCurrentMatch, event),
       contestant.query(player.getMyMatchHistory, event),
       contestant.query(player.getLatestStandings, event),
-      t.run((ctx) => ctx.db.get(subject.registrationId)),
-      t.run((ctx) => ctx.db.get(event.tournamentId)),
+      t.run((ctx) =>
+        ctx.db.get("tournamentRegistrations", subject.registrationId),
+      ),
+      t.run((ctx) => ctx.db.get("tournaments", event.tournamentId)),
     ]);
   const before = await snapshot();
   await expect(
@@ -243,7 +245,7 @@ test.each(["staff", "admin"] as const)(
     await rawSeed(
       t,
       "Active membership revocation has no public mutation",
-      (ctx) => ctx.db.delete(membership._id),
+      (ctx) => ctx.db.delete("organizationMemberships", membership._id),
     );
     expect(await member.query(conduct.session, subject)).toBeNull();
     await expect(member.mutation(conduct.history, next)).rejects.toThrow();
@@ -280,7 +282,7 @@ test("revoked event staff keep their player match and unrelated Staff role only"
     organizationId,
   });
   const { publicCode } = (await t.run((ctx) =>
-    ctx.db.get(event.tournamentId),
+    ctx.db.get("tournaments", event.tournamentId),
   ))!;
   const managed = () =>
     member.query(lifecycle.getManagedTournament, { publicCode });
@@ -295,7 +297,7 @@ test("revoked event staff keep their player match and unrelated Staff role only"
   expect((await read()).page).toHaveLength(1);
 
   await rawSeed(t, "No active membership revocation API", (ctx) =>
-    ctx.db.delete(membership._id),
+    ctx.db.delete("organizationMemberships", membership._id),
   );
   expect(
     (
@@ -408,8 +410,10 @@ test("a Claim collision never merges histories", async () => {
     t,
     "simulate an email change after both enrollments",
     async (ctx) => {
-      const row = await ctx.db.get(guest);
-      await ctx.db.patch(row!.participantId, { contactEmail: identity.email });
+      const row = await ctx.db.get("tournamentRegistrations", guest);
+      await ctx.db.patch("participants", row!.participantId, {
+        contactEmail: identity.email,
+      });
     },
   );
   await t.withIdentity(identity).mutation(api.users.upsertMe, {});
@@ -506,7 +510,8 @@ test("hard deletion purges private rows", async () => {
   await rawSeed(
     t,
     "exercise the test-event exception on a real played fixture",
-    (ctx) => ctx.db.patch(event.tournamentId, { isTestEvent: true }),
+    (ctx) =>
+      ctx.db.patch("tournaments", event.tournamentId, { isTestEvent: true }),
   );
   await owner.mutation(lifecycle.deleteTournament, event);
   for (const table of [
@@ -745,7 +750,7 @@ test("a revoked review cannot issue a penalty and a failed DQ cannot remove the 
     }),
   ).rejects.toThrow();
   await rawSeed(t, "No active membership revocation API", (ctx) =>
-    ctx.db.delete(membership._id),
+    ctx.db.delete("organizationMemberships", membership._id),
   );
   await expect(staff.mutation(conduct.record, args)).rejects.toThrow();
   expect(await participationOf(t, subject.registrationId)).toBe("active");

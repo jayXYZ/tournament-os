@@ -35,7 +35,7 @@ export async function deliveryStatus(
   ctx: QueryCtx,
   id?: Id<"deliveries">,
 ): Promise<Infer<typeof mailStatus>> {
-  const d = id && (await ctx.db.get(id));
+  const d = id && (await ctx.db.get("deliveries", id));
   if (!d || d.channel !== "email")
     return mailMode() === "off" ? "disabled" : "unsent";
   if (
@@ -146,7 +146,7 @@ export async function invitationFor(
   ctx: QueryCtx,
   eventId: Id<"domainEvents">,
 ) {
-  const event = await ctx.db.get(eventId);
+  const event = await ctx.db.get("domainEvents", eventId);
   return event?.fact.kind === "invitation_requested"
     ? ctx.db.get(event.fact.invitationId)
     : null;
@@ -173,7 +173,7 @@ export async function checkMail(
   )
     return "destination";
   if ("organizationId" in row) {
-    const org = await ctx.db.get(row.organizationId);
+    const org = await ctx.db.get("organizations", row.organizationId);
     if (
       org?.status !== "active" ||
       org._id !== d.ownerId ||
@@ -195,7 +195,7 @@ export async function checkMail(
       ),
     };
   }
-  const tournament = await ctx.db.get(row.ownerId);
+  const tournament = await ctx.db.get("tournaments", row.ownerId);
   if (
     !tournament ||
     tournament._id !== d.ownerId ||

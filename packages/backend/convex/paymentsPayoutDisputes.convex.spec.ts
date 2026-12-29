@@ -212,7 +212,7 @@ async function markCompleted(
   tournamentId: Id<"tournaments">,
 ) {
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -342,8 +342,8 @@ test("a missing order cannot leave a phantom payment in the payout totals", asyn
   const missingId = await payAsPlayer(other, event, 2);
   const row = await transferRow(t, orderId);
   await t.run(async (ctx) => {
-    expect(await ctx.db.get(missingId)).toBeNull();
-    await ctx.db.patch(row._id, { orderId: missingId });
+    expect(await ctx.db.get("paymentOrders", missingId)).toBeNull();
+    await ctx.db.patch("payoutTransfers", row._id, { orderId: missingId });
   });
   await retryAsOwner(t, tournamentId);
   expect(gatewayState.transfers).toEqual([]);
@@ -608,7 +608,9 @@ test.each(["direct", "capability blocked"] as const)(
     // The operator confirmed absence in Stripe and cleared the uncertainty.
     // The earlier row must see the returned deduction before it dispatches.
     await t.run(async (ctx) => {
-      await ctx.db.patch(parked._id, { outcomeUnknown: false });
+      await ctx.db.patch("payoutTransfers", parked._id, {
+        outcomeUnknown: false,
+      });
     });
     gatewayState.failTransfers = false;
     await retryAsOwner(t, tournamentId);
@@ -657,6 +659,7 @@ test.each(["failed", "queued"] as const)(
       expect(rows).toHaveLength(65);
       for (const row of rows) {
         await ctx.db.patch(
+          "payoutTransfers",
           row._id,
           row._id === parked._id
             ? {
@@ -676,7 +679,9 @@ test.each(["failed", "queued"] as const)(
     });
     await dispute(t, "ch_p66");
     await t.run(async (ctx) => {
-      await ctx.db.patch(parked._id, { outcomeUnknown: false });
+      await ctx.db.patch("payoutTransfers", parked._id, {
+        outcomeUnknown: false,
+      });
     });
     await retryAsOwner(t, tournamentId);
     expect(gatewayState.transfers).toHaveLength(64);
@@ -743,7 +748,7 @@ test("an uncertain amount stays lookup-only even after another row absorbs the r
   // An earlier request for player 3 may already have moved the full $20.
   const uncertain = await transferRow(t, uncertainOrder);
   await t.run(async (ctx) => {
-    await ctx.db.patch(uncertain._id, {
+    await ctx.db.patch("payoutTransfers", uncertain._id, {
       status: "failed",
       firstRequestAt: Date.now(),
       outcomeUnknown: true,
@@ -846,7 +851,9 @@ test("a dispute after the transfer was sent is recorded on the order and leaves 
 
   // The money already moved: clawback is a support workflow, so the sent
   // row and the payout's totals stay a true record of what was transferred.
-  const order = await t.run(async (ctx) => ctx.db.get(orderId));
+  const order = await t.run(async (ctx) =>
+    ctx.db.get("paymentOrders", orderId),
+  );
   expect(order!.status).toBe("disputed");
   expect(await transferRow(t, orderId)).toMatchObject({
     status: "sent",
@@ -869,7 +876,7 @@ test("a zero-amount row disputed after completion leaves the totals and never se
 
   // An absorbed fee larger than one entry fee zeroes player 1's row.
   await t.run(async (ctx) => {
-    const order = (await ctx.db.get(skippedOrderId))!;
+    const order = (await ctx.db.get("paymentOrders", skippedOrderId))!;
     await ctx.db.insert("paymentRefunds", {
       organizationId: order.organizationId,
       orderId: skippedOrderId,

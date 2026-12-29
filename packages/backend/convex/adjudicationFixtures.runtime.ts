@@ -92,7 +92,7 @@ export async function matchState(
   matchId: Id<"tournamentMatches">,
 ) {
   return await t.run(async (ctx) => ({
-    match: await ctx.db.get(matchId),
+    match: await ctx.db.get("tournamentMatches", matchId),
     players: await ctx.db
       .query("tournamentMatchPlayers")
       .withIndex("by_tournamentMatchId_and_playerId", (q) =>
@@ -113,7 +113,9 @@ export async function participationOf(
   registrationId: Id<"tournamentRegistrations">,
 ) {
   return await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))?.participationStatus,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))
+        ?.participationStatus,
   );
 }
 

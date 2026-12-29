@@ -34,7 +34,7 @@ export async function requireTicketType(
   ctx: QueryCtx,
   ticketTypeId: Id<"conventionTicketTypes">,
 ) {
-  const ticketType = await ctx.db.get(ticketTypeId);
+  const ticketType = await ctx.db.get("conventionTicketTypes", ticketTypeId);
   if (!ticketType) {
     throw new Error("Ticket type not found");
   }
@@ -145,9 +145,9 @@ export async function syncTicketWindow(
   conventionId: Id<"conventions">,
   ticketTypeId: Id<"conventionTicketTypes">,
 ) {
-  const convention = await ctx.db.get(conventionId);
+  const convention = await ctx.db.get("conventions", conventionId);
   if (!convention) throw new Error("Convention not found");
-  const ticket = await ctx.db.get(ticketTypeId);
+  const ticket = await ctx.db.get("conventionTicketTypes", ticketTypeId);
   const availableTicketWindows = convention.availableTicketWindows.filter(
     (window) => window.ticketTypeId !== ticketTypeId,
   );
@@ -159,7 +159,7 @@ export async function syncTicketWindow(
       saleEndDate: ticket.saleEndDate ?? ticket.admissionEndDate,
     });
   }
-  await ctx.db.patch(conventionId, { availableTicketWindows });
+  await ctx.db.patch("conventions", conventionId, { availableTicketWindows });
 }
 
 export async function adjustTicketTypeConfirmedCount(
@@ -172,7 +172,10 @@ export async function adjustTicketTypeConfirmedCount(
     return;
   }
   const confirmedCount = Math.max(0, ticketType.confirmedCount + delta);
-  await ctx.db.patch(ticketType._id, { confirmedCount, updatedAt: now });
+  await ctx.db.patch("conventionTicketTypes", ticketType._id, {
+    confirmedCount,
+    updatedAt: now,
+  });
   if (
     hasTicketTypeCapacity(ticketType) !==
     hasTicketTypeCapacity({ capacity: ticketType.capacity, confirmedCount })
@@ -324,7 +327,7 @@ export async function validIncludedTournamentIds(
   }
   const unique = [...new Set(includedTournamentIds)];
   const tournaments = await Promise.all(
-    unique.map((tournamentId) => ctx.db.get(tournamentId)),
+    unique.map((tournamentId) => ctx.db.get("tournaments", tournamentId)),
   );
   for (const tournament of tournaments) {
     if (!tournament || tournament.conventionId !== convention._id) {

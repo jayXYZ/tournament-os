@@ -105,10 +105,11 @@ async function fixture(
     ))!;
   };
   const advance = () => t.mutation(workers.advanceWaitlist, event);
-  const tournament = () => t.run((ctx) => ctx.db.get(tournamentId));
+  const tournament = () =>
+    t.run((ctx) => ctx.db.get("tournaments", tournamentId));
   const fee = () =>
     rawSeed(t, "Exercise local fee orders without a connected account", (ctx) =>
-      ctx.db.patch(tournamentId, { entryFeeCents: 1500 }),
+      ctx.db.patch("tournaments", tournamentId, { entryFeeCents: 1500 }),
     );
   const order = (n: number) =>
     player(n).query(api.payments.queries.getMyEntryOrder, {
@@ -163,7 +164,9 @@ test("private lists: drafts and opens confer nothing, explicit acceptance surviv
   await expect(owner.mutation(invites.sendDraft, issue)).rejects.toThrow(
     "changed",
   );
-  const invitation = (await t.run((ctx) => ctx.db.get(draft._id)))!;
+  const invitation = (await t.run((ctx) =>
+    ctx.db.get("personalInvitations", draft._id),
+  ))!;
   const { reference } = invitation;
   await expect(
     t.withIdentity(playerIdentity(1)).mutation(registrations.registerSelf, {
@@ -394,9 +397,10 @@ test("paid invite-only admission enforces verified access even through direct ch
     personalInvitation: link.reference,
   });
   expect(attempt.kind).toBe("checkout");
-  expect((await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt).toBe(
-    Date.now(),
-  );
+  expect(
+    (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+      ?.acceptedAt,
+  ).toBe(Date.now());
   await owner.mutation(invites.revoke, { id: link._id, version: link.version });
   await expect(
     player(1).mutation(begin, { ...event, ...(await revision(1)) }),
@@ -428,7 +432,8 @@ test("an enrolled Guest claims an existing seat without accepting or paying", as
   });
   expect(await order(1)).toBeNull();
   expect(
-    (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+    (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+      ?.acceptedAt,
   ).toBeUndefined();
 });
 
@@ -470,8 +475,10 @@ test("promotion checks badge eligibility again and skips ineligible tickets", as
     t,
     "Change the parent badge gate after both players joined the queue",
     async (ctx) => {
-      await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
-      await ctx.db.patch(event.tournamentId, { conventionId });
+      await ctx.db.patch("conventions", conventionId, {
+        badgeRequiredForChildEvents: true,
+      });
+      await ctx.db.patch("tournaments", event.tournamentId, { conventionId });
     },
   );
   await cancel(1);
@@ -631,7 +638,8 @@ test.each(["private", "public"] as const)(
       }),
     ).rejects.toThrow("claim");
     expect(
-      (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+      (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+        ?.acceptedAt,
     ).toBeUndefined();
     expect(await entry(1)).toBeNull();
     await owner.mutation(invites.revoke, {
@@ -814,7 +822,9 @@ test("a copy preserves admission and qualifier policies without invitations, fil
     decklistDeadline: null,
     refundDeadline: null,
   });
-  const draft = await t.run((ctx) => ctx.db.get(copy.tournamentId));
+  const draft = await t.run((ctx) =>
+    ctx.db.get("tournaments", copy.tournamentId),
+  );
   expect(draft).toMatchObject({
     inviteOnly: true,
     automaticWaitlist: true,
@@ -881,7 +891,8 @@ test.each(["live", "at capacity", "expired"])(
     await rawSeed(
       t,
       "Link the paid fixture to the convention before issuing a local offer",
-      (ctx) => ctx.db.patch(event.tournamentId, { conventionId }),
+      (ctx) =>
+        ctx.db.patch("tournaments", event.tournamentId, { conventionId }),
     );
     await fee();
     await register(1);
@@ -940,9 +951,10 @@ test.each(["live", "at capacity", "expired"])(
       confirmedRegistrationCount: 1,
       openOffers: full ? 1 : 0,
     });
-    expect((await t.run((ctx) => ctx.db.get(begin.orderId)))?.status).toBe(
-      "canceled",
-    );
+    expect(
+      (await t.run((ctx) => ctx.db.get("paymentOrders", begin.orderId)))
+        ?.status,
+    ).toBe("canceled");
     expect(await order(1)).toBeNull();
     if (!full) await register(2);
     else {
@@ -989,12 +1001,14 @@ test.each([false, true])(
       await player(1).query(invites.resolve, { reference: link.reference }),
     ).toMatchObject({ kind: "check" });
     expect(
-      (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+      (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+        ?.acceptedAt,
     ).toBeUndefined();
     await enter(link.reference);
-    expect((await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt).toBe(
-      Date.now(),
-    );
+    expect(
+      (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+        ?.acceptedAt,
+    ).toBe(Date.now());
     expect((await entry(1))?.entryStatus).toBe(paid ? "pending" : "confirmed");
   },
 );
@@ -1032,7 +1046,8 @@ test("a cancelled entrant cannot use a stale optional link before the expiry job
   await expect(register(1, link.reference)).rejects.toThrow("unavailable");
   expect((await entry(1))?.entryStatus).toBe("cancelled");
   expect(
-    (await t.run((ctx) => ctx.db.get(link._id)))?.acceptedAt,
+    (await t.run((ctx) => ctx.db.get("personalInvitations", link._id)))
+      ?.acceptedAt,
   ).toBeUndefined();
   await t.mutation(internal.personalInvitations.expire, {
     id: link._id,
@@ -1136,7 +1151,9 @@ test("a new checkout can claim a cancelled Guest on sign-in but a stale retry ca
     _id: registrationId,
     entryStatus: "pending",
   });
-  const accepted = await t.run((ctx) => ctx.db.get(link._id));
+  const accepted = await t.run((ctx) =>
+    ctx.db.get("personalInvitations", link._id),
+  );
   expect(accepted?.acceptedAt).toBeTypeOf("number");
   await cancel(1);
   await expect(
@@ -1144,7 +1161,9 @@ test("a new checkout can claim a cancelled Guest on sign-in but a stale retry ca
   ).rejects.toThrow("changed");
   expect((await entry(1))?.entryStatus).toBe("cancelled");
   expect((await order(1))?.status).toBe("canceled");
-  expect(await t.run((ctx) => ctx.db.get(link._id))).toEqual(accepted);
+  expect(
+    await t.run((ctx) => ctx.db.get("personalInvitations", link._id)),
+  ).toEqual(accepted);
   expect(await player(1).query(privacy.mine, { registrationId })).toBeNull();
 });
 

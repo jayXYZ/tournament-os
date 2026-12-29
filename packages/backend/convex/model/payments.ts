@@ -228,7 +228,7 @@ export async function patchOrder(
   order: Doc<"paymentOrders">,
   patch: Partial<WithoutSystemFields<Doc<"paymentOrders">>>,
 ) {
-  await ctx.db.patch(order._id, patch);
+  await ctx.db.patch("paymentOrders", order._id, patch);
   await syncRegistrationPaymentStatus(ctx, order);
   if (patch.status !== undefined) {
     await syncOrganizationPaymentHold(ctx, parseMoneyRowOwner(order));
@@ -238,9 +238,9 @@ export async function patchOrder(
       isOpenOrderStatus(order.status) &&
       !isOpenOrderStatus(patch.status)
     ) {
-      const t = await ctx.db.get(order.tournamentId);
+      const t = await ctx.db.get("tournaments", order.tournamentId);
       if (t?.automaticWaitlist) {
-        await ctx.db.patch(t._id, {
+        await ctx.db.patch("tournaments", t._id, {
           openOffers: Math.max(0, (t.openOffers ?? 0) - 1),
         });
         if (t.lifecycle === "registration")
@@ -286,7 +286,10 @@ export async function syncRegistrationPaymentStatusFor(
   ctx: MutationCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     return;
   }
@@ -297,7 +300,9 @@ export async function syncRegistrationPaymentStatusFor(
       ? undefined
       : latest?.status;
   if (registration.paymentStatus !== mirrored) {
-    await ctx.db.patch(registrationId, { paymentStatus: mirrored });
+    await ctx.db.patch("tournamentRegistrations", registrationId, {
+      paymentStatus: mirrored,
+    });
   }
 }
 
@@ -449,7 +454,7 @@ export async function seatOrder(
   registration: AnyEntryRegistration,
 ) {
   if (!registration.seatOrderId) return null;
-  const order = await ctx.db.get(registration.seatOrderId);
+  const order = await ctx.db.get("paymentOrders", registration.seatOrderId);
   if (!order || order.registrationId !== registration._id)
     throw new Error("Seat order and registration disagree");
   return order;
@@ -618,7 +623,7 @@ export async function syncOrganizationPaymentHold(
   const hold = await eventPaymentHold(ctx, eventId);
   if (!(await hasUnsettledPayments(ctx, owner, event.lifecycle))) {
     if (hold) {
-      await ctx.db.delete(hold._id);
+      await ctx.db.delete("organizationPaymentHolds", hold._id);
     }
     return;
   }
@@ -630,9 +635,9 @@ export async function syncOrganizationPaymentHold(
     });
     // A late webhook must restore the normal owner recovery path, including
     // the active-organization check on refund checks and payout retries.
-    const organization = await ctx.db.get(organizationId);
+    const organization = await ctx.db.get("organizations", organizationId);
     if (organization?.status === "archived") {
-      await ctx.db.patch(organizationId, {
+      await ctx.db.patch("organizations", organizationId, {
         status: "active",
         updatedAt: Date.now(),
       });
@@ -797,7 +802,10 @@ export async function createEntryOrder(
   if (entryFeeCents <= 0) {
     throw userError("This event has no entry fee");
   }
-  const participant = await ctx.db.get(args.registration.participantId);
+  const participant = await ctx.db.get(
+    "participants",
+    args.registration.participantId,
+  );
   if (!participant?.userId) {
     throw new Error("Guest entries cannot pay an entry fee");
   }
@@ -822,7 +830,7 @@ export async function createEntryOrder(
     updatedAt: now,
   });
   if (waitlist && offerExpiresAt) {
-    await ctx.db.patch(waitlist._id, {
+    await ctx.db.patch("tournaments", waitlist._id, {
       openOffers: (waitlist.openOffers ?? 0) + 1,
     });
     await ctx.scheduler.runAt(
@@ -836,7 +844,7 @@ export async function createEntryOrder(
     registrationId: args.registration._id,
     orderId,
   });
-  const order = (await ctx.db.get(orderId))!;
+  const order = (await ctx.db.get("paymentOrders", orderId))!;
   await syncRegistrationPaymentStatus(ctx, order);
   return order;
 }

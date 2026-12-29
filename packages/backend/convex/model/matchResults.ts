@@ -44,7 +44,7 @@ export async function deleteResultRevisionsForMatch(
 ) {
   const revision = await resultRevisionsForMatch(ctx, matchId).unique();
   if (revision) {
-    await ctx.db.delete(revision._id);
+    await ctx.db.delete("matchResultRevisions", revision._id);
   }
 }
 
@@ -405,7 +405,7 @@ async function recordCurrentResult(
     ...(args.note !== undefined ? { note: args.note } : {}),
   });
   for (const { rowId, line } of args.seats) {
-    await ctx.db.patch(rowId, {
+    await ctx.db.patch("tournamentMatchPlayers", rowId, {
       matchPointsEarned: line.matchPointsEarned,
       gameWins: line.gameWins,
       gameLosses: line.gameLosses,
@@ -413,7 +413,7 @@ async function recordCurrentResult(
       updatedAt: args.now,
     });
   }
-  await ctx.db.patch(args.match._id, {
+  await ctx.db.patch("tournamentMatches", args.match._id, {
     matchStatus: "completed",
     // Every result retires a Ghost Match, including awards and corrections.
     tableEmpty: undefined,
@@ -509,7 +509,10 @@ export async function storedOutcomeForPlayer(
   if (!match.currentResultRevisionId) {
     return null;
   }
-  const revision = await ctx.db.get(match.currentResultRevisionId);
+  const revision = await ctx.db.get(
+    "matchResultRevisions",
+    match.currentResultRevisionId,
+  );
   return (
     revision?.lines.find((line) => line.registrationId === registrationId)
       ?.outcome ?? null
@@ -548,7 +551,7 @@ export async function unfinishedMatchForDrop(
   if (!phase?.phaseCurrentRound) {
     return null;
   }
-  const round = await ctx.db.get(phase.phaseCurrentRound);
+  const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
   if (!round) {
     return null;
   }
@@ -616,7 +619,7 @@ export async function registrationsConcededByDrop(
   if (!phase?.phaseCurrentRound) {
     return concedeable;
   }
-  const round = await ctx.db.get(phase.phaseCurrentRound);
+  const round = await ctx.db.get("tournamentRounds", phase.phaseCurrentRound);
   if (!round || round.roundStatus !== "in_progress") {
     return concedeable;
   }

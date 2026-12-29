@@ -301,7 +301,7 @@ export async function registerPlayers(
     "registerSelf hashes the tournament seed with each player's code into tiebreakRandom; the scenario pins it so equal records rank in a chosen order",
     async (ctx) => {
       for (const [index, registrationId] of registrationIds.entries()) {
-        await ctx.db.patch(registrationId, {
+        await ctx.db.patch("tournamentRegistrations", registrationId, {
           tiebreakRandom: tiebreakFor(index + 1),
         });
       }
@@ -323,11 +323,17 @@ export async function matchForPlayer(
       .withIndex("by_playerId", (q) => q.eq("playerId", registrationId))
       .take(16);
     for (const playerRow of playerRows) {
-      const match = await ctx.db.get(playerRow.tournamentMatchId);
+      const match = await ctx.db.get(
+        "tournamentMatches",
+        playerRow.tournamentMatchId,
+      );
       if (!match || match.tournamentId !== tournamentId) {
         continue;
       }
-      const round = await ctx.db.get(match.tournamentRoundId);
+      const round = await ctx.db.get(
+        "tournamentRounds",
+        match.tournamentRoundId,
+      );
       if (round?.roundNumber === roundNumber) {
         return match;
       }
@@ -398,7 +404,10 @@ export async function currentRound(
         q.eq("tournamentId", tournamentId).eq("phaseOrder", 1),
       )
       .unique();
-    const round = await ctx.db.get(phase!.phaseCurrentRound!);
+    const round = await ctx.db.get(
+      "tournamentRounds",
+      phase!.phaseCurrentRound!,
+    );
     if (!round) {
       throw new Error("Current round missing in test setup");
     }
@@ -412,7 +421,9 @@ async function reviewRosterRow(
   registrationId: Id<"tournamentRegistrations">,
 ) {
   const tournamentId = await organizer.query(
-    async (ctx) => (await ctx.db.get(registrationId))!.tournamentId,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!
+        .tournamentId,
   );
   const readPage = (cursor: string | null) =>
     organizer.query(api.tournaments.registrations.listRegistrationPage, {

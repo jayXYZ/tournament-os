@@ -139,7 +139,10 @@ export const getPublicConvention = query({
       return null;
     }
 
-    const organization = await ctx.db.get(convention.organizationId);
+    const organization = await ctx.db.get(
+      "organizations",
+      convention.organizationId,
+    );
     // Ticket availability is returned by listPublicTicketTypes. Keep the
     // discovery projection out of the public convention document.
     return {
@@ -266,7 +269,7 @@ export const updateConventionSetup = mutation({
       }
     }
 
-    await ctx.db.patch(args.conventionId, patch);
+    await ctx.db.patch("conventions", args.conventionId, patch);
     return args.conventionId;
   },
 });
@@ -287,7 +290,7 @@ export const updateConventionDetails = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention has been cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       detailsMarkdown: validDetailsMarkdown(args.detailsMarkdown),
       updatedAt: Date.now(),
     });
@@ -303,7 +306,7 @@ export const updateConventionVisibility = mutation({
   returns: v.id("conventions"),
   handler: async (ctx, args) => {
     await requireConventionOrganizerAccess(ctx, args.conventionId);
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       visibility: args.visibility,
       updatedAt: Date.now(),
     });
@@ -320,7 +323,7 @@ export const publishConvention = mutation({
       args.conventionId,
     );
     requireConventionSetupEditable(convention);
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "registration",
       updatedAt: Date.now(),
     });
@@ -350,7 +353,7 @@ export const completeConvention = mutation({
     if (convention.lifecycle !== "registration") {
       throw userError("Convention cannot be completed in its current state");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -403,7 +406,7 @@ export const cancelConvention = mutation({
     if (convention.lifecycle === "cancelled") {
       throw userError("Convention is already cancelled");
     }
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       lifecycle: "cancelled",
       updatedAt: Date.now(),
     });
@@ -451,7 +454,7 @@ export const deleteConvention = mutation({
       kind: "convention",
       event: convention,
     });
-    await ctx.db.patch(args.conventionId, {
+    await ctx.db.patch("conventions", args.conventionId, {
       // A completed event is already closed. Keep that fact through every
       // batch so late refunds cannot turn retained fees into cancellation debt.
       lifecycle:
@@ -461,7 +464,7 @@ export const deleteConvention = mutation({
     });
 
     if (await deleteConventionOperationalDataBatch(ctx, args.conventionId)) {
-      await ctx.db.delete(args.conventionId);
+      await ctx.db.delete("conventions", args.conventionId);
     } else {
       await ctx.scheduler.runAfter(
         0,
@@ -476,7 +479,7 @@ export const deleteConvention = mutation({
 export const continueDeleteConvention = internalMutation({
   args: { conventionId: v.id("conventions") },
   handler: async (ctx, args) => {
-    const convention = await ctx.db.get(args.conventionId);
+    const convention = await ctx.db.get("conventions", args.conventionId);
     if (!convention || (await retainConventionHistory(ctx, convention))) {
       return null;
     }
@@ -492,7 +495,7 @@ export const continueDeleteConvention = internalMutation({
       );
       return null;
     }
-    await ctx.db.delete(args.conventionId);
+    await ctx.db.delete("conventions", args.conventionId);
     return null;
   },
 });

@@ -137,10 +137,10 @@ test("an extension granted in overtime credits the overtime already run", async 
   const organizer = t.withIdentity(organizerIdentity);
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "running") throw new Error("expected running timer");
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       roundTimer: { ...timer, endsAt: Date.now() - 120_000 },
     });
   });
@@ -186,10 +186,10 @@ test("a first grant while paused in overtime credits the overtime run", async ()
   await organizer.mutation(api.tournaments.timer.startTimer, { tournamentId });
   await organizer.mutation(api.tournaments.timer.pauseTimer, { tournamentId });
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     const timer = tournament?.roundTimer;
     if (timer?.kind !== "paused") throw new Error("expected paused timer");
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       roundTimer: { ...timer, remainingMs: -90_000 },
     });
   });
@@ -211,7 +211,7 @@ test("a save or removal from a stale form is refused", async () => {
   const organizer = t.withIdentity(organizerIdentity);
   const stale = "was just changed by someone else";
   const revision = async () =>
-    (await t.run(async (ctx) => await ctx.db.get(matchId)))
+    (await t.run(async (ctx) => await ctx.db.get("tournamentMatches", matchId)))
       ?.timeExtensionRevision ?? 0;
 
   // The clock is held still, so every write below lands in the same
@@ -568,7 +568,7 @@ async function seedStaffMember(
   tournamentId: Id<"tournaments">,
 ) {
   await t.run(async (ctx) => {
-    const tournament = await ctx.db.get(tournamentId);
+    const tournament = await ctx.db.get("tournaments", tournamentId);
     const now = Date.now();
     const userId = await ctx.db.insert("users", {
       tokenIdentifier: staffIdentity.tokenIdentifier,
@@ -592,7 +592,9 @@ async function storedExtension(
   t: TestConvex<typeof schema>,
   matchId: Id<"tournamentMatches">,
 ) {
-  const match = await t.run(async (ctx) => await ctx.db.get(matchId));
+  const match = await t.run(
+    async (ctx) => await ctx.db.get("tournamentMatches", matchId),
+  );
   return match?.timeExtension;
 }
 

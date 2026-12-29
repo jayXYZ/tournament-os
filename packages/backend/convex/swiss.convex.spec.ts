@@ -171,7 +171,7 @@ test("standings and pairings fall back to match history for legacy rows", async 
       )
       .collect();
     for (const standing of standings) {
-      await ctx.db.patch(standing._id, {
+      await ctx.db.patch("roundStandings", standing._id, {
         gameWins: undefined,
         gameLosses: undefined,
         gameDraws: undefined,

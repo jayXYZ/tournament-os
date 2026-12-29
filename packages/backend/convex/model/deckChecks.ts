@@ -108,9 +108,9 @@ export async function getDeckCheck(
   ctx: QueryCtx,
   pairing: Infer<typeof deckCheckPairing>,
 ) {
-  const match = await ctx.db.get(pairing.matchId);
+  const match = await ctx.db.get("tournamentMatches", pairing.matchId);
   if (!match) return null;
-  const tournament = await ctx.db.get(match.tournamentId);
+  const tournament = await ctx.db.get("tournaments", match.tournamentId);
   if (
     !tournament ||
     tournament.pendingCleanup ||

@@ -107,12 +107,12 @@ async function fixture() {
       stripePaymentIntentId: "pi_" + id,
       stripeChargeId: "ch_" + id,
     });
-    const order = (await t.run((ctx) => ctx.db.get(orderId)))!;
+    const order = (await t.run((ctx) => ctx.db.get("paymentOrders", orderId)))!;
     const args = { organizationId, orderId };
     return {
       order,
       args,
-      read: () => t.run((ctx) => ctx.db.get(orderId)),
+      read: () => t.run((ctx) => ctx.db.get("paymentOrders", orderId)),
       check: () => owner.action(fees.checkChargeFee, args),
       change: (patch: Partial<Doc<"paymentOrders">>) =>
         rawSeed(t, "Simulate a racing or inconsistent order", (ctx) =>
@@ -163,7 +163,9 @@ async function fixture() {
             q.eq("organizationId", organizationId),
           )
           .unique();
-        await ctx.db.patch(membership!._id, { role });
+        await ctx.db.patch("organizationMemberships", membership!._id, {
+          role,
+        });
       },
     );
   }
@@ -221,7 +223,9 @@ test("entry and badge fees use frozen estimates, remain private and never repric
       tournamentId,
       now: Date.now(),
     });
-  const { publicCode } = (await t.run((ctx) => ctx.db.get(tournamentId)))!;
+  const { publicCode } = (await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  ))!;
   const appView = () =>
     player.query(api.payments.queries.getMyEntryPayment, {
       publicCode,

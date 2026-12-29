@@ -57,7 +57,7 @@ async function orderForSessionEvent(
   if (!orderId) {
     return null;
   }
-  const order = await ctx.db.get(orderId);
+  const order = await ctx.db.get("paymentOrders", orderId);
   if (!order) {
     return null;
   }
@@ -78,7 +78,7 @@ async function refundStrayCharge(
     return;
   }
   const orderId = ctx.db.normalizeId("paymentOrders", args.orderId);
-  const order = orderId ? await ctx.db.get(orderId) : null;
+  const order = orderId ? await ctx.db.get("paymentOrders", orderId) : null;
   if (!order || order.stripeCheckoutSessionId === args.sessionId) {
     return;
   }
@@ -159,7 +159,7 @@ export const handleCheckoutCompleted = internalMutation({
       paidAt: now,
       updatedAt: now,
     });
-    const paidOrder = (await ctx.db.get(order._id))!;
+    const paidOrder = (await ctx.db.get("paymentOrders", order._id))!;
 
     const entry = await registrationForOrder(ctx, order);
     const owner = await paidEventForOrder(ctx, order);
@@ -189,7 +189,7 @@ export const handleCheckoutCompleted = internalMutation({
           order.offerGeneration === (owner.event.offerGeneration ?? 0))) &&
       (await isEntrySeatable(ctx, owner, entry))
     ) {
-      const payer = await ctx.db.get(order.userId);
+      const payer = await ctx.db.get("users", order.userId);
       await confirmPaidEntry(ctx, {
         owner,
         entry,
@@ -316,7 +316,10 @@ export const handleDisputeCreated = internalMutation({
       status: "disputed",
       updatedAt: Date.now(),
     });
-    await excludeOrderFromPayout(ctx, (await ctx.db.get(order._id))!);
+    await excludeOrderFromPayout(
+      ctx,
+      (await ctx.db.get("paymentOrders", order._id))!,
+    );
     const entry = await registrationForOrder(ctx, order);
     if (entry) {
       await logEntryPaymentAudit(ctx, {

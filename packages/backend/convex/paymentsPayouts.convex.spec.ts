@@ -264,7 +264,7 @@ async function markCompleted(
   tournamentId: Id<"tournaments">,
 ) {
   await t.run(async (ctx) => {
-    await ctx.db.patch(tournamentId, {
+    await ctx.db.patch("tournaments", tournamentId, {
       lifecycle: "completed",
       updatedAt: Date.now(),
     });
@@ -581,8 +581,8 @@ test("stale organization stamps on transfers and payouts cannot expose another w
     t,
     "Simulate corrupt organization stamps on both sides of a payout.",
     async (ctx) => {
-      await ctx.db.patch(payout._id, other);
-      await ctx.db.patch(transfer._id, other);
+      await ctx.db.patch("eventPayouts", payout._id, other);
+      await ctx.db.patch("payoutTransfers", transfer._id, other);
     },
   );
   for (const section of ["failedTransfer", "failedPayout"] as const) {
@@ -605,7 +605,7 @@ test("the absorbed-fee deduction sums past a single summing page", async () => {
   // (256) — so a one-shot capped read would truncate the deduction and
   // overpay the organizer.
   await t.run(async (ctx) => {
-    const order = (await ctx.db.get(orderId))!;
+    const order = (await ctx.db.get("paymentOrders", orderId))!;
     const now = Date.now();
     for (let i = 0; i < 300; i++) {
       await ctx.db.insert("paymentRefunds", {
@@ -1161,7 +1161,8 @@ test.each([
             q.eq("payoutId", payoutId).eq("status", "queued"),
           )
           .take(513);
-        for (const row of rows) await ctx.db.patch(row._id, { status: "sent" });
+        for (const row of rows)
+          await ctx.db.patch("payoutTransfers", row._id, { status: "sent" });
         return rows;
       });
       expect(queued).toHaveLength(Math.min(512, remaining));
@@ -1206,7 +1207,7 @@ test("payment exception pages isolate workspaces, recheck membership and keep la
     t,
     "Keep a mixed backlog stationary without running the refund executor.",
     async (ctx) => {
-      const order = (await ctx.db.get(orderId))!;
+      const order = (await ctx.db.get("paymentOrders", orderId))!;
       const refund = {
         organizationId,
         tournamentId,
@@ -1298,7 +1299,10 @@ test("payment exception pages isolate workspaces, recheck membership and keep la
   await rawSeed(
     t,
     "Demote the Admin with a page and two recovery controls still open.",
-    (ctx) => ctx.db.patch(membership._id, { role: "staff" }),
+    (ctx) =>
+      ctx.db.patch("organizationMemberships", membership._id, {
+        role: "staff",
+      }),
   );
   await expect(member.query(list, next)).rejects.toThrow("Unauthorized");
   await expect(
@@ -1310,7 +1314,10 @@ test("payment exception pages isolate workspaces, recheck membership and keep la
     member.action(api.payments.payouts.retryPayout, { tournamentId }),
   ).rejects.toThrow("Unauthorized");
   await rawSeed(t, "An inactive membership keeps its previous role.", (ctx) =>
-    ctx.db.patch(membership._id, { role: "admin", status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership._id, {
+      role: "admin",
+      status: "inactive",
+    }),
   );
   await expect(member.query(list, args)).rejects.toThrow("Unauthorized");
   expect((await owner.query(list, args)).page).toEqual(first.page);

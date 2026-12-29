@@ -333,7 +333,9 @@ test("access is checked again on download, including cross-event round ids and r
     "Revoke the fixture owner's only membership after preview",
     async (ctx) => {
       const member = await ctx.db.query("organizationMemberships").unique();
-      await ctx.db.patch(member!._id, { status: "inactive" });
+      await ctx.db.patch("organizationMemberships", member!._id, {
+        status: "inactive",
+      });
     },
   );
   await expect(f.owner.query(rounds.getStandingsCsv, request)).rejects.toThrow(

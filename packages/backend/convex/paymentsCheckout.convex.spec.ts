@@ -315,7 +315,9 @@ async function tournamentDoc(
   t: TestConvex<typeof schema>,
   tournamentId: Id<"tournaments">,
 ) {
-  return await t.run(async (ctx) => (await ctx.db.get(tournamentId))!);
+  return await t.run(
+    async (ctx) => (await ctx.db.get("tournaments", tournamentId))!,
+  );
 }
 
 test("registerSelf refuses direct registration on a paid event", async () => {
@@ -417,6 +419,7 @@ test("direct paid registration: checkout, webhook confirm, idempotent redelivery
   const registration = await t.run(
     async (ctx) =>
       (await ctx.db.get(
+        "tournamentRegistrations",
         order.registrationId as Id<"tournamentRegistrations">,
       ))!,
   );
@@ -727,7 +730,7 @@ test("attach refuses an order a webhook closed mid-flight", async () => {
 
   const begin = await beginCheckout(asPlayer, { tournamentId });
   await t.run(async (ctx) => {
-    const order = (await ctx.db.get(begin.orderId))!;
+    const order = (await ctx.db.get("paymentOrders", begin.orderId))!;
     await patchOrder(ctx, order, { status: "canceled" });
   });
 
@@ -847,7 +850,8 @@ test.each(["ordinary approval", "timed offer", "expired offer"])(
           answers: { publisherId: "SYN-APPROVAL" },
         },
       );
-      const entry = () => t.run((ctx) => ctx.db.get(registrationId));
+      const entry = () =>
+        t.run((ctx) => ctx.db.get("tournamentRegistrations", registrationId));
       await t
         .withIdentity(organizerIdentity)
         .mutation(api.tournaments.registrations.approveRegistration, {
@@ -1038,7 +1042,7 @@ test("a late payment on a closed order refunds without cancelling the newer regi
     stripeChargeId: "ch_late",
   });
   const settledOld = await t.run(
-    async (ctx) => (await ctx.db.get(oldOrder._id))!,
+    async (ctx) => (await ctx.db.get("paymentOrders", oldOrder._id))!,
   );
   expect(settledOld.status).toBe("paid");
   const refund = await t.run(async (ctx) =>
@@ -1179,7 +1183,8 @@ test("approval mode: apply free, approval requests payment, payment seats", asyn
     registrationId,
   });
   const registration = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(registration.entryStatus).toBe("pending");
   expect(
@@ -1244,7 +1249,8 @@ test("approval mode: apply free, approval requests payment, payment seats", asyn
   ]);
 
   const seated = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(seated.entryStatus).toBe("confirmed");
   expect(
@@ -1372,7 +1378,9 @@ test("a visiting judge needs independent admission and Claim retries preserve th
   });
   const stale = await reviewOrganizerDrop(owner, registrationId);
   await player.mutation(api.users.upsertMe, {});
-  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  const claimed = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(claimed).toMatchObject({
     entryStatus: "confirmed",
     attendance: decision,
@@ -1402,7 +1410,9 @@ test("a visiting judge needs independent admission and Claim retries preserve th
 
   // A review obtained after Claim remains valid across both retries.
   await owner.mutation(registrations.dropRegistration, current);
-  const released = await t.run((ctx) => ctx.db.get(registrationId));
+  const released = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(released).toMatchObject({
     entryStatus: "cancelled",
     attendanceRevision: 2,
@@ -1461,7 +1471,9 @@ test("private CSV seats survive Claim and email changes without duplicate admiss
   ).toEqual({ invited: true, canClaim: true });
   await player.mutation(api.users.upsertMe, {});
   const reviewed = await reviewOrganizerDrop(owner, registrationId);
-  const claimed = await t.run((ctx) => ctx.db.get(registrationId));
+  const claimed = await t.run((ctx) =>
+    ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(claimed).toMatchObject({
     csvEmailKey: guest.csvEmailKey,
     claimedGuestSeat: true,
@@ -1633,15 +1645,16 @@ async function setupClaimCollision() {
       tournamentId,
       email: playerIdentity(1).email,
     });
-  const guestId = (await t.run(async (ctx) => await ctx.db.get(enrolledSeat)))!
-    .participantId;
+  const guestId = (await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", enrolledSeat),
+  ))!.participantId;
   // In another event the guest and the account both hold an entry, so the
   // sign-in Claim leaves the guest whole and unclaimed (ADR 0002).
   await rawSeed(
     t,
     "a Claim collision: the account's own entry beside the guest's in a second event, which no public write files for a guest carrying the account's email",
     async (ctx) => {
-      const paid = (await ctx.db.get(tournamentId))!;
+      const paid = (await ctx.db.get("tournaments", tournamentId))!;
       const { _id, _creationTime, ...fields } = paid;
       const other = await ctx.db.insert("tournaments", {
         ...fields,
@@ -1777,7 +1790,7 @@ test("a checkout for an event where a guest the Claim could not merge holds the 
   ).toBe(1);
   // The guest keeps its other entry, still unclaimed beside the account's.
   await t.run(async (ctx) => {
-    expect((await ctx.db.get(guestId))?.userId).toBeUndefined();
+    expect((await ctx.db.get("participants", guestId))?.userId).toBeUndefined();
   });
 
   expect(
@@ -1809,7 +1822,9 @@ test("paying back into an entry an organizer once named files it under the accou
 
   const begin = await beginCheckout(asPlayer, { tournamentId });
   expect(begin.totalCents).toBeGreaterThan(0);
-  const pending = await t.run(async (ctx) => await ctx.db.get(registrationId));
+  const pending = await t.run(
+    async (ctx) => await ctx.db.get("tournamentRegistrations", registrationId),
+  );
   expect(pending).toMatchObject({
     entryStatus: "pending",
     playerName: "Player 1",
@@ -1852,7 +1867,8 @@ test("an enrolled seat over a cancelled checkout reads as owing nothing", async 
   );
   expect(registrationId).toBe(cancelled.registrationId);
   const seated = await t.run(
-    async (ctx) => (await ctx.db.get(registrationId))!,
+    async (ctx) =>
+      (await ctx.db.get("tournamentRegistrations", registrationId))!,
   );
   expect(seated.entryStatus).toBe("confirmed");
   expect(seated.paymentStatus).toBeUndefined();

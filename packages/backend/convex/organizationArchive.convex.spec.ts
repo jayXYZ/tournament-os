@@ -325,7 +325,9 @@ test("accepting an invitation during archive cannot grant access to private hist
     confirmationName: "Test Org",
   });
   await invitee.mutation(api.users.upsertMe, {});
-  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+  ).toMatchObject({
     status: "expired",
   });
   expect(

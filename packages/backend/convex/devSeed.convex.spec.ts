@@ -59,7 +59,9 @@ test("a development deployment gets a payouts-ready account the fee gate accepts
     tournamentId,
     entryFeeCents: 1500,
   });
-  const tournament = await t.run((ctx) => ctx.db.get(tournamentId));
+  const tournament = await t.run((ctx) =>
+    ctx.db.get("tournaments", tournamentId),
+  );
   expect(tournament?.entryFeeCents).toBe(1500);
 });
 
@@ -210,7 +212,9 @@ test("Stripe E2E refuses archived development organizations", async () => {
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);
-  await t.run((ctx) => ctx.db.patch(organizationId, { status: "archived" }));
+  await t.run((ctx) =>
+    ctx.db.patch("organizations", organizationId, { status: "archived" }),
+  );
   await expect(
     t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
   ).rejects.toThrow(/active development organization/);
@@ -228,7 +232,9 @@ test("Stripe E2E refuses a creator who lost permission to manage payments", asyn
         q.eq("organizationId", organizationId).eq("userId", userId),
       )
       .unique();
-    await ctx.db.patch(membership!._id, { role: "staff" });
+    await ctx.db.patch("organizationMemberships", membership!._id, {
+      role: "staff",
+    });
   });
   await expect(
     t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
@@ -245,7 +251,9 @@ test("Stripe E2E refuses ambiguous fixture player records", async () => {
     .withIdentity(playerIdentity(2))
     .mutation(api.users.upsertMe, {});
   // Simulate a stale address before sign-in releases its previous owner.
-  await t.run((ctx) => ctx.db.patch(duplicate, { email: stripePlayer.email }));
+  await t.run((ctx) =>
+    ctx.db.patch("users", duplicate, { email: stripePlayer.email }),
+  );
   await expect(
     t.mutation(internal.devSeed.prepareStripeE2E, { organizationId }),
   ).rejects.toThrow(/Multiple development users/);

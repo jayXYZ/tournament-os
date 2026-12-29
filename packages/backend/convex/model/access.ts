@@ -62,7 +62,7 @@ async function requireActiveOrganization(
   ctx: QueryCtx,
   organizationId: Id<"organizations">,
 ) {
-  const organization = await ctx.db.get(organizationId);
+  const organization = await ctx.db.get("organizations", organizationId);
   if (!organization || organization.status !== "active") {
     throw new Error("Organization not found");
   }
@@ -78,7 +78,9 @@ export async function canOpenWorkspace(
   const user = await currentUserOrNull(ctx);
   if (!user || !(await getActiveMembership(ctx, organizationId, user._id)))
     return false;
-  return (await ctx.db.get(organizationId))?.status === "active";
+  return (
+    (await ctx.db.get("organizations", organizationId))?.status === "active"
+  );
 }
 
 export async function requireMembershipPermission(

@@ -87,7 +87,7 @@ export async function syncRegistrationStartDatesBatch(
     );
   }
   for (const registration of stale) {
-    await ctx.db.patch(registration._id, {
+    await ctx.db.patch("tournamentRegistrations", registration._id, {
       tournamentStartDate: startDate,
       updatedAt: now,
     });
@@ -150,7 +150,10 @@ export async function syncRegistrationNameStamps(
     .take(NAME_RESTAMP_BOUND);
   for (const badge of badges) {
     if (nameStampIsStale(badge, stamp)) {
-      await ctx.db.patch(badge._id, { ...stamp, updatedAt: now });
+      await ctx.db.patch("conventionRegistrations", badge._id, {
+        ...stamp,
+        updatedAt: now,
+      });
     }
   }
 }
@@ -173,7 +176,10 @@ export async function requireRegistration(
   ctx: QueryCtx,
   registrationId: Id<"tournamentRegistrations">,
 ) {
-  const registration = await ctx.db.get(registrationId);
+  const registration = await ctx.db.get(
+    "tournamentRegistrations",
+    registrationId,
+  );
   if (!registration) {
     throw new Error("Registration not found");
   }

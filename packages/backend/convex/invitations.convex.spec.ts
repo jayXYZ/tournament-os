@@ -53,7 +53,7 @@ async function fixture(count = 0) {
     visibility: "private",
   });
   const { organizationId, publicCode } = (await t.run((ctx) =>
-    ctx.db.get(tournamentId),
+    ctx.db.get("tournaments", tournamentId),
   ))!;
   const list = async () =>
     (await owner.query(invites.list, { tournamentId, paginationOpts })).page;
@@ -227,8 +227,13 @@ test("a personal invitation reveals only the viewer's Claim at capacity without 
     t,
     "Isolate a full child event requiring a badge",
     async (ctx) => {
-      await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
-      await ctx.db.patch(tournamentId, { playerCapacity: 2, conventionId });
+      await ctx.db.patch("conventions", conventionId, {
+        badgeRequiredForChildEvents: true,
+      });
+      await ctx.db.patch("tournaments", tournamentId, {
+        playerCapacity: 2,
+        conventionId,
+      });
     },
   );
   expect(
@@ -285,12 +290,17 @@ test("full, badge-gated and rejected entries keep the usual decisions", async ()
     },
   );
   await rawSeed(t, "Isolate badge gate from convention setup", async (ctx) => {
-    await ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true });
-    await ctx.db.patch(tournamentId, { playerCapacity: 16, conventionId });
+    await ctx.db.patch("conventions", conventionId, {
+      badgeRequiredForChildEvents: true,
+    });
+    await ctx.db.patch("tournaments", tournamentId, {
+      playerCapacity: 16,
+      conventionId,
+    });
   });
   await expect(register()).rejects.toThrow(/badge/);
   await rawSeed(t, "Release badge gate", (ctx) =>
-    ctx.db.patch(tournamentId, { conventionId: undefined }),
+    ctx.db.patch("tournaments", tournamentId, { conventionId: undefined }),
   );
   const registrationId = await register();
   await owner.mutation(registrations.rejectRegistration, {
@@ -324,14 +334,16 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   );
   await player.mutation(api.users.upsertMe, {});
   await rawSeed(t, "Attach the private event to the convention", (ctx) =>
-    ctx.db.patch(tournamentId, { conventionId }),
+    ctx.db.patch("tournaments", tournamentId, { conventionId }),
   );
   const state = () => player.query(invites.resolve, { reference });
   const preview = () =>
     player.mutation(lifecycle.openPersonalInvitation, { reference });
   const original = await state();
   await rawSeed(t, "Require a badge", (ctx) =>
-    ctx.db.patch(conventionId, { badgeRequiredForChildEvents: true }),
+    ctx.db.patch("conventions", conventionId, {
+      badgeRequiredForChildEvents: true,
+    }),
   );
   const gated = await state();
   expect(gated).not.toEqual(original);
@@ -344,7 +356,9 @@ test("the private preview updates as badge rules, a badge and pass benefits chan
   expect(admitted).not.toEqual(gated);
   expect((await preview())?.event.badgeGate).toBeNull();
   await rawSeed(t, "Include the event in the pass", (ctx) =>
-    ctx.db.patch(pass._id, { includedTournamentIds: [tournamentId] }),
+    ctx.db.patch("conventionTicketTypes", pass._id, {
+      includedTournamentIds: [tournamentId],
+    }),
   );
   expect(await state()).not.toEqual(admitted);
   expect((await preview())?.event.convention?.myBadgeCompsThisEvent).toBe(true);
@@ -450,7 +464,9 @@ test("Staff can manage tournament invitations until role loss, never staff mail"
   ).rejects.toThrow();
   const { membership } = await member.query(staff.getById, { organizationId });
   await rawSeed(t, "simulate offboarding", (ctx) =>
-    ctx.db.patch(membership._id, { status: "inactive" }),
+    ctx.db.patch("organizationMemberships", membership._id, {
+      status: "inactive",
+    }),
   );
   await expect(list()).rejects.toThrow();
   await expect(member.mutation(invites.resend, revision)).rejects.toThrow();
@@ -489,12 +505,16 @@ test("staff role edits retire queued mail, only explicit resend uses the current
     await t
       .withIdentity({ ...playerIdentity(9), emailVerified })
       .mutation(api.users.upsertMe, {});
-    expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+    expect(
+      await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+    ).toMatchObject({
       status: "pending",
     });
   }
   await t.withIdentity(playerIdentity(9)).mutation(api.users.upsertMe, {});
-  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+  ).toMatchObject({
     status: "accepted",
   });
   await expect(
@@ -523,11 +543,14 @@ test.each(["archive", "restore", "revoke", "accept"])(
       await rawSeed(
         t,
         "simulate workspace restoration by a late charge",
-        (ctx) => ctx.db.patch(organizationId, { status: "active" }),
+        (ctx) =>
+          ctx.db.patch("organizations", organizationId, { status: "active" }),
       );
       await t.withIdentity(playerIdentity(9)).mutation(api.users.upsertMe, {});
       expect(
-        await t.run((ctx) => ctx.db.get(invitation.invitationId)),
+        await t.run((ctx) =>
+          ctx.db.get("organizationInvitations", invitation.invitationId),
+        ),
       ).toMatchObject({ status: "expired" });
     }
     if (action === "revoke")
@@ -617,7 +640,9 @@ test("a saturated invitation queue cannot consume pairing slots", async () => {
   await t.action(jobs.dispatchPush, {
     leases: [{ id: push!._id, attempt: 1 }],
   });
-  expect(await t.run((ctx) => ctx.db.get(push!._id))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("deliveries", push!._id)),
+  ).toMatchObject({
     state: "accepted",
   });
   expect(await deliveries()).toEqual(leased);
@@ -855,7 +880,9 @@ test("disabled mail creates no personal link and preserves manual staff activati
     .withIdentity({ ...playerIdentity(9), emailVerified: undefined })
     .mutation(api.users.upsertMe, {});
   expect(
-    await t.run((ctx) => ctx.db.get(invitation.invitationId)),
+    await t.run((ctx) =>
+      ctx.db.get("organizationInvitations", invitation.invitationId),
+    ),
   ).toMatchObject({ status: "accepted" });
 });
 
@@ -897,7 +924,9 @@ test("older verified-only invites cannot hide a manual one beyond the sign-in ba
   await t
     .withIdentity({ ...playerIdentity(9), emailVerified: undefined })
     .mutation(api.users.upsertMe, {});
-  expect(await t.run((ctx) => ctx.db.get(invitationId))).toMatchObject({
+  expect(
+    await t.run((ctx) => ctx.db.get("organizationInvitations", invitationId)),
+  ).toMatchObject({
     status: "accepted",
   });
   const memberships = await t
@@ -936,7 +965,7 @@ test("recipient budget covers staff and player mail within each organization ind
 test("paid personal template includes approval and fee requirements without price or staff details", async () => {
   const { t, send, tournamentId, deliveries } = await fixture();
   await rawSeed(t, "render paid template without any payment provider", (ctx) =>
-    ctx.db.patch(tournamentId, {
+    ctx.db.patch("tournaments", tournamentId, {
       entryFeeCents: 2500,
       registrationRequiresApproval: true,
     }),
