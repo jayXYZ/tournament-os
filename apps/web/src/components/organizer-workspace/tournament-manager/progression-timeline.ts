@@ -33,6 +33,14 @@ export function phaseOpening(
 ): PhaseOpening | null {
   if (phase.draftStatus || phaseDrafts(board.tournament, phase)) {
     const names = { label: 'Draft', name: 'Draft' } as const
+    // Ending the event mid-draft leaves the phase's draft status as it was.
+    const { lifecycle } = board.tournament
+    if (
+      (lifecycle === 'completed' || lifecycle === 'cancelled') &&
+      phase.draftStatus &&
+      phase.draftStatus !== 'completed'
+    )
+      return { ...names, state: 'done', status: 'Ended' }
     switch (phase.draftStatus) {
       case undefined:
         return { ...names, state: 'pending', status: 'Not started' }

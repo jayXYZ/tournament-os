@@ -492,7 +492,7 @@ describe("what a seated draft closes", () => {
       await playOutCurrentRound(t, args.tournamentId);
       // The drafted phase is over and the one that keeps its decks is next.
       await expect(organizerReinstate(owner, ids[0])).rejects.toThrow(
-        "no draft seat",
+        "no draft seat, so they cannot join this phase",
       );
       await organizerDrop(owner, ids[1]);
       await organizerReinstate(owner, ids[1]);

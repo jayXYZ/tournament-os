@@ -162,17 +162,17 @@ export function podDraft(
   return cutSince ? null : draft;
 }
 
-// Whether a player can return to active play. A drafted phase has no place
+// Why a player cannot return to active play, or null. A drafted phase has no place
 // for someone who was not in the draft: no pod to be paired in and no deck.
-export async function hasPlaceInDraft(
+export async function draftReturnRefusal(
   ctx: QueryCtx,
   tournament: Doc<"tournaments">,
   registrationId: Id<"tournamentRegistrations">,
-) {
-  if (tournament.format !== "draft") return true;
+): Promise<string | null> {
+  if (tournament.format !== "draft") return null;
   const phases = await phasesInOrder(ctx, tournament._id);
   const phase = phases.find(draftIsLive) ?? selectCurrentPhase(phases);
-  if (!phase) return true;
+  if (!phase) return null;
   // Between phases, what matters is the one about to start. A new draft will
   // seat whoever is in.
   const next =
@@ -180,11 +180,14 @@ export async function hasPlaceInDraft(
       ? phases.find(({ phaseOrder }) => phaseOrder === phase.phaseOrder + 1)
       : phase;
   if (!next || (phaseDrafts(tournament, next) && !next.draftStatus))
-    return true;
+    return null;
   const draft = deckDraft(phases, next);
-  return (
-    !draft || (await draftSeatFor(ctx, draft._id, registrationId)) !== null
-  );
+  if (!draft || (await draftSeatFor(ctx, draft._id, registrationId)))
+    return null;
+  // Only a draft whose phase has no round yet can be undone.
+  return draft._id === next._id && next.phaseStatus === "upcoming"
+    ? "This player has no draft seat. They can return if you undo the draft and seat it again."
+    : "This player has no draft seat, so they cannot join this phase.";
 }
 
 // Why a phase's first round cannot be paired yet, or null. Players without a

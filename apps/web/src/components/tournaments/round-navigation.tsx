@@ -60,11 +60,12 @@ export type TournamentRoundNavigationPhase = {
   >
 }
 
-// Whether players are seated at the phase's meeting or draft right now.
+// Whether players are seated at the phase's meeting or draft right now. A phase
+// cancelled mid-draft keeps its draft status.
 function openingIsLive({ phase }: TournamentRoundNavigationPhase) {
   return (
-    phase.draftStatus === 'drafting' ||
-    phase.draftStatus === 'building' ||
+    (phase.phaseStatus === 'upcoming' &&
+      (phase.draftStatus === 'drafting' || phase.draftStatus === 'building')) ||
     phase.playerMeetingStatus === 'in_progress'
   )
 }

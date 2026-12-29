@@ -1187,9 +1187,17 @@ it("web and native agree on shared-link restrictions, review, badge gates and au
 });
 
 describe("a seated first draft", () => {
-  const drafted = (registration: RegistrationActionInput["registration"]) =>
+  const drafted = (
+    registration: RegistrationActionInput["registration"],
+    lifecycle: "registration" | "completed" | "cancelled" = "registration",
+  ) =>
     deriveRegistrationAction({
-      tournament: { ...tournaments.free, format: "draft", draftStarted: true },
+      tournament: {
+        ...tournaments.free,
+        format: "draft",
+        draftStarted: true,
+        lifecycle,
+      },
       viewer: "ready",
       refundFlag: null,
       registration,
@@ -1207,4 +1215,14 @@ describe("a seated first draft", () => {
       next: { kind: "openPlayerView" },
     });
   });
+
+  it.each(["completed", "cancelled"] as const)(
+    "offers no seats once the event is %s",
+    (lifecycle) => {
+      expect(drafted(row("confirmed"), lifecycle)).toMatchObject({
+        kind: "registered",
+        next: { kind: "locked" },
+      });
+    },
+  );
 });

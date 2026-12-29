@@ -91,7 +91,7 @@ import {
 } from "./users";
 import { currentUserOrNull } from "./access";
 import { requireTournament } from "./tournaments";
-import { hasPlaceInDraft } from "./draft";
+import { draftReturnRefusal } from "./draft";
 import { normalizeEmail, presentText } from "../validators";
 
 // The roster workflow module: the named verbs that change who is in the
@@ -304,13 +304,9 @@ export async function reinstatePlayer(
     tournament.lifecycle === "in_progress"
       ? registration.eliminatedByRoundId
       : undefined;
-  if (
-    eliminatedByRoundId === undefined &&
-    !(await hasPlaceInDraft(ctx, tournament, registration._id))
-  ) {
-    throw userError(
-      "This player has no draft seat. They can return if you undo the draft and seat it again.",
-    );
+  if (eliminatedByRoundId === undefined) {
+    const refusal = await draftReturnRefusal(ctx, tournament, registration._id);
+    if (refusal) throw userError(refusal);
   }
   await setRegistrationState(
     ctx,

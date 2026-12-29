@@ -48,6 +48,7 @@ import {
   syncOrganizationPaymentHold,
 } from "../model/payments";
 import { clampPageSize } from "../model/pagination";
+import { admissionOpen } from "../model/registrations";
 import { enforceRateLimit } from "../rateLimits";
 import {
   getStripeGateway,
@@ -252,6 +253,13 @@ export const closeOpenOrdersSweep = internalMutation({
   args: { ...moneyRowOwnerArgs, offerGeneration: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const owner = parseMoneyRowOwner(args);
+    // Undoing a draft or rewinding round one can reopen registration before
+    // this runs, and an order may be a checkout opened since. A waitlist's
+    // sweep names the generation it closed, so it can still run.
+    if (owner.kind === "tournament" && args.offerGeneration === undefined) {
+      const tournament = await ctx.db.get(owner.tournamentId);
+      if (tournament && admissionOpen(tournament)) return null;
+    }
     let sawFullPage = false;
     for (const status of OPEN_ORDER_STATUSES) {
       // A rewind may already have opened a new generation of offers.

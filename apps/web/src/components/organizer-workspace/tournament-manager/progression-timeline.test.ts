@@ -481,4 +481,27 @@ describe('phaseOpening', () => {
     const result = opening(format, fields)
     expect(result && [result.label, result.state]).toEqual(expected)
   })
+  test.each([
+    ['building', 'Ended'],
+    ['completed', 'Completed'],
+  ] as const)(
+    'a %s draft on a finished event reads %s',
+    (draftStatus, status) => {
+      const base = board({ kind: 'tournamentCompleted' })
+      const target = phase({ startRoundNumber: 1, plannedRoundCount: 3 }).phase
+      expect(
+        phaseOpening(
+          {
+            ...base,
+            tournament: {
+              ...base.tournament,
+              format: 'draft',
+              lifecycle: 'completed',
+            },
+          },
+          { ...target, draftStatus },
+        ),
+      ).toMatchObject({ state: 'done', status })
+    },
+  )
 })

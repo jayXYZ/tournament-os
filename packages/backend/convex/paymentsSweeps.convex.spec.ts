@@ -525,6 +525,36 @@ test("seating a paid draft lapses open checkouts before it can be undone, and a 
   expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
 });
 
+test("a sweep left over from an undone draft spares checkouts opened since", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await asOwner.mutation(api.tournaments.lifecycle.updateTournamentSetup, {
+    tournamentId,
+    format: "draft",
+  });
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  await drainScheduler(t);
+  const phaseId = (
+    await asOwner.query(api.tournaments.lifecycle.getTournamentSetup, {
+      tournamentId,
+    })
+  ).phases[0]._id;
+
+  // Nothing was open to sweep, so the undo goes through before it runs.
+  await asOwner.mutation(api.tournaments.draft.startDraft, { phaseId });
+  await asOwner.mutation(api.tournaments.draft.undoDraft, { phaseId });
+  const fresh = await beginCheckout(t, tournamentId, 3);
+  await drainScheduler(t);
+
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+  expect((await registrationForOrder(t, fresh._id)).entryStatus).toBe(
+    "pending",
+  );
+});
+
 test("starting an approval-mode tournament lapses an approved-but-unpaid entry and leaves undecided applications in the queue", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

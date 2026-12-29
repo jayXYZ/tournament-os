@@ -328,7 +328,8 @@ function deriveForViewer(
         kind: "registered",
         participation,
         next:
-          tournament.lifecycle === "in_progress" || tournament.draftStarted
+          tournament.lifecycle === "in_progress" ||
+          (tournament.lifecycle === "registration" && tournament.draftStarted)
             ? { kind: "openPlayerView" }
             : open &&
                 (participation === "active" || participation === "dropped")

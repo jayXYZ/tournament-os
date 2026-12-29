@@ -49,7 +49,7 @@ export function DraftSeatingCard({
         title={
           <span className="inline-flex items-center gap-2">
             Draft seats
-            {ended && phase.phaseStatus === 'upcoming' ? (
+            {ended && phase.draftStatus !== 'completed' ? (
               <Badge variant="secondary">Ended</Badge>
             ) : phase.draftStatus === 'drafting' ? (
               <Badge>Drafting</Badge>
