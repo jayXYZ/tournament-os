@@ -2,13 +2,7 @@ import {
   reviewAfter,
   type Catalog,
 } from "@paper-pairings/shared/decklist-coverage";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   useConvex,
   useMutation,
@@ -210,31 +204,30 @@ export function useDeckClock(
       : [release, release + reviewAfter].find(
           (at) => at > minute && at < minute + CLIENT_CLOCK_RESOLUTION_MS,
         );
-  const subscribe = useCallback(
-    (refresh: () => void) => {
-      if (boundary === undefined || Date.now() >= boundary) return () => {};
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      // A clock correction or coarse clock can leave a timer early. Wait
-      // out whatever remains instead of the rest of the minute.
-      const arm = () => {
-        clearTimeout(timer);
-        const remaining = boundary - Date.now();
-        if (remaining > 0) timer = setTimeout(check, remaining + 1);
-      };
-      // Arm first. If the boundary passes in between, refresh sees it.
-      const check = () => {
-        arm();
-        refresh();
-      };
+  // Not memoized, so each render in a boundary minute re-arms the timer. A
+  // device clock can step back even after the boundary has passed.
+  const subscribe = (refresh: () => void) => {
+    if (boundary === undefined) return () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A clock correction or coarse clock can leave a timer early. Wait out
+    // whatever remains instead of the rest of the minute.
+    const arm = () => {
+      clearTimeout(timer);
+      const remaining = boundary - Date.now();
+      if (remaining > 0) timer = setTimeout(check, remaining + 1);
+    };
+    // Arm first. If the boundary passes in between, refresh sees it.
+    const check = () => {
       arm();
-      const unsubscribe = subscribeToWake?.(check);
-      return () => {
-        clearTimeout(timer);
-        unsubscribe?.();
-      };
-    },
-    [boundary, subscribeToWake],
-  );
+      refresh();
+    };
+    arm();
+    const unsubscribe = subscribeToWake?.(check);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  };
   return useSyncExternalStore(
     subscribe,
     () =>

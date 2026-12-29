@@ -143,7 +143,7 @@ function ControllerReady({
   // and it is skipped entirely while the event does not collect decklists.
   const myDecklist = useMyDecklist(
     event.tournament.decklistRequired ? typedTournamentId : null,
-    // The catalog can age into staff review even without a submission cutoff.
+    // This page shows no legality verdict, so the minute clock is enough.
     useClientClock({ enabled: event.tournament.decklistRequired }),
   )
   const [tab, setTab] = useState<ControllerTab>('match')

@@ -106,6 +106,17 @@ test("a timer left early by a clock correction waits out the remainder", () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
+test("a clock stepped back after the boundary crosses it again on time", () => {
+  vi.setSystemTime(expires + 200);
+  render(lastMinute);
+  expect(latest).toBe(expires);
+  vi.setSystemTime(expires - 300);
+  render(lastMinute);
+  expect(latest).toBe(lastMinute);
+  advance(301);
+  expect(latest).toBe(expires);
+});
+
 test("a wake inside the boundary minute rereads the time", () => {
   vi.setSystemTime(expires - 1000);
   render(lastMinute);
