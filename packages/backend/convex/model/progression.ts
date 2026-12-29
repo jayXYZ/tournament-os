@@ -207,8 +207,8 @@ export type ProgressionFacts = {
   laterUpcomingPhases: Doc<"tournamentPhases">[];
   nextPhaseCutoffPartition: CutoffPartition | null;
   nextPhaseEntryShortfall: boolean;
-  // Players who would enter the phase about to start without having drafted
-  // the decks it is played with (model/draft.ts draftRefusal).
+  // Players the next round would leave out because they never drafted the
+  // decks its phase is played with (model/draft.ts draftRefusal).
   undraftedCount: number;
 };
 
@@ -394,26 +394,41 @@ export async function analyzeProgression(
     nextPhaseEntryShortfall = enteringPlayerCount < 2;
   }
 
-  // The phase whose first round is next: the opening one before play, or the
-  // following one once the current phase's last round is done.
-  const openingPhase =
-    tournament.lifecycle === "registration" ? phase : nextUpcomingPhase;
-  let undraftedCount = 0;
-  const openingDraft =
-    openingPhase?.phaseStatus === "upcoming" &&
-    (openingPhase.draftStatus !== undefined ||
-      !phaseDrafts(tournament, openingPhase))
-      ? deckDraft(phases, openingPhase)
+  // The phase the next round belongs to: the opening one before play, the
+  // current one while it has rounds left, then the following one. A bracket
+  // under way pairs its seat winners, so nobody new can turn up in it.
+  const continuesPhase =
+    round?.roundStatus === "completed" &&
+    phase !== null &&
+    (phase.phaseTotalRounds === null ||
+      (roundInPhase ?? 1) < phase.phaseTotalRounds);
+  const pairedPhase =
+    tournament.lifecycle === "registration" || continuesPhase
+      ? phase
+      : nextUpcomingPhase;
+  const pairedDraft =
+    pairedPhase &&
+    !(continuesPhase && pairedPhase.phaseType === SINGLE_ELIMINATION_FORMAT) &&
+    (pairedPhase.draftStatus !== undefined ||
+      !phaseDrafts(tournament, pairedPhase))
+      ? deckDraft(phases, pairedPhase)
       : null;
-  if (openingDraft && registrations !== null) {
+  let undraftedCount = 0;
+  if (
+    pairedDraft &&
+    (tournament.lifecycle === "registration" ||
+      round?.roundStatus === "completed")
+  ) {
+    const entering =
+      (continuesPhase ? null : nextPhaseCutoffPartition?.qualifiers) ??
+      registrations ??
+      (await activeRegistrations(ctx, tournament._id));
     const seated = new Set(
-      (await draftSeats(ctx, openingDraft._id)).map(
+      (await draftSeats(ctx, pairedDraft._id)).map(
         (seat) => seat.registrationId,
       ),
     );
-    undraftedCount = (
-      nextPhaseCutoffPartition?.qualifiers ?? registrations
-    ).filter((registration) => !seated.has(registration._id)).length;
+    undraftedCount = entering.filter(({ _id }) => !seated.has(_id)).length;
   }
 
   const facts: ProgressionFacts = {
@@ -631,6 +646,8 @@ function generateNextRoundVerdict(
     ) {
       return disallowed(BRACKET_NO_LIVE_PLAYERS);
     }
+    const undrafted = draftRefusal(tournament, phase, facts.undraftedCount);
+    if (undrafted) return disallowed(undrafted);
     return {
       allowed: true,
       reason: null,
@@ -996,6 +1013,7 @@ async function lapseOpenCheckouts(
         offerGeneration: tournament.automaticWaitlist
           ? (tournament.offerGeneration ?? 0)
           : undefined,
+        closedAt: Date.now(),
       },
     );
   }
@@ -2077,18 +2095,18 @@ export async function undoDraft(
     if (undone.phaseOrder < phase.phaseOrder || !undone.draftStatus) continue;
     await deleteDraftSeats(ctx, undone._id);
     await setDraftStatus(ctx, undone._id, undefined);
+    await logAuditEvent(ctx, {
+      tournamentId: tournament._id,
+      actor: user,
+      actorRole: "organizer",
+      event: { type: "draft_undone", phaseOrder: undone.phaseOrder },
+    });
   }
   await ctx.db.patch(tournament._id, {
     ...(phase.phaseOrder === 1 && { draftStarted: undefined }),
     ...(draftIsLive(phase) && { roundTimer: undefined }),
     progressionRevision: (tournament.progressionRevision ?? 0) + 1,
     updatedAt: Date.now(),
-  });
-  await logAuditEvent(ctx, {
-    tournamentId: tournament._id,
-    actor: user,
-    actorRole: "organizer",
-    event: { type: "draft_undone", phaseOrder: phase.phaseOrder },
   });
   return phase._id;
 }

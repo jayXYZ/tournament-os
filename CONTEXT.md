@@ -298,8 +298,9 @@ unless it is set to keep decks. Sources and gaps are in
   Leaving is a Drop from then on, even before round one: the entry and its
   empty seat are kept, nothing is refunded automatically, and staff can
   reinstate the player. Nobody without a seat can be reinstated into the phase,
-  or into a later one that keeps its decks. A Disqualification waits until
-  round one is paired: drop the player first.
+  or into a later one that keeps its decks. If rewinding leaves an active
+  player without a seat, no round is paired until they are dropped. A
+  Disqualification waits until round one is paired: drop the player first.
 - **Decklists.** Lists are collected once, before play. After a later draft
   opponents can no longer open them, because the decks have changed.
 - **Undo.** Before the first round is paired, undoing a draft removes its seats,

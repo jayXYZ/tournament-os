@@ -300,6 +300,7 @@ test('sends a player to their seat once the first draft is under way', () => {
   const [, event] = items
   const drafting = {
     ...event,
+    registration: { entryStatus: 'confirmed' as const },
     tournament: { ...event.tournament, draftStarted: true as const },
   }
   render({ variant: 'registered', items: [event] })
@@ -308,4 +309,9 @@ test('sends a player to their seat once the first draft is under way', () => {
   render({ variant: 'registered', items: [drafting] })
   expect(container.textContent).toContain('Draft underway')
   expect(container.textContent).toContain('Open my player view')
+  render({
+    variant: 'registered',
+    items: [{ ...drafting, registration: { entryStatus: 'pending' } }],
+  })
+  expect(container.textContent).toContain('View event')
 })

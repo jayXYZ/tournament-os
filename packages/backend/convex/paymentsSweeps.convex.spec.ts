@@ -555,6 +555,34 @@ test("a sweep left over from an undone draft spares checkouts opened since", asy
   );
 });
 
+test("rewinding before the start sweep runs still lapses the old checkout and spares a new one", async () => {
+  const t = createConvexTest();
+  const { organizationId } = await seedOrganizer(t);
+  const tournamentId = await seedPaidTournament(t, organizationId);
+  const asOwner = t.withIdentity(organizerIdentity);
+  await payAsPlayer(t, tournamentId, 1);
+  await payAsPlayer(t, tournamentId, 2);
+  const old = await beginCheckout(t, tournamentId, 3);
+  // The fake clock stands still. This moves it without running the sweep.
+  const pass = () => vi.setSystemTime(Date.now() + 1000);
+  pass();
+  await asOwner.mutation(api.tournaments.rounds.startTournament, {
+    tournamentId,
+  });
+  await asOwner.mutation(api.tournaments.rounds.rewindLatestRound, {
+    tournamentId,
+  });
+  pass();
+  const fresh = await beginCheckout(t, tournamentId, 4);
+  await drainScheduler(t);
+
+  expect((await orderById(t, old._id)).status).toBe("canceled");
+  expect((await registrationForOrder(t, old._id)).entryStatus).toBe(
+    "cancelled",
+  );
+  expect((await orderById(t, fresh._id)).status).toBe("awaiting_payment");
+});
+
 test("starting an approval-mode tournament lapses an approved-but-unpaid entry and leaves undecided applications in the queue", async () => {
   const t = createConvexTest();
   const { organizationId } = await seedOrganizer(t);

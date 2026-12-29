@@ -674,6 +674,34 @@ test("rewinding round one keeps the seats and pairs the same matches again", asy
   expect((await board()).nextStep.kind).toBe("startDraft");
 });
 
+test("rewinding to a round before a player's first draft never leaves them out unnoticed", async () => {
+  const { t, owner, args, ids, board, advance, draftAndPair, pairs, phaseId } =
+    await draftEvent(8, [swiss(2), swiss(1, 2)]);
+  await advance();
+  await organizerDrop(owner, ids[0]);
+  await owner.mutation(draft.undoDraft, { phaseId: await phaseId() });
+  await draftAndPair();
+  await playOutCurrentRound(t, args.tournamentId);
+  await advance();
+  for (const [loser, other] of await pairs())
+    if (other) await organizerDrop(owner, loser);
+  await advance();
+  // The second draft seats the player who missed the first.
+  await organizerReinstate(owner, ids[0]);
+  await draftAndPair();
+  await owner.mutation(rounds.rewindLatestRound, args);
+  await owner.mutation(rounds.rewindLatestRound, args);
+
+  await advance();
+  expect((await board()).nextStep).toMatchObject({
+    kind: "generateNextRound",
+    ready: false,
+    reason: "1 player has no draft seat. Drop them to continue.",
+  });
+  await organizerDrop(owner, ids[0]);
+  expect((await board()).nextStep).toMatchObject({ ready: true });
+});
+
 test("undoing the first draft also clears a later one left by rewinding", async () => {
   const { owner, args, board, advance, draftAndPair, pairs, seats, phaseId } =
     await draftEvent(4, [swiss(1), swiss(1, 2)]);

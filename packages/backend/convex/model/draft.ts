@@ -190,9 +190,9 @@ export async function draftReturnRefusal(
     : "This player has no draft seat, so they cannot join this phase.";
 }
 
-// Why a phase's first round cannot be paired yet, or null. Players without a
+// Why a phase's next round cannot be paired yet, or null. Players without a
 // seat can only turn up after a rewind: corrected results may let in someone
-// who never drafted.
+// who never drafted, and so may a later draft they were seated in.
 export function draftRefusal(
   tournament: Doc<"tournaments">,
   phase: Doc<"tournamentPhases">,
@@ -202,5 +202,5 @@ export function draftRefusal(
   if (drafts && phase.draftStatus === undefined) return "Seat the draft first";
   if (phase.draftStatus === "drafting") return "Start deck building first";
   if (unseatedCount === 0) return null;
-  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. ${drafts ? "Undo the draft and seat it again, or drop them." : "Drop them to continue."}`;
+  return `${unseatedCount} ${unseatedCount === 1 ? "player has" : "players have"} no draft seat. ${drafts && phase.phaseStatus === "upcoming" ? "Undo the draft and seat it again, or drop them." : "Drop them to continue."}`;
 }
