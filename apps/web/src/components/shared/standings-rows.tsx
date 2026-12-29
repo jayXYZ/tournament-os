@@ -191,7 +191,7 @@ const StandingsRow = memo(function StandingsRow({
         aria-expanded={expanded}
         aria-describedby={hintId ? `${detailsId} ${hintId}` : detailsId}
         className={cn(
-          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring',
+          'w-full rounded-md border px-3 py-2 text-left focus-visible:focus-ring-inset',
           row.isMe ? 'border-primary bg-primary/5' : 'border-border',
         )}
       >

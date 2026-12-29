@@ -115,14 +115,14 @@ export function StandingsReview({
               role="region"
               aria-label="Standings preview"
               tabIndex={0}
-              className="overflow-y-auto rounded-md focus-visible:focus-ring"
+              className="-m-1 overflow-y-auto rounded-md p-1 focus-visible:focus-ring"
             >
               <StandingsRows rows={review.rows} />
               {review.unranked.length > 0 && (
                 <section className="mt-4 space-y-2 text-sm">
                   <h3
                     tabIndex={0}
-                    className="font-medium focus-visible:focus-ring"
+                    className="font-medium focus-visible:focus-ring-inset"
                   >
                     Unranked profile records
                   </h3>

@@ -63,7 +63,7 @@ export function WorkspaceSubnav({
                     'relative flex items-center gap-2 whitespace-nowrap rounded-sm border-b-2 border-transparent px-2 py-3 text-sm font-medium text-muted-foreground transition-colors',
                     'hover:text-foreground',
                     // The scrolling tab list clips anything outside the link.
-                    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid',
+                    'focus-visible:focus-ring-inset',
                     'data-[active=true]:border-accent-brand data-[active=true]:text-iris-11',
                   )}
                 >

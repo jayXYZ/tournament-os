@@ -137,7 +137,13 @@ const event = {
   tournament,
   organizationName: organization.name,
   registeredCount: 24,
-  publication: { standings: true, pairings: true },
+  publication: {
+    standings: true,
+    pairings: true,
+    decklists: params.has('decklists')
+      ? { audience: 'public', timing: 'start', canView: true }
+      : undefined,
+  },
   convention:
     signedIn && !roster && location.search.includes('conflict')
       ? {
@@ -424,6 +430,10 @@ const answers: Record<string, unknown> = {
     },
   },
   'tournaments/rounds:listRoundPairings': [{ match, players }],
+  'tournaments/publicResults:listPublicDecklists': rows.map((row) => ({
+    code: row.playerId,
+    name: row.name,
+  })),
   'tournaments/publicResults:getPublicStandings': {
     standings: {
       roundName: 'Round 1',

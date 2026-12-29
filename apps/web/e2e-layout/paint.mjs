@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { expect } from '@playwright/test'
 
 // Compare rendered pixels instead of reconstructing layers. Chromium applies
 // the alpha, gradients, dots, opacity and CSS filters. A probe stylesheet
@@ -163,14 +164,14 @@ export async function ring(
   )
   // The arrow of an open tooltip touches the outline. Escape dismisses it.
   if (tooltip) {
-    const open = (shown) =>
-      page.waitForFunction(
-        (value) => !!document.querySelector('[role=tooltip]') === value,
-        shown,
-      )
-    await open(true)
-    await page.keyboard.press('Escape')
-    await open(false)
+    // Focus can also scroll the page, which closes the tooltip by itself.
+    await page.evaluate(
+      () =>
+        new Promise((done) => requestAnimationFrame(() => setTimeout(done))),
+    )
+    if (await page.getByRole('tooltip').count())
+      await page.keyboard.press('Escape')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
   }
   const shape = await surface.evaluate((el, name) => {
     const style = getComputedStyle(el, name)
@@ -196,6 +197,7 @@ export async function ring(
       color: outline
         ? style.outlineColor
         : style.getPropertyValue('--tw-ring-color'),
+      filtered: style.filter !== 'none',
       viewport: [innerWidth, innerHeight],
     }
   }, pseudo)
@@ -263,7 +265,18 @@ async function comparePerimeter({ shots, shape }) {
   swatch.fillStyle = getComputedStyle(probe).color
   probe.remove()
   swatch.fillRect(0, 0, 1, 1)
-  const data = swatch.getImageData(0, 0, 1, 1).data
+  let data = swatch.getImageData(0, 0, 1, 1).data
+  // A filter also recolors the outline. Use the color it paints most often.
+  if (shape.filtered) {
+    const counts = new Map()
+    for (let i = 0; i < after.length; i += 4) {
+      const rgb = after.slice(i, i + 3).join()
+      if (rgb !== before.slice(i, i + 3).join())
+        counts.set(rgb, (counts.get(rgb) ?? 0) + 1)
+    }
+    const [[rgb]] = [...counts].sort((a, b) => b[1] - a[1])
+    data = [...rgb.split(',').map(Number), 255]
+  }
   const alpha = data[3] / 255
   const { Color, getContrast } = window.axe.commons.color
   const at = (pixels, x, y) => {

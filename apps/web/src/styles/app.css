@@ -256,6 +256,11 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+/* For controls that fill a scrolling or clipping container. */
+@utility focus-ring-inset {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
 /* The disabled and read-only field wash: a flat gray-a2 layer painted as a
    background image so it stacks over the translucent --surface fill instead
    of replacing it. */

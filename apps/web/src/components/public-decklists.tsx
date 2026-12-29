@@ -121,7 +121,7 @@ function Reader(props: DecklistReaderProps & DecklistSelection) {
           <button
             key={player.code}
             type="button"
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-2 text-left wrap-anywhere hover:bg-muted focus-visible:focus-ring-inset"
             onClick={() => select(player.code)}
           >
             {player.name}

@@ -51,7 +51,12 @@ export async function checkStates(page, open, theme) {
         : options?.beside
           ? inner
           : Math.min(outer, inner)
-    if (contrast < 3 || coverage < 0.95 || thinnest < stroke * 0.9)
+    if (
+      contrast < 3 ||
+      coverage < 0.95 ||
+      thinnest < stroke * 0.9 ||
+      (result.kind !== 'auto' && stroke < 2)
+    )
       failures.push(`${label} ring ${JSON.stringify(result)}`)
     return result
   }
@@ -105,13 +110,29 @@ export async function checkStates(page, open, theme) {
     await perimeter(`Overview ${state} timer link`, link)
   }
 
-  // Items use a filled highlight for focus.
+  // Items use a filled highlight for focus. The fill replaces the outline, so
+  // it has to stand out from the resting menu.
   async function item(label, target) {
     await page.mouse.move(0, 0)
-    await measure(label, target)
+    const rest = await measure(label, target)
     await target.focus()
-    await measure(label + ' highlighted', target)
+    assert(await target.evaluate((el) => el === document.activeElement), label)
+    const { bg } = await measure(label + ' highlighted', target)
+    const ratio = await page.evaluate(
+      (colors) => {
+        const { Color, getContrast } = window.axe.commons.color
+        return getContrast(...colors.map((c) => new Color(...c, 1)))
+      },
+      [rest.bg, bg],
+    )
+    console.log('Highlight', label, ratio.toFixed(2))
+    if (ratio < 3) failures.push(`${label} highlight ${ratio.toFixed(2)}`)
   }
+
+  const chip = () =>
+    page
+      .getByRole('navigation', { name: 'Tournament sections' })
+      .getByRole('link', { name: /^Round timer:/ })
 
   const steps = {
     async Overtime() {
@@ -177,12 +198,7 @@ export async function checkStates(page, open, theme) {
       await reset.hover()
       await measure('Reset timer hover', reset)
       await perimeter('Reset timer', reset)
-      await perimeter(
-        'Timer chip',
-        page
-          .getByRole('navigation', { name: 'Tournament sections' })
-          .getByRole('link', { name: /^Round timer:/ }),
-      )
+      await perimeter('Timer chip', chip())
       // Freeze the hold before it completes and check the inverted face.
       await page.evaluate(() => {
         window.requestAnimationFrame = () => 0
@@ -193,6 +209,62 @@ export async function checkStates(page, open, theme) {
       await measure('Reset timer holding', reset.locator('.hold-fill > span'))
       await page.mouse.move(0, 0)
       await page.mouse.up()
+    },
+    async 'Timer chip'() {
+      const text = chip().locator('span').first()
+      await open(admin + '/settings', 'Phase settings')
+      await pointer('Timer chip running', chip(), text)
+      // The running timer draws a 2px line directly under the tabs. Compare
+      // the outline with the page on that edge.
+      const tabs = page.getByRole('navigation', { name: 'Tournament sections' })
+      for (const name of ['Settings', 'Overview'])
+        await perimeter(
+          `Section tab ${name}, timer running`,
+          tabs.getByRole('link', { name }),
+          { hide: '[data-slot=round-timer-rail]' },
+        )
+      for (const [state, caption] of [
+        ['overtime', 'Time in round'],
+        ['pausedOvertime', 'Paused in overtime'],
+        ['idle', 'Timer not started'],
+      ]) {
+        await open(`${admin}/timer?timer=${state}`, caption)
+        await pointer(`Timer chip ${state}`, chip(), text)
+        await measure(
+          `Timer page ${state}`,
+          page.locator('p[aria-live=off]').filter({ hasText: /\d:\d\d$/ }),
+          { kind: 'large' },
+        )
+      }
+    },
+    // These lists scroll inside their dialogs, which clip anything outside.
+    async 'Dialog lists'() {
+      await open(admin + '/standings?review', 'Review standings')
+      await button('Review standings').click()
+      const preview = page.getByRole('region', { name: 'Standings preview' })
+      await perimeter('Standings preview', preview)
+      const ranks = preview.getByRole('button')
+      for (const [label, row] of [
+        ['First', ranks.first()],
+        ['Second', ranks.nth(1)],
+        ['Last', ranks.last()],
+      ])
+        await perimeter(label + ' standings row', row)
+      await perimeter(
+        'Unranked heading',
+        preview.getByRole('heading', { name: 'Unranked profile records' }),
+      )
+      await open(player + '?decklists', 'Decklists')
+      await button('Decklists').click()
+      const lists = page
+        .getByRole('dialog', { name: 'Decklists' })
+        .getByRole('button', { name: /^Player \d+$/ })
+      for (const [label, row] of [
+        ['First', lists.first()],
+        ['Second', lists.nth(1)],
+        ['Last', lists.last()],
+      ])
+        await perimeter(label + ' decklist row', row)
     },
     async 'Tournament settings'() {
       await open(admin + '/settings?contrast', 'Phase settings')
@@ -382,6 +454,14 @@ async function gallery(
 ) {
   await open('/dev/theme', 'Generate pairings')
   const panel = page.locator('body div.' + theme).first()
+  // Only this gallery has dots. Measure labels on the plain surface that the
+  // app uses, then restore the dots for the outlines.
+  const dots = await panel.evaluateHandle((el) =>
+    [el, ...el.querySelectorAll('div')].find((node) =>
+      getComputedStyle(node).backgroundImage.startsWith('radial-gradient'),
+    ),
+  )
+  await dots.evaluate((el) => (el.style.backgroundImage = 'none'))
   for (const variant of [
     'default',
     'brand',
@@ -396,14 +476,24 @@ async function gallery(
       .filter({ hasText: new RegExp(`^${variant}$`) })
       .first()
       .locator('..')
-    const control = row.getByRole('button').nth(1)
-    await pointer('Button ' + variant, control)
+    const sizes = row.getByRole('button', { name: 'Create event' })
+    assert((await sizes.count()) === 4, variant)
+    for (const control of await sizes.all())
+      await pointer(
+        `Button ${variant} ${await control.getAttribute('data-size')}`,
+        control,
+      )
+    await measure(
+      `Button ${variant} expanded`,
+      row.getByRole('button', { name: 'Open' }),
+    )
     await measure(
       `Button ${variant} disabled`,
       row.getByRole('button', { name: 'Disabled' }),
       { kind: 'disabled' },
     )
   }
+  await dots.evaluate((el) => (el.style.backgroundImage = ''))
   const controls = panel.locator(
     'a[href],button:enabled,input:enabled,textarea:enabled,[tabindex="0"]',
   )
@@ -430,6 +520,10 @@ async function gallery(
         el.dataset.rangeStart,
         el.dataset.rangeEnd,
         el.dataset.rangeMiddle,
+        el.ariaInvalid,
+        el.ariaExpanded,
+        el.readOnly,
+        el.closest('[data-slot=tabs-list]')?.dataset.variant,
       ].join('|')
       if (!el.checkVisibility({ visibilityProperty: true }) || seen.has(key))
         return []
@@ -445,16 +539,43 @@ async function gallery(
             el.dataset.slot ?? el.tagName.toLowerCase(),
             el.dataset.variant,
             el.ariaLabel ?? (el.innerText || el.placeholder || el.value),
-            el.ariaInvalid && 'invalid',
+            el.ariaInvalid === 'true' && 'invalid',
+            el.ariaExpanded === 'true' && 'expanded',
+            el.readOnly && 'read-only',
+            el.closest('[data-slot=tabs-list][data-variant=line]') && 'line',
           ]
             .filter(Boolean)
             .join(' ')
+            .replace(/\s+/g, ' ')
             .slice(0, 60),
         },
       ]
     })
   })
-  assert(handles.length > 40, 'Missing gallery controls')
+  // Guard against a selector or deduplication change dropping a state.
+  for (const state of [
+    /^input Invalid invalid$/,
+    /^input .*read-only$/,
+    /^select-trigger .*invalid$/,
+    /^checkbox .*invalid$/,
+    /^button default .*expanded$/,
+    /^button destructive .*expanded$/,
+    /^tabs-trigger Maindeck/,
+    /^tabs-trigger .*line$/,
+    /^tabs-content/,
+    /^switch/,
+    /^radio-group-item/,
+    /^combobox-chip-input/,
+    /^breadcrumb-link/,
+  ])
+    assert(
+      handles.some(({ name }) => state.test(name)),
+      'Missing gallery control ' + state,
+    )
+  assert(
+    handles.some(({ beside }) => beside),
+    'Missing gallery date range',
+  )
   // Focusing a tab selects it and hides the current panel. Check that first.
   handles.sort((a, b) => Number(b.panel) - Number(a.panel))
   for (const { index, grouped, line, name, beside } of handles) {
@@ -497,5 +618,6 @@ async function gallery(
   await menu.waitFor({ state: 'detached' })
   await panel.getByRole('combobox').filter({ hasText: 'Pick a format' }).click()
   await measure('Select group label', page.locator('[data-slot=select-label]'))
-  await item('Select item', page.getByRole('option', { name: 'Modern' }))
+  // The list opens with its first item highlighted.
+  await item('Select item', page.getByRole('option', { name: 'Legacy' }))
 }

@@ -11,7 +11,7 @@ import type { ClassValue } from 'clsx'
 const twMerge = extendTailwindMerge<'focus-ring'>({
   extend: {
     classGroups: {
-      'focus-ring': ['focus-ring', 'focus-ring-outset'],
+      'focus-ring': ['focus-ring', 'focus-ring-outset', 'focus-ring-inset'],
       'bg-image': ['field-wash'],
     },
     conflictingClassGroups: {
