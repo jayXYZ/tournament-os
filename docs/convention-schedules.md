@@ -90,6 +90,7 @@ handoff still opens Checkout on the web.
 - **Both underway** means you have active confirmed seats in two live
   tournaments. Their scheduled starts can differ. Organizers should mark
   finished tournaments complete so they stop appearing as live conflicts.
+  An event whose first draft is seated counts as live.
 - **Incomplete check** means the lookup reached its limit without finding a
   conflict. Review your entries manually.
 
