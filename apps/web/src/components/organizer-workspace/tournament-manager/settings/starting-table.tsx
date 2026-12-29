@@ -58,7 +58,7 @@ export function StartingTable({
           tables. Existing rounds and meeting seats stay the same. Turn off
           automatic publication to move matches before release.
           {automatic &&
-            ' Leave blank to start after the tables other running events at this convention are using. The number is set when play starts.'}
+            ' Leave blank to use the first free run of tables that fits this event, around other running events at this convention. The number is set when play starts.'}
         </FieldDescription>
         <div className="flex flex-wrap gap-2">
           <Input
@@ -72,9 +72,11 @@ export function StartingTable({
             max={9999}
             required={!automatic}
             placeholder={
-              board?.nextStartingTable
-                ? `Auto (${board.nextStartingTable})`
-                : 'Auto'
+              !automatic
+                ? undefined
+                : board?.nextStartingTable
+                  ? `Auto (${board.nextStartingTable})`
+                  : 'Auto'
             }
             disabled={disabled}
             value={value}

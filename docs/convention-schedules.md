@@ -36,11 +36,11 @@ is still suitable if the convention has already begun.
 
 ## Number tables across events
 
-Convention events share one set of table numbers. An event starts after the
-tables other running events are using, or in a gap they leave if its field
-fits. The number is chosen when play starts and then stays the same. The
-start review shows it. If another event starts first, review the new number
-and confirm again.
+Convention events share one set of table numbers. An event takes the
+first free run of tables that fits its field, around the tables other
+running events are using. The number is chosen when play starts and then
+stays the same. The start review shows it. If another event starts
+first, review the new number and confirm again.
 
 To choose the number yourself, open the event's **Settings**, then
 **Rounds**, and enter a **Starting table**. Clear it to return to automatic.
