@@ -7,9 +7,10 @@ unlisted or private convention.
 1. Open the convention, choose **Registrations**, then **Add guest**.
 2. Enter the name for the badge. No email is asked for and no account is
    created. The guest cannot sign in to see or cancel this badge.
-3. Choose a ticket. Tickets that are off sale or sold out cannot be chosen.
-   To use one, change its sale dates or capacity in **Settings** first. That
-   also opens it to everyone who can register, so close it again afterwards.
+3. Choose a ticket. Each shows its admission dates. Tickets that are off sale
+   or sold out cannot be chosen. To use one, change its sale dates or capacity
+   in **Settings** first. That also opens it to everyone who can register, so
+   close it again afterwards.
 4. For a paid ticket, read the fee under the ticket list. **The app will not
    charge the guest.** Agree and collect it yourself. The badge is confirmed
    whether or not you have been paid.
@@ -17,7 +18,8 @@ unlisted or private convention.
    the convention's capacity right away.
 
 If the ticket's price changes or it goes off sale while the form is open, the
-form asks you to choose a ticket again. A submission with an old price is
+form asks you to choose a ticket again. If the convention sells out, the form
+says so and nothing can be submitted. A submission with an old price is
 refused.
 
 ## Fees

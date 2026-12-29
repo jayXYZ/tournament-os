@@ -7,6 +7,7 @@ import { api } from '@paper-pairings/backend/convex/_generated/api'
 import { useStableQuery } from '@paper-pairings/core'
 import type { FormEvent } from 'react'
 import type { Doc } from '@paper-pairings/backend/convex/_generated/dataModel'
+import { formatAdmissionWindow } from '@/components/conventions/convention-display'
 import {
   ENROLLMENT_NAME_MAX_LENGTH,
   EnrollmentDialog,
@@ -78,6 +79,15 @@ export function AddGuestBadgeDialog({
             type._id === chosen.id && type.priceCents === chosen.priceCents,
         )
 
+  // Checked again at submit: the convention can fill or end while the form is
+  // open.
+  const closed =
+    convention?.lifecycle !== 'registration'
+      ? 'This convention is not open for registration.'
+      : convention.confirmedRegistrationCount >= convention.playerCapacity
+        ? 'This convention is sold out.'
+        : null
+
   function choose(id: string) {
     const type = available?.find((candidate) => candidate._id === id)
     if (type) setChosen({ id, priceCents: type.priceCents })
@@ -85,7 +95,7 @@ export function AddGuestBadgeDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!convention || !selected || submitting.current) {
+    if (!convention || closed || !selected || submitting.current) {
       return
     }
     submitting.current = true
@@ -112,14 +122,7 @@ export function AddGuestBadgeDialog({
         setOpen(next)
       }}
       trigger={
-        <Button
-          type="button"
-          variant="outline"
-          disabled={
-            convention?.lifecycle !== 'registration' ||
-            convention.confirmedRegistrationCount >= convention.playerCapacity
-          }
-        >
+        <Button type="button" variant="outline" disabled={closed !== null}>
           <UserRoundPlus data-icon="inline-start" />
           Add guest
         </Button>
@@ -147,7 +150,7 @@ export function AddGuestBadgeDialog({
           </Field>
           <FieldSet>
             <FieldLegend variant="label">Ticket</FieldLegend>
-            {ticketTypes === undefined ? (
+            {!convention || ticketTypes === undefined ? (
               <Skeleton className="h-10" />
             ) : (
               <RadioGroup
@@ -170,25 +173,45 @@ export function AddGuestBadgeDialog({
                     />
                     <FieldLabel
                       htmlFor={`guest-ticket-${type._id}`}
-                      className="font-normal"
+                      className="flex-col items-start gap-0.5 font-normal"
                     >
-                      {type.name} ·{' '}
-                      {type.priceCents > 0
-                        ? formatCents(type.priceCents)
-                        : 'Free'}
-                      {type.unavailable ? ` · ${type.unavailable}` : ''}
+                      <span>
+                        {type.name} ·{' '}
+                        {type.priceCents > 0
+                          ? formatCents(type.priceCents)
+                          : 'Free'}
+                        {type.unavailable ? ` · ${type.unavailable}` : ''}
+                      </span>
+                      <span
+                        className={
+                          type.unavailable ? undefined : 'text-muted-foreground'
+                        }
+                      >
+                        Admission ·{' '}
+                        {formatAdmissionWindow(
+                          type.admissionStartDate,
+                          type.admissionEndDate,
+                          convention.timeZone,
+                        )}
+                      </span>
                     </FieldLabel>
                   </Field>
                 ))}
               </RadioGroup>
             )}
-            {available?.length === 0 ? (
+            {/* Quiet while submitting: this guest may be taking the last place. */}
+            {closed && !busy ? (
+              <p role="status" className="text-sm">
+                {closed}
+              </p>
+            ) : null}
+            {!closed && available?.length === 0 ? (
               <FieldDescription>
                 No ticket is on sale with room left. Check sale dates and
                 capacity in Settings.
               </FieldDescription>
             ) : null}
-            {available?.length && chosen !== 'none' && !selected ? (
+            {!closed && available?.length && chosen !== 'none' && !selected ? (
               <p role="status" className="text-sm">
                 That ticket changed or is no longer available. Choose a ticket
                 again.
@@ -205,7 +228,7 @@ export function AddGuestBadgeDialog({
         </>
       }
       submitLabel="Add guest"
-      submitDisabled={!selected}
+      submitDisabled={closed !== null || !selected}
       busy={busy}
       onSubmit={handleSubmit}
     />

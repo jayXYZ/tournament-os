@@ -196,7 +196,7 @@ export function BadgeRosterView({
                       showPaymentColumn={showPaymentColumn}
                       actionsDisabled={searchPending}
                       over={
-                        managed ? isConventionLocked(managed.convention) : false
+                        managed ? isConventionLocked(managed.convention) : true
                       }
                     />
                   ))}
@@ -233,7 +233,8 @@ function BadgeRosterRow({
   // the one the organizer thinks they're looking at, so the destructive
   // action is held off until the current term's results arrive.
   actionsDisabled: boolean
-  // A completed or cancelled convention keeps its roster as it stands.
+  // A completed or cancelled convention keeps its roster as it stands. True
+  // until the convention loads, so Remove never shows and then vanishes.
   over: boolean
 }) {
   const removeBadge = useMutation(api.conventions.registrations.removeBadge)

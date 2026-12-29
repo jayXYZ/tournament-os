@@ -28,7 +28,7 @@ vi.mock('convex/react', () => ({
       : getFunctionName(query) ===
           'conventions/ticketTypes:listTicketTypesForOrganizer'
         ? tickets()
-        : { convention: managed() },
+        : managed() && { convention: managed() },
   usePaginatedQuery: () => ({
     results: roster(),
     status: 'Exhausted',
@@ -45,6 +45,7 @@ const convention = {
   lifecycle: 'registration',
   confirmedRegistrationCount: 3,
   playerCapacity: 8,
+  timeZone: 'America/New_York',
 } as Doc<'conventions'>
 const free = {
   _id: 'free',
@@ -206,6 +207,39 @@ test('a sole ticket that goes off sale is never swapped for another', async () =
   expect(mutate).not.toHaveBeenCalled()
 })
 
+test('a convention that fills while the form is open takes no more guests', async () => {
+  tickets.mockReturnValue([free])
+  await open()
+  await typeName('Jordan Lee')
+  expect(button('Add guest', dialog()).disabled).toBe(false)
+  await act(() =>
+    root.render(
+      <AddGuestBadgeDialog
+        convention={{ ...convention, confirmedRegistrationCount: 8 }}
+      />,
+    ),
+  )
+  expect(dialog().textContent).toContain('This convention is sold out.')
+  expect(button('Add guest', dialog()).disabled).toBe(true)
+  await act(() => submit())
+  expect(mutate).not.toHaveBeenCalled()
+})
+
+test('tickets of the same name and price are told apart by admission', async () => {
+  const day = (_id: string, date: number) => ({
+    ...free,
+    _id,
+    admissionStartDate: Date.UTC(2027, 4, date, 13),
+    admissionEndDate: Date.UTC(2027, 4, date, 22),
+  })
+  tickets.mockReturnValue([day('sat', 1), day('sun', 2)])
+  await open()
+  const label = (id: string) =>
+    dialog().querySelector(`label[for="guest-ticket-${id}"]`)!.textContent
+  expect(label('sat')).toContain('May 1')
+  expect(label('sun')).toContain('May 2')
+})
+
 test('a refusal keeps the form for another try', async () => {
   tickets.mockReturnValue([free])
   mutate.mockRejectedValueOnce(new Error('sold out'))
@@ -297,6 +331,28 @@ test('a free guest is removed without any mention of a refund', async () => {
   const confirm = document.querySelector('[role="alertdialog"]')!
   expect(confirm.textContent).toContain('Their badge is cancelled.')
   expect(confirm.textContent).not.toMatch(/refund|fee/)
+})
+
+test('no badge can be removed until the convention has loaded', async () => {
+  managed.mockReturnValue(undefined)
+  roster.mockReturnValue([
+    {
+      registration: { _id: 'badge', entryStatus: 'confirmed' },
+      playerName: 'Jordan Lee',
+      isGuest: true,
+      ticketTypeName: 'Day pass',
+      paymentStatus: null,
+    },
+  ])
+  const view = () => (
+    <BadgeRosterView conventionId={'con' as Id<'conventions'>} />
+  )
+  await act(() => root.render(view()))
+  expect(container.textContent).toContain('Jordan Lee')
+  expect(button('Remove')).toBeUndefined()
+  managed.mockReturnValue(convention)
+  await act(() => root.render(view()))
+  expect(button('Remove')).toBeDefined()
 })
 
 test.each(['completed', 'cancelled'] as const)(
