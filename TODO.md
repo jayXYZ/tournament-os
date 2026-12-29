@@ -301,8 +301,9 @@ open until they pass on the intended build and equipment.
   the hosted build.
 - [Life Tracker and preferences](docs/native-live-clock.md) (#169) and
   [deck reconnect](docs/native-socket-audit.md#deck-drafts-and-account-changes)
-  (#170). The native warning now follows catalog changes between minute
-  ticks. Check web timing separately and repeat on physical phones.
+  (#170). Native and web warnings follow catalog changes between minute
+  ticks. The [web check](docs/delivery-status.md#web-deck-warnings-between-minute-ticks-2026-12-29)
+  used local fixtures. Repeat on physical phones and the hosted build.
 - [Synthetic payment returns](apps/native/README.md#synthetic-payment-returns)
   (#172). Run the paid scanner and cold-link flows on both platforms.
   Keep native Checkout disabled for the free pilot.

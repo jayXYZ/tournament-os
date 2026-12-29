@@ -108,8 +108,9 @@ Repeat affected checks after any release change.
    web changes and deploy `users.viewerSubject` before the native clients.
    Verify the stable HTTPS origin, SSR, Clerk sign-in and recovery,
    verified-email claims, private links and revoked access. Confirm a
-   current card catalog, correction and fallback behavior. Check player
-   and staff warnings on the web when the catalog changes between minute ticks.
+   current card catalog, correction and fallback behavior. The web warnings
+   passed a [local check](delivery-status.md#web-deck-warnings-between-minute-ticks-2026-12-29)
+   on 29 December for catalog changes between minute ticks. Repeat it here.
 2. **Maintainer — resolve the two remaining high findings.** The
    [19 December audit](dependency-advisories-2026-12-19.md#remaining-high-findings)
    on the same lockfile reduced high findings from 70 to 2, with zero

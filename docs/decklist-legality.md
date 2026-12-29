@@ -320,6 +320,13 @@ changes. The local clock closes the displayed submission window at the
 deadline without rereading card buckets. Every write still checks the
 transaction clock, current policy, revision and relevant buckets.
 
+A release can arrive or reach nine days between minute ticks. Use
+`useDeckClock` for anything judged against the catalog, including the
+`now` passed to `useMyDecklist` and `useStaffDecklist`. It reads the shared
+`cardCatalog.latest` subscription and sets one timer in the minute that
+contains the boundary. It never runs ahead of the device clock. Keep
+`useClientClock` for screens that only show a deadline.
+
 Use `getMyDecklist` for policy, catalog version, revision and current
 `check`. The stored `decklist.verdict` belongs to the accepted revision.
 Use `savePlayerDecklist` with the revision on which editing began.
