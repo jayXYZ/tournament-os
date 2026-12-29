@@ -34,6 +34,7 @@ import {
   CancelRegistrationButton,
   RepeatCancellationNote,
 } from '@/components/shared/payment-return'
+import { SignInToViewEvent } from '@/components/shared/sign-in-to-view'
 import { SiteShell, SiteShellBackLink } from '@/components/shared/site-shell'
 import {
   TournamentLifecycleBadge,
@@ -46,6 +47,7 @@ import { useAppAuth } from '@/lib/use-app-auth'
 import {
   UNVERIFIED_VIEWER_DESCRIPTION,
   UnverifiedViewerActions,
+  UnverifiedViewerEmpty,
 } from '@/components/shared/viewer-unverified'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -66,7 +68,16 @@ type Convention = NonNullable<
   FunctionReturnType<typeof api.conventions.lifecycle.getPublicConvention>
 >['convention']
 
-export function ConventionPublicPage({ publicCode }: { publicCode: string }) {
+// The optional invite code (the link's ?invite param) opens a private
+// convention's page, its events, and its tickets, and rides along on badge
+// registration and checkout. Only the server decides what it grants.
+export function ConventionPublicPage({
+  publicCode,
+  inviteCode,
+}: {
+  publicCode: string
+  inviteCode?: string
+}) {
   return (
     <SiteShell
       subtitle="Convention details"
@@ -74,21 +85,41 @@ export function ConventionPublicPage({ publicCode }: { publicCode: string }) {
       toaster
       actions={<SiteShellBackLink to="/">All events</SiteShellBackLink>}
     >
-      <ConventionPublicPageContent publicCode={publicCode} />
+      <ConventionPublicPageContent
+        publicCode={publicCode}
+        inviteCode={inviteCode}
+      />
     </SiteShell>
   )
 }
 
-function ConventionPublicPageContent({ publicCode }: { publicCode: string }) {
+function ConventionPublicPageContent({
+  publicCode,
+  inviteCode,
+}: {
+  publicCode: string
+  inviteCode?: string
+}) {
   const result = useQuery(api.conventions.lifecycle.getPublicConvention, {
     publicCode,
+    inviteCode,
   })
+  // A private convention answers null to its own badge holders until Convex
+  // has verified them, so a null waits on the auth gate, as on the tournament
+  // page. This is how a holder whose invite link was since rotated gets back
+  // in: signed out, they are offered sign-in rather than "not found".
+  const { user, loading } = useAppAuth()
+  const viewer = useViewerAuthGate({ user, loading })
 
-  return result === undefined ? (
+  return result === undefined || (result === null && viewer === 'pending') ? (
     <LoadingCard
       title="Loading convention"
       description="Fetching convention details."
     />
+  ) : result === null && viewer === 'signedOut' ? (
+    <SignInToViewEvent className="min-h-80 border bg-card" />
+  ) : result === null && viewer === 'unverified' ? (
+    <UnverifiedViewerEmpty className="min-h-80 border bg-card" />
   ) : result === null ? (
     <PageNotFound
       title="Convention not found"
@@ -97,6 +128,8 @@ function ConventionPublicPageContent({ publicCode }: { publicCode: string }) {
   ) : (
     <ConventionDetails
       convention={result.convention}
+      inviteCode={inviteCode}
+      invited={result.invited}
       organizationName={result.organizationName}
       registeredCount={result.registeredCount}
     />
@@ -105,10 +138,14 @@ function ConventionPublicPageContent({ publicCode }: { publicCode: string }) {
 
 function ConventionDetails({
   convention,
+  inviteCode,
+  invited,
   organizationName,
   registeredCount,
 }: {
   convention: Convention
+  inviteCode?: string
+  invited: boolean
   organizationName: string | null
   registeredCount: number
 }) {
@@ -119,7 +156,7 @@ function ConventionDetails({
     loadMore: loadMoreChildren,
   } = usePaginatedQuery(
     api.conventions.events.listPublicChildEvents,
-    { conventionId: convention._id },
+    { conventionId: convention._id, inviteCode },
     { initialNumItems: EVENTS_PAGE_SIZE },
   )
   const childItems =
@@ -196,7 +233,12 @@ function ConventionDetails({
             ) : null}
           </div>
           <Separator />
-          <BadgePanel convention={convention} badgesLeft={badgesLeft} />
+          <BadgePanel
+            convention={convention}
+            badgesLeft={badgesLeft}
+            inviteCode={inviteCode}
+            invited={invited}
+          />
           {convention.detailsMarkdown ? (
             <>
               <Separator />
@@ -234,9 +276,14 @@ function ConventionDetails({
 function BadgePanel({
   convention,
   badgesLeft,
+  inviteCode,
+  invited,
 }: {
   convention: Convention
   badgesLeft: number
+  inviteCode?: string
+  // Whether inviteCode is the convention's live one, as the server sees it.
+  invited: boolean
 }) {
   const { user, loading, refreshAuth } = useAppAuth()
   const viewer = useViewerAuthGate({ user, loading })
@@ -247,7 +294,7 @@ function BadgePanel({
   const badge = useMyBadge(convention._id)
   const ticketTypes = useStableQuery(
     api.conventions.ticketTypes.listPublicTicketTypes,
-    { conventionId: convention._id, now },
+    { conventionId: convention._id, inviteCode, now },
   )
   const cancelBadge = useMutation(api.conventions.registrations.cancelMyBadge)
   const myOrder = useMyBadgeOrder(convention._id)
@@ -284,6 +331,7 @@ function BadgePanel({
       const { url } = await createBadgeCheckout({
         conventionId: convention._id,
         ticketTypeId,
+        inviteCode,
       })
       window.location.assign(url)
     } catch (error) {
@@ -426,6 +474,16 @@ function BadgePanel({
     return closedNote
   }
 
+  // Staff can open a private convention without a badge, but a first badge
+  // takes the invite link, as for any other visitor.
+  if (convention.visibility === 'private' && badge === null && !invited) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Open this convention&rsquo;s invite link to register for a badge.
+      </p>
+    )
+  }
+
   if (badgesLeft === 0) {
     return (
       <Button type="button" variant="outline" disabled className="w-fit">
@@ -450,6 +508,7 @@ function BadgePanel({
             convention={convention}
             ticketType={ticketType}
             pending={pending}
+            inviteCode={inviteCode}
             onBuy={() => void startCheckout(ticketType.ticketTypeId)}
           />
         ))}
@@ -475,11 +534,13 @@ function TicketTypeRow({
   convention,
   ticketType,
   pending,
+  inviteCode,
   onBuy,
 }: {
   convention: Convention
   ticketType: PublicTicketType
   pending: boolean
+  inviteCode?: string
   onBuy: () => void
 }) {
   const registerSelf = useMutation(
@@ -549,6 +610,7 @@ function TicketTypeRow({
               await registerSelf({
                 conventionId: convention._id,
                 ticketTypeId: ticketType.ticketTypeId,
+                inviteCode,
               })
               toast.success("You're registered. See you at the convention!")
             }, 'Could not register.')

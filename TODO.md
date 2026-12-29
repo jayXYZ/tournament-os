@@ -1114,7 +1114,13 @@ registration, the organizer convention workspace, and the public landing page.
 - [ ] Convention follow-ups deliberately out of v1
   - [ ] Badge approval/waitlist flows (the shared entry-status validator
         already admits the states)
-  - [ ] Convention invite links for private conventions
+  - [ ] Convention invite links for private conventions. Implemented on a
+        branch, not merged: organizers create, rotate and disable
+        `/conventions/<code>?invite=` from convention settings, and it admits
+        a first free or paid badge ([guide](docs/convention-invites.md)).
+        Covered by `conventionInvites.convex.spec.ts` and the paid case in
+        `conventionPayments.convex.spec.ts`. No browser run against a
+        deployment yet
   - [ ] Guest badge enrollment
   - [ ] Multiple passes per participant, pass upgrades, and per-type refund
         deadlines, if needed; the current model allows one badge per participant

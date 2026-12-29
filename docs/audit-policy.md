@@ -36,8 +36,8 @@ This is an event history for organizers, not an organization security log:
 - **Configuration is silent except for decklist collection and check-in changes.** Setup, details, phases, visibility,
   publication audiences, decklist sharing time, automatic pairing release,
   starting table, ticket types, and invite-link administration change how an
-  event is set up, not what happened in it. Invite links are also secrets the
-  journal must never copy.
+  event is set up, not what happened in it. Tournament and convention invite
+  links are also secrets the journal must never copy.
 - **Hard deletion leaves no record.** Deleting an event purges its rows and
   its journal together. Tournament deletion requires a test event or an
   unpublished event with no enrolled players (`requireTournamentDeletable`);

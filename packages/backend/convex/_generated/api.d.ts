@@ -14,6 +14,7 @@ import type * as catalogRefresh from "../catalogRefresh.js";
 import type * as conductValues from "../conductValues.js";
 import type * as conventions_auditLog from "../conventions/auditLog.js";
 import type * as conventions_events from "../conventions/events.js";
+import type * as conventions_invites from "../conventions/invites.js";
 import type * as conventions_lifecycle from "../conventions/lifecycle.js";
 import type * as conventions_registrations from "../conventions/registrations.js";
 import type * as conventions_ticketTypes from "../conventions/ticketTypes.js";
@@ -146,6 +147,7 @@ declare const fullApi: ApiFromModules<{
   conductValues: typeof conductValues;
   "conventions/auditLog": typeof conventions_auditLog;
   "conventions/events": typeof conventions_events;
+  "conventions/invites": typeof conventions_invites;
   "conventions/lifecycle": typeof conventions_lifecycle;
   "conventions/registrations": typeof conventions_registrations;
   "conventions/ticketTypes": typeof conventions_ticketTypes;

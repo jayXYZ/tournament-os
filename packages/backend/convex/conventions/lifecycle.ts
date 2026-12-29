@@ -32,6 +32,7 @@ import {
 } from "../model/conventions";
 import { deleteConventionOperationalDataBatch } from "../model/deletion";
 import { userError } from "../model/errors";
+import { conventionInviteGrantsAccess } from "../model/invites";
 import {
   eventPaymentHold,
   requireEventPaymentsSettled,
@@ -124,18 +125,27 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 }
 
 // The public convention page's read, mirroring getPublicTournament's access
-// rules minus invite codes (conventions have none in v1): a private
-// convention resolves only for the organizing team and badge holders
-// (canViewConvention — the rule every public convention read shares).
+// rules: a private convention resolves only for the organizing team, badge
+// holders, and visitors carrying its live invite code (canViewConvention —
+// the rule every public convention read shares). `invited` says whether the
+// code was live, so the page can tell a viewer who can only look (staff
+// without a badge) from one who can also register.
 export const getPublicConvention = query({
-  args: { publicCode: v.string() },
+  args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
   returns: v.union(
     v.null(),
-    v.object({ convention: publicConvention, ...eventSummaryFields }),
+    v.object({
+      convention: publicConvention,
+      invited: v.boolean(),
+      ...eventSummaryFields,
+    }),
   ),
   handler: async (ctx, args) => {
     const convention = await conventionByPublicCode(ctx, args.publicCode);
-    if (!convention || !(await canViewConvention(ctx, convention))) {
+    if (
+      !convention ||
+      !(await canViewConvention(ctx, convention, args.inviteCode))
+    ) {
       return null;
     }
 
@@ -144,6 +154,11 @@ export const getPublicConvention = query({
     // discovery projection out of the public convention document.
     return {
       convention: project(publicConvention, convention),
+      invited: await conventionInviteGrantsAccess(
+        ctx,
+        convention,
+        args.inviteCode,
+      ),
       organizationName: organization?.name ?? null,
       registeredCount: convention.confirmedRegistrationCount,
     };

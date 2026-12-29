@@ -11,10 +11,10 @@ import { DATABASE_IO_BATCH_SIZE, mapAsyncInBatches } from "../model/batching";
 import {
   badgeForUser,
   cancelBadge,
-  isConventionRegistrationOpen,
   registerBadge,
   removeBadge as removeBadgeVerb,
   requireBadge,
+  requireBadgeSelfEntry,
   requireConvention,
   requireConventionOrganizerAccess,
 } from "../model/conventions";
@@ -106,6 +106,7 @@ export const registerSelfForConvention = mutation({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    inviteCode: v.optional(v.string()),
   },
   returns: v.id("conventionRegistrations"),
   handler: async (ctx, args) => {
@@ -118,15 +119,7 @@ export const registerSelfForConvention = mutation({
       args.ticketTypeId,
     );
     const existing = await badgeForUser(ctx, args.conventionId, user._id);
-    // A private convention takes no registrations off the public page; an
-    // existing row is the standing re-admission (mirroring registerSelf,
-    // minus invite codes — conventions have none in v1).
-    if (
-      !isConventionRegistrationOpen(convention) ||
-      (convention.visibility === "private" && existing === null)
-    ) {
-      throw userError("Convention registration is not open");
-    }
+    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     // A paid ticket goes through the checkout action
     // (payments/checkout.ts createBadgeCheckout); the seat is only ever
     // taken by the payment webhook.

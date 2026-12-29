@@ -253,10 +253,12 @@ const answers: Record<string, unknown> = {
   'organizations:listInvitations': [],
   'conventions/lifecycle:getPublicConvention': {
     convention,
+    invited: false,
     organizationName: organization.name,
     registeredCount: 5,
   },
   'conventions/lifecycle:getManagedConvention': { convention },
+  'conventions/invites:getInviteLink': { code: 'ABCDEFGHJK' },
   'conventions/ticketTypes:listTicketTypesForOrganizer': [],
   'conventions/ticketTypes:listPublicTicketTypes': [],
   'conventions/events:countChildEvents': { count: 0, hasMore: false },

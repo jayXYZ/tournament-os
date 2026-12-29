@@ -12,8 +12,18 @@ export function joinPath(code: string) {
 export const missingJoinOrigin =
   'Sharing and printing are unavailable. Ask the site administrator to configure the public join address.'
 
-// A preview host can disappear while a poster is still on the wall.
 export function joinUrl(code: string) {
+  return shareUrl(joinPath(code))
+}
+
+// A convention has no /join route: its invite link is the convention page
+// itself, carrying the code that opens it (CONTEXT.md "Invite Link").
+export function conventionInviteUrl(publicCode: string, inviteCode: string) {
+  return shareUrl(`/conventions/${publicCode}?invite=${inviteCode}`)
+}
+
+// A preview host can disappear while a poster is still on the wall.
+function shareUrl(path: string) {
   const configured = import.meta.env.VITE_WEB_APP_ORIGIN?.trim()
   if (
     !configured &&
@@ -21,12 +31,12 @@ export function joinUrl(code: string) {
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
   ) {
-    return window.location.origin + joinPath(code)
+    return window.location.origin + path
   }
   if (!configured || !/^https:\/\/[^/?#@\s\\]+\/?$/i.test(configured))
     return null
   try {
-    return new URL(configured).origin + joinPath(code)
+    return new URL(configured).origin + path
   } catch {
     return null
   }

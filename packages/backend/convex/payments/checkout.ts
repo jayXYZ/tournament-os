@@ -17,8 +17,8 @@ import {
 import {
   badgeBlocksRegistration,
   badgeForUser,
-  isConventionRegistrationOpen,
   requireBadgeCapacityAvailable,
+  requireBadgeSelfEntry,
   requireConvention,
   resolveChildEventAdmission,
   setBadgeEntryStatus,
@@ -372,12 +372,14 @@ async function bumpCheckoutAttempt(
 
 // The badge-fee begin: files/reuses the pending badge row and its order for
 // the chosen ticket type. Simpler than the tournament begin — badges have
-// no approval mode and no invite links, so a private convention admits a
-// first-time payer never, and an existing row is the standing re-admission.
+// no approval mode or waitlist. The invite is checked here, once: the pending
+// row this files re-admits the payer, so rotating the link mid-checkout
+// strands neither the payment nor a retry.
 export const beginBadgeCheckout = internalMutation({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    inviteCode: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await enforceRateLimit(ctx, "createCheckout");
@@ -392,12 +394,7 @@ export const beginBadgeCheckout = internalMutation({
       throw userError("This ticket is free — register directly");
     }
     const existing = await badgeForUser(ctx, args.conventionId, user._id);
-    if (
-      !isConventionRegistrationOpen(convention) ||
-      (convention.visibility === "private" && existing === null)
-    ) {
-      throw userError("Convention registration is not open");
-    }
+    await requireBadgeSelfEntry(ctx, convention, existing, args.inviteCode);
     // The sale window gates beginning a purchase only; the webhook's seat
     // decision deliberately re-checks lifecycle and capacity but not this
     // (model/ticketTypes.ts isTicketTypeOnSale).
@@ -726,6 +723,7 @@ export const createBadgeCheckout = action({
   args: {
     conventionId: v.id("conventions"),
     ticketTypeId: v.id("conventionTicketTypes"),
+    inviteCode: v.optional(v.string()),
   },
   returns: v.object({ url: v.string() }),
   handler: async (ctx, args): Promise<{ url: string }> => {
@@ -737,6 +735,7 @@ export const createBadgeCheckout = action({
       await ctx.runMutation(internal.payments.checkout.beginBadgeCheckout, {
         conventionId: args.conventionId,
         ticketTypeId: args.ticketTypeId,
+        inviteCode: args.inviteCode,
       });
 
     const eventUrl = `${origin}/conventions/${begin.conventionPublicCode}`;

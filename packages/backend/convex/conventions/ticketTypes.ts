@@ -73,11 +73,15 @@ const publicTicketType = v.object({
 // advances, so the client refreshes it rather than the handler reading
 // Date.now().
 export const listPublicTicketTypes = query({
-  args: { conventionId: v.id("conventions"), now: v.number() },
+  args: {
+    conventionId: v.id("conventions"),
+    inviteCode: v.optional(v.string()),
+    now: v.number(),
+  },
   returns: v.array(publicTicketType),
   handler: async (ctx, args) => {
     const convention = await requireConvention(ctx, args.conventionId);
-    if (!(await canViewConvention(ctx, convention))) {
+    if (!(await canViewConvention(ctx, convention, args.inviteCode))) {
       return [];
     }
     const now = args.now;

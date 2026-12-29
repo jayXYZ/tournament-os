@@ -1098,6 +1098,16 @@ export default defineSchema({
     .index("by_tournamentId", ["tournamentId"])
     .index("by_code", ["code"]),
 
+  // A convention's shared invite code, kept off the convention document for
+  // the same reason and with the same one-row lifecycle. The link carries
+  // the convention's public code beside it, so nothing looks a convention up
+  // by invite code and there is no by_code index: /join is for tournaments.
+  conventionInvites: defineTable({
+    conventionId: v.id("conventions"),
+    code: v.string(),
+    updatedAt: v.number(),
+  }).index("by_conventionId", ["conventionId"]),
+
   // An open roster can see several staff enrollment addresses
   // for one seat. Keep each replay check until closure or cancellation.
   rosterEnrollmentEmails: defineTable({

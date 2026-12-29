@@ -46,7 +46,9 @@ into the past; hard-deleting a type is allowed only while no order
 references it. Ticket types have no visibility of their own — they are
 public exactly when their convention is (`isConventionPubliclyViewable`),
 so a private or unpublished convention exposes no types, prices, or
-availability through any public read.
+availability through any public read. (Since amended: a published private
+convention shows them to a visitor carrying its live
+[invite link](../convention-invites.md), who may also buy a first badge.)
 
 Money changes stay at the seam, because the order's snapshotted
 `amountBreakdown` already insulates refunds, payouts, and sweeps from
