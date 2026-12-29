@@ -128,9 +128,10 @@ test('a paid ticket states the organizer-settled fee and submits the price shown
   expect(button('Add guest', dialog()).disabled).toBe(false)
   expect(dialog().textContent).toContain('$20.00 is yours to settle')
   expect(dialog().textContent).toContain("won't charge them")
-  // Two submits before React can render the busy state.
+  // The first goes through the real button, so native validation applies;
+  // the second lands before React can render the busy state.
   await act(() => {
-    submit()
+    button('Add guest', dialog()).click()
     submit()
   })
   await act(() => submit())
@@ -162,6 +163,20 @@ test('unavailable tickets cannot be chosen, and the only available one is', asyn
   expect(dialog().textContent).toContain('Sold out')
   expect(radio('free').getAttribute('aria-checked')).toBe('true')
   expect(dialog().textContent).not.toContain('yours to settle')
+})
+
+test('a price change while the form is open updates the fee shown and sent', async () => {
+  await open()
+  await typeName('Jordan Lee')
+  await act(() => radio('paid').click())
+  tickets.mockReturnValue([free, { ...paid, priceCents: 3000 }])
+  await act(() => root.render(<AddGuestBadgeDialog convention={convention} />))
+  expect(dialog().textContent).toContain('$30.00 is yours to settle')
+  await act(() => button('Add guest', dialog()).click())
+  expect(mutate).toHaveBeenCalledWith(
+    'conventions/registrations:addGuestBadge',
+    expect.objectContaining({ ticketTypeId: 'paid', expectedFeeCents: 3000 }),
+  )
 })
 
 test('a refusal keeps the form for another try', async () => {
@@ -198,6 +213,14 @@ test("the roster names a guest's fee and removal promises no refund", async () =
         organizerSettledFeeCents: 2000,
       },
       playerName: 'Jordan Lee',
+      isGuest: true,
+      ticketTypeName: 'Weekend',
+      paymentStatus: null,
+    },
+    {
+      registration: { _id: 'own', entryStatus: 'cancelled' },
+      playerName: 'Jordan Lee',
+      isGuest: false,
       ticketTypeName: 'Weekend',
       paymentStatus: null,
     },
@@ -206,8 +229,15 @@ test("the roster names a guest's fee and removal promises no refund", async () =
     root.render(<BadgeRosterView conventionId={'con' as Id<'conventions'>} />),
   )
   expect(container.textContent).toContain('$20.00 outside the app')
+  // The one mark that tells two people of the same name apart.
+  expect(
+    Array.from(container.querySelectorAll('tbody tr td:first-child')).map(
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(['Jordan LeeGuest', 'Jordan Lee'])
   await act(() => button('Remove').click())
   const confirm = document.querySelector('[role="alertdialog"]')!
+  expect(confirm.textContent).toContain('Remove guest Jordan Lee?')
   expect(confirm.textContent).toContain('The app holds no payment')
   expect(confirm.textContent).not.toContain('refunded in full')
   await act(() => button('Remove badge', confirm).click())

@@ -130,7 +130,7 @@ export function AddGuestBadgeDialog({
                 value={selected?._id ?? ''}
                 onValueChange={setChosenId}
                 disabled={busy}
-                required
+                aria-required
               >
                 {ticketTypes.map((type) => (
                   <Field
@@ -159,8 +159,8 @@ export function AddGuestBadgeDialog({
             )}
             {available?.length === 0 ? (
               <FieldDescription>
-                No ticket is available. Check sale dates and capacity in
-                Settings.
+                No ticket is on sale with room left. Check sale dates and
+                capacity in Settings.
               </FieldDescription>
             ) : null}
             {selected && selected.priceCents > 0 ? (

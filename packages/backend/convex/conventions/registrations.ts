@@ -26,6 +26,7 @@ import {
   requireCancellationQuote,
   latestOrderForRegistration,
 } from "../model/payments";
+import { isGuestParticipant } from "../model/participants";
 import { registrationOrganizerLabel } from "../model/registrations";
 import {
   isPaidTicketType,
@@ -60,6 +61,8 @@ const myBadge = managedBadge.pick(
 const badgeRow = v.object({
   registration: managedBadge,
   playerName: v.optional(v.string()),
+  // Tells an organizer's name-only Guest from an account of the same name.
+  isGuest: v.boolean(),
   ticketTypeName: v.union(v.string(), v.null()),
   paymentStatus: v.union(paymentOrderStatusValidator, v.null()),
 });
@@ -95,6 +98,7 @@ async function badgeRows(
         // Organizer-only roster: a badge whose account has no name is
         // labelled by its email, straight off the row's stamp.
         playerName: registrationOrganizerLabel(badge),
+        isGuest: await isGuestParticipant(ctx, badge.participantId),
         ticketTypeName: typeNames.get(badge.ticketTypeId) ?? null,
         // A free badge simply has no orders; no per-event paid flag needed.
         // Nor has a Guest's: a paid ticket's fee is on the row instead

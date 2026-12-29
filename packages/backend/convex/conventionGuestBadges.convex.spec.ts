@@ -196,6 +196,7 @@ test("a named guest gets a confirmed, counted and journaled badge with no accoun
     {
       registration: { _id: badgeId },
       playerName: "Jordan Lee",
+      isGuest: true,
       ticketTypeName: "Weekend badge",
       paymentStatus: null,
     },
@@ -210,7 +211,7 @@ test("a named guest gets a confirmed, counted and journaled badge with no accoun
 
 test("repeating a name adds another guest, one badge each, and never touches an account's badge", async () => {
   const t = createConvexTest();
-  const { conventionId, ticketTypeId, add } = await seed(t);
+  const { conventionId, ticketTypeId, organizer, add } = await seed(t);
   const player = t.withIdentity(playerIdentity(1));
   const own = await player.mutation(
     api.conventions.registrations.registerSelfForConvention,
@@ -226,6 +227,14 @@ test("repeating a name adds another guest, one badge each, and never touches an 
     3,
   );
   expect(after.guests).toHaveLength(2);
+  // Only the guest mark tells the organizer which badge is whose.
+  const { page } = await organizer.query(
+    api.conventions.registrations.listBadgePage,
+    { conventionId, paginationOpts: { cursor: null, numItems: 10 } },
+  );
+  expect(
+    page.filter((row) => !row.isGuest).map((row) => row.registration._id),
+  ).toEqual([own]);
   // Signing in again claims neither guest: a name is no proof of identity.
   await player.mutation(api.users.upsertMe, {});
   expect(await state(t, conventionId)).toEqual(after);
@@ -513,4 +522,31 @@ test("a private convention admits a guest without exposing them or entering a ch
   });
   expect(page).toMatchObject({ registeredCount: 1 });
   expect(JSON.stringify(page)).not.toContain("Jordan");
+});
+
+test("deleting a test convention takes its guests' names with it and keeps account participants", async () => {
+  const t = createConvexTest();
+  const { conventionId, ticketTypeId, organizer, add } = await seed(t);
+  await t
+    .withIdentity(playerIdentity(1))
+    .mutation(api.conventions.registrations.registerSelfForConvention, {
+      conventionId,
+      ticketTypeId,
+    });
+  await add("Jordan Lee");
+  await organizer.mutation(api.conventions.registrations.removeBadge, {
+    registrationId: await add("Riley Park"),
+  });
+  await t.run((ctx) => ctx.db.patch(conventionId, { isTestEvent: true }));
+  await organizer.mutation(api.conventions.lifecycle.deleteConvention, {
+    conventionId,
+  });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  await t.run(async (ctx) => {
+    expect(await ctx.db.get(conventionId)).toBeNull();
+    expect(await ctx.db.query("conventionRegistrations").take(5)).toEqual([]);
+    const participants = await ctx.db.query("participants").take(5);
+    expect(participants).toHaveLength(1);
+    expect(participants[0]!.userId).toBeDefined();
+  });
 });

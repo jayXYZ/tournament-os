@@ -48,6 +48,7 @@ const BADGE_PAGE_SIZE = 25
 type BadgeRow = {
   registration: Doc<'conventionRegistrations'>
   playerName: string | undefined
+  isGuest: boolean
   ticketTypeName: string | null
   paymentStatus: Doc<'paymentOrders'>['status'] | null
 }
@@ -239,7 +240,10 @@ function BadgeRosterRow({
   return (
     <TableRow>
       <TableCell className="font-medium">
-        {row.playerName ?? 'Unknown player'}
+        <span className="flex flex-wrap items-center gap-2">
+          {row.playerName ?? 'Unknown player'}
+          {row.isGuest ? <Badge variant="outline">Guest</Badge> : null}
+        </span>
       </TableCell>
       <TableCell>
         {row.ticketTypeName ?? <span className="text-muted-foreground">—</span>}
@@ -281,7 +285,7 @@ function BadgeRosterRow({
             }
             icon={<UserRoundX />}
             destructive
-            title={`Remove ${row.playerName ?? 'this attendee'}?`}
+            title={`Remove ${row.isGuest ? 'guest ' : ''}${row.playerName ?? 'this attendee'}?`}
             description={
               settledFeeCents === undefined
                 ? 'Their badge is cancelled and any badge payment is refunded in full, with the organization absorbing the payment processing fee. Their registrations for individual events are not affected.'
