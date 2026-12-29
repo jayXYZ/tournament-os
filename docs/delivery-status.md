@@ -21,12 +21,12 @@ and say what is unknown rather than treating it as a release check.
 
 ## Web deck warnings between minute ticks, 2026-12-29
 
-This covers the web follow-up to #170 at `a37a11a4611de237a56745ceac05ca9df45574fb`,
+This covers the web follow-up to #170 at `e7c084ac502d26f999fd611f4892cba3077c8c16`,
 on macOS arm64 with Node 24.24.0 and pnpm 11.9.0. All data was synthetic.
 
 The [clock tests](../apps/web/src/components/player-controller/decklist/catalog-timing.test.tsx)
-cover six screens. With those screens put back on the minute clock, 14 of
-the 15 tests fail, each on an outdated warning. The player editor, staff
+cover six screens. With those screens put back on the minute clock, 16 of
+the 17 tests fail, each on an outdated warning. The player editor, staff
 correction, review queue, free paste preview and table Companion check keep
 the old warning until the next minute tick when a release is exported and
 published within one minute, or reaches nine days. A release published long
@@ -34,7 +34,7 @@ after its export never lagged, so expect this with a live feed only at nine
 days. The legality setting lags at nine days only. Before the fix, the
 editor's draft warning was also outdated with a paste open.
 
-All 15 pass at this commit. They use the fixture catalog, a simulated clock
+All 17 pass at this commit. They use the fixture catalog, a simulated clock
 and a stand-in for the queries that runs the shared checker with the client's
 `now`. Warnings are unchanged 1 ms before nine days and updated 1 ms after.
 Player and staff drafts and an open paste survived with no write. Player
@@ -45,15 +45,15 @@ cover a browser clock behind the release, backward clock corrections on
 either side of a boundary, a short sleep and minutes with no timer.
 
 The parts of `pnpm check` ran in parallel with `VITEST_MAX_WORKERS=2` and
-passed 2,926 workspace tests (175 shared, 1,299 backend, 538 core, 244 native
-and 670 web) and 15 Node tests. `pnpm perf:web` stayed within every limit
+passed 2,928 workspace tests (175 shared, 1,299 backend, 538 core, 244 native
+and 672 web) and 15 Node tests. `pnpm perf:web` stayed within every limit
 except entry CSS, at 196,122 of 195,000 bytes. That matches `main` at
 `24227329` and #181 covers it.
 
 A one-off script, not kept in the repository, drove Chromium 151.0.7922.34
 against local Convex `precompiled-2026-12-17-eff3605` on the real clock. It
-ran on the source committed as `7496a1e8`, before the timer handled clock
-corrections. The player draft, staff review and signed-out preview changed 15, 40 and 28 ms
+ran on the source committed as `7496a1e8`, before the clock correction
+and Companion loading fixes. The player draft, staff review and signed-out preview changed 15, 40 and 28 ms
 after expiry. They changed 58, 57 and 36 ms after a publish that began 10
 seconds into a minute. The server then refused the banned draft, the editor
 kept it and the saved list stayed at revision 1.

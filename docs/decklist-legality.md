@@ -322,13 +322,13 @@ transaction clock, current policy, revision and relevant buckets.
 
 A release's export time (`updatedAt`) or its nine-day limit can fall
 between minute ticks. A release published well after its export needs no
-special timing. Use
-`useDeckClock` for anything judged against the catalog, including the
-`now` passed to `useMyDecklist` and `useStaffDecklist`. It reads the shared
-`cardCatalog.latest` subscription and sets one timer in the minute that
-contains the boundary. It never runs ahead of the device clock. Keep
-`useClientClock` for screens that show no legality verdict, such as the
-player controller.
+special timing on arrival, but still does at nine days. Use `useDeckClock`
+for anything judged against the catalog, including the `now` passed to
+`useMyDecklist` and `useStaffDecklist`. It reads the shared
+`cardCatalog.latest` subscription, or an `updatedAt` the view already has,
+and sets one timer in the minute that contains the boundary. It never runs
+ahead of the device clock. Keep `useClientClock` for screens that show no
+legality verdict, such as the player controller.
 
 Use `getMyDecklist` for policy, catalog version, revision and current
 `check`. The stored `decklist.verdict` belongs to the accepted revision.
