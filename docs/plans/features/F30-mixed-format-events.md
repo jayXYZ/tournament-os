@@ -22,11 +22,12 @@ writing to either list.
 
 Three rules matter most:
 
-1. A slot stops taking submissions at its own deadline or when the first
-   phase that uses it is paired, whichever comes first.
-2. For any slot after the first, sharing opens when that phase's pairings
-   are **released**, and only for players seated in it. Opening at pairing,
-   as round one does now, would reveal a held cut.
+1. A slot stops taking submissions at its own deadline, when the first
+   phase that uses it is paired or when the event ends, whichever comes
+   first.
+2. If a later slot shares at start, its lists open when that phase's
+   pairings are **released**, and only for players seated in it. Opening at
+   pairing, as round one does now, would reveal a held cut.
 3. Lists never decide who advances. Standings and the
    [Cut](../../../CONTEXT.md#structure) do.
 
@@ -134,6 +135,7 @@ allows more, but a second draft needs a deadline staff can set during play.
   must name the slot.
 - A Standard list can be saved before the event or during Draft, until its
   deadline. This is new. Today the start of play closes everything.
+  Completing or cancelling the event closes every slot.
 - Require a deadline on every later slot that collects lists, both at
   publication and after later setup edits. Recommend one before the draft
   begins. Pairing the first Standard round still closes submissions if the
@@ -269,7 +271,8 @@ Every match in the example ends 2-0.
 | Draft 2 | Ash beat Gray, Emery beat Casey, Blair beat Devon, Finley beat Harper |
 | Draft 3 | Ash beat Emery, Gray beat Blair, Devon beat Harper, Casey beat Finley |
 
-Staff enter the last result the wrong way round, as a win for Finley.
+Staff enter the last result the wrong way round, as a win for Finley. The
+top four are listed alphabetically.
 
 | Match points after Draft 3 | Ash | Emery | Gray | Casey | Finley | Blair | Devon | Harper | Top four                 |
 | -------------------------- | --- | ----- | ---- | ----- | ------ | ----- | ----- | ------ | ------------------------ |
@@ -277,7 +280,8 @@ Staff enter the last result the wrong way round, as a win for Finley.
 | Corrected                  | 9   | 6     | 6    | 6     | 3      | 3     | 3     | 0      | Ash, Casey, Emery, Gray  |
 
 1. **08:30.** Everyone saves a Standard list. At 09:00 the slot closes.
-2. **10:00.** The pod drafts and builds. Players save 40-card Draft lists.
+2. **10:00.** The pod drafts and builds. Players then save 40-card Draft
+   lists.
 3. **11:45.** Staff pair and release Draft 1. The Draft slot closes.
 4. **15:00.** Draft 3 completes with the wrong score.
 5. **15:05.** Staff pair Standard round 4 and hold it. Casey is cut.
@@ -368,16 +372,17 @@ eight-player example unless noted.
     from the reopened Draft 3 is refused because it has played results.
 16. **Deadline after rewind.** With a passed deadline Standard stays closed
     after step 7. With a later one it reopens for active players.
-17. **Correction lock.** The Draft list and its exception are locked from
-    step 5 and unlocked at step 7. The Standard list can be corrected at
-    step 4.
+17. **Correction lock.** One player's Draft list and another player's Draft
+    exception are locked from step 5 and unlocked at step 7. The Standard
+    list can be corrected at step 4.
 18. **Cancellation.** Cancelling at step 5 or 7 shares no Standard list.
-    Cancelling at step 6 keeps the four that were shared.
+    Cancelling at step 6 keeps the four that were shared. A Standard save
+    after cancellation is refused, even with a future deadline.
 19. **Skipped Standard phase.** If fewer than two players qualify and the
-    event completes, no Standard list is shared.
-20. **Player Meeting.** Seating Standard qualifiers at a meeting neither
-    closes submissions nor opens sharing. Repeat the rewind with a superseded
-    meeting.
+    event completes, no Standard list is shared and a later save is refused.
+20. **Player Meeting.** Set the Standard deadline after the meeting. Seating
+    the qualifiers neither closes submissions nor opens sharing. Repeat the
+    rewind with a superseded meeting.
 21. **Late entry and claims.** Late review names both missing slots. A Claim
     moves both slot entries with the registration.
 22. **Copy, reset and deletion.** A copy keeps slots and phase assignments
@@ -388,7 +393,8 @@ eight-player example unless noted.
 24. **Clients.** On web and native, switch slots with an unsaved draft,
     reconnect during step 7 and confirm that a cached Standard list closes.
 25. **Release gate.** Until delivery step 4, publication refuses a two-slot
-    event unless it is a test event.
+    event unless it is a test event. Adding a second slot to a published
+    ordinary event is refused too, including after a round-one rewind.
 26. **Registration-only events.** They have no slots and keep their current
     registration, sharing and closure behavior.
 
@@ -397,9 +403,10 @@ eight-player example unless noted.
 1. Move ordinary events onto one slot with no visible change. This step can
    ship alone.
 2. Add per-slot sharing, table checks, Match links and correction locks.
-   Until step 4, publish a two-slot event only if it is a
-   [test event](../../../packages/backend/convex/model/tournaments.ts).
-   Specs and rehearsals use those.
+   Until step 4, only a
+   [test event](../../../packages/backend/convex/model/tournaments.ts) can be
+   published with two slots or gain a second one after publication. Specs
+   and rehearsals use those.
 3. Add the second slot to setup, the editors and staff queues on web and
    native.
 4. Rehearse the worked example with the pilot organizer on both clients,
@@ -426,7 +433,7 @@ more elaborate. On acceptance, update CONTEXT, the
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | Does everyone play Standard, or is there a cut after Draft? Is there a playoff? | Cut after Draft, no second draft                             | Phase setup. A second draft needs a deadline set during play.                                              |
 | When are Standard lists due?                                                    | Before the draft starts                                      | A later deadline lets players react to the draft and can reopen after a rewind.                            |
-| Do you want Draft lists online, on paper or not at all?                         | Online with staff pool review                                | Paper needs exceptions. No collection removes the digital table check.                                     |
+| Do you want Draft lists online, on paper or not at all?                         | Online after construction ends, with staff pool review       | Paper needs exceptions. No collection removes the digital table check.                                     |
 | When should players see each other's lists?                                     | Completion for both                                          | Sharing Standard at start gives opponents equal information, but a rewind cannot take back what they read. |
 | Who may browse the lists?                                                       | Entrants for both                                            | Audience per slot.                                                                                         |
 | Should a Standard list stay private if its owner never reached Standard?        | Yes                                                          | If no, completion sharing can include it. Sharing before then would still have to protect a held cut.      |
@@ -456,11 +463,18 @@ sanctioning. Organizers must check the rules that apply to their own event.
   publish deck contents once their tournament is complete. The questions
   above suggest completion for that reason. Check sharing at start against
   the rules for the event.
-- §2.12 bars reading digital decklists during a game.
+- §2.7 also says an accepted list, or an electronic list past its deadline,
+  may not be altered. The app lets staff correct one. That does not mean the
+  rules for an event allow it.
+- §2.12 bars reading other players' digital decklists during a game. At
+  Competitive and Professional level it also bars internet-capable devices
+  during drafting and deck construction. Players there would enter Draft
+  lists online only after construction ends, or use paper.
 - §2.10 bars re-entry to a portion that needs a deck built in a construction
   period the player missed, and any re-entry after a cut. It addresses
   dropped players, not first-time late entrants. The app can still reinstate
-  a dropped player who holds a place from a Player Meeting.
+  a qualifier who drops after the cut, or a dropped player who holds a place
+  from a Player Meeting.
 - §7.6 keeps opponents within a pod, with an exception organizers can
   announce at Regular level. See the earlier
   [MTR research](../../research/mtr-pairing-bye-dq-walkover.md).
