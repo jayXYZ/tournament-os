@@ -33,7 +33,9 @@ minute suppresses the attempt.
 
 ## Rehearse without sending
 
-Use synthetic entries in an isolated test event. All functions below are
+The [local rehearsal](rehearsals.md#milestone-3-rehearsal) runs these steps
+on a disposable backend. To run them by hand, use synthetic entries in an
+isolated test event. All functions below are
 [internal](../packages/backend/convex/outbox.ts). The default is capture. A synthetic route takes precedence over a real installation for that registration’s pairing.
 
 1. Before release, call `configureCapture` for each chosen registration with

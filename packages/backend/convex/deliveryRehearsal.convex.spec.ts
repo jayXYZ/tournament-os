@@ -372,6 +372,114 @@ test("a lost response reconciles once, an invalid phone retires, and cancellatio
   expect(await a.query(player.getMyMatchHistory, event)).toEqual([]);
 });
 
+test("a refused alert resends once by hand, and cancelling a later hold keeps only released results", async () => {
+  const {
+    t,
+    staff,
+    event,
+    page,
+    players,
+    a,
+    ids,
+    deliveries,
+    attempts,
+    prepare,
+    send,
+    lists,
+    standings,
+    audience,
+    first,
+    expectOnlyInvitation,
+  } = await field();
+  await send("tournament");
+  const route = (response: "permanent" | "accepted") =>
+    t.mutation(jobs.configureCapture, {
+      registrationId: ids[0],
+      enabled: true,
+      response,
+    });
+  await route("permanent");
+  await staff.mutation(rounds.publishPairings, { roundId: first });
+  const finish = async () => {
+    const ready = await prepare();
+    await t.mutation(jobs.finishPush, {
+      results: ready.map(({ key, attempt, response }) => ({
+        id: key,
+        attempt,
+        response,
+      })),
+    });
+    return ready.length;
+  };
+  expect(await finish()).toBe(2);
+  const refused = (await deliveries()).find(
+    (d) => d.registrationId === ids[0] && d.notice === "pairing",
+  )!;
+  expect(refused).toMatchObject({ state: "failed", handoffs: 1 });
+  expect(await finish()).toBe(0);
+  await route("accepted");
+  expect(await t.mutation(jobs.retry, { id: refused._id })).toBe(true);
+  expect(await finish()).toBe(1);
+  expect(await t.mutation(jobs.retry, { id: refused._id })).toBe(false);
+  expect(
+    (await attempts())
+      .filter((row) => row.deliveryId === refused._id)
+      .map((row) => row.outcome),
+  ).toEqual(["permanent", "accepted"]);
+
+  for (const { match, players: seats } of await staff.query(
+    rounds.listRoundPairings,
+    { roundId: first },
+  ))
+    await staff.mutation(rounds.recordMatchResult, {
+      matchId: match._id,
+      playerOneRegistrationId: seats[0].playerId,
+      playerTwoRegistrationId: seats[1].playerId,
+      playerOneGameWins: 2,
+      playerTwoGameWins: 0,
+    });
+  await staff.mutation(rounds.completeRound, { roundId: first });
+  const held = await staff.mutation(rounds.generateNextRound, event);
+  const released = await standings();
+  expect(released?.roundNumber).toBe(1);
+  const link = { reference: refused.reference };
+  expect(await a.query(push.resolve, link)).toMatchObject({
+    kind: "history",
+    round: 1,
+  });
+  await staff.mutation(lifecycle.cancelTournament, event);
+  await expect(
+    staff.mutation(rounds.publishPairings, { roundId: held }),
+  ).rejects.toThrow(/not in progress/);
+  for (const p of players) {
+    const result = await p.query(publicResults.getPublicMatches, {
+      ...page,
+      roundId: held,
+    });
+    expect(result?.round?.roundId).toBe(first);
+    expect(
+      result?.phases.flatMap((phase) => phase.rounds.map((r) => r.roundId)),
+    ).toEqual([first]);
+    expect(await p.query(player.getMyMatchHistory, event)).toMatchObject([
+      { roundNumber: 1 },
+    ]);
+    const pending = await p.query(player.getMyCurrentMatch, event);
+    expect(pending).toMatchObject({
+      kind: "pairings_pending",
+      tournament: { lifecycle: "cancelled" },
+    });
+    expect(pending).not.toHaveProperty("match");
+    expect(pending).not.toHaveProperty("opponent");
+  }
+  await audience(held);
+  expect(await standings()).toEqual(released);
+  expect(await lists()).toBeNull();
+  expect(await a.query(push.resolve, link)).toBeNull();
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await deliveries()).toHaveLength(4);
+  await expectOnlyInvitation();
+});
+
 test("held publication through a corrected finish isolates retries, links and lists by release", async () => {
   const {
     t,

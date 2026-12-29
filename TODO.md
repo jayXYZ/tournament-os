@@ -43,6 +43,8 @@ open until they pass on the intended build and equipment.
 - [Milestone 3 delivery capture](docs/delivery-status.md#milestone-3-capture-and-a5-rerun-2026-12-17)
   (#95). All 8,115 synthetic alerts reached local capture once. The slowest
   concurrent handoff took 48.776 seconds. Provider and device checks remain open.
+  A [later run](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+  on `main` through #175 used the local scheduler and live browser pages.
 - [Swiss verification](docs/delivery-status.md#swiss-rematch-avoidance-2026-12-17)
   (#96). Cross-phase history, byes and deterministic rewinds passed.
   Local runs reached 2,048 players with individual result entry. At that
@@ -429,10 +431,14 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] Reset any pre-production database with older F13 delivery rows before
       deploying F16 (#81). Reseed or resubmit older decklists with the card
       catalog available so F14 can record recognized cards and list codes (#80).
-- [ ] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
-      on one merged build. Check recipients, duplicate suppression, stale links
-      and when results and lists appear. Record capture and provider outcomes
-      separately in [delivery status](docs/delivery-status.md).
+- [x] [Rehearse a held round, release, retry and rewind](docs/rehearsals.md#milestone-3-rehearsal)
+      with local capture on one merged build. Check recipients, duplicate
+      suppression, stale links and when results and lists appear.
+      [Passed locally](docs/delivery-status.md#milestone-3-local-capture-through-175-2026-12-29)
+      on `main` through #175.
+- [ ] Repeat that rehearsal on the hosted build with controlled inboxes and
+      physical devices. Record provider outcomes separately from capture in
+      [delivery status](docs/delivery-status.md).
 - [ ] Verify [invitation email](docs/invitation-email.md#rehearsal) with both
       Clerk token paths, account switching, a controlled inbox, signed receipts
       and bounce suppression. Check [native push](docs/environment.md#native-push-f16)

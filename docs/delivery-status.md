@@ -19,6 +19,87 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## Milestone 3 local capture through #175, 2026-12-29
+
+**Passed locally.** The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal)
+ran against the application code on `main` at
+`242273298f741f18e0bcd9500a0981e80a8ef4f7`, which includes #174 and #175. The
+[runner](../scripts/outbox/rehearse.mjs), its
+[fixture](../scripts/outbox/rehearsal-fixture.ts) and one new backend test
+are at `d3fcbf03eef772e11bdf78dc84c702739ff0f637`, which changes no
+application code. Three copies ran at once on macOS 27.2.1 arm64 with Node
+24.24.0, pnpm 11.9.0, Playwright headless Chromium 151.0.7922.34
+(America/New_York) and Convex `precompiled-2026-12-17-eff3605`, on loopback
+ports 49871, 49881 and 49901 with site ports one higher. All three passed.
+Notification preferences used UTC with quiet hours off. No provider was
+configured. The log reader fails the run on any mail or push outside capture.
+
+Unlike the [run through #152](#hold-retry-and-rewind), nobody stepped the
+queue. The local scheduler ran fan-out, dispatch, the retry and the
+reminders in real time. Alpha to Delta, Echo, Owner, Admin and Staff used
+signed test tokens. Alpha, Charlie, Delta and a signed-out spectator kept
+live pages open throughout.
+
+| Step    | Observed                                                                                                                                                                                                                                                                                                                |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invite  | Admin and Staff each got one captured staff invitation before joining. The event itself sent one email, to Delta. Echo could neither open nor register with that link. Opening it gave Delta no seat.                                                                                                                   |
+| Hold    | Alpha and Bravo each got one start notice, with no table and a link to the event only. Player reads, public reads and the open pages named no table or opponent. Staff printed the pairing sheet and result slips with both tables.                                                                                     |
+| Release | Alpha's page showed the match after 41 to 43 ms. Publishing twice made one alert each for Alpha's preferred phone and Bravo, for their own match and table. Bravo's refused alert retried after 10.027 to 10.029 s. Charlie's toast appeared once and faded. Alpha's forced reconnect replayed nothing.                 |
+| Remind  | Nothing at the base deadline. Alpha and Bravo each got one reminder, 44 to 48 ms after the extended time. Replaying the check and the sweep sent nothing, before or after Alpha's report cleared both.                                                                                                                  |
+| Advance | The spectator and all four players saw the same round-one standings while round two was held. Each player's history held only round one. Lists stayed private.                                                                                                                                                          |
+| Ghost   | In round two Bravo sat at another table. When both came due, Bravo got a reminder and Alpha's flagged table did not. It stayed unresolved.                                                                                                                                                                              |
+| Rewind  | Bravo's pending retry was suppressed for `assignment` with one handoff. Replaying finished fan-out, the deadline checks and the sweep sent nothing. Alpha's alert reference stopped resolving, the open score form closed and a direct report failed with "Match not found". Standings went back to "No standings yet". |
+| Replace | The corrected slip swapped that table's winner in the standings during the new hold. Both matches had new IDs and no empty flag. Alpha and Bravo each got one alert for their new table after release, and no old reminder carried over. Alpha's score form opened blank and the old reference stayed dead.             |
+| Finish  | Public ranks matched Staff. Outsiders still could not read pairings. All four players could, and their histories held the corrected round-one results and the replacement round. The spectator's open page gained three lists, with Alpha's correction and without Delta's paper exception.                             |
+
+Each run made 12 push handoffs for the event, two refusals and ten
+acceptances, with no duplicate acceptance. The three player pages announced
+only their own start, assignments and, for Alpha, one reminder.
+
+A second event returned a permanent refusal for Alpha and lost Bravo's
+response, both through capture routes. Bravo's alert parked, refused an
+operator retry and accepted the same receipt twice as one confirmation.
+Alpha's operator retry sent once and could not repeat. Cancelling with
+round two held kept round one readable and hid round two and every list.
+The local scheduler recorded no failed jobs in either event.
+
+The rehearsal found no application defect. An earlier version of the
+runner failed once in a reviewer's eight runs, waiting to see the brief
+disconnected state. I could not reproduce that in 24 forced disconnects.
+The runner now waits for a new connection instead, and no later run has
+failed there. To check that it can fail, I also broke list timing, the
+rewind check and the reconnect baseline one at a time in that earlier
+version. It failed at the matching step each time, and I restored the code.
+
+The [backend scenario](../packages/backend/convex/deliveryRehearsal.convex.spec.ts)
+now also covers the operator resend and cancelling a later hold. The
+[focused commands from 17 December](#publication-and-delivery-logic) passed
+136 backend, 19 web and 66 native tests. At
+`d3fcbf03`,
+`VITEST_MAX_WORKERS=2 pnpm check` passed 2,902 Vitest and 15 Node tests.
+
+**Limits.** The runner pins the seats and moves the round clock back, so
+round one's extended deadline falls eight seconds later. Bravo's
+round-two reminder goes out before the rewind, and the replacement round
+never starts its clock. No reminder is therefore pending at the rewind or
+the finish, and the run ends before the superseded clock jobs come due.
+The backend scenario runs those jobs on its fake clock. It also covers the
+exact timings, retiring an invalid phone token and cancelling with an
+alert pending. Neither rewinds during an unfinished fan-out.
+
+Pairing alerts for Bravo, and for Alpha in the second event, used capture
+routes because phones registered here always accept. The 15-second
+recovery sweep was called by hand, so its cron did not run. The web app
+has no route for alert links or for a single round, so the runner checked
+those through `push.resolve` and `getPublicMatches`. Local adapters
+replaced Clerk and server rendering. The hosted deployment, both Clerk
+token paths, provider receipts, controlled inboxes and physical devices
+remain unverified. A5 was not repeated.
+
+**Cleanup.** Each runner removed its database, project copy and socket
+directory. The ports were free afterward and no `.field-` directory
+remained. Sampled disk use peaked at 19,868 KiB per run.
+
 ## Milestone 2 on merged main through #175, 2026-12-29
 
 **Passed locally on the first run.** Web, backend and the unchanged
