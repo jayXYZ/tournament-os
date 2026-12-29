@@ -131,8 +131,8 @@ async function conventionByPublicCode(ctx: QueryCtx, rawPublicCode: string) {
 // rules: a private convention resolves only for the organizing team, badge
 // holders, and visitors carrying its live invite code (canViewConvention —
 // the rule every public convention read shares). `invited` says whether a
-// private convention's code was live, so the page can tell a viewer who can only look (staff
-// without a badge) from one who can also register.
+// private convention's code was live, so the page can tell a viewer who can
+// only look (staff without a badge) from one who can also register.
 export const getPublicConvention = query({
   args: { publicCode: v.string(), inviteCode: v.optional(v.string()) },
   returns: v.union(

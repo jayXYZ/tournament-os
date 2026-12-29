@@ -1,9 +1,18 @@
 // A shared invite code rides in the page URL (?invite=, CONTEXT.md "Invite
 // Link"), and Sentry copies URLs into errors, breadcrumbs, and spans. Anyone
 // holding the code can enter a private event, so it is masked before sending.
-// The encoded form is the page URL nested in another one, such as sign-in's
-// return address; the router quotes a code that would parse as a number.
-const inviteParam = /(invite(?:=|%(?:25)*3D))(?:"|%(?:25)*22)?[^&#\s"'%]+/gi
+//
+// Any character may arrive percent-encoded, more than once when the page URL is
+// nested in another one such as sign-in's return address: the router and the
+// server decode it all, so a hand-edited link still carries a working code. The
+// value runs to the next raw delimiter, which can take the rest of a nested URL
+// with it.
+const encodable = (char: string) =>
+  `(?:${char}|%(?:25)*${char.charCodeAt(0).toString(16)})`
+const inviteParam = new RegExp(
+  `(${[...'invite='].map(encodable).join('')})"?[^&#\\s"']+`,
+  'gi',
+)
 
 function redact(value: unknown, seen: WeakSet<object>): unknown {
   if (typeof value === 'string') {

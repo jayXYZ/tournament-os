@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -25,6 +25,14 @@ const WRONG_CODE = "0000000000";
 const NOT_OPEN = "Convention registration is not open";
 const LOCKED = "Convention settings are locked once it is over";
 type T = TestConvex<typeof schema>;
+
+// Before the convention, whose end is the default ticket-sale deadline.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: START - 30 * 24 * 3600 * 1000 });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function seedPrivateConvention(
   t: T,

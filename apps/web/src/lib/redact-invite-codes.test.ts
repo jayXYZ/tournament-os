@@ -33,6 +33,19 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
     category: 'navigation',
     data: { from: quoted, to: `/x?tab=1&invite=${CODE}#top` },
   })
+  // Hand-edited forms the router and the server still accept.
+  for (const search of [
+    `?invite=%20${CODE}`,
+    `?invite=ABCDE%20FGHJK`,
+    `?%69nvite=${CODE}`,
+    `?tab=1&inv%69te%3D${CODE}`,
+  ]) {
+    const url = `https://events.test/conventions/7K3M9Q${search}`
+    Sentry.captureEvent({
+      request: { url, query_string: search.slice(1) },
+      extra: { returnTo: `/sign-in?redirect_url=${encodeURIComponent(url)}` },
+    })
+  }
   // What the browser SDK attaches to every event.
   Sentry.captureEvent({
     request: {
@@ -62,4 +75,5 @@ test('no error, breadcrumb or trace payload carries an invite code', async () =>
   expect(payload).toContain('tab=1&invite=[redacted]#top')
   expect(payload).not.toContain(CODE)
   expect(payload).not.toContain(NUMERIC)
+  expect(payload).not.toMatch(/ABCDE|FGHJK/)
 })

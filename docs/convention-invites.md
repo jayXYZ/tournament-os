@@ -20,9 +20,9 @@ If the card says the public join address is not configured, set
 
 Anyone with the link can read the convention page, its remaining badge count
 and its public and unlisted events without signing in. To see tickets and
-prices and to register, they sign in and return to the same page. Free tickets confirm
-immediately. Paid tickets go through checkout as usual. The link does not
-waive a fee, extend a sale window or add capacity.
+prices and to register, they sign in and return to the same page. Free
+tickets confirm immediately. Paid tickets go through checkout as usual. The
+link does not waive a fee, extend a sale window or add capacity.
 
 The link covers the convention only:
 
