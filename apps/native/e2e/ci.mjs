@@ -41,13 +41,18 @@ const e2eDir = path.dirname(fileURLToPath(import.meta.url));
 const nativeDir = path.resolve(e2eDir, "..");
 const repoRoot = path.resolve(nativeDir, "../..");
 const backendDir = path.join(repoRoot, "packages/backend");
-const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
+const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
+  /\/+$/,
+  "",
+);
 
 const METRO_START_MS = 2 * 60_000;
 const BUNDLE_MS = 10 * 60_000;
 const CONVEX_MS = 10 * 60_000;
 // The workflow step allows for every limit here, so results are reported.
 const SUITE_MS = 60 * 60_000;
+// `reviewAfter` in packages/shared/src/decklist-coverage.ts.
+const CATALOG_MAX_AGE_MS = 9 * 24 * 60 * 60_000;
 
 // An error whose message is safe to print. Any other error's message is
 // withheld, because it can quote a command's arguments or output.
@@ -114,6 +119,9 @@ export function readSettings(env, available = suiteFlows()) {
     problems.push(
       "The flows input must be file names from apps/native/e2e/flows, separated by spaces.",
     );
+  }
+  if (available.length === 0) {
+    problems.push("apps/native/e2e/flows has no flows.");
   }
   if (problems.length > 0) {
     throw new PublicError(problems.join("\n"));
@@ -189,7 +197,12 @@ export function suiteVerdict({ exitCode, timedOut, results, output }) {
     return "The suite ran out of time.";
   }
   if (exitCode === 0) {
-    return passed ? undefined : "Maestro did not report every selected flow.";
+    if (passed) {
+      return undefined;
+    }
+    return results.some((result) => result.outcome === "failed")
+      ? "One or more flows did not pass."
+      : "Maestro did not report every selected flow.";
   }
   if (!output.includes("Seeding Convex deployment")) {
     return "The runner refused its configuration, Metro or the simulator.";
@@ -280,7 +293,7 @@ async function metroRunning() {
   return status.includes("packager-status:running");
 }
 
-function startMetro(logFile) {
+function startMetro(logFile, publishableKey) {
   const log = openSync(logFile, "a", 0o600);
   const metro = spawn(
     path.join(repoRoot, "node_modules/.bin/expo"),
@@ -290,6 +303,8 @@ function startMetro(logFile) {
       stdio: ["ignore", log, log],
       env: {
         ...publicEnv(),
+        // Public, but its name reads as a credential.
+        EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: publishableKey,
         // Without a watcher or prompts, and reachable at 127.0.0.1 when
         // localhost also resolves to ::1.
         CI: "1",
@@ -350,32 +365,7 @@ async function suite() {
   }
 
   try {
-    await stage("Start Metro and build the iOS bundle", async () => {
-      if (await metroRunning()) {
-        throw new PublicError(`Something already serves ${metroUrl}.`);
-      }
-      metro = startMetro(metroLog);
-      try {
-        const deadline = Date.now() + METRO_START_MS;
-        while (!(await metroRunning())) {
-          if (metro.exitCode !== null || Date.now() > deadline) {
-            throw new Error("Metro did not start");
-          }
-          await sleep(1000);
-        }
-        await warmBundle();
-      } catch {
-        // Metro runs without credentials and no link has been opened yet.
-        const tail = readFileSync(metroLog, "utf8")
-          .trim()
-          .split("\n")
-          .slice(-60);
-        console.error(tail.map((line) => `| ${line}`).join("\n"));
-        throw new PublicError("Metro could not serve the iOS bundle.");
-      }
-    });
-
-    // Before anything is written to the deployment.
+    // First, because it is quick and nothing may be written before it.
     await stage("Check the deployment's Clerk instance", async () => {
       const issuer = await convex(convexEnv, [
         "env",
@@ -390,6 +380,31 @@ async function suite() {
         throw new PublicError(
           "The deployment's CLERK_JWT_ISSUER_DOMAIN is not the development instance of EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY.",
         );
+      }
+    });
+
+    await stage("Start Metro and build the iOS bundle", async () => {
+      if (await metroRunning()) {
+        throw new PublicError(`Something already serves ${metroUrl}.`);
+      }
+      metro = startMetro(metroLog, settings.publishableKey);
+      try {
+        const deadline = Date.now() + METRO_START_MS;
+        while (!(await metroRunning())) {
+          if (metro.exitCode !== null || Date.now() > deadline) {
+            throw new Error("Metro did not start");
+          }
+          await sleep(1000);
+        }
+        await warmBundle();
+      } catch {
+        // Metro gets no credentials, and no link has been opened yet.
+        const tail = readFileSync(metroLog, "utf8")
+          .trim()
+          .split("\n")
+          .slice(-60);
+        console.error(tail.map((line) => `| ${line}`).join("\n"));
+        throw new PublicError("Metro could not serve the iOS bundle.");
       }
     });
 
@@ -408,12 +423,20 @@ async function suite() {
 
     // Its deck must pass automatic checks, which need current card data.
     if (settings.flows.includes("22-deck.yaml")) {
-      await stage("Refresh the card catalog for 22-deck", async () => {
+      await stage("Check the card catalog for 22-deck", async () => {
+        const current = async () => {
+          const release = await convexRun(convexEnv, "cardCatalog:latest");
+          const age = Date.now() - release?.updatedAt;
+          return !release?.delayed && age >= 0 && age < CATALOG_MAX_AGE_MS;
+        };
+        // Only when needed: a failed refresh marks a good catalog delayed.
+        if (await current()) {
+          return;
+        }
         await convexRun(convexEnv, "catalogRefresh:refresh").catch(() => {
           throw new PublicError("The card catalog could not be refreshed.");
         });
-        const release = await convexRun(convexEnv, "cardCatalog:latest");
-        if (!release || release.delayed) {
+        if (!(await current())) {
           throw new PublicError("The card catalog is missing or delayed.");
         }
       });

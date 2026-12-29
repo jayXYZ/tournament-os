@@ -120,7 +120,7 @@ test("reports only file names, outcomes and times", () => {
   ]);
 });
 
-test("a zero exit still needs every selected flow", () => {
+test("a zero exit still needs every selected flow to pass", () => {
   const output = "";
   const verdict = (flows) =>
     suiteVerdict({
@@ -131,6 +131,8 @@ test("a zero exit still needs every selected flow", () => {
     });
   assert.equal(verdict(["01-free.yaml"]), undefined);
   assert.match(verdict(["01-free.yaml", "22-deck.yaml"]), /did not report/);
+  assert.match(verdict(["01-free.yaml", "03-paid.yaml"]), /did not pass/);
+  assert.throws(() => readSettings(valid, []), /no flows/);
 });
 
 test("the workflow is manual, default-branch only and uploads nothing", () => {
@@ -180,7 +182,7 @@ after(() => {
 });
 
 const calls = `
-const { appendFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const mode = process.env.FIXTURE_MODE;
 const args = process.argv.slice(2);
 const record = (tool) => appendFileSync(process.env.FIXTURE_CALLS,
@@ -217,7 +219,10 @@ if (args[0] === "env") {
     console.error("PRIVATEROW"); process.exit(1);
   }
   const replies = {
-    "cardCatalog:latest": () => ({ version: "scryfall-fixture", delayed: mode === "delayed" }),
+    // Missing in "pass" until the refresh, stale in "delayed" even after it.
+    "cardCatalog:latest": () => mode === "catalog" ||
+      (mode === "pass" && !readFileSync(process.env.FIXTURE_CALLS, "utf8").includes('"catalogRefresh:refresh"'))
+      ? null : { updatedAt: Date.now() - (mode === "delayed" ? 10 : 1) * 24 * 60 * 60 * 1000 },
     "organizations:createOrganizerOrganization": () => ({ organizationId: "org" }),
     "tournaments/lifecycle:createTournamentWithPhases": () => title,
     "conventions/events:createTournamentForConvention": () => title,
@@ -366,6 +371,8 @@ async function runFixture(mode, flows = "") {
 
 const pushed = ({ recorded }) =>
   recorded.some(({ tool, args }) => tool === "convex" && args[0] === "dev");
+const refreshed = ({ recorded }) =>
+  recorded.some(({ args }) => args.includes("catalogRefresh:refresh"));
 const seeded = ({ recorded }) =>
   recorded.some(({ args }) => args.some((arg) => arg.includes(":create")));
 
@@ -384,7 +391,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     );
     assert.deepEqual(
       [...new Set(order)],
-      ["expo", "bundle", "env", "dev", "run", "maestro"],
+      ["env", "expo", "bundle", "dev", "run", "maestro"],
     );
     for (const { tool, env } of result.recorded) {
       const held = Object.entries(env)
@@ -411,11 +418,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
     const result = await runFixture("pass", "01-free.yaml 03-paid.yaml");
     assert.equal(result.code, 0, result.output);
     assert.match(result.visible, /2 of 2 flows passed/);
-    assert.ok(
-      !result.recorded.some(({ args }) =>
-        args.includes("catalogRefresh:refresh"),
-      ),
-    );
+    assert.ok(!refreshed(result));
   });
 
   test("cancelling stops Metro and Maestro and deletes the logs", async () => {
@@ -441,8 +444,16 @@ describe("fixture runs", { concurrency: 4 }, () => {
     ["metro", /\| ::error::Unable to resolve module[\s\S]*could not serve/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
-    ["catalog", /card catalog could not be refreshed/, { push: true }],
-    ["delayed", /card catalog is missing or delayed/, { push: true }],
+    [
+      "catalog",
+      /card catalog could not be refreshed/,
+      { push: true, refresh: true },
+    ],
+    [
+      "delayed",
+      /card catalog is missing or delayed/,
+      { push: true, refresh: true },
+    ],
     [
       "seed",
       /Seeding the test users and events failed/,
@@ -461,6 +472,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
       assert.match(result.output, message);
       assert.equal(pushed(result), expected.push ?? false);
       assert.equal(seeded(result), expected.seed ?? false);
+      assert.equal(refreshed(result), expected.refresh ?? false);
     });
   }
 });
