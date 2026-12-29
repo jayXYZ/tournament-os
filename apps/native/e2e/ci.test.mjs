@@ -15,6 +15,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { flowResults, readSettings, suiteFlows, suiteVerdict } from "./ci.mjs";
@@ -147,6 +148,15 @@ test("the workflow is manual, default-branch only and uploads nothing", () => {
   assert.match(workflow, /^ {4}if: github\.ref == .*default_branch\)$/m);
   assert.match(workflow, /^ {4}environment: native-e2e$/m);
   assert.doesNotMatch(workflow, /artifact|cache:|actions\/cache/);
+  // Expressions only fill named environment values, never a script.
+  for (const line of workflow.split("\n")) {
+    if (/\$\{\{/.test(line) && !line.startsWith("  group: ")) {
+      assert.match(
+        line,
+        /^ {10}[A-Z_\d]+: \$\{\{ (secrets|vars|inputs)\.\w+ \}\}$/,
+      );
+    }
+  }
   const [setup, ...steps] = workflow.split(/^ {6}- /m);
   assert.doesNotMatch(setup, /secrets\./);
   for (const step of steps) {
@@ -156,9 +166,6 @@ test("the workflow is manual, default-branch only and uploads nothing", () => {
     if (step.includes("secrets.")) {
       assert.match(step, /node apps\/native\/e2e\/ci\.mjs (configure|suite)\n/);
     }
-    // Inputs reach a script only through its environment.
-    const script = /^ {8}run: [\s\S]*?(?=^ {8}\w|$(?![\s\S]))/m.exec(step);
-    assert.doesNotMatch(script?.[0] ?? "", /\$\{\{/);
   }
 });
 
@@ -177,7 +184,7 @@ const { appendFileSync, writeFileSync } = require("node:fs");
 const mode = process.env.FIXTURE_MODE;
 const args = process.argv.slice(2);
 const record = (tool) => appendFileSync(process.env.FIXTURE_CALLS,
-  JSON.stringify({ tool, args, env: process.env }) + "\\n");
+  JSON.stringify({ tool, args, pid: process.pid, env: process.env }) + "\\n");
 `;
 
 const convexStandIn = `${calls}
@@ -206,8 +213,11 @@ if (args[0] === "env") {
   if (mode === "seed" && name.endsWith("createOrganizerOrganization")) {
     console.error("PRIVATEROW"); process.exit(1);
   }
+  if (mode === "catalog" && name === "catalogRefresh:refresh") {
+    console.error("PRIVATEROW"); process.exit(1);
+  }
   const replies = {
-    "cardCatalog:latest": () => ({ version: "scryfall-fixture", delayed: mode === "catalog" }),
+    "cardCatalog:latest": () => ({ version: "scryfall-fixture", delayed: mode === "delayed" }),
     "organizations:createOrganizerOrganization": () => ({ organizationId: "org" }),
     "tournaments/lifecycle:createTournamentWithPhases": () => title,
     "conventions/events:createTournamentForConvention": () => title,
@@ -246,6 +256,7 @@ const value = (name) => args.find((arg) => arg.startsWith(name + "=")).slice(nam
   const { ticket } = await response.json();
   console.log("Open paperpairings://dev/sign-in?ticket=" + ticket);
   console.log("Open paperpairings://join/" + value("INVITE_PRIVATE"));
+  if (mode === "cancel") { record("waiting"); return setInterval(() => {}, 1000); }
   const paths = args.slice(args.findLastIndex((arg) => arg === "-e") + 2);
   const files = paths.flatMap((file) => file.endsWith(".yaml") ? [file]
     : readdirSync(file).filter((name) => name.endsWith(".yaml")).map((name) => file + "/" + name));
@@ -324,6 +335,14 @@ async function runFixture(mode, flows = "") {
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
+    if (mode === "cancel" && command === "suite") {
+      while (!readFileSync(callsFile, "utf8").includes('"tool":"waiting"')) {
+        assert.equal(child.exitCode, null, output);
+        await sleep(100);
+      }
+      assert.notDeepEqual(readdirSync(temp), []);
+      child.kill("SIGTERM");
+    }
     const [code] = await once(child, "close");
     return { code, output };
   };
@@ -399,11 +418,31 @@ describe("fixture runs", { concurrency: 4 }, () => {
     );
   });
 
+  test("cancelling stops Metro and Maestro and deletes the logs", async () => {
+    const result = await runFixture("cancel");
+    assert.equal(result.code, 143, result.output);
+    assert.match(result.output, /Stopped by SIGTERM/);
+    const alive = (pid) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    for (const { tool, pid } of result.recorded) {
+      if (tool === "expo" || tool === "maestro") {
+        for (let tries = 0; alive(pid) && tries < 50; tries++) await sleep(100);
+        assert.ok(!alive(pid), `${tool} is still running`);
+      }
+    }
+  });
+
   for (const [mode, message, expected] of [
     ["metro", /\| ::error::Unable to resolve module[\s\S]*could not serve/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
-    ["catalog", /card catalog is missing or delayed/, { push: true }],
+    ["catalog", /card catalog could not be refreshed/, { push: true }],
+    ["delayed", /card catalog is missing or delayed/, { push: true }],
     [
       "seed",
       /Seeding the test users and events failed/,

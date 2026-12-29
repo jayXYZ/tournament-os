@@ -46,7 +46,7 @@ const metroUrl = process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081";
 const METRO_START_MS = 2 * 60_000;
 const BUNDLE_MS = 10 * 60_000;
 const CONVEX_MS = 10 * 60_000;
-// The workflow step allows longer, so the results are still reported.
+// The workflow step allows for every limit here, so results are reported.
 const SUITE_MS = 60 * 60_000;
 
 // An error whose message is safe to print. Any other error's message is
@@ -409,7 +409,9 @@ async function suite() {
     // Its deck must pass automatic checks, which need current card data.
     if (settings.flows.includes("22-deck.yaml")) {
       await stage("Refresh the card catalog for 22-deck", async () => {
-        await convexRun(convexEnv, "catalogRefresh:refresh");
+        await convexRun(convexEnv, "catalogRefresh:refresh").catch(() => {
+          throw new PublicError("The card catalog could not be refreshed.");
+        });
         const release = await convexRun(convexEnv, "cardCatalog:latest");
         if (!release || release.delayed) {
           throw new PublicError("The card catalog is missing or delayed.");

@@ -38,8 +38,10 @@ A repository admin does this. Nothing here has been provisioned.
    ```
 
 2. Set `CLERK_JWT_ISSUER_DOMAIN` on it to the Clerk **development** instance's
-   issuer. Leave `STRIPE_SECRET_KEY`, `NATIVE_ENTRY_CHECKOUT` and the provider
-   keys for email and push unset. No flow needs them.
+   issuer. That instance also needs the `convex` audience or JWT template from
+   the [native setup](../apps/native/README.md#setup), or signed-in flows fail.
+   Leave `STRIPE_SECRET_KEY`, `NATIVE_ENTRY_CHECKOUT` and the provider keys for
+   email and push unset. No flow needs them.
 
    ```sh
    pnpm --filter @paper-pairings/backend exec convex env set CLERK_JWT_ISSUER_DOMAIN <issuer> --deployment dev/native-e2e
@@ -63,6 +65,10 @@ A repository admin does this. Nothing here has been provisioned.
    Create the deploy key in the Convex dashboard, or with the command below,
    which prints it to the terminal. Use a deploy key rather than a Convex access
    token: the key reaches one deployment and the token reaches the whole account.
+   If you limit the key's permissions, it needs the
+   [actions](https://docs.convex.dev/team-management/role-actions) to deploy,
+   view environment variables and data, run internal queries, mutations and
+   actions, run test queries and act as a user. A deploy-only key is not enough.
 
    ```sh
    pnpm --filter @paper-pairings/backend exec convex deployment token create native-e2e-ci --deployment dev/native-e2e
@@ -82,8 +88,8 @@ gh workflow run native-e2e.yml --ref main -f flows="10-private-invite.yaml 21-sc
 
 Leave `flows` empty for the whole suite. Runs share one deployment and the
 same two test players, so a second run waits for the first. GitHub keeps only
-the newest waiting run. Do not run the suite locally against the CI deployment
-while a run is active.
+the newest waiting run and cancels the others. Do not run the suite locally
+against the CI deployment while a run is active.
 
 Standard macOS runners are free for public repositories. Check
 [GitHub's pricing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
@@ -100,17 +106,20 @@ refreshes the card catalog.
 The run fails if a flow fails, if Maestro leaves out a selected flow or if a
 backend check afterward fails. The last lines of the log name the stage.
 
-| Message                                                    | What to do                                                                                                                                       |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A setting must be…                                         | Correct that secret or variable. A pasted newline also fails.                                                                                    |
-| Metro could not serve the iOS bundle                       | Read the Metro output above the message. It is shown because no credential or link exists yet.                                                   |
-| `CLERK_JWT_ISSUER_DOMAIN` is not the development instance… | Set it on the CI deployment to match the publishable key.                                                                                        |
-| Check the deployment's Clerk instance: failed              | The deploy key may be revoked, or `CLERK_JWT_ISSUER_DOMAIN` is unset.                                                                            |
-| Push this revision's Convex functions: failed              | Push the same revision to the CI deployment from your machine to see the error. After an incompatible schema change, reset the deployment first. |
-| The card catalog is missing or delayed                     | Check `convex run cardCatalog:latest` and the deployment's logs, then run again.                                                                 |
-| Seeding the test users and events failed                   | Check the deployment's logs and that the Clerk key belongs to the same instance.                                                                 |
-| One or more flows did not pass                             | Run the listed flows [locally](../apps/native/README.md#device-e2e-maestro), where Maestro's output and screenshots stay private.                |
-| Every flow passed, but a backend check after them failed   | Run the flows locally. The runner prints which registration, payment or deck check failed.                                                       |
+| Message                                                                           | What to do                                                                                                                                       |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A setting must be…                                                                | Correct that secret or variable. A pasted newline also fails.                                                                                    |
+| Metro could not serve the iOS bundle                                              | Read the Metro output above the message. It is shown because no credential or link exists yet.                                                   |
+| Check the deployment's Clerk instance: failed                                     | The deploy key may be revoked or lack permission to read environment variables, or `CLERK_JWT_ISSUER_DOMAIN` is unset.                           |
+| `CLERK_JWT_ISSUER_DOMAIN` is not the development instance…                        | Set it on the CI deployment to match the publishable key.                                                                                        |
+| Push this revision's Convex functions: failed                                     | Push the same revision to the CI deployment from your machine to see the error. After an incompatible schema change, reset the deployment first. |
+| The card catalog could not be refreshed, or is missing or delayed                 | Scryfall may be down. Check the deployment's logs. To test the rest meanwhile, list the other flows in `flows`.                                  |
+| The runner refused its configuration, Metro or the simulator                      | Metro or the simulator stopped after setup. Run it again.                                                                                        |
+| Seeding the test users and events failed                                          | Check the deployment's logs, the deploy key's permissions and that the Clerk key belongs to the same instance.                                   |
+| Maestro stopped without reporting any flow, or did not report every selected flow | Run it again. If it repeats, run the same flows locally on the pinned Maestro version.                                                           |
+| One or more flows did not pass                                                    | Run the listed flows [locally](../apps/native/README.md#device-e2e-maestro), where Maestro's output and screenshots stay private.                |
+| Every flow passed, but a backend check after them failed                          | Run the flows locally. The runner prints which registration, payment or deck check failed.                                                       |
+| The suite ran out of time                                                         | The flows took over an hour. Run fewer with `flows` to find the slow ones.                                                                       |
 
 Failures are not retried. Sign-in fails intermittently for a
 [known, unresolved reason](../TODO.md#8-event-day-outputs-and-client-parity), so rerun a single failed flow
@@ -146,7 +155,7 @@ without contacting Clerk or a Convex deployment:
   and passed. Another was written to fail while quoting a ticket and an invite
   code, and neither value appeared in the output.
 - [Fixture tests](../apps/native/e2e/ci.test.mjs) in `pnpm test` cover refused
-  settings, credential scoping, each failure stage and the workflow's
+  settings, credential scoping, cancellation, failure stages and the workflow's
   trigger, pins and lack of uploads.
 
 Still to confirm in the first hosted run:

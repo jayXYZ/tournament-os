@@ -23,8 +23,9 @@ permissions:
   contents: read
 
 # Runs share one deployment and its test players. Let a started run finish.
+# The ref keeps a skipped run from another branch out of the queue for main.
 concurrency:
-  group: native-e2e
+  group: native-e2e-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -32,7 +33,7 @@ jobs:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     # Xcode 26 and the simulator the suite was verified on.
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 210
     environment: native-e2e
     env:
       EXPO_NO_TELEMETRY: "1"
@@ -85,7 +86,7 @@ jobs:
           xcrun simctl install "$udid" "$RUNNER_TEMP"/app/*.app
           echo "E2E_DEVICE=$udid" >> "$GITHUB_ENV"
       - name: Run the suite
-        timeout-minutes: 90
+        timeout-minutes: 120
         run: |
           export JAVA_HOME="$JAVA_HOME_17_arm64"
           export MAESTRO_BIN="$RUNNER_TEMP/maestro/bin/maestro"
