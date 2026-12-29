@@ -101,6 +101,22 @@ test("a session the server can't confirm stays on screen with a way out", async 
   expect(closed()).toBe(1);
 });
 
+test("signing out from that screen goes through the link", async () => {
+  mocks.sessionId = "new";
+  mocks.connection = { live: false, status: "unverified" };
+  await render();
+  const signOut = [
+    ...document.querySelectorAll<HTMLElement>("[role=button]"),
+  ].find((button) => button.textContent === "Sign out")!;
+  await act(async () => signOut.click());
+  expect(mocks.run).toHaveBeenLastCalledWith(
+    mocks.clerk,
+    null,
+    expect.any(Function),
+  );
+  expect(mocks.clerk.signOut).not.toHaveBeenCalled();
+});
+
 test("a waiting sign-in closes when its session is signed out or replaced", async () => {
   mocks.connection = { live: false, status: "checking" };
   await render();
@@ -117,6 +133,26 @@ test("a session that ends before the link reports it still closes the screen", a
   });
   await render();
   expect(closed()).toBe(1);
+});
+
+test("a restore that fails before the link reports its session shows why", async () => {
+  mocks.run.mockImplementation(async (_clerk, _ticket, onEnd) => {
+    onEnd(new Error("offline"));
+    return "new";
+  });
+  await render();
+  expect(text()).toBe("Session link failed: offline");
+  expect(closed()).toBe(0);
+});
+
+test("a second ticket clears the first one's failure", async () => {
+  mocks.run.mockRejectedValueOnce(new Error("expired"));
+  await render();
+  expect(text()).toContain("expired");
+  mocks.params = { action: "sign-in", ticket: "second" };
+  mocks.run.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(text()).toBe("Working…");
 });
 
 test("a dropped session offers no sign-out, which would do nothing", async () => {

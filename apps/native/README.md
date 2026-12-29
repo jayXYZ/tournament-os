@@ -185,8 +185,8 @@ cannot drive. Development builds accept two session links instead
   redeems a Clerk sign-in ticket (`signIn.create({ strategy: "ticket" })`,
   then `setActive`), waits until Convex answers for the new session, and
   returns to the screen it opened over, or home. If the server refuses the
-  session, or Clerk drops it and it can't be restored, the link's screen
-  stays up and says so.
+  session, or Clerk drops it during the wait and it can't be restored, the
+  link's screen stays up and says so.
 - `paperpairings://dev/sign-out` ends the session the same way, without the
   wait.
 

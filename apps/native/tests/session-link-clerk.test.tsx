@@ -349,6 +349,56 @@ test("a session that ends while it is being restored doesn't come back", async (
   await vi.waitFor(() => expect(clerk.session).toBeNull());
 });
 
+test("a session whose restore can't be confirmed is dropped", async () => {
+  const onEnd = vi.fn();
+  const id = await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  const touch = hold(`POST /client/sessions/${id}/touch`);
+  dropSession();
+  await touch.reached;
+  sessions = [];
+  nativeSessions = "";
+  failing = "GET /client";
+  touch.release();
+  await vi.waitFor(() =>
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith(expect.any(Error)),
+  );
+  await vi.waitFor(() => expect(clerk.session).toBeNull());
+});
+
+test("a sign-out link drops a session the server already ended", async () => {
+  // Nothing has told JS yet.
+  sessions = [];
+  nativeSessions = "";
+  expect(clerk.session).toBeTruthy();
+  await runSessionLink(clerk, null, () => {});
+  expect(clerk.session).toBeNull();
+});
+
+test("a restore gives up only after checking its last activation", async () => {
+  const onEnd = vi.fn();
+  const id = await runSessionLink(clerk, "ticket", onEnd);
+  await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
+  // Two activations in a row are undone before they can be checked.
+  const setActive = clerk.setActive;
+  let undone = 0;
+  clerk.setActive = async (options) => {
+    if (undone++ < 2) return;
+    await setActive(options);
+  };
+  try {
+    dropSession();
+    await vi.waitFor(() => expect(clerk.session?.id).toBe(id));
+    requests = [];
+    await vi.waitFor(() => expect(undone).toBe(3));
+    for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate);
+  } finally {
+    clerk.setActive = setActive;
+  }
+  expect(clerk.session?.id).toBe(id);
+  expect(onEnd).not.toHaveBeenCalled();
+});
+
 test("a link waits for a restore that is still activating the old session", async () => {
   const touch = hold(`POST /client/sessions/${sessions[0]}/touch`);
   dropSession();

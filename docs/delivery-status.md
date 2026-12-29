@@ -2552,15 +2552,17 @@ closed in #125 and is a separate problem.
 
 - Session links run one at a time. Each fetches the client before signing
   out, because `clerk.signOut` does nothing while a stale response has left
-  the client with no sessions.
+  the client with no sessions. A session the server has already ended is
+  dropped locally.
 - After a sign-in, the link watches for its session being dropped. It asks
   the server for the client and reactivates the session only if the server
   still lists it, then checks again in case the session ended meanwhile. A
-  sign-out, another session or a failed restore ends the watch.
+  sign-out, another session or a failed restore ends the watch. After a
+  failure the app is left signed out.
 - The sign-in screen closes when the server confirms the new session, so home
   is not shown early. If the server refuses the active session, the screen
-  says so and offers "Try again" and "Sign out". If a dropped session can't be
-  restored, it shows the error. While offline it keeps checking.
+  says so and offers "Try again" and "Sign out". If a session dropped during that
+  wait can't be restored, it shows the error. While offline it keeps checking.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.

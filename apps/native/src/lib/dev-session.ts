@@ -33,6 +33,9 @@ export function runSessionLink(
     await clerk.client?.reload();
     // Single-session Clerk refuses a sign-in while a session exists.
     await clerk.signOut();
+    // It also does nothing for a session that is still active here but gone
+    // from the server, so drop that one locally.
+    if (clerk.session) await clerk.setActive({ session: null });
     if (ticket === null) return null;
     if (!clerk.client) throw new Error("Clerk has no client to sign in with.");
     const attempt = await clerk.client.signIn.create({
@@ -69,22 +72,26 @@ function holdSession(
     unsubscribe();
     onEnd(error);
   };
+  const isActive = () => clerk.session?.id === sessionId;
+  const drop = async (error?: unknown) => {
+    end(error);
+    if (isActive()) await clerk.setActive({ session: null });
+  };
   const restore = async () => {
     // The session can end while setActive is running, and its late response
     // would then activate a session that is gone. So activating it doesn't
     // finish a restore. The server listing it afterwards does.
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let activations = 0; ; activations++) {
       const client = await clerk.client?.reload();
-      const active = clerk.session?.id === sessionId;
       if (!client?.signedInSessions.some(({ id }) => id === sessionId)) {
-        end();
-        if (active) await clerk.setActive({ session: null });
-        return;
+        return drop();
       }
-      if (active || !held) return;
+      if (isActive() || !held) return;
+      if (activations === 3) {
+        throw new Error("Clerk kept dropping the new session.");
+      }
       await clerk.setActive({ session: sessionId });
     }
-    throw new Error("Clerk kept dropping the new session.");
   };
   unsubscribe = clerk.addListener(({ session }) => {
     // Clerk sets the session to undefined as signOut starts, before its
@@ -93,7 +100,8 @@ function holdSession(
       end();
     } else if (session === null && held && !restoring) {
       restoring = restore()
-        .catch(end)
+        // Without the server's answer the session can't be trusted.
+        .catch(drop)
         .finally(() => {
           restoring = null;
         });

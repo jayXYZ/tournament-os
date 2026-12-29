@@ -138,11 +138,14 @@ function DevSession() {
   if (!created || finished) {
     return <Status text={invalid ?? result?.failure ?? "Working…"} />;
   }
-  // Only while the session is active: Clerk's signOut does nothing for one a
-  // stale response dropped.
+  // Only while the session is active. Before that, or while it is being
+  // restored, the connection describes someone else. Signing out goes through
+  // the link: Clerk's own does nothing after a stale response.
   return active && (connection === "unverified" || connection === "failed") ? (
     <Status text="Signed in, but the server couldn’t confirm the session.">
-      <UnverifiedViewerActions />
+      <UnverifiedViewerActions
+        onSignOut={() => runSessionLink(clerk, null, () => {})}
+      />
     </Status>
   ) : (
     <Status text="Checking the new session…" />
