@@ -129,8 +129,10 @@ open until they pass on the intended build and equipment.
   which fees or entry costs were returned.
 - [Android debug startup](docs/delivery-status.md#android-fresh-installs-and-scanner-relaunches-2026-12-18)
   (#120). Three installs and six relaunches reached the scanner with
-  simulated sign-out and no live backend. The intermittent crash remains
-  open. Check the normal startup path on release hardware.
+  simulated sign-out and no live backend. The intermittent crash was
+  [traced on another branch](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27)
+  and fixed by the Expo 58 upgrade. Check the normal startup path on
+  release hardware.
 - [Web focus restoration](docs/delivery-status.md#organizer-sidebar-and-player-report-focus-isolated-web-checks-2026-12-18)
   (#121). Escape returned focus after closing the organizer sidebar or
   player report dialog in 24 Chromium and WebKit cases. Verify on devices.
@@ -290,8 +292,10 @@ open until they pass on the intended build and equipment.
   [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
   (#171). The [local Expo 58 upgrade](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
   cleared both high findings. The [follow-up audit](docs/delivery-status.md#remaining-moderate-findings-resolved)
-  at `455ffb1e` found no remaining advisories. Recheck after integration
-  and verify the weekly job on the default branch.
+  at `455ffb1e` found no remaining advisories. The weekly job now runs on
+  the default branch. It passed on 21 December and reported a new high on
+  the 28th. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+  covers main through #175 and the pending lockfile fix.
 - [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
   The event editor now uses its visible heading as its accessible name. The contrast
   checks cover errors, overtime and placeholders. #171 also exercises the
@@ -301,8 +305,9 @@ open until they pass on the intended build and equipment.
   the hosted build.
 - [Life Tracker and preferences](docs/native-live-clock.md) (#169) and
   [deck reconnect](docs/native-socket-audit.md#deck-drafts-and-account-changes)
-  (#170). The native warning now follows catalog changes between minute
-  ticks. Check web timing separately and repeat on physical phones.
+  (#170). Native and web warnings follow catalog changes between minute
+  ticks. The [web check](docs/delivery-status.md#web-deck-warnings-between-minute-ticks-2026-12-29)
+  used local fixtures. Repeat on physical phones and the hosted build.
 - [Synthetic payment returns](apps/native/README.md#synthetic-payment-returns)
   (#172). Run the paid scanner and cold-link flows on both platforms.
   Keep native Checkout disabled for the free pilot.
@@ -478,6 +483,12 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
       updates, standings, cut and rewind at target field sizes before
       advertising capacity. Include keyboard, screen-reader and small-screen
       workflows at those sizes (§10).
+      [Local registration bursts](docs/registration-bursts.md) kept every
+      seat correct at all four sizes. Simultaneous entries can exhaust
+      Convex's retries. The web client resends. Hosted load is untested.
+- [ ] Decide whether native registration should resend after an
+      [exhausted write conflict](docs/registration-bursts.md), which stores
+      nothing. Today the player sees an error and must tap Register again.
 
 **Medium priority for open decklists, repeat play and registration**
 
@@ -498,9 +509,15 @@ The merged build still needs rehearsal with controlled inboxes and physical devi
 - [ ] F30 · Evaluate mixed-format events with a Draft-to-Standard transition.
       Define format, list, deadline, legality and publication per phase
       before changing the one-list model (§2).
+      Review the [proposal](docs/plans/features/F30-mixed-format-events.md)
+      with a pilot organizer.
 - [ ] Keep multiplayer Commander and team competition as separate proposals.
       A Commander proposal needs pod sizes, byes, seat-sensitive scoring,
       multiplayer reporting, advancement and finals before implementation.
+      See the [Commander proposal](docs/plans/features/multiplayer-commander.md)
+      for options and the decisions an organizer still needs to make.
+      The [team proposal](docs/plans/features/team-competition.md) recommends
+      three-player Team Sealed first and awaits organizer decisions.
 - [ ] Scope advanced convention operations independently (§4).
 
 Keep the [current correction and rewind rules](#1-result-and-adjudication-foundation)
@@ -575,6 +592,9 @@ The open work separates missing coverage from deployment verification.
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
 - [ ] Re-audit production and tooling dependencies, triage remaining high
       advisories and add a recurring check with owners and expiring exceptions.
+      The weekly check runs on main. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+      found three highs. Close this once the lockfile fix is on main and
+      the job exits 0 there.
 - [x] Validate all 145 public Convex return contracts counted in #61 (M5).
       Keep the export and field-leakage tests green for new functions.
 - [x] Drain match revisions in batches before deleting the parent match,
@@ -717,7 +737,8 @@ Staff make participation decisions separately from score corrections (§5).
       opponents or bracket seeds. Resolve conflicting requests before
       printing or publication. Verify the table on paper and both clients.
 - [ ] F20b · Set a starting table number for shared halls and allow
-      manual table changes. Define permitted edits to released matches,
+      manual table changes. Convention events default to numbers no other
+      running event is using. Define permitted edits to released matches,
       respecting F9 awards, byes and bracket seats. Invalidate stale
       printouts and tell affected players when their assignment changes.
 - [x] Expand tournament-engine invariant tests
@@ -758,6 +779,7 @@ walkover behavior itself landed with the adjudication model in section 1.
       Draft into Standard with distinct submissions and deadlines, the
       correct legality and sharing policy for each, and a rewind across
       the phase boundary that restores the right list and visibility.
+      See the [proposal](docs/plans/features/F30-mixed-format-events.md).
 - [x] Decouple cuts from phase types (reset the dev DB: a phase feeding the
       playoff now stores its cut explicitly — validation defaults a missing
       one to top-8 — and a single-elimination phase stores a null round count
@@ -1465,30 +1487,22 @@ Keep audit, in-app notices, email, push, analytics and monitoring independent.
     - [x] Run the complete join and scanner matrix on Android. All 23
           flows passed on the [Android 16 emulator](docs/delivery-status.md#android-font-changes-and-maestro)
           across the full run and a camera-permission rerun.
-    - [ ] Investigate the intermittent [Android startup crash](docs/delivery-status.md#android-font-changes-and-maestro)
-          on a fresh install and scanner relaunch. Check a release build
-          on hardware before the pilot.
-    - [ ] Diagnose the intermittent sign-in failure: after the dev-only
-          ticket link, home sometimes stays on the auth gate's unverified
-          state ("We couldn't verify your account"), or signed out under a
-          "[ClerkProvider] Failed to sync native client state: No session
-          was found" toast naming the session the link just ended, through
-          the flow's 60-second wait. Seen 3 times in about 100 flow runs
-          across the 2026-11-04 records and 4 times in 31 on 2026-11-08
-          (three in the full run and its reruns, one in the fourth round's
-          scanner reruns), hitting `21-scan-typed` once on 11-04 and twice
-          on 11-08 and otherwise a different flow each time, and each passed
-          on rerun
-          ([record](docs/delivery-status.md)). The Clerk provider's native
-          state sync racing the link's sign-out and ticket sign-in, or a
-          token race between Clerk's `setActive` and Convex validating the
-          new session's token; the link is handled in
-          `apps/native/src/app/dev/[action].tsx`. A third suspect is the
-          flows' own wait: `subflows/signed-in.yaml` waits for "Your
-          tournaments", which the previous session's home may already show
-          before the link screen is pushed, so a flow can run on during the
-          session switch; a marker the dev route leaves on home would close
-          that
+    - [x] Trace the intermittent [Android startup crash](docs/delivery-status.md#android-startup-crash-root-cause-and-cold-starts-on-expo-58-2026-12-27).
+          react-native-screens 4.26.2 installed its Fabric listener from
+          two threads at once. The Expo 58 upgrade (#173) brought in the
+          upstream fix, and `26-android-cold-start` repeats the
+          launcher-then-Metro start that crashed.
+    - [ ] Check a release build on Android hardware before the pilot. The
+          race was not specific to debug builds, but only the emulator's
+          debug client has been tested.
+    - [ ] Confirm the session link fix on devices. Test sign-in
+          intermittently ended on "We couldn't verify your account" or
+          signed out. A late Clerk client response could overwrite the new
+          session, and the link now restores it. The
+          [record](docs/delivery-status.md#session-link-sign-in-race-2026-12-29)
+          separates what was reproduced from what is inferred. Run the
+          full Maestro suite repeatedly on iOS and Android with no sign-in
+          retries before closing this.
     - [x] Exercise permissions, typed codes, foreign links and back navigation
           in the [iOS simulator](docs/delivery-status.md#native-qr-scanner-on-the-ios-simulator-2026-11-04).
           The [scanner reruns](docs/delivery-status.md#scanner-flows-after-the-fourth-round-39be9c9)
@@ -1690,9 +1704,12 @@ in [the design guide](docs/design/README.md).
         audits across organizer and player workflows in both themes
   - [ ] Verify responsive layouts and record viewport/theme coverage against
         the release revision; web safe-area work remains in section 8
-- [ ] Merge [bundle budgets and performance regression checks](docs/performance.md)
-      from the pilot branch (#148) into `main`. Run `pnpm check:performance`
-      with Node 24 on the release candidate and record the remaining capacity.
+- [x] Merge [bundle budgets and performance regression checks](docs/performance.md)
+      from the pilot branch (#148) into `main` (#174). The
+      [29 December check](docs/performance.md#main-after-175-on-2026-12-29)
+      records the remaining capacity after #175 and an entry CSS fix.
+- [ ] Run `pnpm check:performance` with Node 24 on the release candidate
+      and record the remaining capacity.
 
 ## Completed foundations
 
