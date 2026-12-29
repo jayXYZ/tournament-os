@@ -48,11 +48,13 @@ const metroUrl = (process.env.E2E_METRO_URL ?? "http://127.0.0.1:8081").replace(
 
 const METRO_START_MS = 2 * 60_000;
 const BUNDLE_MS = 10 * 60_000;
-const CONVEX_MS = 10 * 60_000;
+const CONVEX_READ_MS = 2 * 60_000;
+const CONVEX_WRITE_MS = 10 * 60_000;
 // The workflow step allows for every limit here, so results are reported.
 const SUITE_MS = 60 * 60_000;
-// `reviewAfter` in packages/shared/src/decklist-coverage.ts.
-const CATALOG_MAX_AGE_MS = 9 * 24 * 60 * 60_000;
+// A day less than `reviewAfter` in packages/shared/src/decklist-coverage.ts,
+// so the catalog stays current until 22-deck runs.
+const CATALOG_MAX_AGE_MS = 8 * 24 * 60 * 60_000;
 
 // An error whose message is safe to print. Any other error's message is
 // withheld, because it can quote a command's arguments or output.
@@ -263,30 +265,36 @@ async function stage(name, work) {
 }
 
 // The CLI's output and errors stay in memory.
-async function convex(env, args) {
+async function convex(env, args, timeout = CONVEX_READ_MS) {
   const { stdout } = await run(
     path.join(repoRoot, "node_modules/.bin/convex"),
     args,
-    { cwd: backendDir, env, timeout: CONVEX_MS, maxBuffer: 16 * 1024 * 1024 },
+    { cwd: backendDir, env, timeout, maxBuffer: 16 * 1024 * 1024 },
   );
   return stdout.trim();
 }
 
-async function convexRun(env, functionName) {
-  const output = await convex(env, [
-    "run",
-    "--typecheck",
-    "disable",
-    "--codegen",
-    "disable",
-    functionName,
-    "{}",
-  ]);
+async function convexRun(env, functionName, timeout) {
+  const output = await convex(
+    env,
+    [
+      "run",
+      "--typecheck",
+      "disable",
+      "--codegen",
+      "disable",
+      functionName,
+      "{}",
+    ],
+    timeout,
+  );
   return output === "" ? null : JSON.parse(output);
 }
 
 async function metroRunning() {
-  const status = await fetch(`${metroUrl}/status`).then(
+  const status = await fetch(`${metroUrl}/status`, {
+    signal: AbortSignal.timeout(5000),
+  }).then(
     (response) => response.text(),
     () => "",
   );
@@ -372,13 +380,9 @@ async function suite() {
         "get",
         "CLERK_JWT_ISSUER_DOMAIN",
       ]);
-      if (
-        !isClerkDevelopmentIssuer(issuer) ||
-        hostOf(issuer.includes("://") ? issuer : `https://${issuer}`) !==
-          settings.clerkHost
-      ) {
+      if (issuer !== `https://${settings.clerkHost}`) {
         throw new PublicError(
-          "The deployment's CLERK_JWT_ISSUER_DOMAIN is not the development instance of EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY.",
+          "The deployment's CLERK_JWT_ISSUER_DOMAIN is not the https:// URL of EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY's instance.",
         );
       }
     });
@@ -409,16 +413,20 @@ async function suite() {
     });
 
     await stage("Push this revision's Convex functions", () =>
-      convex(convexEnv, [
-        "dev",
-        "--once",
-        "--typecheck",
-        "disable",
-        "--codegen",
-        "disable",
-        "--tail-logs",
-        "disable",
-      ]),
+      convex(
+        convexEnv,
+        [
+          "dev",
+          "--once",
+          "--typecheck",
+          "disable",
+          "--codegen",
+          "disable",
+          "--tail-logs",
+          "disable",
+        ],
+        CONVEX_WRITE_MS,
+      ),
     );
 
     // Its deck must pass automatic checks, which need current card data.
@@ -433,7 +441,11 @@ async function suite() {
         if (await current()) {
           return;
         }
-        await convexRun(convexEnv, "catalogRefresh:refresh").catch(() => {
+        await convexRun(
+          convexEnv,
+          "catalogRefresh:refresh",
+          CONVEX_WRITE_MS,
+        ).catch(() => {
           throw new PublicError("The card catalog could not be refreshed.");
         });
         if (!(await current())) {

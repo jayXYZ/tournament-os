@@ -44,7 +44,7 @@ A repository admin does this. Nothing here has been provisioned.
    email and push unset. No flow needs them.
 
    ```sh
-   pnpm --filter @paper-pairings/backend exec convex env set CLERK_JWT_ISSUER_DOMAIN <issuer> --deployment dev/native-e2e
+   pnpm --filter @paper-pairings/backend exec convex env set CLERK_JWT_ISSUER_DOMAIN https://<slug>.clerk.accounts.dev --deployment dev/native-e2e
    ```
 
 3. In the repository settings, create an environment named `native-e2e`. Under
@@ -100,7 +100,7 @@ client, boots an iPhone 17 Pro on iOS 26.5 and starts the suite. The suite
 checks that the deployment and the app use the same Clerk development instance
 before it builds the bundle, pushes functions or adds data. When `22-deck` is
 selected it also refreshes a card catalog that is missing, delayed or at least
-nine days old.
+eight days old.
 
 ## When it fails
 
@@ -112,7 +112,7 @@ backend check afterward fails. The last lines of the log name the stage.
 | A setting must be…                                                                | Correct that secret or variable. A pasted newline also fails.                                                                                    |
 | Metro could not serve the iOS bundle                                              | Read the Metro output above the message. It is shown because no credential or link exists yet.                                                   |
 | Check the deployment's Clerk instance: failed                                     | The deploy key may be revoked or lack permission to read environment variables. Convex may also be unreachable.                                  |
-| `CLERK_JWT_ISSUER_DOMAIN` is not the development instance…                        | It may be unset. Set it on the CI deployment to match the publishable key.                                                                       |
+| `CLERK_JWT_ISSUER_DOMAIN` is not the https:// URL…                                | It may be unset. Set it on the CI deployment to the publishable key's instance, with `https://` and no trailing slash.                           |
 | Push this revision's Convex functions: failed                                     | Push the same revision to the CI deployment from your machine to see the error. After an incompatible schema change, reset the deployment first. |
 | The card catalog could not be refreshed, or is missing or delayed                 | Scryfall may be down or have no recent export. Check the CI deployment's logs. To test the rest meanwhile, list the other flows in `flows`.      |
 | The runner refused its configuration, Metro or the simulator                      | Metro or the simulator stopped after setup. Run it again.                                                                                        |

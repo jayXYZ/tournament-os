@@ -193,7 +193,8 @@ const convexStandIn = `${calls}
 record("convex");
 const reply = (value) => console.log(JSON.stringify(value));
 if (args[0] === "env") {
-  console.log(mode === "issuer" ? "https://clerk.example.com" : "https://${clerkHost}");
+  console.log(mode === "issuer" ? "https://clerk.example.com"
+    : mode === "bare issuer" ? "${clerkHost}" : "https://${clerkHost}");
 } else if (args[0] === "dev") {
   if (mode === "push") { console.error("PRIVATEROW"); process.exit(1); }
 } else if (args.includes("--inline-query")) {
@@ -443,6 +444,7 @@ describe("fixture runs", { concurrency: 4 }, () => {
   for (const [mode, message, expected] of [
     ["metro", /\| ::error::Unable to resolve module[\s\S]*could not serve/, {}],
     ["issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
+    ["bare issuer", /CLERK_JWT_ISSUER_DOMAIN is not/, {}],
     ["push", /Push this revision's Convex functions: failed/, { push: true }],
     [
       "catalog",
