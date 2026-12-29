@@ -2560,7 +2560,10 @@ closed in #125 and is a separate problem.
   server has already ended is dropped locally.
 - Clerk writes the responses to its own requests into the client the link
   reads, so an older one can replace the link's answer before it is read. An
-  answer therefore only counts when two requests in a row agree.
+  answer therefore only counts when that client shows the same sessions after
+  two requests in a row. If the server ends the session between those requests
+  and an older response replaces the second answer, the app keeps the ended
+  session until Clerk's next native update.
 - After a link finishes, it keeps the app on what the link asked for: its
   session, or none after a sign-out. If a late response activates a session a
   link ended, or drops the link's own, the link corrects it. It restores its

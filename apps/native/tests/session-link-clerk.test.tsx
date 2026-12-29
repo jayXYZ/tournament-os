@@ -455,14 +455,19 @@ test("a session that ends during a restore isn't kept when an older client lands
 test("a session dropped as a check finishes is still restored", async () => {
   const wrong: number[] = [];
   for (let gap = 0; gap <= 60; gap++) {
-    const answer = hold("GET /client");
+    let answer = hold("GET /client");
     dropSession();
+    // The check asks twice, restores the session and asks twice again. The
+    // session is dropped again around the end of the last answer.
+    for (let request = 1; request < 4; request++) {
+      await answer.reached;
+      const { release } = answer;
+      answer = hold("GET /client");
+      release();
+    }
     await answer.reached;
-    // Restored, and dropped again somewhere around the end of that check.
-    const last = hold("GET /client");
+    expect(clerk.session?.id).toBe(sessions[0]);
     answer.release();
-    await last.reached;
-    last.release();
     await ticks(gap);
     dropSession();
     await settle();
