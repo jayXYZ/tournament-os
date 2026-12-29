@@ -23,7 +23,7 @@ import type { StripeCountry } from "@paper-pairings/shared/payment-fees";
 // its latest API version, so `satisfies` fails typecheck the moment the SDK
 // moves on without this constant following.
 export const STRIPE_API_VERSION =
-  "2026-09-30.endive" satisfies Stripe.LatestApiVersion;
+  "2026-12-16.endive" satisfies Stripe.LatestApiVersion;
 
 // Mirrors Stripe's recipient `stripe_transfers` capability status enum
 // (validators.ts stripeTransfersCapabilityStatusValidator stores it).

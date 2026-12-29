@@ -233,8 +233,8 @@ payment returns and both routes. These checks used local fixtures only.
 ### Provider rehearsal still required
 
 On a named isolated sandbox and deployed SHA, verify all of the following
-before relying on the view. The installed Stripe SDK is 23.0.0 with API
-`2026-09-30.endive`. Keep that pin when comparing with newer docs.
+before relying on the view. The installed Stripe SDK is 23.4.0 with API
+`2026-12-16.endive`. Keep that pin when comparing with newer docs.
 
 1. Verify the platform restricted key can retrieve the charge and expand
    its transaction. Stripe [lists](https://docs.stripe.com/keys/permissions-reference)
