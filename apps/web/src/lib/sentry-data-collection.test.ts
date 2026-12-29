@@ -21,6 +21,8 @@ const privateRequest = {
     },
   },
 }
+// Requests the test makes are otherwise left out of the trace sample.
+const sampled = { 'sentry-trace': `${'a'.repeat(32)}-${'b'.repeat(16)}-1` }
 const privateValues =
   /query-value|body-value|cookie-value|referer-value|203\.0\.113/
 
@@ -62,9 +64,12 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
     for (const status of [302, 307, 401, 403, 404])
       await fetch(`http://127.0.0.1:${port}/untraced/${status}`, {
         redirect: 'manual',
-        headers: { accept: 'text/x-untraced' },
+        headers: { ...sampled, accept: 'text/x-untraced' },
       })
-    await fetch(url + privateRequest.query, privateRequest.init)
+    await fetch(url + privateRequest.query, {
+      ...privateRequest.init,
+      headers: { ...sampled, ...privateRequest.init.headers },
+    })
     await Sentry.flush(2000)
   } finally {
     await Sentry.close(2000)
@@ -72,16 +77,22 @@ test('server reports omit addresses, bodies, cookies and queries', async () => {
     server.close()
   }
   const reports = sent.join('\n')
-  // The error and the span each carried the request's ordinary header.
-  for (const text of ['"refused"', '"http.server"', '/tournaments/demo'])
-    expect(reports).toContain(text)
-  expect(reports.match(/text\/x-ordinary/g)?.length).toBeGreaterThan(1)
+  const lines = reports.split('\n')
+  // The error and the trace each carried the request's ordinary header.
+  const error = lines.find((line) => line.includes('"value":"refused"'))
+  const trace = lines.find(
+    (line) =>
+      line.includes('"type":"transaction"') &&
+      line.includes('"transaction":"POST /tournaments/demo"'),
+  )
+  expect(error).toContain('text/x-ordinary')
+  expect(trace).toContain('text/x-ordinary')
   expect(reports.match(privateValues)).toBeNull()
   // Redirected, refused and missing requests send no trace.
   expect(reports).not.toContain('text/x-untraced')
-  const message = reports
-    .split('\n')
-    .find((line) => line.includes('"message":"plain message"'))
+  const message = lines.find((line) =>
+    line.includes('"message":"plain message"'),
+  )
   expect(message).toBeDefined()
   expect(message).not.toContain('"stacktrace"')
 })

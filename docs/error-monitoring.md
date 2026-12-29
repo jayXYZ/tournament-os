@@ -46,8 +46,9 @@ Enabled by `VITE_SENTRY_DSN` (build-time, same handling as
 sets `"sideEffects": false`, so Vite drops the bare imports of both
 `instrument` files even when `VITE_SENTRY_DSN` is set. Builds with
 `@sentry/tanstackstart-react` 10.69.0 and 11.29.0 both do this. Keeping them
-adds about 60 kB to entry JS, which exceeds its [budget](performance.md). Fix
-this before running the checks under
+adds about 60 kB to entry JS, which exceeds its [budget](performance.md). Once
+`instrument.server.ts` is kept, Sentry 11's plugin also loads it at startup in
+Vercel builds that upload source maps. Fix this before running the checks under
 [deployment verification](#deployment-verification-still-to-record).
 
 ### What web reports contain
@@ -64,7 +65,9 @@ add new private ones to the list.
 Reports still contain error text, console output, other headers and URL paths.
 Join codes and staff invitation links are part of the path. Mark private
 controls with `data-sentry-block` for breadcrumbs and `data-sentry-element`
-for performance traces.
+for performance traces. Sentry reports the slowest interaction separately,
+with the page URL and the control's `aria-label` or `title`.
+`data-sentry-block` does not hide those.
 
 Both runtimes set `traceLifecycle: 'static'` to keep Sentry 10's tracing. Each
 page load, navigation or server request sends one transaction. Redirects and
