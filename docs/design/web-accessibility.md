@@ -431,7 +431,7 @@ with Node 24.24.0, at 390 × 844 and 1440 × 900 in both themes. Before
 values use the product code on `main` at `24227329` (#175) with the new
 checks and fixtures. After values use the same checks with the fixes in
 `e98360b3`, `b4ae20a3`, `6dea2527`,
-`f4ce2dda` and `c12ce2bf`. Every sample passed after the fixes.
+`f4ce2dda`, `c12ce2bf` and `6a3fb56b`. Every sample passed after the fixes.
 
 The [pixel sampler](../../apps/web/e2e-layout/paint.mjs) captures the
 surface with the text hidden, then with the text color painted over it. It
@@ -500,7 +500,7 @@ dialog open.
 | Tab panel, public page                        | no outline           | 6.07 / 8.98         |
 
 The gallery ratios are lower than on a plain page because some outlines
-touch a dot. Each run measures 502 outlines, 16 item highlights and 536
+touch a dot. Each run measures 686 outlines, 16 item highlights and 536
 text or icon samples across the matrix, including 22 disabled samples. The gallery runs only at
 1440 × 900. The existing 120 page scans, 100 popup cycles, 96 tab captures,
 96 field samples and 344 incomplete axe observations were unchanged.
@@ -516,6 +516,11 @@ The fixes and what they affect:
   It now sits inside the link. The first sortable column header crossed the
   table frame, which clipped its left edge. The workspace also scrolled a
   focused control flush against its header. It now leaves 8px.
+- At 390px, Tab left partly visible section tabs and sort headers cut off,
+  with as little as 16% of the outline showing. The section tabs, tables and
+  round timeline now scroll the focused control fully into view. The check
+  moves through each with Tab and Shift+Tab and measures every stop where
+  it lands.
 - Rows that fill a scrolling dialog now draw the outline inside their edge
   with `focus-ring-inset`. The standings preview, the Decklists dialog and
   the staff decklist lists also leave 4px at their edges for the outlines of
