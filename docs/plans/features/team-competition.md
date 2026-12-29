@@ -104,9 +104,9 @@ not use it where tiebreakers award prizes.
 - Manual re-pairing of individual positions. Staff break and re-pair whole
   teams in a held Swiss round with no entered result. Bracket opponents stay
   fixed, as today.
-- Moving or swapping single tables, which would split a team match. A fixed
-  table request still moves the whole match while the round is held and the
-  match has no result or award.
+- Manual table moves and swaps, because moving one table would split a team
+  match. A fixed table request still moves the whole match while the round is
+  held and the match has no result or award.
 - A pool-building clock. Staff time it outside the app. MTR Appendix B gives
   Team Sealed 20 minutes for deck registration and 60 for construction, plus 15
   on a new set's release weekend.
@@ -129,12 +129,12 @@ Keep one registration per person. That preserves approval, Guest Claim, private
 answers, conduct history and the one-entry-per-event check. Add four tables.
 The names are provisional.
 
-| Table                 | Holds                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `teams`               | Event, name, participation status, elimination round, fixed random tiebreaker                                                        |
-| `teamMatches`         | Round, both teams (one for a bye), bracket seat, status, current result revision                                                     |
-| `teamResultRevisions` | Append-only team results with outcome, points, position wins, kind, actor, reason and the position revisions used                    |
-| `teamStandings`       | One row per team per completed round, with rank, record, points, opponents, byes, opponents' match-win percentage and playoff status |
+| Table                 | Holds                                                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `teams`               | Event, name, participation status, elimination round, fixed random tiebreaker                                                                                                      |
+| `teamMatches`         | Round, both teams (one for a bye), bracket seat, status, current result revision                                                                                                   |
+| `teamResultRevisions` | Append-only team results with outcome, points, position wins, kind, actor, reason and the position revisions used                                                                  |
+| `teamStandings`       | One row per team per completed round, with rank, record, points, opponents, byes, opponents' match-win percentage, participation and playoff status, and the values staff released |
 
 Add an optional team ID and position to each registration, indexed by team. One
 person then has at most one team, and any entry leads straight to it. The team
@@ -147,10 +147,10 @@ empty.
 
 A position match also needs a **closed** state that records why it closed: the
 round completed, or a team award settled it. A closed match has no winner or
-score. Reminders, history and print must say so, and the rewind check must not
-read it as an entered result. An undecided team match has no current result
-revision. If a correction makes it undecided again, clear that pointer and keep
-the history.
+score. Reminders, time extensions, Ghost Match flags, history and print must
+treat it as finished, and the rewind check must not read it as an entered
+result. An undecided team match has no current result revision. If a correction
+makes it undecided again, clear that pointer and keep the history.
 
 An event chooses individual or team competition before publication and cannot
 change it after the first entry. Existing data needs no migration. Reset the
@@ -192,12 +192,13 @@ there.
 ### Membership and positions
 
 1. Every player registers individually. Capacity counts players and must be a
-   multiple of three.
+   multiple of three, from 6 to 192.
 2. Staff assemble teams while registration is open. A player can be on one
    team.
-3. The event cannot start while an active entrant has no team, a team is short,
-   a position is empty or a name is missing. With check-in on, a team is ready
-   only when all three players are.
+3. Starting needs at least two complete teams. Today's check for two players
+   would let one team through. The event also cannot start while an active
+   entrant has no team, a team is short, a position is empty or a name is
+   missing. With check-in on, a team is ready only when all three players are.
 4. Pairing round one locks team names, members and positions. Rewinding round
    one returns to registration and unlocks active teams. A dropped team stays
    intact until it is reinstated. A disqualified team stays locked.
@@ -212,9 +213,11 @@ gets the odd bye. The MTR is [silent on both](../../research/mtr-pairing-bye-dq-
 A bye awards three team points and creates no position matches.
 
 A team match takes three adjacent tables in A, B, C order. A fixed table
-request from player B at table 20 puts the match at 19, 20 and 21. If two
-requests conflict, or the block would go below table 1 or above 9999, refuse
-the draw and identify the entries for staff, as today.
+request from player B at table 20 puts the match at 19, 20 and 21. Requests
+within a team match conflict if they imply different blocks. Requests in
+different team matches conflict if their blocks overlap. In either case, or if
+a block would go below table 1 or above 9999, refuse the draw and identify the
+entries for staff, as today.
 
 ### Scoring
 
@@ -280,15 +283,16 @@ make it 1–1–1, a draw, although one team has quit.
 
 Store the award on the team match. It overrides the position count, keeps every
 reported position and closes the rest. The closed positions stay closed through
-a rewind.
+a rewind. No position score can be entered or changed while an award stands.
 
 Only an organizer can replace an award, with a reason. A bye or Walkover cannot
 be replaced, because it has no positions to play. Break the held Swiss pairing
 or rewind instead. Otherwise they either record a different award or return to
 the position count. Returning reopens the positions the award closed, and staff
-resolve them. Team awards are bye, concession, forfeit, No-Show, Double Loss
-and disqualification. A concession comes only from a drop. If a team gives up
-the match but stays in the event, staff record a forfeit.
+resolve them. To correct a score under an award, return to the position count
+first. Team awards are bye, concession, forfeit, No-Show, Double Loss and
+disqualification. A concession comes only from a drop. If a team gives up the
+match but stays in the event, staff record a forfeit.
 
 A drop, No-Show or disqualification never overrides a decided team match. If A
 and B have won and C never appears, the team keeps its win and three points. C
@@ -305,7 +309,9 @@ keep it in.
   drop gives it to the opponent as a team No-Show. If both teams have absent
   players and both drop, staff record that in one decision and an undecided
   match becomes a team Double Loss. If only one team drops, the other wins. The
-  drop is the default in MTR 2.10 and in the current No-Show form.
+  drop settles the match before any position loss counts, and every open
+  position closes without a score. The drop is the default in MTR 2.10 and in
+  the current No-Show form.
 - **Disqualification.** All three players leave the standings and lower teams
   move up. An undecided current team match is lost. The private ruling names
   only the player responsible. Teammates get no conduct entry.
@@ -315,7 +321,8 @@ keep it in.
 ### Advancement
 
 A top-N cut counts teams. Seeds come from final Swiss team standings, and all
-three members advance or miss the cut together.
+three members advance or miss the cut together. A playoff needs at least two
+teams.
 
 Leaving works as it does for individuals:
 
@@ -343,9 +350,13 @@ once to reopen the round before it.
 
 - Any played result, forfeit, No-Show or Double Loss at a position or team
   blocks rewind. Byes, drop concessions and disqualification losses do not.
-- Rewind deletes the current team matches, their position matches and automatic
-  results together. It reopens the previous round with every position result,
-  team award and revision intact.
+- A team forfeit, No-Show or Double Loss still blocks rewind and pairing breaks
+  after staff return to the position count. The check reads the team's result
+  history, because the current result is then empty.
+- Rewind deletes the current team matches, their position matches and every
+  automatic result revision together. A team match can hold more than one. It
+  reopens the previous round with every position result, team award and
+  revision intact.
 - Positions closed because that round completed become open again. Positions
   closed by a team award stay closed.
 - It restores teams eliminated by the removed or reopened round. Drops and
@@ -440,13 +451,14 @@ and native with synthetic players.
 
 - [ ] Refuse to start with a two-player team, an empty position, a player
       without a team or a missing name. Name what staff must fix.
+- [ ] Refuse to start with one complete team, or to enter a playoff with one.
 - [ ] Cancel one entry before round one. Its team is short and cannot start.
 - [ ] Refuse a second team for one entry. A Guest Claim keeps the team and
       position.
 - [ ] Lock members and positions when round one is paired. Rewind round one,
       swap A and B, and pair again with the new positions.
 - [ ] Refuse every excluded action through the API, including late entry, a
-      paid fee and a single-table move.
+      paid fee and a manual table move.
 
 **Pairing and tables**
 
@@ -469,6 +481,8 @@ and native with synthetic players.
 - [ ] Open a correction to A and a team forfeit, then report B. Refuse both
       saves. Refuse them too if the team drops after a decided match.
 - [ ] Refuse a forfeit or position count on a bye or Walkover.
+- [ ] Refuse a position score while a team award stands. Return to the position
+      count, correct it, and the team result follows the positions.
 - [ ] Refuse draws and a position Double Loss in single elimination.
 - [ ] Rank two teams with equal points and equal opponents' percentages but
       different game wins by the fixed random value alone.
@@ -482,8 +496,11 @@ and native with synthetic players.
 - [ ] Win A and B, then record C as a No-Show. The team wins 2–1 with three
       points and drops. Repeat with the team staying in.
 - [ ] At 1–1, record both C players as No-Shows and drop both teams. The match
-      is one team Double Loss with no points. Repeat with A absent from one
-      team and B from the other. Then drop only one team, and the other wins.
+      is one team Double Loss with no points. Drop only one team instead, and
+      the other wins.
+- [ ] At 0–0, record Team One's A and Team Two's B as No-Shows. Dropping both
+      gives a team Double Loss. Dropping one gives the other the win. All open
+      positions close without a score.
 - [ ] Disqualify B. Three players leave the standings, lower teams move up, and
       only B has a conduct entry.
 - [ ] Reinstate the team before a cut. All four status records agree.
@@ -498,6 +515,8 @@ and native with synthetic players.
 - [ ] Rewind into a round with a team concession and another team match closed
       at 2–0. Only the second one's open position reopens. Replace the
       concession with the position count, and its positions reopen too.
+- [ ] Record a team forfeit before any position finishes, then return to the
+      position count. Rewind and pairing breaks stay refused.
 - [ ] Rewind a round whose only results are byes, a concession and a
       disqualification with closed positions.
 - [ ] Drop a top-2 team before the bracket is paired. The third team moves up.
