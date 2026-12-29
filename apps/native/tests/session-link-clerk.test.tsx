@@ -176,6 +176,7 @@ function hold(path: string, after?: string) {
 let deviceToken: string | null = jwt({ id: "client_1" });
 let tokenRead = Promise.resolve();
 let nativeSessions = "";
+let nativeReport = Promise.resolve();
 let clientChanged = () => {};
 const native = {
   configure: async () => {},
@@ -191,6 +192,7 @@ const native = {
   refreshClient: async () => {
     if (nativeSessions === sessions.join()) return;
     nativeSessions = sessions.join();
+    await nativeReport;
     clientChanged();
   },
   addListener: (_event: string, listener: () => void) => {
@@ -269,6 +271,7 @@ beforeEach(async () => {
   failing = null;
   includesClient = false;
   tokenRead = Promise.resolve();
+  nativeReport = Promise.resolve();
   await runSessionLink(clerk, "ticket", () => {});
   await vi.waitFor(() => expect(nativeSessions).toBe(sessions.join()));
   requests = [];
@@ -294,6 +297,28 @@ test("a client fetched before the ticket was redeemed can't sign the new session
   await vi.waitFor(() => expect(clerk.session?.id).toBe(created));
   expect(await clerk.session!.getToken()).toBeTruthy();
   unsubscribe();
+});
+
+test("a separate sign-out link first doesn't let a late native report sign the new session out", async () => {
+  // Maestro's order. The native SDK reports the first link's sign-out only
+  // after the second link's own.
+  const report = Promise.withResolvers<void>();
+  nativeReport = report.promise;
+  await runSessionLink(clerk, null, () => {});
+  await settle();
+  const redeem = Promise.withResolvers<void>();
+  delayed = { path: "POST /client/sign_ins", until: redeem.promise };
+  const link = runSessionLink(clerk, "ticket", () => {});
+  await settle();
+  const stale = hold("GET /client");
+  report.resolve();
+  await stale.reached;
+  redeem.resolve();
+  const created = await link;
+  stale.release();
+  await settle();
+  expect(clerk.session?.id).toBe(created);
+  expect(sessions).toEqual([created]);
 });
 
 test("signing out after a link stays signed out", async () => {
@@ -328,6 +353,32 @@ test("a sign-out link during a restore ends the session on the server too", asyn
   expect(clerk.session).toBeNull();
   expect(requests.filter((request) => request.includes("touch"))).toEqual([]);
 });
+
+test.each(
+  [null, "ticket"].flatMap((ticket) =>
+    [false, true].map((updates) => ({ ticket, updates })),
+  ),
+)(
+  "a link also ends a sign-in made elsewhere as it starts ($ticket, updates the client: $updates)",
+  async ({ ticket, updates }) => {
+    await runSessionLink(clerk, null, () => {});
+    await settle();
+    includesClient = updates;
+    // The link's first answer lists no session, and arrives after the sign-in.
+    const answer = hold("GET /client");
+    const link = runSessionLink(clerk, ticket, () => {});
+    await answer.reached;
+    const elsewhere = signInElsewhere();
+    await vi.waitFor(() => expect(clerk.session?.id).toBe(elsewhere));
+    await settle();
+    answer.release();
+    const created = await link;
+    await settle();
+    expect(created).not.toBe(elsewhere);
+    expect(sessions).toEqual(created ? [created] : []);
+    expect(clerk.session?.id ?? null).toBe(created);
+  },
+);
 
 test("a sign-out link ends a session the local client has lost but not reported", async () => {
   // Clerk empties the client as the response arrives, then reads the device
@@ -475,9 +526,14 @@ test.each(cases)(
 );
 
 test.each(["here", "on the server"])(
-  "a session known only %s is still kept out after a sign-out link",
+  "a session no link has seen, known only %s, is still kept out after a sign-out link",
   async (where) => {
-    const id = sessions[0];
+    // The app's sign-out ends the hold, so nothing records the next session.
+    await clerk.signOut();
+    await settle();
+    const id = signInElsewhere();
+    await settle();
+    expect(clerk.session?.id).toBe(id);
     const touch = hold(`POST /client/sessions/${id}/touch`);
     const activation = clerk.setActive({ session: id });
     await touch.reached;
@@ -485,16 +541,13 @@ test.each(["here", "on the server"])(
       sessions = [];
       nativeSessions = "";
     } else {
-      // A restore that fails leaves the app without a session Clerk still has.
-      failing = "GET /client";
       dropSession();
-      await settle();
-      failing = null;
       expect(clerk.session).toBeNull();
     }
     await runSessionLink(clerk, null, () => {});
-    await vi.waitFor(() => expect(nativeSessions).toBe(""));
     await settle();
+    // The server can't be asked about it either.
+    failing = "GET /client";
     touch.release();
     await activation;
     await settle();

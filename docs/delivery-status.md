@@ -2535,10 +2535,10 @@ when it changes. Holding one of those responses until after the link's
   sign-out. A fetch that begins after the sign-out and is answered before the
   ticket is redeemed still gets through. JS drops to signed out and stays
   there while the server keeps the new session, because Clerk sees no change
-  to pass on to the native SDK. This needs a session when the sign-in link
-  starts. Maestro opens a separate sign-out link first, and when that has
-  finished, the sign-in link's own sign-out makes Clerk discard the fetch.
-  In that order the new session was kept even without this change.
+  to pass on to the native SDK. Maestro opens a separate sign-out link first.
+  That avoids the race only if JS begins the resulting fetch before the
+  sign-in link's own sign-out. When the native SDK reports the change later
+  than that, the old link code loses the session in this order too.
 - **Overlapping links**, on current versions. A sign-out that reached Clerk
   after a second link had signed in ended the new session too.
 
@@ -2548,21 +2548,20 @@ The first result matches the toast and the unverified home in the records.
 No trace from those runs shows the order of requests, so this is the likely
 cause, not a confirmed one. The signed-out home under the same toast was not
 reproduced on 3.4.6. How often the current race happens on a device is
-unknown, and flows that sign out first don't reach it this way. The Maestro
-wait that could match the previous session's home was closed in #125 and is a
-separate problem.
+unknown. The Maestro wait that could match the previous session's home was
+closed in #125 and is a separate problem.
 
 ### Change
 
 - Session links run one at a time. Each fetches the client before signing
   out, because `clerk.signOut` does nothing while a stale response has left
-  the client with no sessions. A session the server has already ended is
-  dropped locally.
+  the client with no sessions. If the session changes during that fetch, the
+  link asks again. A session the server has already ended is dropped locally.
 - After a link finishes, it keeps the app on what the link asked for: its
   session, or none after a sign-out. If a late response activates a session a
   link ended, or drops the link's own, the link corrects it. It restores its
   own session only if the server still lists it, then checks again in case the
-  session ended meanwhile. A sign-in checks once before it finishes. If the
+  session ended meanwhile. A sign-in also checks before it finishes. If the
   ticket fails, the app stays signed out.
 - Any other session counts as a sign-in from elsewhere only if the server lists
   it. Each link also remembers the sessions it saw, so a late response can't
@@ -2587,6 +2586,10 @@ Clerk's reload asks for the client with `_include_client`. Whether the server
 then sends it twice was not checked. If it does, two cases that also need a
 sign-in elsewhere and a failed request still end wrong: the app can end signed
 out while that sign-in is valid, or on that session after it has ended.
+
+A session that no link has seen, such as one restored at launch, is kept if a
+late response activates it and the check on it then fails. Without the server's
+answer it can't be told from a new sign-in.
 
 Release builds still redirect both links home before any of this runs.
 AuthView sign-in, token selection and the Convex handshake are unchanged.
