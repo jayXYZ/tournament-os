@@ -260,7 +260,7 @@ Each run:
 2. seeds a fresh organization and its events on the dev deployment named by
    `packages/backend/.env.local` (it refuses anything but a `dev:`
    deployment, pins the CLI to it by clearing deploy keys and Vercel OIDC
-   exchange inputs, and requires a Clerk development issuer), through
+   exchange inputs other than CI's matching `E2E_CONVEX_DEPLOY_KEY`, and requires a Clerk development issuer), through
    the public mutations called with
    `convex run --identity`, plus `devSeed:markOrganizationPayoutsReady`, a
    stand-in Stripe account that paid events need and that refuses to run
