@@ -146,20 +146,26 @@ assignments. Printed sheets show the ordinary match assignment.
 Each Swiss or bracket draw starts numbering at the event's starting table.
 Unless staff set one, that is 1 for a standalone event. A convention event
 starts at the lowest run of numbers that fits its field around the tables
-other running events at the convention are using. It takes that number when
-its opening Player Meeting is seated, or when play starts if it has none, and
-keeps it as other events start and finish. Rewinding round one releases it. A running event uses enough consecutive tables for its
-active field, counting a table for the bye, plus any other table in its
-current round. It uses none once its final round is complete. An event whose
-Player Meeting is open counts as running and also uses the meeting's tables.
-If no run fits, or more than 200 events are running, staff must enter a number
-before the event can seat its meeting or start.
+other running events at the convention are using. It takes that number
+when its opening Player Meeting is seated, or when play starts if it has
+none, and keeps it as other events start and finish. Rewinding round one
+releases it.
 
-A Player Meeting seats two players per table from the event's starting table.
-Round one then starts at the same number, unless staff change it in between
-or the field has grown into another event's tables. In that case it takes the
-next run that fits.
-Seats already given out never move. Meetings ignore fixed requests.
+A running event uses enough consecutive tables for its active field,
+counting a table for the bye, plus any other table in its current round.
+It uses none once its final round is complete. An open Player Meeting uses
+its seats' tables, plus the tables for round one if staff entered a
+number. Events with an open meeting count as running. If no run fits, or
+more than 200 events are running, staff must enter a number before the
+event can seat its meeting or start.
+
+A Player Meeting seats two players per table from the event's starting
+table, and seats already given out never move. Meetings ignore fixed
+requests. Round one starts at the same number unless staff change it or
+the field, counting a table for the bye, no longer fits there around other
+events. It then takes the next run that fits. A meeting before a later
+phase uses the event's current number. If another event is using any of
+those tables, staff must enter a number first.
 
 New manual pairings in a round numbered automatically also skip tables other
 events are using, even if staff have since set a number for later rounds.

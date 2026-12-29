@@ -4,6 +4,7 @@ import { LAST_TABLE, heldTablesValid } from "./fixedTables";
 import {
   NO_AUTOMATIC_TABLE,
   laterStartingTable,
+  meetingBlocked,
   nextStartingTable,
 } from "./startingTable";
 import { startTimer } from "./timer";
@@ -1837,9 +1838,24 @@ export async function startPlayerMeeting(
   }
   const startingTable = await nextStartingTable(ctx, tournament, currentRound);
   if (startingTable === null) throw userError(NO_AUTOMATIC_TABLE);
-  if (startingTable + Math.ceil(named.length / 2) - 1 > LAST_TABLE) {
+  const lastTable = startingTable + Math.ceil(named.length / 2) - 1;
+  if (lastTable > LAST_TABLE) {
     throw userError(
       "Not enough tables through 9999 to seat everyone. Lower the starting table in Settings.",
+    );
+  }
+  // A running event keeps its number, but late entries may have grown its
+  // field into the next event since. An opening meeting's number was just
+  // chosen to fit.
+  if (
+    currentRound &&
+    (await meetingBlocked(ctx, tournament, {
+      from: startingTable,
+      to: lastTable,
+    }))
+  ) {
+    throw userError(
+      `Tables ${startingTable} to ${lastTable} are not all free for this meeting. Enter another starting table in Settings, then start the meeting.`,
     );
   }
   const players = named.map((registration) => ({

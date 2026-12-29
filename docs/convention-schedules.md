@@ -38,10 +38,10 @@ is still suitable if the convention has already begun.
 
 Convention events share one set of table numbers. An event takes the
 first free run of tables that fits its field, around the tables other
-running events are using. The number is chosen when the Player Meeting is
-seated, or when play starts if there is no meeting. Round one and later
-rounds keep it. The review before each of those steps shows it. If another event starts
-first, review the new number and confirm again.
+running events are using. The number is chosen when the Player Meeting
+is seated, or when play starts if there is no meeting. Round one and
+later rounds keep it. The review before each of those steps shows it. If
+another event starts first, review the new number and confirm again.
 
 To choose the number yourself, open the event's **Settings**, then
 **Rounds**, and enter a **Starting table**. Clear it to return to automatic.
@@ -52,13 +52,20 @@ Each event leaves room for one late entry at most. After several late
 entries or reinstatements, check its next pairings against the event that
 follows it. Turn off automatic publication to move matches before release.
 
-Meeting seats stay where they are once given out. If you change the starting
-table during a meeting, only round one moves. Round one also moves if enough
-players join during the meeting to reach the next event's tables.
+Meeting seats stay where they are once given out. If you change the
+starting table during a meeting, only round one moves. Round one also
+moves if players join during the meeting and the field no longer fits
+before the next event. One extra player can be enough. The start review
+shows the new number.
 
-Set numbers by hand when events use separate rooms with their own numbering.
-See
-[table numbering](../CONTEXT.md#structure) for the exact rules.
+A meeting before a later phase may be refused because late entries grew
+the field into another event's tables. Enter a free starting table, then
+start the meeting.
+
+Set numbers by hand when events use separate rooms with their own
+numbering. Do not attach or detach an event while its meeting is open,
+since that changes which tables it holds. See [table
+numbering](../CONTEXT.md#structure) for the exact rules.
 
 ## Check your own schedule
 

@@ -78,6 +78,20 @@ export async function nextStartingTable(
   return start + needed - 1 <= LAST_TABLE ? start : null;
 }
 
+// Whether seats at these tables would sit on top of another event. A number
+// staff entered is theirs to check.
+export async function meetingBlocked(
+  ctx: QueryCtx,
+  tournament: Doc<"tournaments">,
+  seats: Tables,
+) {
+  if (!numbersAutomatically(tournament)) return false;
+  const taken = await tablesInUseByOthers(ctx, tournament);
+  return (
+    !taken || taken.some(({ from, to }) => to >= seats.from && from <= seats.to)
+  );
+}
+
 // Tables the convention's other events are using, for play or for an opening
 // player meeting. Null when there are too many events to check.
 export async function tablesInUseByOthers(
@@ -138,7 +152,10 @@ async function eventTables(
   const from = laterStartingTable(event, round);
   const end = from + tablesNeeded(event);
   const inUse = seats ? [seats] : [];
-  if (end > from) inUse.push({ from, to: end - 1 });
+  // An open meeting on automatic numbers holds only its seats. If its field
+  // outgrows them, round one moves and its neighbors stay put.
+  if (end > from && (round || !numbersAutomatically(event)))
+    inUse.push({ from, to: end - 1 });
   if (!round) return inUse;
   const [below, above] = await Promise.all([
     ctx.db

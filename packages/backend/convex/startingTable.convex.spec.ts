@@ -544,3 +544,48 @@ test("a full hall refuses to seat an automatic meeting", async () => {
   });
   await expect(seat(waiting)).rejects.toThrow(/enter a starting table/);
 });
+
+test("a growing meeting does not push the next event off its tables", async () => {
+  const { t, event, board, start, seat } = await hall();
+  const growing = await event(4, { phases: withMeeting });
+  const steady = await event(4, { phases: withMeeting });
+  expect(await seat(growing)).toEqual([1, 1, 2, 2]);
+  expect(await seat(steady)).toEqual([3, 3, 4, 4]);
+  await t.withIdentity(playerIdentity(5)).mutation(registrations.registerSelf, {
+    tournamentId: growing.tournamentId,
+  });
+  expect((await board(growing)).nextStartingTable).toBe(5);
+  expect(await start(steady)).toEqual([3, 4]);
+  expect(await start(growing)).toEqual([5, 6]);
+});
+
+test("a later meeting refuses tables another event is using", async () => {
+  const { t, staff, event, start, seat } = await hall();
+  const main = await event(4, {
+    phases: [swiss(2), { ...swiss(1), phaseOrder: 2, playerMeeting: true }],
+  });
+  expect(await start(main)).toEqual([1, 2]);
+  expect(await start(await event(4))).toEqual([3, 4]);
+  const candidate = {
+    tournamentId: main.tournamentId,
+    player: { displayName: "Late" },
+  };
+  await staff.mutation(registrations.admitLatePlayer, {
+    ...candidate,
+    reason: "Delay",
+    expected: await staff.query(registrations.previewLateEntry, candidate),
+  });
+  await playOutCurrentRound(t, main.tournamentId);
+  await staff.mutation(rounds.generateNextRound, {
+    tournamentId: main.tournamentId,
+  });
+  await playOutCurrentRound(t, main.tournamentId);
+  // Five players now need table 3 as well.
+  await expect(seat(main, 1)).rejects.toThrow(/Tables 1 to 3 are not all free/);
+  await staff.mutation(lifecycle.setStartingTable, {
+    tournamentId: main.tournamentId,
+    table: 5,
+    expectedTable: null,
+  });
+  expect(await seat(main, 1)).toEqual([5, 5, 6, 6, 7]);
+});
