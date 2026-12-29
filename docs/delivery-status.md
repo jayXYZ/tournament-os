@@ -19,6 +19,13 @@ unchecked there until merged. A historical verification record is evidence for
 that exercise only. If the target or revision is missing, retain the record
 and say what is unknown rather than treating it as a release check.
 
+## A5 on merged main, 2026-12-29
+
+The [timed outbox capture](outbox-capture-2026-12-29.md) passed on loopback at
+`023fccc85018536c479b078b0a0f760e8d83a23f` with backend code identical to `main`
+through #175. Synthetic data and capture only. No deployment or external
+delivery. The release deployment run is still open.
+
 ## Milestone 3 and A5 through #152, 2026-12-19
 
 The [Milestone 3 scenario](rehearsals.md#milestone-3-rehearsal) ran on

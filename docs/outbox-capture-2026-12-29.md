@@ -82,7 +82,7 @@ The slowest handoff in the largest row has varied:
 
 | Run                      | Slowest handoff, 2,048 × 2 | Left before expiry |
 | ------------------------ | -------------------------- | ------------------ |
-| 17 December              | 48.776                     | 11.224             |
+| 17 December, final run   | 48.776                     | 11.224             |
 | 19 December              | 35.204                     | 24.796             |
 | 29 December, earlier run | 31.531                     | 28.469             |
 | 29 December, this report | 41.788                     | 18.212             |
@@ -117,8 +117,9 @@ samples.
 ## Contention and cleanup
 
 Other work shared this machine from 07:20 to 07:29 UTC. A temporary sampler read
-process CPU every five seconds, where 100% is one core. It saw no other local
-Convex backend.
+`ps` CPU averages every five seconds, where 100% is one core. It saw no other
+local Convex backend. The first two ranges below run from publication to the
+last handoff.
 
 - **2,048 row.** The sampler saw no Vitest workers. All processes used 372% to
   604%.
