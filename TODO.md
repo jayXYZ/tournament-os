@@ -290,8 +290,10 @@ open until they pass on the intended build and equipment.
   [compatible updates](docs/dependency-advisories-2026-12-19.md#remaining-high-findings)
   (#171). The [local Expo 58 upgrade](docs/delivery-status.md#expo-58-dependency-checks-2026-12-20)
   cleared both high findings. The [follow-up audit](docs/delivery-status.md#remaining-moderate-findings-resolved)
-  at `455ffb1e` found no remaining advisories. Recheck after integration
-  and verify the weekly job on the default branch.
+  at `455ffb1e` found no remaining advisories. The weekly job now runs on
+  the default branch. It passed on 21 December and reported a new high on
+  the 28th. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+  covers main through #175 and the pending lockfile fix.
 - [Editor and contrast](docs/design/web-accessibility.md) (#166, #167).
   The event editor now uses its visible heading as its accessible name. The contrast
   checks cover errors, overtime and placeholders. #171 also exercises the
@@ -573,6 +575,9 @@ The open work separates missing coverage from deployment verification.
 - [x] Clear the six critical dependency advisories identified by H5 (#55).
 - [ ] Re-audit production and tooling dependencies, triage remaining high
       advisories and add a recurring check with owners and expiring exceptions.
+      The weekly check runs on main. The [29 December audit](docs/delivery-status.md#dependency-re-audit-after-174-and-175-2026-12-29)
+      found three highs. Close this once the lockfile fix is on main and
+      the job exits 0 there.
 - [x] Validate all 145 public Convex return contracts counted in #61 (M5).
       Keep the export and field-leakage tests green for new functions.
 - [x] Drain match revisions in batches before deleting the parent match,

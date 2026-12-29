@@ -5151,3 +5151,70 @@ Local fixtures checked file inclusion and exclusion with both installed
 Sentry bundler plugins, Tailwind selector parsing and Terser output without
 embedded source text. The previous Sentry Router warning remained. No
 source maps were uploaded. Native binaries were not rebuilt in this pass.
+
+## Dependency re-audit after #174 and #175, 2026-12-29
+
+This covers main at `242273298f741f18e0bcd9500a0981e80a8ef4f7` and the
+lockfile fix `464e524d63bc679a7b8908f892cdc06e4aab2be9` on
+`t3/re-audit-production-and-tooling`. No exceptions were applied.
+Every run used Node 24.24.0, pnpm 11.9.0 and the existing
+[checker](dependency-advisories.md). Each covered 1,610 locked versions.
+
+| Run (UTC)          | Where                                                                                 | Revision   | Critical | High | Moderate | Low | Exit |
+| ------------------ | ------------------------------------------------------------------------------------- | ---------- | -------: | ---: | -------: | --: | ---: |
+| 21 December, 19:52 | Hosted, [scheduled](https://github.com/jayXYZ/tournament-os/actions/runs/50885204080) | `ae3f389e` |        0 |    0 |        0 |   0 |    0 |
+| 28 December, 20:57 | Hosted, [scheduled](https://github.com/jayXYZ/tournament-os/actions/runs/52384008389) | `24227329` |        0 |    1 |        0 |   2 |    1 |
+| 29 December, 05:08 | Local                                                                                 | `24227329` |        0 |    3 |        2 |   3 |    1 |
+| 29 December, 05:09 | Local, fixed lockfile                                                                 | `464e524d` |        0 |    0 |        0 |   0 |    0 |
+
+The first three runs read the same lockfile (Git blob `3ae2efa5`), which
+#175 did not change. The registry's answers changed. All seven `node-forge`
+notices were published on 28 December, four of them after that day's run.
+New notices can take time to reach the audit. GitHub reviewed the `parse5`
+notice 22 minutes before the 21 December run, which did not report it.
+The fixed lockfile is blob `1a7ccf73`. No hosted
+run had finished on it when this was written.
+
+### Findings and fix
+
+- **`parse5` 8.0.1, dev-only.** [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)
+  lets two consecutive low surrogates crash the parser. It arrives through
+  `jsdom`, which only the test suites use. Updated to 8.1.1, which
+  requires `entities` 9.0.0 (previously 8.1.0).
+- **`node-forge` 1.4.5, labelled production.** The highs are
+  [GHSA-9qhm-wq3j-j774](https://github.com/advisories/GHSA-9qhm-wq3j-j774) in
+  `forge.http` host checks and [GHSA-q5xr-2c22-5qfr](https://github.com/advisories/GHSA-q5xr-2c22-5qfr)
+  in base64 and PEM decoding. Two moderate and three low notices cover the
+  same release. The only paths are Expo CLI and its code-signing package,
+  which run on developer and build machines. Neither calls `forge.http`.
+  Both read PEM certificates, so the decoding notice could matter when
+  reading an untrusted certificate. Updated to 1.5.0, which fixes all
+  seven. Release 1.6.0 was under pnpm's one-day minimum age.
+
+The parents already accept these versions, so no manifest, override or
+fingerprint changed. The lockfile diff touches only these three packages.
+`pnpm update` also moved Babel and Node type packages, so I edited the
+entries with the registry's integrity hashes. `pnpm install --lockfile-only`
+left the result unchanged and a frozen install passed.
+
+### Local checks at `464e524d`
+
+- The five steps of `pnpm check` passed. I ran them as parallel processes
+  with `VITEST_MAX_WORKERS=2`. They included 2,901 Vitest tests and 15 Node tests.
+- A local fixture generated an Expo signing certificate, reloaded it from
+  PEM, signed a buffer and verified it with Node's crypto. It also issued
+  a certificate from a CSR and refused a mismatched key. The same fixture
+  parsed consecutive low surrogates with `parse5` and `jsdom`.
+- `pnpm perf:native` exported both platforms within budget, with Hermes
+  bundles of 9,018,693 bytes on iOS and 9,105,681 on Android.
+- `pnpm perf:web` built the app, then **failed** its entry CSS budget at
+  196,122 bytes against 195,000. The [hosted run on main](https://github.com/jayXYZ/tournament-os/actions/runs/52114219953)
+  failed at the same size after #175, before this fix. The budget is
+  unchanged here. All seven SSR routes passed in a temporary copy of the
+  script with a higher CSS limit.
+
+`expo install --check` asks for five newer Expo patches, already tracked in
+[#178](https://github.com/jayXYZ/tournament-os/issues/178). They are not
+part of this fix. No native binary, signing service or deployment was tested.
+The weekly job has not yet passed on main with the new lockfile. This audit
+is not a release approval.
