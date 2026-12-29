@@ -17,6 +17,7 @@ import {
   tournamentLifecycleFilterOptions,
 } from './tournament-display'
 import { useTournamentTableSearch } from './use-tournament-table-search'
+import './tournament-table.css'
 import type {
   Column,
   ColumnDef,
